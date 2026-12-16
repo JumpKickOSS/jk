@@ -590,8 +590,7 @@ public final class ZincJavaCompiler {
                         full, constants.edges(), producers, List.of(cpFiles), classOutput, stamper, converter);
             }
             zinced.persistAnalysis(store, AnalysisContents.create(analysis, compiled.setup()));
-            zinced.markProcessors(
-                    job.processorSource(), processorSight(job, processors), classOutput, prev.isPresent(), provenance);
+            zinced.markProcessors(job.processorSource(), classOutput, prev.isPresent(), provenance);
             phases.mark("persist-analysis");
             phases.write(classOutput, sources.size());
             return new Result(true, reporter.diagnostics(), javac.compiledSources(), provenance.generated, fullReason);
@@ -621,20 +620,6 @@ public final class ZincJavaCompiler {
         } finally {
             processors.release();
         }
-    }
-
-    /**
-     * What this compile's processors could see of their path: the pooled loader's {@link
-     * ProcessorLoaders.PooledLoader#sight} when every class and resource they and javac's plugins
-     * loaded came through it, which is when javac runs in this process on the pooled path ({@link
-     * SharedProcessorPath#javacReadsPooledPath}); otherwise null, every directory whole.
-     */
-    private static ZincWorkdir.@Nullable Sight processorSight(JavaCompileJob job, ProcessorLoaders.ProcessorLoad processors) {
-        boolean tracked = ToolProvider.getSystemJavaCompiler() != null
-                && !job.processorPath().isEmpty()
-                && processors.loader() != null
-                && SharedProcessorPath.javacReadsPooledPath(job.extraOptions());
-        return tracked ? processors.sight() : null;
     }
 
     /** Frames of the compiler's own crash a diagnostic carries: enough to name the code that threw. */

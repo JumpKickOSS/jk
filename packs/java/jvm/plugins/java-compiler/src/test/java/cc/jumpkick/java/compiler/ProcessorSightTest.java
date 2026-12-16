@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -123,9 +122,12 @@ class ProcessorSightTest {
         }
     }
 
-    /** The analysis marker holds the same line: what the last compile's processors saw is what moves it. */
+    /**
+     * The analysis marker is not the loader's: processors read the classpath through javac too, so
+     * every change to a classes directory on the path drops the analysis, even one the loader keeps.
+     */
     @Test
-    void the_analysis_is_dropped_exactly_when_what_the_processors_saw_moved(@TempDir Path tmp) throws Exception {
+    void the_analysis_is_dropped_on_every_change_to_the_path(@TempDir Path tmp) throws Exception {
         int i = 0;
         for (Change c : changes()) {
             Path base = tmp.resolve("case" + i++);
@@ -139,58 +141,24 @@ class ProcessorSightTest {
             c.look().apply(sib, loader);
             Files.createDirectories(base.resolve("work"));
             ZincWorkdir work = ZincWorkdir.of(base.resolve("work"));
-            work.markProcessors(path, load.sight(), classes, false, new ApProvenance());
+            work.markProcessors(path, classes, false, new ApProvenance());
             load.release();
             assertThat(work.processorsChanged(path, classes)).as("%s: unchanged", c.name()).isFalse();
 
             c.edit().apply(sib, proc);
 
-            assertThat(work.processorsChanged(path, classes)).as(c.name()).isEqualTo(!c.keeps());
+            boolean emptyDirectory = c.name().startsWith("an empty directory");
+            assertThat(work.processorsChanged(path, classes)).as(c.name()).isEqualTo(!emptyDirectory);
         }
-    }
-
-    @Test
-    void without_a_sight_every_directory_counts_whole(@TempDir Path tmp) throws Exception {
-        Path sib = writeSibling(tmp.resolve("sib"));
-        Path proc = writeProcessor(tmp.resolve("proc"));
-        Path classes = Files.createDirectories(tmp.resolve("classes"));
-        Files.createDirectories(tmp.resolve("work"));
-        ZincWorkdir work = ZincWorkdir.of(tmp.resolve("work"));
-        List<Path> path = List.of(sib, proc);
-        work.markProcessors(path, null, classes, false, new ApProvenance());
-
-        Files.write(sib.resolve("sib/S.class"), new byte[] {1});
-
-        assertThat(work.processorsChanged(path, classes)).isTrue();
-    }
-
-    /** A partial compile ran the processors over some sources only: what they saw before still counts. */
-    @Test
-    void a_partial_compile_keeps_what_the_last_one_saw(@TempDir Path tmp) throws Exception {
-        Path sib = writeSibling(tmp.resolve("sib"));
-        Path proc = writeProcessor(tmp.resolve("proc"));
-        Path classes = Files.createDirectories(tmp.resolve("classes"));
-        Files.createDirectories(tmp.resolve("work"));
-        ZincWorkdir work = ZincWorkdir.of(tmp.resolve("work"));
-        List<Path> path = List.of(sib, proc);
-        work.markProcessors(path, new ZincWorkdir.Sight(Set.of(), Set.of("sib")), classes, false, new ApProvenance());
-        work.markProcessors(path, new ZincWorkdir.Sight(Set.of(), Set.of("gen")), classes, true, new ApProvenance());
-
-        Files.write(sib.resolve("sib/T.class"), new byte[] {1});
-        assertThat(work.processorsChanged(path, classes)).as("seen by the first compile").isTrue();
-
-        work.markProcessors(path, new ZincWorkdir.Sight(Set.of(), Set.of("gen")), classes, false, new ApProvenance());
-        Files.write(sib.resolve("sib/V.class"), new byte[] {1});
-        assertThat(work.processorsChanged(path, classes)).as("a full compile records only its own").isFalse();
     }
 
     /**
      * End to end: a module whose processor path is its classpath, a sibling's classes and the
-     * processor, recompiles incrementally after the sibling changed outside what the processor saw,
-     * on the loader it had.
+     * processor, recompiles in full after the sibling changed (its processors may have read it
+     * through javac), on the loader it had (it loaded nothing from the sibling).
      */
     @Test
-    void an_edit_of_a_sibling_keeps_the_module_incremental_and_its_loader(@TempDir Path tmp) throws Exception {
+    void an_edit_of_a_sibling_recompiles_the_module_on_the_loader_it_had(@TempDir Path tmp) throws Exception {
         Path sib = writeSibling(tmp.resolve("sib"));
         Path proc = writeProcessor(tmp.resolve("proc"));
         Path src = tmp.resolve("src/m");
@@ -221,11 +189,152 @@ class ProcessorSightTest {
         ZincJavaCompiler.Result second = ZincJavaCompiler.compileJava(job);
 
         assertThat(second.success()).as("%s", second.diagnostics()).isTrue();
-        assertThat(second.fullReason()).isEmpty();
-        assertThat(second.compiledSources()).contains(src.resolve("A.java")).doesNotContain(src.resolve("B.java"));
+        assertThat(second.fullReason()).isEqualTo("annotation processors changed");
+        assertThat(second.compiledSources()).containsExactlyInAnyOrderElementsOf(sources);
         ProcessorLoaders.ProcessorLoad after = ProcessorLoaders.processorsFor(List.of(sib, proc));
         assertThat(after.loader()).as("the loader the first compile used").isSameAs(loader);
         after.release();
+    }
+
+    /**
+     * Processors read the classpath through javac as well as through their loader: a resource
+     * through the Filer and a package's classes through the Elements. Neither passes the loader, so
+     * a sibling's edit outside what the loader saw still regenerates what they wrote.
+     */
+    @Test
+    void a_processor_reading_a_sibling_through_javac_sees_its_edits(@TempDir Path tmp) throws Exception {
+        Path proc = tmp.resolve("proc");
+        Path src = proc.resolveSibling("proc-src/gen");
+        Files.createDirectories(src);
+        Files.writeString(src.resolve("Gen.java"), "package gen; public @interface Gen {}");
+        Files.writeString(src.resolve("ReadProc.java"), """
+                package gen;
+                import java.io.*;
+                import java.util.*;
+                import javax.annotation.processing.*;
+                import javax.lang.model.SourceVersion;
+                import javax.lang.model.element.*;
+                import javax.tools.*;
+                @SupportedAnnotationTypes("gen.Gen")
+                public class ReadProc extends AbstractProcessor {
+                    public SourceVersion getSupportedSourceVersion() { return SourceVersion.latestSupported(); }
+                    public boolean process(Set<? extends TypeElement> anns, RoundEnvironment env) {
+                        for (Element e : env.getElementsAnnotatedWith(Gen.class)) {
+                            String v;
+                            try {
+                                v = processingEnv.getFiler().getResource(StandardLocation.CLASS_PATH, "", "cfg/value.txt")
+                                        .getCharContent(true).toString().trim();
+                            } catch (IOException x) {
+                                v = "none";
+                            }
+                            PackageElement p = processingEnv.getElementUtils().getPackageElement("sib");
+                            int n = p == null ? -1 : p.getEnclosedElements().size();
+                            String name = e.getSimpleName() + "Gen";
+                            try (Writer w = processingEnv.getFiler().createSourceFile("app." + name, e).openWriter()) {
+                                w.write("package app; public class " + name + " { public static final String VALUE = \\\"" + v
+                                        + "\\\"; public static final int SIB = " + n + "; }");
+                            } catch (IOException x) {
+                                throw new UncheckedIOException(x);
+                            }
+                        }
+                        return true;
+                    }
+                }
+                """);
+        Files.createDirectories(proc);
+        FixtureJavac.compile(proc, src.resolve("Gen.java"), src.resolve("ReadProc.java"));
+        Path services = proc.resolve("META-INF/services/javax.annotation.processing.Processor");
+        Files.createDirectories(services.getParent());
+        Files.writeString(services, "gen.ReadProc\n");
+
+        Path sib = writeSibling(tmp.resolve("sib"));
+        Files.createDirectories(sib.resolve("cfg"));
+        Files.writeString(sib.resolve("cfg/value.txt"), "one");
+        Path a = tmp.resolve("src/app/A.java");
+        Files.createDirectories(a.getParent());
+        Files.writeString(a, "package app; @gen.Gen public class A { String v = AGen.VALUE; }");
+        List<Path> cp = List.of(proc, sib);
+        JavaCompileJob job = new JavaCompileJob(
+                List.of(a), cp, tmp.resolve("out"), tmp.resolve("wd"), tmp.resolve("gensrc"), 17, List.of(), cp);
+        Path generated = tmp.resolve("gensrc/app/AGen.java");
+
+        ZincJavaCompiler.Result first = ZincJavaCompiler.compileResident(job);
+        assertThat(first.success()).as("%s", first.diagnostics()).isTrue();
+        assertThat(Files.readString(generated)).contains("VALUE = \"one\"", "SIB = 1;");
+
+        Files.writeString(sib.resolve("cfg/value.txt"), "two");
+        ZincJavaCompiler.Result second = ZincJavaCompiler.compileResident(job);
+        assertThat(second.success()).as("%s", second.diagnostics()).isTrue();
+        assertThat(Files.readString(generated)).as("the resource read through the Filer").contains("VALUE = \"two\"");
+
+        Path t = tmp.resolve("sib-src/sib/T.java");
+        Files.writeString(t, "package sib; public class T {}");
+        FixtureJavac.compile(sib, t);
+        ZincJavaCompiler.Result third = ZincJavaCompiler.compileResident(job);
+        assertThat(third.success()).as("%s", third.diagnostics()).isTrue();
+        assertThat(Files.readString(generated)).as("the package listed through the Elements").contains("SIB = 2;");
+    }
+
+    /**
+     * A javac plugin on the processor path, as Error Prone and NullAway are, reads a sibling's
+     * annotations through javac's symbols: annotating the sibling's class reruns it over the
+     * module's sources, which here fails the compile.
+     */
+    @Test
+    void a_plugin_reading_a_sibling_annotation_through_javac_reruns(@TempDir Path tmp) throws Exception {
+        Path plugin = tmp.resolve("plugin");
+        Path src = plugin.resolveSibling("plugin-src/chk/SibCheck.java");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, """
+                package chk;
+                import com.sun.source.util.*;
+                import javax.lang.model.element.*;
+                import javax.tools.Diagnostic;
+                public class SibCheck implements Plugin {
+                    public String getName() { return "SibCheck"; }
+                    public void init(JavacTask task, String... args) {
+                        task.addTaskListener(new TaskListener() {
+                            public void finished(TaskEvent e) {
+                                if (e.getKind() != TaskEvent.Kind.ANALYZE) return;
+                                TypeElement s = task.getElements().getTypeElement("sib.S");
+                                if (s == null) return;
+                                for (AnnotationMirror m : s.getAnnotationMirrors()) {
+                                    if (m.getAnnotationType().toString().equals("sib.Bad")) {
+                                        Trees.instance(task).printMessage(Diagnostic.Kind.ERROR,
+                                                "sib.S is @Bad", e.getCompilationUnit(), e.getCompilationUnit());
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
+                """);
+        Files.createDirectories(plugin);
+        FixtureJavac.compile(plugin, src);
+        Path services = plugin.resolve("META-INF/services/com.sun.source.util.Plugin");
+        Files.createDirectories(services.getParent());
+        Files.writeString(services, "chk.SibCheck\n");
+
+        Path sib = writeSibling(tmp.resolve("sib"));
+        Path m = tmp.resolve("src/m/M.java");
+        Files.createDirectories(m.getParent());
+        Files.writeString(m, "package m; public class M {}");
+        List<Path> cp = List.of(plugin, sib);
+        JavaCompileJob job = new JavaCompileJob(
+                List.of(m), cp, tmp.resolve("out"), tmp.resolve("wd"), tmp.resolve("gensrc"), 17,
+                List.of("-Xplugin:SibCheck"), cp);
+
+        ZincJavaCompiler.Result first = ZincJavaCompiler.compileResident(job);
+        assertThat(first.success()).as("%s", first.diagnostics()).isTrue();
+
+        Path sibSrc = tmp.resolve("sib-src/sib");
+        Files.writeString(sibSrc.resolve("Bad.java"), "package sib; public @interface Bad {}");
+        Files.writeString(sibSrc.resolve("S.java"), "package sib; @Bad public class S {}");
+        FixtureJavac.compile(sib, sibSrc.resolve("Bad.java"), sibSrc.resolve("S.java"));
+        ZincJavaCompiler.Result second = ZincJavaCompiler.compileResident(job);
+
+        assertThat(second.success()).as("the plugin ran again and saw the annotation").isFalse();
+        assertThat(second.diagnostics().toString()).contains("sib.S is @Bad");
     }
 
     /** A sibling module's classes directory: one class in package {@code sib}. */

@@ -276,7 +276,9 @@ final class ProcessorLoaders {
      * from its previous content would generate the previous code. A classes directory the loader
      * served nothing from moves it only where a name it looked up could now be found; an edit of a
      * module on a classpath that holds Lombok, the whole of which is then the processor path, keeps
-     * the loader.
+     * the loader. Only the loader: what the processors read through javac rather than through it
+     * (the Filer, the Elements) is the analysis's to judge, on every directory whole ({@link
+     * ZincWorkdir#processorDigest(List, Path)}).
      *
      * <p>Reuse is bounded by that digest, not the job: the engine keeps a worker for a short linger
      * after its build, and a later build's processor path is digested the same way, so a loader
