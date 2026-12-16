@@ -135,10 +135,15 @@ class ToolRunTest {
         assertThat(new TaskExec.ToolRun(tmp.resolve("protoc")).arg("x.proto").command(1L << 30))
                 .noneMatch(a -> a.startsWith("-XX:MaxRAM"));
         for (String own : List.of("-Xmx2g", "-XX:MaxHeapSize=2g", "-XX:MaxRAM=4g", "-XX:MaxRAMPercentage=50")) {
-            List<String> command =
-                    new TaskExec.ToolRun(jdk, "java").arg(own).mainClass("demo.Main").command(1L << 30);
+            List<String> command = new TaskExec.ToolRun(jdk, "java")
+                    .arg(own)
+                    .mainClass("demo.Main")
+                    .command(1L << 30);
             assertThat(command).as(own).contains(own).noneMatch(a -> a.equals("-XX:MaxRAMPercentage=70"));
-            assertThat(command).as(own).filteredOn(a -> a.startsWith("-XX:MaxRAM=")).hasSizeLessThanOrEqualTo(1);
+            assertThat(command)
+                    .as(own)
+                    .filteredOn(a -> a.startsWith("-XX:MaxRAM="))
+                    .hasSizeLessThanOrEqualTo(1);
         }
     }
 }

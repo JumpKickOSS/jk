@@ -230,7 +230,7 @@ final class PluginFork {
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
         cmd.add("-Xmx" + (Plugins.STEP_HEAP_BYTES >> 20) + "m");
         // The tools it forks share the step's lease with it: theirs is what its own JVM leaves.
-        long tools = forkedToolMemory(toolMemory());
+        long tools = forkedToolMemory(peak == null ? 0 : peak.leased());
         if (tools > 0) cmd.add("-D" + ChildEnv.TOOL_MEMORY_PROPERTY + "=" + tools);
         // JVM warnings go to stderr, never into the protocol stream.
         cmd.add("-Xlog:disable");
@@ -453,10 +453,21 @@ final class PluginFork {
             // A declared plugin always forks, on its stored classpath; only jk's own may run here.
             r = toolLadder(
                     x,
+                    peak,
                     "plugin " + id + " step " + stepName,
                     () -> declared
-                            ? runDeclared(id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
-                            : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak, handed.logins()));
+                            ? runDeclared(
+                                    id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
+                            : run(
+                                    id,
+                                    prefix,
+                                    specFile,
+                                    javaHome,
+                                    onLabel,
+                                    onDiag,
+                                    x::cancelled,
+                                    peak,
+                                    handed.logins()));
             // What the step's processes held together: jkd leases that for them next time.
             x.childPeak.set(peak.peakBytes());
         } finally {
@@ -618,6 +629,7 @@ final class PluginFork {
             try (ChildPeak peak = new ChildPeak(true)) {
                 r = toolLadder(
                         x,
+                        peak,
                         "plugin " + id + " packager",
                         () -> run(
                                 id,
@@ -650,23 +662,6 @@ final class PluginFork {
     }
 
     /**
-     * A plugin's diagnostic reply ({@code PluginReply.diagnostic}: {@code sev}, {@code file},
-     * {@code line}, {@code col}, {@code key}, {@code msg}) as the pack contract's diagnostic. A
-     * plugin's notice is context, not a problem: info (an agent reads it; a person's terminal does
-     * not show it). Anything else not an error is a warning.
-     */
-    /**
-     * The memory jkd leased the processes of the step running on this thread ({@code childBytes}),
-     * for the JVM tools it forks ({@code TaskExec.ToolRun}'s heap ceiling); 0 for none.
-     */
-    static final ScopedValue<Long> TOOL_MEMORY = ScopedValue.newInstance();
-
-    /** {@link #TOOL_MEMORY} where it is bound, else 0. */
-    static long toolMemory() {
-        return TOOL_MEMORY.orElse(0L);
-    }
-
-    /**
      * What a forked plugin worker's tools may hold of the step's lease {@code lease}: what its own
      * JVM ({@link Plugins#STEP_CHILD_BYTES}) leaves, and never less than that: a lease the size of
      * the worker alone still bounds its tool. 0 when the lease is unknown.
@@ -681,17 +676,18 @@ final class PluginFork {
     }
 
     /**
-     * Runs {@code attempt} with the memory jkd leased the step's processes ({@code childBytes}) as
-     * the ceiling of a JVM tool it forks (R8, through the SDK's {@code ToolRun}). A run that failed
+     * Runs {@code attempt} with the memory jkd leased the step's processes ({@code childBytes}, kept
+     * on its {@code peak}) as the ceiling of a JVM tool it forks (R8, through the SDK's {@code ToolRun}). A run that failed
      * because such a tool ran out of its heap runs again on twice the memory, as the test JVMs climb
      * their heap ladder: at most {@link HeapLadder#MAX_RETRIES} times, each leased of jkd ({@code
      * worker/lease}), which remembers where it ended ({@code childCeilingBytes}); refused, the run
      * that ran out is the step's.
      */
-    static Result toolLadder(PackWorkerMain.Exec x, String who, Attempt attempt) throws Exception {
+    static Result toolLadder(PackWorkerMain.Exec x, ChildPeak peak, String who, Attempt attempt) throws Exception {
         long memory = J.num(x.params, "childBytes", 0);
         for (int climbed = 0; ; climbed++) {
-            Result r = ScopedValue.where(TOOL_MEMORY, memory).call(attempt::run);
+            peak.lease(memory);
+            Result r = attempt.run();
             if (memory <= 0
                     || (r.exit() == 0 && r.error() == null)
                     || x.cancelled()
@@ -709,12 +705,20 @@ final class PluginFork {
                 granted = J.obj("granted", false);
             }
             if (!J.bool(granted, "granted")) return r;
-            x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "info", "code", "java:tool-heap", "message", why)));
+            x.event(
+                    "diagnostic",
+                    J.obj("diagnostic", J.obj("severity", "info", "code", "java:tool-heap", "message", why)));
             x.childCeiling.set(next);
             memory = next;
         }
     }
 
+    /**
+     * A plugin's diagnostic reply ({@code PluginReply.diagnostic}: {@code sev}, {@code file},
+     * {@code line}, {@code col}, {@code key}, {@code msg}) as the pack contract's diagnostic. A
+     * plugin's notice is context, not a problem: info (an agent reads it; a person's terminal does
+     * not show it). Anything else not an error is a warning.
+     */
     static Map<String, Object> diagnostic(String json) {
         String file = Jsonl.str(json, "file");
         String sev = String.valueOf(Jsonl.str(json, "sev")).toLowerCase(Locale.ROOT);

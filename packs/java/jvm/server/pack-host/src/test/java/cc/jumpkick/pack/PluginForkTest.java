@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.ProjectFacts;
 import cc.jumpkick.plugin.protocol.PluginReply;
@@ -107,17 +108,17 @@ class PluginForkTest {
     void theToolsOfAStepAreLeasedItsMemory() throws Exception {
         assertThat(PluginFork.forkedToolMemory(0)).isZero();
         assertThat(PluginFork.forkedToolMemory(Plugins.STEP_CHILD_BYTES)).isEqualTo(Plugins.STEP_CHILD_BYTES);
-        assertThat(PluginFork.forkedToolMemory(Plugins.STEP_CHILD_BYTES + (1L << 30))).isEqualTo(1L << 30);
+        assertThat(PluginFork.forkedToolMemory(Plugins.STEP_CHILD_BYTES + (1L << 30)))
+                .isEqualTo(1L << 30);
         long lease = 704L << 20;
-        try (cc.jumpkick.host.ChildEnv.Tracking t =
-                cc.jumpkick.host.ChildEnv.track(getClass().getClassLoader(), p -> {}, lease)) {
-            assertThat(cc.jumpkick.host.ChildEnv.toolMemory()).isEqualTo(lease);
+        try (ChildEnv.Tracking t = ChildEnv.track(getClass().getClassLoader(), p -> {}, lease)) {
+            assertThat(ChildEnv.toolMemory()).isEqualTo(lease);
             long[] seen = new long[1];
-            Thread child = new Thread(() -> seen[0] = cc.jumpkick.host.ChildEnv.toolMemory());
+            Thread child = new Thread(() -> seen[0] = ChildEnv.toolMemory());
             child.start();
             child.join();
             assertThat(seen[0]).isEqualTo(lease);
         }
-        assertThat(cc.jumpkick.host.ChildEnv.toolMemory()).isZero();
+        assertThat(ChildEnv.toolMemory()).isZero();
     }
 }

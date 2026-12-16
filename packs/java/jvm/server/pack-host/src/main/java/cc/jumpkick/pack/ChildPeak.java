@@ -42,6 +42,19 @@ final class ChildPeak implements AutoCloseable {
         reader = JkThreads.platform().submit(this::loop);
     }
 
+    /** What jkd leased the processes (its {@code childBytes}); 0 unknown. */
+    private volatile long leased;
+
+    /** Sets what jkd leased the processes: the ceiling the JVM tools they include are given. */
+    void lease(long bytes) {
+        leased = Math.max(0, bytes);
+    }
+
+    /** What jkd leased the processes; 0 unknown. */
+    long leased() {
+        return leased;
+    }
+
     /** Reads {@code p} from now on. */
     void watch(Process p) {
         live.put(p.pid(), p.toHandle());

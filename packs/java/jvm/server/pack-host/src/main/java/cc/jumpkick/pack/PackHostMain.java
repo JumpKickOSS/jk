@@ -484,27 +484,44 @@ public final class PackHostMain {
             String oome = "java.lang.OutOfMemoryError: ";
             return J.list(
                     J.obj(
-                            "name", "Metaspace",
-                            "lines", J.list(oome + "Metaspace"),
-                            "remedy", "raise -XX:MaxMetaspaceSize" + in,
-                            "arg", "-XX:MaxMetaspaceSize="),
+                            "name",
+                            "Metaspace",
+                            "lines",
+                            J.list(oome + "Metaspace"),
+                            "remedy",
+                            "raise -XX:MaxMetaspaceSize" + in,
+                            "arg",
+                            "-XX:MaxMetaspaceSize="),
                     J.obj(
-                            "name", "compressed class space",
-                            "lines", J.list(oome + "Compressed class space"),
-                            "remedy", "raise -XX:CompressedClassSpaceSize" + in,
-                            "arg", "-XX:CompressedClassSpaceSize="),
+                            "name",
+                            "compressed class space",
+                            "lines",
+                            J.list(oome + "Compressed class space"),
+                            "remedy",
+                            "raise -XX:CompressedClassSpaceSize" + in,
+                            "arg",
+                            "-XX:CompressedClassSpaceSize="),
                     J.obj(
-                            "name", "direct buffer memory",
-                            "lines", J.list("bytes of direct buffer memory", oome + "Direct buffer memory"),
-                            "remedy", "raise -XX:MaxDirectMemorySize" + in,
-                            "arg", "-XX:MaxDirectMemorySize="),
+                            "name",
+                            "direct buffer memory",
+                            "lines",
+                            J.list("bytes of direct buffer memory", oome + "Direct buffer memory"),
+                            "remedy",
+                            "raise -XX:MaxDirectMemorySize" + in,
+                            "arg",
+                            "-XX:MaxDirectMemorySize="),
                     J.obj(
                             "name", "native threads",
-                            "lines", J.list(oome + "unable to create native thread", "unable to create new native thread"),
+                            "lines",
+                                    J.list(
+                                            oome + "unable to create native thread",
+                                            "unable to create new native thread"),
                             "remedy", "the machine's or the account's thread limit"),
                     J.obj(
-                            "name", "room for one array larger than the JVM allows",
-                            "lines", J.list(
+                            "name",
+                            "room for one array larger than the JVM allows",
+                            "lines",
+                            J.list(
                                     oome + "Requested array size exceeds VM limit",
                                     oome + "Required array length",
                                     oome + "Required length exceeds")));

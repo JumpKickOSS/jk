@@ -339,7 +339,7 @@ final class InHostPlugins {
             // The processes the plugin's code starts, on this thread or any thread it starts.
             l.runs().begin(run);
             // The step's lease bounds the JVM tools the plugin forks (TaskExec.ToolRun).
-            tracking = ChildEnv.track(l.loader(), run::accept, PluginFork.toolMemory());
+            tracking = ChildEnv.track(l.loader(), run::accept, peak == null ? 0 : peak.leased());
             self.setContextClassLoader(l.loader());
             int exit;
             String thrown = null;
