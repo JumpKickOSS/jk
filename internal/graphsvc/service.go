@@ -1105,13 +1105,22 @@ func (s *Service) Close() error {
 
 // stateDirOf is the per-workspace state directory.
 func (s *Service) stateDirOf(root string) string {
-	key := root
-	if s.cfg.StateKey != "" {
-		key = s.cfg.StateKey + "\x00" + root
-	}
-	sum := sha256.Sum256([]byte(key))
-	return filepath.Join(s.cfg.StateDir, "graph", hex.EncodeToString(sum[:8]))
+	return StateDirOf(s.cfg.StateDir, s.cfg.StateKey, root)
 }
+
+// StateDirOf is the directory under stateDir holding the graph state of the workspace at root,
+// for a service whose Config.StateKey is key.
+func StateDirOf(stateDir, key, root string) string {
+	if key != "" {
+		root = key + "\x00" + root
+	}
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(stateDir, "graph", hex.EncodeToString(sum[:8]))
+}
+
+// ElevatedKey is the Config.StateKey of an elevated daemon (Windows), whose graph state is its
+// own beside the unelevated daemon's of the same home.
+const ElevatedKey = "elevated"
 
 // memberOf is the member (by Dir) holding the slash path p: the longest Dir that is "." or a
 // prefix directory of p; "" when none.

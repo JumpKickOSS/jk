@@ -3,6 +3,7 @@ package graph
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -165,6 +166,37 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 	if f, err := ReadSnapshotFile(p); err != nil || !slices.Equal(allEdges(f), allEdges(g)) {
 		t.Errorf("file round trip: %v", err)
+	}
+}
+
+// A peeked snapshot answers names as the verified one does, and a file that is no snapshot is
+// still refused by its layout.
+func TestPeekSnapshotFile(t *testing.T) {
+	g := fixtureGraph(t)
+	p := filepath.Join(t.TempDir(), "graph.bin")
+	if err := WriteSnapshotFile(p, g); err != nil {
+		t.Fatal(err)
+	}
+	peek, err := PeekSnapshotFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(allNodes(peek), allNodes(g)) || !slices.Equal(allEdges(peek), allEdges(g)) {
+		t.Error("a peeked snapshot differs from the graph")
+	}
+	for _, name := range []string{"Cart", "nothing"} {
+		want, _ := g.Find(name, 0)
+		got, _ := peek.Find(name, 0)
+		if name == "Cart" && len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("Find(%s): %v, want %v", name, got, want)
+		}
+	}
+	bad := filepath.Join(t.TempDir(), "bad.bin")
+	if err := os.WriteFile(bad, []byte("XXXXnot a snapshot"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PeekSnapshotFile(bad); !errors.Is(err, ErrSnapshot) {
+		t.Errorf("a file of another kind: %v", err)
 	}
 }
 

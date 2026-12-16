@@ -177,7 +177,7 @@ func MapSnapshotFile(path string) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := readSnapshot(data, release != nil)
+	g, err := readSnapshot(data, release != nil, true)
 	if err != nil {
 		if release != nil {
 			release()
@@ -190,6 +190,30 @@ func MapSnapshotFile(path string) (*Graph, error) {
 		runtime.AddCleanup(m, func(release func()) { release() }, release)
 		// Loading read every page (checksum, bounds); let them go until a query needs them.
 		dropResident(data)
+	}
+	return g, nil
+}
+
+// PeekSnapshotFile is [MapSnapshotFile] without the checksum and the bounds check, which read
+// every page of the file: for a process that asks a few names of a snapshot jkd wrote and renamed
+// into place, then exits (jk agent-hook), at a cost that does not grow with the file. A damaged
+// file can make a query panic or fault: the caller recovers ([runtime/debug.SetPanicOnFault]).
+func PeekSnapshotFile(path string) (*Graph, error) {
+	data, release, err := mapFile(path)
+	if err != nil {
+		return nil, err
+	}
+	g, err := readSnapshot(data, false, false)
+	if err != nil {
+		if release != nil {
+			release()
+		}
+		return nil, err
+	}
+	if release != nil {
+		m := &mapping{}
+		g.mapped = m
+		runtime.AddCleanup(m, func(release func()) { release() }, release)
 	}
 	return g, nil
 }
@@ -230,11 +254,12 @@ var ErrSnapshot = errors.New("not a graph snapshot")
 
 // ReadSnapshot reads a snapshot. The returned graph may keep data: the caller
 // must not change it afterwards.
-func ReadSnapshot(data []byte) (*Graph, error) { return readSnapshot(data, false) }
+func ReadSnapshot(data []byte) (*Graph, error) { return readSnapshot(data, false, true) }
 
 // readSnapshot is ReadSnapshot; mapped data's pages are let go as the checksum and the bounds
-// check read them (pacer), so loading a file never holds all of it resident at once.
-func readSnapshot(data []byte, mapped bool) (*Graph, error) {
+// check read them (pacer), so loading a file never holds all of it resident at once. Unverified
+// (verify false) it reads the layout and nothing else: neither the checksum nor the bounds.
+func readSnapshot(data []byte, mapped, verify bool) (*Graph, error) {
 	if len(data) < 12 || string(data[:4]) != snapshotMagic {
 		return nil, fmt.Errorf("%w: bad magic", ErrSnapshot)
 	}
@@ -243,7 +268,7 @@ func readSnapshot(data []byte, mapped bool) (*Graph, error) {
 		pg = &pacer{data: data}
 	}
 	body, tail := data[:len(data)-4], data[len(data)-4:]
-	if pg.checksum(body) != binary.LittleEndian.Uint32(tail) {
+	if verify && pg.checksum(body) != binary.LittleEndian.Uint32(tail) {
 		return nil, fmt.Errorf("%w: checksum mismatch", ErrSnapshot)
 	}
 	if !littleEndian || uintptr(unsafe.Pointer(&data[0]))%4 != 0 {
@@ -287,6 +312,9 @@ func readSnapshot(data []byte, mapped bool) (*Graph, error) {
 	}
 	if e > 0 {
 		g.edges = unsafe.Slice((*edgeRec)(unsafe.Pointer(&edgeW[0])), e)
+	}
+	if !verify {
+		return g, nil
 	}
 	if err := g.check(nstr, blen, pg); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSnapshot, err)

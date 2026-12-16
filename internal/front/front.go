@@ -368,7 +368,7 @@ func Start(cfg Config) (*Front, error) {
 		as := anchors.NewService(cfg.StateDir)
 		var key string
 		if transport.Paths(cfg.Home).Elevated {
-			key = "elevated" // its own graph state beside the unelevated daemon's of the home
+			key = graphsvc.ElevatedKey
 		}
 		budget, maxLoaded, ttl := cfg.Settings.Graph.ServiceConfig(cfg.MemoryLimit)
 		log.Info("graph memory", "budgetMiB", budget>>20, "maxLoaded", maxLoaded, "ttl", ttl)
