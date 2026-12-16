@@ -103,13 +103,13 @@ func TestJudge(t *testing.T) {
 	}
 }
 
-// The table: the limit, what set it, the other arm beside ours, the room, the verdict, and the
-// summary line counting the near rows and the failures.
+// The table: the limit, what set it, the other arm beside ours, the room, the load (unknown where
+// the suite read none, as on Windows, never 0.0), the verdict, and the summary line counting the near rows and the failures.
 func TestRender(t *testing.T) {
 	bs := mustBudgets(t, testBudgets)
 	ms, err := readMetrics(strings.NewReader(`{"metric":"a.wall","value":9.5,"unit":"s","load":1.5}
 {"metric":"b.peak","value":150,"unit":"MiB"}
-{"metric":"d.wall","value":20,"unit":"s"}
+{"metric":"d.wall","value":20,"unit":"s","load":0}
 {"metric":"d.other.wall","value":40,"unit":"s"}
 `))
 	if err != nil {
@@ -122,7 +122,7 @@ func TestRender(t *testing.T) {
 	}
 	for _, w := range []string{
 		"| a.wall | 9.5 s | 10 s | max | — | 5% | 1.5 | NEAR: 95% of the limit |",
-		"| b.peak | 150 MiB | 100 MiB | max | — | -50% | 0.0 | FAIL: over the limit by 50.0% |",
+		"| b.peak | 150 MiB | 100 MiB | max | — | -50% | unknown | FAIL: over the limit by 50.0% |",
 		"| c.wall | — | 1 s | max | — | — | — | FAIL: not measured |",
 		"| d.wall | 20 s | 40 s | ratio 1 × d.other.wall | 40 s | 50% | 0.0 | ok |",
 		"perfgate: 3 measured, 1 near the limit (90% or more), 2 failed",

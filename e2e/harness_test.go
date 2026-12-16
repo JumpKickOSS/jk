@@ -549,21 +549,33 @@ const metricsEnv = "JK_E2E_METRICS"
 var metricsMu sync.Mutex
 
 // metric records one measurement: name (dotted, stable: e2e/perf-budgets.toml names it), its
-// value in unit, the test, and the machine's one-minute load average when it was taken (a
-// measurement on a loaded machine is no evidence; the gate shows the load beside it).
+// value in unit, the test, and the machine's one-minute load average now (a measurement on a
+// loaded machine is no evidence; the gate shows the load beside it). A wall whose arm starts long
+// before it is recorded takes the load at its start instead (metricAt).
 func metric(t *testing.T, name string, value float64, unit string) {
 	t.Helper()
-	load := 0.0
-	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
-		fmt.Sscan(string(b), &load)
+	metricAt(t, name, value, unit, oneMinuteLoad())
+}
+
+// metricAt is metric with the load taken when the measured work started (oneMinuteLoad then):
+// nil where the OS gives none, recorded as absent and shown by the gate as unknown, never as 0.
+func metricAt(t *testing.T, name string, value float64, unit string, load *float64) {
+	t.Helper()
+	shown := "unknown"
+	if load != nil {
+		shown = strconv.FormatFloat(*load, 'f', 1, 64)
 	}
-	t.Logf("metric %s = %.3f %s (load %.1f)", name, value, unit, load)
+	t.Logf("metric %s = %.3f %s (load %s)", name, value, unit, shown)
 	path := os.Getenv(metricsEnv)
 	if path == "" {
 		return
 	}
-	line, _ := json.Marshal(map[string]any{"metric": name, "value": value, "unit": unit, "test": t.Name(), "load": load,
-		"os": runtime.GOOS, "arch": runtime.GOARCH})
+	rec := map[string]any{"metric": name, "value": value, "unit": unit, "test": t.Name(),
+		"os": runtime.GOOS, "arch": runtime.GOARCH}
+	if load != nil {
+		rec["load"] = *load
+	}
+	line, _ := json.Marshal(rec)
 	metricsMu.Lock()
 	defer metricsMu.Unlock()
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
@@ -573,6 +585,40 @@ func metric(t *testing.T, name string, value float64, unit string) {
 	}
 	defer f.Close()
 	_, _ = f.Write(append(line, '\n'))
+}
+
+// oneMinuteLoad is the machine's one-minute load average, nil where the OS gives none cheaply: Linux
+// reads /proc/loadavg, macOS asks sysctl (a few milliseconds); Windows keeps no load average, and
+// its processors' load percentage (loadNow) takes PowerShell about a second, too long to sample
+// at the start of a timed arm. The benchmarks' loadAvg (runtimehosts_bench_test.go, Linux only) is
+// another thing: /proc/loadavg's whole line, for a log.
+func oneMinuteLoad() *float64 {
+	var text string
+	switch runtime.GOOS {
+	case "linux":
+		b, err := os.ReadFile("/proc/loadavg")
+		if err != nil {
+			return nil
+		}
+		text = string(b)
+	case "darwin":
+		out, err := exec.Command("sysctl", "-n", "vm.loadavg").Output() // "{ 1.23 1.10 1.05 }"
+		if err != nil {
+			return nil
+		}
+		text = strings.Trim(strings.TrimSpace(string(out)), "{} ")
+	default:
+		return nil
+	}
+	f := strings.Fields(text)
+	if len(f) == 0 {
+		return nil
+	}
+	v, err := strconv.ParseFloat(f[0], 64)
+	if err != nil {
+		return nil
+	}
+	return &v
 }
 
 // loadNow is the host's load as its OS says it: the 1-minute load average (Linux, macOS) or the

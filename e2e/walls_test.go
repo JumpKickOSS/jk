@@ -36,45 +36,54 @@ func wallTest(t *testing.T) {
 	}
 }
 
-// The tiny Go module's first build from a cold Go build cache, then go alone doing the same work
-// from a cold cache of its own, back to back, so the budget's ratio compares like with like; then
-// the second build, a replay.
+// The tiny Go module's first build from a cold Go build cache, and go alone doing the same work
+// from a cold cache of its own, so the budget's ratio compares like with like; then the second
+// build, a replay.
+//
+// Three rounds, the arms alternated (jk first in rounds 0 and 2, go alone first in round 1), each
+// from a fresh env and cold caches; the gate judges each metric by its smallest value. With jk
+// always first, CI's macOS and Windows runners failed the ratio at 1.93 and 2.42 where a quiet
+// Mac measured 1.08-1.09 on the same commits: the first arm ran while the runner's boot load was
+// still falling and before anything had read GOROOT's files, and the fresh jk binary's first exec
+// (about 0.5 s on macOS) always landed in jk's arm (JK-4NQG7). So the binary is run once before
+// either arm, and jkd is stopped after each jk arm, so an idle daemon never sits beside go alone.
 func TestWallGoTiny(t *testing.T) {
 	wallTest(t)
-	e := newEnv(t)
-	e.coldGoCache() // from nothing, as on a fresh machine
-	dir := fixture(t, "tiny")
+	jk := filepath.Join(bin, exe("jk"))
+	for round := range 3 {
+		e := newEnv(t)
+		e.coldGoCache() // from nothing, as on a fresh machine
+		if round == 0 {
+			// The fresh binary's first exec (the OS reading and checking it) is no arm's: --help
+			// reads no file and dials no daemon.
+			if r := e.run(t.TempDir(), nil, jk, "--help"); r.code != 0 {
+				t.Fatalf("jk --help: %s", r)
+			}
+		}
+		arms := []func(){func() { wallGoTinyJK(t, e, round) }, func() { wallGoTinyAlone(t, e) }}
+		if round == 1 {
+			slices.Reverse(arms)
+		}
+		for _, arm := range arms {
+			arm()
+		}
+	}
+}
 
+// wallGoTinyJK is the jk arm of a TestWallGoTiny round: the first build, in round 0 the second,
+// then jkd stopped.
+func wallGoTinyJK(t *testing.T, e *env, round int) {
+	dir := fixture(t, "tiny")
 	// The first build traces its phases (internal/phases; the jkd it starts inherits the file).
 	trace := filepath.Join(t.TempDir(), "phases.txt")
-	r := e.run(dir, []string{"JK_PHASES=" + trace}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
+	jk := filepath.Join(bin, exe("jk"))
+	load := oneMinuteLoad()
+	r := e.run(dir, []string{"JK_PHASES=" + trace}, jk, "-O", "jsonl", "build")
 	if r.code != 0 {
-		t.Fatalf("first build: %s", r)
+		t.Fatalf("round %d, first build: %s", round, r)
 	}
 	first := r.wall
-
-	// go alone, the first build's work from a cold build cache of its own: go install, which links
-	// every main package as jk's go:build step does (go build ./... links none), then go test.
-	// What jk's first build is made of: CI's Windows runner took 44 to 66 s for jk's against 16 to
-	// 19 s for go alone (Linux 11 against 12, macOS 13), 40 s of it in the plan: discovery did not
-	// see the go on PATH through the tool cache's junction, and jk downloaded and installed a Go
-	// 1.25 of its own (the note TestTinyBuild's first build refuses).
-	ref := fixture(t, "tiny")
-	tmp := t.TempDir()
-	cold := []string{"GOCACHE=" + filepath.Join(tmp, "gocache"), "GOBIN=" + filepath.Join(tmp, "bin")}
-	var alone time.Duration
-	var parts []string
-	for _, args := range [][]string{{"install", "./..."}, {"test", "./..."}} {
-		r := e.run(ref, cold, "go", args...)
-		if r.code != 0 {
-			t.Fatalf("go %v: %s", args, r)
-		}
-		alone += r.wall
-		parts = append(parts, fmt.Sprintf("go %s %v", args[0], r.wall.Round(time.Millisecond)))
-	}
-	metric(t, "go.tiny.first-build.wall", first.Seconds(), "s")
-	metric(t, "go.tiny.first-build.go-alone.wall", alone.Seconds(), "s")
-	t.Logf("go alone: %s", strings.Join(parts, "; "))
+	metricAt(t, "go.tiny.first-build.wall", first.Seconds(), "s", load)
 
 	// Where the first build's wall went, for a runner where it is slow: the job's own duration
 	// (the rest is the client and jkd starting), its plan and each step, its notes, and the
@@ -104,14 +113,44 @@ func TestWallGoTiny(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("first build: %s", strings.Join(where, "; "))
+	t.Logf("round %d, first build: %s", round, strings.Join(where, "; "))
 
-	// The same environment as the first (JK_PHASES too: the test step keys every variable).
-	r = e.run(dir, []string{"JK_PHASES=" + trace}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "build")
-	if r.code != 0 {
-		t.Fatalf("second build: %s", r)
+	if round == 0 {
+		// The same environment as the first (JK_PHASES too: the test step keys every variable).
+		load := oneMinuteLoad()
+		r = e.run(dir, []string{"JK_PHASES=" + trace}, jk, "-O", "jsonl", "build")
+		if r.code != 0 {
+			t.Fatalf("second build: %s", r)
+		}
+		metricAt(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s", load)
 	}
-	metric(t, "go.tiny.second-build.wall", r.wall.Seconds(), "s")
+	e.stopDaemon()
+}
+
+// wallGoTinyAlone is the go-alone arm of a TestWallGoTiny round: the first build's work from a
+// cold build cache of its own: go install, which links every main package as jk's go:build step
+// does (go build ./... links none), then go test. What jk's first build is made of: CI's Windows
+// runner took 44 to 66 s for jk's against 16 to 19 s for go alone (Linux 11 against 12, macOS 13),
+// 40 s of it in the plan: discovery did not see the go on PATH through the tool cache's junction,
+// and jk downloaded and installed a Go 1.25 of its own (the note TestTinyBuild's first build
+// refuses).
+func wallGoTinyAlone(t *testing.T, e *env) {
+	ref := fixture(t, "tiny")
+	tmp := t.TempDir()
+	cold := []string{"GOCACHE=" + filepath.Join(tmp, "gocache"), "GOBIN=" + filepath.Join(tmp, "bin")}
+	load := oneMinuteLoad()
+	var alone time.Duration
+	var parts []string
+	for _, args := range [][]string{{"install", "./..."}, {"test", "./..."}} {
+		r := e.run(ref, cold, "go", args...)
+		if r.code != 0 {
+			t.Fatalf("go %v: %s", args, r)
+		}
+		alone += r.wall
+		parts = append(parts, fmt.Sprintf("go %s %v", args[0], r.wall.Round(time.Millisecond)))
+	}
+	metricAt(t, "go.tiny.first-build.go-alone.wall", alone.Seconds(), "s", load)
+	t.Logf("go alone: %s", strings.Join(parts, "; "))
 }
 
 // A single-module Java project's first build in a fresh home: the pack host and its compiler

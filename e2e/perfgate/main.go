@@ -1,7 +1,7 @@
 // Command perfgate holds the e2e suite's metrics to e2e/perf-budgets.toml: it reads the JSON
 // lines the suite wrote to $JK_E2E_METRICS and prints one row per budget (the measurement, its
 // limit and what set it, the other arm's figure where the run measured one, the room left, the
-// load it was taken at), then a summary line, and exits 1 when a measurement is over its limit or
+// load it was taken at, "unknown" where the suite could not read one), then a summary line, and exits 1 when a measurement is over its limit or
 // a required one is missing.
 //
 //	go run ./e2e/perfgate [-budgets e2e/perf-budgets.toml] [-scale 1] [-required=false] [-measured] METRICS.jsonl...
@@ -64,11 +64,11 @@ const near = 0.9
 var setDate = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}): \S`)
 
 type measurement struct {
-	Metric string  `json:"metric"`
-	Value  float64 `json:"value"`
-	Unit   string  `json:"unit"`
-	Test   string  `json:"test"`
-	Load   float64 `json:"load"`
+	Metric string   `json:"metric"`
+	Value  float64  `json:"value"`
+	Unit   string   `json:"unit"`
+	Test   string   `json:"test"`
+	Load   *float64 `json:"load"` // nil where the OS gives no load average (Windows): unknown, not 0
 }
 
 // verdict is one budget's row.
@@ -207,7 +207,10 @@ func render(w io.Writer, vs []verdict, measured bool) (failed int) {
 		if v.m != nil {
 			nmeasured++
 			value = num(v.m.Value, v.m.Unit)
-			load = strconv.FormatFloat(round(v.m.Load), 'f', 1, 64)
+			load = "unknown"
+			if v.m.Load != nil {
+				load = strconv.FormatFloat(round(*v.m.Load), 'f', 1, 64)
+			}
 			room = strconv.FormatFloat(100*(v.limit-v.m.Value)/v.limit, 'f', 0, 64) + "%"
 		} else {
 			what = "not measured"
