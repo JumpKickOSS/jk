@@ -46,18 +46,30 @@ class ProcessorSightTest {
 
     private static List<Change> changes() {
         return List.of(
-                new Change("a sibling class rewritten", true, NOTHING, (sib, proc) -> Files.write(
-                        sib.resolve("sib/S.class"), new byte[] {1, 2, 3})),
-                new Change("a sibling class added", true, NOTHING, (sib, proc) -> Files.write(
-                        sib.resolve("sib/T.class"), new byte[] {4})),
+                new Change(
+                        "a sibling class rewritten",
+                        true,
+                        NOTHING,
+                        (sib, proc) -> Files.write(sib.resolve("sib/S.class"), new byte[] {1, 2, 3})),
+                new Change(
+                        "a sibling class added",
+                        true,
+                        NOTHING,
+                        (sib, proc) -> Files.write(sib.resolve("sib/T.class"), new byte[] {4})),
                 new Change("a sibling package added", true, NOTHING, (sib, proc) -> {
                     Files.createDirectories(sib.resolve("other"));
                     Files.write(sib.resolve("other/U.class"), new byte[] {5});
                 }),
-                new Change("a sibling class removed", true, NOTHING, (sib, proc) ->
-                        Files.delete(sib.resolve("sib/S.class"))),
-                new Change("an empty directory named as the processor's package", true, NOTHING, (sib, proc) ->
-                        Files.createDirectories(sib.resolve("gen"))),
+                new Change(
+                        "a sibling class removed",
+                        true,
+                        NOTHING,
+                        (sib, proc) -> Files.delete(sib.resolve("sib/S.class"))),
+                new Change(
+                        "an empty directory named as the processor's package",
+                        true,
+                        NOTHING,
+                        (sib, proc) -> Files.createDirectories(sib.resolve("gen"))),
                 new Change("a class in the processor's package appears in the sibling", false, NOTHING, (sib, proc) -> {
                     Files.createDirectories(sib.resolve("gen"));
                     Files.copy(proc.resolve("gen/GenProc.class"), sib.resolve("gen/GenProc.class"));
@@ -71,31 +83,48 @@ class ProcessorSightTest {
                     Files.createDirectories(services.getParent());
                     Files.writeString(services, "gen.GenProc\n");
                 }),
-                new Change("a file in the served processor directory", false, NOTHING, (sib, proc) ->
-                        Files.writeString(proc.resolve("note.txt"), "rewritten")),
-                new Change("the processor's class rewritten", false, NOTHING, (sib, proc) ->
-                        compileProcessor(proc, "public static int version() { return 2; }")),
+                new Change(
+                        "a file in the served processor directory",
+                        false,
+                        NOTHING,
+                        (sib, proc) -> Files.writeString(proc.resolve("note.txt"), "rewritten")),
+                new Change(
+                        "the processor's class rewritten",
+                        false,
+                        NOTHING,
+                        (sib, proc) -> compileProcessor(proc, "public static int version() { return 2; }")),
                 new Change("the sibling's directory removed", false, NOTHING, (sib, proc) -> {
                     try (var files = Files.walk(sib)) {
-                        files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                        files.sorted(Comparator.reverseOrder())
+                                .forEach(p -> p.toFile().delete());
                     }
                 }),
-                new Change("the sibling, after a caller asked the loader for its URLs", false,
+                new Change(
+                        "the sibling, after a caller asked the loader for its URLs",
+                        false,
                         (sib, l) -> l.getURLs(),
                         (sib, proc) -> Files.write(sib.resolve("sib/S.class"), new byte[] {8})),
-                new Change("the sibling, after a caller looked up a name with ..", false,
+                new Change(
+                        "the sibling, after a caller looked up a name with ..",
+                        false,
                         (sib, l) -> l.getResource("gen/../sib/S.class"),
                         (sib, proc) -> Files.write(sib.resolve("sib/S.class"), new byte[] {9})),
-                new Change("a sibling resource the processors read", false,
+                new Change(
+                        "a sibling resource the processors read",
+                        false,
                         (sib, l) -> {
                             Files.writeString(sib.resolve("sib/read.txt"), "one");
                             assertThat(l.getResource("sib/read.txt")).isNotNull();
                         },
                         (sib, proc) -> Files.writeString(sib.resolve("other.txt"), "anywhere in it")),
-                new Change("a sibling resource the processors missed, then present", false,
+                new Change(
+                        "a sibling resource the processors missed, then present",
+                        false,
                         (sib, l) -> assertThat(l.getResource("sib/missing.txt")).isNull(),
                         (sib, proc) -> Files.writeString(sib.resolve("sib/missing.txt"), "now")),
-                new Change("a sibling directory the processors listed", false,
+                new Change(
+                        "a sibling directory the processors listed",
+                        false,
                         (sib, l) -> assertThat(l.getResource("sib/")).isNotNull(),
                         (sib, proc) -> Files.write(sib.resolve("sib/T.class"), new byte[] {4})));
     }
@@ -143,7 +172,9 @@ class ProcessorSightTest {
             ZincWorkdir work = ZincWorkdir.of(base.resolve("work"));
             work.markProcessors(path, classes, false, new ApProvenance());
             load.release();
-            assertThat(work.processorsChanged(path, classes)).as("%s: unchanged", c.name()).isFalse();
+            assertThat(work.processorsChanged(path, classes))
+                    .as("%s: unchanged", c.name())
+                    .isFalse();
 
             c.edit().apply(sib, proc);
 
@@ -265,14 +296,18 @@ class ProcessorSightTest {
         Files.writeString(sib.resolve("cfg/value.txt"), "two");
         ZincJavaCompiler.Result second = ZincJavaCompiler.compileResident(job);
         assertThat(second.success()).as("%s", second.diagnostics()).isTrue();
-        assertThat(Files.readString(generated)).as("the resource read through the Filer").contains("VALUE = \"two\"");
+        assertThat(Files.readString(generated))
+                .as("the resource read through the Filer")
+                .contains("VALUE = \"two\"");
 
         Path t = tmp.resolve("sib-src/sib/T.java");
         Files.writeString(t, "package sib; public class T {}");
         FixtureJavac.compile(sib, t);
         ZincJavaCompiler.Result third = ZincJavaCompiler.compileResident(job);
         assertThat(third.success()).as("%s", third.diagnostics()).isTrue();
-        assertThat(Files.readString(generated)).as("the package listed through the Elements").contains("SIB = 2;");
+        assertThat(Files.readString(generated))
+                .as("the package listed through the Elements")
+                .contains("SIB = 2;");
     }
 
     /**
@@ -321,8 +356,14 @@ class ProcessorSightTest {
         Files.writeString(m, "package m; public class M {}");
         List<Path> cp = List.of(plugin, sib);
         JavaCompileJob job = new JavaCompileJob(
-                List.of(m), cp, tmp.resolve("out"), tmp.resolve("wd"), tmp.resolve("gensrc"), 17,
-                List.of("-Xplugin:SibCheck"), cp);
+                List.of(m),
+                cp,
+                tmp.resolve("out"),
+                tmp.resolve("wd"),
+                tmp.resolve("gensrc"),
+                17,
+                List.of("-Xplugin:SibCheck"),
+                cp);
 
         ZincJavaCompiler.Result first = ZincJavaCompiler.compileResident(job);
         assertThat(first.success()).as("%s", first.diagnostics()).isTrue();
@@ -333,7 +374,9 @@ class ProcessorSightTest {
         FixtureJavac.compile(sib, sibSrc.resolve("Bad.java"), sibSrc.resolve("S.java"));
         ZincJavaCompiler.Result second = ZincJavaCompiler.compileResident(job);
 
-        assertThat(second.success()).as("the plugin ran again and saw the annotation").isFalse();
+        assertThat(second.success())
+                .as("the plugin ran again and saw the annotation")
+                .isFalse();
         assertThat(second.diagnostics().toString()).contains("sib.S is @Bad");
     }
 

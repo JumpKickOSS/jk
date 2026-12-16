@@ -5,8 +5,8 @@ import com.sun.source.util.JavacTask;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.MalformedURLException;
-import java.net.URL;
 import java.net.URISyntaxException;
+import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,6 +63,7 @@ final class ProcessorLoaders {
         private @Nullable String released;
         /** What the loader had seen when its compile was handed it, and the path's digest over that. */
         private ZincWorkdir.@Nullable Sight acquiredSight;
+
         private @Nullable String acquired;
 
         ProcessorLoad(boolean any, @Nullable PooledLoader loader, @Nullable Pool pool) {
@@ -462,7 +463,10 @@ final class ProcessorLoaders {
         private void lookedUp(String name) {
             if (dirs.isEmpty()) return;
             String n = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
-            if (n.startsWith("/") || n.contains("//") || n.contains("\\") || ("/" + n + "/").contains("/../")
+            if (n.startsWith("/")
+                    || n.contains("//")
+                    || n.contains("\\")
+                    || ("/" + n + "/").contains("/../")
                     || ("/" + n + "/").contains("/./")) {
                 unbounded = true;
                 return;
