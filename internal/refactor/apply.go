@@ -339,7 +339,7 @@ func (p *pending) again(form callform.Form) string {
 	}
 	b.WriteByte('\n')
 	for _, l := range p.Said {
-		if strings.HasPrefix(l, "  c") || strings.HasPrefix(l, "Matched by name") || strings.HasPrefix(l, "In comments") {
+		if strings.HasPrefix(l, "  c") || strings.HasPrefix(l, "Matched by name") || strings.HasPrefix(l, "In comments") || strings.HasPrefix(l, "In strings") {
 			continue
 		}
 		b.WriteString(l + "\n")

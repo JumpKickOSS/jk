@@ -43,8 +43,12 @@ type Candidate struct {
 	// comment, a file of a kind no extractor reads).
 	Text bool `json:"text,omitempty"`
 	// Where is "template" for a use a template's expression reads, "comment" for the name in a
-	// comment or a document (never taken on a test's evidence), "" for a use in code.
+	// comment or a document, "string" for the name in a string literal (neither taken unasked: a
+	// test says nothing of prose, and a string's text is its program's choice), "" for a use in code.
 	Where string `json:"where,omitempty"`
+	// Bare marks a type's name written in a string as a word alone, neither qualified nor called:
+	// listed after the spellings written as a use.
+	Bare bool `json:"bare,omitempty"`
 	// Named marks a template use read off a value named for the renamed member's type
 	// (${account.owner} for Account.owner): taken with the planned edits.
 	Named bool `json:"named,omitempty"`
@@ -54,7 +58,12 @@ type Candidate struct {
 const (
 	inTemplate = "template"
 	inComment  = "comment"
+	inString   = "string"
 )
+
+// listedApart reports whether c is a mention listed apart from the uses (in comments, in
+// strings): applied only when asked, never by the trial.
+func listedApart(c Candidate) bool { return c.Where == inComment || c.Where == inString }
 
 // site is an occurrence the proof expects at the new name: a renamed span, or one that does not
 // spell the name (this(…), super(…)) and stays where it is.
@@ -88,6 +97,12 @@ type Plan struct {
 	// Left are the parameters and locals named for a renamed field that did not go with it, each
 	// with why (companions with Assigned).
 	Left []LeftLocal
+	// prose and strs say comments and strings were read for the old name (mentions); unread are
+	// the files that write it where a string may be but whose strings no reader reads, and
+	// moreProse and moreStrs that more of either were found than listed.
+	prose, strs         bool
+	unread              []string
+	moreProse, moreStrs bool
 }
 
 // LeftLocal is a parameter or local a rename left as it is: Name in In, for Why.
@@ -353,7 +368,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	if err := p.importClash(g); err != nil {
 		return nil, err
 	}
-	p.inComments(g, fs, root, rules)
+	p.mentions(g, fs, root, rules)
 	// A type whose file is named after it takes the file with it.
 	if isTypeKind(kind) && r != nil && slices.Contains(r.FileNamedAfter, string(graph.KindType)) {
 		n := nodes[0]
@@ -646,9 +661,24 @@ func firstN(s []string, n int) []string {
 	return s
 }
 
-// numberCandidates sorts cs by place and numbers them c1….
+// numberCandidates sorts cs as the answer lists them and numbers them c1…: the uses, then the
+// strings (those written as a use before a type's name alone), then the comments, each by place.
 func numberCandidates(cs []Candidate) {
+	group := func(c Candidate) int {
+		switch {
+		case c.Where == inString && !c.Bare:
+			return 1
+		case c.Where == inString:
+			return 2
+		case c.Where == inComment:
+			return 3
+		}
+		return 0
+	}
 	slices.SortFunc(cs, func(a, b Candidate) int {
+		if c := group(a) - group(b); c != 0 {
+			return c
+		}
 		if c := strings.Compare(a.Path, b.Path); c != 0 {
 			return c
 		}

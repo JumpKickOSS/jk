@@ -134,22 +134,32 @@ func TestRenameDone(t *testing.T) {
 		return tr.graph()
 	}
 	rs := []Rename{{Old: "lang . . . src/a#A#read().", Name: "read", To: "value"}}
+	searched := &Plan{Renames: rs, prose: true, strs: true}
+	const none = "Nothing is left: the compiler finds no use of the old name, and no string or comment writes it as one"
+	const unsearched = " Not searched: names built at run time, files jk does not read."
 	for _, c := range []struct {
 		name string
 		g    *graph.Graph
+		p    *Plan
 		want string
 	}{
-		{"none left", g(), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
-		{"no graph", nil, "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
-		{"one other", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}),
-			"Nothing is left: the compiler finds no use of the old name; 1 other declaration named read keeps it (src/b.ts)." + renameUnsearched},
-		{"three others in three files", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}),
+		{"none left", g(), searched, none + "." + unsearched},
+		{"no graph", nil, searched, none + "." + unsearched},
+		{"one other", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}), searched,
+			none + "; 1 other declaration named read keeps it (src/b.ts)." + unsearched},
+		{"three others in three files", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}), searched,
 			"; 3 other declarations named read keep it (src/b.ts, src/c.ts, …)."},
-		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
-		{"a parameter of the old name is not another declaration", gk(graph.KindParameter, [2]string{"src/b.ts", "lang . . . src/b#B#set().(read)"}), "Nothing is left: the compiler finds no use of the old name." + renameUnsearched},
+		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), searched, none + "." + unsearched},
+		{"a parameter of the old name is not another declaration", gk(graph.KindParameter, [2]string{"src/b.ts", "lang . . . src/b#B#set().(read)"}), searched, none + "." + unsearched},
+		{"a function: strings read, comments not", g(), &Plan{Renames: rs, strs: true},
+			"Nothing is left: the compiler finds no use of the old name, and no string writes it as one. Not searched: comments, names built at run time, files jk does not read."},
+		{"a local: neither read", g(), &Plan{Renames: rs},
+			"Nothing is left: the compiler finds no use of the old name. Not searched: strings, comments, names built at run time, files jk does not read."},
+		{"files whose strings jk does not parse", g(), &Plan{Renames: rs, prose: true, strs: true, unread: []string{"a.kt", "b.kt", "c.kt"}},
+			none + ". Not searched: names built at run time, strings in 3 files jk does not parse (a.kt, b.kt, …), files jk does not read."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := renameDone(c.g, rs); !strings.Contains(got, c.want) {
+			if got := renameDone(c.g, c.p); !strings.Contains(got, c.want) {
 				t.Errorf("got  %s\nwant %s", got, c.want)
 			}
 		})

@@ -73,9 +73,11 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	p.Candidates = slices.DeleteFunc(p.Candidates, func(c Candidate) bool { return c.Named })
 	chosen = append(chosen, p.named...)
 	p.Edits = withTaken(p.Edits, chosen)
-	// The trial never takes a comment: a test says nothing of prose.
-	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), func(c Candidate) bool { return c.Where == inComment })
-	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode,
+	// The trial never takes a comment or a string: a test says nothing of prose, and a string's
+	// text is the program's choice, applied only when asked.
+	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), listedApart)
+	literals := slices.ContainsFunc(chosen, func(c Candidate) bool { return c.Where == inString })
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode, literals: literals,
 		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
 			touched := touchedPaths(edits, p.Moves)
 			scope := sc
@@ -123,7 +125,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	}
 	left := p.Candidates
 	if len(out.taken) > 0 {
-		left = slices.DeleteFunc(slices.Clone(left), func(c Candidate) bool { return c.Where != inComment })
+		left = slices.DeleteFunc(slices.Clone(left), func(c Candidate) bool { return !listedApart(c) })
 	}
 	p.Candidates = left
 	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(out.edited), At: time.Now()}); err != nil {
@@ -135,18 +137,42 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if a, err := e.cfg.Graphs.Settled(ctx, r.Dir); err == nil {
 		after = a.Graph
 	}
-	return out.render(p.summaryLines(out.edited), left, start, notDone(left, callform.Of(ctx)), renameDone(after, p.Renames)), nil
+	return out.render(p.summaryLines(out.edited), left, start, notDone(left, callform.Of(ctx), p.unsearched()), renameDone(after, p)), nil
 }
 
-// renameUnsearched is what a symbol's rename does not read, after its closing line.
-const renameUnsearched = " Not searched: strings, names built at run time, comments that do not write it as a use, files jk does not read."
-
-// notDone is the closing line of a rename that left candidates, its call in form.
-func notDone(left []Candidate, form callform.Form) string {
-	if !slices.ContainsFunc(left, func(c Candidate) bool { return c.Where != inComment }) {
-		return "Not done: the comments listed above still name the old name; apply them with " + form.Also("comments") + " (or ids)." + renameUnsearched
+// unsearched is what a symbol's rename did not read, after its closing line: what no rename reads,
+// and the comments or strings it did not read for this name (a local's), or the files whose
+// strings no reader reads that spell it.
+func (p *Plan) unsearched() string {
+	var not []string
+	if !p.strs {
+		not = append(not, "strings")
 	}
-	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with " + form.Also("c1,c2") + " (or all)." + renameUnsearched
+	if !p.prose {
+		not = append(not, "comments")
+	}
+	not = append(not, "names built at run time")
+	if len(p.unread) > 0 {
+		not = append(not, fmt.Sprintf("strings in %d file%s jk does not parse (%s)", len(p.unread), plural(len(p.unread)), strings.Join(firstN(p.unread, 2), ", ")))
+	}
+	return " Not searched: " + strings.Join(append(not, "files jk does not read"), ", ") + "."
+}
+
+// notDone is the closing line of a rename that left candidates, its call in form, with what it did
+// not search (unsearched) after it.
+func notDone(left []Candidate, form callform.Form, unsearched string) string {
+	if !slices.ContainsFunc(left, func(c Candidate) bool { return !listedApart(c) }) {
+		strs := slices.ContainsFunc(left, func(c Candidate) bool { return c.Where == inString })
+		prose := slices.ContainsFunc(left, func(c Candidate) bool { return c.Where == inComment })
+		switch {
+		case strs && prose:
+			return "Not done: the strings and comments listed above still spell the old name; apply them with " + form.Also("all") + " (or ids)." + unsearched
+		case strs:
+			return "Not done: the strings listed above still spell the old name; apply them with " + form.Also("strings") + " (or ids)." + unsearched
+		}
+		return "Not done: the comments listed above still name the old name; apply them with " + form.Also("comments") + " (or ids)." + unsearched
+	}
+	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with " + form.Also("c1,c2") + " (or all)." + unsearched
 }
 
 // renameDone is the closing line of a rename that left nothing to apply: what its proof showed
@@ -155,9 +181,17 @@ func notDone(left []Candidate, form callform.Form) string {
 // searching the text finds next, and what was not searched. A parameter or local of the old name
 // is not counted: the ones a field's rename weighed are said where it weighed them ("Left as they
 // are", summaryLines), and any other is a body's own name, not this declaration's.
-func renameDone(g *graph.Graph, rs []Rename) string {
+func renameDone(g *graph.Graph, p *Plan) string {
+	rs := p.Renames
+	none := "Nothing is left: the compiler finds no use of the old name"
+	switch {
+	case p.strs && p.prose:
+		none += ", and no string or comment writes it as one"
+	case p.strs:
+		none += ", and no string writes it as one"
+	}
 	if g == nil {
-		return "Nothing is left: the compiler finds no use of the old name." + renameUnsearched
+		return none + "." + p.unsearched()
 	}
 	renamed := map[string]bool{}
 	for _, r := range rs {
@@ -188,7 +222,7 @@ func renameDone(g *graph.Graph, rs []Rename) string {
 		}
 		keep += ")"
 	}
-	return "Nothing is left: the compiler finds no use of the old name" + keep + "." + renameUnsearched
+	return none + keep + "." + p.unsearched()
 }
 
 func normAddress(a string) string { return strings.TrimSpace(strings.ReplaceAll(a, "#", ".")) }
@@ -265,17 +299,26 @@ func (p *Plan) summaryLines(edited []string) []string {
 }
 
 // candidateLines lists the uses matched by name only, which the rename did not edit.
-func (p *Plan) candidateLines() []string { return candidateLines(p.Candidates) }
+func (p *Plan) candidateLines() []string {
+	return candidateLinesMore(p.Candidates, p.moreStrs, p.moreProse)
+}
 
 // candidateLines lists cs, the uses a rename matched by name only and did not edit, under a header
-// each: those in code and templates, then those in comments. Each has its grade ("text" for a
-// spelling no extractor read, "template" for a template's expression).
-func candidateLines(cs []Candidate) []string {
-	var uses, prose []Candidate
+// each: those in code and templates, then those in strings, then those in comments. Each has its
+// grade ("text" for a spelling no extractor read, "template" for a template's expression).
+func candidateLines(cs []Candidate) []string { return candidateLinesMore(cs, false, false) }
+
+// candidateLinesMore is candidateLines, the strings' or the comments' header saying more were found
+// than listed (moreStrs, moreProse).
+func candidateLinesMore(cs []Candidate, moreStrs, moreProse bool) []string {
+	var uses, strs, prose []Candidate
 	for _, c := range cs {
-		if c.Where == inComment {
+		switch c.Where {
+		case inComment:
 			prose = append(prose, c)
-		} else {
+		case inString:
+			strs = append(strs, c)
+		default:
 			uses = append(uses, c)
 		}
 	}
@@ -284,8 +327,18 @@ func candidateLines(cs []Candidate) []string {
 		out = append(out, fmt.Sprintf("Matched by name only, not edited (%d):", len(uses)))
 		out = append(out, candidateItems(uses)...)
 	}
+	count := func(n int, more bool) string {
+		if more {
+			return fmt.Sprintf("the first %d; more not listed", n)
+		}
+		return strconv.Itoa(n)
+	}
+	if len(strs) > 0 {
+		out = append(out, fmt.Sprintf("In strings, not edited (%s):", count(len(strs), moreStrs)))
+		out = append(out, candidateItems(strs)...)
+	}
 	if len(prose) > 0 {
-		out = append(out, fmt.Sprintf("In comments, not edited (%d):", len(prose)))
+		out = append(out, fmt.Sprintf("In comments, not edited (%s):", count(len(prose), moreProse)))
 		out = append(out, candidateItems(prose)...)
 	}
 	return out
@@ -303,6 +356,8 @@ func candidateItems(cs []Candidate) []string {
 			grade += " template"
 		case c.Where == inComment:
 			grade = "comment"
+		case c.Where == inString:
+			grade = "string"
 		}
 		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
 	}
@@ -498,6 +553,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	fs := newFiles(v.Root)
 	edits := map[string][]Edit{}
 	var applied, changed []string
+	literals := false
 	for _, c := range chosen {
 		if line, ok := fs.line(c.Path, c.Span.Start.Line); !ok || line != c.Line {
 			changed = append(changed, c.ID)
@@ -505,6 +561,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 		}
 		edits[c.Path] = append(edits[c.Path], Edit{Path: c.Path, Span: c.Span, Old: c.Old, New: c.New})
 		applied = append(applied, c.ID)
+		literals = literals || c.Where == inString
 	}
 	if len(applied) == 0 {
 		return "", refuse("Nothing was edited: the lines of %s changed since the rename listed them.", strings.Join(changed, ","))
@@ -523,6 +580,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	}
 	e.keep(u)
 	checked := "no build: no compiler reads the name"
+	tests := ""
 	if !pend.Anchor {
 		run, err := e.build(ctx, r, nil)
 		if err != nil || !run.Success() {
@@ -533,6 +591,16 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 			return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","))
 		}
 		checked = fmt.Sprintf("build #%d passed", run.BuildNumber)
+		if literals {
+			// A string's text is behaviour the compile does not prove: the edited members' tests
+			// say whether it holds, as after a rename that edited strings. They never undo it.
+			ts, err := e.testEdited(ctx, trial{r: r, root: v.Root, members: v.Members}, touchedPaths(edits, nil))
+			if err != nil {
+				u.undo()
+				return "", err
+			}
+			tests = stringsTested + e.testsSaid(ctx, ts)
+		}
 	}
 	u.forget()
 	if pend.Anchor {
@@ -557,7 +625,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 		}
 		out += " Still listed: " + strings.Join(ids, ",") + "."
 	}
-	return out, nil
+	return out + tests, nil
 }
 
 // chooseAlso is the candidates also names: ids (c1,c3), ranges (c2-c5), a grade or all.
@@ -578,7 +646,7 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 			continue
 		case "declared", "inferred", "ambiguous":
 			for _, c := range cs {
-				if c.Grade.String() == part && !c.Text && c.Where != inComment {
+				if c.Grade.String() == part && !c.Text && !listedApart(c) {
 					pick(c)
 				}
 			}
@@ -590,9 +658,10 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 				}
 			}
 			continue
-		case "comments":
+		case "comments", "strings":
+			where := map[string]string{"comments": inComment, "strings": inString}[part]
 			for _, c := range cs {
-				if c.Where == inComment {
+				if c.Where == where {
 					pick(c)
 				}
 			}
@@ -606,7 +675,7 @@ func chooseAlso(cs []Candidate, also string) ([]Candidate, error) {
 			b, err2 = strconv.Atoi(strings.TrimPrefix(hi, "c"))
 		}
 		if err1 != nil || err2 != nil || b < a {
-			return nil, refuse("Nothing was edited: also takes ids (c1,c3), ranges (c2-c5), declared, inferred, ambiguous, text, comments or all, not %q.", part)
+			return nil, refuse("Nothing was edited: also takes ids (c1,c3), ranges (c2-c5), declared, inferred, ambiguous, text, strings, comments or all, not %q.", part)
 		}
 		for i := a; i <= b; i++ {
 			j := slices.IndexFunc(cs, func(c Candidate) bool { return c.ID == "c"+strconv.Itoa(i) })

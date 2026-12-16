@@ -90,6 +90,9 @@ type trial struct {
 	creates map[string]string
 	deletes []string
 	cands   []Candidate
+	// literals: the edits include strings taken on the caller's word (also), whose text the
+	// compile does not prove; the tests run.
+	literals bool
 	// move: the change moves a declaration or a file to another place (its answer says "a move").
 	move bool
 	// prove proves the tree as written: edits are the planned ones with taken (candidates edited
@@ -97,9 +100,9 @@ type trial struct {
 	prove func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error)
 }
 
-// tests reports whether t's proven attempts run the edited members' tests: asked (check), or uses
-// matched by name only remain, which no compile proves.
-func (t trial) tests() bool { return t.r.Check || len(t.cands) > 0 }
+// tests reports whether t's proven attempts run the edited members' tests: asked (check), uses
+// matched by name only remain, or strings were edited, neither of which a compile proves.
+func (t trial) tests() bool { return t.r.Check || len(t.cands) > 0 || t.literals }
 
 // tested is what the edited members' tests said of an attempt.
 type tested struct {
@@ -258,24 +261,38 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
 	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped,
 		edited: editedLines(t.root, w.edits, t.moves)}
-	ts := w.tests
 	switch {
 	case !t.tests():
 		out.tests = testsNotRun(t.r.Op, t.move, callform.Of(ctx))
-	case ts.note != "":
-		out.tests = ts.note
-	case ts.passed && ts.run.Tests != nil && ts.run.Tests.Total > 0:
-		out.tests = fmt.Sprintf(" Tests of %s: %d passed (build #%d).", ts.label, ts.run.Tests.Passed, ts.run.BuildNumber)
-	case ts.passed:
-		out.tests = fmt.Sprintf(" No tests of %s ran (build #%d).", ts.label, ts.run.BuildNumber)
 	default:
-		out.tests = fmt.Sprintf("\nThe tests of %s failed (the rename is kept: its proof holds, and a test may fail for a reason the rename did not cause):\n%s",
-			ts.label, e.verdictIn(ctx, ts.run))
+		out.tests = e.testsSaid(ctx, w.tests)
 	}
-	if t.tests() && !t.r.Check {
+	switch {
+	case t.r.Check || !t.tests():
+	case len(t.cands) > 0:
 		out.tests = " The tests ran, as uses matched by name only remain, which the compile does not prove." + out.tests
+	default:
+		out.tests = stringsTested + out.tests
 	}
 	return out
+}
+
+// stringsTested says why tests ran after strings were edited.
+const stringsTested = " The tests ran, as strings were edited, which the compile does not prove."
+
+// testsSaid is what the edited members' tests said, as the answer says it after its proof (a
+// leading space, or a newline before a failed run's verdict).
+func (e *Engine) testsSaid(ctx context.Context, ts tested) string {
+	switch {
+	case ts.note != "":
+		return ts.note
+	case ts.passed && ts.run.Tests != nil && ts.run.Tests.Total > 0:
+		return fmt.Sprintf(" Tests of %s: %d passed (build #%d).", ts.label, ts.run.Tests.Passed, ts.run.BuildNumber)
+	case ts.passed:
+		return fmt.Sprintf(" No tests of %s ran (build #%d).", ts.label, ts.run.BuildNumber)
+	}
+	return fmt.Sprintf("\nThe tests of %s failed (the rename is kept: its proof holds, and a test may fail for a reason the rename did not cause):\n%s",
+		ts.label, e.verdictIn(ctx, ts.run))
 }
 
 // testsNotRun is the clause a kept refactoring's proof line ends with when no test ran: that the

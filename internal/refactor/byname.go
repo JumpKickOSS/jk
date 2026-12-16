@@ -5,13 +5,17 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/extract/templates"
+	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -92,13 +96,24 @@ func docFile(p string) bool {
 	return false
 }
 
-// maxInComments bounds the comment candidates of one rename: past it, a name is too common to be
-// read in prose.
-const maxInComments = 40
+// maxMentions bounds each kind of a rename's mentions (in comments, in strings): past it, a name is
+// too common to be read in prose or text, and the answer says more were not listed.
+const maxMentions = 40
 
-// inComments adds a declaration's own doc comment's leading name to the edits, and every other
-// place a comment or a document writes a renamed name as a use to the candidates (in comments).
-func (p *Plan) inComments(g *graph.Graph, fs *files, root string, rules map[string]*protocol.RefactorRules) {
+// mentionWant is one renamed declaration a rename looks for in comments and strings.
+type mentionWant struct {
+	rn    Rename
+	owner string // the declaring type's name, "" for a type (its name alone is the use) or a function
+	// qual is what qualifies a use in a string: the declaring type's name, a function's package's.
+	qual  string
+	decl  string // its declaring file
+	prose bool   // comments are read for it: a type, or a member of one
+}
+
+// mentions adds a declaration's own doc comment's leading name to the edits, and to the candidates
+// every other place a comment or a document writes a renamed name as a use (in comments) and every
+// place a string literal of a file jk parses does (in strings, stringUses).
+func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string]*protocol.RefactorRules) {
 	type key struct {
 		path      string
 		line, col int
@@ -122,24 +137,37 @@ func (p *Plan) inComments(g *graph.Graph, fs *files, root string, rules map[stri
 			}
 		}
 	}
-	type want struct {
-		rn    Rename
-		owner string // the declaring type's name, "" for a type: its name alone is the use
-		decl  string // its declaring file
+	renamed := map[string]bool{}
+	for _, rn := range p.Renames {
+		renamed[rn.Old] = true
 	}
-	var ws []want
+	var ws []mentionWant
 	for _, rn := range p.Renames {
 		if rn.Kind == graph.KindConstructor || rn.Name == rn.To {
 			continue
 		}
 		n, _ := g.Node(rn.Old)
-		w := want{rn: rn, decl: n.File}
-		if !isTypeKind(rn.Kind) {
-			if w.owner = ownerName(g, n); w.owner == "" {
-				continue // a function: its name alone in prose is too often something else
+		w := mentionWant{rn: rn, decl: n.File}
+		switch {
+		case isTypeKind(rn.Kind):
+			w.prose = true
+		case ownerName(g, n) != "":
+			w.owner = ownerName(g, n)
+			w.qual, w.prose = w.owner, true
+		case rn.Kind == graph.KindFunction || rn.Kind == graph.KindMethod:
+			// A function: its name alone in prose is too often something else, but a string writes it
+			// as a call (name(…)), or qualified by its package.
+			if parent, ok := g.Node(n.Parent); ok && parent.Kind == graph.KindModule {
+				w.qual = parent.Name
 			}
+		default:
+			continue // a local, a parameter, a variable: its name in text is no use of it
 		}
 		ws = append(ws, w)
+		if !w.prose {
+			continue
+		}
+		p.prose = true
 		// Its own doc comment.
 		for _, d := range declSpans(g, n) {
 			p.docLead(g, fs, n, d, rn, rulesFor(rules, rn.Old), func(s graph.Span) bool {
@@ -155,6 +183,22 @@ func (p *Plan) inComments(g *graph.Graph, fs *files, root string, rules map[stri
 	if len(ws) == 0 {
 		return
 	}
+	p.strs = true
+	// The files declaring another declaration of a renamed name: a string there writing the name
+	// unqualified may mean that one.
+	others := map[string]map[string]bool{}
+	for _, w := range ws {
+		if others[w.rn.Name] != nil {
+			continue
+		}
+		others[w.rn.Name] = map[string]bool{}
+		nodes, _ := g.Find(w.rn.Name, 0)
+		for _, nd := range nodes {
+			if nd.Name == w.rn.Name && nd.Kind != "" && nd.File != "" && !renamed[nd.ID] && nd.Kind != graph.KindParameter && !query.IsLocal(nd.ID) {
+				others[w.rn.Name][nd.File] = true
+			}
+		}
+	}
 	var paths []string
 	g.Nodes(func(n graph.Node) bool {
 		if n.Type == graph.FileNode && n.File != "" && (docFile(n.File) || n.Tier != graph.Outline) {
@@ -163,31 +207,174 @@ func (p *Plan) inComments(g *graph.Graph, fs *files, root string, rules map[stri
 		return true
 	})
 	slices.Sort(paths)
-	var found []Candidate
+	// Spellings in strings, found on the text first; a file holding one is parsed (below) for
+	// where its strings are.
+	type hit struct {
+		w    mentionWant
+		at   int
+		span graph.Span
+		bare bool
+	}
+	type parse struct {
+		path string
+		b    []byte
+		hits []hit
+	}
+	var prose []Candidate
+	var parses []parse
 	for _, f := range paths {
-		if len(found) >= maxInComments {
-			break
-		}
 		b := scanText(root, f)
 		if b == nil {
 			continue
 		}
 		for _, w := range ws {
+			if !w.prose {
+				continue
+			}
 			for _, s := range proseUses(b, w.rn.Name, w.owner, f == w.decl, docFile(f), opens) {
 				k := key{f, s.Start.Line, s.Start.Col}
 				if taken[k] {
 					continue
 				}
+				if len(prose) == maxMentions {
+					p.moreProse = true
+					break
+				}
 				taken[k] = true
 				line, _ := fs.line(f, s.Start.Line)
-				found = append(found, Candidate{Path: f, Span: s, Grade: graph.Inferred, Symbol: w.rn.Old, Line: line, Old: w.rn.Name, New: w.rn.To, Where: inComment})
+				prose = append(prose, Candidate{Path: f, Span: s, Grade: graph.Inferred, Symbol: w.rn.Old, Line: line, Old: w.rn.Name, New: w.rn.To, Where: inComment})
 			}
 		}
+		if !codeFile(g, f) {
+			continue
+		}
+		var starts []int
+		var hits []hit
+		for _, w := range ws {
+			for _, u := range stringUses(b, w.rn.Name, w.qual, isTypeKind(w.rn.Kind), f == w.decl, others[w.rn.Name][f]) {
+				if starts == nil {
+					starts = lineStarts(b)
+				}
+				s := graph.Span{Start: posOf(starts, u.at), End: posOf(starts, u.at+len(w.rn.Name))}
+				if !taken[key{f, s.Start.Line, s.Start.Col}] {
+					hits = append(hits, hit{w, u.at, s, u.bare})
+				}
+			}
+		}
+		if len(hits) > 0 {
+			parses = append(parses, parse{f, b, hits})
+		}
 	}
-	if len(found) > 0 {
-		p.Candidates = append(p.Candidates, found...)
+	// Where each such file's strings are, by its language's reader, the files read at once.
+	ranges := make([][]syntactic.Range, len(parses))
+	known := make([]bool, len(parses))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range min(runtime.GOMAXPROCS(0), len(parses)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				rs, ok, err := syntactic.StringRanges(parses[i].path, parses[i].b)
+				ranges[i], known[i] = rs, ok && err == nil
+			}
+		}()
+	}
+	for i := range parses {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	var strs []Candidate
+	for i, ps := range parses {
+		if !known[i] {
+			p.unread = append(p.unread, ps.path)
+			continue
+		}
+		for _, h := range ps.hits {
+			if !inRanges(ranges[i], h.at, h.at+len(h.w.rn.Name)) {
+				continue
+			}
+			k := key{ps.path, h.span.Start.Line, h.span.Start.Col}
+			if taken[k] {
+				continue
+			}
+			if len(strs) == maxMentions {
+				p.moreStrs = true
+				break
+			}
+			taken[k] = true
+			line, _ := fs.line(ps.path, h.span.Start.Line)
+			strs = append(strs, Candidate{Path: ps.path, Span: h.span, Grade: graph.Inferred, Symbol: h.w.rn.Old, Line: line, Old: h.w.rn.Name, New: h.w.rn.To, Where: inString, Bare: h.bare})
+		}
+	}
+	if len(prose)+len(strs) > 0 {
+		p.Candidates = append(append(p.Candidates, strs...), prose...)
 		numberCandidates(p.Candidates)
 	}
+}
+
+// inRanges reports whether [s, e) lies inside one of rs (sorted by start, not overlapping).
+func inRanges(rs []syntactic.Range, s, e int) bool {
+	i, _ := slices.BinarySearchFunc(rs, s, func(r syntactic.Range, at int) int {
+		if r.End <= at {
+			return -1
+		}
+		if r.Start > at {
+			return 1
+		}
+		return 0
+	})
+	return i < len(rs) && rs[i].Start <= s && e <= rs[i].End
+}
+
+// stringUse is a place text writes a renamed name as a use: its byte offset, and whether it is a
+// type's name as a word alone (listed after the qualified ones).
+type stringUse struct {
+	at   int
+	bare bool
+}
+
+// stringUses is every place in b, read as text, where name is written as a use the way a string
+// would write it: qualified as comments write it (Owner.name, owner.name, Owner#name; #name in the
+// declaring file, own; qualifiedBy), or as a call (name(…)); for a type, its name as a word. Never
+// within a longer name, and never qualified by another name (Journal.post when Ledger.post is
+// renamed). In a file declaring another declaration of the name (ambiguous) only the qualified
+// spellings are, since the name alone or its call may mean the other. qual is what qualifies it
+// (its type, a function's package; "" for none). Which of these are inside a string literal is the
+// caller's to say: this reads no syntax.
+func stringUses(b []byte, name, qual string, isType, own, ambiguous bool) []stringUse {
+	if !bytes.Contains(b, []byte(name)) {
+		return nil
+	}
+	var out []stringUse
+	for off := 0; ; {
+		j := bytes.Index(b[off:], []byte(name))
+		if j < 0 {
+			break
+		}
+		s, e := off+j, off+j+len(name)
+		off = e
+		if s > 0 && (nameByte(b[s-1]) || b[s-1] >= 0x80) || e < len(b) && (nameByte(b[e]) || b[e] >= 0x80) {
+			continue
+		}
+		dotted := s > 0 && (b[s-1] == '.' || b[s-1] == '#')
+		call := e < len(b) && b[e] == '('
+		switch {
+		case qualifiedBy(b[:s], qual, own):
+			out = append(out, stringUse{at: s})
+		case ambiguous:
+			// The name alone, or qualified by anything but its own, may mean the other declaration.
+		case isType:
+			// A type's name as a word, or qualified by its package (shop.Inventory).
+			out = append(out, stringUse{at: s, bare: !dotted && !call})
+		case dotted:
+			// Another name's member: Journal.post, inv.post.
+		case call:
+			out = append(out, stringUse{at: s})
+		}
+	}
+	return out
 }
 
 // docLead edits the doc comment above declaration d of n when it opens with rn's old name (the

@@ -175,3 +175,145 @@ func TestPropertyForm(t *testing.T) {
 		t.Error("no rules took a property form")
 	}
 }
+
+// How text writes a renamed name as a use where a string would: qualified as comments write it, or
+// called; a type's name as a word (bare) or qualified. Never inside a longer word, never another
+// type's member, and only qualified in a file declaring another declaration of the name.
+func TestStringUses(t *testing.T) {
+	cases := []struct {
+		name, body, word, qual string
+		isType, own, ambiguous bool
+		want                   []string // offset, "bare" for a type's word alone
+	}{
+		{"qualified", `"Ledger.post"`, "post", "Ledger", false, false, false, []string{"8"}},
+		{"lower-case owner", `"ledger.post failed"`, "post", "Ledger", false, false, false, []string{"8"}},
+		{"called", `"post(%d) = %v"`, "post", "Ledger", false, false, false, []string{"1"}},
+		{"format verb before it", `"%s.post(1)"`, "post", "Ledger", false, false, false, nil},
+		{"the letters inside a longer word", `"postal posting repost"`, "post", "Ledger", false, false, false, nil},
+		{"another type's member", `"Journal.post(1)"`, "post", "Ledger", false, false, false, nil},
+		{"a value's member", `"inv.post(1)"`, "post", "Ledger", false, false, false, nil},
+		{"the name alone", `"post it"`, "post", "Ledger", false, false, false, nil},
+		{"called, in a file declaring another post", `"post(1)"`, "post", "Ledger", false, false, true, nil},
+		{"qualified, in a file declaring another post", `"Ledger.post(1)"`, "post", "Ledger", false, false, true, []string{"8"}},
+		{"a function called and qualified by its package", `"Reserve(1)", "shop.Reserve(2)", "other.Reserve(3)"`, "Reserve", "shop", false, false, false, []string{"1", "20"}},
+		{"a type as a word, called, qualified", `"an Inventory", "Inventory(1)", "shop.Inventory", "Inventorying"`, "Inventory", "", true, false, false, []string{"4:bare", "17", "38"}},
+		{"a type's word in a file declaring another Inventory", `"an Inventory"`, "Inventory", "", true, false, true, nil},
+		{"#name in its own file", `"#post"`, "post", "Ledger", false, true, false, []string{"2"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			for _, u := range stringUses([]byte(c.body), c.word, c.qual, c.isType, c.own, c.ambiguous) {
+				s := fmt.Sprint(u.at)
+				if u.bare {
+					s += ":bare"
+				}
+				got = append(got, s)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// A rename lists the old name written as a use in a string literal of a file jk parses (Go,
+// Java, TypeScript: plain, raw, text block, template, format string) as a candidate in strings:
+// not a comment, an identifier, a template's substitution or a regular expression; not inside a
+// longer word; not another type's member; in a file declaring another post, only qualified. A
+// file whose strings no reader reads is said unread.
+func TestPlanInStrings(t *testing.T) {
+	const ledgerSrc = "package p\nclass Ledger {\n  void post() {}\n}\n"
+	const sLedger, sPost = "lang . . . p/Ledger#", "lang . . . p/Ledger#post()."
+	cases := []struct {
+		name, path, body string
+		others           bool // the file declares another post
+		want             []string
+		unread           bool
+	}{
+		{"go", "shop/shop_test.go",
+			"package shop\n\n// Ledger.post in a comment\nfunc TestX(t *testing.T) {\n\tt.Fatalf(\"post(%d) = %v\", 1, nil)\n\t_ = `raw\nLedger.post here`\n\t_ = \"postal\"\n\t_ = \"Journal.post(1)\"\n\t_ = \"post it\"\n\tpost := 'p'\n\t_ = post\n}\n",
+			false, []string{"shop/shop_test.go:5 post>record string named=false", "shop/shop_test.go:7 post>record string named=false", "shop/shop_test.go:3 post>record comment named=false"}, false},
+		{"go, a file declaring another post", "shop/journal.go",
+			"package shop\n\nfunc (j Journal) post(n int) error { return fmt.Errorf(\"post(%d): full; Ledger.post(%d) is not\", n, n) }\n",
+			true, []string{"shop/journal.go:3 post>record string named=false"}, false},
+		{"java", "src/LedgerTest.java",
+			"class LedgerTest {\n  void t() {\n    assertEquals(\"post(1)\", log);\n    String b = \"\"\"\n      Ledger.post\n      \"\"\";\n    String f = String.format(\"%s.post\", x);\n    char c = 'p'; // \"post(\" in a comment is none\n    String l = \"Ledger.postal\";\n  }\n}\n",
+			false, []string{"src/LedgerTest.java:3 post>record string named=false", "src/LedgerTest.java:5 post>record string named=false"}, false},
+		{"typescript", "src/ledger.test.ts",
+			"const a = `calls ${ledger.post(1)} then Ledger.post(`;\nconst b = 'post(';\nconst r = /Ledger.post(/;\n// post( in a comment\nconst c = \"repost(\";\n",
+			false, []string{"src/ledger.test.ts:1 post>record string named=false", "src/ledger.test.ts:2 post>record string named=false"}, false},
+		{"a language jk does not parse", "src/ledger.kt", "val s = \"Ledger.post\"\n", false, nil, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tr := &tree{t: t, root: t.TempDir()}
+			f := tr.file("p/Ledger.x", ledgerSrc, graph.Exact)
+			f.Decls = []graph.Decl{
+				{Symbol: sLedger, Kind: graph.KindType, Name: "Ledger", Span: span(ledgerSrc, 2, "Ledger", 0)},
+				{Symbol: sPost, Kind: graph.KindMethod, Name: "post", Parent: sLedger, Span: span(ledgerSrc, 3, "post", 0)},
+			}
+			f = tr.file(c.path, c.body, graph.Exact)
+			if c.others {
+				f.Decls = []graph.Decl{{Symbol: "lang . . . shop/Journal#post().", Kind: graph.KindMethod, Name: "post", Span: span(c.body, 3, "post", 0)}}
+			}
+			p, err := planRename(tr.graph(), tr.root, langRules, "Ledger.post", "record", noneBuilt, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := candidateSummary(p.Candidates); !slices.Equal(got, c.want) {
+				t.Errorf("candidates\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(c.want, "\n  "))
+			}
+			if got := len(p.unread) > 0; got != c.unread {
+				t.Errorf("unread %v, want %v", p.unread, c.unread)
+			}
+			if !p.strs || !p.prose {
+				t.Errorf("searched strings %v, comments %v", p.strs, p.prose)
+			}
+		})
+	}
+}
+
+// The answer lists strings apart, after the uses and before the comments, numbered in that order;
+// a type's name alone after its spellings as a use; also=strings takes them, never a grade.
+func TestStringCandidatesListedApart(t *testing.T) {
+	cs := []Candidate{
+		{Path: "b.x", Span: graph.SpanOn(1, 1, 2), Where: inComment},
+		{Path: "a.x", Span: graph.SpanOn(9, 1, 2), Where: inString, Bare: true},
+		{Path: "z.x", Span: graph.SpanOn(1, 1, 2), Where: inString},
+		{Path: "c.x", Span: graph.SpanOn(1, 1, 2), Grade: graph.Inferred},
+	}
+	numberCandidates(cs)
+	got := strings.Join(candidateLinesMore(cs, true, false), "\n")
+	want := "Matched by name only, not edited (1):\n  c1 inferred c.x:1  \nIn strings, not edited (the first 2; more not listed):\n  c2 string z.x:1  \n  c3 string a.x:9  \nIn comments, not edited (1):\n  c4 comment b.x:1  "
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	for also, ids := range map[string]string{"strings": "c2,c3", "inferred": "c1", "comments": "c4", "all": "c1,c2,c3,c4"} {
+		chosen, err := chooseAlso(cs, also)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range chosen {
+			got = append(got, c.ID)
+		}
+		if strings.Join(got, ",") != ids {
+			t.Errorf("also=%s took %v, want %s", also, got, ids)
+		}
+	}
+	form := callform.MCP
+	for _, c := range []struct {
+		left []Candidate
+		want string
+	}{
+		{cs[1:3], `Not done: the strings listed above still spell the old name; apply them with also="strings" (or ids).`},
+		{[]Candidate{cs[1], cs[3]}, `Not done: the strings and comments listed above still spell the old name; apply them with also="all" (or ids).`},
+		{[]Candidate{cs[3]}, `Not done: the comments listed above still name the old name; apply them with also="comments" (or ids).`},
+		{cs, `Not done: the uses listed above as c… were matched by name only and not edited`},
+	} {
+		if got := notDone(c.left, form, ""); !strings.HasPrefix(got, c.want) {
+			t.Errorf("got  %s\nwant %s", got, c.want)
+		}
+	}
+}
