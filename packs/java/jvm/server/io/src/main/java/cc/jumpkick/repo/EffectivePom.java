@@ -28,9 +28,9 @@ import org.jspecify.annotations.Nullable;
  * for its children and its parent's for its own dependencies. Empty for a jar POM, which nothing
  * inherits from; the same list as {@link #managedDependencies} when no entry spells a property.
  *
- * <p>{@code hostClassified} maps a dependency's {@code group:artifact} to the {@code ${...}}
- * expression its classifier was written as, for every dependency whose classifier a {@link
- * HostClassifiers host property} filled: the classifier in {@link #dependencies} is this machine's.
+ * <p>{@code platformClassified} maps a dependency's {@code group:artifact} to its classifier as a
+ * {@link HostClassifiers platform property} spells it, for every dependency whose classifier one
+ * filled: the classifier in {@link #dependencies} is the host's, and a lock takes every platform's.
  *
  * <p>{@code repositories} are the {@code <repositories>} this POM and its parents declare, nearest
  * first, for the resolver to consult for this POM's dependencies and theirs.
@@ -45,7 +45,7 @@ public record EffectivePom(
         List<Pom.Dep> managedDependencies,
         Set<String> importedManagedKeys,
         @Nullable Relocation relocation,
-        Map<String, String> hostClassified,
+        Map<String, PlatformClassifier> platformClassified,
         List<Pom.Repository> repositories,
         List<Pom.Dep> inheritedManaged,
         /** The POM's {@code <licenses>}, else the nearest parent's: Maven inherits them whole. */
@@ -92,10 +92,21 @@ public record EffectivePom(
         dependencies = List.copyOf(dependencies);
         managedDependencies = List.copyOf(managedDependencies);
         importedManagedKeys = Set.copyOf(importedManagedKeys);
-        hostClassified = Map.copyOf(hostClassified);
+        platformClassified = Map.copyOf(platformClassified);
         repositories = List.copyOf(repositories);
         inheritedManaged = List.copyOf(inheritedManaged);
         licenses = List.copyOf(licenses);
         inheritedImports = List.copyOf(inheritedImports);
+    }
+
+    /**
+     * A classifier written with a platform property: the expression as written ({@code
+     * ${javafx.platform}}) and its value per platform word ({@code darwin-arm64} → {@code
+     * mac-aarch64}); a platform it has no value for (OpenJFX on Windows on arm64) is absent.
+     */
+    public record PlatformClassifier(String expression, Map<String, String> byPlatform) {
+        public PlatformClassifier {
+            byPlatform = Map.copyOf(byPlatform);
+        }
     }
 }

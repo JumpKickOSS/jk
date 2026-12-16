@@ -15,6 +15,14 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   update <plugin>`, and a frozen lock that does not cover a declaration is refused naming `jk lock`.
   The SDK floor is no longer a set of `plugin`-scoped `[[artifact]]` rows. A project declaring
   `[java.plugins]` runs `jk lock` once (its frozen build says so).
+- A Java project's `jk-lock.toml` holds every platform's artifact of a dependency whose
+  classifier names the platform (OpenJFX, netty-tcnative's `${os.detected.classifier}`), each row
+  marked `platforms = [...]`: a lock made on Linux builds frozen on macOS and Windows, and a build
+  takes its own platform's jars. `[java.resolve] lock-platforms` narrows the platforms a lock
+  covers (all six by default); a frozen build on one it lacks fails naming the artifact and
+  `jk lock`. A lock of OpenJFX 27 asks Central 64 more requests and 37 MB more (the other
+  platforms' jars publish no `.sha256`); a project without such a dependency asks for nothing more.
+  Run `jk lock` in each project with a platform-classified dependency.
 - A sibling's edit no longer reloads the annotation processors of a module that finds them on its
   classpath (Lombok): a sibling ABI edit there took 159 ms and takes 80 ms. A save that renames a
   file over itself keeps the cached plan (a body edit in three members: 65 ms to 37 ms), a

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.entry;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
@@ -239,7 +240,11 @@ class ResolutionsTest {
         Members.Member enforced = solo(dir, "enforced", plat + ay);
         assertThat(MemberSolve.settings(enforced.build(), enforced.dir()))
                 .isEqualTo(new MemberSolve.Settings(
-                        PlatformPolicy.ENFORCED, UnmappedPolicy.MEDIATE, PomRepositoriesPolicy.USE, List.of()));
+                        PlatformPolicy.ENFORCED,
+                        UnmappedPolicy.MEDIATE,
+                        PomRepositoriesPolicy.USE,
+                        Platform.ALL,
+                        List.of()));
         assertThat(version(solve(repos, enforced), "org.demo:y")).isEqualTo("1.0");
         Members.Member floor = solo(dir, "floor", "[java.resolve]\nplatform = \"floor\"\n" + plat + ay);
         assertThat(version(solve(repos, floor), "org.demo:y")).isEqualTo("2.0");
@@ -304,8 +309,16 @@ class ResolutionsTest {
         Map<String, Object> root = J.obj(
                 "java",
                 J.obj(
-                        "repositories", J.obj("extra", J.obj("url", "https://extra.example/maven")),
-                        "resolve", J.obj("platform", "floor", "unmapped", "mediate")));
+                        "repositories",
+                        J.obj("extra", J.obj("url", "https://extra.example/maven")),
+                        "resolve",
+                        J.obj(
+                                "platform",
+                                "floor",
+                                "unmapped",
+                                "mediate",
+                                "lock-platforms",
+                                List.of("linux-amd64", "darwin-arm64"))));
         Map<String, Object> app =
                 J.obj("resolve", J.obj("unmapped", "strict"), "repositories", J.obj("fx", "https://fx.example/maven"));
         Map<String, Object> lib = J.obj("repositories", J.obj("libs", "https://libs.example/maven"));
@@ -315,7 +328,11 @@ class ResolutionsTest {
         Members.Member m = members.get("app");
         assertThat(MemberSolve.settings(members, m, m.build()))
                 .isEqualTo(new MemberSolve.Settings(
-                        PlatformPolicy.FLOOR, UnmappedPolicy.STRICT, PomRepositoriesPolicy.USE, List.of()));
+                        PlatformPolicy.FLOOR,
+                        UnmappedPolicy.STRICT,
+                        PomRepositoriesPolicy.USE,
+                        List.of(Platform.parse("linux-amd64"), Platform.parse("darwin-arm64")),
+                        List.of()));
         assertThat(MemberSolve.repositories(members, m, m.build()).repositories())
                 .extracting(r -> r.name())
                 .containsExactly("extra", "fx", "libs");

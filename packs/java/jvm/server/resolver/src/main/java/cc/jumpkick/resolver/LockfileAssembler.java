@@ -2,6 +2,7 @@
 package cc.jumpkick.resolver;
 
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
@@ -27,7 +28,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -48,6 +51,15 @@ final class LockfileAssembler {
     private final PlatformConstraints constraints;
     private final Map<String, List<String>> activatedFeatures;
     private Set<String> workspaceModules = Set.of();
+
+    /** The platform words a package is locked for, null for every platform's; see {@link #platforms}. */
+    private Function<String, @Nullable List<String>> platformsOf = pkg -> null;
+
+    /** The package keys the manifest declares: every platform's whatever else reaches them. */
+    private Set<String> declaredKeys = Set.of();
+
+    /** Rows of another platform that no repository publishes an artifact for, left out of the lock. */
+    private final Set<String> unpublished = ConcurrentHashMap.newKeySet();
 
     /**
      * @param reposFor the group a package's artifact is fetched from: {@code repos} plus the
@@ -74,6 +86,15 @@ final class LockfileAssembler {
     /** Packages the workspace builds: present in the graph so parents name them, never a lock row. */
     void workspaceModules(Set<String> gas) {
         this.workspaceModules = gas == null ? Set.of() : Set.copyOf(gas);
+    }
+
+    /**
+     * Which platforms take each package ({@link MavenPackageSource#platformsOf}): a row only edges
+     * whose classifier names the platform reach is marked with them, and its digest is the one the
+     * repository publishes when this host's build never takes it.
+     */
+    void platforms(Function<String, @Nullable List<String>> platformsOf) {
+        this.platformsOf = platformsOf;
     }
 
     /** Rows in declaration order: Maven rows first, then the file dependencies. */
@@ -126,12 +147,44 @@ final class LockfileAssembler {
             }
         }
 
+        Set<String> declared = new HashSet<>();
+        for (Scope scope : LockRoots.SCOPES) {
+            for (Dependency d : project.dependencies().of(scope)) declared.add(d.packageKey());
+        }
+        declaredKeys = declared;
         ArtifactMaterializer materializer =
                 new ArtifactMaterializer((mod, tags, abort) -> toArtifact(mod, tags, fallbackSource, abort), progress);
         Map<String, List<String>> addedByKey = solved.addedBy();
         for (Lockfile.Artifact row : materializer.materialize(new ArrayList<>(modByKey.entrySet()), tagsByKey)) {
+            if (unpublished.contains(row.name())) continue;
             List<String> addedBy = addedByKey.get(row.name());
             packages.add(addedBy == null ? row : row.withAddedBy(addedBy));
+        }
+        Map<String, List<String>> platformsByName = new HashMap<>();
+        for (Lockfile.Artifact row : packages) {
+            if (!row.platforms().isEmpty()) platformsByName.put(row.name(), row.platforms());
+        }
+        if (!unpublished.isEmpty() || !platformsByName.isEmpty()) {
+            // An edge onto another platform's artifact no repository publishes goes with its row: the
+            // platform's build finds no row for the edge and says so (FrozenCoverage). A platform's
+            // row keeps no edge onto another platform's (the POM its classified jars share names
+            // every platform's): no build takes both.
+            packages.replaceAll(row -> {
+                List<String> kept = new ArrayList<>(row.deps().size());
+                for (String dep : row.deps()) {
+                    int at = dep.lastIndexOf('@');
+                    String name = at < 0 ? dep : dep.substring(0, at);
+                    if (unpublished.contains(name)) continue;
+                    List<String> theirs = platformsByName.get(name);
+                    if (theirs != null
+                            && !row.platforms().isEmpty()
+                            && theirs.stream().noneMatch(row.platforms()::contains)) {
+                        continue;
+                    }
+                    kept.add(dep);
+                }
+                return kept.size() == row.deps().size() ? row : row.withDeps(kept);
+            });
         }
 
         for (Dependency dep : fileDeps) {
@@ -259,6 +312,10 @@ final class LockfileAssembler {
         // miss leaves the file-less row a BOM or aggregator is.
         boolean pomOnly = !kmpAlias && isPomOnlyPackage(coord, pomBuilder);
         boolean pomPackaged = !kmpAlias && !pomOnly && pomPackaged(coord, pomBuilder);
+        List<String> platforms = declaredKeys.contains(mod.module()) ? null : platformsOf.apply(mod.module());
+        if (platforms != null && !kmpAlias && !pomOnly) {
+            return platformRow(mod, coord, tags, platforms, group, abort);
+        }
         RepoGroup.RepoFetched hit = null;
         if (!kmpAlias && !pomOnly) hit = group.tryFetchArtifact(coord, abort).orElse(null);
         if (hit == null && pomPackaged) pomOnly = true;
@@ -330,6 +387,57 @@ final class LockfileAssembler {
                         null,
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilder));
+    }
+
+    /**
+     * The row of a package only {@code platforms} take. This host's build takes it: its artifact is
+     * downloaded, as every row's is. Another platform's: the digest its repository publishes beside
+     * it ({@code .sha256}) when there is one, else the artifact is downloaded to digest it. One no
+     * repository publishes is noted and left out ({@link #unpublished}): that platform's build lacks
+     * it, and says so.
+     */
+    private Lockfile.Artifact platformRow(
+            Resolution.ResolvedModule mod,
+            Coordinate coord,
+            EnumSet<Scope> tags,
+            List<String> platforms,
+            RepoGroup group,
+            BooleanSupplier abort)
+            throws IOException, InterruptedException {
+        String source;
+        String checksum;
+        Platform host = Platform.host();
+        Optional<RepoGroup.RepoPublished> published =
+                host != null && platforms.contains(host.word()) ? Optional.empty() : group.tryPublishedSha256(coord);
+        if (published.isPresent()) {
+            source = sourceOf(group, published.get().repo());
+            checksum = "sha256:" + published.get().sha256();
+        } else {
+            RepoGroup.RepoFetched hit = group.tryFetchArtifact(coord, abort).orElse(null);
+            if (hit == null) {
+                unpublished.add(mod.module());
+                Log.info("no repository publishes " + coord + " (for " + String.join(", ", platforms)
+                        + "); the lock holds no row for it");
+                return new Lockfile.Artifact(mod.module(), mod.version(), "", null, null, List.of());
+            }
+            source = sourceOf(group, hit.repo());
+            checksum = "sha256:" + hit.fetched().sha256();
+        }
+        if (tags.isEmpty()) tags = EnumSet.of(Scope.MAIN);
+        return new Lockfile.Artifact(
+                        mod.module(),
+                        mod.version(),
+                        source,
+                        checksum,
+                        null,
+                        new ArrayList<>(tags),
+                        mod.deps(),
+                        constraints.pinnedBy(coord.group() + ":" + coord.artifact(), mod.version()),
+                        null,
+                        null,
+                        mod.excluded())
+                .withLicenses(licensesOf(coord, pomBuilderFor.apply(mod.module())))
+                .withPlatforms(platforms);
     }
 
     /** The licences {@code coord}'s effective POM declares, as SPDX ids where they map; null when it cannot be read. */

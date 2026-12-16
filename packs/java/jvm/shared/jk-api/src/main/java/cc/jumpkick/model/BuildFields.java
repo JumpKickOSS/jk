@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.model;
 
+import cc.jumpkick.host.Platform;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -55,6 +56,7 @@ final class BuildFields {
     PlatformPolicy platformPolicy;
     UnmappedPolicy unmappedPolicy;
     PomRepositoriesPolicy pomRepositories;
+    List<Platform> lockPlatforms;
     List<EnvDecl> testEnv;
     List<String> testTools;
     TestJvm testJvm;
@@ -123,6 +125,7 @@ final class BuildFields {
         platformPolicy = b.platformPolicy();
         unmappedPolicy = b.unmappedPolicy();
         pomRepositories = b.pomRepositories();
+        lockPlatforms = b.lockPlatforms();
         testEnv = b.testEnv();
         testTools = b.testTools();
         testJvm = b.testJvm();
@@ -178,6 +181,7 @@ final class BuildFields {
                 platformPolicy,
                 unmappedPolicy,
                 pomRepositories,
+                lockPlatforms,
                 testEnv,
                 testTools,
                 testJvm,

@@ -3,6 +3,7 @@ package cc.jumpkick.resolver;
 
 import cc.jumpkick.cache.LockTimings;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
@@ -71,6 +72,9 @@ public final class LockOrchestrator {
     private UnmappedPolicy unmappedPolicy = UnmappedPolicy.MEDIATE;
 
     private PomRepositoriesPolicy pomRepositories = PomRepositoriesPolicy.USE;
+
+    /** The platforms the lock covers; see {@link #withLockPlatforms}. */
+    private List<Platform> lockPlatforms = Platform.ALL;
 
     /** Whether each root's exact pin reads as a floor the graph may raise; see {@link #withPinsAsFloors}. */
     private boolean pinsAsFloors;
@@ -337,6 +341,16 @@ public final class LockOrchestrator {
     /** Whether repositories a dependency's POM declares are consulted (see {@link PomRepositoriesPolicy}). */
     public LockOrchestrator withPomRepositories(PomRepositoriesPolicy policy) {
         if (policy != null) this.pomRepositories = policy;
+        return this;
+    }
+
+    /**
+     * The platforms the lock covers ({@link Platform#ALL} unless the manifest narrows them): a
+     * dependency whose classifier a POM spells with a platform property locks one row per platform's
+     * artifact, each marked with the platforms that take it.
+     */
+    public LockOrchestrator withLockPlatforms(List<Platform> platforms) {
+        if (!platforms.isEmpty()) this.lockPlatforms = List.copyOf(platforms);
         return this;
     }
 
@@ -982,6 +996,7 @@ public final class LockOrchestrator {
             sharedSource.setFloorVersions(floors);
             sharedSource.setPinOrigins(constraints.pinOrigins());
             sharedSource.setPomRepositories(pomRepositories);
+            sharedSource.setLockPlatforms(lockPlatforms);
         }
 
         progress.graphPhase(roots.declaredCount());
@@ -1012,7 +1027,7 @@ public final class LockOrchestrator {
         for (String line : scopeSolves.overrides()) observer.onOverride(line);
         if (sharedSource != null) {
             for (String line : sharedSource.governingOverrides()) observer.onOverride(line);
-            for (String line : sharedSource.hostClassifierNotes()) observer.onNote(line);
+            for (String line : sharedSource.platformNotes()) observer.onNote(line);
             for (String line : sharedSource.workspaceSubstitutionNotes()) observer.onNote(line);
             declaredRepositories.putAll(sharedSource.declaredRepositoriesByUrl());
         }
@@ -1108,7 +1123,10 @@ public final class LockOrchestrator {
                 solve.source() != null ? solve.source()::pomBuilderFor : pkg -> pomBuilder;
         LockfileAssembler assembler = new LockfileAssembler(
                 repos, reposFor, solve.kmp(), pomBuilderFor, solve.constraints(), activatedFeatures);
-        if (solve.source() != null) assembler.workspaceModules(solve.source().workspaceModules());
+        if (solve.source() != null) {
+            assembler.workspaceModules(solve.source().workspaceModules());
+            assembler.platforms(solve.source()::platformsOf);
+        }
         return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), jkVersion, progress);
     }
 }

@@ -4,6 +4,7 @@ package cc.jumpkick.config;
 import static cc.jumpkick.config.JkBuildParser.*;
 import static cc.jumpkick.config.TomlTableReader.*;
 
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DebugInfo;
 import cc.jumpkick.model.Dependency;
@@ -339,6 +340,7 @@ public final class ManifestBuild {
                     policies.platform(),
                     policies.unmapped(),
                     policies.pomRepositories(),
+                    policies.lockPlatforms(),
                     List.of(),
                     List.of(),
                     TestJvm.EMPTY,
@@ -393,6 +395,7 @@ public final class ManifestBuild {
                 policies.platform(),
                 policies.unmapped(),
                 policies.pomRepositories(),
+                policies.lockPlatforms(),
                 List.of(),
                 s.testTools,
                 new TestJvm(
@@ -424,11 +427,15 @@ public final class ManifestBuild {
     }
 
     /** The keys {@code [resolve]} may carry; the schema names exactly these. */
-    public static final List<String> RESOLVE_KEYS = List.of("platform", "unmapped", "pom-repositories");
+    public static final List<String> RESOLVE_KEYS =
+            List.of("platform", "unmapped", "pom-repositories", "lock-platforms");
 
     /** The {@code [resolve]} policies, at their defaults when the table or key is absent. */
     private record ResolvePolicies(
-            PlatformPolicy platform, UnmappedPolicy unmapped, PomRepositoriesPolicy pomRepositories) {}
+            PlatformPolicy platform,
+            UnmappedPolicy unmapped,
+            PomRepositoriesPolicy pomRepositories,
+            List<Platform> lockPlatforms) {}
 
     private static ResolvePolicies resolvePolicies(@Nullable TomlTable resolve) {
         PlatformPolicy platformPolicy = PlatformPolicy.ENFORCED;
@@ -470,7 +477,36 @@ public final class ManifestBuild {
                 throw new JkBuildParseException("[resolve].pom-repositories: " + e.getMessage());
             }
         }
-        return new ResolvePolicies(platformPolicy, unmappedPolicy, pomRepositories);
+        return new ResolvePolicies(platformPolicy, unmappedPolicy, pomRepositories, lockPlatforms(resolve));
+    }
+
+    /**
+     * {@code [resolve] lock-platforms}: the platforms a lock covers, as {@code <os>-<arch>} words
+     * ({@code linux-amd64}, {@code darwin-arm64}); every release platform when absent. An empty list
+     * or an unknown or repeated word is refused, naming the words there are.
+     */
+    private static List<Platform> lockPlatforms(@Nullable TomlTable resolve) {
+        if (resolve == null || !resolve.contains("lock-platforms")) return Platform.ALL;
+        String where = "[resolve].lock-platforms";
+        if (!(resolve.get("lock-platforms") instanceof TomlArray array) || array.isEmpty()) {
+            throw new JkBuildParseException(
+                    where + " must be a non-empty array of platforms (" + Platform.words(Platform.ALL) + ")");
+        }
+        List<Platform> out = new ArrayList<>();
+        for (int i = 0; i < array.size(); i++) {
+            if (!(array.get(i) instanceof String word)) {
+                throw new JkBuildParseException(where + " must hold strings (" + Platform.words(Platform.ALL) + ")");
+            }
+            Platform platform;
+            try {
+                platform = Platform.parse(word);
+            } catch (IllegalArgumentException e) {
+                throw new JkBuildParseException(where + ": " + e.getMessage());
+            }
+            if (out.contains(platform)) throw new JkBuildParseException(where + " names " + word + " twice");
+            out.add(platform);
+        }
+        return List.copyOf(out);
     }
 
     /** The keys one {@code [dev.sidecars.<name>]} table may carry; the schema names exactly these. */

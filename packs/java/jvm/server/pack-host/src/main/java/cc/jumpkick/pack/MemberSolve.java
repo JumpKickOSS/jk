@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PlatformPolicy;
@@ -29,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * What one member's solve is handed besides its manifest and repositories, as jk's {@code
  * LockPipeline} hands it to the solver: the {@code [resolve]} policies (platform pins exact or
  * floors, unmapped fills mediated or exact, the repositories a dependency's POM names used or
- * ignored), the conditional dependencies of the plugins active in the member, and the compiler
+ * ignored, the platforms the lock covers), the conditional dependencies of the plugins active in the member, and the compiler
  * versions the lock pins, which the injected stdlibs follow exactly (a floating {@code kotlin =
  * "2.4"} resolved to one release, a version below jk's floor raised to it, a platform's Kotlin
  * family moved to the compiler's). Each left at the solver's default was a lock that differed from
@@ -45,6 +46,7 @@ final class MemberSolve {
             PlatformPolicy platform,
             UnmappedPolicy unmapped,
             PomRepositoriesPolicy pomRepositories,
+            List<Platform> lockPlatforms,
             List<ConditionalDependencies.Rule> conditional) {}
 
     /** {@code eff}'s settings, for the member in {@code dir}. */
@@ -53,6 +55,7 @@ final class MemberSolve {
                 eff.build().platformPolicy(),
                 eff.build().unmappedPolicy(),
                 eff.build().pomRepositories(),
+                eff.build().lockPlatforms(),
                 conditionalRules(eff, dir));
     }
 
@@ -73,6 +76,9 @@ final class MemberSolve {
                 mine.containsKey("pom-repositories")
                         ? own.pomRepositories()
                         : root.build().pomRepositories(),
+                mine.containsKey("lock-platforms")
+                        ? own.lockPlatforms()
+                        : root.build().lockPlatforms(),
                 own.conditional());
     }
 
@@ -151,6 +157,7 @@ final class MemberSolve {
                 .withPlatformPolicy(s.platform())
                 .withUnmappedPolicy(s.unmapped())
                 .withPomRepositories(s.pomRepositories())
+                .withLockPlatforms(s.lockPlatforms())
                 .withToolVersions(tools);
     }
 

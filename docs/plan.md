@@ -310,6 +310,30 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**A lock covers every platform, branch `tk-lock-platforms` (JK-SC8V9, 2026-12-16).** A Java
+member's `jk-lock.toml` pinned the locking host's artifact of a dependency whose classifier a POM
+spells with a platform property (`${javafx.platform}`, `${os.detected.classifier}`), as jk 0.60.0
+did, so a lock made on Linux ran Linux natives on a Mac. Now the effective POM values such a
+classifier for each platform (`EffectivePom.platformClassified`, `HostClassifiers.properties(Platform)`),
+the solve expands the edge once per classifier the lock's platforms give it (`MavenPackageSource`,
+`PubGrubResolver`), and each such row carries `platforms = [...]` (`Lockfile.Artifact.platforms`),
+its edges onto other platforms' rows dropped. `cc.jumpkick.host.Platform` is the vocabulary
+(`linux|darwin|windows`-`amd64|arm64`, `JK_PACK_JAVA_PLATFORM` sets it for a test), the
+classpath walk passes over rows another platform takes (`ClasspathResolver.selected`),
+`FrozenCoverage.missingPlatform` refuses a frozen build on a platform the lock has no row for, and
+`[java.resolve] lock-platforms` narrows the set (all six by default; `docs/manifest.md`). Another
+platform's row pins the repository's `.sha256` without the jar, the jar downloaded when there is
+none (OpenJFX, netty publish none). Plugin tools (`[[tool]]`, `Interpolation.Host.LOCKED`) follow
+`Platform.ALL` and gained `windows-arm64`. Cold `jk lock` through a counting proxy to Central,
+three alternated runs: commons-lang3 and jackson-databind 163 requests and 5.3 MB before and after,
+1.9–2.1 s both; OpenJFX 27 (controls, fxml) 146 → 210 requests, 11.0 → 48.2 MB, 2.1–2.7 → 3.7 s
+(18 → 34 rows). Tests: `LockPlatformsTest`, `PlatformTest`, `FrozenCoverageTest`,
+`ClasspathResolverTest`, `LockfileRoundTripTest`, `JkBuildParserProjectTest`, e2e
+`TestJavaLockCoversEveryPlatform` (a Linux lock run as darwin-arm64 and windows-amd64; a narrowed
+lock refused). Not verified on a real Mac or Windows host; Gradle module metadata variants by
+operating system (`org.gradle.native.operatingSystem`) are not read, and a `jk.toml` dependency's
+own `classifier` stays one word.
+
 **signature on the default list, branch `tk-sig-first-class` (2026-12-16).** The default
 tools/list is build, usages, rename, signature, skill, call: `signature` is called by its own name,
 as rename is, and `call`/`skill` reach the rest (move, find, read, …). `signature` is listed only

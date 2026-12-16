@@ -5,6 +5,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.HeldOpen;
+import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.ConnectFaults;
 import cc.jumpkick.http.SafeUri;
@@ -489,6 +490,36 @@ public final class RepoGroup {
         }
         return found;
     }
+
+    /**
+     * The SHA-256 a repository of this group publishes beside {@code coord}'s artifact, read without
+     * the artifact ({@link MavenRepo#publishedSha256}): the repository that served its POM when known,
+     * else each that serves its version, in order. Empty when none publishes one; a repository that
+     * does not answer is passed over, and the caller downloads the artifact instead.
+     */
+    public Optional<RepoPublished> tryPublishedSha256(Coordinate coord) throws InterruptedException {
+        MavenRepo holder = pomHolder(coord);
+        List<MavenRepo> candidates = new ArrayList<>();
+        if (holder != null) {
+            candidates.add(holder);
+        } else {
+            for (MavenRepo repo : repos) {
+                if (!isLocalInstall(repo) && repo.serves(coord.version())) candidates.add(repo);
+            }
+        }
+        for (MavenRepo repo : candidates) {
+            try {
+                Optional<String> hex = repo.publishedSha256(coord);
+                if (hex.isPresent()) return Optional.of(new RepoPublished(repo, hex.get()));
+            } catch (IOException e) {
+                Log.debug("no published checksum of " + coord + " from " + repo.name(), e);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** A digest {@code repo} publishes for an artifact this group did not download. */
+    public record RepoPublished(MavenRepo repo, String sha256) {}
 
     /**
      * The repository that served {@code coord}'s POM through this group, when the process memo still

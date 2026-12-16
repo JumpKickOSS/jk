@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.JkBuild;
@@ -8,9 +9,13 @@ import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,8 +27,10 @@ import org.jspecify.annotations.Nullable;
  * completes it.
  *
  * <p>What is checked costs a walk of the lock's rows: every artifact a row depends on has a row,
- * every declared plugin has its {@code [[plugin]]} row at the bytes it declares with its closure,
- * and every closure a carried plugin resolves for the lock (Quarkus's extensions' deployment
+ * every edge whose classifier names the platform has a row for the platform this host builds for
+ * (a lock covers the platforms its manifest names, every release platform by default), every
+ * declared plugin has its {@code [[plugin]]} row at the bytes it declares with its closure, and
+ * every closure a carried plugin resolves for the lock (Quarkus's extensions' deployment
  * closure) has its {@code [[tool]]} row.
  */
 final class FrozenCoverage {
@@ -37,6 +44,7 @@ final class FrozenCoverage {
      */
     static @Nullable String gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
         String row = missingRow(lock, siblings);
+        if (row == null) row = missingPlatform(lock, Platform.host());
         if (row == null) row = missingPlugin(lock, eff, dir);
         if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
         List<PluginContributions.LockClosureDep> carried = new ArrayList<>();
@@ -69,6 +77,39 @@ final class FrozenCoverage {
                 String name = at < 0 ? dep : dep.substring(0, at);
                 if (names.contains(name) || siblings.contains(ga(name))) continue;
                 return "it has no row for " + ga(name) + ", which " + ga(a.name()) + " " + a.version() + " depends on";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The first edge whose classifier names the platform that has no row for {@code host}, said, or
+     * null: a row's edges onto another platform-marked artifact of one {@code group:artifact} hold
+     * one for each platform the lock covers, and the host's is missing when the lock was made for
+     * other platforms ({@code [java.resolve] lock-platforms}) or no repository publishes it.
+     */
+    static @Nullable String missingPlatform(Lockfile lock, @Nullable Platform host) {
+        Map<String, Lockfile.Artifact> byName = new HashMap<>();
+        for (Lockfile.Artifact a : lock.artifacts()) byName.put(a.name(), a);
+        String word = host == null ? null : host.word();
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            if (!a.takenOn(word)) continue;
+            // group:artifact → the platforms its platform-marked rows among a's edges cover
+            Map<String, Set<String>> covered = new TreeMap<>();
+            for (String dep : a.deps()) {
+                int at = dep.lastIndexOf('@');
+                Lockfile.Artifact target = byName.get(at < 0 ? dep : dep.substring(0, at));
+                if (target == null || target.platforms().isEmpty()) continue;
+                covered.computeIfAbsent(ga(target.name()), k -> new TreeSet<>()).addAll(target.platforms());
+            }
+            for (var e : covered.entrySet()) {
+                if (word != null && e.getValue().contains(word)) continue;
+                String which = word == null
+                        ? "this host is no platform a lock covers (" + Platform.words(Platform.ALL) + "), and"
+                        : "it holds no " + word + " artifact of";
+                return which + " " + e.getKey() + ", which " + ga(a.name()) + " " + a.version()
+                        + " depends on per platform (it holds " + String.join(", ", e.getValue())
+                        + "'s; [java.resolve] lock-platforms names the platforms a lock covers)";
             }
         }
         return null;

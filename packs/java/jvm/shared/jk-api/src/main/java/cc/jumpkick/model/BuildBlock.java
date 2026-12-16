@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.model;
 
+import cc.jumpkick.host.Platform;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -137,6 +138,11 @@ public record BuildBlock(
          * consulted. Default {@link PomRepositoriesPolicy#USE}.
          */
         PomRepositoriesPolicy pomRepositories,
+        /**
+         * {@code [resolve] lock-platforms}: the platforms a lock covers, each holding its own row of a
+         * dependency whose classifier names the platform. Default {@link Platform#ALL}.
+         */
+        List<Platform> lockPlatforms,
         /**
          * {@code [test] env} — what every forked test JVM's environment gets, in the order the
          * manifest lists it. Test-scoped like {@code testPluginJars}, hence its home here.
@@ -286,6 +292,7 @@ public record BuildBlock(
             PlatformPolicy.ENFORCED,
             UnmappedPolicy.MEDIATE,
             PomRepositoriesPolicy.USE,
+            Platform.ALL,
             List.of(),
             List.of(),
             TestJvm.EMPTY,
@@ -338,6 +345,7 @@ public record BuildBlock(
         platformPolicy = platformPolicy == null ? PlatformPolicy.ENFORCED : platformPolicy;
         unmappedPolicy = unmappedPolicy == null ? UnmappedPolicy.MEDIATE : unmappedPolicy;
         pomRepositories = pomRepositories == null ? PomRepositoriesPolicy.USE : pomRepositories;
+        lockPlatforms = lockPlatforms == null || lockPlatforms.isEmpty() ? Platform.ALL : List.copyOf(lockPlatforms);
         testEnv = testEnv == null ? List.of() : List.copyOf(testEnv);
         testTools = testTools == null ? List.of() : List.copyOf(testTools);
         testJvm = testJvm == null ? TestJvm.EMPTY : testJvm;

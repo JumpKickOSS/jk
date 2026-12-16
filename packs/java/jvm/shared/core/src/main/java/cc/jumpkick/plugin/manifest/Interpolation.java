@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.manifest;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.host.Os;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.Project;
 import java.util.ArrayList;
@@ -141,17 +142,20 @@ public final class Interpolation {
      */
     public record Host(String os, String osArch) {
 
-        /** The platforms a lock pins a host-following tool for. */
-        public static final List<Host> LOCKED = List.of(
-                new Host("linux", "linux-x86_64"),
-                new Host("linux", "linux-aarch_64"),
-                new Host("osx", "osx-x86_64"),
-                new Host("osx", "osx-aarch_64"),
-                new Host("windows", "windows-x86_64"));
+        /** The platforms a lock pins a host-following tool for: every one a lock covers ({@link Platform#ALL}). */
+        public static final List<Host> LOCKED =
+                Platform.ALL.stream().map(Host::of).toList();
 
-        /** This machine. */
+        /** This machine: the platform it builds for ({@link Platform#host}), else as it reports itself. */
         public static Host current() {
-            return new Host(hostOs(), hostOsArch());
+            Platform platform = Platform.host();
+            return platform != null ? of(platform) : new Host(hostOs(), hostOsArch());
+        }
+
+        /** {@code platform} in protoc's words ({@code darwin-arm64} → {@code osx}, {@code osx-aarch_64}). */
+        public static Host of(Platform platform) {
+            String os = "darwin".equals(platform.os()) ? "osx" : platform.os();
+            return new Host(os, os + "-" + ("arm64".equals(platform.arch()) ? "aarch_64" : "x86_64"));
         }
     }
 

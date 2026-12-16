@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.Dependency;
@@ -363,6 +364,19 @@ class JkBuildRendererTest {
                 .doesNotContain("platform =");
         assertThat(ManifestTranslation.parse(ignoring).build().pomRepositories())
                 .isEqualTo(PomRepositoriesPolicy.IGNORE);
+        assertThat(ignoring).doesNotContain("lock-platforms");
+
+        String narrowed = JkBuildRenderer.render(ManifestTranslation.parse("""
+                group = "com.example"
+                name = "widget"
+                version = "1.0.0"
+
+                [java.resolve]
+                lock-platforms = ["linux-amd64", "darwin-arm64"]
+                """));
+        assertThat(narrowed).contains("[java.resolve]\nlock-platforms = [\"linux-amd64\", \"darwin-arm64\"]");
+        assertThat(ManifestTranslation.parse(narrowed).build().lockPlatforms())
+                .containsExactly(Platform.parse("linux-amd64"), Platform.parse("darwin-arm64"));
     }
 
     @Test

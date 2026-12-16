@@ -4,6 +4,7 @@ package cc.jumpkick.repo;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.http.CentralMirror;
@@ -17,6 +18,7 @@ import cc.jumpkick.util.StoreWriteGate;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -655,6 +657,21 @@ public final class MavenRepo {
         boolean force = SessionContext.current().config().forceOr(false);
         if (force) return Optional.empty();
         return mirrored(coord, MavenLayout.artifactPath(coord), Leg.ARTIFACT, expectedSha256, abort);
+    }
+
+    /**
+     * The SHA-256 this repository publishes beside {@code coord}'s artifact (its {@code .sha256}),
+     * read without the artifact: what a lock row of another platform's artifact pins, which this
+     * host never runs. Empty when the repository publishes none, and for a {@code file:} or offline
+     * repository, whose artifact is read instead.
+     */
+    public Optional<String> publishedSha256(Coordinate coord) throws IOException, InterruptedException {
+        if (local() || offlineRemote()) return Optional.empty();
+        reachability.refuseIfUnreachable();
+        URI uri = fetchBase.resolve(sourcePath(MavenLayout.artifactPath(coord)) + ".sha256");
+        Optional<RepoTransport.Answer> answer =
+                DownloadLeg.rateLimited(uri, () -> transport.fetchAnswer(uri, credential));
+        return answer.flatMap(a -> Hashing.checksumFromSidecar(new String(a.body(), StandardCharsets.UTF_8), 64));
     }
 
     /**

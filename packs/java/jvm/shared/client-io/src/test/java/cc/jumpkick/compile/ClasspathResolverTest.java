@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -16,6 +17,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -214,6 +216,42 @@ class ClasspathResolverTest {
         assertThat(closure)
                 .containsExactly(
                         app.toAbsolutePath().normalize(), lib.toAbsolutePath().normalize());
+    }
+
+    /** A row only other platforms take is never on this host's classpath; the host's own is. */
+    @Test
+    void a_classpath_holds_this_platforms_row_and_no_other(@TempDir Path tempDir) throws Exception {
+        String host = Objects.requireNonNull(Platform.host()).word();
+        String other = host.equals("linux-amd64") ? "darwin-arm64" : "linux-amd64";
+        Path fx = putJar(tempDir, "com/foo/fx/1.0/fx-1.0.jar", "fx");
+        Path mine = putJar(tempDir, "com/foo/fx/1.0/fx-1.0-mine.jar", "mine");
+        Path theirs = putJar(tempDir, "com/foo/fx/1.0/fx-1.0-theirs.jar", "theirs");
+        Lockfile lock = new Lockfile(
+                Lockfile.CURRENT_VERSION,
+                "jk test",
+                Lockfile.RESOLUTION_ALGORITHM,
+                List.of(
+                        pkg(
+                                "com.foo:fx:jar:",
+                                "1.0",
+                                "sha256:" + Hashing.sha256Hex(fx),
+                                List.of("com.foo:fx:jar:mine@1.0", "com.foo:fx:jar:theirs@1.0")),
+                        pkg("com.foo:fx:jar:mine", "1.0", "sha256:" + Hashing.sha256Hex(mine), List.of())
+                                .withPlatforms(List.of(host)),
+                        pkg("com.foo:fx:jar:theirs", "1.0", "sha256:" + Hashing.sha256Hex(theirs), List.of())
+                                .withPlatforms(List.of(other))));
+        JkBuild module = JkBuildParser.parse("""
+                name = "m"
+                [dependencies]
+                fx = { group = "com.foo", version = "1.0" }
+                """);
+
+        ClasspathResolver resolver = new ClasspathResolver(tempDir);
+        assertThat(resolver.classpathFor(lock, ClasspathResolver.RUNTIME, false, module, tempDir.resolve("m")))
+                .containsExactly(
+                        fx.toAbsolutePath().normalize(), mine.toAbsolutePath().normalize());
+        assertThat(resolver.classpathFor(lock, ClasspathResolver.RUNTIME))
+                .doesNotContain(theirs.toAbsolutePath().normalize());
     }
 
     /**

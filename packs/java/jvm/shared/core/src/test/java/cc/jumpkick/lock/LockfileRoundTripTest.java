@@ -301,6 +301,58 @@ class LockfileRoundTripTest {
                 .isEmpty();
     }
 
+    /** A row only some platforms take says which; a row every platform takes says nothing. */
+    @Test
+    void platforms_round_trip_sorted_and_survive_every_with() {
+        Lockfile original = new Lockfile(
+                Lockfile.CURRENT_VERSION,
+                "jk 0.73.0",
+                Lockfile.RESOLUTION_ALGORITHM,
+                List.of(
+                        new Lockfile.Artifact(
+                                        "org.openjfx:javafx-graphics:jar:mac-aarch64",
+                                        "27.0.1",
+                                        "central+https://repo.maven.apache.org/maven2/",
+                                        "sha256:0123abcd",
+                                        null,
+                                        List.of(Scope.MAIN),
+                                        List.of())
+                                .withPlatforms(List.of("darwin-arm64", "darwin-amd64")),
+                        new Lockfile.Artifact(
+                                "org.openjfx:javafx-graphics:jar:",
+                                "27.0.1",
+                                "central+https://repo.maven.apache.org/maven2/",
+                                "sha256:4567abcd",
+                                null,
+                                List.of(Scope.MAIN),
+                                List.of())));
+
+        String rendered = LockfileWriter.render(original);
+        assertThat(rendered).contains("platforms = [\"darwin-amd64\", \"darwin-arm64\"]\n");
+        assertThat(rendered.split("platforms = ", -1)).hasSize(2);
+
+        List<Lockfile.Artifact> parsed = LockfileReader.parse(rendered).artifacts();
+        Lockfile.Artifact mac = parsed.stream()
+                .filter(a -> a.name().endsWith(":mac-aarch64"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(mac.platforms()).containsExactly("darwin-amd64", "darwin-arm64");
+        assertThat(mac.withScopes(List.of(Scope.TEST))
+                        .withLicenses(List.of("MIT"))
+                        .withDeps(List.of("g:a:jar:@1"))
+                        .platforms())
+                .isEqualTo(mac.platforms());
+        assertThat(mac.takenOn("darwin-arm64")).isTrue();
+        assertThat(mac.takenOn("linux-amd64")).isFalse();
+        assertThat(mac.takenOn(null)).isFalse();
+        Lockfile.Artifact plain = parsed.stream()
+                .filter(a -> a.name().endsWith(":jar:"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(plain.platforms()).isEmpty();
+        assertThat(plain.takenOn(null)).isTrue();
+    }
+
     @Test
     void added_by_lines_round_trip_sorted() {
         Lockfile original = new Lockfile(

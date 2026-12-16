@@ -407,6 +407,7 @@ public final class LockPipeline {
                 .withPlatformPolicy(policy.platform())
                 .withUnmappedPolicy(pathPrep.project().build().unmappedPolicy())
                 .withPomRepositories(pathPrep.project().build().pomRepositories())
+                .withLockPlatforms(pathPrep.project().build().lockPlatforms())
                 .withPinsAsFloors(policy.pinsAsFloors())
                 .withConditionalDependencies(conditionalRules(pathPrep.project()));
         if (rounds != null) orchestrator.withRounds(rounds);

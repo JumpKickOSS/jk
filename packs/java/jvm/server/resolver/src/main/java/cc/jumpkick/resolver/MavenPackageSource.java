@@ -3,6 +3,7 @@ package cc.jumpkick.resolver;
 
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.InFlightRequests;
 import cc.jumpkick.http.SafeUri;
@@ -160,8 +161,20 @@ public final class MavenPackageSource implements PackageSource {
     /** The versions an earlier graph fixed on this graph's classpath (see {@link GoverningVersions}). */
     private final GoverningVersions governing = new GoverningVersions();
 
-    /** One sentence per edge whose classifier reads the running host; see {@link #hostClassifierNotes}. */
-    private final Set<String> hostClassifierNotes = ConcurrentHashMap.newKeySet();
+    /** The platforms an edge whose classifier names the platform is expanded for; see {@link #setLockPlatforms}. */
+    private volatile List<Platform> lockPlatforms = Platform.ALL;
+
+    /**
+     * Package key → the platforms whose edges reached it, for every package an edge whose classifier
+     * names the platform reached; see {@link #platformsOf}.
+     */
+    private final Map<String, Set<String>> platformReached = new ConcurrentHashMap<>();
+
+    /** Package keys any other edge reached: such a package is every platform's. */
+    private final Set<String> plainReached = ConcurrentHashMap.newKeySet();
+
+    /** One sentence per platform edge that has no artifact on a covered platform; see {@link #platformNotes}. */
+    private final Set<String> platformNotes = ConcurrentHashMap.newKeySet();
 
     /** The repositories dependency POMs declare, granted per subtree; see {@link DeclaredRepositories}. */
     private final DeclaredRepositories declared;
@@ -523,12 +536,33 @@ public final class MavenPackageSource implements PackageSource {
     }
 
     /**
-     * Every expanded edge whose classifier a POM spells with a host property ({@code
-     * ${javafx.platform}}, {@code ${os.detected.classifier}}), one sentence each, sorted: the lock
-     * pins this machine's artifact, and a lock made elsewhere pins that machine's.
+     * The platforms the lock covers: an edge whose classifier a POM spells with a platform property
+     * ({@code ${javafx.platform}}, {@code ${os.detected.classifier}}) becomes one edge per classifier
+     * those platforms value it to. Set before the solve; {@link Platform#ALL} by default.
      */
-    public List<String> hostClassifierNotes() {
-        List<String> out = new ArrayList<>(hostClassifierNotes);
+    public void setLockPlatforms(List<Platform> platforms) {
+        this.lockPlatforms = List.copyOf(platforms);
+    }
+
+    /**
+     * The platform words of {@code pkg}, a package only edges whose classifier names the platform
+     * reached ({@code org.openjfx:javafx-graphics:jar:mac} → {@code darwin-amd64}), sorted; null for
+     * a package every platform takes.
+     */
+    public @Nullable List<String> platformsOf(String pkg) {
+        Set<String> reached = platformReached.get(pkg);
+        if (reached == null || plainReached.contains(pkg)) return null;
+        List<String> out = new ArrayList<>(reached);
+        out.sort(null);
+        return List.copyOf(out);
+    }
+
+    /**
+     * One sentence per edge whose classifier names the platform and has no value on a platform the
+     * lock covers (OpenJFX publishes nothing for Windows on arm64), sorted: a build there lacks it.
+     */
+    public List<String> platformNotes() {
+        List<String> out = new ArrayList<>(platformNotes);
         out.sort(null);
         return List.copyOf(out);
     }
@@ -883,21 +917,21 @@ public final class MavenPackageSource implements PackageSource {
                 out.add(new RawEdge(packageKey(dep), VersionSet.ALL, Set.of(), memberVersion));
                 continue;
             }
-            String depPkg = packageKey(dep);
-            String hostExpression = pom.hostClassified().get(dep.module());
-            if (hostExpression != null) {
-                hostClassifierNotes.add(PackageId.parse(pkg).ga() + " " + version + " depends on " + dep.module()
-                        + " with OS-specific classifier `" + dep.classifier() + "` from " + hostExpression
-                        + "; a lock made on another OS picks a different artifact");
-            }
             Set<String> edgeExcl = modulesOf(dep.exclusions());
             String edgeVersion = dep.version().trim();
-            if (MavenMetaversion.of(edgeVersion) != null) {
-                out.add(new RawEdge(depPkg, constraintForMetaversionEdge(depPkg, edgeVersion), edgeExcl, null));
-                continue;
+            EffectivePom.PlatformClassifier spelled = pom.platformClassified().get(dep.module());
+            List<String> depPkgs = spelled == null
+                    ? List.of(packageKey(dep))
+                    : platformPackages(PackageId.parse(pkg).ga() + " " + version, dep, spelled);
+            for (String depPkg : depPkgs) {
+                if (spelled == null) plainReached.add(depPkg);
+                if (MavenMetaversion.of(edgeVersion) != null) {
+                    out.add(new RawEdge(depPkg, constraintForMetaversionEdge(depPkg, edgeVersion), edgeExcl, null));
+                    continue;
+                }
+                String declared = VersionSelectors.looksLikeMavenRange(edgeVersion) ? null : edgeVersion;
+                out.add(new RawEdge(depPkg, constraintForManagedEdge(depPkg, edgeVersion), edgeExcl, declared));
             }
-            String declared = VersionSelectors.looksLikeMavenRange(edgeVersion) ? null : edgeVersion;
-            out.add(new RawEdge(depPkg, constraintForManagedEdge(depPkg, edgeVersion), edgeExcl, declared));
         }
         List<RawEdge> immutable = List.copyOf(out);
         grantDeclaredRepositories(pkg, pom, immutable);
@@ -978,10 +1012,45 @@ public final class MavenPackageSource implements PackageSource {
      * root names ({@link PackageId}).
      */
     static String packageKey(Pom.Dep dep) {
+        return packageKey(dep, dep.classifier() == null ? "" : dep.classifier());
+    }
+
+    /** {@link #packageKey(Pom.Dep)} with {@code classifier} in place of the one the dependency holds. */
+    static String packageKey(Pom.Dep dep, String classifier) {
         String type = solverType(dep.type());
-        String classifier = dep.classifier() == null ? "" : dep.classifier();
         return Interned.of(
                 PackageId.of(dep.groupId(), dep.artifactId(), type, classifier).key());
+    }
+
+    /**
+     * The packages an edge of {@code from} onto {@code dep}, whose classifier names the platform,
+     * stands for: one per classifier the lock's platforms value it to, each recorded with the
+     * platforms that take it. A covered platform it has no value for is said in a note.
+     */
+    private List<String> platformPackages(String from, Pom.Dep dep, EffectivePom.PlatformClassifier spelled) {
+        Map<String, List<String>> byClassifier = new LinkedHashMap<>();
+        List<String> none = new ArrayList<>();
+        for (Platform platform : lockPlatforms) {
+            String classifier = spelled.byPlatform().get(platform.word());
+            if (classifier == null) {
+                none.add(platform.word());
+            } else {
+                byClassifier.computeIfAbsent(classifier, c -> new ArrayList<>()).add(platform.word());
+            }
+        }
+        if (!none.isEmpty()) {
+            platformNotes.add(from + " depends on " + dep.module() + " with classifier `" + spelled.expression()
+                    + "`, which names no artifact for " + String.join(", ", none) + "; a build there lacks it");
+        }
+        List<String> out = new ArrayList<>(byClassifier.size());
+        byClassifier.forEach((classifier, platforms) -> {
+            String depPkg = packageKey(dep, classifier);
+            platformReached
+                    .computeIfAbsent(depPkg, k -> ConcurrentHashMap.newKeySet())
+                    .addAll(platforms);
+            out.add(depPkg);
+        });
+        return out;
     }
 
     /** A packaging that is still one library on the classpath keys as the default type. */

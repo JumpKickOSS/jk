@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import cc.jumpkick.host.Interned;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.resolve.ResolveProfile;
@@ -436,7 +437,8 @@ public final class EffectivePomBuilder {
         if (parent != null) mergedDeps.addAll(parent.dependencies());
         mergedDeps.addAll(child.dependencies());
         mergedDeps = dedupeByModule(substituteAll(mergedDeps, props));
-        Map<String, String> hostClassified = hostClassified(child.dependencies(), parent, props);
+        Map<String, EffectivePom.PlatformClassifier> platformClassified =
+                platformClassified(child.dependencies(), parent, props);
 
         // 5. Apply dependencyManagement defaults. Maven fills in not just the
         // version but the scope / type / classifier / exclusions a dep leaves
@@ -504,7 +506,7 @@ public final class EffectivePomBuilder {
                         retainedManaged,
                         retainedImportedKeys,
                         relocation(child.relocation(), props),
-                        hostClassified,
+                        platformClassified,
                         repositories(child, parent, props),
                         retainedInherited,
                         !child.licenses().isEmpty() || parent == null ? child.licenses() : parent.licenses(),
@@ -546,21 +548,23 @@ public final class EffectivePomBuilder {
     }
 
     /**
-     * The dependencies whose classifier a host property (and not the chain's own properties) filled,
-     * keyed by valued module, valued by the {@code ${...}} expression. The child's own are read off
-     * its classifiers as written. The parent's arrive valued, so they come from the parent's map,
-     * except one the child redeclares, which replaces it.
+     * The dependencies whose classifier a platform property (and not the chain's own properties)
+     * filled, keyed by valued module: the {@code ${...}} expression as written, and its value for
+     * every platform ({@link HostClassifiers#properties(Platform)} in place of the host's words). The
+     * child's own are read off its classifiers as written. The parent's arrive valued, so they come
+     * from the parent's map, except one the child redeclares, which replaces it.
      */
-    private static Map<String, String> hostClassified(
+    private static Map<String, EffectivePom.PlatformClassifier> platformClassified(
             List<Pom.Dep> own, @Nullable EffectivePom parent, Map<String, String> props) {
-        Map<String, String> out = new LinkedHashMap<>();
-        if (parent != null && !parent.hostClassified().isEmpty()) {
+        Map<String, EffectivePom.PlatformClassifier> out = new LinkedHashMap<>();
+        if (parent != null && !parent.platformClassified().isEmpty()) {
             Set<String> ownKeys = new HashSet<>();
             for (Pom.Dep dep : substituteAll(own, props)) ownKeys.add(depKey(dep));
             for (Pom.Dep dep : parent.dependencies()) {
-                String expression = parent.hostClassified().get(dep.module());
-                if (expression != null && !ownKeys.contains(depKey(dep))) {
-                    out.put(dep.module(), expression);
+                EffectivePom.PlatformClassifier inherited =
+                        parent.platformClassified().get(dep.module());
+                if (inherited != null && !ownKeys.contains(depKey(dep))) {
+                    out.put(dep.module(), inherited);
                 }
             }
         }
@@ -569,12 +573,27 @@ public final class EffectivePomBuilder {
             String classifier = dep.classifier();
             if (classifier == null) continue;
             Matcher m = PomInterpolation.PROPERTY_REF.matcher(classifier);
+            boolean platformSpelled = false;
             while (m.find()) {
                 String name = m.group(1);
                 if (HostClassifiers.names(name) && Objects.equals(props.get(name), hostWords.get(name))) {
-                    out.put(substitute(dep.groupId(), props) + ":" + substitute(dep.artifactId(), props), classifier);
+                    platformSpelled = true;
                 }
             }
+            if (!platformSpelled) continue;
+            Map<String, String> byPlatform = new LinkedHashMap<>();
+            for (Platform platform : Platform.ALL) {
+                Map<String, String> theirs = new HashMap<>(props);
+                // The host's words out, the platform's in: a word the platform has none for stays
+                // unvalued, and so does the classifier.
+                theirs.keySet().removeIf(HostClassifiers::names);
+                theirs.putAll(HostClassifiers.properties(platform));
+                String valued = substitute(classifier, theirs);
+                if (!valued.contains("${")) byPlatform.put(platform.word(), valued);
+            }
+            out.put(
+                    substitute(dep.groupId(), props) + ":" + substitute(dep.artifactId(), props),
+                    new EffectivePom.PlatformClassifier(classifier, byPlatform));
         }
         return out;
     }

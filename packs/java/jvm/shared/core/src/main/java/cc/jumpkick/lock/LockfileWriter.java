@@ -233,6 +233,14 @@ public final class LockfileWriter {
             }
             out.append("]\n");
         }
+        if (!pkg.platforms().isEmpty()) {
+            out.append("platforms = [");
+            for (int i = 0; i < pkg.platforms().size(); i++) {
+                if (i > 0) out.append(", ");
+                out.append(quote(pkg.platforms().get(i)));
+            }
+            out.append("]\n");
+        }
         if (!pkg.members().isEmpty()) {
             out.append("members  = [");
             for (int i = 0; i < pkg.members().size(); i++) {

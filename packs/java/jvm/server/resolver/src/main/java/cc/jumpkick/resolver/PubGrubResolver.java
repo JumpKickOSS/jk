@@ -22,6 +22,7 @@ import cc.jumpkick.resolver.pubgrub.Term;
 import cc.jumpkick.resolver.pubgrub.UnsatisfiableException;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
@@ -253,11 +255,21 @@ public final class PubGrubResolver implements Resolver {
                     if (scope != null && !scope.isEmpty() && !scope.equals("compile") && !scope.equals("runtime"))
                         continue;
                     if (d.version() == null || d.version().isBlank()) continue;
-                    String childPkg = MavenPackageSource.packageKey(d);
-                    if (!decisions.containsKey(childPkg)) continue;
-                    String ref = childPkg + "@" + decisions.get(childPkg);
-                    deps.add(ref);
-                    declared.put(ref, d.version().trim());
+                    // An edge whose classifier names the platform is one edge per platform's artifact.
+                    EffectivePom.PlatformClassifier spelled =
+                            pom.platformClassified().get(d.module());
+                    Collection<String> childPkgs = spelled == null
+                            ? List.of(MavenPackageSource.packageKey(d))
+                            : new TreeSet<>(spelled.byPlatform().values())
+                                    .stream()
+                                            .map(c -> MavenPackageSource.packageKey(d, c))
+                                            .toList();
+                    for (String childPkg : childPkgs) {
+                        if (!decisions.containsKey(childPkg)) continue;
+                        String ref = childPkg + "@" + decisions.get(childPkg);
+                        deps.add(ref);
+                        declared.put(ref, d.version().trim());
+                    }
                 }
                 // Mirror MavenPackageSource's test-fixtures edges, which the POM cannot spell.
                 for (var f : kmp.fixturesFor(e.getKey(), e.getValue())) {

@@ -2,6 +2,7 @@
 package cc.jumpkick.compat;
 
 import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
@@ -31,6 +32,7 @@ import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import cc.jumpkick.run.TaskNames;
 import cc.jumpkick.util.MinimalToml;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -256,12 +258,13 @@ public final class JkBuildRenderer {
         return sb.append(" }").toString();
     }
 
-    /** {@code [resolve]} — only the policies that differ from their defaults. */
+    /** {@code [resolve]} — only the policies (and the lock's platforms) that differ from their defaults. */
     private static void renderResolve(StringBuilder sb, BuildBlock build) {
         boolean platform = build.platformPolicy() != PlatformPolicy.ENFORCED;
         boolean unmapped = build.unmappedPolicy() != UnmappedPolicy.MEDIATE;
         boolean pomRepositories = build.pomRepositories() != PomRepositoriesPolicy.USE;
-        if (!platform && !unmapped && !pomRepositories) return;
+        boolean lockPlatforms = !build.lockPlatforms().equals(Platform.ALL);
+        if (!platform && !unmapped && !pomRepositories && !lockPlatforms) return;
         sb.append(header("resolve"));
         if (platform)
             sb.append("platform = \"").append(build.platformPolicy().wireName()).append("\"\n");
@@ -271,6 +274,11 @@ public final class JkBuildRenderer {
             sb.append("pom-repositories = \"")
                     .append(build.pomRepositories().wireName())
                     .append("\"\n");
+        if (lockPlatforms) {
+            List<String> words = new ArrayList<>();
+            for (Platform p : build.lockPlatforms()) words.add(p.word());
+            sb.append("lock-platforms = ").append(list(words)).append('\n');
+        }
     }
 
     /**

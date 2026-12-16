@@ -134,6 +134,30 @@ sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 | `[profiles.<name>.java]` | a profile's `javac` and `jvm-args` |
 | `[java.test]`, `[java.publish]`, `[java.format]` | the pack's halves of the split tables, below |
 
+### The platforms a lock covers
+
+A dependency whose classifier a POM spells with a platform property (OpenJFX's
+`${javafx.platform}`, os-maven-plugin's `${os.detected.classifier}`, as netty-tcnative's users
+write it) has one artifact per operating system and architecture. `jk-lock.toml` holds a row for
+each platform the lock covers, marked with the platforms that take it (`platforms =
+["darwin-arm64"]`), so a lock made on Linux builds frozen on macOS and Windows with no `jk lock`
+there: a build takes its own platform's rows and passes over the others. A lock covers every
+platform jk releases for (`linux`, `darwin`, `windows` × `amd64`, `arm64`) unless
+`[java.resolve] lock-platforms` narrows it:
+
+```toml
+[java.resolve]
+lock-platforms = ["linux-amd64", "darwin-arm64"]
+```
+
+In a workspace the root's value is every member's unless the member writes its own. A frozen build
+on a platform the lock lacks a row for (narrowed away, or no repository publishes the artifact:
+OpenJFX has none for `windows-arm64`) fails naming the artifact, the platforms the lock holds, and
+`jk lock`. Another platform's row pins the SHA-256 its repository publishes beside the artifact
+(`.sha256`) without downloading it, and downloads it to digest it when there is none. A project
+with no such dependency asks for nothing more. Tools a plugin pins (`[[tool]]` rows: protoc) are
+pinned for every platform whatever the key says.
+
 ## The splits
 
 **`[test]`** keeps what any language's tests have: suites and their selection, tiers, timing and

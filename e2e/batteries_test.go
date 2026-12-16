@@ -232,8 +232,15 @@ class ModuleTest {
 	if n := passedCases(t, r.stdout); n != 1 {
 		t.Fatalf("jk build passed %d tests, want the one that finds javafx.base on the module path:\n%s", n, r)
 	}
-	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, `"org.openjfx:javafx-base:jar:`+hostJavafxPlatform(t)+`"`) {
+	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+	if !strings.Contains(lock, `"org.openjfx:javafx-base:jar:`+hostJavafxPlatform(t)+`"`) {
 		t.Errorf("the lock does not pin this host's OpenJFX platform jar (%s):\n%s", hostJavafxPlatform(t), lock)
+	}
+	// Every platform OpenJFX publishes for, each row marked with its platform: the lock builds on all of them.
+	for platform, word := range map[string]string{"linux-amd64": "linux", "linux-arm64": "linux-aarch64", "darwin-amd64": "mac", "darwin-arm64": "mac-aarch64", "windows-amd64": "win"} {
+		if !strings.Contains(lock, `name     = "org.openjfx:javafx-base:jar:`+word+`"`) || !strings.Contains(lock, `platforms = ["`+platform+`"]`) {
+			t.Errorf("the lock does not pin OpenJFX's %s jar for %s:\n%s", word, platform, lock)
+		}
 	}
 	r = e.jk(dir, "run")
 	if r.code != 0 || !strings.Contains(r.stdout, "module=javafx.base value=ready") {

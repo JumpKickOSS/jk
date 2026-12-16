@@ -2,7 +2,6 @@
 package cc.jumpkick.repo;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.cache.Cas;
@@ -11,6 +10,8 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.testing.LoopbackHttp;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -19,7 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A classifier a POM spells with an OS-detected property ({@code ${javafx.platform}}, {@code
  * ${os.detected.classifier}}) reads the running host in the effective model, the way Maven's
- * OS-activated profiles and os-maven-plugin value it; a POM that defines the property itself wins.
+ * OS-activated profiles and os-maven-plugin value it, and records its value on every platform; a
+ * POM that defines the property itself wins.
  */
 class EffectivePomHostClassifierTest {
 
@@ -65,9 +67,23 @@ class EffectivePomHostClassifierTest {
                 .extracting(Pom.Dep::classifier)
                 .as("both classifiers are this host's words, not placeholders")
                 .containsExactly(javafx, detected);
-        assertThat(pom.hostClassified())
-                .containsEntry("org.openjfx:javafx-graphics", "${javafx.platform}")
-                .containsEntry("io.grpc:protoc-gen-grpc-java", "${os.detected.classifier}");
+        assertThat(pom.platformClassified())
+                .containsOnlyKeys("org.openjfx:javafx-graphics", "io.grpc:protoc-gen-grpc-java");
+        assertThat(pom.platformClassified().get("org.openjfx:javafx-graphics"))
+                .as("every platform's OpenJFX word; none for Windows on arm64, which OpenJFX does not publish")
+                .isEqualTo(new EffectivePom.PlatformClassifier(
+                        "${javafx.platform}",
+                        Map.of(
+                                "linux-amd64", "linux",
+                                "linux-arm64", "linux-aarch64",
+                                "darwin-amd64", "mac",
+                                "darwin-arm64", "mac-aarch64",
+                                "windows-amd64", "win")));
+        assertThat(Objects.requireNonNull(pom.platformClassified().get("io.grpc:protoc-gen-grpc-java"))
+                        .byPlatform())
+                .hasSize(6)
+                .containsEntry("darwin-arm64", "osx-aarch_64")
+                .containsEntry("windows-arm64", "windows-aarch_64");
     }
 
     @Test
@@ -106,8 +122,8 @@ class EffectivePomHostClassifierTest {
 
         assertThat(pom.dependencies()).singleElement().satisfies(d -> assertThat(d.classifier())
                 .isEqualTo("linux-monocle"));
-        assertThat(pom.hostClassified())
-                .as("the chain's own value is not the host's")
+        assertThat(pom.platformClassified())
+                .as("the chain's own value is not the platform's")
                 .isEmpty();
     }
 
@@ -163,10 +179,13 @@ class EffectivePomHostClassifierTest {
                 .extracting(Pom.Dep::module, Pom.Dep::version)
                 .containsExactlyInAnyOrder(
                         tuple("org.openjfx:javafx-base", "25.0.3"), tuple("io.grpc:protoc-gen-grpc-java", "1.71.0"));
-        assertThat(pom.hostClassified())
-                .as("the parent's host-classified dependency carries its expression; the one the child"
+        assertThat(pom.platformClassified())
+                .as("the parent's platform-classified dependency carries its expression; the one the child"
                         + " redeclares with a written classifier does not")
-                .containsExactly(entry("org.openjfx:javafx-base", "${javafx.platform}"));
+                .containsOnlyKeys("org.openjfx:javafx-base");
+        assertThat(Objects.requireNonNull(pom.platformClassified().get("org.openjfx:javafx-base"))
+                        .expression())
+                .isEqualTo("${javafx.platform}");
     }
 
     private EffectivePomBuilder newBuilder(Path tempDir) {

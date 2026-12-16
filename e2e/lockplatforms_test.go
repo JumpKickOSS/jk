@@ -1,0 +1,150 @@
+package e2e
+
+import (
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// platformClassifiers is os-maven-plugin's ${os.detected.classifier} per platform a lock covers.
+var platformClassifiers = map[string]string{
+	"linux-amd64":   "linux-x86_64",
+	"linux-arm64":   "linux-aarch_64",
+	"darwin-amd64":  "osx-x86_64",
+	"darwin-arm64":  "osx-aarch_64",
+	"windows-amd64": "windows-x86_64",
+	"windows-arm64": "windows-aarch_64",
+}
+
+// nativeModule writes org.demo:tcnative:1.0 into the Maven layout under repo: a POM whose own
+// dependency is its ${os.detected.classifier} jar (as netty-tcnative's users spell it), the plain
+// jar, and one classified jar per platform holding tcnative/platform.txt, which names it.
+func nativeModule(t *testing.T, repo string) {
+	t.Helper()
+	dir := filepath.Join(repo, "org", "demo", "tcnative")
+	writeAll(t, filepath.Join(dir, "maven-metadata.xml"),
+		"<metadata><groupId>org.demo</groupId><artifactId>tcnative</artifactId><versioning><versions><version>1.0</version></versions></versioning></metadata>")
+	writeAll(t, filepath.Join(dir, "1.0", "tcnative-1.0.pom"), `<project><modelVersion>4.0.0</modelVersion>
+<groupId>org.demo</groupId><artifactId>tcnative</artifactId><version>1.0</version>
+<dependencies><dependency><groupId>org.demo</groupId><artifactId>tcnative</artifactId><version>1.0</version>
+<classifier>${os.detected.classifier}</classifier></dependency></dependencies></project>`)
+	writeZip(t, filepath.Join(dir, "1.0", "tcnative-1.0.jar"), map[string]string{"META-INF/MANIFEST.MF": "Manifest-Version: 1.0\n"})
+	for _, c := range platformClassifiers {
+		writeZip(t, filepath.Join(dir, "1.0", "tcnative-1.0-"+c+".jar"), map[string]string{
+			"META-INF/MANIFEST.MF":  "Manifest-Version: 1.0\n",
+			"tcnative/platform.txt": c,
+		})
+	}
+}
+
+// A lock made on this host holds every platform's artifact of a dependency whose classifier names
+// the platform, each row marked with its platform, and a frozen build on another platform (the
+// pack's platform set by JK_PACK_JAVA_PLATFORM, as a Mac or Windows machine's would be) runs with
+// that platform's jar and no `jk lock` there. A lock narrowed by [java.resolve] lock-platforms
+// refuses a platform it does not cover, naming the artifact and `jk lock`. Fixture repository on
+// disk, no network.
+func TestJavaLockCoversEveryPlatform(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	dir := filepath.Join(root, "app")
+	manifest := func(resolve string) {
+		writeAll(t, filepath.Join(dir, "jk.toml"), fmt.Sprintf(`name = "app"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.application]
+main = "app.Main"
+
+[java.repositories.fixtures]
+url = %q
+%s
+[java.dependencies]
+tcnative = "org.demo:tcnative:1.0"
+`, fileURL(repo), resolve))
+	}
+	manifest("")
+	writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), `package app;
+
+public final class Main {
+    public static void main(String[] args) throws Exception {
+        try (var in = Main.class.getResourceAsStream("/tcnative/platform.txt")) {
+            System.out.println("native=" + new String(in.readAllBytes()));
+        }
+    }
+}
+`)
+	// as switches the pack to platform (empty: this host's): a fresh daemon reads the variable.
+	base := slices.Clone(e.vars)
+	as := func(platform string) {
+		t.Helper()
+		e.stopDaemon()
+		e.vars = slices.Clone(base)
+		if platform != "" {
+			e.vars = append(e.vars, "JK_PACK_JAVA_PLATFORM="+platform)
+		}
+	}
+	run := func(want string) {
+		t.Helper()
+		r := e.jk(dir, "run")
+		if r.code != 0 || !strings.Contains(r.stdout, "native="+want) {
+			t.Fatalf("jk run: want the %s jar on the class path: %s", want, r)
+		}
+	}
+
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+	for platform, c := range platformClassifiers {
+		row := regexp.MustCompile(`(?s)name     = "org\.demo:tcnative:jar:` + regexp.QuoteMeta(c) + `"\n(?:[a-z-]+ *= [^\n]*\n)*?platforms = \["` + platform + `"\]`)
+		if !row.MatchString(lock) {
+			t.Errorf("the lock has no %s row marked platforms = [%q]:\n%s", c, platform, lock)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	run(platformClassifiers[hostPlatform()])
+
+	for _, platform := range []string{"darwin-arm64", "windows-amd64"} {
+		as(platform)
+		run(platformClassifiers[platform])
+	}
+	if got := read(t, filepath.Join(dir, "jk-lock.toml")); got != lock {
+		t.Errorf("a frozen build on another platform rewrote the lock:\n%s", got)
+	}
+
+	// Narrowed to this host's platform: another refuses, naming what the lock lacks.
+	as("")
+	manifest("\n[java.resolve]\nlock-platforms = [\"" + hostPlatform() + "\"]\n")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock with lock-platforms: %s", r)
+	}
+	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); strings.Count(lock, "platforms = [") != 1 {
+		t.Errorf("a lock narrowed to %s holds other platforms' rows:\n%s", hostPlatform(), lock)
+	}
+	other := "darwin-arm64"
+	if hostPlatform() == other {
+		other = "linux-amd64"
+	}
+	as(other)
+	r := e.jk(dir, "build")
+	out := r.stdout + r.stderr
+	if r.code == 0 || !strings.Contains(out, "it holds no "+other+" artifact of org.demo:tcnative") || !strings.Contains(out, "jk lock") {
+		t.Errorf("a frozen build on %s with a lock narrowed to %s: want a refusal naming the artifact and `jk lock`, got %s", other, hostPlatform(), r)
+	}
+}
+
+// hostPlatform is this machine's <os>-<arch> as a lock names it.
+func hostPlatform() string {
+	return runtime.GOOS + "-" + runtime.GOARCH
+}

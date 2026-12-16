@@ -5,6 +5,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.ExplodedArchives;
 import cc.jumpkick.config.JkM2Config;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -333,12 +334,15 @@ public final class ClasspathResolver {
 
     /**
      * Matches first, then dual-version rows collapsed (R5/R6 per-scope locks can emit the same
-     * module at different versions for main vs test vs processor).
+     * module at different versions for main vs test vs processor). A row of another platform's
+     * artifact ({@link Lockfile.Artifact#platforms}) is never on this host's classpath.
      */
     private static List<Lockfile.Artifact> selected(Lockfile lock, Set<Scope> scopes) {
+        Platform host = Platform.host();
+        String platform = host == null ? null : host.word();
         List<Lockfile.Artifact> matched = new ArrayList<>();
         for (Lockfile.Artifact pkg : lock.artifacts()) {
-            if (pkg.inAnyScope(scopes)) matched.add(pkg);
+            if (pkg.inAnyScope(scopes) && pkg.takenOn(platform)) matched.add(pkg);
         }
         return selectPerModule(matched, scopes);
     }

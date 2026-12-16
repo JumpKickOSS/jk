@@ -96,6 +96,7 @@ public final class LocalProjectBuilder {
                 .withPlatformPolicy(project.build().platformPolicy())
                 .withUnmappedPolicy(project.build().unmappedPolicy())
                 .withPomRepositories(project.build().pomRepositories())
+                .withLockPlatforms(project.build().lockPlatforms())
                 .lock(project, jkVersion);
         List<Path> classpath = new ArrayList<>(new ClasspathResolver(cas)
                 .classpathFor(lock, ClasspathResolver.COMPILE_MAIN, false, project, projectDir));

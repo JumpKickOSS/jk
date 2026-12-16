@@ -5,6 +5,7 @@ import static cc.jumpkick.config.JkBuildParserFixtures.PROJECT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DebugInfo;
 import cc.jumpkick.model.DeclaredSuite;
@@ -18,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class JkBuildParserProjectTest {
 
@@ -93,6 +96,33 @@ class JkBuildParserProjectTest {
                         pom-repositories = "https-only"
                         """))
                 .hasMessageContaining("[resolve].pom-repositories: unknown pom-repositories policy `https-only`");
+    }
+
+    @Test
+    void resolve_lock_platforms_defaults_to_every_release_platform_and_narrows() {
+        assertThat(JkBuildParser.parse(PROJECT).build().lockPlatforms()).isEqualTo(Platform.ALL);
+        assertThat(JkBuildParser.parse(PROJECT + """
+
+                        [resolve]
+                        lock-platforms = ["darwin-arm64", "linux-amd64"]
+                        """).build().lockPlatforms())
+                .containsExactly(Platform.parse("darwin-arm64"), Platform.parse("linux-amd64"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "lock-platforms = []|[resolve].lock-platforms must be a non-empty array of platforms",
+                "lock-platforms = \"linux-amd64\"|[resolve].lock-platforms must be a non-empty array of platforms",
+                "lock-platforms = [1]|[resolve].lock-platforms must hold strings",
+                "lock-platforms = [\"macos-arm64\"]|[resolve].lock-platforms: unknown platform `macos-arm64` (expected"
+                        + " one of linux-amd64,",
+                "lock-platforms = [\"linux-amd64\", \"linux-amd64\"]|[resolve].lock-platforms names linux-amd64 twice",
+            })
+    void resolve_lock_platforms_refuses_what_names_no_platform(String line, String message) {
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[resolve]\n" + line + "\n"))
+                .hasMessageContaining(message);
     }
 
     @Test

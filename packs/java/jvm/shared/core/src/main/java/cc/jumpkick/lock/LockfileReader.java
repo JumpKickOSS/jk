@@ -474,6 +474,11 @@ public final class LockfileReader {
         if (addedArray != null) {
             for (int i = 0; i < addedArray.size(); i++) addedBy.add(addedArray.getString(i));
         }
+        List<String> platforms = new ArrayList<>();
+        LockToml.Array platformsArray = table.getArray("platforms");
+        if (platformsArray != null) {
+            for (int i = 0; i < platformsArray.size(); i++) platforms.add(platformsArray.getString(i));
+        }
         return new Lockfile.Artifact(
                 name,
                 version,
@@ -488,7 +493,8 @@ public final class LockfileReader {
                 excludedBy,
                 members,
                 licenses,
-                addedBy);
+                addedBy,
+                platforms);
     }
 
     /**

@@ -629,7 +629,14 @@ public record Lockfile(
              * io.quarkus:quarkus-rest when io.quarkus:quarkus-kotlin}). The declaring row lists it
              * under {@code deps}.
              */
-            List<String> addedBy) {
+            List<String> addedBy,
+            /**
+             * The platforms ({@code darwin-arm64}) whose build takes this row, sorted, for a row only
+             * edges whose classifier names the platform reach (OpenJFX's {@code mac-aarch64} jar);
+             * empty for a row every platform takes. A classpath walk on another platform passes over
+             * it.
+             */
+            List<String> platforms) {
 
         public Artifact {
             Objects.requireNonNull(name, "name");
@@ -648,6 +655,43 @@ public record Lockfile(
                     : members.stream().sorted().distinct().toList();
             licenses = licenses == null ? null : List.copyOf(licenses);
             addedBy = addedBy == null || addedBy.isEmpty() ? List.of() : List.copyOf(addedBy);
+            platforms = platforms == null || platforms.isEmpty()
+                    ? List.of()
+                    : platforms.stream().sorted().distinct().toList();
+        }
+
+        /** As the canonical constructor, taken by every platform. */
+        public Artifact(
+                String name,
+                String version,
+                String source,
+                @Nullable String checksum,
+                @Nullable String path,
+                List<Scope> scopes,
+                List<String> deps,
+                @Nullable String pinnedBy,
+                @Nullable GitInfo git,
+                @Nullable String sourcesChecksum,
+                List<String> excludedBy,
+                List<String> members,
+                @Nullable List<String> licenses,
+                List<String> addedBy) {
+            this(
+                    name,
+                    version,
+                    source,
+                    checksum,
+                    path,
+                    scopes,
+                    deps,
+                    pinnedBy,
+                    git,
+                    sourcesChecksum,
+                    excludedBy,
+                    members,
+                    licenses,
+                    addedBy,
+                    List.of());
         }
 
         /** As the canonical constructor, with no licences recorded and brought in by no conditional dependency. */
@@ -704,7 +748,8 @@ public record Lockfile(
                     excludedBy,
                     members,
                     licenses,
-                    addedBy);
+                    addedBy,
+                    platforms);
         }
 
         /** This row with the licences its POM declares; every other field kept. */
@@ -790,6 +835,51 @@ public record Lockfile(
         /** This row with {@code addedBy} as the conditional dependencies that brought it in; every other field kept. */
         public Artifact withAddedBy(List<String> addedBy) {
             return copy(scopes, pinnedBy, git, sourcesChecksum, members, licenses, addedBy);
+        }
+
+        /** This row as one only {@code platforms} take (empty: every platform); every other field kept. */
+        public Artifact withPlatforms(List<String> platforms) {
+            return new Artifact(
+                    name,
+                    version,
+                    source,
+                    checksum,
+                    path,
+                    scopes,
+                    deps,
+                    pinnedBy,
+                    git,
+                    sourcesChecksum,
+                    excludedBy,
+                    members,
+                    licenses,
+                    addedBy,
+                    platforms);
+        }
+
+        /** This row with {@code deps} as its edges; every other field kept. */
+        public Artifact withDeps(List<String> deps) {
+            return new Artifact(
+                    name,
+                    version,
+                    source,
+                    checksum,
+                    path,
+                    scopes,
+                    deps,
+                    pinnedBy,
+                    git,
+                    sourcesChecksum,
+                    excludedBy,
+                    members,
+                    licenses,
+                    addedBy,
+                    platforms);
+        }
+
+        /** Whether a build for {@code platform} ({@code linux-amd64}; null, a host no lock covers) takes this row. */
+        public boolean takenOn(@Nullable String platform) {
+            return platforms.isEmpty() || (platform != null && platforms.contains(platform));
         }
 
         /** This row with {@code scopes}; every other field kept. */
