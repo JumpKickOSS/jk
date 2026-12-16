@@ -329,7 +329,7 @@ func (s *Store) place(tmp string, d Digest, size int64) (Info, error) {
 		os.Remove(tmp)
 		return Info{}, err
 	}
-	if err := os.Chmod(tmp, blobMode); err != nil {
+	if err := chmodCreated(tmp, blobMode); err != nil {
 		os.Remove(tmp)
 		return Info{}, err
 	}

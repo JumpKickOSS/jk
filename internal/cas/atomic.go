@@ -57,7 +57,7 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir 
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Chmod(tmp, perm)
+		werr = chmodCreated(tmp, perm)
 	}
 	if werr == nil {
 		werr = replaceFile(tmp, path)

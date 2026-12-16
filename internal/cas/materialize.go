@@ -183,7 +183,7 @@ func copyHashed(src, dst string, perm os.FileMode) (Digest, error) {
 		return Digest{}, err
 	}
 	// The umask may have narrowed the create; the record decides the mode.
-	if err := os.Chmod(dst, perm); err != nil {
+	if err := chmodCreated(dst, perm); err != nil {
 		return Digest{}, err
 	}
 	var d Digest

@@ -671,6 +671,49 @@ func TestWriteFileAtomic(t *testing.T) {
 	}
 }
 
+// A staged write ends with the mode asked for, replacing a file of another mode: on Windows that is
+// the read-only attribute alone (chmodCreated sets it only for a mode without the owner's write).
+func TestWriteFileAtomicSetsTheMode(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		perm, prev os.FileMode // prev 0: no file before
+	}{
+		{"owner-only", 0o600, 0},
+		{"shared", 0o644, 0},
+		{"read-only", 0o400, 0},
+		{"read-only over writable", 0o444, 0o600},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "f")
+			if tc.prev != 0 {
+				if err := WriteFileAtomic(p, []byte("old"), tc.prev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := WriteFileAtomic(p, []byte("new"), tc.perm); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.perm
+			if runtime.GOOS == "windows" {
+				want = 0o666 // os.Stat's mode there: 0666, 0444 when read-only
+				if tc.perm&0o200 == 0 {
+					want = 0o444
+				}
+			}
+			if got := fi.Mode().Perm(); got != want {
+				t.Fatalf("mode %v, want %v", got, want)
+			}
+			if b, _ := os.ReadFile(p); string(b) != "new" {
+				t.Fatalf("content %q", b)
+			}
+		})
+	}
+}
+
 // WriteFileAtomicExisting writes like WriteFileAtomic into a directory that exists, and leaves a
 // missing one missing; WriteFileAtomic makes it.
 func TestWriteFileAtomicExistingMakesNoDirectory(t *testing.T) {

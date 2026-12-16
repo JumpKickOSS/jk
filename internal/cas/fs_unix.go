@@ -11,6 +11,10 @@ const blobMode os.FileMode = 0o400
 // linksAllowed: blobs are read-only here, so a link is guarded against in-place writes.
 const linksAllowed = true
 
+// chmodCreated gives a file this package just created (0600, or perm, before the umask) the mode
+// perm.
+func chmodCreated(path string, perm os.FileMode) error { return os.Chmod(path, perm) }
+
 // tightenDir drops group and other bits from an existing directory.
 func tightenDir(dir string) error {
 	fi, err := os.Stat(dir)

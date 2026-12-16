@@ -22,6 +22,17 @@ const blobMode os.FileMode = 0o600
 // linksAllowed: without a read-only guard a hard link would let a write reach the blob.
 const linksAllowed = false
 
+// chmodCreated gives a file this package just created (0600, or perm) the mode perm. Windows keeps
+// one bit of a mode, the read-only attribute, and a file created writable is not read-only, so
+// only a mode without the owner's write bit has anything to set: os.Chmod would otherwise open
+// the file twice (to read its attributes, then to write them) and change nothing.
+func chmodCreated(path string, perm os.FileMode) error {
+	if perm&0o200 != 0 {
+		return nil
+	}
+	return os.Chmod(path, perm)
+}
+
 func tightenDir(string) error { return nil }
 
 func removeFile(path string) error {
