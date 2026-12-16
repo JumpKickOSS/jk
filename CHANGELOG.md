@@ -290,6 +290,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **A build answered from the plan cache starts no pack host.** A job warmed its pack's
+  toolchain catalog beside its plan by starting the pack's host, even when the plan needed none:
+  while the catalog on disk was stale or its last ask had failed (offline), every no-op build began
+  a JVM start that the job's end then stopped. The warm-up now waits for the job's first call to
+  the host.
 - **`target/jk-anchors.md` no longer names a place an edit after the build fixed.** The file is
   written once the refresh after the build is done; when the next edit (a rename's `also`, say)
   landed in between, the file kept listing the places it had edited until the next build. It is

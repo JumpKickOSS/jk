@@ -251,7 +251,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}
-	bind.warmCatalogs(ctx, mgr, members)
+	ctx = bind.warmCatalogs(ctx, mgr, members)
 	procs := newProcGroup()
 	job.SetControl(procs.control)
 	defer job.SetControl(nil)

@@ -77,7 +77,10 @@ func (w *hostWatch) end() []int {
 // what the workspace and the plan cache already know (JK-XHNTM: in a group root the refresh after
 // every build job was 29-30 of the second build's 33-34 host starts): project/info answered from
 // the plan cache is byte-identical to the live host's answer, and a no-op build after the host
-// idled out, with its AGENTS.md refresh, starts none.
+// idled out, with its AGENTS.md refresh, starts none. Nor does the job's warm-up of the pack's
+// JDK catalog, which offline here is never written, so it is stale at every build: it waits for
+// a call the plan makes to the host, and a plan from the plan cache makes none (a JVM began to
+// start for it and the job's end stopped it; under load it finished first and was seen).
 func TestJavaRefreshAndInfoStartNoHost(t *testing.T) {
 	e := javaEnv(t)
 	e.vars = append(e.vars, "JK_PACK_HOST_IDLE_MS=1500", "JK_PLAN_CACHE_DEBUG=1")

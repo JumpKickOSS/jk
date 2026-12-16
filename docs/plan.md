@@ -600,7 +600,8 @@ it has not got; now the POM holder's copy settles a warm artifact, checksums of 
 not asked, a mostly-missing repository's checksums follow the body, and a lost `fetch/get` is
 cancelled at jkd. Version lists are no longer asked of jk's shelf and Google's Maven for groups
 neither serves (assertj 64 + 64 → 0), and a job warms the pack's JDK catalog beside its plan (the
-bind's 0.4–0.7 s after a fresh home's resolve → under 1 ms). Locks byte-identical on spock-example,
+bind's 0.4–0.7 s after a fresh home's resolve → under 1 ms), once the job calls the pack's host: a
+plan from the plan cache starts no host for it. Locks byte-identical on spock-example,
 assertj and spring-petclinic. Open: assertj's fresh-home build (19.9–23.5 against 14.6–15.1 s), and
 a background resolve after `jk import` (written up, not built).
 

@@ -474,6 +474,7 @@ func hostIdentity(pack, dir, home string, argv []string, env map[string]string) 
 // acquire returns the running host the handle reaches, starting it if needed, and counts a call
 // in flight (released by the connection's release).
 func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
+	hostCallsFrom(ctx).reach(h.name)
 	for {
 		p, err := h.proc(ctx)
 		if err != nil {
@@ -651,6 +652,61 @@ func (ph *planHolds) end() {
 	ph.mu.Unlock()
 	for _, p := range held {
 		p.release()
+	}
+}
+
+// HostCalls is what a job's calls under one context reach of the pack hosts: work that wants a
+// pack's host only when the job asks it anyway waits for that call (After) rather than starting
+// the host itself, so a job answered without its host (a plan from the plan cache) starts none.
+type HostCalls struct {
+	mu      sync.Mutex
+	reached map[string]bool
+	waiting map[string][]func()
+}
+
+type hostCallsKey struct{}
+
+// WithHostCalls is ctx with a record of the pack hosts the calls made under it reach.
+func WithHostCalls(ctx context.Context) (context.Context, *HostCalls) {
+	c := &HostCalls{reached: map[string]bool{}, waiting: map[string][]func(){}}
+	return context.WithValue(ctx, hostCallsKey{}, c), c
+}
+
+func hostCallsFrom(ctx context.Context) *HostCalls {
+	c, _ := ctx.Value(hostCallsKey{}).(*HostCalls)
+	return c
+}
+
+// After runs f when a call under the context first reaches pack's host (before that call readies
+// it, so a call f makes joins its start), or at once when one did already. f runs on the caller's
+// goroutine: it must not block.
+func (c *HostCalls) After(pack string, f func()) {
+	c.mu.Lock()
+	if !c.reached[pack] {
+		c.waiting[pack] = append(c.waiting[pack], f)
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+	f()
+}
+
+// reach records a call to pack's host and runs what waited for the first.
+func (c *HostCalls) reach(pack string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.reached[pack] {
+		c.mu.Unlock()
+		return
+	}
+	c.reached[pack] = true
+	fs := c.waiting[pack]
+	delete(c.waiting, pack)
+	c.mu.Unlock()
+	for _, f := range fs {
+		f()
 	}
 }
 

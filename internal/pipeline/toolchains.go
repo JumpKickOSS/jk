@@ -107,15 +107,20 @@ func (b *binder) prefetch(ctx context.Context, h *pack.Host, r protocol.Toolchai
 // warmCatalogs starts, beside the job's plan, the ask of every pack catalog a bind of the members
 // may read (a kind whose catalog is its pack's toolchain/catalog), when the copy on disk is
 // missing or stale: the bind waits for that ask instead of making its own after the resolve. It
-// is the job's work, ended with the job, and an ask that fails is the bind's to report. It carries
-// the job's environment, as the plan does: a host it starts runs on the toolchain the caller's
-// environment names (JAVA_HOME), the one the plan's would, not another installed one (a host on
-// another runtime is another pack identity, and the plan cache's answers would not be reused).
-func (b *binder) warmCatalogs(ctx context.Context, mgr *pack.Manager, members []pack.Member) {
+// asks only once the job calls the pack's host (a live plan's first call, a bind's hold): a job
+// answered from the plan cache starts no host for a catalog its binds do not read (a no-op build
+// started one, which the job's end then stopped, whenever the copy was stale or its ask failed).
+// It is the job's work, ended with the job, and an ask that fails is the bind's to report. It
+// carries the job's environment, as the plan does: a host it starts runs on the toolchain the
+// caller's environment names (JAVA_HOME), the one the plan's would, not another installed one (a
+// host on another runtime is another pack identity, and the plan cache's answers would not be
+// reused). The job runs on the context returned, which notes its calls to the hosts.
+func (b *binder) warmCatalogs(ctx context.Context, mgr *pack.Manager, members []pack.Member) context.Context {
 	if b.offline {
-		return
+		return ctx
 	}
-	ctx = pack.WithJobEnv(ctx, b.jobEnv)
+	ctx, calls := pack.WithHostCalls(ctx)
+	warm := pack.WithJobEnv(ctx, b.jobEnv)
 	p := b.p
 	packs := map[string]bool{}
 	for _, m := range members {
@@ -133,9 +138,12 @@ func (b *binder) warmCatalogs(ctx context.Context, mgr *pack.Manager, members []
 			}
 			owner, kind := desc.Pack, k.Kind
 			index := pack.CatalogIndex(func() (*pack.Host, error) { return mgr.Host(owner) }, kind, plat)
-			p.goBackground(func() { _ = p.tools.WarmPackCatalog(ctx, kind, index) }) // it writes the catalog under the home
+			calls.After(owner, func() {
+				p.goBackground(func() { _ = p.tools.WarmPackCatalog(warm, kind, index) }) // it writes the catalog under the home
+			})
 		}
 	}
+	return ctx
 }
 
 // fetchStaged marks the staged role requests whose member's plan holds actions of their stage,
