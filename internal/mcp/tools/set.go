@@ -13,12 +13,16 @@ import (
 // Default is the default tools/list: what one fix-and-rerun loop needs, in
 // reading order; usages, the one graph question that answers in a call what
 // grep and reads take turns to approximate; and rename, which makes in one
-// call the edits a rename takes a turn each for. Every card is paid on every
-// turn, so a set lists only the ones it serves ([Set.Default]). diagnostics is
+// call the edits a rename takes a turn each for; and signature, likewise for a
+// change of parameters (behind call, Sonnet made no signature call on the agent
+// bench's wp-logstore-ctx and edited 14 files by hand; listed, it called it in 3
+// of 3 runs, 21% fewer tokens over the series). Every card is paid on every
+// turn, so a set lists only the ones it serves, and signature only to a session
+// pinned to a project whose packs change functions' parameters ([Set.Default]). diagnostics is
 // off it: the verdict carries the first problems, and its line past the cap
 // names the skill(tool=…) call that gives the rest (no agent of the TypeScript
 // bench's series t1 and t2 called it, in some 70 runs).
-var Default = []string{"build", "usages", "rename", "skill", "call"}
+var Default = []string{"build", "usages", "rename", "signature", "skill", "call"}
 
 // serves reports whether the tool named name has a backend in this set. A tool
 // whose backend the daemon lacks would only ever answer "not available", while
@@ -145,8 +149,31 @@ func (s *Set) Catalog() []string { return slices.Clone(s.catalog) }
 // Tools is every tool, in registration order.
 func (s *Set) Tools() []mcp.Tool { return s.tools }
 
-// Default is [Default] without the tools this set does not serve.
-func (s *Set) Default() []string { return s.def }
+// Default is [Default] for a session pinned to project ("" for one that is not), without the
+// tools this set does not serve, and without signature where it changes no function: in an
+// unpinned session, or a project none of whose packs says jkd changes its parameters. There
+// call(tool="signature") still reaches it, and it refuses as for any language it cannot change.
+func (s *Set) Default(project string) []string {
+	if s.signatures(project) {
+		return s.def
+	}
+	return slices.DeleteFunc(slices.Clone(s.def), func(n string) bool { return n == "signature" })
+}
+
+// signatures reports whether the signature tool is served and changes the functions of the
+// project a session is pinned to.
+func (s *Set) signatures(project string) bool {
+	return project != "" && s.byName["signature"] != nil && s.b.Signatures != nil && s.b.Signatures(project)
+}
+
+// listed reports whether name is on the default list of c's session.
+func (s *Set) listed(c *mcp.Call, name string) bool {
+	project := ""
+	if c.Session() != nil {
+		project = c.Session().Project()
+	}
+	return slices.Contains(s.Default(project), name)
+}
 
 // Tool is the tool named name, or nil.
 func (s *Set) Tool(name string) mcp.Tool { return s.byName[name] }
@@ -174,21 +201,21 @@ func (s *Set) Instructions(project string) string {
 	} else {
 		b.WriteString("Build and test with these jk tools, not the build tool's commands. ")
 	}
-	b.WriteString("Tools: " + strings.Join(s.def, ", ") + ". Call them as written below: no card or skill page is needed. ")
+	b.WriteString("Tools: " + strings.Join(s.Default(project), ", ") + ". Call them as written below: no card or skill page is needed. ")
 	if pinned {
 		b.WriteString("Loop: build() returns the verdict → edit → build(). ")
 	} else {
 		b.WriteString("Loop: build(dir=<project>) returns the verdict, binding the session → edit → build(). ")
 	}
-	b.WriteString("Who uses a method, field, type or column: usages(address=\"Type.method\"), once, before any search; its second line says whether it is complete. ")
+	b.WriteString("Who uses a method, field, type or column: usages(address=\"Type.method\"), once, before any search; its second line says if it is complete. ")
 	if s.refac.Available("rename") {
 		b.WriteString("Rename or move a method, field (with getter and setter), type, package, file: rename(goal=\"<the task>\", address=\"Type.field\", to=\"newName\") first, no usages call before it; it edits and proves every use. Uses it lists unapplied: repeat with also=\"c1,c3\". ")
 		b.WriteString("A complete answer is final: do not grep, read or re-run to check it; when rename says the task is done, it is. ")
 	} else {
 		b.WriteString("A complete answer is final: do not grep, read or re-run to check it. ")
 	}
-	if pinned && s.byName["signature"] != nil && s.b.Signatures != nil && s.b.Signatures(project) {
-		b.WriteString(strings.ReplaceAll(agents.SignatureLine, "`", "") + ". ")
+	if s.signatures(project) {
+		b.WriteString("Params: " + agents.SignatureCall + ". ")
 	}
 	b.WriteString("skill(topic=…) has the rest. ")
 	if off := s.reachable(); len(off) > 0 {

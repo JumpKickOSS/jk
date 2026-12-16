@@ -5,14 +5,14 @@
 //
 // # The list
 //
-// The default tools/list ([Default]) is the fix-and-rerun loop: build,
-// diagnostics, usages, rename, skill, call. Every other tool is on the
+// The default tools/list ([Default]) is the fix-and-rerun loop and the graph's
+// one-call edits: build, usages, rename, signature, skill, call. Every other tool is on the
 // extended list (tools/list with extended: true), callable by name, and
 // reachable from any host through skill: skill(tool=X) answers X's card and
 // skill(tool=X, args={…}) calls a read-only X (call(tool=X, args={…}) one that writes) on the same session (a host lets the model
 // call only the tools it listed, and no host can send extended): status, cancel, bind, project, history, flaky, details, run, why,
 // outdated, workspace, config, toolchain, query, read, find, delete, move,
-// pull_up, extract_interface, signature.
+// pull_up, extract_interface, diagnostics.
 //
 // The cards and answer formats are the Java server's wherever they did not
 // name a language, because agents and the agent bench are tuned to them:

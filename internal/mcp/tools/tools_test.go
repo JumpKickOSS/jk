@@ -72,6 +72,10 @@ var (
 	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes), and with
 	// the cards' wording (2,608).
 	listingCeiling = mcptest.Ceiling{Limit: 2_808, Headroom: 200}
+	// listingWithoutSignature is the default tools/list where signature is not listed (an
+	// unpinned session; a project whose packs change no parameters): what it was before
+	// signature joined the list.
+	listingWithoutSignature = 2_599
 	// instructionsCeiling is initialize's instructions, the playbook every host shows. Raised
 	// from 1,000 by the 30 bytes the signature line (84 bytes, where the tool changes the pinned
 	// project's functions) takes past the headroom, on the owner's coordinator's word (906 to 990).
@@ -105,6 +109,22 @@ func TestBudgets(t *testing.T) {
 	for _, pinned := range []bool{false, true} {
 		listingCeiling.Check(t, fmt.Sprintf("default tools/list reply (pinned %v)", pinned), len(s.Listing(false, pinned)))
 		everyTool.Check(t, fmt.Sprintf("extended tools/list reply (pinned %v)", pinned), len(s.Listing(true, pinned)))
+	}
+	// A project whose packs change no function's parameters, and an unpinned session, are not
+	// listed signature: they pay what they paid before it was listed anywhere.
+	b := everyBackend()
+	b.Signatures = func(string) bool { return false }
+	without, _ := mcp.NewServer(mcp.Options{Catalog: New(b), Version: "t"})
+	for _, pinned := range []bool{false, true} {
+		for _, srv := range []*mcp.Server{s, without} {
+			if n := len(srv.Listing(false, pinned)); (srv == without || !pinned) && n > listingWithoutSignature {
+				t.Errorf("default tools/list without signature (pinned %v) is %d bytes, more than %d", pinned, n, listingWithoutSignature)
+			}
+		}
+	}
+	if !strings.Contains(string(s.Listing(false, true)), `"name":"signature"`) || strings.Contains(string(s.Listing(false, false)), `"name":"signature"`) ||
+		strings.Contains(string(without.Listing(false, true)), `"name":"signature"`) {
+		t.Errorf("signature must be listed to a session pinned to a project whose packs change parameters, and only there")
 	}
 	for _, name := range Default {
 		d := set.Tool(name).Spec().Description
@@ -158,15 +178,16 @@ func TestBudgets(t *testing.T) {
 			if strings.Contains(set.Instructions(""), "rename(") != refac.Available("rename") {
 				t.Errorf("rename sentence must follow its availability")
 			}
-			// The signature line is there only where the tool changes the project's functions, and
-			// is called through call: one request, the card off the default list.
+			// The signature call is written out only where the tool changes the project's functions;
+			// the tool is on the default list wherever it is served.
 			for _, changes := range []bool{false, true} {
 				b.Signatures = func(string) bool { return changes }
 				set := New(b)
 				in := set.Instructions(project(true))
 				instructionsCeiling.Check(t, fmt.Sprintf("instructions (deps %v, rename %v, signatures %v)", b.Deps != nil, refac.Available("rename"), changes), len(in))
 				want := changes && refac.Available("signature")
-				if strings.Contains(in, `call(tool="signature"`) != want || strings.Contains(set.Instructions(""), "signature") {
+				if strings.Contains(in, agents.SignatureCall) != want || strings.Contains(set.Instructions(""), "signature(") ||
+					strings.Contains(in, ", signature,") != want {
 					t.Errorf("signature line (served %v): %s", want, in)
 				}
 			}
@@ -211,8 +232,8 @@ func TestInstructionsDeferToTheGuide(t *testing.T) {
 	}
 	// What the playbook says, the section says: the loop, usages before any search and final when
 	// complete, rename first, done when rename says so, and the route to the tools off the list.
-	for _, want := range []string{"`build()`", "`usages`", "answer is final", "`rename` first, no `usages` before it",
-		"`rename` says the task is done", "`skill(topic=…)`", "`skill(tool=…)`"} {
+	for _, want := range []string{"`build()`", "`usages(", "answer is final", "first, no `usages` before it",
+		"says the task is done", "`skill(topic=…)`", "`skill(tool=…)`"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the section lacks %q, which the playbook it stands for says:\n%s", want, section)
 		}
@@ -231,8 +252,11 @@ func TestDefaultAndExtendedLists(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("tools %v", names)
 	}
-	if !slices.Equal(set.Default(), []string{"build", "usages", "rename", "skill", "call"}) {
-		t.Errorf("default %v", set.Default())
+	if !slices.Equal(set.Default("/pinned"), []string{"build", "usages", "rename", "signature", "skill", "call"}) {
+		t.Errorf("default %v", set.Default("/pinned"))
+	}
+	if !slices.Equal(set.Default(""), []string{"build", "usages", "rename", "skill", "call"}) {
+		t.Errorf("unpinned default %v", set.Default(""))
 	}
 	for _, name := range []string{"rename", "delete", "move", "pull_up", "extract_interface", "deps", "update", "build", "toolchain"} {
 		if set.Tool(name).Spec().ReadOnly {
@@ -264,9 +288,14 @@ func TestCardsGolden(t *testing.T) {
 	golden(t, "cards.json", b.String()+"\n")
 	golden(t, "instructions.txt", New(Backends{}).Instructions("")+"\n\n"+New(Backends{}).Instructions(project(true))+"\n\n"+
 		New(everyBackend()).Instructions("")+"\n")
+	nb := everyBackend()
+	nb.Signatures = func(string) bool { return false }
+	without, _ := mcp.NewServer(mcp.Options{Catalog: New(nb), Version: "t"})
 	var sizes strings.Builder
-	fmt.Fprintf(&sizes, "default tools/list %d bytes (pinned %d), every tool %d bytes; build and code %d bytes (pinned %d)\n", len(s.Listing(false, false)),
-		len(s.Listing(false, true)), len(s.Listing(true, false)), len(s.ListingOf([]string{"build", "code"}, false, false)), len(s.ListingOf([]string{"build", "code"}, false, true)))
+	fmt.Fprintf(&sizes, "default tools/list with signature (pinned to a project whose packs change parameters) %d bytes; without it %d bytes (pinned %d)\n",
+		len(s.Listing(false, true)), len(s.Listing(false, false)), len(without.Listing(false, true)))
+	fmt.Fprintf(&sizes, "every tool %d bytes; build and code %d bytes (pinned %d)\n",
+		len(s.Listing(true, false)), len(s.ListingOf([]string{"build", "code"}, false, false)), len(s.ListingOf([]string{"build", "code"}, false, true)))
 	for _, tl := range set.Tools() {
 		sp := tl.Spec()
 		mark := " "
@@ -281,7 +310,7 @@ func TestCardsGolden(t *testing.T) {
 	for _, tl := range served.Tools() {
 		servedNames = append(servedNames, tl.Spec().Name)
 	}
-	fmt.Fprintf(&sizes, "as jkd wires it (no app backend; rename and delete): %d tools (%s)\n", len(servedNames), strings.Join(servedNames, ", "))
+	fmt.Fprintf(&sizes, "as jkd wires it (no app backend; rename, delete, move, pull_up, signature): %d tools (%s)\n", len(servedNames), strings.Join(servedNames, ", "))
 	fmt.Fprintf(&sizes, "as jkd wires it: default tools/list %d bytes (pinned %d), every tool %d bytes, instructions %d bytes (pinned %d)\n",
 		len(ss.Listing(false, false)), len(ss.Listing(false, true)), len(ss.Listing(true, false)), len(served.Instructions("")), len(served.Instructions(project(true))))
 	fmt.Fprintf(&sizes, "as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list %d bytes (pinned %d), no instructions\n",
@@ -291,13 +320,16 @@ func TestCardsGolden(t *testing.T) {
 
 // everyBackend serves every tool, for the tests that read every card.
 func everyBackend() Backends {
-	return Backends{Jobs: newFakeJobs(&fakeJournal{}), Deps: &fakeDeps{}, Apps: &fakeApps{}, Refactor: everyRefactor{}}
+	return Backends{Jobs: newFakeJobs(&fakeJournal{}), Deps: &fakeDeps{}, Apps: &fakeApps{}, Refactor: everyRefactor{}, Signatures: func(string) bool { return true }}
 }
 
-// wiredRefactor offers what internal/refactor makes: rename and delete.
+// wiredRefactor offers what internal/refactor makes (refactor.Engine.Available): rename, delete,
+// move, pull up and signature.
 type wiredRefactor struct{ NoRefactor }
 
-func (wiredRefactor) Available(op string) bool { return op == "rename" || op == "delete" }
+func (wiredRefactor) Available(op string) bool {
+	return op == "rename" || op == "delete" || op == "move" || op == "pull-up" || op == "signature"
+}
 
 // everyRefactor offers every refactoring.
 type everyRefactor struct{ NoRefactor }
@@ -317,8 +349,8 @@ func TestUnservedToolsAreNotListed(t *testing.T) {
 			t.Errorf("%s is listed with no backend", gone)
 		}
 	}
-	if !slices.Equal(set.Default(), []string{"build", "usages", "skill", "call"}) {
-		t.Errorf("default %v", set.Default())
+	if !slices.Equal(set.Default("/pinned"), []string{"build", "usages", "skill", "call"}) {
+		t.Errorf("default %v", set.Default("/pinned"))
 	}
 	for _, pinned := range []bool{false, true} {
 		in := set.Instructions(project(pinned))

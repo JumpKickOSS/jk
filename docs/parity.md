@@ -437,6 +437,11 @@ an off-list tool that writes, so `skill` is read-only again; `deps` moved off th
 was shown it on every turn) and is reached as `call(tool="deps", …)`, which the Java pack's
 AGENTS.md section names. The whole list under AllTools: 14,856 bytes.
 
+**Update, 2026-12-16.** The default list is **build, usages, rename, signature, skill, call**
+(`diagnostics` left it after the TypeScript bench; `signature` joined it on the Sonnet adoption
+bench, `docs/plan.md` Status, listed only where a pack changes parameters): 3,226 bytes with it,
+2,599 without (`internal/mcp/tools/testdata/sizes.txt`).
+
 Graph-tool budgets: `token_budget` default 2000 (100–32,000), `max_hops` 8 (1–50). These are the
 same on both sides (`MCPO/CodeGraphTool.java:36,309,312`; `internal/mcp/tools/code.go:21-34,107`,
 `internal/graph/query/query.go:29`).

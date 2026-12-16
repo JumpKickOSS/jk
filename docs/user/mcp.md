@@ -27,14 +27,22 @@ loaded; a session idle for 24 hours ends.
 
 ## The default list
 
-`tools/list` returns five tools, because every card is paid for on every agent turn:
+`tools/list` returns a few tools, because every card is paid for on every agent turn:
 
-`build`, `usages`, `rename`, `skill`, `call`
+`build`, `usages`, `rename`, `signature`, `skill`, `call`
+
+`signature` is listed only to a session pinned to a project (`jk mcp` in it, or the `Jk-Project`
+header) whose harness says jk changes its functions' parameters; elsewhere `call(tool="signature",
+…)` still reaches it, and it refuses a language it cannot change.
 
 (`deps` left the default list at wave D's integration: a project of a harness that edits no
 dependencies, a Go module say, was shown it on every turn; `call(tool="deps", …)` reaches it.
 `diagnostics` left it after no agent of some 70 bench runs called it: the verdict carries the first
-problems and its `+K more:` line names `skill(tool="diagnostics", args={…})` for the rest.)
+problems and its `+K more:` line names `skill(tool="diagnostics", args={…})` for the rest.
+`signature` joined it on the agent bench's evidence: reached through `call`, Sonnet made no
+signature call on a task that threads a parameter through some 30 declarations and edited 14 files
+by hand; listed, with its call in `AGENTS.md`, it called it in 3 of 3 runs, and the series took 21%
+fewer tokens.) A listed tool is called by its own name; `call` and `skill` are for the rest.
 
 A tool whose backend this daemon lacks is not listed and not callable. `tools/list` with
 `{"extended": true}` lists every tool served.
@@ -57,8 +65,8 @@ a host shows the model both on every turn.
 Tools in the full catalog: skill, call, status, cancel, bind, project, history, flaky, slowest,
 diagnostics, details, build, run, publish, why, outdated, update, graph, deps, new, import, ide,
 export, workspace, config, toolchain, explain, disk, affected_tests, doctor, machine, usages,
-rename, query, read, find, delete, move, pull_up, extract_interface. Which are served depends on the
-daemon's backends.
+rename, query, read, find, delete, move, pull_up, extract_interface, signature, code. Which are
+served depends on the daemon's backends.
 
 ## Card sizes
 
@@ -73,18 +81,20 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 | bind | 175 | | config | 290 |
 | project | 301 | | toolchain | 526 |
 | history | 676 | | usages\* | 763 |
-| flaky | 450 | | rename\* | 679 |
+| flaky | 450 | | rename\* | 670 |
 | slowest | 502 | | query | 445 |
 | diagnostics | 273 | | read | 505 |
 | details | 716 | | find | 545 |
 | build\* | 626 | | delete | 488 |
-| run | 945 | | move | 616 |
+| run | 945 | | move | 640 |
 | publish | 557 | | pull_up | 501 |
 | why | 255 | | extract_interface | 712 |
-| outdated | 339 | |  |  |
+| outdated | 339 | | signature\* | 722 (698 as listed, pinned) |
+| | | | code | 1,012 |
 
-The default `tools/list` is 2,608 bytes (2,536 pinned); every tool together 14,711 bytes. As the
-fixture wires jkd (27 tools), all of them are 12,164 bytes and the instructions 939 bytes (905
+The default `tools/list` is 3,226 bytes pinned to a project that lists `signature`, 2,599 bytes
+without it (2,527 pinned); every tool together 15,449 bytes. As the
+fixture wires jkd (31 tools), all of them are 14,021 bytes and the instructions 925 bytes (891
 pinned; 106 in a project whose `AGENTS.md` holds jk's section).
 
 ## Safe edits: `base_sha` and `new_sha`

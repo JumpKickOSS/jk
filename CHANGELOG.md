@@ -138,6 +138,14 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **`signature` is on the default MCP tool list.** An agent calls `signature(address=…,
+  params=[…])` by name, as it calls `rename`, in a project whose harness changes parameters (Go,
+  Java, TypeScript and JavaScript); `call` and `skill` reach the other tools. Its card
+  teaches the request form in one neutral line that Go, Java and TypeScript all read, with several
+  addresses in one call. The `AGENTS.md` section is one line per operation with the call to copy
+  (the shell's verb in parentheses), signature's in the task's words. On the agent bench Sonnet,
+  which never reached signature through `call`, called it in 3 of 3 runs and the series took 21%
+  fewer tokens. Run `jk agents` again in each wired project (a build also rewrites the section).
 - **The agent hook nudges less, and says the call.** `jk agent-hook` names the exact `usages` call
   in one line (`jk: usages(address="deleteStoredLogs") lists every use the compiler binds, in one
   call.`, 87 bytes where it said 398), once per name per agent session, for each name of an

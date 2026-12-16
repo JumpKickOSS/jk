@@ -286,13 +286,13 @@ func TestGoSignature(t *testing.T) {
 		return string(b)
 	}
 
-	t.Run("a Go workspace's AGENTS.md section names it, in its one-request form", func(t *testing.T) {
+	t.Run("a Go workspace's AGENTS.md section names it, with its call", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
 			t.Fatalf("jk agents --all: %s", r)
 		}
-		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`call(tool=\"signature\",args={address,params:[") {
+		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`signature(address=\"T.m,U.m\", params=[") {
 			t.Errorf("AGENTS.md lacks the signature line:\n%s", guide)
 		}
 	})
@@ -372,9 +372,9 @@ func TestGoSignature(t *testing.T) {
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 		c.notify("notifications/initialized")
-		out, isErr := c.tool("call", map[string]any{"tool": "signature", "args": map[string]any{
+		out, isErr := c.tool("signature", map[string]any{
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
-			"propagate": true, "dir": dir}})
+			"propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
 			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above.") {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())

@@ -52,7 +52,7 @@ func (s *Set) skillTool() mcp.Tool {
 		topics := "Topics: " + strings.Join(s.skills.Topics(), ", ") + "; no topic gives the core.\n"
 		if t := s.byName[name]; t != nil && name != "skill" {
 			how := "call it directly. "
-			if !slices.Contains(s.def, name) {
+			if !s.listed(c, name) {
 				how = s.runs(name) + " runs it. "
 			}
 			if page, ok := toolPages[name]; ok {
@@ -86,7 +86,7 @@ func (s *Set) reach(ctx context.Context, c *mcp.Call, name string) (mcp.Result, 
 	if !c.Has("args") || name == "skill" || name == "call" {
 		card, _ := c.Card(name)
 		how := s.runs(name) + " runs it with args as its inputSchema says"
-		if slices.Contains(s.def, name) {
+		if s.listed(c, name) {
 			how = "it is on the default list: call it directly"
 		}
 		return mcp.Text("Card of `" + name + "`; " + how + ".\n" + string(mcp.MustMarshal(card)) + "\n"), nil

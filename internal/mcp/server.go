@@ -62,7 +62,6 @@ type Server struct {
 	opt      Options
 	tools    map[string]Tool
 	order    []string
-	def      []string
 	sessions *sessions
 	anon     *scope // calls from no session
 
@@ -109,11 +108,10 @@ func NewServer(opt Options) (*Server, error) {
 		s.tools[name] = t
 		s.order = append(s.order, name)
 	}
-	for _, name := range opt.Catalog.Default() {
+	for _, name := range opt.Catalog.Default("") {
 		if _, ok := s.tools[name]; !ok {
 			return nil, fmt.Errorf("mcp: the default list names an unregistered tool %s", name)
 		}
-		s.def = append(s.def, name)
 	}
 	expiry := opt.SessionExpiry
 	if expiry < 0 {
@@ -409,7 +407,11 @@ func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 // list, or every tool when the server is set to or the call asks extended: true.
 func (s *Server) listTools(ex *exchange, params map[string]any) any {
 	extended, _ := ParseBool(params["extended"])
-	names := s.def
+	project := ""
+	if ex.session != nil {
+		project = ex.session.Project()
+	}
+	names := slices.DeleteFunc(s.opt.Catalog.Default(project), func(n string) bool { return s.tools[n] == nil })
 	if s.opt.AllTools || extended || len(names) == 0 {
 		names = s.order
 	}

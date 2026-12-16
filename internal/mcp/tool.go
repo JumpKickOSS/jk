@@ -144,9 +144,10 @@ type Prompt struct {
 type Catalog interface {
 	// Tools is every tool, in registration order.
 	Tools() []Tool
-	// Default is the names the default tools/list answers, in reading order;
-	// empty means every tool.
-	Default() []string
+	// Default is the names the default tools/list answers a session pinned to
+	// project (or an unpinned one, project ""), in reading order; empty means
+	// every tool.
+	Default(project string) []string
 	// Instructions is the playbook initialize answers for a session pinned to
 	// project, or for an unpinned one when project is "": a pinned session's
 	// mentions no dir.

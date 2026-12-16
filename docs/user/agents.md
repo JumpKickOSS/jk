@@ -17,7 +17,10 @@ else kept in order. A file jk cannot read as strict JSON is left alone, with a n
 
 Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick -->` and
 `<!-- END:jumpkick -->`. Everything outside the markers is yours. A build refreshes the section
-where `AGENTS.md` has one. A harness adds its lines; the Java harness adds that settings live under
+where `AGENTS.md` has one. The section is one line per operation, each the MCP call to copy with
+the shell's verb in parentheses (for an agent without the MCP server): build and test, `usages`,
+`rename`, `signature` (named only in a workspace whose harness changes its functions' parameters)
+and `skill` for the rest. A harness adds its lines; the Java harness adds that settings live under
 `[java]`, dependencies are `group:artifact`, and never to add `pom.xml` or Gradle files
 (`packs/java/agents/section.md`).
 

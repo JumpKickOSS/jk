@@ -47,14 +47,21 @@ func TestSectionBudgetAndContent(t *testing.T) {
 	for _, caps := range []Caps{{}, {Deps: true}, {Deps: true, Rename: true}, {Deps: true, Rename: true, Signature: true}} {
 		s := Section(caps, []Pack{javaLike()})
 		// The signature tool is named only where it changes the workspace's functions, as one
-		// line an agent runs in one request (through call, which reaches off-list tools).
-		if strings.Contains(s, "signature") != caps.Signature || caps.Signature && !strings.Contains(s, "- "+SignatureLine+"\n") {
+		// line with the call to copy, in the task's words.
+		if strings.Contains(s, "signature") != caps.Signature ||
+			caps.Signature && !strings.Contains(s, "- Change a function's parameters at its declaration and every call: `"+SignatureCall+"`") {
 			t.Errorf("%+v: the signature line:\n%s", caps, s)
 		}
 		sectionCeiling.Check(t, fmt.Sprintf("%+v: section", caps), len(s))
-		for _, want := range []string{"jk skill", "jk code usages", "| To | MCP | CLI |", "`build()`", "`usages`", "never run `mk`"} {
+		for _, want := range []string{"jk skill", "(`jk test -a`)", "(`jk code usages`)", "`build()`", "`usages(address=", "never run `mk`"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%+v: section lacks %q", caps, want)
+			}
+		}
+		// One line per operation, each with the MCP call to copy (a pack's lines are the pack's).
+		for _, line := range strings.Split(Section(caps, nil), "\n") {
+			if strings.HasPrefix(line, "- ") && !strings.Contains(line, "(") {
+				t.Errorf("%+v: a line with no call: %s", caps, line)
 			}
 		}
 		if strings.Contains(s, "rename") != caps.Rename {

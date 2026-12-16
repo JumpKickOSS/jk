@@ -32,8 +32,8 @@ type catalog struct {
 	def   []string
 }
 
-func (c *catalog) Tools() []mcp.Tool { return c.tools }
-func (c *catalog) Default() []string { return c.def }
+func (c *catalog) Tools() []mcp.Tool       { return c.tools }
+func (c *catalog) Default(string) []string { return c.def }
 func (c *catalog) Prompts() []mcp.Prompt {
 	return []mcp.Prompt{{Name: "fix", Description: "build then edit", Text: "build then edit"}}
 }

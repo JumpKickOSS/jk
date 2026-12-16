@@ -108,13 +108,13 @@ func TestAgentsWiring(t *testing.T) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, guide)
 		}
 	}
-	// jkd serves rename (internal/refactor) and no move: the section names the one, never the other.
-	if !strings.Contains(string(guide), "/ rename it | `usages` / `rename` |") || strings.Contains(string(guide), "`move`") {
-		t.Errorf("AGENTS.md must name rename, which this jkd serves, and not move, which it does not:\n%s", guide)
+	// jkd serves rename (internal/refactor): the section gives its call, and the CLI's.
+	if !strings.Contains(string(guide), "- Rename: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`)") {
+		t.Errorf("AGENTS.md must give rename's call, which this jkd serves:\n%s", guide)
 	}
 	// signature is served and the Java pack's rules say jkd changes its methods' parameters: a
-	// Java workspace's section names it, in its one-request form.
-	if !strings.Contains(string(guide), "Change parameters: `call(tool=\"signature\",args={address,params:") {
+	// Java workspace's section names it, a first-class tool, with its call.
+	if !strings.Contains(string(guide), "- Change a function's parameters at its declaration and every call: `signature(address=") {
 		t.Errorf("AGENTS.md of a Java workspace lacks the signature line:\n%s", guide)
 	}
 	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))

@@ -6,7 +6,7 @@ One call answers a question about a symbol, from JumpKick's code graph. Facts co
 |---|---|---|
 | who calls or uses it (`transitive`: all reaching it) | `jk code usages X` | `usages(address=X)` |
 | rename a method, a field with get/set, a type; move `file:P` (imports fixed) | `jk code rename X new` | `rename(address=X, to=new)` |
-| change parameters: keep `x`, add `y: T <- arg` | `jk code signature X p…` | `signature(address=X, params=[…])`* |
+| change parameters: keep `x`, add `y: T <- arg` | `jk code signature X p…` | `signature(address=X, params=[…])` |
 | delete what nothing uses | | `delete(address=X)`* |
 | move a static member to another type | `jk code move X T` | `move(address=X, to=T)`* |
 | pull a member up to the class it extends | `jk code pull-up X` | `pull_up(address=X)`* |

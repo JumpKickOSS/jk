@@ -310,6 +310,19 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**signature on the default list, branch `tk-sig-first-class` (2026-12-16).** The default
+tools/list is build, usages, rename, signature, skill, call: `signature` is called by its own name,
+as rename is, and `call`/`skill` reach the rest (move, find, read, …). `signature` is listed only
+to a session pinned to a project whose packs change parameters (`Catalog.Default(project)`), so
+any other pays the 2,599 bytes it paid before. Its card says the request
+form in a neutral line (`"name: T <- arg"`, which every language reads since a parameter in another
+language's form is), an example, several addresses and what the answer says. `AGENTS.md`'s section
+is one line per operation with its call (the CLI's in parentheses), signature's in the task's
+words. On the agent bench (Woodpecker, Sonnet, 21 runs an arm) the arm with signature listed took
+3.61M tokens against jk-full's 4.56M, and called it in 3 of 3 runs of the task that threads a
+parameter through some 30 declarations, where jk-full made none. The listing with signature is
+3,226 bytes.
+
 **Change of parameters, branch `tk-change-signature` (2026-12-13).** `jk code signature` and the
 MCP `signature` tool (extended list) change a function's parameters at its declarations, its
 family over `overrides` and every bound call, in one call, for TypeScript, JavaScript and Go
@@ -325,7 +338,7 @@ an interface's abstract method compiles every member, since a lambda implements 
 ladder's Java signature passes at rungs 5 to 500 and on commons-lang. Not built: constructors. A
 pack's `RefactorRules.signatures` says jkd reads its lists (Go's, the node and Java packs');
 elsewhere the tool refuses, and AGENTS.md's section and a pinned session's instructions
-name it (one `call(tool="signature", …)` line, one request) only in a workspace of such a pack.
+name it (its `signature(…)` call, a default tool since 2026-12-16) only in a workspace of such a pack.
 Ceilings raised on the owner's coordinator's word: extended tools/list 15,111 to 15,587, the code
 page 2,000 to 2,112, the section 1,536 to 1,624, the instructions 1,000 to 1,030.
 

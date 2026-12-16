@@ -1009,14 +1009,19 @@ func (s *Set) pullUpTool() mcp.Tool {
 	})
 }
 
-// signatureDescription is the signature card: the one place the params syntax is said.
-const signatureDescription = "Change parameters at declarations and calls (address: one or a,b); proven by compiling. params: new list, each an old one's name or position, \"...\" the rest, or a declaration + \" <- arg\" (old names stand for their arguments; \"a else b\": the first a call sees). A rest one redeclared without its dots (\"xs: T[]\") takes them as one list."
+// signatureDescription and signatureParams are the signature card: the one place the params
+// syntax is said. A declaration in another language's form is read as the file's language's, so
+// the example is valid in every language the tool changes.
+const (
+	signatureDescription = "Change a function's parameters everywhere (address a or a,b); compiles; says what calls pass."
+	signatureParams      = "Each an old name or position, \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list."
+)
 
 func (s *Set) signatureTool() mcp.Tool {
 	spec := mcp.Spec{Name: "signature", Description: signatureDescription,
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
-			mcp.P("params", mcp.Strings()),
+			mcp.P("params", mcp.Strings(signatureParams)),
 			mcp.P("propagate", mcp.Boolean("Also give it to callers with none to pass")),
 			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
 			mcp.P("dir", mcp.String()),
