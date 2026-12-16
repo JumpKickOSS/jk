@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
@@ -331,7 +332,7 @@ final class GraphFacts implements References.NamesFactory {
             if (part.getParent() != null) Files.createDirectories(part.getParent());
             Files.write(part, new byte[0]);
         }
-        Files.move(part, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        AtomicWrites.moveInto(part, output);
     }
 
     /** {@code source} relative to {@code dir}, slash-separated ({@code ../} where it is outside). */
