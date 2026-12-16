@@ -102,6 +102,13 @@ MODEL = os.environ.get("TSBENCH_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("TSBENCH_EFFORT", "medium")
 MAX_TURNS = 80
 MAX_SECONDS = 25 * 60
+# A hand-rolled wait (an `until`/`while … sleep` loop, `sleep N`, `wait`, `tail -f`) in flight, or
+# nothing in flight at all (the agent waiting on a background task's notification), with no event
+# for this long: the run is cut and its row says "wait-cap". Equal for every arm. A direct command
+# that runs long (a build, a test) is not cut by it, only by MAX_SECONDS.
+WAIT_CAP_S = 300
+WAIT_CMD = re.compile(r"\buntil\b|\bwhile\b[^\n]*\bsleep\b|(?:^|[\s;&|(])sleep\s+\d|(?:^|[\s;&|(])wait(?:\s|$|;)"
+                      r"|\btail\s+-[a-zA-Z]*[fF]|\binotifywait\b")
 # The jk builds a series compares (`setup --jk BUILD=REV`): each a jk built from a commit.
 BUILDS = ("jk-old", "jk-new")
 # The arms: every arm is defined here and nowhere else, as (jk build, wiring); e2e/BENCH.md's
@@ -121,8 +128,6 @@ BUILDS = ("jk-old", "jk-new")
 #               (CLAUDECODE), so a verb answers as the MCP tool does. Against mcp-min: the
 #               channel.
 # The Sonnet adoption arms, each full-quiet's wiring with another text and tool list (WIRED):
-#   sig-tool    `jk mcp --tools build,usages,rename,signature` and arms/agents-mcp-sig.md:
-#               signature a tool of its own, no skill/call indirection. Against full: discovery.
 #   cli-build   `jk mcp --tools build` and arms/agents-cli-build.md (the graph verbs in the
 #               shell, as cli, the verdict over MCP). Against cli: the build's channel.
 #   quiet-text  the default tools, no hook, arms/agents-full-text.md (jk-cli's shape with the
@@ -135,7 +140,6 @@ ARM_SPECS = {
     "jk-full-quiet": ("jk-new", "full-quiet"),
     "jk-mcp-min": ("jk-new", "mcp-min"),
     "jk-cli": ("jk-new", "cli"),
-    "jk-sig-tool": ("jk-new", "sig-tool"),
     "jk-cli-build": ("jk-new", "cli-build"),
     "jk-quiet-text": ("jk-new", "quiet-text"),
 }
@@ -145,17 +149,16 @@ JK_ARMS = tuple(a for a, (b, _) in ARM_SPECS.items() if b)
 STRUCTURE = ["plain", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli"]
 # The report's order; `jk` is series t1's one jk arm and `jk-new` the jk arm of t2 to wp3, whose
 # wiring jk-full keeps.
-ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "jk-sig-tool",
-         "jk-cli-build", "jk-quiet-text", "lsp"]
+ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "jk-cli-build", "jk-quiet-text", "lsp"]
 # The default tool list (internal/mcp/tools.Default): jk-full-quiet names it, to keep the cards
-# and drop the instructions.
-DEFAULT_TOOLS = "build,usages,rename,skill,call"
+# and drop the instructions. signature is listed where the project's pack changes parameters, as
+# in every project the bench runs.
+DEFAULT_TOOLS = "build,usages,rename,signature,skill,call"
 # The wirings that are `jk agents` with the hook removed, jk's section replaced by a text of
 # arms/ and the server's tools named: wiring -> (text, tools).
 WIRED = {
     "full-quiet": ("agents-mcp.md", DEFAULT_TOOLS),
     "mcp-min": ("agents-mcp.md", "build,code"),
-    "sig-tool": ("agents-mcp-sig.md", "build,usages,rename,signature"),
     "cli-build": ("agents-cli-build.md", "build"),
     "quiet-text": ("agents-full-text.md", DEFAULT_TOOLS),
 }
@@ -562,24 +565,56 @@ def agent_env(arm: str, task: dict | None = None) -> dict:
     return env
 
 
-def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[float, dict]], str, str]:
-    """The stream's events with their arrival times (seconds from the start), stderr, and why it stopped."""
+def confined(cmd: list[str], tmp: Path | None) -> list[str]:
+    """cmd with the host's /tmp replaced by the run's own temporary directory (bubblewrap, same
+    user, nothing else changed): an agent that writes /tmp by name writes inside its run."""
+    bwrap = shutil.which("bwrap")
+    if tmp is None or bwrap is None:
+        raise SystemExit("refusing to run an agent without bwrap: its /tmp would be the host's")
+    tmp.mkdir(parents=True, exist_ok=True)
+    return [bwrap, "--dev-bind", "/", "/", "--bind", str(tmp), "/tmp", "--", *cmd]
+
+
+def in_flight(ev: dict, calls: dict) -> None:
+    """Track the tool calls begun and not yet answered: id -> the Bash command (or the tool name)."""
+    msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+    for c in msg.get("content") or []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("type") == "tool_use":
+            inp = c.get("input") or {}
+            calls[c.get("id")] = (inp.get("command") or "") if c.get("name") == "Bash" else c.get("name", "")
+        elif c.get("type") == "tool_result":
+            calls.pop(c.get("tool_use_id"), None)
+
+
+def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[float, dict]], str, str, str]:
+    """The stream's events with their arrival times (seconds from the start), stderr, why it
+    stopped ("exit", "wall" or "wait-cap"), and for a wait-cap the wait's command."""
     events: list[tuple[float, dict]] = []
     start = time.monotonic()
     with transcript.open("w") as tf, (transcript.parent / "stderr.txt").open("w") as ef:
-        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=ef, stdin=subprocess.DEVNULL,
-                             text=True, start_new_session=True)
-        stop = "exit"
+        p = subprocess.Popen(confined(cmd, RUN_TMP), cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=ef,
+                             stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+        stop, capped_on = "exit", ""
         import selectors
         sel = selectors.DefaultSelector()
         sel.register(p.stdout, selectors.EVENT_READ)
-        buf = ""
+        calls: dict = {}
+        last = 0.0
         while True:
-            left = MAX_SECONDS - (time.monotonic() - start)
+            now = time.monotonic() - start
+            left = MAX_SECONDS - now
             if left <= 0:
                 stop = "wall"
                 os.killpg(p.pid, signal.SIGTERM)
                 break
+            if now - last > WAIT_CAP_S and events:
+                waits = [c for c in calls.values() if WAIT_CMD.search(c)]
+                if waits or not calls:
+                    stop, capped_on = "wait-cap", (waits[0] if waits else "(no call in flight)")[:300]
+                    os.killpg(p.pid, signal.SIGTERM)
+                    break
             if not sel.select(timeout=min(left, 5)):
                 if p.poll() is not None:
                     break
@@ -588,17 +623,21 @@ def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[f
             if not line:
                 break
             t = time.monotonic() - start
+            last = t
             tf.write(json.dumps({"t": round(t, 3)}) [:-1] + ", \"ev\": " + line.rstrip("\n") + "}\n")
             try:
-                events.append((t, json.loads(line)))
+                ev = json.loads(line)
             except json.JSONDecodeError:
-                pass
+                continue
+            events.append((t, ev))
+            if isinstance(ev, dict):
+                in_flight(ev, calls)
         try:
             p.wait(timeout=30)
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
             p.wait()
-    return events, (transcript.parent / "stderr.txt").read_text()[-2000:], stop
+    return events, (transcript.parent / "stderr.txt").read_text()[-2000:], stop, capped_on
 
 
 # A jk command in a shell line, wherever it stands (`cd x && jk -a test 2>&1 | tail`): its verb,
@@ -1255,12 +1294,15 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
         t0 = time.monotonic()
         mem = javago.MemPeak()
         mem.start()
-        events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb, model, effort), sb, agent_env(arm, task),
-                                         run_dir / "transcript.jsonl")
+        events, stderr, stop, capped_on = run_agent(claude_cmd(arm, prompt, sb, model, effort), sb,
+                                                    agent_env(arm, task), run_dir / "transcript.jsonl")
         row["wall_s"] = round(time.monotonic() - t0, 1)
         row["host_end"] = host_load()
         row.update(mem.stop())
         row["stop"] = stop
+        row["wait_cap_s"] = WAIT_CAP_S
+        if capped_on:
+            row["capped_on"] = capped_on
         row.update(measure(events))
         if not events:
             row["finding"] = f"no events: {stderr[-300:]}"
