@@ -44,7 +44,7 @@ project, --strict-mcp-config, no session persistence), claude-opus-5-5 at effort
 25 minutes. Every jk process runs on a private home under the base, with JK_FORGE_CLI=0; the agent's
 shell gets a private npm cache (offline), Go caches and no ~/.jk/bin on PATH.
 
-Per run: pass/fail and the check's detail, turns, tokens in (input + cache read + cache write, and
+Per run: pass/fail and the check's detail, the host's load as it starts and ends (`host_start`, `host_end`: /proc/loadavg and, on WSL, the Windows side's CPU use), turns, tokens in (input + cache read + cache write, and
 each apart) and out, the first request (the first model call's context: system prompt, tools,
 CLAUDE.md and AGENTS.md inside Claude Code's own wrapper, the task; the report puts it beside
 plain's on the same task, and `context_bytes` holds the sizes of CLAUDE.md and AGENTS.md as the
@@ -1182,11 +1182,29 @@ def run_one(task: dict, arm: str, n: int, series: str, model: str = MODEL, effor
         shutil.rmtree(run_dir / "tmp", ignore_errors=True)
 
 
+WIN_PS = Path("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
+
+
+def host_load() -> dict:
+    """The host's load as a run starts or ends: /proc/loadavg, and on WSL the Windows side's CPU
+    use in percent (work there, a test gate say, does not show in the VM's load average)."""
+    out = {"loadavg": Path("/proc/loadavg").read_text().split()[:3] if Path("/proc/loadavg").exists() else None}
+    if WIN_PS.exists():
+        try:
+            p = subprocess.run([str(WIN_PS), "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor | "
+                                "Measure-Object -Property LoadPercentage -Average).Average"],
+                               capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+            out["win_cpu"] = float(p.stdout.strip()) if p.stdout.strip() else None
+        except (subprocess.SubprocessError, ValueError, OSError):
+            out["win_cpu"] = None
+    return out
+
+
 def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, run_dir: Path) -> dict:
     sb = run_dir / "sandbox"
     row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
            "model_asked": model, "effort": effort,
-           "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0]}
+           "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0], "host_start": host_load()}
     if ladder.is_mine(task):
         row.update({k: task[k] for k in ("lang", "rung", "op", "files", "lines", "uses", "use_files", "touched")})
     try:
@@ -1204,6 +1222,7 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
         events, stderr, stop = run_agent(claude_cmd(arm, prompt, sb, model, effort), sb, agent_env(arm, task),
                                          run_dir / "transcript.jsonl")
         row["wall_s"] = round(time.monotonic() - t0, 1)
+        row["host_end"] = host_load()
         row.update(mem.stop())
         row["stop"] = stop
         row.update(measure(events))
@@ -1274,7 +1293,9 @@ def run(ns) -> int:
             for arm in arms[k:] + arms[:k]:
                 if (name, arm, n) in done:
                     continue
-                log(f"{ns.series} {name} {arm} #{n} (load {os.getloadavg()[0]:.2f})")
+                hl = host_load()
+                log(f"{ns.series} {name} {arm} #{n} (load {os.getloadavg()[0]:.2f}"
+                    + (f", Windows CPU {hl['win_cpu']:.0f}%" if hl.get("win_cpu") is not None else "") + ")")
                 row = run_one(all_tasks[name], arm, n, ns.series, ns.model, ns.effort)
                 with (out / "rows.jsonl").open("a") as f:
                     f.write(json.dumps(row) + "\n")
