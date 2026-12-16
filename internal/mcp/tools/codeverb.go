@@ -17,7 +17,7 @@ var codeVerbs = []string{"usages", "find", "read", "rename", "signature"}
 // codeArgs are the arguments the code tool passes on, in its card's order: the union of what its
 // verbs take that an agent needs (the faced tools take more; their own cards list them). Each verb
 // takes those of them its tool declares (verbArgs); the server holds a call to the card first.
-var codeArgs = []string{"address", "name", "to", "also", "params", "dir"}
+var codeArgs = []string{"address", "name", "to", "also", "params", "dir", "token_budget"}
 
 // codeDescription describes; it does not prescribe. What each verb guarantees is in its answer.
 const codeDescription = "Code graph questions and refactorings, by verb. usages: every use of address at file:line, and whether that is all. " +
@@ -44,7 +44,9 @@ func (s *Set) codeTool() mcp.Tool {
 			"each an old one's name or position (1 is the first), \"...\" the rest, or a declaration + \" <- arg\"; a rest ...xs redeclared \"xs: T[]\" takes them as one list")))
 	}
 	props = append(props, mcp.P("dir", mcp.String()))
-	spec := mcp.Spec{Name: "code", Description: codeDescription, Input: mcp.ObjectOf(props, "verb"), OnRequest: true}
+	// token_budget is quiet: the call a cut answer names passes it (callform.Code.UsagesBudget).
+	spec := mcp.Spec{Name: "code", Description: codeDescription, Input: mcp.ObjectOf(props, "verb"), OnRequest: true,
+		Quiet: []mcp.Prop{mcp.P("token_budget", mcp.Integer())}}
 	if slices.Contains(verbs, "rename") {
 		spec.Values = func(arg string, args map[string]any) string {
 			if arg != "verb" {

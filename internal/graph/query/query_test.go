@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -660,6 +661,19 @@ func TestUsagesCountsPlacesAndHolders(t *testing.T) {
 	}
 }
 
+// A test file whose top-level code uses the symbol (describe and it callbacks: no declaration
+// holds the call) is a holder in tests; a document naming it is none.
+func TestUsagesCountsTopLevelTestCode(t *testing.T) {
+	frags := fixture(false)
+	tf := frag("test/run.test.x", graph.Syntactic, "code")
+	tf.Mentions = []graph.Mention{{Kind: graph.MentionMember, Text: "a.Base#run", Span: graph.SpanOn(4, 3, 6)}}
+	g := build(t, append(frags, tf)...)
+	head, _, _ := strings.Cut(Usages(g, "Base.run").Text(0), "\n")
+	if want := "; 2 holders: 1 in main sources, 1 in tests."; !strings.HasSuffix(head, want) {
+		t.Errorf("head %q, want it to end %q", head, want)
+	}
+}
+
 // A Go package is named by its import path's last segments: calc.Add is
 // example.com/tiny/calc.Add, as Go code spells the call.
 func TestResolveByPackageSegment(t *testing.T) {
@@ -907,5 +921,84 @@ Narrow further with name (a glob: Shop*, or Owner.member), visibility, extends, 
 	}
 	if got := Find(g, "m*").Text(100); strings.Contains(got, "counted by kind") || !strings.Contains(got, "TRUNCATED") {
 		t.Errorf("one kind is cut, not counted: %s", got)
+	}
+}
+
+// A usages answer past its budget lists every file first, with its count of sites and their lines
+// while they fit, main sources before tests, then the rows while they fit; its first line says
+// what was cut and the call that gives all of it. The head's counts are the whole answer's.
+func TestUsagesCutListsEveryFile(t *testing.T) {
+	var frags []*graph.Fragment
+	frags = append(frags, fixture(false)...)
+	for i := range 40 {
+		p := fmt.Sprintf("src/a/User%02d.x", i)
+		if i%10 == 9 {
+			p = fmt.Sprintf("src/test/a/User%02dTest.x", i)
+		}
+		f := frag(p, graph.Exact, "code")
+		for j := range 3 {
+			sym := fmt.Sprintf("lang . . . a/User%02d#m%d().", i, j)
+			f.Decls = append(f.Decls, graph.Decl{Symbol: sym, Kind: graph.KindMethod, Name: fmt.Sprintf("m%d", j), Span: graph.SpanOn(10*j+1, 7, 9)})
+			f.Refs = append(f.Refs, graph.Ref{From: sym, To: sRun, Rel: graph.RelCall, Span: graph.SpanOn(10*j+2, 3, 8)})
+		}
+		frags = append(frags, f)
+	}
+	g := build(t, frags...)
+	r := Usages(g, "Base.run")
+	whole := r.Text(100_000)
+	tests := []struct {
+		name   string
+		budget int
+		form   callform.Form
+		want   []string // lines or parts of the answer
+		lacks  []string
+	}{
+		{name: "uncut", budget: 100_000, lacks: []string{"[!] CUT", "Files ("}},
+		{name: "every file with its lines, then some rows", budget: 900, form: callform.CLI,
+			want: []string{"[!] CUT to the ~900-token budget: every file is listed; left out: ", " of 121 rows (holder, file, lines). All of it, ~",
+				" tokens: jk code usages Base.run --budget ", "\nFiles (41):\n", "\n  src/a/User00.x  3 sites: 2,12,22\n",
+				"\n  src/test/a/User39Test.x  3 sites: 2,12,22\n", "\nBy holder:\n", "more rows cut\nSearched: "}},
+		{name: "every file, lines while they fit, no row", budget: 500,
+			want: []string{"left out: the lines of 32 files and 121 of 121 rows (holder, file, lines). All of it, ~",
+				`usages(address="Base.run", token_budget=`, "\n  src/a/User00.x  3 sites: 2,12,22\n", "\n  src/test/a/User39Test.x  3 sites\n",
+				"\n... 121 more rows cut\n"},
+			lacks: []string{"By holder:"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r.Form = tc.form
+			out := r.Text(tc.budget)
+			for _, w := range tc.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("lacks %q:\n%s", w, out)
+				}
+			}
+			for _, w := range tc.lacks {
+				if strings.Contains(out, w) {
+					t.Errorf("has %q:\n%s", w, out)
+				}
+			}
+			head, _, _ := strings.Cut(whole, "\n")
+			if !strings.Contains(out, head+"\n") {
+				t.Errorf("the head %q is not the whole answer's:\n%s", head, out)
+			}
+			if n := strings.Count(out, ".x  "); n < 41 && tc.budget < 100_000 {
+				t.Errorf("%d files listed, want 41:\n%s", n, out)
+			}
+			// The files come in order: main sources, then tests.
+			if i, j := strings.Index(out, "src/test/a/User09Test.x  "), strings.Index(out, "src/a/User38.x  "); tc.budget < 100_000 && (i < 0 || j < 0 || i < j) {
+				t.Errorf("tests are not after main sources:\n%s", out)
+			}
+		})
+	}
+	// The call it names gives the whole answer.
+	r.Form = callform.MCP
+	out := r.Text(500)
+	tokens, err := strconv.Atoi(out[strings.Index(out, "token_budget=")+len("token_budget=") : strings.Index(out, ")\n")])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Text(tokens); got != whole {
+		t.Errorf("token_budget=%d does not give the whole answer:\n%s", tokens, got)
 	}
 }

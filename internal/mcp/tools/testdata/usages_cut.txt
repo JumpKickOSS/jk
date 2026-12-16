@@ -1,6 +1,10 @@
-[!] TRUNCATED: showing 2 of 304 lines (~100-token budget). Raise the token budget to 3381 to get all 304. Raise the budget, or narrow the question.
+[!] CUT to the ~100-token budget: every file is listed; left out: the lines of 2 files and 301 of 301 rows (holder, file, lines). All of it, ~3381 tokens: usages(address="Base.run", token_budget=3381)
 
 Usages of Base.run(): 301 sites in 2 files (all verified); 301 holders: 301 in main sources, 0 in tests.
 Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Many.x; interface calls need type-checked facts.
-... (truncated: 302 more lines. Raise the budget, or narrow the question.)
+Declared at a/Base.x:2.
+Files (2):
+  a/Cart.x  1 site
+  a/Many.x  300 sites
+... 301 more rows cut
 Searched: 4 files that could use it (4 .x).

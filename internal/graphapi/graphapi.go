@@ -7,6 +7,7 @@ package graphapi
 import (
 	"context"
 	"errors"
+	"jumpkick.build/jk/internal/callform"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -173,6 +174,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 		q = id
 	}
 	u := query.Usages(g, q)
+	u.Form = callform.CLI // graph/usages is jk code usages': a cut answer names its command line
 	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Closest: syms(u.Closest), Tally: tally(u.Tally),
 		Verified: u.Verified, Unverified: u.Unverified,
 		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Text: v.lead(u.Text(p.Budget))}

@@ -188,6 +188,7 @@ func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget
 		return r.Text(budget), &r.Coverage
 	}
 	r := query.Usages(g, address)
+	r.Form = form
 	return r.Text(budget), &r.Coverage
 }
 

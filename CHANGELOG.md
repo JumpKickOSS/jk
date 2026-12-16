@@ -138,6 +138,12 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **A cut usages answer names every file.** Past its budget, `jk code usages` and MCP `usages` list
+  every file with its count of sites (and their lines while they fit) before the rows of who uses
+  it, and the first line says what was cut and the call that gives it all (on a 500-file Java
+  project the default answer named 47 of 64 files; now all 64). The code tool takes `token_budget`
+  for that call. Top-level code in a test file (describe and it callbacks) counts as a holder in
+  tests: a TypeScript answer said "0 in tests" while listing three test files.
 - **`signature` reads a parameter written in another language's form.** On a Go method
   `ctx: context.Context` or `context.Context ctx` is `ctx context.Context`; on Java `name: Type` and
   `name Type` are `Type name`; on TypeScript `name Type` and `Type name` are `name: Type`. The answer

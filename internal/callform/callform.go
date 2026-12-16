@@ -57,6 +57,14 @@ func (f Form) Usages(address string) string {
 	return `usages(address=` + strconv.Quote(address) + `)`
 }
 
+// UsagesBudget lists every use of address under a budget of tokens.
+func (f Form) UsagesBudget(address string, tokens int) string {
+	if f == CLI {
+		return f.Usages(address) + " --budget " + strconv.Itoa(tokens)
+	}
+	return strings.TrimSuffix(f.Usages(address), ")") + ", token_budget=" + strconv.Itoa(tokens) + ")"
+}
+
 // Find lists the declarations whose name matches glob, with the other filters (kind,
 // visibility, extends, implements, annotated) as the find tool takes them; glob "" names none.
 func (f Form) Find(glob string, filters ...Arg) string {

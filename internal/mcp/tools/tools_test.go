@@ -1245,13 +1245,15 @@ func TestGraphAnswersAreCutToTheBudget(t *testing.T) {
 	r.b.Graphs = fakeGraphs{GraphView{Graph: mergeGraph(t, many), Root: v.Root}}
 	c, _ := r.client(t, "http", nil)
 	res := c.Tool("usages", map[string]any{"address": "Base.run", "dir": r.dir, "token_budget": 100})
-	if !strings.HasPrefix(res.Text, "[!] TRUNCATED: showing ") || !strings.Contains(res.Text, "(~100-token budget). Raise the token budget to ") ||
-		!strings.Contains(res.Text, "more lines. Raise the budget, or narrow the question.)") || len(res.Text) > 900 {
+	// Cut, it names every file with its count of sites, and the call that gives all of it.
+	if !strings.HasPrefix(res.Text, "[!] CUT to the ~100-token budget: every file is listed; left out: ") ||
+		!strings.Contains(res.Text, `All of it, ~3381 tokens: usages(address="Base.run", token_budget=3381)`) ||
+		!strings.Contains(res.Text, "\n  a/Cart.x  1 site") || !strings.Contains(res.Text, "\n  a/Many.x  300 sites") || len(res.Text) > 900 {
 		t.Errorf("cut: %d bytes\n%s", len(res.Text), res.Text)
 	}
 	// A larger ask than the ceiling is clamped, never refused.
 	res = c.Tool("usages", map[string]any{"address": "Base.run", "token_budget": 10_000_000})
-	if strings.HasPrefix(res.Text, "[!] TRUNCATED") || !strings.Contains(res.Text, "caller299") {
+	if strings.HasPrefix(res.Text, "[!] CUT") || !strings.Contains(res.Text, "caller299") {
 		t.Errorf("full answer: %.200q", res.Text)
 	}
 	golden(t, "usages_cut.txt", c.Tool("usages", map[string]any{"address": "Base.run", "token_budget": 100}).Text+"\n")

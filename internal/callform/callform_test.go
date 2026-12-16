@@ -13,6 +13,7 @@ func TestForms(t *testing.T) {
 	}{
 		{"usages", func(f Form) string { return f.Usages("Shop.total") }, `usages(address="Shop.total")`, "jk code usages Shop.total"},
 		{"usages of a route", func(f Form) string { return f.Usages("route:GET /x") }, `usages(address="route:GET /x")`, "jk code usages 'route:GET /x'"},
+		{"usages under a budget", func(f Form) string { return f.UsagesBudget("Shop.total", 2845) }, `usages(address="Shop.total", token_budget=2845)`, "jk code usages Shop.total --budget 2845"},
 		{"find with filters", func(f Form) string {
 			return f.Find("Shop*", Arg{"visibility", "public"}, Arg{"kind", Bare("type")})
 		}, `find(name="Shop*", visibility="public", kind=type)`, "jk code find 'Shop*' --visibility public --kind type"},
@@ -62,6 +63,7 @@ func TestContext(t *testing.T) {
 func TestCodeForm(t *testing.T) {
 	for _, tc := range []struct{ got, want string }{
 		{Code.Usages("Shop.total"), `code(verb="usages", address="Shop.total")`},
+		{Code.UsagesBudget("Shop.total", 2845), `code(verb="usages", address="Shop.total", token_budget=2845)`},
 		{Code.Find("Shop*"), `code(verb="find", name="Shop*")`},
 		{Code.Find("Shop*", Arg{"kind", Bare("type")}), `find(name="Shop*", kind=type)`},
 		{Code.Signature("f", []string{"1", "xs: T[]"}), `code(verb="signature", address="f", params=["1", "xs: T[]"])`},

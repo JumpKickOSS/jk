@@ -21,6 +21,7 @@ func TestCodeToolFacesTheGraphTools(t *testing.T) {
 		args map[string]any
 	}{
 		{"usages", "usages", map[string]any{"address": "Shop.total", "dir": r.dir}},
+		{"usages under a budget, the call a cut answer names", "usages", map[string]any{"address": "Shop.total", "dir": r.dir, "token_budget": 5000}},
 		{"an anchor's usages", "usages", map[string]any{"address": "env:TOKEN", "dir": r.dir}},
 		{"find", "find", map[string]any{"name": "Shop*", "dir": r.dir}},
 		{"read", "read", map[string]any{"address": "Shop", "dir": r.dir}},
@@ -52,9 +53,9 @@ func TestCodeToolFacesTheGraphTools(t *testing.T) {
 		{map[string]any{"verb": "mv", "address": "file:a.go"}, `code: verb: no verb mv; a file moves, its imports fixed, by rename: code(verb="rename", address="file:a.go", to="<new path>").`},
 		{map[string]any{"verb": "move", "address": "DateUtils"}, `code(verb="rename", address="file:<path>", to="<new path>")`},
 		{map[string]any{"address": "Shop"}, `code: verb: required`},
-		{map[string]any{"verb": "usages", "address": "Shop", "transitive": true}, "code: transitive: unknown argument. code takes verb, address, name, to, also, params, dir."},
-		{map[string]any{"verb": "find", "name": "Shop*", "to": "x"}, "code: to: not an argument of verb find; code with verb find takes name, dir.\n"},
-		{map[string]any{"verb": "usages", "address": "Shop", "params": []any{"a"}, "to": "x"}, "code: params, to: not an argument of verb usages; code with verb usages takes address, dir.\n"},
+		{map[string]any{"verb": "usages", "address": "Shop", "transitive": true}, "code: transitive: unknown argument. code takes verb, address, name, to, also, params, dir (also token_budget)."},
+		{map[string]any{"verb": "find", "name": "Shop*", "to": "x"}, "code: to: not an argument of verb find; code with verb find takes name, dir, token_budget.\n"},
+		{map[string]any{"verb": "usages", "address": "Shop", "params": []any{"a"}, "to": "x"}, "code: params, to: not an argument of verb usages; code with verb usages takes address, dir, token_budget.\n"},
 		{map[string]any{"verb": "rename", "address": "Shop", "name": "x"}, "code: name: not an argument of verb rename; code with verb rename takes address, to, also, dir.\n"},
 	} {
 		if res := c.Tool("code", tc.args); !res.IsError || !strings.Contains(res.Text, tc.want) {

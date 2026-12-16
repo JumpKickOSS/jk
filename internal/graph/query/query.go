@@ -980,7 +980,9 @@ type Usage struct {
 
 // UsagesResult is the answer to "who uses this?".
 type UsagesResult struct {
-	Query   string
+	Query string
+	// Form is how the text says the call that gives what a cut left out.
+	Form    callform.Form
 	Targets []graph.Node
 	// Through are the interface or supertype methods the targets implement (one level of
 	// overrides edges): their uses are calls that may dispatch to a target.
@@ -1260,12 +1262,20 @@ func (r UsagesResult) Text(budget int) string {
 		span graph.Span
 	}
 	places := map[place]bool{}
-	holders := map[string]bool{} // the declarations the uses are in, imports aside
+	// The declarations the uses are in, imports aside, and the code files whose top-level code
+	// uses it (a test file's describe and it callbacks).
+	codeFiles := map[string]bool{}
+	for _, u := range r.Rows {
+		if u.Holder.Type == graph.FileNode && u.Holder.Kind == FileKindCode {
+			codeFiles[u.Holder.ID] = true
+		}
+	}
+	holders := map[string]bool{}
 	tests := 0
 	for _, e := range r.Sites {
 		files[e.File] = true
 		places[place{e.File, e.Span}] = true
-		if e.From != "" && e.Rel != graph.RelImport && graph.TypeOf(e.From) == graph.SymbolNode && !holders[e.From] {
+		if e.From != "" && e.Rel != graph.RelImport && (graph.TypeOf(e.From) == graph.SymbolNode || codeFiles[e.From]) && !holders[e.From] {
 			holders[e.From] = true
 			if TestPath(e.File) {
 				tests++
@@ -1309,23 +1319,151 @@ func (r UsagesResult) Text(budget int) string {
 		lines = append(lines, "Nothing uses it.")
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
 	}
+	var rows []string
 	leads, through := false, ""
 	for _, u := range r.Rows {
 		if u.Through && through != u.Target.ID {
 			through = u.Target.ID
-			lines = append(lines, "through "+u.Target.Label()+" (an interface or supertype method it implements; such a call may dispatch here):")
+			rows = append(rows, "through "+u.Target.Label()+" (an interface or supertype method it implements; such a call may dispatch here):")
 		} else if !u.Through && u.Grade.Marked() && !leads {
 			leads = true
-			lines = append(lines, "inferred:")
+			rows = append(rows, "inferred:")
 		}
 		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade)
 		if several && !u.Through {
 			row += "  -> " + u.Target.Label()
 		}
-		lines = append(lines, row)
+		rows = append(rows, row)
 	}
-	lines = append(lines, r.wireLines()...)
-	return cutKeepingLast(lines, r.gaps.searchedLine(r.Coverage), budgetOr(budget), "Raise the budget, or narrow the question.")
+	rows = append(rows, r.wireLines()...)
+	last := r.gaps.searchedLine(r.Coverage)
+	whole := strings.Join(append(slices.Clone(lines), rows...), "\n")
+	if limit := graph.BudgetBytes(budgetOr(budget)); len(whole) > limit {
+		return r.cutText(lines, rows, len(whole), budgetOr(budget)) + "\n" + last
+	}
+	return whole + "\n" + last
+}
+
+// usageFile is one file's sites in a cut usages answer.
+type usageFile struct {
+	path  string
+	lines []int
+	sites int
+	grade graph.Grade // the weakest grade among them
+}
+
+// files are the files the sites are in, main sources first, then tests, each by path.
+func (r UsagesResult) files() []usageFile {
+	type place struct {
+		file string
+		span graph.Span
+	}
+	at := map[string]int{}
+	seen := map[place]bool{}
+	var out []usageFile
+	for _, e := range r.Sites {
+		i, ok := at[e.File]
+		if !ok {
+			i = len(out)
+			at[e.File] = i
+			out = append(out, usageFile{path: e.File})
+		}
+		f := &out[i]
+		f.grade = weaker(f.grade, e.Grade)
+		if pl := (place{e.File, e.Span}); !seen[pl] {
+			seen[pl] = true
+			f.sites++
+		}
+		if l := e.Span.Line(); l > 0 && !slices.Contains(f.lines, l) {
+			f.lines = append(f.lines, l)
+		}
+	}
+	for i := range out {
+		slices.Sort(out[i].lines)
+	}
+	slices.SortStableFunc(out, func(a, b usageFile) int {
+		return cmp.Or(cmpBool(TestPath(a.path), TestPath(b.path)), strings.Compare(a.path, b.path))
+	})
+	return out
+}
+
+// cutText is a usages answer past its budget: the head, then every file with its count of sites
+// and their lines while they fit, then the rows (who uses it where) while they fit, so one call
+// always names every file; the first line says what was cut and the call that gives it all.
+// wholeBytes is the size of the answer uncut.
+func (r UsagesResult) cutText(head, rows []string, wholeBytes, budget int) string {
+	limit := graph.BudgetBytes(budget)
+	files := r.files()
+	used := len(strings.Join(head, "\n")) + len("\nFiles:")
+	for _, f := range files {
+		used += len(fileLine(f, false)) + 1
+	}
+	// Each file's lines while they fit, in order.
+	withLines := 0
+	for _, f := range files {
+		extra := len(fileLine(f, true)) - len(fileLine(f, false))
+		if used+extra > limit {
+			break
+		}
+		used += extra
+		withLines++
+	}
+	out := slices.Clone(head)
+	out = append(out, fmt.Sprintf("Files (%d):", len(files)))
+	for i, f := range files {
+		out = append(out, fileLine(f, i < withLines))
+	}
+	// Then the rows, while they fit; a group's heading only with a row under it.
+	shown, total, kept, full := 0, 0, []string{}, false
+	var heading string
+	for _, l := range rows {
+		if !strings.HasPrefix(l, "  ") {
+			heading = l
+			continue
+		}
+		total++
+		size := len(l) + 1
+		if heading != "" {
+			size += len(heading) + 1
+		}
+		if full = full || used+len("\nBy holder:")+size > limit; full {
+			continue
+		}
+		if heading != "" {
+			kept = append(kept, heading)
+			heading = ""
+		}
+		kept = append(kept, l)
+		used += size
+		shown++
+	}
+	if len(kept) > 0 {
+		out = append(out, "By holder:")
+		out = append(out, kept...)
+	}
+	all := (wholeBytes + 2) / graph.CharsPerToken
+	var cut []string
+	if withLines < len(files) {
+		cut = append(cut, fmt.Sprintf("the lines of %s", count(len(files)-withLines, "file")))
+	}
+	if shown < total {
+		cut = append(cut, fmt.Sprintf("%d of %d rows (holder, file, lines)", total-shown, total))
+	}
+	more := ""
+	if shown < total {
+		more = fmt.Sprintf("\n... %d more rows cut", total-shown)
+	}
+	return fmt.Sprintf("[!] CUT to the ~%d-token budget: every file is listed; left out: %s. All of it, ~%d tokens: %s\n\n%s%s",
+		budget, strings.Join(cut, " and "), all, r.Form.UsagesBudget(r.Query, all), strings.Join(out, "\n"), more)
+}
+
+// fileLine is one file of a cut usages answer: its path and count of sites, with their lines.
+func fileLine(f usageFile, lines bool) string {
+	s := "  " + f.path + "  " + count(f.sites, "site")
+	if lines && len(f.lines) > 0 {
+		s += ": " + joinLines(f.lines)
+	}
+	return s + mark(f.grade)
 }
 
 // declaredLine says where the targets are declared and, for methods, which declarations
@@ -1360,12 +1498,6 @@ func (r UsagesResult) declaredLine() string {
 		s += fmt.Sprintf("; implemented by %d: %s", n, strings.Join(impl, ", "))
 	}
 	return s + "."
-}
-
-// cutKeepingLast is lines under a budget of tokens, then last: a cut falls in lines, and last
-// (what the answer searched, one line) always ends it.
-func cutKeepingLast(lines []string, last string, budget int, hint string) string {
-	return graph.CutLines(lines, budget, hint) + "\n" + last
 }
 
 // wireLines are the answer's lines about the targets' JSON names: each mirror with its

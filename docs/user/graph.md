@@ -17,6 +17,12 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 
 \* off the default MCP tool list; `skill(tool=…)` is its card and says how to run it.
 
+A usages answer past its budget (2,000 tokens unless `--budget` / `token_budget` says) lists every
+file first, each with its count of sites and their lines while they fit, main sources before tests,
+then who uses it where while that fits; its first line says what was left out and the call that
+gives all of it. The counts in its head are always the whole answer's, and `-O jsonl` emits every
+site.
+
 Addresses: `Type.method` (`pkg.Type.method` when two packages declare it), `Type.field`, `Type`,
 `a.pkg`, a symbol id, `file:<path>` for the anchors a file names, or an anchor such as `env:NAME`,
 `config:key`, `image:ghcr.io/acme/shop`, `port:8080`, `service:db` or `job:build`.
