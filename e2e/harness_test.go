@@ -99,6 +99,10 @@ func TestMain(m *testing.M) {
 			fmt.Printf("e2e: building jk: %v\n%s", err, b)
 			return 1
 		}
+		if productInputs.paths, err = listProductInputs(root); err != nil {
+			fmt.Println("e2e:", err)
+			return 1
+		}
 		// One Go build cache for every test's children (GOCACHE is not in jk's keys,
 		// internal/gopack/goenv.go): a test builds what it builds, not the standard library from
 		// nothing again (2 to 3 s of each Go test alone, about 7 at the suite's load). It is in the
@@ -212,6 +216,7 @@ func newEnv(t *testing.T) *env {
 	if bin == "" {
 		t.Skip("no go binary on PATH")
 	}
+	recordProductInputs()
 	parallel(t, generalSlots)
 	tmp := shortTempDir(t)
 	// The test's t.TempDir (fixture copies, workspaces) is made now, so its removal is registered

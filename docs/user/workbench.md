@@ -137,12 +137,19 @@ changes. A run in which go ran any package itself (because of `GOFLAGS=-count=1`
 tests read changed less than 2 s before, or a failure) is never replayed by jk.
 
 What neither jk nor go checks: a file outside the module that a test reads directly (elsewhere
-in the workspace, under
-`$HOME` or a temporary directory), the network, the clock, and anything a process the test
-starts reads. The go command answers `(cached)` when only those changed, and jk does the same
-(`TestGoTestReplayAgreesWithGo`). The one place jk checks less than go is a test that opens a file
-under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
-`jk test --rerun` or `-count=1`.
+in the workspace, under `$HOME` or a temporary directory), the network, the clock, and anything a
+process the test starts reads. The go command answers `(cached)` when only those changed, and jk
+does the same (`TestGoTestReplayAgreesWithGo`). The one place jk checks less than go is a test
+that opens a file under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
+`jk test --rerun` or `-F`: the step then runs `go test -count=1`, so go's cache answers nothing
+either, and the run is not kept for a replay (`TestGoRerunRunsTheTests`).
+
+So a Go test's verdict is keyed on its test binary (what its packages compile and embed), the
+environment, and what the test process itself opens or stats inside the module. A test that
+builds and starts a program in a child (`go build`), or leaves its reading to one, depends on
+files neither cache sees: have the test process stat them. jk's own e2e tests stat the sources
+`go list -deps` gives for the binaries they build (`e2e/productinputs_test.go`), so a product
+change runs them again and an edit to another package's tests does not.
 
 By default the go command keeps its own build and test cache (`GOCACHE`), the one a `go build` by
 hand uses too. `JK_GO_CACHEPROG=1` (in jkd's environment) routes it through jk's content store
