@@ -14532,16 +14532,32 @@ The pairs are jk-full / jk-cli.
 jk-full #2). Earlier series left patchmocks.py, mockery-bin and scr/ in /var/tmp on daybreak; they
 have been deleted.
 
-**Part d.** cl editask, move and signature and typeorm editask have 1 run each so far:
-
-| cell | plain→jk-full |
-|---|---|
-| cl editask | 15→7, 214k→60k, 247→109 s, $.29→.10 |
-| cl move | 8→5, 103k→56k, 276→124 s, $.16→.06 |
-| cl signature | 6→6, 55k→66k, 280→124 s, $.07→.07 |
+**Part d: commons-lang and typeorm, plain and jk-full, 24 runs, all passed.**
 
 The row writer raised KeyError on typeorm, which has no use counts, before any model call (fixed
-in 265b6787). The rest of part d runs after mp-lad-sonnet.
+in 265b6787). Runs 2 and 3 and typeorm ran after mp-lad-sonnet.
+
+| cell | turns | tokens | wall s | USD |
+|---|---|---|---|---|
+| cl editask | 11→7* | 138k→60k* | 320→118* | .23→.10* |
+| cl move | 9→4* | 108k→44k* | 299→120* | .16→.05* |
+| cl signature | 5→6 | 47k→66k | 471→124* | .07→.07 |
+| typeorm editask | 15→6* | 190k→59k* | 48→29* | .20→.12* |
+
+- **cl move:** jk-full used `rename` in 3 of 3 runs, with no refusal.
+- **cl signature:**
+  - 3 refusals in 3 runs, the other-language form again; tokens are a loss (not solid);
+  - wall is a solid win: plain's `mvn` runs take 280–502 s.
+
+**mp-lad-opus in all, 414 runs:**
+
+| arm | runs | passed | tokens in | turns | wall s | USD |
+|---|---|---|---|---|---|---|
+| plain | 162 | 162 | 14.72M | 1,091 | 8,386 | 22.98 |
+| jk-full | 162 | 162 | 9.35M | 829 | 3,033 | 13.24 |
+| jk-cli | 90 | 90 | 6.26M | 505 | 1,335 | 9.10 |
+
+jk-cli ran at rungs 20 and 500 only.
 
 ### mp-wp6o-adopt and mp-wp6-opus: signature as a tool on Opus (jk 5e0a32f9)
 
