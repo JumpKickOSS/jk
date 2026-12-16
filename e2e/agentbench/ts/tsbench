@@ -90,6 +90,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True  # no __pycache__ in the tree
 import javago  # noqa: E402 - the earlier Java and Go tasks on these terms (javago.toml)
+import ladder  # noqa: E402 - the size ladder's tasks (ladder.py, ladder/gen.py)
 TREE = HERE.parents[2]
 BASE = Path(os.environ.get("TSBENCH_BASE", "/var/tmp/orch/tk-ts-agent-bench"))
 TSREFS = HERE / "tsrefs.mjs"
@@ -162,7 +163,7 @@ def tasks() -> dict:
     out = tomllib.loads((HERE / "tasks.toml").read_text())["tasks"]
     for name, t in out.items():
         t["name"] = name
-    return {**out, **javago.tasks()}
+    return {**out, **javago.tasks(), **ladder.tasks()}
 
 
 def log(msg: str) -> None:
@@ -328,6 +329,8 @@ def setup(ns) -> int:
             raise RuntimeError(f"relay is not green: {problems}")
     if "woodpecker" in projects:
         setup_woodpecker(env, net)
+    if "ladder" in projects:
+        ladder.setup(BASE, env, log)
     log("language servers")
     if not (BASE / "tools" / "npm" / "bin" / "typescript-language-server").exists():
         sh(["npm", "install", "-g", "--prefix", str(BASE / "tools" / "npm"), "--cache", str(BASE / "tools" / "npm-cache"),
@@ -413,6 +416,8 @@ def materialise(task: dict, sandbox: Path, arm: str = "") -> None:
         shutil.copytree(HERE / "tasks" / task["name"] / "inject", sandbox, dirs_exist_ok=True)
     if javago.is_mine(task) and arm not in JK_ARMS:
         javago.plain_strip(task, sandbox)
+    if ladder.is_mine(task) and arm not in JK_ARMS:
+        ladder.plain_strip(task, sandbox)
     git(sandbox, "init", "-q")
     (sandbox / ".git" / "info" / "exclude").write_text("node_modules/\n")
     git(sandbox, "add", "-A")
@@ -513,7 +518,7 @@ def claude_cmd(arm: str, prompt: str, sandbox: Path, model: str = MODEL, effort:
 
 def agent_env(arm: str, task: dict | None = None) -> dict:
     env = private_env(arm)
-    if task and javago.is_mine(task):
+    if task and (javago.is_mine(task) or ladder.needs_java(task)):
         env.update(javago.tool_env(BASE))
         env["PATH"] = os.pathsep.join(javago.path_dirs(BASE)) + os.pathsep + env["PATH"]
     env.update({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
@@ -1136,7 +1141,7 @@ def grade(task: dict, sb: Path, run_dir: Path) -> dict:
     t0 = time.monotonic()
     try:
         if fn is None:
-            out = javago.check(task, sb, run_dir, BASE, agent_env("plain", task), copy_for_check)
+            out = (ladder.check if ladder.is_mine(task) else javago.check)(task, sb, run_dir, BASE, agent_env("plain", task), copy_for_check)
         else:
             out = fn(task, sb, run_dir) if fn in (check_route, check_env, check_fix, check_multi_fix, check_woodpecker) else fn(task, sb)
     except Exception as e:  # noqa: BLE001 - the check's failure is the row's finding
@@ -1166,6 +1171,8 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
     row = {"series": series, "task": task["name"], "arm": arm, "run": n, "project": task["project"],
            "model_asked": model, "effort": effort,
            "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0]}
+    if ladder.is_mine(task):
+        row.update({k: task[k] for k in ("lang", "rung", "op", "files", "lines", "uses", "use_files", "touched")})
     try:
         materialise(task, sb, arm)
         if arm in JK_ARMS:
@@ -1229,7 +1236,7 @@ def regrade(ns) -> int:
 
 def run(ns) -> int:
     all_tasks = tasks()
-    names = ns.task or sorted(all_tasks)
+    names = ns.task or sorted(n for n, t in all_tasks.items() if not ladder.is_mine(t))  # the ladder by --task (ladder.py tasks)
     arms = ns.arm or (STRUCTURE if ns.matrix == "structure" else ["plain", "jk-old", "jk-full", "lsp"])
     out = BASE / "results" / ns.series
     out.mkdir(parents=True, exist_ok=True)
@@ -1348,7 +1355,9 @@ def solve(task: dict, sb: Path) -> None:
     """A reference solution, made without a model, for the selfcheck."""
     name = task["name"]
     env = node_env()
-    if javago.is_mine(task):
+    if ladder.is_mine(task):
+        ladder.solve(task, sb, BASE, agent_env("plain", task))
+    elif javago.is_mine(task):
         javago.solve(task, sb, BASE, agent_env("plain", task))
     elif name == "ts1-usages":
         def compute(proj):
@@ -1637,8 +1646,8 @@ def main() -> int:
     p = sub.add_parser("setup")
     p.add_argument("--jk", action="append", metavar="ARM=REV", help="build a jk arm from a commit of this repository")
     p.add_argument("--javago", action="store_true", help="also the Java and Go tasks' tools and projects (javago.py)")
-    p.add_argument("--project", action="append", choices=["typeorm", "shop", "relay", "woodpecker"],
-                   help="prepare only these projects (default: all)")
+    p.add_argument("--project", action="append", choices=["typeorm", "shop", "relay", "woodpecker", "ladder"],
+                   help="prepare only these projects (default: all but the ladder)")
     p = sub.add_parser("selfcheck")
     p.add_argument("--task", action="append")
     p = sub.add_parser("run")
