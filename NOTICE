@@ -29,3 +29,10 @@ The Java pack's source (packs/java/jvm) includes:
   MacroVector score table, copied from it, licensed under the BSD 2-Clause
   License.
   Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors.
+
+The end-to-end tests' fixtures (e2e/testdata) include:
+
+- The Apache Maven Wrapper's launch scripts (maven-wrapper 3.3.4, mvnw and
+  mvnw.cmd), copied unchanged into e2e/testdata/mavenwrapper, licensed under
+  the Apache License 2.0.
+  Copyright the Apache Software Foundation.
