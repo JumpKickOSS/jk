@@ -45,6 +45,17 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   a spread) are listed as not done. AGENTS.md's section and an MCP session's instructions
   name it in a Go, TypeScript or JavaScript workspace. It reads the files it edits whole, under no
   indexing time limit, and a parse cut short anyway refuses saying so.
+- **`signature` changes Java methods.** The same request forms as Go and TypeScript (keep, remove,
+  reorder, retype, add with the argument every call passes) edit the declaration, its overrides and
+  implementations (a record's, an anonymous class's), every call javac bound (through `super`,
+  `this`, an outer `this`, with type arguments) and each `{@link #m(int)}` naming its parameter
+  types. An overload is named by its types (`Area.of(Shape,Shape)`); its other overloads must keep
+  their uses. A new parameter is written `final` where every parameter is. A varargs parameter
+  becomes an array (`new T[] {a, b}`) and back; a call whose one argument may be the array itself is
+  listed as not done. Refused with the call to make: a method reference where the change moves the
+  parameters, a constructor or a record's, `toString`/`equals`/`hashCode`, a generated source. A
+  change of an interface's abstract method compiles every member (a lambda implements it unnamed);
+  refused, it says so. The Java pack's refactoring rules say `signatures`: rebuild the pack.
 - **`signature` finishes more changes in one call.** A destructured parameter is kept by its
   position or its pattern, a Go parameter written as its type alone by its implementations' name;
   a refusal lists the declared parameters and how to keep each; an argument the calls cannot see

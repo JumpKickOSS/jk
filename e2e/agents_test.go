@@ -59,10 +59,10 @@ func TestAgentsWiring(t *testing.T) {
 	if !strings.Contains(string(guide), "/ rename it | `usages` / `rename` |") || strings.Contains(string(guide), "`move`") {
 		t.Errorf("AGENTS.md must name rename, which this jkd serves, and not move, which it does not:\n%s", guide)
 	}
-	// signature is served, but the Java pack's rules do not say jkd changes its functions'
-	// parameters: a Java workspace's section does not name it.
-	if strings.Contains(string(guide), "signature") {
-		t.Errorf("AGENTS.md of a Java workspace names signature:\n%s", guide)
+	// signature is served and the Java pack's rules say jkd changes its methods' parameters: a
+	// Java workspace's section names it, in its one-request form.
+	if !strings.Contains(string(guide), "Change parameters: `call(tool=\"signature\",args={address,params:") {
+		t.Errorf("AGENTS.md of a Java workspace lacks the signature line:\n%s", guide)
 	}
 	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	if !strings.Contains(string(settings), `"command": "jk agent-hook --deny gradle,gradlew,mvn,mvnw --rename"`) {

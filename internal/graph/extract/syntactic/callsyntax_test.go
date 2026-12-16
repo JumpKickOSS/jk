@@ -32,8 +32,61 @@ func TestSignatureSyntax(t *testing.T) {
 		params          []string
 		whole, bare     bool
 		uses            [][2]any
-		calls           []string // per use: kind and its args' texts ("call: a | b", "value: why", "named")
+		calls           []string // per use: kind and its args' texts ("call: a | b", "value: why", "named", "doc: int")
+		modifiers       string
+		why             string // the declaration's refusal, when it is one
+		unnamed         bool
 	}{
+		{name: "java one abstract method of an interface", path: "Op.java",
+			src:    "interface Op {\n  int apply(int x);\n  default int twice(int x) { return apply(apply(x)); }\n  boolean equals(Object o);\n}\n",
+			decl:   [2]any{"apply", 0},
+			params: []string{"int x|x|-|-"}, unnamed: true,
+			uses:  [][2]any{{"apply", 1}, {"apply", 2}},
+			calls: []string{"call: apply(x)", "call: x"}},
+		{name: "java interface of two abstract methods", path: "Two.java",
+			src:    "interface Two {\n  int apply(int x);\n  int other();\n  default int z(int y) { return y; }\n}\n",
+			decl:   [2]any{"apply", 0},
+			params: []string{"int x|x|-|-"}, unnamed: true},
+		{name: "java interface's default method", path: "Two.java",
+			src:    "interface Two {\n  int apply(int x);\n  int other();\n  default int z(int y) { return y; }\n}\n",
+			decl:   [2]any{"z", 0},
+			params: []string{"int y|y|-|-"}},
+		{name: "java method: final, annotated and varargs parameters; calls through this, super, an object, type arguments", path: "A.java",
+			src: "class A extends B {\n  /** Like {@link #m(int, String...)}; see {@link A#m} and {@link #m( int ,String... )}. */\n" +
+				"  public <U> void m(final int a, @Nullable final String... rest) {\n    m(a, \"x\", \"y\");\n    this.m(1);\n    super.m(2, xs);\n" +
+				"    A.<Integer>m(3);\n    Outer.this.m(\n      4, // four\n      \"z\");\n    F g = A::m;\n    String s = \"m(1)\";\n  }\n}\n",
+			decl:      [2]any{"m", 3},
+			params:    []string{"final int a|a|-|-", "@Nullable final String... rest|rest|v|-"},
+			modifiers: "final",
+			uses:      [][2]any{{"m", 0}, {"m", 1}, {"m", 2}, {"m", 4}, {"m", 5}, {"m", 6}, {"m", 7}, {"m", 8}, {"m", 9}, {"m", 10}},
+			calls: []string{"doc: int | String...", "named", "doc: int | String...", "call: a | \"x\" | \"y\"", "call: 1", "call: 2 | xs", "call: 3",
+				"call: 4 | \"z\"", "value!: a method reference, whose functional interface fixes its parameters", "named"}},
+		{name: "java interface method, a receiver parameter, a static import", path: "I.java",
+			src:    "import static p.I.run;\ninterface I {\n  void run(I this, String q, int n);\n}\n",
+			decl:   [2]any{"run", 1},
+			params: []string{"String q|q|-|-", "int n|n|-|-"}, unnamed: true,
+			uses:  [][2]any{{"run", 0}},
+			calls: []string{"named"}},
+		{name: "java toString overrides Object's", path: "A.java",
+			src:  "class A {\n  public String toString() { return \"\"; }\n}\n",
+			decl: [2]any{"toString", 0},
+			why:  "it overrides java.lang.Object's toString, which is outside the workspace; its parameters cannot change with it"},
+		{name: "java equals of another type is no override", path: "A.java",
+			src:    "class A {\n  boolean equals(A other) { return true; }\n}\n",
+			decl:   [2]any{"equals", 0},
+			params: []string{"A other|other|-|-"}},
+		{name: "java record's compact constructor", path: "R.java",
+			src:  "record R(int a) {\n  R {\n  }\n}\n",
+			decl: [2]any{"R", 1},
+			why:  "it is a record's compact constructor, whose parameters are the record's components (its fields and accessors)"},
+		{name: "java generated source", path: "target/generated-sources/annotations/G.java",
+			src:  "class G {\n  void m(int a) {}\n}\n",
+			decl: [2]any{"m", 0},
+			why:  "it is declared in a generated source; change what generates it"},
+		{name: "java @Generated class", path: "G.java",
+			src:  "@javax.annotation.processing.Generated(\"x\")\nclass G {\n  void m(int a) {}\n}\n",
+			decl: [2]any{"m", 0},
+			why:  "it is declared in a generated source; change what generates it"},
 		{name: "ts static method with a pattern and a rest parameter", path: "a.ts",
 			src:    "class D {\n  static f(\n    { m }: Drv,\n    o: { a?: boolean; b?: string } | undefined,\n    ...xs: string[]\n  ): string { return '' }\n}\nD.f(d, undefined, a, b)\nD.f(d, { b: \"_\" }, ...parts)\nconst g = D.f\nD.f.call(null, d, undefined)\n",
 			decl:   [2]any{"f", 0},
@@ -89,8 +142,20 @@ func TestSignatureSyntax(t *testing.T) {
 				t.Fatal(err)
 			}
 			pl := ps[0]
+			if tc.why != "" {
+				if pl.Found || pl.Why != tc.why {
+					t.Fatalf("found %v, why %q; want %q", pl.Found, pl.Why, tc.why)
+				}
+				return
+			}
 			if !pl.Found {
 				t.Fatalf("no list: %s", pl.Why)
+			}
+			if pl.Modifiers != tc.modifiers {
+				t.Errorf("modifiers %q, want %q", pl.Modifiers, tc.modifiers)
+			}
+			if (pl.Unnamed != "") != tc.unnamed {
+				t.Errorf("unnamed %q, want %v", pl.Unnamed, tc.unnamed)
 			}
 			var got []string
 			for _, p := range pl.Items {
@@ -133,6 +198,18 @@ func TestSignatureSyntax(t *testing.T) {
 					}
 				case UseValue:
 					s = "value: " + c.Why
+					if c.Fixed {
+						s = "value!: " + c.Why
+					}
+				case UseDoc:
+					var args []string
+					for _, a := range c.Args {
+						args = append(args, tc.src[a.Start:a.End])
+					}
+					s = "doc: " + strings.Join(args, " | ")
+					if tc.src[c.Open-1] != '(' || tc.src[c.Close] != ')' {
+						t.Errorf("use %d: link's list at %d..%d", i, c.Open, c.Close)
+					}
 				default:
 					s = "named"
 				}
@@ -160,7 +237,12 @@ func TestReadParam(t *testing.T) {
 		{"a.go", "xs ...string", ParamDecl{Name: "xs", Pattern: "xs", Type: "...string", Variadic: true}, true},
 		{"a.go", "a, b int", ParamDecl{}, false},
 		{"a.go", "context.Context", ParamDecl{}, false},
-		{"a.java", "int x", ParamDecl{}, false},
+		{"a.java", "int x", ParamDecl{Name: "x", Pattern: "x", Type: "int"}, true},
+		{"a.java", "final List<String> xs", ParamDecl{Name: "xs", Pattern: "xs", Type: "List<String>"}, true},
+		{"a.java", "@Nullable String... rest", ParamDecl{Name: "rest", Pattern: "rest", Type: "String", Variadic: true}, true},
+		{"a.java", "int", ParamDecl{}, false},
+		{"a.java", "int a, int b", ParamDecl{}, false},
+		{"a.java", "x", ParamDecl{}, false},
 	}
 	for _, tc := range tests {
 		got, ok, err := ReadParam(tc.path, tc.text)
@@ -212,6 +294,14 @@ func TestRestLists(t *testing.T) {
 		{"a.go", "...string", []string{"a", "xs..."}, ""},
 		{"a.go", "[]string", []string{"a"}, ""},
 		{"a.txt", "x", []string{"a"}, ""},
+		{"A.java", "String", []string{`"a"`, "b"}, `new String[] {"a", b}`},
+		{"A.java", "String...", nil, "new String[0]"},
+		{"A.java", "int", []string{"n"}, "new int[] {n}"},
+		{"A.java", "Object", []string{`"a"`}, `new Object[] {"a"}`},
+		{"A.java", "Object", []string{"args"}, ""}, // args may be the Object[] itself
+		{"A.java", "String", []string{"null"}, ""}, // a null array, or one null
+		{"A.java", "T", []string{"a", "b"}, ""},    // no array of a type variable is written
+		{"A.java", "List<String>", []string{"a", "b"}, ""},
 	}
 	for _, tc := range lists {
 		if got := ListOf(tc.path, tc.typ, tc.args); got != tc.want {
@@ -224,15 +314,35 @@ func TestRestLists(t *testing.T) {
 		{"a.go", "parts ...string", "parts []string"},
 		{"a.ts", "alias: string[]", ""},
 		{"a.txt", "...x", ""},
+		{"A.java", "final String... parts", "final String[] parts"},
 	}
 	for _, tc := range params {
 		if got := ListParam(tc.path, tc.decl); got != tc.want {
 			t.Errorf("ListParam(%q, %q) = %q, want %q", tc.path, tc.decl, got, tc.want)
 		}
 	}
-	for path, want := range map[string]string{"a.ts": "...xs", "a.go": "xs...", "a.txt": ""} {
+	for path, want := range map[string]string{"a.ts": "...xs", "a.go": "xs...", "A.java": "xs", "a.txt": ""} {
 		if got := SpreadOf(path, "xs"); got != want {
 			t.Errorf("SpreadOf(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestDocType(t *testing.T) {
+	tests := []struct {
+		path, typ string
+		variadic  bool
+		want      string
+	}{
+		{"A.java", "Map<String, List<Integer>>", false, "Map"},
+		{"A.java", "int[]", false, "int[]"},
+		{"A.java", "String", true, "String..."},
+		{"A.java", "java.util.List<T>", false, "java.util.List"},
+		{"a.go", "string", false, ""},
+	}
+	for _, tc := range tests {
+		if got := DocType(tc.path, tc.typ, tc.variadic); got != tc.want {
+			t.Errorf("DocType(%q, %q, %v) = %q, want %q", tc.path, tc.typ, tc.variadic, got, tc.want)
 		}
 	}
 }

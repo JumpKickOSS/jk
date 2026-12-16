@@ -41,8 +41,9 @@ func Generated(src []byte) bool {
 }
 
 // Names is every name written in the file p holding src where a value is named or declared (not
-// a member after a dot, nor a key): what an expression placed in the file may name and see. A
-// language this does not read gives nil.
+// a member after a dot, nor a key): what an expression placed in the file may name and see. In
+// Java, where a local is seen only in its block, the names the file declares or imports and the
+// types it writes. A language this does not read gives nil.
 func Names(p string, src []byte) (map[string]bool, error) {
 	switch l := sigLang(p); l {
 	case 0:
@@ -66,6 +67,14 @@ func Names(p string, src []byte) (map[string]bool, error) {
 			return true
 		})
 		return out, nil
+	case langJava:
+		tree, lang, release, err := parseFor(l, src)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		r := &javaSig{tsSig: tsSig{src: src, lang: lang}, path: p}
+		return r.names(tree.RootNode()), nil
 	default:
 		tree, lang, release, err := parseFor(l, src)
 		if err != nil {
@@ -108,6 +117,8 @@ func Global(p, name string) bool {
 	switch sigLang(p) {
 	case langGo:
 		return goUniverse[name]
+	case langJava:
+		return javaWords[name] || javaLang[name]
 	case 0:
 		return false
 	}

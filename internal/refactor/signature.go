@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,12 +148,21 @@ type sigPlan struct {
 	decls   int
 	calls   int
 	named   int
+	docs    int // documentation links whose parameter types were rewritten
 	notDone []sigSite
+	// fixed is the uses whose context fixes the parameters (a method reference), where the change
+	// moves them: refused before anything is written.
+	fixed []sigSite
+	// unnamed is the declarations a use may implement without naming them (a lambda), which a
+	// failed proof names as what may have failed it.
+	unnamed []sigSite
 	// lines is, by file, the lines of the declarations and calls edited.
 	lines map[string][]int
 	// uses is, by family id and file, how many exact uses (not its declarations) it had: the
-	// proof expects the same after.
-	uses map[string]map[string]int
+	// proof expects the same after. siblings is the same of the other declarations of a family
+	// member's name in its type (its overloads), which the change must leave theirs.
+	uses     map[string]map[string]int
+	siblings map[string]map[string]int
 	// imports is what the change imported and dropped; generated, the generated files whose
 	// declarations it edited (their implementations of the interface, found by their methods).
 	imports   []sigImport
@@ -193,6 +203,11 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 		prove: func(ctx context.Context, edits map[string][]Edit, _ []Candidate) (proof, error) {
 			touched := touchedPaths(edits, nil)
 			scope := sc
+			if len(p.unnamed) > 0 {
+				// What implements a declaration changed without naming it (a lambda) is in no
+				// member the names choose: every member compiles.
+				scope = buildScope{}
+			}
 			for _, m := range members(v.Members, touched) {
 				if scope.members != nil && !slices.Contains(scope.members, m) {
 					scope = buildScope{}
@@ -236,7 +251,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 		}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {
-			msg := ref.msg
+			msg := ref.msg + p.unnamedLines()
 			if len(p.notDone) > 0 {
 				msg += "\n" + strings.Join(p.notDoneLines("Not edited, and maybe why"), "\n")
 				return "", refuse("%s\nNext: edit the uses listed by hand, or change params so they need no edit, then ask again.", msg)
@@ -248,10 +263,25 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	return out.render(p.summaryLines(), nil, start, "", p.done(r.Check, out.testsCut)), nil
 }
 
-// sigAddresses is the functions an address names: one, or several separated by commas.
+// sigAddresses is the functions an address names: one, or several separated by commas (outside
+// the parentheses of an overload's parameter types: "A.f(int,String), A.g").
 func sigAddresses(address string) []string {
+	var parts []string
+	depth, start := 0, 0
+	for i, c := range address {
+		switch {
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == ',' && depth == 0:
+			parts = append(parts, address[start:i])
+			start = i + 1
+		}
+	}
+	parts = append(parts, address[start:])
 	var out []string
-	for _, a := range strings.Split(address, ",") {
+	for _, a := range parts {
 		if a = normAddress(strings.TrimSpace(a)); a != "" && !slices.Contains(out, a) {
 			out = append(out, a)
 		}
@@ -363,13 +393,13 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		addrs = append(addrs, a.address)
 	}
 	p := &sigPlan{address: strings.Join(addrs, ", "), root: root, edits: map[string][]Edit{}, uses: map[string]map[string]int{},
-		lines: map[string][]int{}, g: g, sc: sc, rules: rules, form: form}
+		siblings: map[string]map[string]int{}, lines: map[string][]int{}, g: g, sc: sc, rules: rules, form: form}
 	if p.rules == nil {
 		p.rules = func(string) *protocol.RefactorRules { return nil }
 	}
 	seen := map[string]bool{}
 	for _, a := range asks {
-		t, err := resolveTarget(g, sc, root, a.address, seen, rules != nil, p.rules)
+		t, err := resolveTarget(g, sc, root, a.address, seen, rules != nil, p.rules, form)
 		if err != nil {
 			return nil, err
 		}
@@ -385,6 +415,13 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		return nil, refuse("Nothing was edited: address names no function.")
 	}
 	p.primary = p.targets[0].primary
+	for _, n := range p.family {
+		for _, m := range overloads(g, n) {
+			if !slices.ContainsFunc(p.family, func(f graph.Node) bool { return f.ID == m.ID }) {
+				p.siblings[m.ID] = boundUses(g, m)
+			}
+		}
+	}
 
 	// Each file's declarations and uses, by name offset, with the target they are of.
 	type tagged struct {
@@ -578,13 +615,20 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			c syntactic.Call
 			u tagged
 		}
-		var calls []call
+		var calls, docs []call
 		for i, c := range rd.calls {
 			switch c.Kind {
 			case syntactic.UseNamed:
 				p.named++
+			case syntactic.UseDoc:
+				docs = append(docs, call{c, rd.uses[i]})
 			case syntactic.UseValue:
-				p.notDone = append(p.notDone, sigSite{path: path, line: rd.uses[i].e.Span.Start.Line, why: c.Why})
+				site := sigSite{path: path, line: rd.uses[i].e.Span.Start.Line, why: c.Why}
+				if c.Fixed && !p.targets[rd.uses[i].t].keepsPlaces() {
+					p.fixed = append(p.fixed, site)
+					continue
+				}
+				p.notDone = append(p.notDone, site)
 			default:
 				calls = append(calls, call{c, rd.uses[i]})
 			}
@@ -616,11 +660,29 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 				p.lines[path] = append(p.lines[path], c.u.e.Span.Start.Line)
 			}
 		}
+		for _, d := range docs {
+			texts := p.docTypes(p.targets[d.u.t], d.c, fe.text, path)
+			if texts == nil {
+				p.notDone = append(p.notDone, sigSite{path: path, line: d.u.e.Span.Start.Line, why: "a documentation link naming parameter types the new list does not write"})
+				continue
+			}
+			var ranges []syntactic.Range
+			for _, a := range d.c.Args {
+				ranges = append(ranges, a.Range)
+			}
+			if fe.list(ranges, d.c.Open, d.c.Close, d.c.Open, texts, false, false) {
+				p.docs++
+				p.lines[path] = append(p.lines[path], d.u.e.Span.Start.Line)
+			}
+		}
 		for i, l := range rd.lists {
 			d := rd.decls[i]
 			t := p.targets[d.t]
 			if !l.Found {
 				return nil, refuse("Nothing was edited: %s:%d: %s.", path, d.e.Span.Start.Line, l.Why)
+			}
+			if l.Unnamed != "" {
+				p.unnamed = append(p.unnamed, sigSite{path: path, line: d.e.Span.Start.Line, why: l.Unnamed})
 			}
 			texts, names, types, err := p.newDecl(t, l, func(prm syntactic.Param) string {
 				if prm.Decl != "" {
@@ -657,6 +719,9 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			p.edits[path] = es
 		}
 	}
+	if len(p.fixed) > 0 {
+		return nil, p.fixedRefusal()
+	}
 	if len(unseen) > 0 {
 		return nil, p.unseenRefusal(p.targets[unseen[0].t].params, unseen)
 	}
@@ -684,7 +749,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 // resolveTarget finds the function address names and its family (every override up and down,
 // within the workspace, and generated implementations no fact links); nil when seen holds it
 // already (another address's family). check says rules must allow the language.
-func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[string]bool, check bool, rules func(string) *protocol.RefactorRules) (*sigTarget, error) {
+func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[string]bool, check bool, rules func(string) *protocol.RefactorRules, form callform.Form) (*sigTarget, error) {
 	nodes, closest := query.Resolve(g, address)
 	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
 	readAs := ""
@@ -705,7 +770,11 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 	switch primary.Kind {
 	case graph.KindMethod, graph.KindFunction:
 	case graph.KindConstructor:
-		return nil, refuse("Nothing was edited: changing a constructor's parameters is not in jkd yet; change %s by hand.", address)
+		what := "a constructor"
+		if owner, ok := g.Node(primary.Parent); ok && owner.Subkind != "" {
+			what = "the constructor of a " + owner.Subkind
+		}
+		return nil, refuse("Nothing was edited: %s is %s, and jkd changes the parameters of functions and methods only: a constructor is also called where its name is not written (a subclass's constructor, an enum constant, a record's header). Change it by hand at each use:\nTry: %s", address, what, form.Usages(address))
 	default:
 		return nil, refuse("Nothing was edited: %s is a %s, not a function or method.", address, primary.Kind)
 	}
@@ -780,6 +849,10 @@ func (p *sigPlan) newDecl(t *sigTarget, l syntactic.ParamList, text func(syntact
 				// This declaration's own name for the parameter (an implementation's ctx, _).
 				name = l.Items[it.from].Name
 				t = renameFirst(it.decl, it.d.Name, name)
+			}
+			if l.Modifiers != "" && !typesOnly && !slices.Contains(strings.Fields(t), l.Modifiers) {
+				// Every parameter here writes it (final): the new one too.
+				t = l.Modifiers + " " + t
 			}
 			texts = append(texts, t)
 		}
@@ -858,7 +931,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 				case old.Items[it.from].Variadic:
 					l := syntactic.ListOf(site.path, t.o.types[it.from], texts)
 					if l == "" {
-						return nil, "spreads a list into " + name(it.from), nil
+						return nil, listWhy(as, name(it.from)), nil
 					}
 					out = append(out, slot{text: l})
 				case len(as) == 0:
@@ -895,7 +968,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			}
 			l := syntactic.ListOf(site.path, t.o.types[r], texts)
 			if l == "" {
-				return nil, "spreads a list into " + t.names[r], nil
+				return nil, listWhy(passed[r], t.names[r]), nil
 			}
 			out = append(out, slot{text: l})
 			continue
@@ -931,6 +1004,20 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 	}
 	p.choices = append(p.choices, chosen...)
 	return texts, "", nil
+}
+
+// listWhy is why a call passing as for the rest parameter named name is not edited where its
+// list is asked for: it spreads one; its one argument may be the list itself (an array passed
+// where the rest of the arguments go) as well as one value of it; or no list of its type is
+// written (an array of a type variable).
+func listWhy(as []syntactic.Arg, name string) string {
+	switch {
+	case slices.ContainsFunc(as, func(a syntactic.Arg) bool { return a.Spread }):
+		return "spreads a list into " + name
+	case len(as) == 1:
+		return "passes one argument for " + name + ", which may be its list or one value of it"
+	}
+	return "passes arguments for " + name + ", whose list of its type cannot be written"
 }
 
 // restAlone is the old rest parameter the argument a is, alone ("xs", "...xs" or "xs..."), or
@@ -1161,21 +1248,24 @@ func (f *fileEdits) edits(path string) []Edit {
 }
 
 // prove checks the graph after the change's build: every member of the family is still declared
-// and used, in each file, as many times as before.
+// (under the id its new parameters give it, where its language's ids name them) and used, in each
+// file, as many times as before; its overloads keep their uses.
 func (p *sigPlan) prove(g *graph.Graph) (bool, string) {
+	for id, want := range p.siblings {
+		n, ok := g.Node(id)
+		if !ok || !n.Declared() {
+			return false, label(id) + ", an overload the change leaves, is no longer declared"
+		}
+		if got := boundUses(g, n); !maps.Equal(got, want) {
+			return false, label(id) + ", an overload the change leaves, has other uses after it"
+		}
+	}
 	for _, n := range p.family {
-		now, ok := g.Node(n.ID)
-		if !ok || !now.Declared() {
+		now, ok := p.after(g, n)
+		if !ok {
 			return false, label(n.ID) + " is no longer declared"
 		}
-		got := map[string]int{}
-		ds := declSpans(g, now)
-		for _, oc := range g.Occurrences(n.ID) {
-			if oc.Grade != graph.Bound || oc.File == "" || !oc.Span.Start.Known() || oc.Rel == graph.RelOverrides || slices.ContainsFunc(ds, func(d graph.Edge) bool { return d.File == oc.File && d.Span == oc.Span }) {
-				continue
-			}
-			got[oc.File]++
-		}
+		got := boundUses(g, now)
 		want := p.uses[n.ID]
 		for f, c := range want {
 			if got[f] != c {
@@ -1208,8 +1298,12 @@ func (p *sigPlan) summaryLines() []string {
 		}
 		heads = append(heads, fmt.Sprintf("%s to (%s)", addr, clip(strings.Join(texts, ", "), 160)))
 	}
-	out := []string{fmt.Sprintf("Changed the parameters of %s: %d declaration%s and %d call%s in %d file%s.",
-		strings.Join(heads, "; "), p.decls, plural(p.decls), p.calls, plural(p.calls), len(p.edits), plural(len(p.edits)))}
+	docs := ""
+	if p.docs > 0 {
+		docs = fmt.Sprintf(", %d documentation link%s", p.docs, plural(p.docs))
+	}
+	out := []string{fmt.Sprintf("Changed the parameters of %s: %d declaration%s%s and %d call%s in %d file%s.",
+		strings.Join(heads, "; "), p.decls, plural(p.decls), docs, p.calls, plural(p.calls), len(p.edits), plural(len(p.edits)))}
 	var also []string
 	for _, t := range p.targets {
 		for _, n := range t.family[1:] {

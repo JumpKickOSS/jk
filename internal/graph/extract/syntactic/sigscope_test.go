@@ -30,7 +30,8 @@ func TestNames(t *testing.T) {
 		{"a.go", "package p\n\nimport \"context\"\n\nfunc f(ctx context.Context, s T) { x := s.Field; _ = x }\n",
 			[]string{"ctx", "context", "s", "x", "T", "f"}, []string{"Context", "Field", "driver"}},
 		{"a.ts", "import { Driver } from './d'\nfunction f({ max }: Driver, o) { const y = o.joiner; return { y } }\n",
-			[]string{"Driver", "f", "max", "o", "y"}, []string{"joiner", "driver"}},
+			[]string{"Driver", "f", "max", "o", "y"}, []string{"joiner", "driver"}}, {"A.java", "package p;\nimport java.util.Locale;\nimport static p.Util.helper;\nclass A {\n  int count;\n  void f(Sku sku) { int y = Other.ZERO; String s = Locale.ROOT.toString(); }\n}\n",
+			[]string{"Locale", "helper", "A", "f", "Sku", "Other", "String"}, []string{"y", "sku", "s", "toString", "ROOT", "ZERO"}},
 	}
 	for _, tc := range tests {
 		ns, err := Names(tc.path, []byte(tc.src))
@@ -48,7 +49,8 @@ func TestNames(t *testing.T) {
 			}
 		}
 	}
-	if !Global("a.go", "len") || Global("a.go", "time") || !Global("a.ts", "undefined") || !Global("a.ts", "Math") || Global("a.ts", "driver") {
+	if !Global("a.go", "len") || Global("a.go", "time") || !Global("a.ts", "undefined") || !Global("a.ts", "Math") || Global("a.ts", "driver") ||
+		!Global("A.java", "null") || !Global("A.java", "String") || !Global("A.java", "new") || Global("A.java", "reason") || Global("A.java", "undefined") {
 		t.Errorf("globals")
 	}
 }

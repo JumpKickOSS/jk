@@ -316,9 +316,15 @@ family over `overrides` and every bound call, in one call, for TypeScript, JavaS
 (`internal/refactor/signature.go`; the lists' spans read at the time of the change by
 `syntactic.SignatureSyntax`, no fragment change). Proven as a rename (check build, the same bound
 uses per file) or restored; uses it cannot rewrite are listed as not done. The bench's
-`ts1-signature` on typeorm is one call of 6.2 s with its hidden check passing. Not built: Java,
-constructors. A pack's `RefactorRules.signatures` says jkd reads its lists (Go's, the node
-pack's); elsewhere the tool refuses, and AGENTS.md's section and a pinned session's instructions
+`ts1-signature` on typeorm is one call of 6.2 s with its hidden check passing. Java since branch
+`tk-java-signature` (2026-12-15): `syntactic/javasig.go` reads the lists, javac's facts give the
+family and calls, the proof finds each method under the id its new parameter types give it and
+holds its overloads to their uses; documentation links' types are rewritten; method references
+(where the change moves parameters), constructors and records are refused with the call to make;
+an interface's abstract method compiles every member, since a lambda implements it unnamed. The
+ladder's Java signature passes at rungs 5 to 500 and on commons-lang. Not built: constructors. A
+pack's `RefactorRules.signatures` says jkd reads its lists (Go's, the node and Java packs');
+elsewhere the tool refuses, and AGENTS.md's section and a pinned session's instructions
 name it (one `call(tool="signature", …)` line, one request) only in a workspace of such a pack.
 Ceilings raised on the owner's coordinator's word: extended tools/list 15,111 to 15,587, the code
 page 2,000 to 2,112, the section 1,536 to 1,624, the instructions 1,000 to 1,030.

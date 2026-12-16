@@ -17,7 +17,7 @@ import (
 // argument list of each call, as byte ranges of the file. Which declaration and which uses are
 // the function's is the exact tier's answer (the compiler's references); this reads only where
 // their lists begin and end, which the facts do not carry, at the time of the change, from the
-// files it edits. Go parses with go/parser, TypeScript, TSX and JavaScript with tree-sitter.
+// files it edits. Go parses with go/parser, Java, TypeScript, TSX and JavaScript with tree-sitter.
 
 // ErrNoSignatureSyntax is a file of a language whose parameter and argument lists this does not
 // read.
@@ -56,6 +56,12 @@ type ParamList struct {
 	Whole bool
 	// Bare says the list has no delimiters: a rewrite adds them.
 	Bare bool
+	// Modifiers is what every parameter of the declaration writes before its type (Java's final),
+	// which a new one declared without it is written with there too; "" for none.
+	Modifiers string
+	// Unnamed says what may implement the function without naming it (a lambda implementing an
+	// interface's one abstract method), which no fact records and no change edits; "" for nothing.
+	Unnamed string
 }
 
 // UseKind is what a use of a function's name is.
@@ -70,6 +76,9 @@ const (
 	// UseNamed names it without using it as a value: an import or export list, a comment, a
 	// type query, a string key. Nothing there passes arguments.
 	UseNamed
+	// UseDoc is a documentation link that names it with its parameters' types ({@link #m(int)}):
+	// Args are those types, which the change rewrites to the new list's.
+	UseDoc
 )
 
 // Arg is one argument of a call.
@@ -82,6 +91,10 @@ type Arg struct {
 type Call struct {
 	Kind UseKind
 	Why  string // for a value or a named use: what it is, in a few words
+	// Fixed says a value use's context fixes the function's parameters (a method reference: the
+	// functional interface it implements): only a change that keeps each parameter in its place
+	// can keep it.
+	Fixed bool
 	// Open and Close delimit the argument list's text, as ParamList's do.
 	Open, Close int
 	Args        []Arg
@@ -111,6 +124,8 @@ func sigLang(p string) language {
 	switch strings.ToLower(path.Ext(p)) {
 	case ".go":
 		return langGo
+	case ".java":
+		return langJava
 	case ".ts", ".mts", ".cts":
 		return langTS
 	case ".tsx":
@@ -138,13 +153,23 @@ func SignatureSyntax(p string, src []byte, decls, uses []int) ([]ParamList, []Ca
 		return nil, nil, err
 	}
 	defer release()
-	r := &tsSig{src: src, lang: lang}
 	root := tree.RootNode()
 	var ps []ParamList
+	var cs []Call
+	if l == langJava {
+		r := &javaSig{tsSig: tsSig{src: src, lang: lang}, path: p}
+		for _, d := range decls {
+			ps = append(ps, r.decl(root, d))
+		}
+		for _, u := range uses {
+			cs = append(cs, r.use(root, u))
+		}
+		return ps, cs, nil
+	}
+	r := &tsSig{src: src, lang: lang}
 	for _, d := range decls {
 		ps = append(ps, r.decl(root, d))
 	}
-	var cs []Call
 	for _, u := range uses {
 		cs = append(cs, r.use(root, u))
 	}
@@ -180,6 +205,8 @@ func ReadParam(p, text string) (d ParamDecl, ok bool, err error) {
 		_, variadic := fd.Type.(*ast.Ellipsis)
 		at := func(n ast.Node) string { return src[n.Pos()-1 : n.End()-1] }
 		return ParamDecl{Name: fd.Names[0].Name, Pattern: fd.Names[0].Name, Type: at(fd.Type), Variadic: variadic}, true, nil
+	case langJava:
+		return javaReadParam(text)
 	default:
 		src := []byte("function f(" + text + ") {}\n")
 		tree, lang, release, err := parseFor(l, src)
@@ -204,8 +231,8 @@ func ReadParam(p, text string) (d ParamDecl, ok bool, err error) {
 // ListOf is the expression, in the language of the file p, for the one list a rest parameter
 // holds when a call passes it args (each as written, a spread one with its dots): what a call
 // passes where the parameter becomes one that takes the list. typ is the rest parameter's type as
-// declared ("...string", "string[]"); "" when the language has no such expression or typ is not a
-// rest parameter's.
+// declared ("...string", "string[]"; Java's element type, "String"); "" when the language has no such
+// expression or typ is not a rest parameter's, or the call's arguments do not say which list it is.
 func ListOf(p, typ string, args []string) string {
 	switch sigLang(p) {
 	case 0:
@@ -224,6 +251,8 @@ func ListOf(p, typ string, args []string) string {
 			}
 		}
 		return "[]" + elem + "{" + strings.Join(args, ", ") + "}"
+	case langJava:
+		return javaListOf(typ, args)
 	default:
 		return "[" + strings.Join(args, ", ") + "]"
 	}
@@ -240,7 +269,7 @@ func ListParam(p, decl string) string {
 	switch sigLang(p) {
 	case 0:
 		return ""
-	case langGo:
+	case langGo, langJava:
 		return decl[:i] + "[]" + decl[i+3:]
 	default:
 		return decl[:i] + decl[i+3:]
@@ -256,6 +285,8 @@ func SpreadOf(p, expr string) string {
 		return ""
 	case langGo:
 		return expr + "..."
+	case langJava:
+		return expr // an array passed where the rest of the arguments go is spread
 	default:
 		return "..." + expr
 	}

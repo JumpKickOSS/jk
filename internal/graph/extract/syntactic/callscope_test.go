@@ -41,6 +41,19 @@ func TestCallScope(t *testing.T) {
 			src:   "const handler = (req: Req) => {\n  items.forEach((it) => { send(it) })\n}\n",
 			use:   [2]any{"send", 0},
 			scope: []string{"handler:", "req:Req", "it:"}, encl: "handler", inLit: true},
+		{name: "java method: fields of its class, parameters, locals before the call, a for and a catch", path: "A.java",
+			src: "class A {\n  static int count;\n  private final Locale locale = Locale.ROOT;\n  void run(Sku sku, String... tags) {\n" +
+				"    int k = 0;\n    for (String t : tags) {\n      try (var in = open()) {\n        go(k);\n      } catch (IOException e) {}\n    }\n    int later = 1;\n  }\n}\n",
+			use:   [2]any{"go", 0},
+			scope: []string{"count:int", "locale:Locale", "sku:Sku", "tags:String[]", "k:int", "t:String", "in:"}, encl: "run"},
+		{name: "java static method sees its class's static fields only; a lambda is a literal", path: "A.java",
+			src:   "class A {\n  int inst;\n  static String NAME = \"a\";\n  static void run(int n) {\n    list.forEach((String s) -> go(s, n));\n  }\n}\n",
+			use:   [2]any{"go", 0},
+			scope: []string{"NAME:String", "n:int", "s:String"}, encl: "run", inLit: true},
+		{name: "java anonymous class's method is a literal of the method around it; enum constants", path: "E.java",
+			src:   "enum E {\n  X, Y;\n  void run(int n) {\n    new Thread() {\n      public void run() { go(n); }\n    };\n  }\n}\n",
+			use:   [2]any{"go", 0},
+			scope: []string{"X:E", "Y:E", "n:int"}, encl: "run", inLit: true},
 		{name: "ts: a method", path: "a.ts",
 			src:   "class S {\n  find(step: Step) {\n    const { a, b: c } = step\n    this.go(a)\n  }\n}\n",
 			use:   [2]any{"go", 0},
@@ -94,6 +107,16 @@ func TestTopNamesAndFuncBody(t *testing.T) {
 	}
 	if got["y"] {
 		t.Errorf("ts top names: %v", got)
+	}
+	javaSrc := "import java.util.List;\nimport static p.U.help;\nclass A {\n  int f;\n  void m(int a) { int y = 1; }\n  record R(int x) {}\n}\n"
+	got = TopNames("A.java", []byte(javaSrc))
+	for _, n := range []string{"List", "help", "A", "m", "R"} {
+		if !got[n] {
+			t.Errorf("java top names lack %s: %v", n, got)
+		}
+	}
+	if got["y"] || got["a"] || got["java"] {
+		t.Errorf("java top names: %v", got)
 	}
 	body, lits, ok := FuncBody("a.go", []byte(goSrc), at(goSrc, "F", 0))
 	text := goSrc[body.Start:body.End]

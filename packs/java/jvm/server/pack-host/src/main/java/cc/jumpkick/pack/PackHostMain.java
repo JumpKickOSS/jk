@@ -138,6 +138,9 @@ public final class PackHostMain {
                 // rename leaves correct): a rename compiles only the members whose files spell the
                 // old or the new name.
                 "usesSpellName", true,
+                // jkd changes a method's parameters (the signature refactoring): its syntactic tier
+                // reads Java's parameter and argument lists, and the compile proves the change.
+                "signatures", true,
                 // How a move spells what it edits: qualified uses, imports, the static modifier.
                 "moves",
                         J.obj(

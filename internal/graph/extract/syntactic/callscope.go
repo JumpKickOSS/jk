@@ -136,7 +136,8 @@ func goScopeAt(stack []ast.Node, pos token.Pos, src []byte, off func(token.Pos) 
 // its package sees besides its language's globals and what the functions around it declare. In a
 // language whose files share a scope by directory (Go) these are its package's, and a file's
 // imports are its own (Imports), not among them; in a module (TypeScript, JavaScript) its imports
-// are. A language this does not read gives nil.
+// are; in Java, the types and methods it declares and the simple names it imports. A language this
+// does not read gives nil.
 func TopNames(p string, src []byte) map[string]bool {
 	switch l := sigLang(p); l {
 	case 0:
@@ -167,6 +168,14 @@ func TopNames(p string, src []byte) map[string]bool {
 			}
 		}
 		return out
+	case langJava:
+		tree, lang, release, err := parseFor(l, src)
+		if err != nil {
+			return nil
+		}
+		defer release()
+		r := &javaSig{tsSig: tsSig{src: src, lang: lang}, path: p}
+		return r.topNames(tree.RootNode())
 	default:
 		tree, lang, release, err := parseFor(l, src)
 		if err != nil {
@@ -242,7 +251,7 @@ func (r *tsSig) scopeAt(call *ts.Node) ([]Local, int, bool) {
 // no function with a body is declared there or the language is not read.
 func FuncBody(p string, src []byte, decl int) (body Range, lits []Range, ok bool) {
 	switch l := sigLang(p); l {
-	case 0:
+	case 0, langJava:
 		return Range{}, nil, false
 	case langGo:
 		fset := token.NewFileSet()
