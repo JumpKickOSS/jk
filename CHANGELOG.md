@@ -297,6 +297,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   compile error on Windows is located workspace-relative like everywhere else; `jk build` in a
   module directory builds the reactor above it; with no pack providing the JDK, the build fails
   naming what is missing instead of "method not found".
+- **A mixed Java and Kotlin or Groovy compile publishes its facts in one move.** The Java pack
+  moved javac's facts into the compile's report and appended the Kotlin or Groovy facts after
+  them: in between the report held the Java files alone, and a failed append could leave half a
+  line. The whole report is now written beside the output and moved into place once.
 - **A build answered from the plan cache starts no pack host.** A job warmed its pack's
   toolchain catalog beside its plan by starting the pack's host, even when the plan needed none:
   while the catalog on disk was stale or its last ask had failed (offline), every no-op build began

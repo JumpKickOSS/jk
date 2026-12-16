@@ -250,11 +250,12 @@ final class GraphFacts implements References.NamesFactory {
     }
 
     /**
-     * Writes the facts of every current source to {@code output}: this compile's for the sources it
+     * Writes the facts of every current source to {@code to}: this compile's for the sources it
      * compiled, the last compile's ({@code previous}, the report jkd handed it) for those it did not,
-     * each only while it describes the source as it is. Returns how many sources have facts.
+     * each only while it describes the source as it is. Returns how many sources have facts. The
+     * worker writes them to the report's {@link #part} and publishes it whole ({@link #publish}).
      */
-    static int write(Collected c, List<Path> sources, @Nullable Path previous, Path output) throws IOException {
+    static int write(Collected c, List<Path> sources, @Nullable Path previous, Path to) throws IOException {
         // Streamed in source order, a fragment at a time: one report held whole (a builder inflated
         // to UTF-16 by any non-Latin-1 character, its string, its bytes) was most of what the facts
         // allocated, and a peak of several hundred MiB in the compiler when large members ended
@@ -276,11 +277,10 @@ final class GraphFacts implements References.NamesFactory {
                 }
             }
         }
-        if (output.getParent() != null) Files.createDirectories(output.getParent());
-        Path tmp = output.resolveSibling(output.getFileName() + ".tmp");
+        if (to.getParent() != null) Files.createDirectories(to.getParent());
         int written = 0;
         try (Writer out = new BufferedWriter(
-                new OutputStreamWriter(Files.newOutputStream(tmp), StandardCharsets.UTF_8), 1 << 16)) {
+                new OutputStreamWriter(Files.newOutputStream(to), StandardCharsets.UTF_8), 1 << 16)) {
             for (Map.Entry<String, Path> e : byRel.entrySet()) {
                 String rel = e.getKey();
                 Path abs = e.getValue();
@@ -309,8 +309,29 @@ final class GraphFacts implements References.NamesFactory {
                 }
             }
         }
-        Files.move(tmp, output, StandardCopyOption.REPLACE_EXISTING);
         return written;
+    }
+
+    /**
+     * Where a compile writes its report before it is published: beside the {@code graph} output,
+     * which no reader takes from until {@link #publish} moves the whole report there.
+     */
+    static Path part(Path output) {
+        return output.resolveSibling(output.getFileName() + ".part");
+    }
+
+    /**
+     * Publishes a passed compile's report at {@code output} in one move: its {@link #part}, javac's
+     * facts and the other languages' appended after them, or an empty report when none was written.
+     * A reader of the output sees the last report or this one whole, never javac's facts alone.
+     */
+    static void publish(Path output) throws IOException {
+        Path part = part(output);
+        if (!Files.exists(part)) {
+            if (part.getParent() != null) Files.createDirectories(part.getParent());
+            Files.write(part, new byte[0]);
+        }
+        Files.move(part, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
     /** {@code source} relative to {@code dir}, slash-separated ({@code ../} where it is outside). */
@@ -395,11 +416,13 @@ final class GraphFacts implements References.NamesFactory {
      * run's, kept in jk's cache) out of the output's path, so this run's report is only what it
      * writes: moved beside it when {@code incremental}, removed otherwise. Returns where it went
      * (absent when jkd laid none), or null when the action wants no facts or the compile is not
-     * incremental. The caller deletes it when the compile ends.
+     * incremental. The caller deletes it when the compile ends. A {@link #part} a run before left
+     * unpublished goes too.
      */
     static @Nullable Path takePrevious(PackWorkerMain.Exec x, boolean incremental) throws IOException {
         Path output = x.optionalOutput("graph");
         if (output == null) return null;
+        Files.deleteIfExists(part(output));
         Path previous = output.resolveSibling(output.getFileName() + ".previous");
         Files.deleteIfExists(previous);
         if (incremental && Files.isRegularFile(output)) {
@@ -437,12 +460,8 @@ final class GraphFacts implements References.NamesFactory {
                 throws IOException {
             Path output = x.optionalOutput("graph");
             if (output == null) return null;
-            if (OFF) {
-                // What the facts cost is measured against this: the report is empty, the compile as before.
-                if (output.getParent() != null) Files.createDirectories(output.getParent());
-                Files.write(output, new byte[0]);
-                return null;
-            }
+            // What the facts cost is measured against this: the report is empty (publish), the compile as before.
+            if (OFF) return null;
             if (zincDir != null && Files.isDirectory(zincDir) && !covers(previous)) {
                 PathUtil.deleteRecursively(zincDir);
             }
@@ -456,20 +475,22 @@ final class GraphFacts implements References.NamesFactory {
             return new Session(work, begin(work, x.cwd(), libraries), previous, output);
         }
 
-        /** A compile with nothing to describe (no sources) still leaves its declared facts output, empty. */
-        static void leaveOutput(PackWorkerMain.Exec x) throws IOException {
-            Path output = x.optionalOutput("graph");
-            if (output == null || Files.exists(output)) return;
-            if (output.getParent() != null) Files.createDirectories(output.getParent());
-            Files.write(output, new byte[0]);
-        }
-
-        /** The compile passed: writes the facts of {@code sources}. A failure loses the facts, not the compile. */
+        /**
+         * The compile passed: writes the facts of {@code sources} to the report's {@link #part},
+         * which the worker publishes once the other languages' facts are in it. A failure loses
+         * the facts, not the compile.
+         */
         void passed(List<Path> sources) {
+            Path part = part(output);
             try {
-                write(collected, sources, previous, output);
+                write(collected, sources, previous, part);
             } catch (IOException | RuntimeException e) {
                 Log.warn("pack-host: the graph facts were not written: " + e);
+                try {
+                    Files.deleteIfExists(part);
+                } catch (IOException ignored) {
+                    // a disk that refuses this refuses the publish too, and fails the compile there
+                }
             }
         }
 

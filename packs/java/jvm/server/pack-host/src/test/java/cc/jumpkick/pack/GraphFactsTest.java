@@ -46,7 +46,8 @@ class GraphFactsTest {
             assertThat(r.success()).as("%s", r.diagnostics()).isTrue();
             // The last report, as jkd lays it at the output before an incremental compile.
             Path out = dir.resolve("out/compile-graph.jsonl");
-            GraphFacts.write(c, sources, out, out);
+            GraphFacts.write(c, sources, out, GraphFacts.part(out));
+            GraphFacts.publish(out);
             return Files.readAllLines(out, StandardCharsets.UTF_8);
         } finally {
             GraphFacts.end(classes);

@@ -98,7 +98,7 @@ public final class PackWorkerMain {
      */
     private static final KeyedLocks<Path> ACTIONS = new KeyedLocks<>();
 
-    private PackWorkerMain(Rpc rpc, String pool) {
+    PackWorkerMain(Rpc rpc, String pool) {
         this.rpc = rpc;
         this.pool = pool;
     }
@@ -361,13 +361,16 @@ public final class PackWorkerMain {
      * object per line), which jkd collects after the run and again on a cache hit, so warnings
      * replay.
      */
-    private Outcome compile(Exec x, Map<String, Object> spec) throws IOException {
+    Outcome compile(Exec x, Map<String, Object> spec) throws IOException {
         // The report jkd laid at the facts output (the last run's), out of this run's way.
         Path previous = GraphFacts.takePrevious(x, x.stateDir() != null);
         try {
             return compile(x, spec, previous);
         } finally {
             if (previous != null) Files.deleteIfExists(previous);
+            // A report a failed compile began is never published.
+            Path graph = x.optionalOutput("graph");
+            if (graph != null) Files.deleteIfExists(GraphFacts.part(graph));
         }
     }
 
@@ -568,18 +571,28 @@ public final class PackWorkerMain {
 
     /**
      * What joins the compiled classes after a successful compile: the Kotlin or Groovy sources'
-     * graph facts, from the classes their compile wrote ({@link LangFacts}), those classes, the
-     * resources, and what plugin steps generated as resources.
+     * graph facts, from the classes their compile wrote ({@link LangFacts}), added to javac's and
+     * the report published whole, those classes, the resources, and what plugin steps generated
+     * as resources.
      */
     private void layOutBeside(Exec x, Map<String, Object> spec, Path classes, List<Path> langClasses)
             throws IOException {
-        GraphFacts.Session.leaveOutput(x);
         Path graph = x.optionalOutput("graph");
-        if (graph != null && !langClasses.isEmpty()) {
-            List<Path> lookup = new ArrayList<>();
-            lookup.add(classes);
-            lookup.addAll(PluginProvided.compileClasspath(x, spec));
-            LangFacts.append(graph, x.cwd(), x.inputs(LangFacts.ROLE_SOURCE), langClasses, lookup, libraries(x));
+        if (graph != null) {
+            if (!langClasses.isEmpty()) {
+                List<Path> lookup = new ArrayList<>();
+                lookup.add(classes);
+                lookup.addAll(PluginProvided.compileClasspath(x, spec));
+                LangFacts.append(
+                        GraphFacts.part(graph),
+                        x.cwd(),
+                        x.inputs(LangFacts.ROLE_SOURCE),
+                        langClasses,
+                        lookup,
+                        libraries(x));
+            }
+            // One move: a reader never sees javac's facts without the other languages'.
+            GraphFacts.publish(graph);
         }
         for (Path dir : langClasses) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);

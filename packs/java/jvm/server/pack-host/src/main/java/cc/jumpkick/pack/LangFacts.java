@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -109,12 +110,13 @@ final class LangFacts {
 
     /**
      * Appends the facts of {@code sources} (Kotlin or Groovy, member-relative paths written) read
-     * from {@code classDirs} to the compile's graph report {@code output}; {@code lookup} is where
-     * the classes they use are read from (outputs and the classpath), {@code libraries} the
-     * classpath entries that are packages. A failure loses the facts, not the compile.
+     * from {@code classDirs} to {@code to}, the compile's graph report before it is published
+     * ({@link GraphFacts#part}); {@code lookup} is where the classes they use are read from (outputs
+     * and the classpath), {@code libraries} the classpath entries that are packages. A failure loses
+     * these facts, not the compile, and leaves {@code to} as it was.
      */
     static void append(
-            Path output,
+            Path to,
             Path memberDir,
             List<Path> sources,
             List<Path> classDirs,
@@ -126,11 +128,13 @@ final class LangFacts {
             return;
         }
         long t0 = Clock.SYSTEM.nanos();
+        long before = -1;
         try (LangClasses classes = new LangClasses(classDirs, lookup, libraries)) {
             Map<String, String> lines = facts(memberDir, sources, classDirs, classes);
-            if (output.getParent() != null) Files.createDirectories(output.getParent());
+            if (to.getParent() != null) Files.createDirectories(to.getParent());
+            before = Files.exists(to) ? Files.size(to) : 0;
             try (Writer out = new BufferedWriter(new OutputStreamWriter(
-                    Files.newOutputStream(output, StandardOpenOption.CREATE, StandardOpenOption.APPEND),
+                    Files.newOutputStream(to, StandardOpenOption.CREATE, StandardOpenOption.APPEND),
                     StandardCharsets.UTF_8))) {
                 for (String line : lines.values()) {
                     out.write(line);
@@ -141,6 +145,18 @@ final class LangFacts {
                     + (Clock.SYSTEM.nanos() - t0) / 1_000_000 + " ms");
         } catch (IOException | RuntimeException e) {
             Log.warn("pack-host: the Kotlin and Groovy graph facts were not written: " + e);
+            if (before >= 0) {
+                // No half line of these facts in what is published: javac's lines alone.
+                try (FileChannel ch = FileChannel.open(to, StandardOpenOption.WRITE)) {
+                    ch.truncate(before);
+                } catch (IOException | RuntimeException refused) {
+                    try {
+                        Files.deleteIfExists(to); // nothing half written goes out: an empty report
+                    } catch (IOException ignored) {
+                        // a disk that refuses this refuses the publish too
+                    }
+                }
+            }
         }
     }
 
