@@ -251,6 +251,7 @@ type keptFile struct {
 type keptDir struct {
 	Path           string
 	Exists, Listed bool
+	Exact          bool
 	Stamp          fstamp.Stamp
 	Listing        cas.Digest
 }
@@ -485,7 +486,7 @@ func keptStampsOf(s *stampSet) *keptStamps {
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.dirs)) {
 		d := s.dirs[p]
-		ks.Dirs = append(ks.Dirs, keptDir{Path: p, Exists: d.exists, Listed: d.listed, Stamp: d.stamp, Listing: d.listing})
+		ks.Dirs = append(ks.Dirs, keptDir{Path: p, Exists: d.exists, Listed: d.listed, Exact: d.exact, Stamp: d.stamp, Listing: d.listing})
 		win(d.stamp)
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.copies)) {
@@ -514,7 +515,7 @@ func (ks *keptStamps) set() *stampSet {
 		s.files[f.Path] = fileStamp{exists: f.Exists, stamp: f.Stamp, digest: f.Digest}
 	}
 	for _, d := range ks.Dirs {
-		s.dirs[d.Path] = dirStamp{exists: d.Exists, listed: d.Listed, stamp: d.Stamp, listing: d.Listing}
+		s.dirs[d.Path] = dirStamp{exists: d.Exists, listed: d.Listed, exact: d.Exact, stamp: d.Stamp, listing: d.Listing}
 	}
 	for _, c := range ks.Copies {
 		s.copies[c.Path] = copyStamp{stamp: c.Stamp, want: cas.FileDigest{Alg: c.Alg, Sum: c.Sum, SHA256: c.SHA256}}

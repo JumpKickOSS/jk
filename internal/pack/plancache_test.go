@@ -516,6 +516,138 @@ func TestStampSetMovedDirectoryIsListed(t *testing.T) {
 	}
 }
 
+// Every way a directory's entries stay the same while what an answer read moved: a moved stamp
+// with an unchanged listing holds only where the declaration says the answer read names alone (a
+// tree, a listing). A file whose content an answer read is stamped as a file and judged by its
+// content (an edit renamed over it, an edit that kept its modification time); a dir's files are;
+// a stamp tree's directories are judged by their stamps (git renames a ref into place); and a
+// case-only rename changes the names.
+func TestStampSetListingNeverHidesAChange(t *testing.T) {
+	defer setRacyWindow(0)()
+	renameOver := func(t *testing.T, p, body string) {
+		t.Helper()
+		tmp := filepath.Join(filepath.Dir(p), ".tmp-save")
+		if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type stamp func(st *stampSet, dir string) bool
+	tree := func(st *stampSet, dir string) bool { return st.addTree(dir) }
+	treeAndFile := func(st *stampSet, dir string) bool {
+		return st.addTree(dir) && st.addFile(filepath.Join(dir, "A.java"))
+	}
+	treeAndBoth := func(st *stampSet, dir string) bool {
+		return treeAndFile(st, dir) && st.addFile(filepath.Join(dir, "B.java"))
+	}
+	asDir := func(st *stampSet, dir string) bool { return st.addDir(dir) }
+	stampTree := func(st *stampSet, dir string) bool { return st.addStampTree(dir) }
+	both := func(st *stampSet, dir string) bool { return st.addTree(dir) && st.addStampTree(dir) }
+	viaDecl := func(st *stampSet, dir string) bool {
+		decl := &protocol.PlanCacheDecl{Trees: []protocol.PlanPath{{Path: "src"}},
+			StampTrees: []protocol.PlanPath{{Path: "src"}}}
+		return st.addDecl(decl, []string{filepath.Dir(dir)}, filepath.Dir(dir), "")
+	}
+	kept := func(inner stamp) stamp {
+		return func(st *stampSet, dir string) bool {
+			if !inner(st, dir) {
+				return false
+			}
+			*st = *keptStampsOf(st).set()
+			return true
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		stamp stamp
+		edit  func(t *testing.T, dir string)
+		holds bool
+	}{
+		{"tree: new content renamed over a file", tree, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class A { int changed; }")
+		}, true},
+		{"tree and the file: new content renamed over it", treeAndFile, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class A { int changed; }")
+		}, false},
+		{"tree and the file: the same content renamed over it", treeAndFile, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class X {}")
+		}, true},
+		{"tree and the file: new content of the same size, its time put back", treeAndFile, func(t *testing.T, dir string) {
+			p := filepath.Join(dir, "A.java")
+			fi, _ := os.Stat(p)
+			if err := os.WriteFile(p, []byte("class Y {}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(p, fi.ModTime(), fi.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"tree and both files: two files swapped by renames", treeAndBoth, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class B { int b; }")
+			renameOver(t, filepath.Join(dir, "B.java"), "class A { int a; }")
+		}, false},
+		{"dir: new content renamed over a file", asDir, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class A { int changed; }")
+		}, false},
+		{"dir: the same content renamed over a file", asDir, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class X {}")
+		}, true},
+		{"tree: a case-only rename", tree, func(t *testing.T, dir string) {
+			if err := os.Rename(filepath.Join(dir, "A.java"), filepath.Join(dir, "a.java")); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"stamp tree: a ref renamed into place", stampTree, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "0123abcd")
+		}, false},
+		{"stamp tree over a tree: a ref renamed into place", both, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "0123abcd")
+		}, false},
+		{"stamp tree from a declaration", viaDecl, func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "0123abcd")
+		}, false},
+		{"stamp tree, kept across daemons", kept(stampTree), func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "0123abcd")
+		}, false},
+		{"tree, kept across daemons", kept(tree), func(t *testing.T, dir string) {
+			renameOver(t, filepath.Join(dir, "A.java"), "class A { int changed; }")
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "src")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{"A.java", "B.java"} {
+				if err := os.WriteFile(filepath.Join(dir, f), []byte("class X {}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := time.Now().Add(-time.Hour)
+			for _, p := range []string{dir, filepath.Join(dir, "A.java"), filepath.Join(dir, "B.java")} {
+				if err := os.Chtimes(p, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st := newStampSet(time.Now(), "")
+			if !c.stamp(st, dir) {
+				t.Fatal("not stamped")
+			}
+			c.edit(t, dir)
+			moved := time.Now().Add(-30 * time.Minute) // the directory's stamp moves whatever the clock's tick
+			if err := os.Chtimes(dir, moved, moved); err != nil {
+				t.Fatal(err)
+			}
+			if ok, _ := st.check(); ok != c.holds {
+				t.Fatalf("holds %v, want %v", ok, c.holds)
+			}
+		})
+	}
+}
+
 // A host asked something after the cache answered earlier requests is first told them (member/read
 // before plan/actions), as a host planning from the start would be; a replay whose answer differs
 // from the cached one plans everything again without the cache.

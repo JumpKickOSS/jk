@@ -39,7 +39,9 @@ import (
 // it; a tree by the stamp of every directory below it (an entry added or removed moves its
 // directory's stamp), and by the directory's listing when that stamp was racy or has moved (a file
 // written by a rename over it, as sed -i and most editors save, moves its directory's stamp and
-// leaves its entries as they were); a dir (a directory
+// leaves its entries as they were); a stamp tree (files only ever renamed into place whose content
+// an answer reads: git's refs) by every directory's stamp alone, so a rename there is a change; a
+// dir (a directory
 // of scripts) by its own stamp and each of its files', not a walk. A pack that
 // declares no planCache is never cached, nor is an answer that says it is uncacheable, a
 // deps/resolve that moved the lock, a plan/actions made while its pack's resolution moved, one
@@ -713,6 +715,9 @@ type dirStamp struct {
 	// which then never matches.
 	listing cas.Digest
 	listed  bool // the stamp was racy: every check reads the listing again
+	// exact: the directory is in a stamp tree (PlanCacheDecl.StampTrees), and its stamp moving is
+	// a change whatever its entries: what is renamed into place there is content an answer read.
+	exact bool
 }
 
 // win is the racy window of an entry of stamp st: the set's, else its file system's.
@@ -780,6 +785,13 @@ func (s *stampSet) addDecl(decl *protocol.PlanCacheDecl, dirs []string, root, ho
 	for _, t := range decl.Trees {
 		for _, p := range resolve(t) {
 			if !s.addTree(p) {
+				return false
+			}
+		}
+	}
+	for _, t := range decl.StampTrees {
+		for _, p := range resolve(t) {
+			if !s.addStampTree(p) {
 				return false
 			}
 		}
@@ -971,12 +983,18 @@ func (s *stampSet) addDir(dir string) bool {
 }
 
 // addTree stamps root and every directory below it (but the output root and .git).
-func (s *stampSet) addTree(root string) bool {
+func (s *stampSet) addTree(root string) bool { return s.walkTree(root, false) }
+
+// addStampTree is addTree for a stamp tree (PlanCacheDecl.StampTrees): each directory's stamp
+// moving is a change, whatever its entries.
+func (s *stampSet) addStampTree(root string) bool { return s.walkTree(root, true) }
+
+func (s *stampSet) walkTree(root string, exact bool) bool {
 	root = filepath.Clean(root)
 	n := 0
 	var walk func(dir string) bool
 	walk = func(dir string) bool {
-		if _, ok := s.dirs[dir]; ok && !s.listed[dir] {
+		if d, ok := s.dirs[dir]; ok && !s.listed[dir] && (d.exact || !exact) {
 			return true
 		}
 		delete(s.listed, dir)
@@ -995,7 +1013,7 @@ func (s *stampSet) addTree(root string) bool {
 		if err != nil {
 			return false
 		}
-		ds := dirStamp{exists: true, stamp: st, listing: listingDigest(ents)}
+		ds := dirStamp{exists: true, stamp: st, listing: listingDigest(ents), exact: exact || s.dirs[dir].exact}
 		ds.listed = st.Racy(s.taken, s.win(st))
 		s.dirs[dir] = ds
 		for _, e := range ents {
@@ -1064,7 +1082,7 @@ func (s *stampSet) moved() string {
 			return "directory " + p + " appeared or went"
 		}
 		if err == nil && d.exists && st != d.stamp {
-			if ents, err := os.ReadDir(p); err != nil || listingDigest(ents) != d.listing {
+			if ents, err := os.ReadDir(p); d.exact || err != nil || listingDigest(ents) != d.listing {
 				return "directory " + p
 			}
 		}
@@ -1135,6 +1153,9 @@ func (s *stampSet) check() (bool, *stampSet) {
 		if st == d.stamp && !d.listed {
 			continue
 		}
+		if st != d.stamp && d.exact {
+			return false, nil
+		}
 		// A racy stamp, or one that moved: the entries decide. A directory whose stamp moved and
 		// whose entries are the same names of the same kinds is the directory the answer read.
 		ents, err := os.ReadDir(p)
@@ -1142,7 +1163,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 			return false, nil
 		}
 		if !st.Racy(now, s.win(st)) {
-			renew().dirs[p] = dirStamp{exists: true, stamp: st, listing: d.listing}
+			renew().dirs[p] = dirStamp{exists: true, stamp: st, listing: d.listing, exact: d.exact}
 		}
 	}
 	return true, fresh

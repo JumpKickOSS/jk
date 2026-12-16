@@ -83,7 +83,9 @@
       },
       {
         "path": "resources"
-      },
+      }
+    ],
+    "stampTrees": [
       {
         "path": ".git/refs",
         "base": "workspace"

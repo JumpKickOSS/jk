@@ -1048,6 +1048,13 @@
           },
           "description": "Directories whose listing the answers depend on: a file or directory added or removed anywhere below one makes every answer stale. Edits to a file's content do not."
         },
+        "stampTrees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanPath"
+          },
+          "description": "Trees whose files' content the answers depend on too, files their writers only ever replace by renaming a new one over them (git's refs): a directory whose stamp moved makes every answer stale even when its entries are the same."
+        },
         "dirs": {
           "type": "array",
           "items": {

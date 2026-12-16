@@ -128,6 +128,10 @@ type PlanCacheDecl struct {
 	// Trees are directories whose listing the answers depend on: a file or directory added or
 	// removed anywhere below one makes the answers stale; an edit to a file's content does not.
 	Trees []PlanPath `json:"trees,omitempty"`
+	// StampTrees are trees whose files' content the answers depend on too, files their writers
+	// only ever replace by renaming a new one over them (git's refs): a directory whose stamp moved
+	// makes the answers stale even when its entries are the same, which a tree's is not.
+	StampTrees []PlanPath `json:"stampTrees,omitempty"`
 	// Dirs are directories whose own entries and the content of each file among them the answers
 	// depend on, not the directories below (a directory of hook scripts the plan lists and reads):
 	// a file added, removed or edited there makes the answers stale. One that does not exist is
