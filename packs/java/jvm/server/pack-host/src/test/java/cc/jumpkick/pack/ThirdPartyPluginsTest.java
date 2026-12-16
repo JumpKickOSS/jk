@@ -47,12 +47,17 @@ class ThirdPartyPluginsTest {
         assertThat(mismatch.declared()).isEqualTo(jar.toAbsolutePath().normalize());
     }
 
-    /** A coordinate pin is refused by name: only a jar pinned by path runs. */
+    /**
+     * A coordinate pin is trusted by its jar's bytes, as a path pin is; one jk's store does not hold
+     * is refused without a route to its repositories, naming its pin (ThirdPartyPinsTest fetches it).
+     */
     @Test
-    void aCoordinatePinIsRefused(@TempDir Path dir) {
+    void aCoordinatePinIsTrustedByItsBytes(@TempDir Path dir) {
         PluginDeclaration d = new PluginDeclaration("hello", "com.example", "hello", "1.0", null, SHA, Map.of());
-        assertThat(ThirdPartyPlugins.check(dir, d).problem()).contains("pinned by Maven coordinate");
-        assertThat(ThirdPartyPlugins.trustKey(d)).isEqualTo("com.example:hello");
+        assertThat(ThirdPartyPlugins.trustKey(d)).isEqualTo("sha256:" + SHA);
+        assertThat(ThirdPartyPlugins.refusal(d)).endsWith("jk trust plugin sha256:" + SHA);
+        assertThat(ThirdPartyPlugins.check(dir, d).problem())
+                .contains("plugin hello (com.example:hello:1.0, sha256 " + SHA + ") is not in jk's store");
     }
 
     /** A step's fork refuses a trust key the user's list does not hold, before it starts anything. */

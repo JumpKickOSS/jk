@@ -2,31 +2,69 @@
 
 JumpKick Java runs build plugins through one bridge (`PH/Plugins.java`): jk's own plugins
 (protobuf, antlr, Spring Boot, Quarkus, …), which ship beside the Java pack, and **third-party
-plugins** a project declares by a jar it pins (`PH/ThirdPartyPlugins.java`). A third-party plugin's
-code never runs until you have trusted that jar on your machine.
+plugins** a project declares by a jar it pins, by path or by Maven coordinate
+(`PH/ThirdPartyPlugins.java`). A third-party plugin's code never runs until you have trusted that
+jar on your machine.
 
 ## Declaring a plugin
 
 ```toml
 [java.plugins]
 hello = { path = "../hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar", sha256 = "8799b029…5c65f186" }
+# or, published to a repository the member reads:
+# hello = { coordinate = "com.example:hello-plugin:0.1.0", sha256 = "8799b029…5c65f186" }
 
 [java.hello]
 greeting = "Hello from a jk plugin"
 ```
 
-- `path` is the jar, relative to the member (or absolute). `sha256` is the jar's sha256: `sha256sum
-  <jar>`. Both are required. A plugin built by any build but a release is named for the next
-  release's snapshot ([packaging.md](packaging.md#output-names-a-snapshot-unless-it-is-a-release)),
-  and its jar names the worker host (`cc.jumpkick.plugin.process.PluginMain`) as the Java-only jk's
-  does, so the same sources make the same bytes under either jk and one pin serves both.
+- `sha256` is the jar's sha256 (`sha256sum <jar>`), required for either pin.
+- `path` is the jar, relative to the member (or absolute). A plugin built by any build but a
+  release is named for the next release's snapshot
+  ([packaging.md](packaging.md#output-names-a-snapshot-unless-it-is-a-release)), and its jar names
+  the worker host (`cc.jumpkick.plugin.process.PluginMain`) as the Java-only jk's does, so the same
+  sources make the same bytes under either jk and one pin serves both.
+- `coordinate` (or `group`, `name` and `version`) names a jar a repository serves: the member's
+  `[java.repositories]` and the ones every project reads. Its POM's runtime dependencies are the
+  jars the plugin runs on.
 - The table the plugin owns (`[java.hello]`, as the plugin's `jk-plugin.toml` names it) is checked
   against the plugin's schema, as for jk's own plugins.
-- jk copies the jar into its store and hashes the copy. If it does not match the pin, the build
-  stops with both digests. The copy is what runs, so a jar replaced after the check never runs.
-- The lock gets a `[[plugin]]` row (`path:hello`, `local`, the digest) and the SDK the plugin was
-  compiled against: `cc.jumpkick:jk-plugin-sdk` and `cc.jumpkick:jk-host` at the version in its
-  manifest's `[plugin] sdk`, as `plugin`-scoped rows, resolved from the member's repositories.
+- jk copies the jar into its store (a coordinate pin: fetches it, at those bytes only) and hashes
+  the copy. If it does not match the pin, the build stops naming both, or naming the pin when a
+  repository serves other bytes under that version. The copy is what runs, so a jar replaced after
+  the check never runs.
+
+## The lock
+
+`jk lock` (and a build whose manifest changed) writes one `[[plugin]]` row per declared plugin:
+
+```toml
+[[plugin]]
+coordinate = "com.example:hello-plugin"
+version    = "0.1.0"
+source     = "acme+https://repo.example.com/maven/"
+checksum   = "sha256:8799b029…"
+closure = [
+  "com.example:hello-extra:1.0 sha256:4c1e…",
+  "cc.jumpkick:jk-plugin-sdk:0.73.0 sha256:91aa…",
+  "cc.jumpkick:jk-host:0.73.0 sha256:0b7d…",
+]
+```
+
+- `closure` is every other jar the plugin runs on, each by the digest of the bytes fetched when it
+  was locked: a coordinate pin's POM runtime closure, and the SDK the plugin compiled against
+  (`cc.jumpkick:jk-plugin-sdk` and `cc.jumpkick:jk-host` at its manifest's `[plugin] sdk`) when that
+  closure lacks it; for a path pin, that SDK alone. None of them joins the member's own classpaths.
+- A build fetches and loads each jar at those bytes only, from jk's store or the repository, and
+  checks a store copy again once it changed on disk. A repository that serves other bytes under a
+  pinned version stops the build, naming the jar, the pin and the plugin; nothing of the plugin runs:
+  `plugin hello: jk-lock.toml pins com.example:hello-extra:1.0 of its closure at sha256 4c1e…, but the
+  repositories serve other bytes under that version; … run jk update com.example:hello-plugin`.
+- A lock that does not cover a declaration (no row, a row for other bytes than `sha256`, no closure)
+  stops a frozen build: `jk-lock.toml does not cover greeter's jk.toml: …; run jk lock`.
+- `jk lock` keeps a row that still pins the declared jar, closure and all; `jk update` (every plugin)
+  or `jk update com.example:hello-plugin` (that one) resolves the closure again and pins what the
+  repositories serve now.
 
 ## Trusting it
 
@@ -55,13 +93,13 @@ Trust it first: jk trust plugin sha256:8799b0…
   moved, and the worker checks both again before it forks.
 - Nothing is trusted because it is in your workspace or because of its group. The Java-only jk
   trusted `cc.jumpkick` plugins implicitly. This jk trusts no declared plugin implicitly.
-- Hand edits to the file are allowed. A `group:` entry (`com.example:`) is accepted for later
-  coordinate pins and covers no path pin.
+- A plugin pinned by coordinate is trusted the same way, by its jar's bytes (the `sha256` it
+  declares). Hand edits to the file are allowed.
 
 ## What a trusted plugin runs as
 
 - Its own JVM (`-Xmx512m`, leased by jkd), started by a pack worker, classpath = the jar and its
-  SDK floor from jk's store. The same mechanism as jk's own plugins. Cancelling the build kills the
+  locked closure from jk's store. The same mechanism as jk's own plugins. Cancelling the build kills the
   JVM and everything it started. Always a JVM of its own, whatever its id: only jk's own lint and
   Quarkus plugins run inside the pack's host, and only from the pack's own plugin folder.
 - Environment: only `PATH`, `HOME`, `USER`/`USERNAME`/`LOGNAME`, locale, `TZ`, the temp directory
@@ -73,7 +111,7 @@ Trust it first: jk trust plugin sha256:8799b0…
   routed to has a login, the step stops before it runs: `plugin hello's step gen needs the login
   for corp; third-party plugins are not given logins`. Trust is for running the jar's code; a grant
   of one repository's login to a trusted plugin does not exist yet.
-- Its steps are cached actions. The key includes the plugin's code (the jar's and the floor's
+- Its steps are cached actions. The key includes the plugin's code (the jar's and its closure's
   digests), its config and its declared inputs. A second build replays them without forking.
 - It is **not sandboxed**: like any build code, it can read and write what you can, and use the
   network. The trust prompt is the boundary.
@@ -97,8 +135,6 @@ is not published yet. A plugin compiled against 0.60.0 runs unchanged on its 0.6
 
 ## What is missing
 
-- Coordinate pins (`group`/`name`/`version` or `coordinate = "g:a:v"`) are refused by name. Only
-  path pins run.
 - A declared plugin may generate sources and resources and run checks. A packager, a step that
   replaces the compiled classes or feeds the test JVMs, lock closures and plugin commands are
   refused, or warned for commands.

@@ -6,6 +6,15 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A third-party build plugin may be pinned by Maven coordinate** (`[java.plugins] hello = {
+  coordinate = "com.example:hello-plugin:0.1.0", sha256 = "…" }`): fetched at the pinned bytes only,
+  trusted by them (`jk trust plugin sha256:…`, as a path pin), and locked with its closure. Every
+  third-party plugin's `[[plugin]]` row now carries `closure`: each other jar it runs on (its POM's
+  runtime closure, or the plugin SDK it compiled against) by digest, fetched and loaded only at those
+  bytes; a repository re-publishing one under the same version is refused naming the pin and `jk
+  update <plugin>`, and a frozen lock that does not cover a declaration is refused naming `jk lock`.
+  The SDK floor is no longer a set of `plugin`-scoped `[[artifact]]` rows. A project declaring
+  `[java.plugins]` runs `jk lock` once (its frozen build says so).
 - A sibling's edit no longer reloads the annotation processors of a module that finds them on its
   classpath (Lombok): a sibling ABI edit there took 159 ms and takes 80 ms. A save that renames a
   file over itself keeps the cached plan (a body edit in three members: 65 ms to 37 ms), a

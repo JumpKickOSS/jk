@@ -459,13 +459,20 @@ public record Lockfile(
      * {@link #source} names where a fetched row's bytes came from, in the {@code <name>+<url>} form
      * an {@code [[artifact]]} row's source takes (a bare {@code jk-local} for the first-party shelf);
      * a row jk does not fetch (a built-in plugin, a workspace module, a path pin) has none.
+     *
+     * <p>A third-party plugin's row also carries its {@link #closure}: every other jar its fork runs
+     * on (its POM's runtime closure for a coordinate pin, the plugin SDK it compiled against for a
+     * path pin), one {@code group:artifact:version[:classifier][!type] sha256:<hex>} line each, in
+     * classpath order. The fork's classpath is the plugin's jar and these files, each fetched and
+     * loaded only at the bytes the line pins; none of them is a row of the module's own graph.
      */
     public record PluginEntry(
             String coordinate,
             String version,
             @Nullable String checksum,
             @Nullable String path,
-            @Nullable String source) {
+            @Nullable String source,
+            List<String> closure) {
         public PluginEntry {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(version, "version");
@@ -473,6 +480,56 @@ public record Lockfile(
                 throw new IllegalArgumentException(
                         "[[plugin]] " + coordinate + " sets both `checksum` and `path`; keep one");
             }
+            closure = List.copyOf(closure);
+            for (String file : closure) closureFile(coordinate, file);
+        }
+
+        /** A row with no closure. */
+        public PluginEntry(
+                String coordinate,
+                String version,
+                @Nullable String checksum,
+                @Nullable String path,
+                @Nullable String source) {
+            this(coordinate, version, checksum, path, source, List.of());
+        }
+
+        /** The closure line for {@code file} at {@code sha256Hex}. */
+        public static String closureLine(Coordinate file, String sha256Hex) {
+            return file + " sha256:" + sha256Hex;
+        }
+
+        /** The {@link #closure} as coordinates, each to the hex digest it pins, in classpath order. */
+        public Map<Coordinate, String> closureFiles() {
+            Map<Coordinate, String> out = new LinkedHashMap<>();
+            for (String file : closure) {
+                Map.Entry<Coordinate, String> e = closureFile(coordinate, file);
+                out.put(e.getKey(), e.getValue());
+            }
+            return out;
+        }
+
+        /**
+         * One closure line read: its coordinate and digest. Anything else is refused where the lock
+         * is read: a digest names a file in the store, so it is never a path or a partial digest.
+         */
+        private static Map.Entry<Coordinate, String> closureFile(String plugin, String line) {
+            int at = line.indexOf(" sha256:");
+            String hex = at < 0 ? "" : line.substring(at + " sha256:".length());
+            if (at <= 0
+                    || hex.length() != 64
+                    || !hex.chars().allMatch(c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+                throw new IllegalArgumentException("[[plugin]] " + plugin + " closure line `" + line
+                        + "` is not `group:artifact:version sha256:<64 hex>`");
+            }
+            Coordinate coord;
+            try {
+                coord = Coordinate.parse(line.substring(0, at));
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(
+                        "[[plugin]] " + plugin + " closure line `" + line + "`: " + e.getMessage(), e);
+            }
+            return Map.entry(coord, hex);
         }
 
         /** A row with no recorded source: a built-in plugin's, a workspace module's, a path pin's. */

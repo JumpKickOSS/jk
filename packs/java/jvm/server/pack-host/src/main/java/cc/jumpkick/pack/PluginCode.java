@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * What forks for a plugin ({@link Plugins}): its classpath and the digest of that code, which keys
  * its describe answer and its steps. jk's own plugins are their directory beside the pack ({@link
- * #bundled}); a declared plugin is its verified jar in jk's store and the SDK floor its
+ * #bundled}); a declared plugin is its verified jar in jk's store and the closure its
  * lock pins ({@link ThirdPartyPlugins}).
  */
 record PluginCode(
@@ -36,16 +36,17 @@ record PluginCode(
             throws IOException, InterruptedException {
         if (!ThirdPartyPlugins.declared(a)) return bundled(a.manifest().id());
         var d = Objects.requireNonNull(a.declaration(), "declaration");
-        ThirdPartyPlugins.Checked c = ThirdPartyPlugins.check(a.moduleDir(), d);
+        ThirdPartyPlugins.Checked c = ThirdPartyPlugins.check(a.moduleDir(), d, () -> repos);
         Path jar = c.jar();
         if (jar == null) throw new IOException(c.problem());
         String untrusted = ThirdPartyPlugins.untrusted(d);
         if (untrusted != null) throw new IOException(untrusted);
-        List<Path> floor = ThirdPartyPlugins.floor(d, a.manifest(), r.lock(), repos);
+        List<Path> closure = ThirdPartyPlugins.closure(d, a.manifest(), r.lock(), repos);
         List<Path> cp = new ArrayList<>();
         cp.add(jar);
-        cp.addAll(floor);
-        return new PluginCode(List.copyOf(cp), ThirdPartyPlugins.codeDigest(jar, floor), ThirdPartyPlugins.trustKey(d));
+        cp.addAll(closure);
+        return new PluginCode(
+                List.copyOf(cp), ThirdPartyPlugins.codeDigest(jar, closure), ThirdPartyPlugins.trustKey(d));
     }
 
     /** The code of jk's own plugin {@code id}, laid down beside the pack. */

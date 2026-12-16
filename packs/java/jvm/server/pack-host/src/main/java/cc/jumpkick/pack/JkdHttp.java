@@ -52,6 +52,11 @@ final class JkdHttp extends HttpClient {
         jkd = caller;
     }
 
+    /** jkd's fetch/get when jkd serves it to this process, else null: a repository's requests go out directly. */
+    static JkdFetch.@Nullable Caller caller() {
+        return jkd;
+    }
+
     /** jk's HTTP client as this process sends it: through jkd when jkd serves fetch/get. */
     static Http http() {
         JkdFetch.Caller c = jkd;

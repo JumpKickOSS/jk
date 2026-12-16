@@ -535,3 +535,145 @@ func noSecretUnder(t *testing.T, secret, root, skip string) {
 		t.Errorf("no file under %s was read", root)
 	}
 }
+
+// A third-party plugin pinned by coordinate (`coordinate = "g:a:v"` with its jar's sha256), served by
+// a repository the consumer declares, with a jar of its own on its runtime classpath (hello-extra,
+// from its POM) besides the plugin SDK. `jk build` fetches the plugin at the pinned bytes, pins it and
+// its closure in jk-lock.toml (each jar by digest), and runs it once trusted. On a fresh machine the
+// committed lock builds frozen (the lock is not rewritten) and then offline. A repository that
+// re-publishes a jar of the closure under the same version, or the plugin's own jar, is refused on a
+// machine that fetches it, naming the pin and the remedy, and nothing of the plugin runs.
+func TestJavaThirdPartyPluginByCoordinate(t *testing.T) {
+	sdkRepo := filepath.Join(t.TempDir(), "jumpkick-repo")
+	seedPluginSDK(t, sdkRepo)
+	newHome := func() *env {
+		e := javaEnv(t)
+		e.vars = append(e.vars, "JK_OFFICIAL_REPO_URL="+fileURL(sdkRepo)+"/")
+		return e
+	}
+	e := newHome()
+	work := fixture(t, "javaplugin")
+	plugin, consumer := filepath.Join(work, "hello-plugin"), filepath.Join(work, "consumer")
+	if r := firstJavaBuild(t, e, plugin, "build"); r.code != 0 {
+		t.Fatalf("plugin build: %s", r)
+	}
+	pluginJar, err := os.ReadFile(filepath.Join(plugin, "target", "hello-plugin-0.1.0-SNAPSHOT.jar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := filepath.Join(t.TempDir(), "acme")
+	publish := func(a, v string, jar []byte, deps string) string {
+		t.Helper()
+		dir := filepath.Join(acme, "com", "example", a, v)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		pom := `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>` +
+			a + `</artifactId><version>` + v + `</version><dependencies>` + deps + `</dependencies></project>`
+		for name, b := range map[string][]byte{a + "-" + v + ".jar": jar, a + "-" + v + ".pom": []byte(pom)} {
+			if err := dist.WriteWithSums(dir, name, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return filepath.Join(dir, a+"-"+v+".jar")
+	}
+	dep := func(g, a, v string) string {
+		return `<dependency><groupId>` + g + `</groupId><artifactId>` + a + `</artifactId><version>` + v + `</version></dependency>`
+	}
+	extraJar := func(text string) []byte {
+		t.Helper()
+		f := filepath.Join(t.TempDir(), "extra.jar")
+		writeZip(t, f, map[string]string{"extra.txt": text})
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	extraBytes := extraJar("the extra the plugin was published with")
+	extra := publish("hello-extra", "1.0", extraBytes, "")
+	pluginDeps := dep("com.example", "hello-extra", "1.0") + dep("cc.jumpkick", "jk-plugin-sdk", sdkVersion)
+	published := publish("hello-plugin", "0.1.0", pluginJar, pluginDeps)
+	sha, extraSha := sha256File(t, published), sha256File(t, extra)
+
+	manifest := filepath.Join(consumer, "jk.toml")
+	m := read(t, manifest)
+	pathPin := `hello = { path = "../hello-plugin/target/hello-plugin-0.1.0-SNAPSHOT.jar", sha256 = "SHA256" }`
+	if !strings.Contains(m, pathPin) {
+		t.Fatalf("the consumer fixture no longer pins the plugin by path:\n%s", m)
+	}
+	m = strings.Replace(m, pathPin, `hello = { coordinate = "com.example:hello-plugin:0.1.0", sha256 = "`+sha+`" }`, 1)
+	write(t, manifest, m+"\n[java.repositories.acme]\nurl = \""+fileURL(acme)+"\"\n")
+
+	trust := func(e *env) {
+		t.Helper()
+		if r := e.jk(consumer, "trust", "plugin", "sha256:"+sha); r.code != 0 {
+			t.Fatalf("trust plugin: %s", r)
+		}
+	}
+	trust(e)
+	if r := e.jk(consumer, "build"); r.code != 0 {
+		t.Fatalf("a plugin pinned by coordinate, trusted: %s", r)
+	}
+	if r := e.jk(consumer, "run"); r.code != 0 || !strings.Contains(r.stdout, "Hello from a jk plugin") {
+		t.Fatalf("run: %s", r)
+	}
+	lockFile := filepath.Join(consumer, "jk-lock.toml")
+	lock := read(t, lockFile)
+	for _, want := range []string{`coordinate = "com.example:hello-plugin"`, `checksum   = "sha256:` + sha + `"`, `"com.example:hello-extra:1.0 sha256:` + extraSha + `"`, `"cc.jumpkick:jk-plugin-sdk:` + sdkVersion + ` sha256:`} {
+		if !strings.Contains(lock, want) {
+			t.Errorf("jk-lock.toml pins no %s:\n%s", want, lock)
+		}
+	}
+
+	// Another machine, the committed lock: frozen (the lock is not rewritten), then offline.
+	f := newHome()
+	trust(f)
+	if r := f.jk(consumer, "build"); r.code != 0 {
+		t.Fatalf("a fresh home, the committed lock: %s", r)
+	}
+	if got := read(t, lockFile); got != lock {
+		t.Errorf("a frozen build rewrote the lock:\n%s", got)
+	}
+	write(t, filepath.Join(consumer, "src", "main", "java", "demo", "Greeter.java"),
+		read(t, filepath.Join(consumer, "src", "main", "java", "demo", "Greeter.java"))+"\n")
+	if r := f.jk(consumer, "build", "--offline"); r.code != 0 {
+		t.Fatalf("offline, every jar in the store: %s", r)
+	}
+	f.stopDaemon()
+
+	// The repository re-publishes hello-extra 1.0 with other bytes (and checksums that match them).
+	refused := func(what string, wants ...string) {
+		t.Helper()
+		g := newHome()
+		trust(g)
+		mark := filepath.Join(g.user, "hello-plugin-ran")
+		r := g.jk(consumer, "build")
+		out := r.stdout + r.stderr
+		if r.code == 0 {
+			t.Fatalf("%s: the build passed\n%s", what, r)
+		}
+		for _, w := range wants {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: the refusal does not say %q\n%s", what, w, r)
+			}
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Errorf("%s: the plugin ran", what)
+		}
+		if got := read(t, lockFile); got != lock {
+			t.Errorf("%s: the refused build rewrote the lock:\n%s", what, got)
+		}
+		g.stopDaemon()
+	}
+	publish("hello-extra", "1.0", extraJar("other bytes under the same version"), "")
+	refused("a re-published jar of the closure", "jk-lock.toml pins com.example:hello-extra:1.0", extraSha, "other bytes",
+		"jk update com.example:hello-plugin")
+	publish("hello-extra", "1.0", extraBytes, "")
+
+	// The plugin's own jar re-published: one byte of it changed.
+	swapped := slices.Clone(pluginJar)
+	swapped[len(swapped)/2] ^= 0xff
+	publish("hello-plugin", "0.1.0", swapped, pluginDeps)
+	refused("a re-published plugin jar", "pins com.example:hello-plugin:0.1.0 at sha256 "+sha, "other bytes", "jk lock")
+}

@@ -157,6 +157,14 @@ final class ToolClosures {
         return new Roots(roots, managedByResolved);
     }
 
+    /**
+     * The jars {@code root} runs on, from its POMs, as a tool's closure is resolved (the root among
+     * them): what a third-party plugin pinned by coordinate forks with.
+     */
+    static List<Coordinate> runtimeJars(Coordinate root, RepoGroup repos) throws IOException, InterruptedException {
+        return closure(new Roots(List.of(root), null), repos).jars();
+    }
+
     private static Resolved closure(Roots roots, RepoGroup repos) throws IOException, InterruptedException {
         List<Coordinate> list = roots.roots();
         // A tool runs in a worker on the engine's own JDK.

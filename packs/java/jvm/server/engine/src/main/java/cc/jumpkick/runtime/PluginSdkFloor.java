@@ -40,6 +40,26 @@ public final class PluginSdkFloor {
         return !PluginJar.GROUP.equals(decl.group());
     }
 
+    /**
+     * The jars a plugin pinned by coordinate at {@code root} runs on besides its own, from its POMs
+     * (resolved as a tool's runtime closure), in classpath order. Its SDK is among them when its POM
+     * names it at run time.
+     */
+    public static List<Coordinate> closure(RepoGroup repos, Coordinate root) throws IOException, InterruptedException {
+        List<Coordinate> out = new ArrayList<>();
+        for (Coordinate jar : ToolClosures.runtimeJars(root, repos)) {
+            if (!jar.module().equals(root.module())) out.add(jar);
+        }
+        return List.copyOf(out);
+    }
+
+    /** The SDK floor's jars at {@code version}, in classpath order. */
+    public static List<Coordinate> floor(String version) {
+        List<Coordinate> out = new ArrayList<>();
+        for (String artifact : ARTIFACTS) out.add(Coordinate.of(PluginJar.GROUP, artifact, version));
+        return List.copyOf(out);
+    }
+
     /** The SDK version a plugin's floor pins: the manifest's {@code sdk}, else the running jk's. */
     public static String version(@Nullable PluginDescriptor manifest) {
         return manifest == null || manifest.sdk() == null ? JkVersion.VERSION : manifest.sdk();

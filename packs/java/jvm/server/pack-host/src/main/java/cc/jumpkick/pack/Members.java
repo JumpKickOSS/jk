@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.ManifestTranslation;
@@ -523,7 +524,14 @@ final class Members {
                 });
                 local = read[0];
                 build = read[1];
-                if (pass > 0 || build.plugins().isEmpty() || !ThirdPartyPlugins.materialize(dir, build)) break;
+                JkBuild declaring = build;
+                if (pass > 0
+                        || build.plugins().isEmpty()
+                        || !ThirdPartyPlugins.materialize(
+                                dir,
+                                build,
+                                () -> Resolutions.repositories(declaring, JkStores.storeCas(), JkdHttp.caller())))
+                    break;
             }
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
             // A battery's table jk's model refuses for want of the plugin (none is installed in

@@ -1351,7 +1351,7 @@ plugin`, `cmd/jk/tool.go`, `internal/trust/plugins.go`, the old file and format;
 each declared jar are reads of the plan, so a revoke or a rebuilt jar re-plans. A trusted plugin's
 steps are `java:plugin-step` actions keyed on its jar's and floor's digests, forked by the worker from
 the store copies (which it re-hashes, and re-checks trust) with only `PATH`, `HOME`, user, locale,
-temp and `JAVA_HOME` in the environment. Not done: coordinate pins, a declared plugin's packager,
+temp and `JAVA_HOME` in the environment. Not done: a declared plugin's packager,
 classes transform, test-JVM steps, lock closures and commands. `TestJavaThirdPartyPlugin`,
 `TestTrustPlugin`; `docs/user/java/plugins.md`; `e2e/BENCH.md` "Third-party plugin". After the
 rebase on `stepcost`: a declared plugin that takes a built-in plugin's id, table or alias (any case)
@@ -1363,6 +1363,28 @@ fixed at the host's start; no link, `..` or project path), and a declared plugin
 fork (`ThirdPartyClaimsTest`, `ThirdPartyIsolationTest`); a jar or trust list rewritten in place with
 size and mtime kept, right after a cached build, refuses the next build (the plan cache's ctime and
 content check; the jar memo keys on the same stamp).
+
+**Coordinate pins and plugin closures (branch `tk-plugin-pins`, 2026-12-16).** A declared plugin
+may name a published jar (`coordinate = "g:a:v"`, or `group`/`name`/`version`, with its `sha256`):
+the pack fetches it through the member's repositories at those bytes only (`MavenRepo`'s pinned
+fetch; a re-published jar is refused naming the pin) into jk's store as the member is read
+(`ThirdPartyPlugins.check`, `Members`), extracts its manifest by the declared digest
+(`PluginDescriptorStore.manifestFor` no longer reads a lock beside the module) and trusts it by
+those bytes, as a path pin. Every declared plugin's `[[plugin]]` row carries its `closure`
+(`Lockfile.PluginEntry`: one `coordinate sha256:<hex>` line per jar, in classpath order): a coordinate
+pin's POM runtime closure, resolved as a tool's (`PluginSdkFloor.closure`, `ToolClosures`), and the
+SDK floor when that closure lacks it; a path pin's floor alone. The floor's `plugin`-scoped
+`[[artifact]]` rows are gone from the pack's lock (two plugins on one SDK no longer replace each
+other's rows). The fork's classpath is the jar and the closure, each loaded from the store at its
+digest (a store copy is hashed again once its stamp moved, and deleted and fetched again when its
+bytes are not its name) or fetched at it; a repository serving other bytes is refused naming the
+jar, the pin and `jk update <plugin>` (`ThirdPartyPlugins.closure`, `load`). A lock-mode resolve
+keeps a row that still pins the declared jar; only `jk update` (all, or the plugin named) resolves
+the closure again. `FrozenCoverage` refuses a frozen lock with no row for a declaration, a row for
+other bytes, or no closure for a plugin that forks (`ThirdPartyPlugins.covers`). Rule packs were
+pinned and verified already (`GuardPacks.ensure`, `GuardPins`; a pack is text with no closure).
+`ThirdPartyPinsTest`, e2e `TestJavaThirdPartyPluginByCoordinate` (locked closure, a fresh home
+frozen then offline, a re-published closure jar and plugin jar each refused on a fresh home).
 
 **Quality and release lanes for Java (branch `quality`, 2026-11-28).** Done, each through the
 real `jk` and `jkd` on a fixture (`e2e/quality_test.go`, `e2e/ship_test.go`), the Java half reusing

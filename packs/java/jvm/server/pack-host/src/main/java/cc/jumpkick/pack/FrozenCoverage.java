@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import org.jspecify.annotations.Nullable;
  * completes it.
  *
  * <p>What is checked costs a walk of the lock's rows: every artifact a row depends on has a row,
+ * every declared plugin has its {@code [[plugin]]} row at the bytes it declares with its closure,
  * and every closure a carried plugin resolves for the lock (Quarkus's extensions' deployment
  * closure) has its {@code [[tool]]} row.
  */
@@ -35,12 +37,26 @@ final class FrozenCoverage {
      */
     static @Nullable String gap(Lockfile lock, JkBuild eff, Path dir, Set<String> siblings) {
         String row = missingRow(lock, siblings);
+        if (row == null) row = missingPlugin(lock, eff, dir);
         if (row != null || !PluginShapes.anyLockClosure(eff, dir)) return row;
         List<PluginContributions.LockClosureDep> carried = new ArrayList<>();
         for (var closure : PluginContributions.lockClosures(eff, dir)) {
             if (Plugins.carries(closure.manifest().id())) carried.add(closure);
         }
         return missingClosure(lock, carried);
+    }
+
+    /**
+     * The first of {@code eff}'s declared plugins {@code lock} does not pin, said, or null: no
+     * {@code [[plugin]]} row, a row for other bytes than the declaration names, or no closure for a
+     * plugin that forks ({@link ThirdPartyPlugins#covers}).
+     */
+    static @Nullable String missingPlugin(Lockfile lock, JkBuild eff, Path dir) {
+        for (PluginDeclaration d : eff.plugins()) {
+            String gap = ThirdPartyPlugins.covers(ThirdPartyPlugins.row(lock, d), d, dir);
+            if (gap != null) return gap;
+        }
+        return null;
     }
 
     /** The first artifact a row of {@code lock} depends on that has no row, said, or null. */

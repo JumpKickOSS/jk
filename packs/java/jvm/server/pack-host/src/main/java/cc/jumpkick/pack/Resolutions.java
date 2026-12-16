@@ -25,6 +25,7 @@ import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
+import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.Variants;
@@ -456,10 +457,20 @@ final class Resolutions {
             }
             PhaseTrace.mark("pack/resolve-solve", started, "member", m.id());
             lock = MemberSolve.stamped(lock, tools);
-            // The member's declared plugins: a [[plugin]] row per pinned jar and the SDK floor it
-            // forks with, as jk lock pins them (data only: nothing of a plugin runs to lock it).
+            // The member's declared plugins: a [[plugin]] row per pinned jar with the closure it
+            // forks with, each jar by its digest (data only: nothing of a plugin runs to lock it).
+            // A pin the lock holds keeps its bytes; only jk update (all, or the plugin named) moves them.
             if (!eff.plugins().isEmpty()) {
-                lock = ThirdPartyPlugins.pin(lock, m.dir(), eff, repos, note -> Log.info("pack-host: " + note));
+                Lockfile previous = lockText == null ? null : LockfileReader.parse(lockText);
+                boolean updating = "update".equals(mode);
+                lock = ThirdPartyPlugins.pin(
+                        lock,
+                        previous,
+                        d -> updating && (update.isEmpty() || update.stream().anyMatch(q -> names(d, q))),
+                        m.dir(),
+                        eff,
+                        repos,
+                        note -> Log.info("pack-host: " + note));
             }
             // The tools the member's plugin steps run (protoc, the ANTLR tool, …), pinned by
             // digest as jk lock pins them ([[tool]] rows), so a step fetches what the lock names.
@@ -749,6 +760,15 @@ final class Resolutions {
     private static int port(URI u) {
         if (u.getPort() >= 0) return u.getPort();
         return "https".equalsIgnoreCase(u.getScheme()) ? 443 : "http".equalsIgnoreCase(u.getScheme()) ? 80 : -1;
+    }
+
+    /**
+     * Whether {@code jk update}'s {@code query} ({@code maven:g:a}, {@code g:a}, the alias) names
+     * the plugin {@code d}.
+     */
+    static boolean names(PluginDeclaration d, String query) {
+        String q = query.startsWith("maven:") ? query.substring("maven:".length()) : query;
+        return q.equals(d.coordinate()) || q.equals(d.alias()) || q.equals(d.coordinateWithVersion());
     }
 
     /** jkd's fetch/get, when jkd serves it on this connection (pack/describe's {@code fetch}). */

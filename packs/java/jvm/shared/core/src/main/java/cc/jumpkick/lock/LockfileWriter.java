@@ -298,6 +298,11 @@ public final class LockfileWriter {
         if (checksum != null)
             out.append("checksum   = ").append(quote(checksum)).append('\n');
         if (path != null) out.append("path       = ").append(quote(path)).append('\n');
+        if (!p.closure().isEmpty()) {
+            out.append("closure = [\n");
+            for (String file : p.closure()) out.append("  ").append(quote(file)).append(",\n");
+            out.append("]\n");
+        }
         return out.toString();
     }
 
