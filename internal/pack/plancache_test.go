@@ -648,6 +648,75 @@ func TestStampSetListingNeverHidesAChange(t *testing.T) {
 	}
 }
 
+// A tree reaches through a link to a directory, as the planner does (a linked src/test/java whose
+// module-info.java it reads): retargeting the link, or a name added or removed beyond it, moves the
+// tree though the linking directory's own entries keep their names.
+func TestStampSetTreeFollowsLinks(t *testing.T) {
+	defer setRacyWindow(0)()
+	for _, c := range []struct {
+		name  string
+		edit  func(t *testing.T, root string)
+		holds bool
+	}{
+		{"nothing changed", func(t *testing.T, root string) {}, true},
+		{"the link retargeted by a rename", func(t *testing.T, root string) {
+			tmp := filepath.Join(root, "src", "test", ".java-new")
+			if err := os.Symlink(filepath.Join(root, "two"), tmp); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, filepath.Join(root, "src", "test", "java")); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a file added beyond the link", func(t *testing.T, root string) {
+			if err := os.WriteFile(filepath.Join(root, "one", "module-info.java"), []byte("module m {}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a file beyond the link rewritten", func(t *testing.T, root string) {
+			if err := os.WriteFile(filepath.Join(root, "one", "A.java"), []byte("class A { int b; }"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, d := range []string{"src/test", "one", "two"} {
+				if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, f := range []string{"one/A.java", "two/A.java", "two/module-info.java"} {
+				if err := os.WriteFile(filepath.Join(root, f), []byte("class A {}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := filepath.Join(root, "src", "test", "java")
+			if err := os.Symlink(filepath.Join(root, "one"), link); err != nil {
+				t.Skipf("no symlinks here: %v", err)
+			}
+			old := time.Now().Add(-time.Hour)
+			for _, d := range []string{"src", "src/test", "one", "two"} {
+				if err := os.Chtimes(filepath.Join(root, d), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st := newStampSet(time.Now(), "")
+			if !st.addTree(filepath.Join(root, "src")) {
+				t.Fatal("not stamped")
+			}
+			c.edit(t, root)
+			moved := time.Now().Add(-30 * time.Minute)
+			if err := os.Chtimes(filepath.Join(root, "src", "test"), moved, moved); err != nil {
+				t.Fatal(err)
+			}
+			if ok, _ := st.check(); ok != c.holds {
+				t.Fatalf("holds %v, want %v", ok, c.holds)
+			}
+		})
+	}
+}
+
 // A host asked something after the cache answered earlier requests is first told them (member/read
 // before plan/actions), as a host planning from the start would be; a replay whose answer differs
 // from the cached one plans everything again without the cache.

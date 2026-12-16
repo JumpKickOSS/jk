@@ -943,7 +943,7 @@ func (s *stampSet) addListing(dir string) bool {
 	if err != nil {
 		return false
 	}
-	ds := dirStamp{exists: true, stamp: st, listing: listingDigest(ents)}
+	ds := dirStamp{exists: true, stamp: st, listing: listingDigest(dir, ents)}
 	ds.listed = st.Racy(s.taken, s.win(st))
 	s.dirs[dir] = ds
 	s.listed[dir] = true
@@ -1013,11 +1013,11 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 		if err != nil {
 			return false
 		}
-		ds := dirStamp{exists: true, stamp: st, listing: listingDigest(ents), exact: exact || s.dirs[dir].exact}
+		ds := dirStamp{exists: true, stamp: st, listing: listingDigest(dir, ents), exact: exact || s.dirs[dir].exact}
 		ds.listed = st.Racy(s.taken, s.win(st))
 		s.dirs[dir] = ds
 		for _, e := range ents {
-			if !e.IsDir() || e.Name() == ".git" {
+			if e.Name() == ".git" || !e.IsDir() && !linksToDir(dir, e) {
 				continue
 			}
 			sub := filepath.Join(dir, e.Name())
@@ -1033,9 +1033,10 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 	return walk(root)
 }
 
-// listingDigest is the digest of a directory's entries (os.ReadDir's, sorted by name): each name
-// and whether it is a directory or a link.
-func listingDigest(ents []os.DirEntry) cas.Digest {
+// listingDigest is the digest of a directory's entries (os.ReadDir's, sorted by name): each name,
+// whether it is a directory or a link, and a link's target, which a retargeting rename changes
+// without changing a name.
+func listingDigest(dir string, ents []os.DirEntry) cas.Digest {
 	var b []byte
 	for _, e := range ents {
 		b = append(b, e.Name()...)
@@ -1044,10 +1045,25 @@ func listingDigest(ents []os.DirEntry) cas.Digest {
 			b = append(b, '/')
 		case e.Type()&fs.ModeSymlink != 0:
 			b = append(b, '@')
+			target, err := os.Readlink(filepath.Join(dir, e.Name()))
+			if err != nil {
+				target = "\x00unreadable"
+			}
+			b = append(b, target...)
 		}
 		b = append(b, 0)
 	}
 	return cas.Sum(b)
+}
+
+// linksToDir reports whether the entry e of dir is a link to a directory, which a tree walks into
+// as its readers follow it (a linked src/test/java).
+func linksToDir(dir string, e os.DirEntry) bool {
+	if e.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && fi.IsDir()
 }
 
 // planCacheDebug (JK_PLAN_CACHE_DEBUG=1): jkd's log says why an answer was not kept, and which
@@ -1082,7 +1098,7 @@ func (s *stampSet) moved() string {
 			return "directory " + p + " appeared or went"
 		}
 		if err == nil && d.exists && st != d.stamp {
-			if ents, err := os.ReadDir(p); d.exact || err != nil || listingDigest(ents) != d.listing {
+			if ents, err := os.ReadDir(p); d.exact || err != nil || listingDigest(p, ents) != d.listing {
 				return "directory " + p
 			}
 		}
@@ -1159,7 +1175,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 		// A racy stamp, or one that moved: the entries decide. A directory whose stamp moved and
 		// whose entries are the same names of the same kinds is the directory the answer read.
 		ents, err := os.ReadDir(p)
-		if err != nil || listingDigest(ents) != d.listing {
+		if err != nil || listingDigest(p, ents) != d.listing {
 			return false, nil
 		}
 		if !st.Racy(now, s.win(st)) {
