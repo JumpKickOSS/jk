@@ -124,25 +124,27 @@ func TestPlanInComments(t *testing.T) {
 func TestProseUses(t *testing.T) {
 	cases := []struct {
 		name, body, word, owner string
-		own, doc                bool
+		own, doc, called        bool
 		want                    []string
 	}{
-		{"line comment", "x(); // see Ledger.post\n", "post", "Ledger", false, false, []string{"1:20"}},
-		{"lower-case owner", "// does not call ledger.post\n", "post", "Ledger", false, false, []string{"1:25"}},
-		{"doc link", " * {@link Account#getOwner} and {@link #getOwner}\n", "getOwner", "Account", true, false, []string{"1:19", "1:41"}},
-		{"#name outside its file", "// {@link #getOwner}\n", "getOwner", "Account", false, false, nil},
-		{"go doc link", "// See [Statement.Total].\n", "Total", "Statement", false, false, []string{"1:19"}},
-		{"code is no comment", "ledger.post(e); s = \"// Ledger.post\"\n", "post", "Ledger", false, false, nil},
-		{"block comment", "/*\n Ledger.post\n*/ Ledger.post()\n", "post", "Ledger", false, false, []string{"2:9"}},
-		{"another owner", "// Journal.post\n", "post", "Ledger", false, false, nil},
-		{"the name alone", "// post it\n", "post", "Ledger", false, false, nil},
-		{"a type's name as a word", "// A Statement, Statements.\nStatement s;\n", "Statement", "", false, false, []string{"1:6"}},
-		{"a document", "Ledger.post records it.\n", "post", "Ledger", false, true, []string{"1:8"}},
+		{"line comment", "x(); // see Ledger.post\n", "post", "Ledger", false, false, false, []string{"1:20"}},
+		{"lower-case owner", "// does not call ledger.post\n", "post", "Ledger", false, false, false, []string{"1:25"}},
+		{"doc link", " * {@link Account#getOwner} and {@link #getOwner}\n", "getOwner", "Account", true, false, false, []string{"1:19", "1:41"}},
+		{"#name outside its file", "// {@link #getOwner}\n", "getOwner", "Account", false, false, false, nil},
+		{"go doc link", "// See [Statement.Total].\n", "Total", "Statement", false, false, false, []string{"1:19"}},
+		{"code is no comment", "ledger.post(e); s = \"// Ledger.post\"\n", "post", "Ledger", false, false, false, nil},
+		{"block comment", "/*\n Ledger.post\n*/ Ledger.post()\n", "post", "Ledger", false, false, false, []string{"2:9"}},
+		{"another owner", "// Journal.post\n", "post", "Ledger", false, false, false, nil},
+		{"the name alone", "// post it\n", "post", "Ledger", false, false, false, nil},
+		{"a type's name as a word", "// A Statement, Statements.\nStatement s;\n", "Statement", "", false, false, false, []string{"1:6"}},
+		{"a document", "Ledger.post records it.\n", "post", "Ledger", false, true, false, []string{"1:8"}},
+		{"a function: called or qualified by its package, never alone", "// Reserve(n) takes n; shop.Reserve too; Reserve alone; other.Reserve(1)\n", "Reserve", "shop", false, false, true, []string{"1:4", "1:29"}},
+		{"a function with no package: called only", "// Reserve(n), Reserve, x.Reserve(1)\n", "Reserve", "", false, false, true, []string{"1:4"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var got []string
-			for _, s := range proseUses([]byte(c.body), c.word, c.owner, c.own, c.doc, []string{"/**", "*", "//"}) {
+			for _, s := range proseUses([]byte(c.body), c.word, c.owner, c.own, c.doc, c.called, []string{"/**", "*", "//"}) {
 				got = append(got, fmt.Sprintf("%d:%d", s.Start.Line, s.Start.Col))
 			}
 			if !slices.Equal(got, c.want) {

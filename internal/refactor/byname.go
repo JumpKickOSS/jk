@@ -105,9 +105,11 @@ type mentionWant struct {
 	rn    Rename
 	owner string // the declaring type's name, "" for a type (its name alone is the use) or a function
 	// qual is what qualifies a use in a string: the declaring type's name, a function's package's.
-	qual  string
-	decl  string // its declaring file
-	prose bool   // comments are read for it: a type, or a member of one
+	qual string
+	decl string // its declaring file
+	// called says a use is also its call, unqualified (name(…)): a function's, whose name alone is
+	// too often something else.
+	called bool
 }
 
 // mentions adds a declaration's own doc comment's leading name to the edits, and to the candidates
@@ -150,23 +152,20 @@ func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string
 		w := mentionWant{rn: rn, decl: n.File}
 		switch {
 		case isTypeKind(rn.Kind):
-			w.prose = true
 		case ownerName(g, n) != "":
 			w.owner = ownerName(g, n)
-			w.qual, w.prose = w.owner, true
+			w.qual = w.owner
 		case rn.Kind == graph.KindFunction || rn.Kind == graph.KindMethod:
-			// A function: its name alone in prose is too often something else, but a string writes it
-			// as a call (name(…)), or qualified by its package.
+			// A function: its name alone is too often something else, but text writes it as a call
+			// (name(…)), or qualified by its package.
 			if parent, ok := g.Node(n.Parent); ok && parent.Kind == graph.KindModule {
 				w.qual = parent.Name
 			}
+			w.called = true
 		default:
 			continue // a local, a parameter, a variable: its name in text is no use of it
 		}
 		ws = append(ws, w)
-		if !w.prose {
-			continue
-		}
 		p.prose = true
 		// Its own doc comment.
 		for _, d := range declSpans(g, n) {
@@ -228,10 +227,16 @@ func (p *Plan) mentions(g *graph.Graph, fs *files, root string, rules map[string
 			continue
 		}
 		for _, w := range ws {
-			if !w.prose {
-				continue
+			owner, called := w.owner, false
+			if w.called {
+				// A function: qualified by its package, or called where no other declaration of
+				// the name is.
+				owner, called = w.qual, !others[w.rn.Name][f]
+				if owner == "" && !called {
+					continue
+				}
 			}
-			for _, s := range proseUses(b, w.rn.Name, w.owner, f == w.decl, docFile(f), opens) {
+			for _, s := range proseUses(b, w.rn.Name, owner, f == w.decl, docFile(f), called, opens) {
 				k := key{f, s.Start.Line, s.Start.Col}
 				if taken[k] {
 					continue
@@ -437,10 +442,11 @@ func scanText(root, p string) []byte {
 
 // proseUses is every place text b writes name as a use in a comment, or anywhere in a document
 // (doc): Owner.name, Owner#name (owner's first letter in either case: ledger.post), #name in the
-// declaring file (own), [Owner.name]; for a type (owner ""), the name as a word. A comment is the
-// inside of a /* */ block, what follows // on its line (outside a string), or a line that starts
-// with another opener the rules name (#).
-func proseUses(b []byte, name, owner string, own, doc bool, opens []string) []graph.Span {
+// declaring file (own), [Owner.name]; with called (a function's), also its call unqualified
+// (name(…)); for a type (owner "", not called), the name as a word. A comment is the inside of a
+// /* */ block, what follows // on its line (outside a string), or a line that starts with another
+// opener the rules name (#).
+func proseUses(b []byte, name, owner string, own, doc, called bool, opens []string) []graph.Span {
 	if !bytes.Contains(b, []byte(name)) {
 		return nil
 	}
@@ -464,13 +470,19 @@ func proseUses(b []byte, name, owner string, own, doc bool, opens []string) []gr
 			if s > 0 && nameByte(l[s-1]) || e < len(l) && nameByte(l[e]) {
 				continue
 			}
-			if !whole && !in[s] || owner != "" && !qualifiedBy(l[:s], owner, own) {
+			if !whole && !in[s] || (owner != "" || called) && !qualifiedBy(l[:s], owner, own) && !(called && isCall(l, s, e)) {
 				continue
 			}
 			out = append(out, graph.SpanOn(i+1, s+1, e+1))
 		}
 	}
 	return out
+}
+
+// isCall reports whether the name at [s, e) of l is called unqualified: "(" right after it, no "."
+// or "#" before it.
+func isCall(l []byte, s, e int) bool {
+	return e < len(l) && l[e] == '(' && (s == 0 || l[s-1] != '.' && l[s-1] != '#')
 }
 
 // qualifiedBy reports whether before (the line up to a use) ends with owner and "." or "#" (owner's

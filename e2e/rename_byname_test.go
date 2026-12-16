@@ -137,3 +137,119 @@ func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
 		t.Fatalf("build with the hidden checks: %s", r)
 	}
 }
+
+// shopGo is the agent bench's rename shape at one file, in small: Inventory.Reserve, whose test's
+// failure message spells it, beside another type's Reserve in the same file.
+var shopGo = map[string]string{
+	"go.mod": "module example.com/shop\n\ngo 1.22\n",
+	"shop.go": `package shop
+
+import "fmt"
+
+// Inventory holds stock.
+type Inventory struct{ n int }
+
+// Reserve takes n from stock.
+func (i *Inventory) Reserve(n int) error {
+	if n > i.n {
+		return fmt.Errorf("only %d left", i.n)
+	}
+	i.n -= n
+	return nil
+}
+
+// Warehouse holds an inventory.
+type Warehouse struct{ inv Inventory }
+
+// Reserve reserves in the warehouse's inventory.
+func (w *Warehouse) Reserve(n int) error { return w.inv.Reserve(n) }
+`,
+	"shop_test.go": `package shop
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestReserve(t *testing.T) {
+	inv := &Inventory{n: 1}
+	if err := inv.Reserve(2); err == nil || !strings.Contains(err.Error(), "only 1 left") {
+		t.Fatalf("Reserve(%d) = %v, want an error saying %q", 2, err, "only 1 left")
+	}
+}
+`,
+}
+
+// A Go rename lists the old name written in a test's failure message as a string candidate, edits
+// neither it nor the other type's Reserve, and says what is left; also applies it, proven by the
+// build and the tests. A rename with no candidate of any kind says so in words that close the
+// question.
+func TestGoRenameListsAString(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "shop")
+	for p, body := range shopGo {
+		writeFile(t, filepath.Join(dir, p), body)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r := e.jk(dir, "code", "rename", "Inventory.Reserve", "Hold")
+	t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
+	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Inventory.Reserve to Hold: 4 edits in 2 files",
+		"In strings, not edited (1):", `  c1 string shop_test.go:11  t.Fatalf("Reserve(%d) = %v`,
+		"Checked by JumpKick: build #", "Tests not run: a rename needs only the proof above",
+		"Not done: the strings listed above still spell the old name; apply them with --also strings (or ids). Not searched: names built at run time, files jk does not read.") {
+		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	}
+	if b := read(t, filepath.Join(dir, "shop.go")); !strings.Contains(b, "func (w *Warehouse) Reserve(n int) error { return w.inv.Hold(n) }") {
+		t.Errorf("shop.go:\n%s", b)
+	}
+	if b := read(t, filepath.Join(dir, "shop_test.go")); !strings.Contains(b, `t.Fatalf("Reserve(%d)`) {
+		t.Errorf("the string was edited unasked:\n%s", b)
+	}
+	r = e.jk(dir, "code", "rename", "Inventory.Reserve", "Hold", "--also", "c1")
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Inventory.Reserve to Hold; build #", " passed.",
+		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", ": 1 passed (build #") {
+		t.Fatalf("also=c1: %s\n%s", r, e.jkdLogTail())
+	}
+	if b := read(t, filepath.Join(dir, "shop_test.go")); !strings.Contains(b, `t.Fatalf("Hold(%d) = %v`) {
+		t.Errorf("shop_test.go after also=c1:\n%s", b)
+	}
+
+	r = e.jk(dir, "code", "rename", "Warehouse", "Depot")
+	t.Logf("rename with nothing left (%d bytes):\n%s", len(r.stdout), r.stdout)
+	if r.code != 0 || !strings.Contains(r.stdout, "\nNothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. Not searched: names built at run time, files jk does not read.") {
+		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	}
+}
+
+// A Java rename lists the old name written qualified in a test's assertion message as a string
+// candidate; also=strings applies it, proven by the build and the tests, which pass.
+func TestJavaRenameListsAString(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javaapp")
+	test := filepath.Join(dir, "src", "test", "java", "com", "example", "GreeterTest.java")
+	write(t, test, strings.Replace(read(t, test), `assertEquals("Hello, World!", new Greeter().greet("world"));`,
+		`assertEquals("Hello, World!", new Greeter().greet("world"), "Greeter.greet(\"world\")");`, 1))
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r := e.jk(dir, "code", "rename", "Greeter.greet", "welcome")
+	t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
+	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Greeter.greet to welcome:",
+		"In strings, not edited (1):", "  c1 string src/test/java/com/example/GreeterTest.java:11",
+		"Checked by JumpKick:", "Not done: the strings listed above still spell the old name; apply them with --also strings (or ids).") {
+		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	}
+	r = e.jk(dir, "code", "rename", "Greeter.greet", "welcome", "--also", "strings")
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Greeter.greet to welcome; build #", " passed.",
+		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", " passed (build #") {
+		t.Fatalf("also=strings: %s\n%s", r, e.jkdLogTail())
+	}
+	if b := read(t, test); !strings.Contains(b, `"Greeter.welcome(\"world\")"`) || strings.Contains(b, "greet(") {
+		t.Errorf("GreeterTest.java after also=strings:\n%s", b)
+	}
+}

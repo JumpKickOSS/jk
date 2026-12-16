@@ -222,6 +222,26 @@ func TestNodeTSRename(t *testing.T) {
 		has(t, dir, "src/legacy.js", []string{`import { sumAreas } from "./shapes.js";`, "return sumAreas(list);"}, []string{"total"})
 	})
 
+	t.Run("a method written in a string: listed, applied with also and proven", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := tsGraphProject(t, seed, "instring")
+		writeFile(t, filepath.Join(dir, "src", "label.ts"), "export const label = `Square.area() is side * side`;\nexport const word = \"area\";\n")
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		r := e.jk(dir, "code", "rename", "Square.area", "size")
+		t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
+		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Square.area to size:", "In strings, not edited (1):", "  c1 string src/label.ts:1",
+			"Checked by JumpKick:", "Not done: the strings listed above still spell the old name; apply them with --also strings (or ids).") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		r = e.jk(dir, "code", "rename", "Square.area", "size", "--also", "c1")
+		if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Square.area to size; build #", " passed.", "The tests ran, as strings were edited") {
+			t.Fatalf("also=c1: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/label.ts", []string{"`Square.size() is side * side`", `"area"`}, nil)
+	})
+
 	t.Run("a module moved: its importers' specifiers, as written, in one call, proven by the host; then its directory over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "moved")
@@ -373,7 +393,7 @@ export const n = new Col().read() + ctx.read();
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
 			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ",
-			"Nothing is left: the compiler finds no use of the old name. Not searched:") {
+			"Nothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. Not searched: names built at run time, files jk does not read.") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/account.ts", []string{"constructor(holder: string", "    this.holder = holder;", "setOwner(holder: string)", "ownedBy(owner: string)", "this.holder === owner"},
