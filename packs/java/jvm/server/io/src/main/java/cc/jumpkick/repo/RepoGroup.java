@@ -696,6 +696,7 @@ public final class RepoGroup {
         // resolve's alone: the next one asks it again, and must not read this answer from the memo.
         boolean passedOver = false;
         IOException firstFailure = null;
+        List<String> said = new ArrayList<>(); // what each repository read said, for a failure
         try {
             for (int i = 0; i < asked.size(); i++) {
                 MavenRepo repo = asked.get(i);
@@ -729,12 +730,14 @@ public final class RepoGroup {
                     // coordinate: the remaining candidates are still asked. Said once per run per
                     // repository, because a warm multi-repo lock asks this hundreds of times.
                     if (firstFailure == null) firstFailure = transport;
+                    said.add(FetchFanOut.answer(repo, transport));
                     RunNotices.warnOnce(
                             "repo-unreachable:" + repo.name(),
                             () -> "jk: warning: repository " + repo.name() + " is unreachable (" + describe(transport)
                                     + "); trying the others");
                     continue;
                 }
+                if (found.isEmpty()) said.add(FetchFanOut.answer(repo, null));
                 fold(found, repo, snapshots, union);
                 releaseFound |= union.stream().anyMatch(v -> !Versions.isSnapshot(v));
             }
@@ -754,7 +757,8 @@ public final class RepoGroup {
         }
         // Every candidate failed to answer: that is the failure, not an empty catalog, and an
         // empty answer must not be memoised over it.
-        if (union.isEmpty() && firstFailure != null) throw firstFailure;
+        if (union.isEmpty() && firstFailure != null)
+            throw FetchFanOut.everyAnswer(coord.group() + ":" + coord.artifact() + "'s versions", firstFailure, said);
         // An empty answer is cached too, after a full miss — rare; avoids re-statting empty GAs
         // every expand. Expires like any other entry: an artifact that does not exist yet may exist
         // later.

@@ -305,6 +305,9 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   moved javac's facts into the compile's report and appended the Kotlin or Groovy facts after
   them: in between the report held the Java files alone, and a failed append could leave half a
   line. The whole report is now written beside the output and moved into place once.
+- **A resolve that no repository serves names every repository it asked.** When one repository
+  refuses a coordinate (HTTP 429, a 5xx, no answer) and the next misses it or refuses too, the
+  error lists each repository with what it said, not only the last one's answer.
 - **A build answered from the plan cache starts no pack host.** A job warmed its pack's
   toolchain catalog beside its plan by starting the pack's host, even when the plan needed none:
   while the catalog on disk was stale or its last ask had failed (offline), every no-op build began

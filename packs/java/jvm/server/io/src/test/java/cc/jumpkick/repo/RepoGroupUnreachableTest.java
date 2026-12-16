@@ -390,8 +390,10 @@ class RepoGroupUnreachableTest {
 
         assertThat(denying.passable()).isFalse();
         assertThatThrownBy(() -> group.tryFetchPom(Coordinate.of("com.example", "other", "2.0")))
-                .isInstanceOf(HttpStatusException.class)
-                .hasMessageContaining("HTTP 401");
+                .hasMessageContaining("vendor: HTTP 401")
+                .hasMessageContaining("good: not found")
+                .cause()
+                .isInstanceOf(HttpStatusException.class);
         assertThat(group.passedOver()).isEmpty();
     }
 

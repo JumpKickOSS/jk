@@ -21,8 +21,8 @@ import (
 // Hermetic: the registry is a loopback server standing in for Central, Google's Maven and jk's
 // shelf, serving one made-up artifact per run and, for everything else, the seeded Maven
 // repository. The first request for each run's artifact is answered 429 with a Retry-After of a
-// second, which jkd waits out (a longer pause would cool the host down and fail the resolve:
-// jk fails over from a 429 only from Central to its mirror, whose hosts are fixed). Each mode's
+// second, which jkd waits out (a longer pause would cool the host down, and with no other
+// repository to ask the resolve would fail: failover_test.go). Each mode's
 // build adds that dependency without a lock, so each run resolves through the refusal.
 func TestJavaQuietPassingBuild(t *testing.T) {
 	e := javaEnv(t)
