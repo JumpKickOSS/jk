@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 var ctx = context.Background()
@@ -400,6 +401,52 @@ func TestLastForReturnsTheMostRecentStore(t *testing.T) {
 	r, _ := f.cache.LastFor(ctx, "t@1")
 	if r == nil || r.Key != f.spec("t@1", "2").Key {
 		t.Fatalf("LastFor = %v", r)
+	}
+}
+
+// PointAt replaces a pointer only when it names another record (or none, or a torn one): every
+// hit of a no-op build points its task again, and a replace costs a staged write and a rename
+// where a read costs one open.
+func TestPointAtRewritesOnlyAPointerThatNamesAnotherRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		pointer func(f *fixture, a, b *Record) // what the pointer file holds before PointAt(a)
+		rewrite bool
+	}{
+		{"names the record already", func(f *fixture, a, b *Record) { f.cache.PointAt(a) }, false},
+		{"names another record", func(f *fixture, a, b *Record) {}, true},
+		{"is torn", func(f *fixture, a, b *Record) {
+			os.WriteFile(f.cache.Local().TaskPath("t@1"), []byte("not a key"), 0o600)
+		}, true},
+		{"is missing", func(f *fixture, a, b *Record) { os.Remove(f.cache.Local().TaskPath("t@1")) }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			a, err := f.cache.StoreVerdict(ctx, f.spec("t@1", "a"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := f.cache.StoreVerdict(ctx, f.spec("t@1", "b")) // the pointer now names b
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.pointer(f, a, b)
+			path := f.cache.Local().TaskPath("t@1")
+			before, _, berr := fstamp.Stat(path)
+			if err := f.cache.PointAt(a); err != nil {
+				t.Fatal(err)
+			}
+			after, _, err := fstamp.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rewritten := berr != nil || after != before; rewritten != tc.rewrite {
+				t.Fatalf("rewritten = %v, want %v (stamp %+v, then %+v)", rewritten, tc.rewrite, before, after)
+			}
+			if k, ok, _ := f.cache.PointerOf("t@1"); !ok || k != a.Key {
+				t.Fatalf("the pointer names %v (%v), want %v", k, ok, a.Key)
+			}
+		})
 	}
 }
 

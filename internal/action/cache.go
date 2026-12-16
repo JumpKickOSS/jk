@@ -459,8 +459,13 @@ func (c *Cache) PointerOf(task string) (key Key, ok bool, err error) {
 }
 
 // PointAt points r's task at r: after a restore laid its outputs down, LastFor names what is on
-// disk rather than the last record a run stored.
+// disk rather than the last record a run stored. A pointer that already names r is left as it is:
+// every hit of a no-op build points its task again, and reading the pointer costs one open where
+// replacing it costs a staged write and a rename (five opens on Windows).
 func (c *Cache) PointAt(r *Record) error {
+	if k, ok, err := c.PointerOf(r.Task); err == nil && ok && k == r.Key {
+		return nil
+	}
 	return c.local.writeAt(c.local.TaskPath(r.Task), []byte(r.Key.String()+"\n"))
 }
 
