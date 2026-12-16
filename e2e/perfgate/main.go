@@ -12,7 +12,12 @@
 // ratio × that figure: a slow runner is anchored to its own arm. Otherwise the limit is `max`,
 // for a wall multiplied by JK_PERF_SCALE (or -scale), for a runner slower than the machine the
 // budgets were set on. The verdict names the one it judged by. A metric measured more than once is
-// judged by its smallest value (noise only ever adds). A measurement at or above 90% of its limit
+// judged by its smallest value (noise only ever adds), except a ratio row whose two arms were
+// measured together in rounds (each record names its round): it is judged by the median of the
+// rounds' ratios, each round's arm against the other arm of the same round, since the smallest of
+// each arm can come from different rounds and set a lucky moment of one against an unlucky one of
+// the other (JK-4NQG7: 11.35 s from round 1 against 6.18 s from round 0 on a runner whose rounds
+// read 2.79, 1.33 and 1.22). A measurement at or above 90% of its limit
 // is marked near (not a failure), and the summary line counts those.
 //
 // -measured prints only the rows of budgets the run measured, and those that fail (a required
@@ -36,6 +41,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,6 +75,18 @@ type measurement struct {
 	Unit   string   `json:"unit"`
 	Test   string   `json:"test"`
 	Load   *float64 `json:"load"` // nil where the OS gives no load average (Windows): unknown, not 0
+	// Round and Order: the measured round, and the arm's place in it (0 first), for the two arms of
+	// a ratio measured together; nil for a measurement taken alone.
+	Round *int `json:"round"`
+	Order *int `json:"order"`
+}
+
+// pair is one round of a ratio row: its metric's measurement and the other arm's, taken together.
+type pair struct {
+	round  int
+	m, arm *measurement
+	ratio  float64
+	order  string // "this arm first", "other arm first", "" when the records say no order
 }
 
 // verdict is one budget's row.
@@ -80,6 +98,9 @@ type verdict struct {
 	by    string // what set the limit: "max", "max × scale 2", "ratio 1 × <metric>"
 	fail  string // why the gate fails on this row ("" when it does not)
 	near  bool   // at or above near × limit, not over it
+	// pairs and median: a ratio row judged by its paired rounds (limit is then the ratio itself).
+	pairs  []pair
+	median float64
 }
 
 // readBudgets reads the budgets file as it stands: every field known, every budget whole.
@@ -164,6 +185,19 @@ func judge(bs []budget, ms []measurement, scale float64, required bool) []verdic
 	var out []verdict
 	for _, b := range bs {
 		v := verdict{b: b, m: best[b.Metric], limit: b.Max, by: "max"}
+		if ps := pairs(ms, b); len(ps) > 0 {
+			v.pairs, v.median = ps, medianRatio(ps)
+			v.limit = b.Ratio
+			v.by = fmt.Sprintf("ratio %s × %s, median of %d paired rounds", strconv.FormatFloat(b.Ratio, 'f', -1, 64), b.Against, len(ps))
+			switch {
+			case v.median > b.Ratio:
+				v.fail = fmt.Sprintf("paired ratio %.2f over %s by %.1f%%", v.median, strconv.FormatFloat(b.Ratio, 'f', -1, 64), 100*(v.median-b.Ratio)/b.Ratio)
+			case v.median >= near*b.Ratio:
+				v.near = true
+			}
+			out = append(out, v)
+			continue
+		}
 		if a := best[b.Against]; b.Against != "" && a != nil && a.Unit == b.Unit {
 			v.arm = a
 			v.limit = b.Ratio * a.Value
@@ -188,6 +222,83 @@ func judge(bs []budget, ms []measurement, scale float64, required bool) []verdic
 	return out
 }
 
+// pairs is the rounds of ratio budget b in which both its metric and the other arm were measured,
+// by test and round, in round order; nil when b has no ratio, when either arm was measured outside
+// rounds, in another unit, or twice in one round (two runs' records given together): then the
+// smallest of each arm is judged, as for a single measurement.
+func pairs(ms []measurement, b budget) []pair {
+	if b.Against == "" {
+		return nil
+	}
+	type key struct {
+		test  string
+		round int
+	}
+	mine, other := map[key]*measurement{}, map[key]*measurement{}
+	for i := range ms {
+		m := &ms[i]
+		var into map[key]*measurement
+		switch m.Metric {
+		case b.Metric:
+			into = mine
+		case b.Against:
+			into = other
+		default:
+			continue
+		}
+		if m.Round == nil || m.Unit != b.Unit {
+			return nil
+		}
+		k := key{m.Test, *m.Round}
+		if into[k] != nil {
+			return nil
+		}
+		into[k] = m
+	}
+	var out []pair
+	for k, m := range mine {
+		a := other[k]
+		if a == nil || a.Value <= 0 {
+			continue
+		}
+		p := pair{round: k.round, m: m, arm: a, ratio: m.Value / a.Value}
+		if m.Order != nil && a.Order != nil {
+			p.order = "this arm first"
+			if *a.Order < *m.Order {
+				p.order = "other arm first"
+			}
+		}
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].round < out[j].round })
+	return out
+}
+
+// medianRatio is the median of the pairs' ratios (the mean of the middle two of an even count).
+func medianRatio(ps []pair) float64 {
+	rs := make([]float64, len(ps))
+	for i, p := range ps {
+		rs[i] = p.ratio
+	}
+	sort.Float64s(rs)
+	n := len(rs)
+	if n%2 == 1 {
+		return rs[n/2]
+	}
+	return (rs[n/2-1] + rs[n/2]) / 2
+}
+
+// medianPair is the pair at the median of an odd count, nil for an even one (the median is then no
+// single round's).
+func (v verdict) medianPair() *pair {
+	if len(v.pairs)%2 == 0 {
+		return nil
+	}
+	ps := slices.Clone(v.pairs)
+	sort.Slice(ps, func(i, j int) bool { return ps[i].ratio < ps[j].ratio })
+	return &ps[len(ps)/2]
+}
+
 // render prints one row per verdict and a summary line, and answers how many failed. measured
 // leaves out the rows of budgets nothing measured that do not fail (a run measures a few of the
 // file's budgets), counted in one line under the table.
@@ -204,36 +315,71 @@ func render(w io.Writer, vs []verdict, measured bool) (failed int) {
 			continue
 		}
 		value, load, room, what := "—", "—", "—", "ok"
-		if v.m != nil {
+		arm := "—"
+		limit := num(v.limit, v.b.Unit)
+		by := v.by
+		if len(v.pairs) > 0 {
+			nmeasured++
+			value = ratioText(v.median)
+			limit = ratioText(v.limit)
+			room = strconv.FormatFloat(100*(v.limit-v.median)/v.limit, 'f', 0, 64) + "%"
+			var rounds []string
+			for _, p := range v.pairs {
+				r := fmt.Sprintf("round %d %s / %s = %s", p.round, num(p.m.Value, p.m.Unit), num(p.arm.Value, p.arm.Unit), strconv.FormatFloat(round(p.ratio), 'f', 2, 64))
+				if p.order != "" {
+					r += ", " + p.order
+				}
+				rounds = append(rounds, r)
+			}
+			by += fmt.Sprintf(": %s (%s)", strconv.FormatFloat(round(v.median), 'f', 2, 64), strings.Join(rounds, "; "))
+			if p := v.medianPair(); p != nil {
+				value += " (" + num(p.m.Value, p.m.Unit) + ")"
+				arm = num(p.arm.Value, p.arm.Unit)
+				load = loadText(p.m.Load)
+			}
+		} else if v.m != nil {
 			nmeasured++
 			value = num(v.m.Value, v.m.Unit)
-			load = "unknown"
-			if v.m.Load != nil {
-				load = strconv.FormatFloat(round(*v.m.Load), 'f', 1, 64)
-			}
+			load = loadText(v.m.Load)
 			room = strconv.FormatFloat(100*(v.limit-v.m.Value)/v.limit, 'f', 0, 64) + "%"
 		} else {
 			what = "not measured"
 		}
-		arm := "—"
 		if v.arm != nil {
 			arm = num(v.arm.Value, v.arm.Unit)
 		}
 		if v.near {
 			nnear++
-			what = fmt.Sprintf("NEAR: %.0f%% of the limit", 100*v.m.Value/v.limit)
+			share := 100 * v.median / v.limit
+			if len(v.pairs) == 0 {
+				share = 100 * v.m.Value / v.limit
+			}
+			what = fmt.Sprintf("NEAR: %.0f%% of the limit", share)
 		}
 		if v.fail != "" {
 			what = "FAIL: " + v.fail
 			failed++
 		}
-		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", v.b.Metric, value, num(v.limit, v.b.Unit), v.by, arm, room, load, what)
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", v.b.Metric, value, limit, by, arm, room, load, what)
 	}
 	if unmeasured > 0 {
 		fmt.Fprintf(w, "\n%d other budgets were not measured by this run (perfgate without -measured lists them).\n", unmeasured)
 	}
 	fmt.Fprintf(w, "\nperfgate: %d measured, %d near the limit (%.0f%% or more), %d failed\n", nmeasured, nnear, 100*near, failed)
 	return failed
+}
+
+// ratioText is a ratio as the table shows it: "1.33×".
+func ratioText(x float64) string {
+	return strconv.FormatFloat(round(x), 'f', -1, 64) + "×"
+}
+
+// loadText is a measurement's load as the table shows it: "unknown" where the suite read none.
+func loadText(l *float64) string {
+	if l == nil {
+		return "unknown"
+	}
+	return strconv.FormatFloat(round(*l), 'f', 1, 64)
 }
 
 func round(x float64) float64 {

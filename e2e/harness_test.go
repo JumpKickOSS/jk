@@ -554,16 +554,34 @@ var metricsMu sync.Mutex
 // before it is recorded takes the load at its start instead (metricAt).
 func metric(t *testing.T, name string, value float64, unit string) {
 	t.Helper()
-	metricAt(t, name, value, unit, oneMinuteLoad())
+	metricAt(t, name, value, unit, armStart{load: oneMinuteLoad()})
 }
 
-// metricAt is metric with the load taken when the measured work started (oneMinuteLoad then):
-// nil where the OS gives none, recorded as absent and shown by the gate as unknown, never as 0.
-func metricAt(t *testing.T, name string, value float64, unit string, load *float64) {
+// armStart is when a measured arm began: the load then (oneMinuteLoad: nil where the OS gives none,
+// recorded as absent and shown by the gate as unknown, never as 0), and for one of a ratio's two
+// arms measured together in rounds, the round and the arm's place in it (0 first): the gate
+// judges such a ratio by the rounds' own ratios (e2e/perfgate).
+type armStart struct {
+	load    *float64
+	inRound bool
+	round   int
+	order   int
+}
+
+// startArm is the start of an arm of a ratio's round, now.
+func startArm(round, order int) armStart {
+	return armStart{load: oneMinuteLoad(), inRound: true, round: round, order: order}
+}
+
+// metricAt is metric for work that began at s.
+func metricAt(t *testing.T, name string, value float64, unit string, s armStart) {
 	t.Helper()
 	shown := "unknown"
-	if load != nil {
-		shown = strconv.FormatFloat(*load, 'f', 1, 64)
+	if s.load != nil {
+		shown = strconv.FormatFloat(*s.load, 'f', 1, 64)
+	}
+	if s.inRound {
+		shown += fmt.Sprintf(", round %d, arm %d", s.round, s.order)
 	}
 	t.Logf("metric %s = %.3f %s (load %s)", name, value, unit, shown)
 	path := os.Getenv(metricsEnv)
@@ -572,8 +590,11 @@ func metricAt(t *testing.T, name string, value float64, unit string, load *float
 	}
 	rec := map[string]any{"metric": name, "value": value, "unit": unit, "test": t.Name(),
 		"os": runtime.GOOS, "arch": runtime.GOARCH}
-	if load != nil {
-		rec["load"] = *load
+	if s.load != nil {
+		rec["load"] = *s.load
+	}
+	if s.inRound {
+		rec["round"], rec["order"] = s.round, s.order
 	}
 	line, _ := json.Marshal(rec)
 	metricsMu.Lock()

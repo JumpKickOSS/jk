@@ -168,6 +168,97 @@ func TestRenderMeasured(t *testing.T) {
 	}
 }
 
+// rounds writes a ratio's two arms measured together in rounds: each round's (this arm, other arm)
+// values in seconds, this arm first in the even rounds and the other arm first in the odd ones
+// (TestWallGoTiny's order).
+func rounds(metric, against string, values ...[2]float64) string {
+	var b strings.Builder
+	for r, v := range values {
+		mine, other := 0, 1
+		if r%2 == 1 {
+			mine, other = 1, 0
+		}
+		fmt.Fprintf(&b, `{"metric":%q,"value":%v,"unit":"s","test":"TestWall","round":%d,"order":%d,"load":30}`+"\n", metric, v[0], r, mine)
+		fmt.Fprintf(&b, `{"metric":%q,"value":%v,"unit":"s","test":"TestWall","round":%d,"order":%d,"load":30}`+"\n", against, v[1], r, other)
+	}
+	return b.String()
+}
+
+// A ratio row measured in rounds is judged by the median of each round's ratio, never by the
+// smallest of each arm taken from different rounds; without rounds (the self-host rows, measured
+// once each), or when the rounds cannot be paired, by the smallest of each as before.
+func TestJudgePairedRounds(t *testing.T) {
+	const ratio = `
+[[budget]]
+metric = "go.wall"
+max = 30.0
+unit = "s"
+against = "go.alone.wall"
+ratio = 1.5
+set = "2026-12-10: jk 1.0-1.4 times go alone"
+`
+	bs := mustBudgets(t, ratio)
+	// CI's macOS runner (JK-4NQG7): the smallest of each arm, 11.35 from round 1 against 6.18
+	// from round 0, read 1.84; the rounds read 2.79, 1.33 and 1.22.
+	macos := rounds("go.wall", "go.alone.wall", [2]float64{17.249, 6.178}, [2]float64{11.346, 8.552}, [2]float64{13.380, 11.01})
+	for _, tt := range []struct {
+		name    string
+		metrics string
+		median  float64 // 0: not judged by rounds
+		pairs   int
+		fail    string
+		near    bool
+	}{
+		{"the macOS runner's rounds: median 1.33", macos, 1.327, 3, "", false},
+		{"a regression in every round fails", rounds("go.wall", "go.alone.wall", [2]float64{18, 10}, [2]float64{9, 5}, [2]float64{14.4, 8}), 1.8, 3, "paired ratio 1.80 over 1.5 by 20.0%", false},
+		{"near", rounds("go.wall", "go.alone.wall", [2]float64{14, 10}, [2]float64{14.2, 10}, [2]float64{13, 10}), 1.4, 3, "", true},
+		{"two rounds: the mean of both", rounds("go.wall", "go.alone.wall", [2]float64{12, 10}, [2]float64{14, 10}), 1.3, 2, "", false},
+		{"a round with one arm only is left out", rounds("go.wall", "go.alone.wall", [2]float64{12, 10}, [2]float64{13, 10}) +
+			`{"metric":"go.wall","value":40,"unit":"s","test":"TestWall","round":2,"order":0}`, 1.25, 2, "", false},
+		{"no rounds: the smallest of each", `{"metric":"go.wall","value":11.346,"unit":"s"}
+{"metric":"go.alone.wall","value":6.178,"unit":"s"}`, 0, 0, "over the limit by 22.4%", false},
+		{"one arm outside rounds: the smallest of each", macos + `{"metric":"go.alone.wall","value":20,"unit":"s"}`, 0, 0, "over the limit", false},
+		{"a round measured twice (two runs given together): the smallest of each", macos + macos, 0, 0, "over the limit", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ms, err := readMetrics(strings.NewReader(tt.metrics))
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := judge(bs, ms, 1, true)[0]
+			if len(v.pairs) != tt.pairs {
+				t.Fatalf("%d pairs, want %d", len(v.pairs), tt.pairs)
+			}
+			if tt.pairs > 0 && (v.median < tt.median-0.005 || v.median > tt.median+0.005) {
+				t.Errorf("median %.3f, want %.3f", v.median, tt.median)
+			}
+			if (tt.fail == "") != (v.fail == "") || !strings.Contains(v.fail, tt.fail) {
+				t.Errorf("fail %q, want %q", v.fail, tt.fail)
+			}
+			if v.near != tt.near {
+				t.Errorf("near %v, want %v", v.near, tt.near)
+			}
+		})
+	}
+
+	// The row says the paired figure, how many rounds, each round's ratio and order, and the
+	// median round's arms and load.
+	ms, err := readMetrics(strings.NewReader(macos))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if n := render(&out, judge(bs, ms, 1, true), false); n != 0 {
+		t.Errorf("%d failed, want 0:\n%s", n, out.String())
+	}
+	want := "| go.wall | 1.33× (11.35 s) | 1.5× | ratio 1.5 × go.alone.wall, median of 3 paired rounds: 1.33 " +
+		"(round 0 17.25 s / 6.18 s = 2.79, this arm first; round 1 11.35 s / 8.55 s = 1.33, other arm first; round 2 13.38 s / 11.01 s = 1.22, this arm first) " +
+		"| 8.55 s | 12% | 30.0 | ok |"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("no\n%s\nin\n%s", want, out.String())
+	}
+}
+
 func TestReadBudgets(t *testing.T) {
 	const set = "set = \"2026-12-10: why\"\n"
 	for _, tt := range []struct {
