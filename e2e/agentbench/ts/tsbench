@@ -120,6 +120,13 @@ BUILDS = ("jk-old", "jk-new")
 #               same facts as agents-mcp.md, naming the verbs); the shell runs jk in agent mode
 #               (CLAUDECODE), so a verb answers as the MCP tool does. Against mcp-min: the
 #               channel.
+# The Sonnet adoption arms, each full-quiet's wiring with another text and tool list (WIRED):
+#   sig-tool    `jk mcp --tools build,usages,rename,signature` and arms/agents-mcp-sig.md:
+#               signature a tool of its own, no skill/call indirection. Against full: discovery.
+#   cli-build   `jk mcp --tools build` and arms/agents-cli-build.md (the graph verbs in the
+#               shell, as cli, the verdict over MCP). Against cli: the build's channel.
+#   quiet-text  the default tools, no hook, arms/agents-full-text.md (jk-cli's shape with the
+#               MCP call forms). Against full: the text alone.
 ARM_SPECS = {
     "plain": (None, None),
     "lsp": (None, None),
@@ -128,6 +135,9 @@ ARM_SPECS = {
     "jk-full-quiet": ("jk-new", "full-quiet"),
     "jk-mcp-min": ("jk-new", "mcp-min"),
     "jk-cli": ("jk-new", "cli"),
+    "jk-sig-tool": ("jk-new", "sig-tool"),
+    "jk-cli-build": ("jk-new", "cli-build"),
+    "jk-quiet-text": ("jk-new", "quiet-text"),
 }
 ARMS = list(ARM_SPECS)
 JK_ARMS = tuple(a for a, (b, _) in ARM_SPECS.items() if b)
@@ -135,10 +145,20 @@ JK_ARMS = tuple(a for a, (b, _) in ARM_SPECS.items() if b)
 STRUCTURE = ["plain", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli"]
 # The report's order; `jk` is series t1's one jk arm and `jk-new` the jk arm of t2 to wp3, whose
 # wiring jk-full keeps.
-ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "lsp"]
+ORDER = ["plain", "jk", "jk-old", "jk-new", "jk-full", "jk-full-quiet", "jk-mcp-min", "jk-cli", "jk-sig-tool",
+         "jk-cli-build", "jk-quiet-text", "lsp"]
 # The default tool list (internal/mcp/tools.Default): jk-full-quiet names it, to keep the cards
 # and drop the instructions.
 DEFAULT_TOOLS = "build,usages,rename,skill,call"
+# The wirings that are `jk agents` with the hook removed, jk's section replaced by a text of
+# arms/ and the server's tools named: wiring -> (text, tools).
+WIRED = {
+    "full-quiet": ("agents-mcp.md", DEFAULT_TOOLS),
+    "mcp-min": ("agents-mcp.md", "build,code"),
+    "sig-tool": ("agents-mcp-sig.md", "build,usages,rename,signature"),
+    "cli-build": ("agents-cli-build.md", "build"),
+    "quiet-text": ("agents-full-text.md", DEFAULT_TOOLS),
+}
 ARMS_DIR = HERE / "arms"
 
 
@@ -477,8 +497,10 @@ def wire(sandbox: Path, run_dir: Path, arm: str, env: dict) -> None:
         raise RuntimeError(f"jk agents did not wire Claude Code: {(p.stdout + p.stderr)[-400:]}")
     if wiring == "full":
         return
-    # full-quiet and mcp-min: no hook, the descriptive text in place of jk's section, and the
-    # server's tools named (which drops its instructions).
+    # The WIRED arms: no hook, the arm's text in place of jk's section (its markers too, or a
+    # build would write the product's text back), and the server's tools named (which drops its
+    # instructions).
+    text_file, tools = WIRED[wiring]
     settings = sandbox / ".claude" / "settings.json"
     doc = json.loads(settings.read_text())
     doc.pop("hooks", None)
@@ -487,8 +509,7 @@ def wire(sandbox: Path, run_dir: Path, arm: str, env: dict) -> None:
     text = guide.read_text()
     if not JK_SECTION.search(text):
         raise RuntimeError("jk agents wrote no JumpKick section in AGENTS.md")
-    guide.write_text(JK_SECTION.sub(lambda _: (ARMS_DIR / "agents-mcp.md").read_text(), text, count=1))
-    tools = DEFAULT_TOOLS if wiring == "full-quiet" else "build,code"
+    guide.write_text(JK_SECTION.sub(lambda _: (ARMS_DIR / text_file).read_text(), text, count=1))
     mcp = json.loads((sandbox / ".mcp.json").read_text())
     mcp["mcpServers"]["jk"]["args"] = ["mcp", "--tools", tools]
     (sandbox / ".mcp.json").write_text(json.dumps(mcp, indent=2) + "\n")
@@ -1553,6 +1574,8 @@ def inspect_arm(arm: str, task: dict, sb: Path) -> dict:
     out["jk_section"] = bool(JK_SECTION.search(text))
     out["text_cli"] = (ARMS_DIR / "agents-cli.md").read_text() in text
     out["text_mcp"] = (ARMS_DIR / "agents-mcp.md").read_text() in text
+    if wiring_of(arm) in WIRED:
+        out["text_arm"] = (ARMS_DIR / WIRED[wiring_of(arm)][0]).read_text() in text
     claude = sb / "CLAUDE.md"
     out["claude_md"] = claude.read_text().strip() if claude.exists() else None
     settings = sb / ".claude" / "settings.json"
@@ -1610,10 +1633,9 @@ def expect(info: dict) -> list[str]:
         return bad
     want("hook", False)
     want("jk_section", False)
-    want("text_mcp", True)
-    want("text_cli", False)
+    want("text_arm", True)
     want("instructions_bytes", 0)
-    want("tools", DEFAULT_TOOLS.split(",") if w == "full-quiet" else ["build", "code"])
+    want("tools", WIRED[w][1].split(","))
     if w == "mcp-min" and info.get("tools_list_bytes", 0) > 2000:
         bad.append(f"tools/list is {info['tools_list_bytes']} bytes, over 2,000")
     return bad
@@ -1657,7 +1679,8 @@ def prep(ns) -> int:
     print("\n| task | arm | AGENTS.md bytes | jk text | hook | MCP tools | tools/list bytes | instructions bytes | jk on PATH | `jk test` in the agent's shell |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for i in infos:
-        jktext = "section" if i["jk_section"] else "agents-cli.md" if i["text_cli"] else "agents-mcp.md" if i["text_mcp"] else "–"
+        jktext = ("section" if i["jk_section"] else WIRED[i["wiring"]][0] if i.get("text_arm") else "agents-cli.md" if i["text_cli"]
+                  else "agents-mcp.md" if i["text_mcp"] else "–")
         print(f"| {i['task']} | {i['arm']} | {i['agents_md_bytes']} | {jktext} | {'yes' if i['hook'] else 'no'}"
               f" | {','.join(i.get('tools') or []) or '–'} | {i.get('tools_list_bytes', '–')} | {i.get('instructions_bytes', '–')}"
               f" | {'yes' if i['jk_on_path'] else 'no'} | {i.get('cli_verdict', '–')} |")
