@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/toolchain"
@@ -646,9 +647,12 @@ func jobHints(ctx context.Context) toolchain.Hints {
 	return toolchain.Hints(pack.JobEnvOf(ctx))
 }
 
+// dirExists reports whether p is a directory (following links). It runs for every action and
+// binding a job checks against a remembered install, so it stats by name (fstamp.Stat): os.Stat
+// of a directory on Windows opens it, two calls more each time.
 func dirExists(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.IsDir()
+	st, _, err := fstamp.Stat(p)
+	return err == nil && st.Dir
 }
 
 // versionOf reads the version from an identity: its first segment that starts with a digit,
