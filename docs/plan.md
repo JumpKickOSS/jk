@@ -1911,7 +1911,7 @@ no pack host); `jk skill` and the MCP skill serve the same
 eight topics (six neutral, two the Java pack's; imports, plugins and guards are not ported: the
 features are not in jkd). MCP: deps (relocks through a lock job), why, outdated, update, graph
 and slowest are listed and work; `tests=["C#m"]` reaches the job as a container and a case;
-`affected` is refused; `check=true` reaches a format job; flaky lists, shows, tracks and releases (list and show only until branch `rest`); a file's
+`affected` and `deadline_s` are gone from `build` (`TestEveryJobFieldIsServed`); `check=true` reaches a format job; flaky lists, shows, tracks and releases (list and show only until branch `rest`); a file's
 usages lead with its stale anchors. The benches: `TestAgentBenchTier0` (the smoke tasks, scripted,
 no model) and `TestGraphRetrievalBench` (the earlier bench's questions over MCP) run both systems;
 `e2e/agentbench/run` runs the earlier harness's tiers 1 and 2 against either (`e2e/BENCH.md`,

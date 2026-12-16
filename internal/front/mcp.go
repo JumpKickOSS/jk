@@ -130,22 +130,17 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 	if err := m.groupRoot(spec); err != nil {
 		return 0, err
 	}
-	if err := unservedJobFields(spec); err != nil {
+	p, err := jobParams(spec)
+	if err != nil {
 		return 0, err
 	}
-	req := &protocol.BuildRequest{Members: spec.Members, SkipTests: spec.SkipTests, SkipKinds: spec.SkipKinds, MembersOnly: spec.MembersOnly, Check: spec.Check, Workers: spec.Workers,
-		Tests: testSelection(spec), FreshenLock: spec.Freshen || len(spec.Update) > 0, Update: spec.Update}
-	if spec.Publish != nil {
-		req.Publish = &protocol.PublishRequest{DryRun: !spec.Publish.Upload}
-	}
-	env := agentEnv(spec.Env)
 	// The same job already running, in the same environment: its id, so a second build waits on it.
 	for _, j := range m.d().LiveJobs() {
-		if j.Verb == spec.Kind && j.Dir == spec.Dir && sameRequest(j.Request.Build, req) && maps.Equal(j.Request.Env, env) {
+		if j.Verb == p.Verb && j.Dir == p.Dir && sameRequest(j.Request.Build, p.Build) && maps.Equal(j.Request.Env, p.Env) {
 			return j.ID, nil
 		}
 	}
-	j, err := m.d().Submit(protocol.SubmitParams{Origin: "mcp", Verb: spec.Kind, Dir: spec.Dir, Build: req, Env: env, Trigger: "mcp", Detach: true})
+	j, err := m.d().Submit(p)
 	if err != nil {
 		var re *rpc.Error
 		if errors.As(err, &re) && re.Code == rpc.CodeInvalidParams {
@@ -155,6 +150,19 @@ func (m *mcpBackends) Submit(_ context.Context, spec tools.JobSpec) (int64, erro
 	}
 	m.f.push.noteSession(j.ID, spec.Session)
 	return j.ID, nil
+}
+
+// jobParams is the job the daemon runs for spec, or the refusal of a field it would ignore.
+func jobParams(spec tools.JobSpec) (protocol.SubmitParams, error) {
+	if err := unservedJobFields(spec); err != nil {
+		return protocol.SubmitParams{}, err
+	}
+	req := &protocol.BuildRequest{Members: spec.Members, SkipTests: spec.SkipTests, SkipKinds: spec.SkipKinds, MembersOnly: spec.MembersOnly, Check: spec.Check, Workers: spec.Workers,
+		Tests: testSelection(spec), FreshenLock: spec.Freshen || len(spec.Update) > 0, Update: spec.Update}
+	if spec.Publish != nil {
+		req.Publish = &protocol.PublishRequest{DryRun: !spec.Publish.Upload}
+	}
+	return protocol.SubmitParams{Origin: "mcp", Verb: spec.Kind, Dir: spec.Dir, Build: req, Env: agentEnv(spec.Env), Trigger: "mcp", Detach: true}, nil
 }
 
 // groupRoot refuses a job whose directory is a group root ([workspaces]): a job runs one

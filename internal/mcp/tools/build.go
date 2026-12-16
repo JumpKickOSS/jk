@@ -53,9 +53,7 @@ func jobArgs() []mcp.Prop {
 		mcp.P("check", mcp.Boolean()),
 		mcp.P("include_tags", mcp.Strings()),
 		mcp.P("exclude_tags", mcp.Strings()),
-		mcp.P("affected", mcp.Boolean()),
 		mcp.P("skip_tests", mcp.Boolean()),
-		mcp.P("deadline_s", mcp.Integer("0 = no deadline")),
 	}, waitArgs()...)
 }
 
@@ -203,9 +201,6 @@ func failed(err error) (mcp.Result, error) {
 // decodeJob reads a call's arguments as the job they ask for; the server has held them to the
 // tool's schema.
 func decodeJob(c *mcp.Call, pinnedKind string) (JobSpec, error) {
-	if n, ok := c.Int("deadline_s"); ok && n < 0 {
-		return JobSpec{}, mcp.InvalidParams("deadline_s must be >= 0 (0 = no deadline)")
-	}
 	dir, err := c.RequiredDir()
 	if err != nil {
 		return JobSpec{}, err
@@ -219,14 +214,8 @@ func decodeJob(c *mcp.Call, pinnedKind string) (JobSpec, error) {
 	}
 	spec := JobSpec{Kind: kind, Dir: dir, Members: c.List("members"), Tests: c.List("tests"),
 		Suites: c.List("suites"), IncludeTags: c.List("include_tags"), ExcludeTags: c.List("exclude_tags"),
-		Affected: c.Flag("affected"), SkipTests: c.Flag("skip_tests"), Check: c.Flag("check"), Session: c.Label(), Goal: c.Str(goalArg),
+		SkipTests: c.Flag("skip_tests"), Check: c.Flag("check"), Session: c.Label(), Goal: c.Str(goalArg),
 		Env: c.Env()}
-	if n, ok := c.Int("deadline_s"); ok {
-		spec.DeadlineMs = n * 1000
-		if n == 0 {
-			spec.DeadlineMs = -1
-		}
-	}
 	return spec, nil
 }
 

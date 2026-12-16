@@ -277,9 +277,6 @@ func testSelection(spec tools.JobSpec) *protocol.TestSelection {
 
 // unservedJobFields refuses what a build call asks for that this jkd would otherwise ignore.
 func unservedJobFields(spec tools.JobSpec) error {
-	if spec.Affected {
-		return tools.Invalid("affected is not available in this jkd: name the tests (tests=[…]) or run them all")
-	}
 	if spec.Check && spec.Kind != "format" {
 		return tools.Invalid(fmt.Sprintf("check applies to kind=format, not %s", spec.Kind))
 	}

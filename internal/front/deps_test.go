@@ -96,9 +96,6 @@ func TestMCPJobSpecsAsTheCLISendsThem(t *testing.T) {
 		t.Error("no selection must be nil: the default suite")
 	}
 	// What this jkd would ignore is refused, not dropped.
-	if err := unservedJobFields(tools.JobSpec{Kind: "test", Affected: true}); err == nil {
-		t.Error("affected must be refused")
-	}
 	if err := unservedJobFields(tools.JobSpec{Kind: "build", Check: true}); err == nil {
 		t.Error("check outside format must be refused")
 	}

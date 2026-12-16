@@ -73,7 +73,6 @@ type JobSpec struct {
 	Suites      []string `json:"suites,omitempty"`
 	IncludeTags []string `json:"includeTags,omitempty"`
 	ExcludeTags []string `json:"excludeTags,omitempty"`
-	Affected    bool     `json:"affected,omitempty"`
 	SkipTests   bool     `json:"skipTests,omitempty"`
 	// SkipKinds are step kinds the plan leaves out (patterns as BuildRequest's): a refactoring's
 	// check build skips the test stage's, so it compiles the tests without running them.
@@ -93,8 +92,6 @@ type JobSpec struct {
 	// Publish is a publish job's choice, from the publish tool only: without Upload it is a dry
 	// run that sends nothing.
 	Publish *PublishSpec `json:"publish,omitempty"`
-	// DeadlineMs caps the job's wall time: 0 is the daemon's default; -1 none.
-	DeadlineMs int64 `json:"deadlineMs,omitempty"`
 	// Session is the MCP session label the run journals under; Goal the task.
 	Session string `json:"session,omitempty"`
 	Goal    string `json:"goal,omitempty"`

@@ -443,7 +443,7 @@ same on both sides (`MCPO/CodeGraphTool.java:36,309,312`; `internal/mcp/tools/co
 
 | Tool | What it answers | Budget | Old | New | Status |
 |---|---|---|---|---|---|
-| build | runs a build or test; verdict plus stale anchors | wait ≤ 3600 s | `MCPO/BuildTool.java:28-60` | `internal/mcp/tools/build.go:19,52`, `internal/front/deps.go` `testSelection` | **audit: not needed for the first release by this audit: no build, test or run of a template or scenario depends on it (the agent surface; the agent benches judge it)** (`docs/parity-audit.md`); partial: tests (`C`, `C#m`), suites and tags reach the job as `jk test -S` sends them; `kind=format` with `check=true`; `affected` refused (no backend); `gate` kind refused (review D1) |
+| build | runs a build or test; verdict plus stale anchors | wait ≤ 3600 s | `MCPO/BuildTool.java:28-60` | `internal/mcp/tools/build.go:19,52`, `internal/front/deps.go` `testSelection` | **audit: not needed for the first release by this audit: no build, test or run of a template or scenario depends on it (the agent surface; the agent benches judge it)** (`docs/parity-audit.md`); partial: tests (`C`, `C#m`), suites and tags reach the job as `jk test -S` sends them; `kind=format` with `check=true`; no `affected` (not offered: no backend); `gate` kind refused (review D1) |
 | diagnostics | every problem with source lines | 20, max 200 | `MCPO/DiagnosticsTool.java:19,47` | `internal/mcp/tools/journal.go:27,53` | same |
 | details | tail of a run's transcript | 80 events, 24,000 chars | `McpDetails.java:36-40` | `journal.go:17-19,66-89` | same |
 | history | recent runs | 10, max 200 | `HistoryTool.java:44` | `journal.go:130,144` | same |

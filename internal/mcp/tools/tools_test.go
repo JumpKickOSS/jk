@@ -359,7 +359,7 @@ func TestBuildVerdicts(t *testing.T) {
 		if !strings.HasPrefix(res.Text, "FAIL build ") || !strings.Contains(res.Text, "E src/app/main.x:3:8") {
 			t.Errorf("failed verdict: %+v", res)
 		}
-		buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id, decision (also check, include_tags, exclude_tags, affected, skip_tests, deadline_s, wait, timeout_s).\n"
+		buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id, decision (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s).\n"
 		for _, tc := range []struct {
 			args map[string]any
 			want string
@@ -373,7 +373,9 @@ func TestBuildVerdicts(t *testing.T) {
 			{map[string]any{"x": 1, "y": 2}, "build: x, y: unknown arguments. " + buildTakes},
 			{map[string]any{"members": 3}, `build: members: expected a list of strings, as "members": ["…"]; got 3.` + "\n"},
 			{map[string]any{"skip_tests": "maybe"}, `build: skip_tests: expected true or false, as "skip_tests": true; got "maybe".` + "\n"},
-			{map[string]any{"deadline_s": -1}, "deadline_s must be >= 0 (0 = no deadline)\n"},
+			// Nothing this jkd serves stands behind affected or deadline_s: they are no arguments.
+			{map[string]any{"affected": true}, "build: affected: unknown argument. " + buildTakes},
+			{map[string]any{"deadline_s": 60}, "build: deadline_s: unknown argument. " + buildTakes},
 		} {
 			if res := c.Tool("build", tc.args); !res.IsError || res.Text != tc.want {
 				t.Errorf("build %v: %+v, want %q", tc.args, res, tc.want)

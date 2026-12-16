@@ -138,6 +138,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- MCP `build` no longer takes `affected` (every call with it was refused) or `deadline_s` (read by
+  nothing); a test holds every argument a job tool advertises to what jkd runs.
 - **A rename or a move runs no tests: the compile is its proof.** `jk code rename`, MCP `rename`,
   `move` and `code` answer once every member the edit reaches compiles, and say the tests were not
   run and which call runs them (on commons-lang a rename of `StringUtils.isEmpty` took 92 s, 81 of
