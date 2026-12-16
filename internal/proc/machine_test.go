@@ -26,8 +26,10 @@ func TestMachineGate(t *testing.T) {
 		name      string
 		level     PressureLevel
 		avail     int64
-		shedFrees bool // shedding the idle processes ends the shortage
-		release   bool // the shortage ends while the job waits
+		need      int64 // a process remembered to need this much (WaitRoom); 0: a job
+		freeTo    int64 // what is available once the shortage ends (default 8 GiB)
+		shedFrees bool  // shedding the idle processes ends the shortage
+		release   bool  // the shortage ends while the job waits
 		wantWait  bool
 		wantNote  string
 	}{
@@ -36,6 +38,14 @@ func TestMachineGate(t *testing.T) {
 		{name: "critical, shedding frees it", level: PressureCritical, avail: 8 * GiB, shedFrees: true, wantNote: "asked to exit"},
 		{name: "low memory, ends while waiting", avail: 100 * MiB, release: true, wantWait: true, wantNote: "under its"},
 		{name: "critical for good: starts after MaxWait", level: PressureCritical, avail: 8 * GiB, wantWait: true, wantNote: "starting after"},
+		// A host remembered to need 4 GiB under a squeeze: 3 GiB available is above the reserve a
+		// job waits for but short of what the host needs, so its launch waits.
+		{name: "a need the reserve leaves room for", avail: 8 * GiB, need: 4 * GiB},
+		{name: "a need short now, freed by shedding", avail: 3 * GiB, need: 4 * GiB, shedFrees: true, wantNote: "asked to exit"},
+		{name: "a need short now, room while waiting", avail: 3 * GiB, need: 4 * GiB, release: true, wantWait: true,
+			wantNote: "the machine has 3.0 GiB available, under the 4.0 GiB it needs and its 819 MiB reserve"},
+		{name: "a need short for good: starts at it after MaxWait", avail: 3 * GiB, need: 4 * GiB, wantWait: true, wantNote: "starting after 10s although the machine has 3.0 GiB"},
+		{name: "room for a job is not room for the need", avail: 4 * GiB, need: 4 * GiB, release: true, freeTo: 5 * GiB, wantWait: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -47,15 +57,20 @@ func TestMachineGate(t *testing.T) {
 			g := &MachineGate{Pressure: p, Memory: m, Poll: time.Second, MaxWait: 10 * time.Second, Clock: clock}
 			var mu sync.Mutex
 			var notes []string
+			freeTo := c.freeTo
+			if freeTo == 0 {
+				freeTo = 8 * GiB
+			}
 			shed := func() int {
 				if c.shedFrees {
 					p.set(PressureNormal)
+					m.avail.Store(freeTo)
 				}
 				return 2
 			}
 			done := make(chan time.Duration)
 			go func() {
-				w, err := g.Wait(context.Background(), shed, func(s string) { mu.Lock(); notes = append(notes, s); mu.Unlock() })
+				w, err := g.WaitRoom(context.Background(), c.need, shed, func(s string) { mu.Lock(); notes = append(notes, s); mu.Unlock() })
 				if err != nil {
 					t.Error(err)
 				}
@@ -71,7 +86,7 @@ func TestMachineGate(t *testing.T) {
 				case <-time.After(time.Millisecond):
 					if clock.Timers() > 0 {
 						if c.release && i > 2 {
-							m.avail.Store(8 * GiB)
+							m.avail.Store(freeTo)
 						}
 						clock.Advance(time.Second)
 					}

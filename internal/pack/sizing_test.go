@@ -2,7 +2,12 @@ package pack
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/proc"
@@ -242,5 +247,86 @@ func TestAHostsMemoryIsTheDaemonsWhicheverWorkspaceLaunchesIt(t *testing.T) {
 	}
 	if r := (&hostPhases{m: aj, key: key, base: 4 * G, ceiling: 4 * G}).reservationLocked("javac"); r >= 4*G {
 		t.Errorf("assertj's host's compile phase reserves %s, want its remembered peak", proc.FormatBytes(r))
+	}
+}
+
+// squeezedMachine is the machine's memory as a launch's wait reads it: what is available, which a
+// test frees while a launch waits.
+type squeezedMachine struct{ avail atomic.Int64 }
+
+func (s *squeezedMachine) Read() proc.HostMemory {
+	return proc.HostMemory{Total: 4 * proc.GiB, Available: s.avail.Load()}
+}
+
+// A worker remembered to need more than the machine has available beside its reserve is not
+// launched under that need, nor into the squeeze: its launch waits for the memory (saying so, and
+// holding its step as a lease's wait does), then starts at its size; one the memory never comes
+// for starts at that size after the gate's bound, saying why. With room it never waits. What it
+// waits for is its remembered need held to its size (the toy pool's fixed 64 MiB: its process
+// cannot grow past it), and the reserve beside it.
+func TestALaunchWaitsForWhatItIsRememberedToNeed(t *testing.T) {
+	const M = proc.MiB
+	for _, c := range []struct {
+		name     string
+		avail    int64
+		freed    bool
+		wantLine string
+	}{
+		{"room: no wait", 3 * proc.GiB, false, ""},
+		{"room for the reserve, not for the need", 540 * M, true, "under the 64 MiB it needs"},
+		{"squeezed, then freed", 300 * M, true, "worker toy/toyc: waiting for memory: the machine has 300 MiB available, under the 64 MiB it needs and its 512 MiB reserve"},
+		{"squeezed for good: starts at its need after the bound", 300 * M, false, "worker toy/toyc: starting after"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			book := &fakeBook{}
+			book.Remember("toy/toyc", journal.MemorySample{Peak: 512 * M, Ceiling: 64 * M})
+			machine := &squeezedMachine{}
+			machine.avail.Store(c.avail)
+			var mu sync.Mutex
+			var lines []string
+			waiting := make(chan struct{}, 1)
+			w := newWS(t, []string{"toy"}, withConfig(func(cfg *Config) {
+				cfg.Memory = book
+				cfg.Machine = &proc.MachineGate{Memory: machine, Poll: 5 * time.Millisecond, MaxWait: 300 * time.Millisecond}
+				cfg.ShedIdle = func() int { return 0 }
+				logf := cfg.Logf
+				cfg.Logf = func(f string, a ...any) {
+					logf(f, a...)
+					line := fmt.Sprintf(f, a...)
+					mu.Lock()
+					lines = append(lines, line)
+					mu.Unlock()
+					if strings.Contains(line, "waiting for memory") {
+						select {
+						case waiting <- struct{}{}:
+						default:
+						}
+					}
+				}
+			}))
+			if c.freed {
+				go func() {
+					<-waiting
+					machine.avail.Store(3 * proc.GiB)
+				}()
+			}
+			lib := w.member("lib", "toy", `{"op":"compile"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+			if r := w.run(context.Background(), w.plan(lib)); !r.Success {
+				t.Fatalf("run: %v", statuses(r))
+			}
+			mu.Lock()
+			all := strings.Join(lines, "\n")
+			mu.Unlock()
+			if c.wantLine == "" && strings.Contains(all, "waiting for memory") {
+				t.Errorf("waited with room:\n%s", all)
+			}
+			if c.wantLine != "" && !strings.Contains(all, c.wantLine) {
+				t.Errorf("the log lacks %q:\n%s", c.wantLine, all)
+			}
+			// Whether it waited or not, it started at its size, never under it.
+			if !strings.Contains(all, "worker toy/toyc started") || !strings.Contains(all, "offered at 64 MiB") {
+				t.Errorf("not started at its size (64 MiB):\n%s", all)
+			}
+		})
 	}
 }

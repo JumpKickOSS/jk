@@ -128,6 +128,12 @@ type Config struct {
 	PoolMemory map[string]int64
 	// HostMemory reads the host's memory when a worker is sized; proc.ReadHostMemory by default.
 	HostMemory func() proc.HostMemory
+	// Machine, when set, holds the launch of a host or worker remembered to need more memory
+	// than the machine has available beside its reserve (MachineGate.WaitRoom): it waits, idle
+	// processes shed (ShedIdle, else this manager's own), at most the gate's MaxWait, then starts
+	// at the size it needs, saying why. Never under it: one started smaller dies of it.
+	Machine  *proc.MachineGate
+	ShedIdle func() int
 	// Hosts, when set, is the out-of-process hosts of every manager of the same daemon, one
 	// process per identity that every workspace of it reaches, the idle ones of each pack held to
 	// a bound, and what jkd learns of its processes' memory (HostSet); the daemon stops it after

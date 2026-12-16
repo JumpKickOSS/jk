@@ -953,6 +953,9 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 		mem, raisedNow := mem0.ceiling, mem0.raised
 		vals := launchVals{pack: p.dir, toolchain: p.home, memoryBytes: mem, platform: m.cfg.Platform}
 		launch := d.Host.For(m.cfg.Platform)
+		if err := m.machineRoom(ctx, spec.label, rememberedNeed(m.recallProcess(p.memoryKey()), d.Host.Memory.MinBytes), mem, nil); err != nil {
+			return nil, fmt.Errorf("pack host %s: %w", p.name, err)
+		}
 		g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
 			Bytes: reserved, Ceiling: mem, Owner: spec.label, Resident: hostResident{p},
 		})

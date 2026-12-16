@@ -100,8 +100,9 @@ func MachineReserve(total int64) int64 {
 	return max(512*MiB, total/20)
 }
 
-// short says why the machine cannot take a job now, "" when it can.
-func (g *MachineGate) short() string {
+// short says why the machine cannot take a job now, "" when it can: with need, one that starts a
+// process remembered to need need bytes, which its reserve must still be left beside.
+func (g *MachineGate) short(need int64) string {
 	if g.Pressure != nil && g.Pressure.Level() == PressureCritical {
 		return "memory pressure is critical"
 	}
@@ -113,7 +114,11 @@ func (g *MachineGate) short() string {
 	if reserve <= 0 {
 		reserve = MachineReserve(m.Total)
 	}
-	if m.Available >= 0 && m.Available < reserve {
+	if m.Available >= 0 && m.Available < reserve+max(0, need) {
+		if need > 0 {
+			return fmt.Sprintf("the machine has %s available, under the %s it needs and its %s reserve",
+				FormatBytes(m.Available), FormatBytes(need), FormatBytes(reserve))
+		}
 		return fmt.Sprintf("the machine has %s available, under its %s reserve", FormatBytes(m.Available), FormatBytes(reserve))
 	}
 	return ""
@@ -123,7 +128,16 @@ func (g *MachineGate) short() string {
 // when MaxWait has passed, or with ctx's error. shed asks idle hosts and workers to exit and says
 // how many went; note hears what the job waits for.
 func (g *MachineGate) Wait(ctx context.Context, shed func() int, note func(string)) (time.Duration, error) {
-	why := g.short()
+	return g.WaitRoom(ctx, 0, shed, note)
+}
+
+// WaitRoom is Wait for a process remembered to need need bytes (0: a job): it also waits while the
+// machine's available memory less its reserve is short of need. A process started under what it
+// needs dies of it and runs again; one started at what it needs into memory the machine does not
+// have is killed. After MaxWait it starts anyway, at the size it needs, saying why: the shortage
+// may be someone else's, and a build that never starts helps nobody.
+func (g *MachineGate) WaitRoom(ctx context.Context, need int64, shed func() int, note func(string)) (time.Duration, error) {
+	why := g.short(need)
 	if why == "" {
 		return 0, nil
 	}
@@ -145,7 +159,7 @@ func (g *MachineGate) Wait(ctx context.Context, shed func() int, note func(strin
 		if n := shed(); n > 0 && note != nil {
 			note(fmt.Sprintf("%s: %d idle process(es) asked to exit", why, n))
 		}
-		if why = g.short(); why == "" {
+		if why = g.short(need); why == "" {
 			return 0, nil
 		}
 	}
@@ -163,7 +177,7 @@ func (g *MachineGate) Wait(ctx context.Context, shed func() int, note func(strin
 		case <-ch:
 		}
 		now := clock.Now()
-		if why = g.short(); why == "" {
+		if why = g.short(need); why == "" {
 			return now.Sub(start), nil
 		}
 		if now.Sub(start) >= maxWait {

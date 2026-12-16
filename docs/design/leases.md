@@ -210,7 +210,12 @@ where the retry ended). The default the machine shapes is today's `offerFor` (fr
 the ledger, the pool budget); the ledger's budget is RAM less `max(2 GiB, 10 %)`. Free memory
 short at launch (memory other processes hold) never sizes a host or worker under its remembered
 need, its largest remembered peak plus the margin, nor above what it is offered with the memory
-free; the pool budget and half the ledger still bound it (section 21).
+free; the pool budget and half the ledger still bound it (section 21). Nor is it launched into the
+squeeze: while the machine's available memory less its reserve (`proc.MachineReserve`, 5 %, at
+least 512 MiB) is short of that need (held to its size), the launch sheds idle hosts and workers
+and waits, its step held for memory, at most the machine gate's bound (2 minutes, the one a job
+waits at), then starts at its size, saying why. A process started at its need into memory the
+machine does not have is the kernel's to kill, and one started under it dies of it.
 
 **Out of memory, recognised.** The pack says how its runtime dies of memory:
 `memory.outOfMemory {exitCodes, signals, lines}` on a worker launch and on an exec action. A death

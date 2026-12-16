@@ -321,6 +321,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **A resolve that no repository serves names every repository it asked.** When one repository
   refuses a coordinate (HTTP 429, a 5xx, no answer) and the next misses it or refuses too, the
   error lists each repository with what it said, not only the last one's answer.
+- **A pack host or worker is no longer launched into a memory squeeze it is known to die in.**
+  When the machine has less available than the process is remembered to need beside its reserve,
+  idle hosts and workers are shed and the launch waits (its step says it is held for memory), at
+  most two minutes, then starts at its remembered size saying why; never smaller.
 - **A pack host or compiler JVM that runs out of Metaspace is no longer run again on a doubled
   heap**, which cured nothing. jkd reads what ran out from the JVM's last words: the heap climbs as
   before; Metaspace is retried once with the launch's own `-XX:MaxMetaspaceSize` doubled; the

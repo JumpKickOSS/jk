@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -145,4 +146,31 @@ func (m *Manager) poolBudget(pack, pool string) int64 {
 		return b
 	}
 	return m.cfg.PoolMemory[pool]
+}
+
+// machineRoom waits, before who is launched at size bytes, until the machine has what it is
+// remembered to need (need, at most size: it is capped there) beside its reserve (Config.Machine;
+// nothing remembered, need 0, never waits).
+// What it waits for is logged and told to onWait, as a lease's wait is.
+func (m *Manager) machineRoom(ctx context.Context, who string, need, size int64, onWait func(proc.Wait)) error {
+	need = min(need, size)
+	if m.cfg.Machine == nil || need <= 0 {
+		return nil
+	}
+	shed := m.cfg.ShedIdle
+	if shed == nil {
+		shed = func() int { return m.ShedFor(proc.PressureCritical) }
+	}
+	waited := false
+	_, err := m.cfg.Machine.WaitRoom(ctx, need, shed, func(s string) {
+		m.logf("%s: %s", who, s)
+		if onWait != nil {
+			waited = true
+			onWait(proc.Wait{Reason: proc.HoldMemory, Need: need, Line: who + ": " + s})
+		}
+	})
+	if waited {
+		onWait(proc.Wait{Reason: proc.HoldNone})
+	}
+	return err
 }

@@ -556,6 +556,9 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			// is remembered (learn.go), else its declared size for one slot. The ledger charges
 			// its resident set when that is more.
 			reserved = reservation(firstReservation(launch.Memory, size, estimate, raisedNow), size, launch.Memory.MinBytes, samples, size)
+			if err := m.machineRoom(ctx, label, need, size, onWait); err != nil {
+				return nil, err
+			}
 			g, err := m.cfg.Leases.Acquire(ctx, proc.Demand{
 				Bytes: reserved, Ceiling: size, Owner: label, Resident: pool.Resident(w), OnWait: onWait,
 			})
