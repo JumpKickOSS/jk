@@ -144,6 +144,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **A no-op build does less disk work, most on Windows.** A cache hit no longer rewrites its task's
+  pointer when it already names the record, a staged write on Windows no longer opens the file twice
+  to set a mode it has, and a remembered toolchain's home is checked by name: a 40-member Java no-op
+  went from 354 to 235 ms on Windows and from 58 to 50 ms on Linux.
 - **`signature` is on the default MCP tool list.** An agent calls `signature(address=…,
   params=[…])` by name, as it calls `rename`, in a project whose harness changes parameters (Go,
   Java, TypeScript and JavaScript); `call` and `skill` reach the other tools. Its card
