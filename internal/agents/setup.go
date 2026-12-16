@@ -200,7 +200,7 @@ func Install(root string, o Options) (Result, error) {
 		return r, err
 	}
 	r.add(GuideFile, c)
-	hook := HookCommand(o.Caps, o.Packs)
+	hook := HookCommand(o.Packs)
 	for _, h := range Wanted(root, o.Mode, o.Present) {
 		r.Wired = append(r.Wired, h)
 		switch h {

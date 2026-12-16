@@ -130,13 +130,13 @@ func installHost(r *Result, root, h string, o Options) {
 	switch h {
 	case Codex:
 		r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(root, codexConfig, false) })
-		hook := HookCommand(o.Caps, o.Packs)
+		hook := HookCommand(o.Packs)
 		r.step(codexHooks, func() (Change, error) {
 			return mergeJSON(root, codexHooks, func(j *object) error { return putHook(j, "Bash", hook) })
 		})
 		r.Notes = append(r.Notes, CodexTrustNote)
 	case Copilot:
-		hook := hostHook(Copilot, o.Caps, o.Packs)
+		hook := hostHook(Copilot, o.Packs)
 		r.step(copilotHooks, func() (Change, error) {
 			return mergeJSON(root, copilotHooks, func(j *object) error { return copilotWire(j, hook) })
 		})
@@ -197,8 +197,8 @@ var hostOfFile = map[string]string{
 }
 
 // hostHook is the hook command for a host whose hook input and reply are not Claude Code's.
-func hostHook(host string, caps Caps, packs []Pack) string {
-	return HookPrefix + " --host " + host + strings.TrimPrefix(HookCommand(caps, packs), HookPrefix)
+func hostHook(host string, packs []Pack) string {
+	return HookPrefix + " --host " + host + strings.TrimPrefix(HookCommand(packs), HookPrefix)
 }
 
 func jsonInt(n int) json.Number { return json.Number(fmt.Sprint(n)) }

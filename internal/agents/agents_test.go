@@ -188,13 +188,13 @@ func TestInstallEveryAgentAndIdempotence(t *testing.T) {
 	if read(t, root, claudeSettings) != settings {
 		t.Error("settings not byte-stable")
 	}
-	// Rename served: the hook and the texts follow, the older hook entry is updated, not doubled.
+	// Rename served: the texts follow; the hook's command does not depend on it.
 	o.Caps.Rename = true
 	if _, err := Install(root, o); err != nil {
 		t.Fatal(err)
 	}
-	if s := read(t, root, claudeSettings); strings.Count(s, "jk agent-hook") != 1 || !strings.Contains(s, "--deny mk,mkw --rename") {
-		t.Errorf("hook entry after rename was served:\n%s", s)
+	if read(t, root, claudeSettings) != settings {
+		t.Errorf("serving rename changed the hook entry:\n%s", read(t, root, claudeSettings))
 	}
 	if !strings.Contains(read(t, root, cursorRulesF), "`rename`") {
 		t.Error("cursor rule does not name rename once it is served")
@@ -308,37 +308,6 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-func TestHook(t *testing.T) {
-	o := HookOptions{Deny: []string{"mk", "mkw"}}
-	bash := func(cmd string) string {
-		return Decide([]byte(`{"tool_name":"Bash","tool_input":{"command":`+quote(cmd)+`}}`), o)
-	}
-	for _, cmd := range []string{"mk test", "cd x && mk -q build", "FOO=1 ./mkw build", "/usr/bin/mk", "true; mk"} {
-		if r := bash(cmd); !strings.Contains(r, `"permissionDecision":"deny"`) || !strings.HasPrefix(r, `{"hookSpecificOutput":{"hookEventName":"PreToolUse",`) {
-			t.Errorf("%q: %s", cmd, r)
-		}
-	}
-	for _, cmd := range []string{"jk test", "ls -la", "echo mk", "grep -rn 'some text' .", "rg TODO"} {
-		if r := bash(cmd); r != "" {
-			t.Errorf("%q let through: %s", cmd, r)
-		}
-	}
-	for _, cmd := range []string{"grep -rn 'Ledger.post' src", "rg postEntry", `git grep -n "\bLedgerService\("`} {
-		if r := bash(cmd); !strings.Contains(r, `"additionalContext":`) || !strings.Contains(r, "jk code usages") || strings.Contains(r, "rename") {
-			t.Errorf("%q not nudged: %s", cmd, r)
-		}
-	}
-	grep := Decide([]byte(`{"tool_name":"Grep","tool_input":{"pattern":"Ledger.post"}}`), HookOptions{Rename: true})
-	if !strings.Contains(grep, "`Ledger.post` looks like a symbol") || !strings.Contains(grep, "`rename`") {
-		t.Errorf("grep tool: %s", grep)
-	}
-	for _, in := range []string{"", "not json", `{"tool_name":"Read","tool_input":{"file_path":"x"}}`, `{"tool_name":"Grep","tool_input":{"pattern":"error:"}}`} {
-		if r := Decide([]byte(in), o); r != "" {
-			t.Errorf("%q: %s", in, r)
-		}
-	}
-}
-
 func quote(s string) string {
 	b := compact(s)
 	return string(b)
@@ -381,7 +350,7 @@ func TestShippedPacksParts(t *testing.T) {
 	}
 	s := Section(Caps{Deps: true, Rename: true, Signature: true}, packs)
 	sectionCeiling.Check(t, "section with every shipped pack", len(s))
-	t.Logf("section with every shipped pack: %d bytes; hook: %s", len(s), HookCommand(Caps{}, packs))
+	t.Logf("section with every shipped pack: %d bytes; hook: %s", len(s), HookCommand(packs))
 }
 
 func TestClaudePermissionsAreNarrow(t *testing.T) {

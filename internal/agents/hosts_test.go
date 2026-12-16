@@ -55,14 +55,15 @@ func TestInstallNewHosts(t *testing.T) {
 	if again, err := Install(root, o); err != nil || len(again.Changes) != 0 {
 		t.Errorf("a second install changed %v (%v)", again.Changes, err)
 	}
-	// Rename served: the hooks follow, in place.
+	// Rename served: the hooks' commands do not depend on it.
+	hooks := map[string]string{codexHooks: read(t, root, codexHooks), copilotHooks: read(t, root, copilotHooks)}
 	o.Caps.Rename = true
 	if _, err := Install(root, o); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{codexHooks, copilotHooks} {
-		if s := read(t, root, f); strings.Count(s, "--rename") != map[string]int{codexHooks: 1, copilotHooks: 2}[f] {
-			t.Errorf("%s after rename was served:\n%s", f, s)
+	for f, before := range hooks {
+		if s := read(t, root, f); s != before {
+			t.Errorf("%s changed when rename was served:\n%s", f, s)
 		}
 	}
 }

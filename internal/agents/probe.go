@@ -71,8 +71,6 @@ func ParseHook(command string) HookOptions {
 	f := strings.Fields(command)
 	for i := 0; i < len(f); i++ {
 		switch {
-		case f[i] == "--rename":
-			o.Rename = true
 		case f[i] == "--deny" && i+1 < len(f):
 			i++
 			o.Deny = strings.Split(f[i], ",")

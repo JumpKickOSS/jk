@@ -13,6 +13,8 @@ import (
 	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -47,7 +49,6 @@ func (c *client) agentCommands() []*args.Command {
 			Name: "agent-hook", Help: "A coding agent's pre-tool hook (reads the call on stdin)", Hidden: true,
 			Options: []args.Opt{
 				args.Value("<PROGRAMS>", "Programs to turn back to jk", "--deny").SplitOn(","),
-				args.Flag("The nudge may name rename", "--rename"),
 				args.Value("<AGENT>", "The agent whose input and reply format the call uses", "--host"),
 			},
 			Run: c.cmdAgentHook,
@@ -236,6 +237,8 @@ func (c *client) cmdSkill(ctx context.Context, inv *args.Invocation) int {
 }
 
 // cmdAgentHook answers one pre-tool call; it always exits 0 (a hook that fails blocks the agent).
+// It keeps each agent session's nudged names under the jk home (agentHookDir) and reads which
+// names the workspace declares from the graph state jkd last wrote there; it never dials jkd.
 func (c *client) cmdAgentHook(_ context.Context, inv *args.Invocation) int {
 	in := c.stdin
 	if in == nil {
@@ -243,11 +246,24 @@ func (c *client) cmdAgentHook(_ context.Context, inv *args.Invocation) int {
 	}
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	host, _ := inv.Value("host")
-	if reply := agents.Decide(b, agents.HookOptions{Deny: inv.Values("deny"), Rename: inv.IsSet("rename"), Host: host}); reply != "" {
+	home := c.jkHome()
+	o := agents.HookOptions{Deny: inv.Values("deny"), Host: host, State: filepath.Join(home, agentHookDir),
+		Declared: func(dir string, names []string) (map[string]bool, bool) {
+			key := ""
+			if transport.Paths(home).Elevated {
+				key = graphsvc.ElevatedKey
+			}
+			return graphsvc.Declared(home, key, dir, names)
+		}}
+	if reply := agents.Decide(b, o); reply != "" {
 		fmt.Fprintln(c.stdout, reply)
 	}
 	return tui.ExitOK
 }
+
+// agentHookDir is the directory under the jk home where jk agent-hook keeps, per agent session,
+// the names it nudged.
+const agentHookDir = "agent-hook"
 
 // cmdAgentsReapply runs the setup again for every project and home the jk home's record says jk
 // wired, in the mode each was wired in, skipping those that are gone. jk self update runs it

@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hook runs jk agent-hook with stdin, as an agent's pre-tool hook does.
@@ -26,6 +28,57 @@ func (e *env) hook(dir, stdin string, args ...string) string {
 		e.t.Fatalf("jk agent-hook: %v", err)
 	}
 	return out.String()
+}
+
+// The hook reads the graph state a real jkd wrote, without a daemon of its own: a name the
+// workspace declares is nudged once per agent session, from any directory in the workspace, and a
+// library's name is not; the session's record is under the jk home, never in the project.
+func TestAgentHookNudges(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "tiny")
+	if r := e.jk(dir, "code", "usages", "calc.Add"); r.code != 0 {
+		t.Fatalf("jk code usages: %s", r)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		if tables, _ := filepath.Glob(filepath.Join(e.home, "graph", "*", "table.json")); len(tables) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("jkd wrote no graph state")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	grep := func(pattern, session, cwd string) []string {
+		in, _ := json.Marshal(map[string]any{"session_id": session, "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": "Grep",
+			"tool_input": map[string]any{"pattern": pattern}})
+		out := strings.TrimSpace(e.hook(dir, string(in)))
+		var names []string
+		for _, part := range strings.Split(out, `usages(address=\"`)[1:] {
+			names = append(names, part[:strings.Index(part, `\"`)])
+		}
+		return names
+	}
+	for i, step := range []struct {
+		pattern, session, cwd string
+		want                  []string
+	}{
+		{"Add|Println", "s1", dir, []string{"Add"}},
+		{"Add", "s1", dir, nil},
+		{"Mul", "s1", filepath.Join(dir, "calc"), []string{"Mul"}},
+		{"Println", "s2", dir, nil},
+		{"Add", "s2", dir, []string{"Add"}},
+	} {
+		if got := grep(step.pattern, step.session, step.cwd); !slices.Equal(got, step.want) {
+			t.Errorf("step %d, Grep %q in session %s: nudged %q, want %q", i, step.pattern, step.session, got, step.want)
+		}
+	}
+	if records, _ := os.ReadDir(filepath.Join(e.home, "agent-hook")); len(records) != 2 {
+		t.Errorf("session records under the jk home: %v, want two", records)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*agent-hook*")); len(left) != 0 {
+		t.Errorf("the hook wrote into the project: %v", left)
+	}
 }
 
 // TestAgentsWiring drives jk agents, the skill, the hook and the dependency tools over MCP
@@ -65,7 +118,7 @@ func TestAgentsWiring(t *testing.T) {
 		t.Errorf("AGENTS.md of a Java workspace lacks the signature line:\n%s", guide)
 	}
 	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
-	if !strings.Contains(string(settings), `"command": "jk agent-hook --deny gradle,gradlew,mvn,mvnw --rename"`) {
+	if !strings.Contains(string(settings), `"command": "jk agent-hook --deny gradle,gradlew,mvn,mvnw"`) {
 		t.Errorf("settings:\n%s", settings)
 	}
 	for _, f := range []string{".mcp.json", "CLAUDE.md", ".cursor/mcp.json", ".cursor/rules/jk.mdc", ".vscode/mcp.json", ".gemini/settings.json", "opencode.json", ".agents/rules/jk.md"} {

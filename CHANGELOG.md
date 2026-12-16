@@ -138,6 +138,15 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **The agent hook nudges less, and says the call.** `jk agent-hook` names the exact `usages` call
+  in one line (`jk: usages(address="deleteStoredLogs") lists every use the compiler binds, in one
+  call.`, 87 bytes where it said 398), once per name per agent session, for each name of an
+  alternation (`A|B`, `-e A -e B`); never for a file name, an exclusion or a later filter in a
+  pipe, a command that edits, builds or tests, or a name the workspace does not declare (read
+  from jkd's last graph state on disk, without a daemon). Replayed over 21 recorded Woodpecker
+  runs: 32 nudges (12.5 KB) became 26 (2.6 KB), none a file name, an edit or a repeat. `--rename` is
+  gone from the hook: run `jk agents` again in each wired project (`jk self update` re-applies
+  the wiring).
 - **A cut usages answer names every file.** Past its budget, `jk code usages` and MCP `usages` list
   every file with its count of sites (and their lines while they fit) before the rows of who uses
   it, and the first line says what was cut and the call that gives it all (on a 500-file Java

@@ -133,14 +133,11 @@ func Deny(packs []Pack) []string {
 }
 
 // HookCommand is the command an agent's pre-tool hook runs: jk agent-hook, with the programs it
-// turns back and whether it may name rename.
-func HookCommand(caps Caps, packs []Pack) string {
+// turns back.
+func HookCommand(packs []Pack) string {
 	cmd := HookPrefix
 	if deny := Deny(packs); len(deny) > 0 {
 		cmd += " --deny " + strings.Join(deny, ",")
-	}
-	if caps.Rename {
-		cmd += " --rename"
 	}
 	return cmd
 }
