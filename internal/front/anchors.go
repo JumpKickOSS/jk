@@ -46,10 +46,20 @@ type anchorPush struct {
 	jobs    map[string]int
 	lastEnd map[string]time.Time
 
-	// wmu orders the anchors files' writes with the runs that settle: latestRun is the build
-	// number of the run whose results the latest copy at each path holds.
+	// wmu orders the anchors files' writes with the runs that settle and with the stale record's
+	// changes: latestRun is the build number of the run whose results the latest copy at each path
+	// holds; written is the last run whose anchors file was written, by workspace root, which a
+	// change of the record rewrites (recordChanged).
 	wmu       sync.Mutex
 	latestRun map[string]int64
+	written   map[string]writtenRun
+}
+
+// writtenRun is a run whose anchors file was written, and the file's text.
+type writtenRun struct {
+	rec  *journal.Record
+	r    *pushRun
+	body string
 }
 
 // quietFor is how long a workspace must have run no build-shaped job before the refresh after a
@@ -161,14 +171,22 @@ type pushRun struct {
 	// own and latest are the run's results files, as the journal wrote them ("" when the run did
 	// not settle through this daemon's journal; latest "" when no latest copy was written).
 	own, latest string
-	// text is the lines with their follow-up calls as tools (the results file, an MCP verdict);
-	// cli the same with them as jk's command line (a verdict read in a shell).
+	// text is the lines with their follow-up calls as tools (an MCP verdict); cli the same with
+	// them as jk's command line (a verdict read in a shell).
 	text, cli string
 	checked   bool // the check ran (text "" then means nothing is stale)
+	// root is the workspace whose stale record the check read, places the record's places then,
+	// and overlap the verdict's line about other sessions ("" when none): the anchors file is
+	// rendered from them when it is written (anchorsMarkdown).
+	root    string
+	places  []anchors.Place
+	overlap string
 }
 
 func newAnchorPush(svc *anchors.Service, g *graphsvc.Service) *anchorPush {
-	return &anchorPush{svc: svc, graphs: g, runs: map[string]*pushRun{}}
+	a := &anchorPush{svc: svc, graphs: g, runs: map[string]*pushRun{}}
+	svc.OnChange(a.recordChanged)
+	return a
 }
 
 // passing reports whether rec is a passing build-shaped run: the runs that name what an edit left
@@ -214,7 +232,7 @@ func (a *anchorPush) start(rec *journal.Record, env map[string]string) *pushRun 
 		r.started = true
 		go func() {
 			defer close(r.done)
-			r.text, r.cli, r.checked = a.compute(rec, r.active, env)
+			a.compute(rec, r, env)
 		}()
 	}
 	return r
@@ -286,12 +304,13 @@ func (a *anchorPush) resultsTail(rec *journal.Record, own, latest string) string
 		"- its result will be in `" + where + "`\n"
 }
 
-// compute is the run's lines, their calls as tools and as jk's command line, and whether the
-// check ran: notActive for a workspace that was not graph-active when the run settled, else what
-// the refreshed graph's stale record holds.
-func (a *anchorPush) compute(rec *journal.Record, active bool, env map[string]string) (text, cli string, checked bool) {
-	if !active {
-		return notActive, notActive, true
+// compute sets r's lines, their calls as tools and as jk's command line, and whether the check
+// ran: notActive for a workspace that was not graph-active when the run settled, else what the
+// refreshed graph's stale record holds.
+func (a *anchorPush) compute(rec *journal.Record, r *pushRun, env map[string]string) {
+	if !r.active {
+		r.text, r.cli, r.checked = notActive, notActive, true
+		return
 	}
 	ws := rec.Workspace
 	ctx, cancel := context.WithTimeout(graphsvc.WithEnv(context.Background(), env), anchorWait)
@@ -301,30 +320,45 @@ func (a *anchorPush) compute(rec *journal.Record, active bool, env map[string]st
 	v, ran, err := a.graphs.Background(ctx, ws)
 	phases.Mark("afterJob.refresh", refreshStart, "job", rec.Job)
 	if err != nil || !ran {
-		return "", "", false
+		return
 	}
-	text, cli = a.svc.Tail(v.Root, callform.MCP), a.svc.Tail(v.Root, callform.CLI)
+	r.root, r.places = v.Root, a.svc.Places(v.Root)
 	session := a.sessionOf(rec.Job)
-	if line := a.svc.Overlaps.Line(v.Root, session, session, time.Now(), func(files []string) map[string]bool {
+	r.overlap = a.svc.Overlaps.Line(v.Root, session, session, time.Now(), func(files []string) map[string]bool {
 		return anchors.AnchorsOf(v.Graph, files)
-	}); line != "" {
-		text += line + "\n"
-		cli += line + "\n"
+	})
+	r.text, r.cli = withLine(anchors.Tail(r.places, callform.MCP), r.overlap), withLine(anchors.Tail(r.places, callform.CLI), r.overlap)
+	r.checked = true
+}
+
+// withLine is text with line after it, when there is one.
+func withLine(text, line string) string {
+	if line == "" {
+		return text
 	}
-	return text, cli, true
+	return text + line + "\n"
 }
 
 // anchorsMarkdown is a run's anchors file: the check's lines, or that nothing is stale, or that
-// the check did not finish.
-func anchorsMarkdown(build int64, r *pushRun) string {
+// the check did not finish. now is the stale record as the file is written: a place the check
+// found that the record has dropped since (a later edit or rename changed its file) is not
+// listed, as the file is read after it.
+func anchorsMarkdown(build int64, r *pushRun, now []anchors.Place) string {
 	md := "# Stale anchors after build " + strconv.FormatInt(build, 10) + "\n\n"
-	switch {
-	case !r.checked:
+	if !r.checked {
 		return md + "## Stale anchors not checked\n\n- the graph refresh after the build did not finish\n"
-	case r.text == "":
+	}
+	var still []anchors.Place
+	for _, p := range r.places {
+		if slices.Contains(now, p) {
+			still = append(still, p)
+		}
+	}
+	text := withLine(anchors.Tail(still, callform.MCP), r.overlap)
+	if text == "" {
 		return md + "## No stale anchors\n\n- no place still uses a name an edit changed\n"
 	}
-	return md + anchors.Markdown(r.text)
+	return md + anchors.Markdown(text)
 }
 
 // afterJob runs once a passing build-shaped job settled: it computes the run's lines in the
@@ -369,11 +403,37 @@ func (f *Front) afterJob(job int64, env map[string]string) {
 
 // writeAnchors writes r's anchors file beside the run's own results file and, while rec is the
 // latest run there, beside the latest copy; never into a directory that is gone (a jk clean
-// after the build).
+// after the build). The file is rendered from the stale record as it is now, under wmu, and the
+// run is remembered for recordChanged: whichever of a write and a change of the record comes
+// last, the file never lists a place the record has dropped.
 func (a *anchorPush) writeAnchors(rec *journal.Record, r *pushRun) {
-	body := []byte(bom + anchorsMarkdown(rec.BuildNumber, r))
 	a.wmu.Lock()
 	defer a.wmu.Unlock()
+	body := a.writeLocked(rec, r, "")
+	if r.checked && r.root != "" {
+		if a.written == nil || len(a.written) > 1024 {
+			a.written = map[string]writtenRun{}
+		}
+		a.written[r.root] = writtenRun{rec: rec, r: r, body: body}
+	}
+}
+
+// render is r's anchors file as it would be written now.
+func (a *anchorPush) render(rec *journal.Record, r *pushRun) string {
+	var now []anchors.Place
+	if r.root != "" {
+		now = a.svc.Places(r.root)
+	}
+	return anchorsMarkdown(rec.BuildNumber, r, now)
+}
+
+// writeLocked writes the run's anchors file unless its text is was; wmu is held.
+func (a *anchorPush) writeLocked(rec *journal.Record, r *pushRun, was string) string {
+	md := a.render(rec, r)
+	if md == was {
+		return md
+	}
+	body := []byte(bom + md)
 	write := func(results string, perm os.FileMode) {
 		_ = cas.WriteFileAtomicExisting(filepath.Join(filepath.Dir(results), anchorsFile), body, perm)
 	}
@@ -381,6 +441,21 @@ func (a *anchorPush) writeAnchors(rec *journal.Record, r *pushRun) {
 	if r.latest != "" && a.latestRun[filepath.Clean(r.latest)] == rec.BuildNumber {
 		write(r.latest, 0o644)
 	}
+	return md
+}
+
+// recordChanged rewrites the anchors file of the last run written in root when the stale record
+// changed after it: a place a later edit took away is no longer listed (the anchors service's
+// OnChange, on the refresh's goroutine).
+func (a *anchorPush) recordChanged(root string) {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
+	w, ok := a.written[root]
+	if !ok {
+		return
+	}
+	w.body = a.writeLocked(w.rec, w.r, w.body)
+	a.written[root] = w
 }
 
 // bom leads the anchors file as it leads the results file: PowerShell 5.1 reads a file without

@@ -39,6 +39,22 @@ func TestEnvAnchorRenameAcrossLanguages(t *testing.T) {
 		"Matched by name only, not edited (", "text svc/internal/settings/settings.go:17", "Checked by JumpKick: the graph after the edits") {
 		t.Fatalf("MCP rename of the variable:\n%s", text)
 	}
+	// The candidates left the rename's tests to run (build 1); its anchors file, written once the
+	// refresh after it is done, names the test that still sets the old name. Waiting for it puts
+	// the rename with also after that write, the order a loaded machine gave by chance
+	// (JK-73T9V): the file must not keep naming the places also edits.
+	anchorsMd := filepath.Join(dir, "target", "jk-anchors.md")
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(50 * time.Millisecond) {
+		if b, err := os.ReadFile(anchorsMd); err == nil {
+			if !strings.Contains(string(b), "ui/test/settings.test.ts:3") {
+				t.Fatalf("build 1's anchors file:\n%s", b)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no anchors file after the rename's tests:\n%s", e.jkdLogTail())
+		}
+	}
 	text, isErr = c.tool("rename", map[string]any{"goal": "rename the timeout variable", "address": "env:INV_REQUEST_TIMEOUT_MS", "to": "INV_HTTP_TIMEOUT_MS", "also": "all", "check": false})
 	if isErr || !strings.Contains(text, "of the rename of env:INV_REQUEST_TIMEOUT_MS to INV_HTTP_TIMEOUT_MS; no build") {
 		t.Fatalf("MCP rename with also=all:\n%s", text)

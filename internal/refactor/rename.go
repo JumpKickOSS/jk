@@ -535,6 +535,14 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 		checked = fmt.Sprintf("build #%d passed", run.BuildNumber)
 	}
 	u.forget()
+	if pend.Anchor {
+		// No build follows, so the graph takes the edits now: the stale record (and a build's
+		// anchors file written from it) stops naming the places just edited before the answer,
+		// not at whatever refresh comes next.
+		if _, err := e.cfg.Graphs.Settled(ctx, r.Dir); err != nil {
+			e.log.Info("refactor: the graph after applying candidates not refreshed", "address", pend.Address, "err", err)
+		}
+	}
 	pend.Applied = append(pend.Applied, applied...)
 	pend.Candidates = slices.DeleteFunc(pend.Candidates, func(c Candidate) bool { return slices.Contains(applied, c.ID) })
 	_ = writePending(e.stateDir(v.Root), pend)

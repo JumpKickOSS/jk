@@ -2581,7 +2581,11 @@ graph facts"). Done:
   anchors not checked"; a graph-active one gets "Stale anchors being checked" naming
   `jk-anchors.md` beside it, which the refresh after the build writes whole (staged and renamed,
   `cas.WriteFileAtomicExisting`: never into an output tree a `jk clean` removed, never beside a
-  later run's results) beside both copies; `jk results` prints it after the results. The MCP
+  later run's results) beside both copies; `jk results` prints it after the results. The file is
+  rendered from the stale record as it is written, and rewritten when a later refresh drops one of
+  its places (`anchors.Service.OnChange`): it never names a place an edit after the build took
+  away, whether the edit's refresh came before or after the write (JK-73T9V). Applying a
+  rename's candidates (`also`) to an anchor refreshes the graph before answering. The MCP
   verdict still waits for the lines (at most 10 s). Settling the build after the refresh was
   measured and refused: on jk's own tree (9,318 files, graph-active, linker in memory) the refresh
   took 75–78 ms after an 18–20 ms no-op build (once 645 ms) and 113–323 ms after a 3.0 s

@@ -24,6 +24,17 @@ type Service struct {
 
 	mu   sync.Mutex
 	recs map[string]*Record
+	// changed is told the root of every refresh that changed its record (OnChange).
+	changed func(root string)
+}
+
+// OnChange has fn told, after the record has changed, the root of every refresh that changed a
+// workspace's record: a copy of the record written before (a run's anchors file) is rewritten.
+// fn is called outside the service's lock, on the refresh's goroutine.
+func (s *Service) OnChange(fn func(root string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.changed = fn
 }
 
 // NewService keeps records under stateDir/anchors.
@@ -56,15 +67,28 @@ func (s *Service) OnRefresh(root string, before, after *graph.Graph, changed []s
 		return
 	}
 	s.Overlaps.Changed(root, changed)
+	if s.update(root, before, after, changed) {
+		s.mu.Lock()
+		fn := s.changed
+		s.mu.Unlock()
+		if fn != nil {
+			fn(root)
+		}
+	}
+}
+
+// update folds the refresh into root's record and persists it; it reports whether the record's
+// places changed.
+func (s *Service) update(root string, before, after *graph.Graph, changed []string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.record(root)
-	had := len(r.Places)
+	had := slices.Clone(r.Places)
 	r.Update(before, after, changed, func(p string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
 	})
-	if had == 0 && len(r.Places) == 0 {
-		return
+	if slices.Equal(had, r.Places) {
+		return false
 	}
 	if b, err := r.Marshal(); err == nil {
 		if os.MkdirAll(s.dir, 0o700) == nil {
@@ -72,6 +96,7 @@ func (s *Service) OnRefresh(root string, before, after *graph.Graph, changed []s
 			_ = cas.WriteFileAtomic(s.path(root), b, 0o600)
 		}
 	}
+	return true
 }
 
 // Places is root's stale places now.

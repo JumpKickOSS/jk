@@ -284,6 +284,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **`target/jk-anchors.md` no longer names a place an edit after the build fixed.** The file is
+  written once the refresh after the build is done; when the next edit (a rename's `also`, say)
+  landed in between, the file kept listing the places it had edited until the next build. It is
+  now rendered from the stale record as it is written and rewritten when a later refresh drops one
+  of its places, and applying an anchor rename's candidates refreshes the graph before answering.
 - **An agent's first graph question keeps the type-checked facts the shell's build read** when
   the two environments differ only in PATH, HOME or proxies. The Go pack's facts are now keyed on
   what the go command resolves the environment to (a pack says so with `graph.envIdentity`; it
