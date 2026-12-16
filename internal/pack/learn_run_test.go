@@ -299,3 +299,75 @@ func TestChildDemandIsRememberedAndHandedBack(t *testing.T) {
 		t.Fatalf("a run under another basis was handed %s, want none", d)
 	}
 }
+
+// A worker that dies of a limit apart from its memory ceiling (the toy's stack, set by its own
+// launch, said on stdout outside the protocol) is not run again on twice the ceiling, which would
+// not cure it: once with the limit doubled, and the doubled limit is where the pool's later
+// workers start in this daemon. One that needs more than twice its limit fails on the second death,
+// saying what ran out and the remedy; a limit a person's added argument sets too, or one the launch
+// does not set (the toy's handles), fails at once.
+func TestALimitApartFromTheCeiling(t *testing.T) {
+	compile := func(op string) string { return `{"op":"` + op + `"}` }
+	t.Run("raised once and kept", func(t *testing.T) {
+		w := newWS(t, []string{"toy"})
+		lib := w.member("lib", "toy", compile("stack:1536"), map[string]string{"src/a.txt": "pub fn a\n"})
+		r := w.run(context.Background(), w.plan(lib))
+		if !r.Success {
+			t.Fatalf("run: %v", statuses(r))
+		}
+		want := "worker toy/toyc ran out of stack at 1 MiB running lib:toy:compile; ran it again with -toy.stack=2m (a larger memory ceiling does not cure it)"
+		if got := w.memoryRetries(); len(got) != 1 || got[0] != want {
+			t.Fatalf("retries: %q, want one %q", got, want)
+		}
+		if n := len(w.executed()); n != 2 {
+			t.Errorf("executions: %d, want the one that died and the one that passed", n)
+		}
+		w.events = nil
+		app := w.member("app", "toy", compile("stack:1536"), map[string]string{"src/a.txt": "pub fn b\n"})
+		if r := w.run(context.Background(), w.plan(app)); !r.Success {
+			t.Fatalf("second run: %v", statuses(r))
+		}
+		if got := w.memoryRetries(); len(got) != 0 {
+			t.Errorf("a later worker did not start at the raised limit: %q", got)
+		}
+	})
+	for _, c := range []struct {
+		name, op, env, why string
+		retries            int
+	}{
+		{"twice is not enough", "stack:3000", "",
+			"worker toy/toyc ran out of stack running lib:toy:compile; not run again: a larger memory ceiling does not cure it, and it ran out again at 2 MiB, raised once already (raise -toy.stack in JK_TOY_STACK_ARG)", 1},
+		{"a person set it", "stack:1536", "JK_TOY_STACK_ARG=-toy.stack=1m",
+			"worker toy/toyc ran out of stack running lib:toy:compile; not run again: a larger memory ceiling does not cure it (raise -toy.stack in JK_TOY_STACK_ARG)", 0},
+		{"the launch does not set it", "handles", "",
+			"worker toy/toyc ran out of handles running lib:toy:compile; not run again: a larger memory ceiling does not cure it (the machine's handle limit)", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var opts []wsOpt
+			if c.env != "" {
+				opts = append(opts, withEnv(c.env))
+			}
+			w := newWS(t, []string{"toy"}, opts...)
+			lib := w.member("lib", "toy", compile(c.op), map[string]string{"src/a.txt": "pub fn a\n"})
+			r := w.run(context.Background(), w.plan(lib))
+			if r.Success {
+				t.Fatal("a compile its limit does not fit passed")
+			}
+			if got := w.memoryRetries(); len(got) != c.retries {
+				t.Errorf("retries: %q, want %d", got, c.retries)
+			}
+			var why string
+			for _, n := range r.Nodes {
+				if n.Err != nil {
+					why = n.Err.Error()
+				}
+			}
+			if !strings.Contains(why, c.why) {
+				t.Errorf("failure: %q\nwant it to hold %q", why, c.why)
+			}
+			if strings.Contains(why, "ran out of memory") {
+				t.Errorf("a limit's death read as the ceiling's: %q", why)
+			}
+		})
+	}
+}

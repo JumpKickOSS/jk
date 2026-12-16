@@ -64,6 +64,9 @@ type workerMemory struct {
 	base, ceiling int64
 	raised        bool
 	oom           *protocol.OutOfMemory
+	// argv is the process's launch as it started, which says the limits apart from the ceiling
+	// it set (limitArg).
+	argv []string
 	// limit is the most a retry may raise this ceiling to; 0 lets the executor work it out from
 	// the pool (memoryLimit).
 	limit    int64
@@ -260,17 +263,36 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 	case ctx.Err() != nil:
 		return r, ctx.Err()
 	case errors.Is(err, rpc.ErrClosed):
-		we := &WorkerError{Worker: w.label, Action: p.Action, How: w.ep.gone()}
-		if w.mem != nil && w.ep.diedOfMemory(w.mem.outOfMemory()) {
-			we.OutOfMemory, we.Ceiling, we.Key, we.Limit = true, w.mem.ceiling, w.mem.key, w.mem.limit
-			if w.host != nil {
-				we.Process = w.host.label()
-			}
-		}
-		return r, we
+		return r, w.diedError(p.Action)
 	default:
 		return r, fmt.Errorf("%s: worker/execute: %w", w.label, err)
 	}
+}
+
+// diedError is the error of a call for action that found w's process gone: how it ended, and
+// whether it died of its memory ceiling or of a limit apart from it, by how its process dies of
+// memory.
+func (w *worker) diedError(action string) *WorkerError {
+	we := &WorkerError{Worker: w.label, Action: action, How: w.ep.gone()}
+	if w.mem == nil {
+		return we
+	}
+	d := w.ep.memoryDeath(w.mem.outOfMemory())
+	switch {
+	case d.limit != nil:
+		we.Ran, we.Key = d.limit, w.mem.key
+		if _, size, ok := limitArg(w.mem.argv, d.limit.Arg); ok {
+			we.LimitSize = size
+		}
+	case d.ceiling:
+		we.OutOfMemory, we.Ceiling, we.Key, we.Limit = true, w.mem.ceiling, w.mem.key, w.mem.limit
+	default:
+		return we
+	}
+	if w.host != nil {
+		we.Process = w.host.label()
+	}
+	return we
 }
 
 // leaseGrower answers an execution's worker/lease: more memory for the processes it starts.
@@ -400,6 +422,11 @@ type WorkerError struct {
 	Ceiling     int64
 	Key         string
 	Limit       int64
+	// Ran is the limit apart from the memory ceiling the process died of (a larger ceiling does
+	// not cure it), nil for none; LimitSize is the size its launch set it to when that launch's
+	// own argument set it alone (limitArg), 0 when not. Key is then the process's memory key.
+	Ran       *protocol.MemoryLimit
+	LimitSize int64
 	// Process names the process that died when it is not the worker's own (the serving host).
 	Process string
 	// Stale: the worker was gone before the execution reached it (its serving host restarted
@@ -539,7 +566,8 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			w.mem = &workerMemory{key: memKey, base: base, ceiling: size, raised: raisedNow, oom: launch.Memory.OutOfMemory}
 			w.final = func() { m.record(w) }
 			vals := launchVals{pack: packDir, toolchain: toolchainHome, memoryBytes: size, platform: m.cfg.Platform}
-			spec.argv = vals.argv(launch.Argv)
+			spec.argv = withRaisedLimits(vals.argv(launch.Argv), memKey, &m.cfg.Hosts.raised)
+			w.mem.argv = spec.argv
 			spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, launch.Toolchain, toolchainHome)), launch.Env)
 			spec.dir = packDir
 			spec.onStart = func(pid int) {

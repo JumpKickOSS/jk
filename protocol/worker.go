@@ -71,12 +71,32 @@ type MemorySpec struct {
 
 // OutOfMemory is how a process of one runtime dies for lack of memory: an exit code it then exits
 // with (a JVM's ExitOnOutOfMemoryError exits 3), a signal that ends it ("killed": the kernel's or
-// a cgroup's OOM kill; "aborted": Node's heap-limit abort), or a text one of its last stderr lines
-// contains ("java.lang.OutOfMemoryError", "JavaScript heap out of memory"). Any one matches.
+// a cgroup's OOM kill; "aborted": Node's heap-limit abort), or a text one of its last lines outside
+// the protocol (stderr, and a worker's or host's stdout lines that are not protocol) contains ("java.lang.OutOfMemoryError", "JavaScript heap out of memory"). Any one matches.
+// Limits are read first: a death one of them names is not cured by a larger ceiling.
 type OutOfMemory struct {
-	ExitCodes []int    `json:"exitCodes,omitempty"`
-	Signals   []string `json:"signals,omitempty"`
-	Lines     []string `json:"lines,omitempty"`
+	ExitCodes []int         `json:"exitCodes,omitempty"`
+	Signals   []string      `json:"signals,omitempty"`
+	Lines     []string      `json:"lines,omitempty"`
+	Limits    []MemoryLimit `json:"limits,omitempty"`
+}
+
+// MemoryLimit is a limit of a runtime's memory apart from its ceiling, which a larger ceiling does
+// not raise: a JVM's Metaspace or direct buffers, the threads the machine allows. A process that
+// dies of one is not run again on a larger ceiling; the step's error says what ran out and Remedy.
+// When Arg is set and exactly one argument of the process's launch sets the limit (the pack's own:
+// none a person added sets it too), jkd runs it again once with that size doubled, and launches
+// the process at the doubled size for as long as the daemon runs.
+type MemoryLimit struct {
+	// Name is what ran out, as the error says it ("Metaspace").
+	Name string `json:"name"`
+	// Lines are texts one of the process's last lines contains when it died of this limit.
+	Lines []string `json:"lines"`
+	// Remedy is what a person changes to give the limit more, said after the error.
+	Remedy string `json:"remedy,omitempty"`
+	// Arg is the start of the launch argument that sets the limit, a size following it: a number
+	// of bytes, or of KiB, MiB, GiB or TiB with a suffix k, m, g or t ("-XX:MaxMetaspaceSize=").
+	Arg string `json:"arg,omitempty"`
 }
 
 // WorkerHelloParams: worker/hello (jkd → worker), first on the pipe.

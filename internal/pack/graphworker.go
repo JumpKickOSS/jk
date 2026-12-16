@@ -107,6 +107,14 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			stale++
 			m.logf("%s: %v; running it again on a fresh worker", what, err)
 			continue
+		case we.Ran != nil:
+			// It ran out of a limit apart from its ceiling: twice the ceiling does not cure it.
+			_, line, lerr := limitRetry(we.Worker, what, we.Ran, we.LimitSize, we.Key, &m.cfg.Hosts.raised)
+			if lerr != nil {
+				return protocol.ExtractResult{}, fmt.Errorf("%s: %w", what, lerr)
+			}
+			warn(CodeMemoryRetry, line)
+			continue
 		case !we.OutOfMemory && !we.Stale:
 			if died != nil {
 				return res, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
@@ -195,11 +203,7 @@ func (w *worker) extract(ctx context.Context, p protocol.WorkerExtractParams, wh
 		return r, fmt.Errorf("%s answered the %s with a message longer than the protocol's line bound (%d MiB), so its answer was not read: %w",
 			w.label, what, rpc.DefaultMaxLine>>20, err)
 	case errors.Is(err, rpc.ErrClosed):
-		we := &WorkerError{Worker: w.label, Action: what, How: w.ep.gone()}
-		if w.mem != nil && w.ep.diedOfMemory(w.mem.outOfMemory()) {
-			we.OutOfMemory, we.Ceiling, we.Key, we.Limit = true, w.mem.ceiling, w.mem.key, w.mem.limit
-		}
-		return r, we
+		return r, w.diedError(what)
 	case errors.As(err, &answered):
 		// The worker's own word on why its pass failed (a compiler that threw): what a person
 		// reads in the answer's note and jk code status, without the wire's code around it.

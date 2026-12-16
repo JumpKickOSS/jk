@@ -459,14 +459,55 @@ public final class PackHostMain {
 
         /**
          * How a worker JVM dies of memory, for jkd to run what it cut short again on a larger one:
-         * HotSpot's ExitOnOutOfMemoryError exit (the compiler workers' flag), its words on
-         * stderr, or a kill (the kernel's or a cgroup's OOM killer).
+         * HotSpot's ExitOnOutOfMemoryError exit (the compiler workers' flag), its words (HotSpot
+         * prints {@code Terminating due to java.lang.OutOfMemoryError: <what>} on stdout), or a kill
+         * (the kernel's or a cgroup's OOM killer). The limits a larger heap does not raise come first
+         * ({@link #memoryLimits}); {@code argsVar} is the variable whose arguments a person adds to
+         * the worker's launch, null for none.
          */
-        static Map<String, Object> outOfMemory() {
+        static Map<String, Object> outOfMemory(@Nullable String argsVar) {
             return J.obj(
                     "exitCodes", J.list(3),
                     "signals", J.list("killed"),
-                    "lines", J.list("java.lang.OutOfMemoryError"));
+                    "lines", J.list("java.lang.OutOfMemoryError"),
+                    "limits", memoryLimits(argsVar));
+        }
+
+        /**
+         * The JVM's memory limits apart from its heap, as {@code TestJvmEnd} reads them in a test
+         * JVM: Metaspace (jkd raises the launch's own {@code -XX:MaxMetaspaceSize} once), the
+         * compressed class space, direct buffers, native threads and the longest array. A JVM that
+         * dies of one is not run again on a larger heap.
+         */
+        static List<Object> memoryLimits(@Nullable String argsVar) {
+            String in = argsVar == null ? "" : " in " + argsVar;
+            String oome = "java.lang.OutOfMemoryError: ";
+            return J.list(
+                    J.obj(
+                            "name", "Metaspace",
+                            "lines", J.list(oome + "Metaspace"),
+                            "remedy", "raise -XX:MaxMetaspaceSize" + in,
+                            "arg", "-XX:MaxMetaspaceSize="),
+                    J.obj(
+                            "name", "compressed class space",
+                            "lines", J.list(oome + "Compressed class space"),
+                            "remedy", "raise -XX:CompressedClassSpaceSize" + in,
+                            "arg", "-XX:CompressedClassSpaceSize="),
+                    J.obj(
+                            "name", "direct buffer memory",
+                            "lines", J.list("bytes of direct buffer memory", oome + "Direct buffer memory"),
+                            "remedy", "raise -XX:MaxDirectMemorySize" + in,
+                            "arg", "-XX:MaxDirectMemorySize="),
+                    J.obj(
+                            "name", "native threads",
+                            "lines", J.list(oome + "unable to create native thread", "unable to create new native thread"),
+                            "remedy", "the machine's or the account's thread limit"),
+                    J.obj(
+                            "name", "room for one array larger than the JVM allows",
+                            "lines", J.list(
+                                    oome + "Requested array size exceeds VM limit",
+                                    oome + "Required array length",
+                                    oome + "Required length exceeds")));
         }
 
         /** The share of a javac worker's memory its heap may grow to. */
@@ -572,7 +613,8 @@ public final class PackHostMain {
                             "perSlotBytes",
                             JAVAC_SLOT_BYTES,
                             "outOfMemory",
-                            outOfMemory()),
+                            // Served by the host, the pool's JVM is the host's (pack.json's launch).
+                            outOfMemory(oneHost ? "JK_PACK_HOST_JVM_ARGS" : "JK_PACK_JAVAC_JVM_ARGS")),
                     "concurrency",
                     JAVAC_SLOTS,
                     "reuse",
@@ -604,7 +646,7 @@ public final class PackHostMain {
                             "maxBytes",
                             LANGS_MAX_BYTES,
                             "outOfMemory",
-                            outOfMemory()),
+                            outOfMemory("JK_PACK_LANGS_JVM_ARGS")),
                     "concurrency",
                     JAVAC_SLOTS,
                     "reuse",
@@ -664,7 +706,7 @@ public final class PackHostMain {
                             "defaultBytes", TestJvms.WORKER_BYTES,
                             "minBytes", TestJvms.WORKER_BYTES,
                             "perSlotBytes", TestJvms.WORKER_SLOT_BYTES,
-                            "outOfMemory", outOfMemory()),
+                            "outOfMemory", outOfMemory(null)),
                     "concurrency",
                     JAVAC_SLOTS,
                     // Warm: one driver drives many suites at once, a thread each, and the next

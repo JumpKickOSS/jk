@@ -29,7 +29,7 @@ const DefaultHostMemory = 256 * proc.MiB
 type HostError struct {
 	Pack   string
 	Method string
-	How    string // "exited with code 3; last stderr: ..."
+	How    string // "exited with code 3; last lines: ..."
 }
 
 func (e *HostError) Error() string {
@@ -970,6 +970,8 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 				m.logf("%s: %s adds %s to its launch", spec.label, launch.ArgsEnv, strings.TrimSpace(extra))
 			}
 		}
+		spec.argv = withRaisedLimits(spec.argv, mem0.key, &m.cfg.Hosts.raised)
+		mem0.argv = spec.argv
 		spec.env = vals.environ(applyActivation(m.baseEnv(), m.homeActivation(ctx, d.Host.Toolchain, p.home)), launch.Env)
 		spec.dir = p.dir
 		spec.memory = mem

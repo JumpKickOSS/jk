@@ -540,9 +540,47 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Texts one of its last stderr lines contains (java.lang.OutOfMemoryError, JavaScript heap out of memory)."
+          "description": "Texts one of its last lines outside the protocol contains (java.lang.OutOfMemoryError, JavaScript heap out of memory)."
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryLimit"
+          },
+          "description": "Limits of the runtime's memory apart from its ceiling, read before the rest: a death one names is not run again on a larger ceiling."
         }
       },
+      "additionalProperties": false
+    },
+    "MemoryLimit": {
+      "description": "A limit of a runtime's memory a larger ceiling does not raise (a JVM's Metaspace, its direct buffers, the machine's threads). A death it names fails the step saying what ran out and the remedy; when arg is set and exactly one argument of the launch sets the limit, jkd runs the process again once with that size doubled.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What ran out, as the error says it."
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Texts one of the process's last lines contains when it died of this limit."
+        },
+        "remedy": {
+          "type": "string",
+          "description": "What a person changes to give the limit more."
+        },
+        "arg": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The start of the launch argument that sets the limit, a size after it (bytes, or k, m, g, t)."
+        }
+      },
+      "required": ["name", "lines"],
       "additionalProperties": false
     }
   }

@@ -276,8 +276,10 @@ a workspace's (a compiler's programs) declares `scope: "workspace"`: jkd then st
 workspace root and remembers each one's memory apart. The size is a ceiling, not a reservation:
 jkd sets aside what it learned the pool's process held, and before that the `defaultBytes`, or what
 the action that starts the process names in `cost.reserveBytes` (an estimate from the work's size).
-A worker that dies of memory (`memory.outOfMemory`) runs its execution again at twice the size; one
-that dies of anything else runs it again once on a fresh worker, a warning. In Go:
+A worker that dies of memory (`memory.outOfMemory`) runs its execution again at twice the size,
+unless its last words name one of `outOfMemory.limits`, a limit the size does not raise (a JVM's
+Metaspace): that runs again once with the launch's own argument for it doubled, or fails naming the
+limit and its remedy. One that dies of anything else runs it again once on a fresh worker, a warning. In Go:
 
 ```go
 packsdk.RunWorker(packsdk.Worker{

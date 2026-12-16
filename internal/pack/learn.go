@@ -3,9 +3,12 @@ package pack
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -164,7 +167,7 @@ func nextCeiling(cur, limit int64, retries int) (int64, bool) {
 	return next, next > cur
 }
 
-// diedOfMemory reports whether a process that ended as exit, with tail its last stderr lines,
+// diedOfMemory reports whether a process that ended as exit, with tail its last lines,
 // died the way spec says its runtime dies of memory.
 func diedOfMemory(spec *protocol.OutOfMemory, exit *proc.Exit, tail []string) bool {
 	if spec == nil {
@@ -186,6 +189,144 @@ func diedOfMemory(spec *protocol.OutOfMemory, exit *proc.Exit, tail []string) bo
 		}
 	}
 	return false
+}
+
+// memoryDeath is how a process's end reads as far as memory goes: of its ceiling, which a larger
+// one cures (the retry ladder), of a limit apart from it (protocol.MemoryLimit), or neither.
+type memoryDeath struct {
+	ceiling bool
+	limit   *protocol.MemoryLimit
+}
+
+// readMemoryDeath reads how a process that ended as exit, with tail its last lines, died by spec:
+// a limit one of the lines names first, whatever the exit (the runtime's own words say what ran
+// out: a runtime may exit alike whatever ran out), else its ceiling when diedOfMemory.
+func readMemoryDeath(spec *protocol.OutOfMemory, exit *proc.Exit, tail []string) memoryDeath {
+	if spec == nil {
+		return memoryDeath{}
+	}
+	for i := range spec.Limits {
+		l := &spec.Limits[i]
+		for _, line := range tail {
+			for _, want := range l.Lines {
+				if want != "" && strings.Contains(line, want) {
+					return memoryDeath{limit: l}
+				}
+			}
+		}
+	}
+	return memoryDeath{ceiling: diedOfMemory(spec, exit, tail)}
+}
+
+// MemoryDeath reads a process's end by spec, as jkd reads a worker's or an exec's: exit code
+// code or signal (as proc names them), tail its last lines. ceiling: it died of its ceiling, which
+// jkd retries on twice the size; limit: the limit apart from the ceiling it ran out of, nil for
+// none. For a pack's tests of its own declarations.
+func MemoryDeath(spec *protocol.OutOfMemory, code int, signal string, tail []string) (ceiling bool, limit *protocol.MemoryLimit) {
+	d := readMemoryDeath(spec, &proc.Exit{Code: code, Signal: signal}, tail)
+	return d.ceiling, d.limit
+}
+
+// limitArg finds the one argument of argv that sets a limit (arg, a size after it): its index
+// and size. ok is false when arg is empty, when no argument or more than one sets it (one a
+// person added beside the pack's: theirs, not jk's to raise), or when the size does not parse.
+func limitArg(argv []string, arg string) (at int, size int64, ok bool) {
+	if arg == "" {
+		return 0, 0, false
+	}
+	at = -1
+	for i, a := range argv {
+		if strings.HasPrefix(a, arg) {
+			if at >= 0 {
+				return 0, 0, false
+			}
+			at = i
+		}
+	}
+	if at < 0 {
+		return 0, 0, false
+	}
+	size, ok = parseSize(argv[at][len(arg):])
+	return at, size, ok
+}
+
+// parseSize reads a size: bytes, or KiB, MiB, GiB or TiB with a suffix k, m, g or t (either case).
+func parseSize(s string) (int64, bool) {
+	shift := 0
+	if n := len(s); n > 0 {
+		switch s[n-1] {
+		case 'k', 'K':
+			shift = 10
+		case 'm', 'M':
+			shift = 20
+		case 'g', 'G':
+			shift = 30
+		case 't', 'T':
+			shift = 40
+		}
+		if shift > 0 {
+			s = s[:n-1]
+		}
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || v <= 0 || v > math.MaxInt64>>shift {
+		return 0, false
+	}
+	return v << shift, true
+}
+
+// formatSize writes n bytes as parseSize reads it, in the largest unit that holds it whole.
+func formatSize(n int64) string {
+	for _, u := range []struct {
+		shift  int
+		suffix string
+	}{{40, "t"}, {30, "g"}, {20, "m"}, {10, "k"}} {
+		if n >= 1<<u.shift && n%(1<<u.shift) == 0 {
+			return strconv.FormatInt(n>>u.shift, 10) + u.suffix
+		}
+	}
+	return strconv.FormatInt(n, 10)
+}
+
+// limitKey is the key under which raised holds what a retry raised limit arg of the process or
+// run whose memory key is key to.
+func limitKey(key, arg string) string { return key + " " + arg }
+
+// withRaisedLimits is argv with each limit a retry raised for key (in r) set to the raised size,
+// where argv's own argument sets it alone (limitArg). argv itself is not changed.
+func withRaisedLimits(argv []string, key string, r *raised) []string {
+	out := argv
+	cloned := false
+	for arg, to := range r.limits(key) {
+		if at, size, ok := limitArg(out, arg); ok && to > size {
+			if !cloned {
+				out, cloned = slices.Clone(argv), true
+			}
+			out[at] = arg + formatSize(to)
+		}
+	}
+	return out
+}
+
+// limitRetry decides what to do with a run of action by who that ran out of limit l, the run's
+// argv setting it as limitArg reads (at its size, 0 when not jk's to raise), under key: run it
+// again once with the limit doubled (to > 0, and line the warning), or fail with err. A limit a
+// retry raised already, in this run or an earlier one of this daemon, is not raised again.
+func limitRetry(who, action string, l *protocol.MemoryLimit, size int64, key string, r *raised) (to int64, line string, err error) {
+	if size > 0 && r.get(limitKey(key, l.Arg)) == 0 {
+		to = 2 * size
+		r.raise(limitKey(key, l.Arg), to)
+		return to, fmt.Sprintf("%s ran out of %s at %s running %s; ran it again with %s%s (a larger memory ceiling does not cure it)",
+			who, l.Name, proc.FormatBytes(size), action, l.Arg, formatSize(to)), nil
+	}
+	msg := fmt.Sprintf("%s ran out of %s running %s; not run again: a larger memory ceiling does not cure it", who, l.Name, action)
+	if size > 0 {
+		msg += fmt.Sprintf(", and it ran out again at %s, raised once already", proc.FormatBytes(size))
+	}
+	if l.Remedy != "" {
+		msg += " (" + l.Remedy + ")"
+	}
+	return 0, "", errors.New(msg)
 }
 
 // retryLine is the warning a retry leaves: who ran out at from running action, and runs it at to.
@@ -217,6 +358,22 @@ func (r *raised) get(key string) int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.m[key]
+}
+
+// limits are the limits retries raised for key (limitKey): argument to size.
+func (r *raised) limits(key string) map[string]int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out map[string]int64
+	for k, v := range r.m {
+		if arg, ok := strings.CutPrefix(k, key+" "); ok {
+			if out == nil {
+				out = map[string]int64{}
+			}
+			out[arg] = v
+		}
+	}
+	return out
 }
 
 func (r *raised) raise(key string, to int64) {

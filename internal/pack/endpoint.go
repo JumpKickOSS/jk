@@ -106,6 +106,11 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 			if spec.tap != nil {
 				spec.tap(spec.label, false, []byte(line))
 			}
+			if !strings.HasPrefix(line, "{") {
+				// Not a protocol line: what the runtime itself wrote to stdout, which may be how it
+				// says it died of memory, kept with its stderr's last lines.
+				e.addLine(truncateLine(line))
+			}
 			_, _ = io.WriteString(outW, line+"\n")
 		},
 		Stderr: func(line string) {
@@ -235,7 +240,7 @@ func (e *endpoint) shutdown(method string, grace time.Duration) {
 }
 
 // gone describes how the peer ended, waiting briefly for the exit to be known, with the last
-// lines it wrote to stderr.
+// lines it wrote outside the protocol.
 func (e *endpoint) gone() string {
 	select {
 	case <-e.done:
@@ -250,25 +255,37 @@ func (e *endpoint) gone() string {
 		if n > 5 {
 			n = 5
 		}
-		s += "; last stderr: " + strings.Join(e.tail[len(e.tail)-n:], " | ")
+		s += "; last lines: " + strings.Join(e.tail[len(e.tail)-n:], " | ")
 	}
 	return s
 }
 
-// diedOfMemory reports whether the peer, gone, died the way spec says its runtime dies of memory.
-// One we closed on purpose did not.
-func (e *endpoint) diedOfMemory(spec *protocol.OutOfMemory) bool {
+// memoryDeath reads how the peer, gone, died by spec (readMemoryDeath). One we closed on purpose
+// did not die of memory.
+func (e *endpoint) memoryDeath(spec *protocol.OutOfMemory) memoryDeath {
 	if spec == nil {
-		return false
+		return memoryDeath{}
 	}
 	select {
 	case <-e.done:
 	case <-time.After(3 * time.Second):
-		return false
+		return memoryDeath{}
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return !e.closed && diedOfMemory(spec, e.exit, e.tail)
+	if e.closed {
+		return memoryDeath{}
+	}
+	return readMemoryDeath(spec, e.exit, e.tail)
+}
+
+// truncateLine bounds a line kept in a tail.
+func truncateLine(line string) string {
+	const most = 512
+	if len(line) > most {
+		return line[:most]
+	}
+	return line
 }
 
 func describeExit(x *proc.Exit, err error) string {

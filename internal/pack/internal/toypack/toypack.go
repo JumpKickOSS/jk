@@ -42,6 +42,8 @@
 //	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
 //	JK_TOY_DESCRIBE_GATE a file the host's pack/describe waits for (10 s at most) before it answers
 //	JK_TOY_NO_FACTS    1: a compile of a member with graph facts writes none (its output is optional)
+//	JK_TOY_STACK_ARG   an argument the toyc worker's launch adds after its own -toy.stack=1m
+//	                   (as a person's added argument would: -toy.stack=2m)
 package toypack
 
 import (
@@ -207,13 +209,30 @@ type memberCfg struct {
 	Pool string `json:"pool"`
 }
 
+// toycArgv is the toyc worker's launch: its memory, its stack limit (-toy.stack, which the
+// "stack:<KiB>" op runs out of), and JK_TOY_STACK_ARG.
+func toycArgv(o Options) []string {
+	argv := []string{o.Exe, "-toy.mem=${memoryMiB}", "-toy.stack=1m"}
+	if a := os.Getenv("JK_TOY_STACK_ARG"); a != "" {
+		argv = append(argv, a)
+	}
+	return argv
+}
+
+// toyLimits are the toy worker's limits apart from its ceiling: its stack, which its launch sets,
+// and its handles, which it does not.
+var toyLimits = []protocol.MemoryLimit{
+	{Name: "stack", Lines: []string{outOfStackLine}, Remedy: "raise -toy.stack in JK_TOY_STACK_ARG", Arg: "-toy.stack="},
+	{Name: "handles", Lines: []string{outOfHandlesLine}, Remedy: "the machine's handle limit"},
+}
+
 // toyWorkers are the toy pack's pools: toyc, and with JK_TOY_SHARED=1 a second pool toyd that
 // names the same process as toyc and launches it alike.
 func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
 	toyc := protocol.WorkerLaunch{
-		Pool: "toyc", Argv: []string{o.Exe, "-toy.mem=${memoryMiB}"},
+		Pool: "toyc", Argv: toycArgv(o),
 		Env:    map[string]string{"JK_TOY_ROLE": "worker", "JK_TOY_PACK": p, "JK_TOY_MIB": "${memoryMiB}"},
-		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}}}, Concurrency: 2, Reuse: "warm",
+		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}, Limits: toyLimits}}, Concurrency: 2, Reuse: "warm",
 		Toolchain: os.Getenv("JK_TOY_WORKER_TOOLCHAIN"), // a kind: the pool runs on an install of it
 		Scope:     os.Getenv("JK_TOY_SCOPE"),            // "workspace": a process per workspace
 	}
@@ -856,6 +875,21 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				}
 				spec.Op = "compile"
 			}
+			// Op "stack:<KiB>": a compile that runs out of the worker's stack limit (its last
+			// -toy.stack argument), saying so on stdout outside the protocol, as some runtimes
+			// do as they exit; op "handles" always runs out of handles.
+			if n, ok := strings.CutPrefix(spec.Op, "stack:"); ok && !o.InProcess {
+				need, _ := strconv.ParseInt(n, 10, 64)
+				if have := toyStack(); have < need<<10 {
+					fmt.Fprintf(os.Stdout, "%s: %d KiB of %d\n", outOfStackLine, need, have>>10)
+					os.Exit(3)
+				}
+				spec.Op = "compile"
+			}
+			if spec.Op == "handles" && !o.InProcess {
+				fmt.Fprintln(os.Stderr, outOfHandlesLine)
+				os.Exit(3)
+			}
 			// Op "crash-once": the worker dies the first time (no file at JK_TOY_CRASH_ONCE yet,
 			// which it writes first), then compiles.
 			if spec.Op == "crash-once" && !o.InProcess {
@@ -1039,6 +1073,34 @@ func liveCases(p protocol.ExecuteParams, lines string, res *protocol.ExecuteResu
 
 // outOfMemoryLine is what the toy worker says when it dies of memory; its pools declare it.
 const outOfMemoryLine = "toy worker: out of memory"
+
+// outOfStackLine and outOfHandlesLine are what it says when it dies of its limits apart from its
+// memory ceiling (toyLimits).
+const (
+	outOfStackLine   = "toy worker: out of stack"
+	outOfHandlesLine = "toy worker: out of handles"
+)
+
+// toyStack is the toy worker's stack limit in bytes: its last -toy.stack argument (k, m suffixes).
+func toyStack() int64 {
+	var have int64
+	for _, a := range os.Args[1:] {
+		v, ok := strings.CutPrefix(a, "-toy.stack=")
+		if !ok {
+			continue
+		}
+		shift := 0
+		switch {
+		case strings.HasSuffix(v, "k"):
+			shift, v = 10, strings.TrimSuffix(v, "k")
+		case strings.HasSuffix(v, "m"):
+			shift, v = 20, strings.TrimSuffix(v, "m")
+		}
+		n, _ := strconv.ParseInt(v, 10, 64)
+		have = n << shift
+	}
+	return have
+}
 
 func logExec(o Options, action string) {
 	if o.Log == "" {

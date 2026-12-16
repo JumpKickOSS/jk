@@ -214,10 +214,25 @@ free; the pool budget and half the ledger still bound it (section 21).
 
 **Out of memory, recognised.** The pack says how its runtime dies of memory:
 `memory.outOfMemory {exitCodes, signals, lines}` on a worker launch and on an exec action. A death
-matches when its exit code or signal is listed, or one of its last stderr lines contains a listed
-text. Java: `lines: ["java.lang.OutOfMemoryError"]`, `exitCodes: [3]` (ExitOnOutOfMemoryError),
+matches when its exit code or signal is listed, or one of its last lines contains a listed text
+(its stderr, and for a host or worker the stdout lines that are not protocol: HotSpot's
+ExitOnOutOfMemoryError prints "Terminating due to java.lang.OutOfMemoryError: …" there). Java:
+`lines: ["java.lang.OutOfMemoryError"]`, `exitCodes: [3]` (ExitOnOutOfMemoryError),
 `signals: ["killed"]` (exit 137: the kernel's or a cgroup's OOM kill). Node: `lines: ["JavaScript
 heap out of memory"]`, `signals: ["aborted"]`. A cancelled step is never a memory death.
+
+**Limits apart from the ceiling.** `outOfMemory.limits` names the runtime's memory limits a
+larger ceiling does not raise, each by the texts its death prints, the remedy a person applies,
+and the launch argument that sets it (`{name, lines, remedy, arg}`). They are read first: a death
+one names never climbs the ladder. When `arg` is set and exactly one argument of the launch sets
+it (the pack's own; one a person added beside it, as `JK_PACK_HOST_JVM_ARGS` does, makes two), jkd
+runs the work again once with that size doubled, a `core:memory-retry` warning ("jk-java ran out
+of Metaspace at 1 GiB running app:java:compile; ran it again with -XX:MaxMetaspaceSize=2g"), and
+launches the process at the doubled size for as long as the daemon runs (in memory: the journal's
+samples hold one ceiling per key). Otherwise, and on a second death, the step fails saying what ran
+out and the remedy. The Java pack declares Metaspace (its launches set `-XX:MaxMetaspaceSize=1024m`),
+the compressed class space, direct buffer memory, native threads and the array limit, as its test
+JVMs read them (section 19).
 
 **The retry** (`nextCeiling`, pure). A worker execution whose worker died of memory, or an exec
 action that did, runs again on a ceiling twice the one that ran out, at most 3 times, never past

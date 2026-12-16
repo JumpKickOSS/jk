@@ -107,6 +107,103 @@ func TestDiedOfMemory(t *testing.T) {
 	}
 }
 
+// A death a limit apart from the ceiling names is that limit's, whatever the exit or the
+// runtime's general words; the rest is read as diedOfMemory reads it.
+func TestReadMemoryDeath(t *testing.T) {
+	spec := &protocol.OutOfMemory{ExitCodes: []int{3}, Signals: []string{"killed"}, Lines: []string{"out of memory"},
+		Limits: []protocol.MemoryLimit{
+			{Name: "stack", Lines: []string{"out of memory: stack"}, Arg: "-stack="},
+			{Name: "handles", Lines: []string{"no handle left", "handle table full"}},
+		}}
+	for _, tt := range []struct {
+		name    string
+		spec    *protocol.OutOfMemory
+		exit    *proc.Exit
+		tail    []string
+		ceiling bool
+		limit   string
+	}{
+		{"no spec", nil, &proc.Exit{Code: 3}, []string{"out of memory: stack"}, false, ""},
+		{"its exit code alone", spec, &proc.Exit{Code: 3}, nil, true, ""},
+		{"the general words", spec, &proc.Exit{Code: 1}, []string{"fatal: out of memory"}, true, ""},
+		{"a kill", spec, &proc.Exit{Code: -1, Signal: "killed"}, nil, true, ""},
+		{"a limit's words win over its exit code", spec, &proc.Exit{Code: 3}, []string{"x", "Terminating: out of memory: stack"}, false, "stack"},
+		{"any of a limit's texts", spec, &proc.Exit{Code: 1}, []string{"handle table full"}, false, "handles"},
+		{"another death", spec, &proc.Exit{Code: 1}, []string{"error: cannot find symbol"}, false, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := readMemoryDeath(tt.spec, tt.exit, tt.tail)
+			got := ""
+			if d.limit != nil {
+				got = d.limit.Name
+			}
+			if d.ceiling != tt.ceiling || got != tt.limit {
+				t.Errorf("ceiling %v limit %q, want %v %q", d.ceiling, got, tt.ceiling, tt.limit)
+			}
+		})
+	}
+}
+
+// A limit is jk's to raise only when one argument of the launch sets it and its size reads.
+func TestLimitArg(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		argv []string
+		arg  string
+		at   int
+		size int64
+		ok   bool
+	}{
+		{"MiB", []string{"run", "-meta=1024m", "-x"}, "-meta=", 1, 1 << 30, true},
+		{"GiB, upper case", []string{"-meta=2G"}, "-meta=", 0, 2 << 30, true},
+		{"KiB", []string{"-meta=512k"}, "-meta=", 0, 512 << 10, true},
+		{"bytes", []string{"-meta=4096"}, "-meta=", 0, 4096, true},
+		{"not set", []string{"run", "-x"}, "-meta=", 0, 0, false},
+		{"a person's beside the launch's", []string{"-meta=1024m", "-meta=2g"}, "-meta=", 0, 0, false},
+		{"no argument declared", []string{"-meta=1024m"}, "", 0, 0, false},
+		{"not a size", []string{"-meta=lots"}, "-meta=", 0, 0, false},
+		{"zero", []string{"-meta=0"}, "-meta=", 0, 0, false},
+		{"overflow", []string{"-meta=99999999999t"}, "-meta=", 0, 0, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			at, size, ok := limitArg(tt.argv, tt.arg)
+			if ok != tt.ok || ok && (at != tt.at || size != tt.size) {
+				t.Errorf("limitArg = %d %d %v, want %d %d %v", at, size, ok, tt.at, tt.size, tt.ok)
+			}
+		})
+	}
+	for n, want := range map[int64]string{2 << 30: "2g", 1536 << 20: "1536m", 3 << 10: "3k", 1000: "1000", 1 << 40: "1t"} {
+		if got := formatSize(n); got != want {
+			t.Errorf("formatSize(%d) = %q, want %q", n, got, want)
+		}
+		if back, ok := parseSize(formatSize(n)); !ok || back != n {
+			t.Errorf("parseSize(formatSize(%d)) = %d %v", n, back, ok)
+		}
+	}
+}
+
+// A raised limit sets the launch's own argument, never one a person added beside it, and never
+// another key's.
+func TestWithRaisedLimits(t *testing.T) {
+	var r raised
+	r.raise(limitKey("p/w", "-meta="), 2<<30)
+	r.raise(limitKey("p/other", "-meta="), 8<<30)
+	argv := []string{"run", "-meta=1024m"}
+	got := withRaisedLimits(argv, "p/w", &r)
+	if strings.Join(got, " ") != "run -meta=2g" || argv[1] != "-meta=1024m" {
+		t.Errorf("raised: %q (launch %q)", got, argv)
+	}
+	if got := withRaisedLimits([]string{"run", "-meta=1024m", "-meta=4g"}, "p/w", &r); strings.Join(got, " ") != "run -meta=1024m -meta=4g" {
+		t.Errorf("a person's argument beside it: %q", got)
+	}
+	if got := withRaisedLimits([]string{"-meta=4g"}, "p/w", &r); got[0] != "-meta=4g" {
+		t.Errorf("lowered: %q", got)
+	}
+	if got := withRaisedLimits(argv, "p", &r); got[1] != "-meta=1024m" {
+		t.Errorf("another key's raise applied: %q", got)
+	}
+}
+
 func TestRetryLines(t *testing.T) {
 	got := retryLine("worker java/javac", "app:java:compile", 1<<30, 2<<30, 1)
 	if !strings.Contains(got, "ran out of memory at 1.0 GiB running app:java:compile; ran it again at 2.0 GiB (retry 1 of 3)") {
@@ -148,14 +245,14 @@ func TestAPeerClosedAfterItDiedStillDiedOfMemory(t *testing.T) {
 	gone.exit = &proc.Exit{Code: 3}
 	gone.finish("exited with code 3")
 	gone.close()
-	if !gone.diedOfMemory(spec) {
+	if !gone.memoryDeath(spec).ceiling {
 		t.Error("a peer reaped after it exited 3 did not die of memory")
 	}
 	stopped := &endpoint{done: make(chan struct{}), stop: func() {}}
 	stopped.close()
 	stopped.exit = &proc.Exit{Code: 3}
 	stopped.finish("exited with code 3")
-	if stopped.diedOfMemory(spec) {
+	if d := stopped.memoryDeath(spec); d.ceiling || d.limit != nil {
 		t.Error("a peer closed on purpose while it ran died of memory")
 	}
 }

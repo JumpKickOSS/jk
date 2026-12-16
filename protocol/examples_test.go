@@ -91,7 +91,9 @@ var (
 		Pool: "javac", Argv: []string{"${toolchain}/bin/java", "-Xmx${memoryMiB}m", "-jar", "${pack}/worker.jar"},
 		Env: map[string]string{"JK_WORKER": "1"}, Toolchain: "jdk",
 		Memory: MemorySpec{DefaultBytes: 1 << 30, MinBytes: 256 << 20, MaxBytes: 8 << 30,
-			OutOfMemory: &OutOfMemory{ExitCodes: []int{3}, Signals: []string{"killed"}, Lines: []string{"java.lang.OutOfMemoryError"}}},
+			OutOfMemory: &OutOfMemory{ExitCodes: []int{3}, Signals: []string{"killed"}, Lines: []string{"java.lang.OutOfMemoryError"},
+				Limits: []MemoryLimit{{Name: "Metaspace", Lines: []string{"java.lang.OutOfMemoryError: Metaspace"},
+					Remedy: "raise -XX:MaxMetaspaceSize", Arg: "-XX:MaxMetaspaceSize="}}}},
 		Concurrency: 4, Reuse: "warm", IdleMs: 600000,
 	}
 	exAction = Action{

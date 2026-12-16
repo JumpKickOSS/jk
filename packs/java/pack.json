@@ -159,7 +159,40 @@
       "outOfMemory": {
         "exitCodes": [3],
         "signals": ["killed"],
-        "lines": ["java.lang.OutOfMemoryError"]
+        "lines": ["java.lang.OutOfMemoryError"],
+        "limits": [
+          {
+            "name": "Metaspace",
+            "lines": ["java.lang.OutOfMemoryError: Metaspace"],
+            "remedy": "raise -XX:MaxMetaspaceSize in JK_PACK_HOST_JVM_ARGS",
+            "arg": "-XX:MaxMetaspaceSize="
+          },
+          {
+            "name": "compressed class space",
+            "lines": ["java.lang.OutOfMemoryError: Compressed class space"],
+            "remedy": "raise -XX:CompressedClassSpaceSize in JK_PACK_HOST_JVM_ARGS",
+            "arg": "-XX:CompressedClassSpaceSize="
+          },
+          {
+            "name": "direct buffer memory",
+            "lines": ["bytes of direct buffer memory", "java.lang.OutOfMemoryError: Direct buffer memory"],
+            "remedy": "raise -XX:MaxDirectMemorySize in JK_PACK_HOST_JVM_ARGS",
+            "arg": "-XX:MaxDirectMemorySize="
+          },
+          {
+            "name": "native threads",
+            "lines": ["java.lang.OutOfMemoryError: unable to create native thread", "unable to create new native thread"],
+            "remedy": "the machine's or the account's thread limit"
+          },
+          {
+            "name": "room for one array larger than the JVM allows",
+            "lines": [
+              "java.lang.OutOfMemoryError: Requested array size exceeds VM limit",
+              "java.lang.OutOfMemoryError: Required array length",
+              "java.lang.OutOfMemoryError: Required length exceeds"
+            ]
+          }
+        ]
       }
     },
     "idleMs": 600000,

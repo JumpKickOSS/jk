@@ -1227,6 +1227,25 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 			x.m.logf("%s: %v; running it again on a fresh worker", pa.ID, err)
 			continue
 		}
+		if err != nil && ctx.Err() == nil && errors.As(err, &we) && we.Ran != nil {
+			// It ran out of a limit apart from its ceiling: twice the ceiling does not cure it.
+			who := we.Worker
+			if we.Process != "" {
+				who = we.Process
+			}
+			_, line, lerr := limitRetry(who, pa.ID, we.Ran, we.LimitSize, we.Key, &x.m.cfg.Hosts.raised)
+			if lerr != nil {
+				return nil, fmt.Errorf("%s: %w", pa.ID, lerr)
+			}
+			x.m.logf("%s", line)
+			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			ev.forget()
+			if err := x.clearOutputs(pa); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err != nil && ctx.Err() == nil && errors.As(err, &we) && !we.OutOfMemory && !we.Stale && launch != nil {
 			if died != nil {
 				return out, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
@@ -1633,7 +1652,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 	if declared <= 0 {
 		declared = proc.FlatLeaseBytes
 	}
-	key := pa.Pack + "/exec/" + pa.ID
+	key := execMemoryKey(pa)
 	var scale int64
 	if pa.Cost != nil {
 		scale = pa.Cost.Scale
@@ -1650,7 +1669,30 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		if peak > 0 || raised {
 			x.m.remember(key, journal.MemorySample{Peak: peak, Ceiling: mem, Scale: scale, Raised: raised})
 		}
-		if err == nil || ctx.Err() != nil || exit == nil || exit.Success() || !diedOfMemory(e.OutOfMemory, exit, ev.lines()) {
+		if err == nil || ctx.Err() != nil || exit == nil || exit.Success() {
+			return err
+		}
+		d := readMemoryDeath(e.OutOfMemory, exit, ev.lines())
+		if d.limit != nil {
+			// It ran out of a limit apart from its ceiling: twice the ceiling does not cure it.
+			var size int64
+			if _, s, ok := limitArg(withRaisedLimits(e.Argv, key, &x.m.raised), d.limit.Arg); ok {
+				size = s
+			}
+			_, line, lerr := limitRetry(pa.ID, pa.ID, d.limit, size, key, &x.m.raised)
+			if lerr != nil {
+				return fmt.Errorf("%s: %w", pa.ID, lerr)
+			}
+			x.m.logf("%s", line)
+			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			ev.forget()
+			if err := x.clearOutputs(pa); err != nil {
+				return err
+			}
+			continue
+		}
+		if !d.ceiling {
 			return err
 		}
 		tried = append(tried, mem)
@@ -1670,6 +1712,9 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		}
 	}
 }
+
+// execMemoryKey is the memory key of pa's exec process.
+func execMemoryKey(pa *PlannedAction) string { return pa.Pack + "/exec/" + pa.ID }
 
 // runExecOnce is one run of pa's process at mem bytes (its ceiling), reserving reserved: how it
 // ended (nil when it did not start), the most it held resident, and the step's error.
@@ -1725,7 +1770,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		})
 	}
 	var argv []string
-	for _, a := range e.Argv {
+	for _, a := range withRaisedLimits(e.Argv, execMemoryKey(pa), &x.m.raised) {
 		if g := execRef().FindStringSubmatch(a); g != nil && g[0] == a && g[1] == "input" {
 			argv = append(argv, p.inputPaths(g[2])...)
 			continue
