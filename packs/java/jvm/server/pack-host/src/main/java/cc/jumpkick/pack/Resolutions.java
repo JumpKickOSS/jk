@@ -50,6 +50,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -405,8 +406,7 @@ final class Resolutions {
         Lockfile lock;
         if (lockText != null && "frozen".equals(mode)) {
             lock = LockfileReader.parse(lockText);
-            String gap =
-                    FrozenCoverage.gap(lock, eff, m.dir(), siblingModules(m).keySet());
+            String gap = FrozenCoverage.gap(lock, eff, m.dir(), served(m));
             if (gap != null) throw new IllegalStateException(FrozenCoverage.refusal(m.name(), gap));
         } else {
             RepoGroup repos = repositories(eff, cas);
@@ -609,6 +609,18 @@ final class Resolutions {
             // As declared: a solve, and the lock it writes, is the same for a release and a snapshot.
             if (ga != null) out.putIfAbsent(ga, s.declaredVersion());
         }
+        return out;
+    }
+
+    /**
+     * The {@code group:artifact}s the workspace serves {@code m}, which its lock has no row for: the
+     * siblings it reaches, and its own (commons-text, a test dependency of commons-lang, depends
+     * on commons-lang).
+     */
+    Set<String> served(Members.Member m) {
+        Set<String> out = new HashSet<>(siblingModules(m).keySet());
+        String own = coordinate(m);
+        if (own != null) out.add(own);
         return out;
     }
 

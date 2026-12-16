@@ -90,6 +90,12 @@ class ResolutionsTest {
                         entry("com.google.guava:guava", "33.5.0-jre"));
         assertThat(new Resolutions(members).siblingModules(members.get("guava")))
                 .isEmpty();
+        // What a frozen lock needs no row for: those, and the member's own coordinates, which a
+        // dependency of its own may depend on.
+        assertThat(new Resolutions(members).served(members.get("guava"))).containsOnly("com.google.guava:guava");
+        assertThat(new Resolutions(members).served(members.get("guava-tests")))
+                .containsOnly(
+                        "com.google.guava:guava-testlib", "com.google.guava:guava", "com.google.guava:guava-tests");
     }
 
     /**
