@@ -118,10 +118,12 @@ final class GuardRun {
         }
         String schema = J.str(ask, "schema");
         if (schema != null && !schema.isBlank()) return printed(x, GuardExplain.schema(schema));
-        if (J.bool(ask, "explain")) return printed(x, GuardExplain.explain(root, cfg, blankToNull(J.str(ask, "rule"))));
-
         // The starter packs this pack ships, where the loader finds a pinned one by its digest.
         GuardPins.stage(JkDirs.store());
+        if (J.bool(ask, "explain")) {
+            return printed(x, GuardExplain.explain(root, cfg, blankToNull(J.str(ask, "rule")), JkDirs.store()));
+        }
+
         LoadResult load = GuardRules.load(root, cfg, JkDirs.store());
         for (LoadError w : load.warnings()) diag(x, "warning", "guards", w.render(), null, null);
         if (load.hasErrors()) {

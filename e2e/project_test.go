@@ -194,6 +194,10 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 		t.Fatalf("the template's jk-guards.toml extends no library starter pack:\n%s", rules)
 	}
 	version := m[1]
+	// jk guard explain must unpack the pinned starter pack on a fresh project before jk guard has run.
+	if r := e.jk(dir, "-O", "jsonl", "guard", "explain"); r.code != 0 || !strings.Contains(r.stdout, "5 rules") {
+		t.Fatalf("jk guard explain before jk guard (the library pack's 5 rules): %s", r)
+	}
 	r := e.jk(dir, "-O", "jsonl", "guard")
 	if r.code != 0 || !strings.Contains(r.stdout, "5 rules over 1 member, clean") {
 		t.Fatalf("jk guard in the new project (the library pack's 5 rules): %s", r)

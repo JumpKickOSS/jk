@@ -10,17 +10,23 @@ import cc.jumpkick.guard.baseline.RuleBaseline;
 import cc.jumpkick.guard.eval.EvalContext;
 import cc.jumpkick.guard.eval.LaneRun;
 import cc.jumpkick.guard.facts.FactsIndex;
+import cc.jumpkick.guard.rules.GuardPacks;
 import cc.jumpkick.guard.rules.GuardRules;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.guard.rules.LoadResult;
 import cc.jumpkick.guard.schema.Lane;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.model.GuardsConfig;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -153,5 +159,43 @@ class GuardExplainTest {
         assertThat(tiers.json()).contains("\"validations\"").contains("\"code\":\"tiers\"");
         GuardExplain.Result miss = GuardExplain.explain(root, GuardsConfig.ABSENT, "tier");
         assertThat(miss.error()).contains("no rule `tier`");
+    }
+
+    @Test
+    void explain_unpacks_a_pinned_rule_pack_from_the_store(@TempDir Path tmp) throws Exception {
+        Path root = Files.createDirectories(tmp.resolve("proj"));
+        Path store = Files.createDirectories(tmp.resolve("store"));
+        String fragment = """
+                [guards.no-system-out]
+                kind       = "forbid"
+                signatures = ["java.lang.System#out"]
+                owner      = "com.acme.Log"
+                instead    = "Log.info"
+                why        = "stdout is not a log"
+                """;
+        Path staged = Files.createTempFile(tmp, "pack-", ".jar");
+        try (OutputStream out = Files.newOutputStream(staged);
+                JarOutputStream jos = new JarOutputStream(out)) {
+            jos.putNextEntry(new JarEntry(GuardPacks.FRAGMENT));
+            jos.write(fragment.getBytes(StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+        String sha = Hashing.sha256Hex(staged);
+        Path cas = store.resolve("sha256").resolve(sha.substring(0, 2)).resolve(sha.substring(2, 4)).resolve(sha.substring(4));
+        Files.createDirectories(cas.getParent());
+        Files.move(staged, cas);
+        Files.writeString(root.resolve("jk.toml"), "group = \"com.example\"\nname = \"demo\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                root.resolve(GuardsPresence.RULES_FILE),
+                "[guards]\nextends = [\"cc.jumpkick.guards:library:0.72.0\"]\n");
+        Files.writeString(
+                root.resolve("jk-lock.toml"),
+                "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n\n"
+                        + "[[plugin]]\ncoordinate = \"cc.jumpkick.guards:library\"\nversion = \"0.72.0\"\n"
+                        + "source = \"pack:java\"\nchecksum = \"sha256:" + sha + "\"\n");
+
+        GuardExplain.Result r = GuardExplain.explain(root, GuardsConfig.ABSENT, null, store);
+        assertThat(r.error()).isNull();
+        assertThat(r.text()).contains("no-system-out").contains("1 rule");
     }
 }

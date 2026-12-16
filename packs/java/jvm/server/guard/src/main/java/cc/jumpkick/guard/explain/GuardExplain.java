@@ -58,6 +58,11 @@ public final class GuardExplain {
             String layer) {}
 
     public static Result explain(Path root, GuardsConfig config, @Nullable String ruleId) throws IOException {
+        return explain(root, config, ruleId, null);
+    }
+
+    public static Result explain(Path root, GuardsConfig config, @Nullable String ruleId, @Nullable Path store)
+            throws IOException {
         Path rulesFile = GuardsPresence.rulesFile(root);
         if (!Files.isRegularFile(rulesFile)
                 && !config.declared()
@@ -65,7 +70,7 @@ public final class GuardExplain {
             return Result.error("no guards here: no " + GuardsPresence.RULES_FILE + " in " + root
                     + " (jk guard explain --schema <kind> shows how to write the first rule)");
         }
-        LoadResult load = GuardRules.load(root, config);
+        LoadResult load = GuardRules.load(root, config, store);
         if (load.hasErrors()) {
             StringBuilder sb = new StringBuilder(GuardsPresence.RULES_FILE + " does not load:\n");
             for (LoadError e : load.problems())
