@@ -74,8 +74,8 @@ class ZincProcessorLoaderCacheTest {
     /** No processor path is not a cache key: it stays the shared empty load. */
     @Test
     void no_processor_path_loads_nothing() {
-        assertThat(ProcessorLoaders.processorsFor(List.of(), "").loader()).isNull();
-        assertThat(ProcessorLoaders.processorsFor(List.of(), "").any()).isFalse();
+        assertThat(ProcessorLoaders.processorsFor(List.of()).loader()).isNull();
+        assertThat(ProcessorLoaders.processorsFor(List.of()).any()).isFalse();
     }
 
     /**
@@ -191,7 +191,7 @@ class ZincProcessorLoaderCacheTest {
 
     private static ProcessorLoaders.ProcessorLoad load(Path procDir) throws Exception {
         List<Path> path = List.of(procDir);
-        return ProcessorLoaders.processorsFor(path, ZincWorkdir.processorDigest(path));
+        return ProcessorLoaders.processorsFor(path);
     }
 
     /** One compile of a single source in its own package, returning the class output directory. */

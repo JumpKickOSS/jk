@@ -19,9 +19,12 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
@@ -115,6 +118,24 @@ final class ZincWorkdir {
         }
     }
 
+    /**
+     * What the last compile's processors could see of the classes directories on their path, as its
+     * marker recorded it: null, every directory whole, when there is no marker or it says so.
+     */
+    @Nullable
+    Sight sightRecorded() {
+        try {
+            if (!Files.isRegularFile(processorsMarker)) return null;
+            List<String> lines = Files.readAllLines(processorsMarker, StandardCharsets.UTF_8);
+            if (lines.size() < 3 || lines.get(1).equals(Sight.EVERYTHING)) return null;
+            Set<Path> served = new HashSet<>();
+            for (String spelled : fields(lines.get(1))) served.add(unspell(spelled));
+            return new Sight(served, Set.copyOf(fields(lines.get(2))));
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
     /** A changed processor path invalidates every generated class, so drop the analysis outright. */
     void discardAnalysisIfProcessorsChanged(String processorDigest) throws IOException {
         if (processorsChanged(processorDigest)) Files.deleteIfExists(analysisFile);
@@ -129,7 +150,7 @@ final class ZincWorkdir {
         try {
             if (!Files.isRegularFile(processorsMarker)) return out;
             List<String> lines = Files.readAllLines(processorsMarker, StandardCharsets.UTF_8);
-            for (String line : lines.subList(Math.min(1, lines.size()), lines.size())) {
+            for (String line : lines.subList(Math.min(3, lines.size()), lines.size())) {
                 if (!line.isEmpty()) out.add(GeneratedProvenance.unescape(line));
             }
         } catch (IOException unreadable) {
@@ -139,24 +160,90 @@ final class ZincWorkdir {
     }
 
     /**
-     * Record the processor path and the resources the processors read ({@link #resourcesRead}) the
-     * analysis just written was compiled with; no marker means no processors. A {@code partial}
-     * compile ran the processors over some sources only, so what they read before still counts. The
-     * file is the digest on its first line, then one escaped class-output path per line.
+     * Record the processor path, what the processors could see of it ({@code sight}, null for
+     * everything) and the resources they read ({@link #resourcesRead}) the analysis just written was
+     * compiled with; no marker means no processors. A {@code partial} compile ran the processors over
+     * some sources only, so what they saw and read before still counts. The file is the digest on its
+     * first line, the directories served from on the second ({@link Sight#EVERYTHING} for all), the
+     * packages looked in on the third (each escaped, tab-separated), then one escaped class-output
+     * path per line.
      */
-    void markProcessors(List<Path> processorPath, Path classOutput, boolean partial, ApProvenance provenance)
+    void markProcessors(
+            List<Path> processorPath,
+            @Nullable Sight sight,
+            Path classOutput,
+            boolean partial,
+            ApProvenance provenance)
             throws IOException {
         Set<String> read = partial ? resourcesRead() : new TreeSet<>();
         read.addAll(
                 CopiedResources.of(classOutput).read(provenance.reads(), provenance.generated.keySet(), classOutput));
-        String digest = processorDigest(processorPath, classOutput, read);
+        Sight seen = partial ? Sight.union(sight, sightRecorded()) : sight;
+        String digest = processorDigest(processorPath, seen, classOutput, read);
         if (digest.isEmpty()) {
             Files.deleteIfExists(processorsMarker);
             return;
         }
         StringBuilder marker = new StringBuilder(digest).append('\n');
+        if (seen == null) {
+            marker.append(Sight.EVERYTHING).append("\n\n");
+        } else {
+            StringJoiner served = new StringJoiner("\t");
+            for (Path d : new TreeSet<>(seen.served())) served.add(GeneratedProvenance.escape(spell(d)));
+            StringJoiner packages = new StringJoiner("\t");
+            for (String pkg : new TreeSet<>(seen.packages())) packages.add(GeneratedProvenance.escape(pkg));
+            marker.append(served).append('\n').append(packages).append('\n');
+        }
         for (String rel : read) marker.append(GeneratedProvenance.escape(rel)).append('\n');
         Files.writeString(processorsMarker, marker, StandardCharsets.UTF_8);
+    }
+
+    private static List<String> fields(String line) {
+        List<String> out = new ArrayList<>();
+        if (line.isEmpty()) return out;
+        for (String f : line.split("\t", -1)) out.add(GeneratedProvenance.unescape(f));
+        return out;
+    }
+
+    /** A path as the marker spells it: under the project root, from there ({@link PortableAnalysis}). */
+    private String spell(Path p) {
+        String text = p.toAbsolutePath().normalize().toString();
+        return root == null ? text : PortableAnalysis.replace(text, rootText(root), PortableAnalysis.MARK);
+    }
+
+    private Path unspell(String spelled) {
+        String text = root == null ? spelled : PortableAnalysis.replace(spelled, PortableAnalysis.MARK, rootText(root));
+        return Path.of(text).toAbsolutePath().normalize();
+    }
+
+    private static String rootText(Path root) {
+        return root.toAbsolutePath().normalize().toString();
+    }
+
+    /**
+     * What a compile's processors could see of the classes directories on their path: the
+     * directories their loader served a class or a resource from ({@code served}, absolute and
+     * normal), and the package directories, relative and lower-cased, it looked a name up in. Null
+     * where a {@code Sight} is asked for means every directory, as when javac ran the processors on a
+     * loader of its own.
+     */
+    record Sight(Set<Path> served, Set<String> packages) {
+        /** The marker's second line when every directory counts whole. */
+        static final String EVERYTHING = "*";
+
+        Sight {
+            served = Set.copyOf(served);
+            packages = Set.copyOf(packages);
+        }
+
+        static @Nullable Sight union(@Nullable Sight a, @Nullable Sight b) {
+            if (a == null || b == null) return null;
+            Set<Path> served = new HashSet<>(a.served);
+            served.addAll(b.served);
+            Set<String> packages = new HashSet<>(a.packages);
+            packages.addAll(b.packages);
+            return new Sight(served, packages);
+        }
     }
 
     /** Whether {@code options} turn annotation processing on: javac then runs what it finds. */
@@ -167,29 +254,74 @@ final class ZincWorkdir {
         return false;
     }
 
-    /** {@link #classpathDigest} over the processor path; the empty string when there is none. */
-    static String processorDigest(List<Path> processorPath) throws IOException {
-        return digestUnder(processorPath, null);
-    }
-
-    /** As {@link #processorDigest(List)}, an entry under {@code root} spelled from there. */
-    private static String digestUnder(List<Path> processorPath, @Nullable Path root) throws IOException {
-        return processorPath.isEmpty() ? "" : classpathDigest(processorPath, root);
+    /**
+     * The processor path as processors that saw {@code sight} of it could tell it apart ({@link
+     * #sightDigest(List, Sight, Path)}); the empty string when there is none. What a pooled loader
+     * is reused on ({@link ProcessorLoaders#processorsFor}).
+     */
+    static String sightDigest(List<Path> processorPath, @Nullable Sight sight) throws IOException {
+        return sightDigest(processorPath, sight, null);
     }
 
     /**
-     * {@link #processorDigest(List)} with the contents of the resources the processors read from
-     * {@code classOutput} last time ({@link #resourcesRead}): an edit of one changes what the
-     * processors produce, and the analysis goes as for a changed processor. A resource no processor
-     * read — Lombok, Error Prone and NullAway read none — leaves the digest alone. A processor entry
-     * under the project root is spelled from the root, so the marker holds in every checkout.
+     * The processor path as processors that saw {@code sight} of it could tell it apart: each
+     * entry's path; for a jar its size and mtime; for a classes directory the loader served from, or
+     * every one when {@code sight} is null, the sorted (relative path, content hash) of every file
+     * in it ({@link #classpathDigest}); for any other classes directory the same of each file and
+     * directory whose parent is a package the loader looked a name up in, compared without case, so
+     * a name the processors missed there that now resolves moves it; and for an absent entry that
+     * it is absent. The rest of such a directory, a sibling module's classes on a classpath that
+     * holds Lombok, changed nothing the processors ran. An entry under {@code root} is spelled from
+     * there.
      */
-    String processorDigest(List<Path> processorPath, Path classOutput) throws IOException {
-        return processorDigest(processorPath, classOutput, resourcesRead());
+    private static String sightDigest(List<Path> processorPath, @Nullable Sight sight, @Nullable Path root)
+            throws IOException {
+        if (processorPath.isEmpty()) return "";
+        MessageDigest digest = Hashing.newSha256();
+        String rootText = root == null ? "" : rootText(root);
+        for (Path entry : processorPath) {
+            Path at = entry.toAbsolutePath().normalize();
+            if (sight == null || sight.served().contains(at) || !Files.isDirectory(entry)) {
+                digest.update((classpathDigest(List.of(entry), root) + "\n").getBytes(StandardCharsets.UTF_8));
+                continue;
+            }
+            String spelled = at.toString();
+            if (root != null) spelled = PortableAnalysis.replace(spelled, rootText, PortableAnalysis.MARK);
+            digest.update(("unserved\t" + spelled + "\n").getBytes(StandardCharsets.UTF_8));
+            List<String> visible = new ArrayList<>();
+            PathUtil.forEachEntry(entry, dir -> false, (p, attrs) -> {
+                if (p.equals(entry)) return true;
+                Path rel = entry.relativize(p);
+                Path parent = rel.getParent();
+                String pkg = parent == null ? "" : parent.toString().replace(File.separatorChar, '/');
+                if (!sight.packages().contains(pkg.toLowerCase(Locale.ROOT))) return true;
+                String name = rel.toString().replace(File.separatorChar, '/');
+                if (attrs.isDirectory()) visible.add(name + "/");
+                else visible.add(name + "\t" + (Files.isRegularFile(p) ? ContentHashes.of(p) : "other"));
+                return true;
+            });
+            Collections.sort(visible);
+            for (String line : visible) digest.update((line + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        return Hashing.hex(digest.digest());
     }
 
-    private String processorDigest(List<Path> processorPath, Path classOutput, Set<String> read) throws IOException {
-        String processors = digestUnder(processorPath, root);
+    /**
+     * The digest the analysis was written against, for the processor path as it is now and what the
+     * last compile's processors saw of it ({@link #sightRecorded}), with the contents of the
+     * resources the processors read from {@code classOutput} last time ({@link #resourcesRead}): an
+     * edit of one changes what the processors produce, and the analysis goes as for a changed
+     * processor. A resource no processor read — Lombok, Error Prone and NullAway read none — leaves
+     * the digest alone. A processor entry under the project root is spelled from the root, so the
+     * marker holds in every checkout.
+     */
+    String processorDigest(List<Path> processorPath, Path classOutput) throws IOException {
+        return processorDigest(processorPath, sightRecorded(), classOutput, resourcesRead());
+    }
+
+    private String processorDigest(
+            List<Path> processorPath, @Nullable Sight sight, Path classOutput, Set<String> read) throws IOException {
+        String processors = sightDigest(processorPath, sight, root);
         return processors.isEmpty()
                 ? processors
                 : processors + CopiedResources.of(classOutput).stamp(classOutput, read);

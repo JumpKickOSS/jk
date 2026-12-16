@@ -20,7 +20,7 @@ class ZincProcessorLoadingTest {
     void two_loads_share_nothing(@TempDir Path tmp) throws Exception {
         Path procDir = writeNoopProcessor(tmp.resolve("proc"));
         try (URLClassLoader loader =
-                ProcessorLoaders.processorClassLoader(new URL[] {procDir.toUri().toURL()})) {
+                new ProcessorLoaders.PooledLoader(new URL[] {procDir.toUri().toURL()}, List.of(procDir))) {
             List<Processor> first = ProcessorLoaders.freshProcessors(loader);
             List<Processor> second = ProcessorLoaders.freshProcessors(loader);
             assertThat(first).extracting(p -> p.getClass().getName()).containsExactly("noop.NoopProc");
@@ -42,7 +42,7 @@ class ZincProcessorLoadingTest {
         // mid-compile as a raw ServiceConfigurationError (an Error, past every catch).
         Files.writeString(services, "noop.NoopProc\nmissing.NoSuchProc\n");
         try (URLClassLoader loader =
-                ProcessorLoaders.processorClassLoader(new URL[] {procDir.toUri().toURL()})) {
+                new ProcessorLoaders.PooledLoader(new URL[] {procDir.toUri().toURL()}, List.of(procDir))) {
             assertThatThrownBy(() -> ProcessorLoaders.freshProcessors(loader))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("annotation processor registration");

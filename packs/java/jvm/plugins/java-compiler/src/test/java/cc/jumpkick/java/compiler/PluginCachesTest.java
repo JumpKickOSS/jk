@@ -57,7 +57,7 @@ class PluginCachesTest {
 
     private static ProcessorLoaders.ProcessorLoad load(Path path) throws Exception {
         List<Path> p = List.of(path);
-        return ProcessorLoaders.processorsFor(p, ZincWorkdir.processorDigest(p));
+        return ProcessorLoaders.processorsFor(p);
     }
 
     /** A processor path whose DataFlow holds two static caches of what a compile left, as Error Prone's does. */
