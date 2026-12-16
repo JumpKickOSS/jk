@@ -291,11 +291,50 @@ public interface TaskExec {
          * builds its {@code ProcessBuilder} from this list.
          */
         public List<String> command() {
+            return command(ChildEnv.toolMemory());
+        }
+
+        /**
+         * {@link #command()} for a step whose processes are leased {@code memoryBytes} (0 for
+         * unknown): a {@code java} launch is given its heap ceiling from it ({@link #heapCeiling}).
+         */
+        List<String> command(long memoryBytes) {
             List<String> command = new ArrayList<>();
             command.add(executable);
             if (inheritsUserHome(executable, args)) command.add("-Duser.home=" + System.getProperty("user.home"));
+            command.addAll(heapCeiling(executable, args, memoryBytes));
             command.addAll(args);
             return command;
+        }
+
+        /**
+         * The share of its memory a forked JVM's heap may grow to: the pack's compiler JVMs' own
+         * ({@code -XX:MaxRAMPercentage=70} of the memory they are leased).
+         */
+        static final int HEAP_PERCENT = 70;
+
+        /** The arguments that set a JVM's heap ceiling, or the memory it derives one from. */
+        private static final List<String> HEAP_FLAGS =
+                List.of("-Xmx", "-XX:MaxHeapSize=", "-XX:MaxRAM=", "-XX:MaxRAMPercentage=", "-XX:MaxRAMFraction=");
+
+        /**
+         * The heap ceiling of a {@code java} launch whose step's processes are leased {@code
+         * memoryBytes}: {@code -XX:MaxRAM} of it and {@code -XX:MaxRAMPercentage=}{@value
+         * #HEAP_PERCENT}, as the pack sizes its own JVMs from their lease. With no ceiling a JVM takes
+         * a quarter of the machine's memory, past what the step leased (R8 committed 1.04 GiB against
+         * a 704 MiB lease). None when the lease is unknown, for another launcher, or when the args
+         * set a heap or its memory themselves.
+         */
+        static List<String> heapCeiling(String executable, List<String> args, long memoryBytes) {
+            if (memoryBytes <= 0) return List.of();
+            String exe = Path.of(executable).getFileName().toString().toLowerCase(Locale.ROOT);
+            if (!exe.equals("java") && !exe.equals("java.exe")) return List.of();
+            for (String a : args) {
+                for (String f : HEAP_FLAGS) {
+                    if (a.startsWith(f)) return List.of();
+                }
+            }
+            return List.of("-XX:MaxRAM=" + memoryBytes, "-XX:MaxRAMPercentage=" + HEAP_PERCENT);
         }
 
         /**

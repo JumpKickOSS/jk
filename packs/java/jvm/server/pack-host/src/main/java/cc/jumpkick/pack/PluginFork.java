@@ -3,6 +3,9 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.engine.plugin.HeapLadder;
+import cc.jumpkick.engine.plugin.WorkerFate;
+import cc.jumpkick.engine.plugin.WorkerLeases;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
@@ -226,6 +229,9 @@ final class PluginFork {
         List<String> cmd = new ArrayList<>();
         cmd.add(JdkFingerprint.java(Path.of(javaHome)).toString());
         cmd.add("-Xmx" + (Plugins.STEP_HEAP_BYTES >> 20) + "m");
+        // The tools it forks share the step's lease with it: theirs is what its own JVM leaves.
+        long tools = forkedToolMemory(toolMemory());
+        if (tools > 0) cmd.add("-D" + ChildEnv.TOOL_MEMORY_PROPERTY + "=" + tools);
         // JVM warnings go to stderr, never into the protocol stream.
         cmd.add("-Xlog:disable");
         cmd.add("-Xlog:all=warning:stderr");
@@ -445,9 +451,12 @@ final class PluginFork {
             String prefix = J.str(spec, "prefix", "");
             String javaHome = System.getProperty("java.home");
             // A declared plugin always forks, on its stored classpath; only jk's own may run here.
-            r = declared
-                    ? runDeclared(id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
-                    : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak, handed.logins());
+            r = toolLadder(
+                    x,
+                    "plugin " + id + " step " + stepName,
+                    () -> declared
+                            ? runDeclared(id, cp, trustKey, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak)
+                            : run(id, prefix, specFile, javaHome, onLabel, onDiag, x::cancelled, peak, handed.logins()));
             // What the step's processes held together: jkd leases that for them next time.
             x.childPeak.set(peak.peakBytes());
         } finally {
@@ -607,15 +616,18 @@ final class PluginFork {
             Files.write(specFile, lines, StandardCharsets.UTF_8);
             Result r;
             try (ChildPeak peak = new ChildPeak(true)) {
-                r = run(
-                        id,
-                        J.str(spec, "prefix", ""),
-                        specFile,
-                        System.getProperty("java.home"),
-                        label -> x.event("label", J.obj("text", label)),
-                        diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))),
-                        x::cancelled,
-                        peak);
+                r = toolLadder(
+                        x,
+                        "plugin " + id + " packager",
+                        () -> run(
+                                id,
+                                J.str(spec, "prefix", ""),
+                                specFile,
+                                System.getProperty("java.home"),
+                                label -> x.event("label", J.obj("text", label)),
+                                diag -> x.event("diagnostic", J.obj("diagnostic", diagnostic(diag))),
+                                x::cancelled,
+                                peak));
                 x.childPeak.set(peak.peakBytes());
             }
             if (r.error() != null || r.exit() != 0) {
@@ -643,6 +655,66 @@ final class PluginFork {
      * plugin's notice is context, not a problem: info (an agent reads it; a person's terminal does
      * not show it). Anything else not an error is a warning.
      */
+    /**
+     * The memory jkd leased the processes of the step running on this thread ({@code childBytes}),
+     * for the JVM tools it forks ({@code TaskExec.ToolRun}'s heap ceiling); 0 for none.
+     */
+    static final ScopedValue<Long> TOOL_MEMORY = ScopedValue.newInstance();
+
+    /** {@link #TOOL_MEMORY} where it is bound, else 0. */
+    static long toolMemory() {
+        return TOOL_MEMORY.orElse(0L);
+    }
+
+    /**
+     * What a forked plugin worker's tools may hold of the step's lease {@code lease}: what its own
+     * JVM ({@link Plugins#STEP_CHILD_BYTES}) leaves, and never less than that: a lease the size of
+     * the worker alone still bounds its tool. 0 when the lease is unknown.
+     */
+    static long forkedToolMemory(long lease) {
+        return lease <= 0 ? 0 : Math.max(lease - Plugins.STEP_CHILD_BYTES, Plugins.STEP_CHILD_BYTES);
+    }
+
+    /** One run of a plugin's step or packager. */
+    interface Attempt {
+        Result run() throws Exception;
+    }
+
+    /**
+     * Runs {@code attempt} with the memory jkd leased the step's processes ({@code childBytes}) as
+     * the ceiling of a JVM tool it forks (R8, through the SDK's {@code ToolRun}). A run that failed
+     * because such a tool ran out of its heap runs again on twice the memory, as the test JVMs climb
+     * their heap ladder: at most {@link HeapLadder#MAX_RETRIES} times, each leased of jkd ({@code
+     * worker/lease}), which remembers where it ended ({@code childCeilingBytes}); refused, the run
+     * that ran out is the step's.
+     */
+    static Result toolLadder(PackWorkerMain.Exec x, String who, Attempt attempt) throws Exception {
+        long memory = J.num(x.params, "childBytes", 0);
+        for (int climbed = 0; ; climbed++) {
+            Result r = ScopedValue.where(TOOL_MEMORY, memory).call(attempt::run);
+            if (memory <= 0
+                    || (r.exit() == 0 && r.error() == null)
+                    || x.cancelled()
+                    || climbed >= HeapLadder.MAX_RETRIES
+                    || !WorkerFate.mentionsHeap(r.failure())) {
+                return r;
+            }
+            long next = memory * 2;
+            String why = who + ": a tool it forked ran out of heap on " + WorkerLeases.format(memory)
+                    + " of memory, to run again on " + WorkerLeases.format(next);
+            Map<String, Object> granted;
+            try {
+                granted = x.rpc.call("worker/lease", J.obj("exec", x.exec, "bytes", next - memory, "why", why));
+            } catch (RuntimeException unanswered) {
+                granted = J.obj("granted", false);
+            }
+            if (!J.bool(granted, "granted")) return r;
+            x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "info", "code", "java:tool-heap", "message", why)));
+            x.childCeiling.set(next);
+            memory = next;
+        }
+    }
+
     static Map<String, Object> diagnostic(String json) {
         String file = Jsonl.str(json, "file");
         String sev = String.valueOf(Jsonl.str(json, "sev")).toLowerCase(Locale.ROOT);

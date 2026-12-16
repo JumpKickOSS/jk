@@ -200,11 +200,13 @@ public final class ChildEnv {
     public static final class Tracking implements AutoCloseable {
         private final ClassLoader code;
         private final Consumer<Process> sink;
+        private final long memoryBytes;
         private volatile boolean open = true;
 
-        private Tracking(ClassLoader code, Consumer<Process> sink) {
+        private Tracking(ClassLoader code, Consumer<Process> sink, long memoryBytes) {
             this.code = code;
             this.sink = sink;
+            this.memoryBytes = memoryBytes;
         }
 
         /** Whether the work is still running: its threads' processes are handed to the sink. */
@@ -229,9 +231,32 @@ public final class ChildEnv {
      * this thread and on the threads started from it, until the returned {@link Tracking} is closed.
      */
     public static Tracking track(ClassLoader code, Consumer<Process> sink) {
-        Tracking t = new Tracking(code, sink);
+        return track(code, sink, 0);
+    }
+
+    /**
+     * As {@link #track(ClassLoader, Consumer)}, the processes the work starts leased {@code
+     * memoryBytes} together ({@link #toolMemory}; 0 for unknown).
+     */
+    public static Tracking track(ClassLoader code, Consumer<Process> sink, long memoryBytes) {
+        Tracking t = new Tracking(code, sink, Math.max(0, memoryBytes));
         STARTED.set(t);
         return t;
+    }
+
+    /** The system property a forked plugin worker is told its tools' memory by, in bytes. */
+    public static final String TOOL_MEMORY_PROPERTY = "jk.tool.memory";
+
+    /**
+     * The memory leased the processes the work on this thread starts (its open {@link Tracking}'s),
+     * else what this JVM was told its tools may hold ({@link #TOOL_MEMORY_PROPERTY}: a forked plugin
+     * worker); 0 when neither says, and the tool's own defaults hold.
+     */
+    public static long toolMemory() {
+        Tracking t = STARTED.get();
+        if (t != null && t.open && t.memoryBytes > 0) return t.memoryBytes;
+        Long told = Long.getLong(TOOL_MEMORY_PROPERTY);
+        return told == null ? 0 : Math.max(0, told);
     }
 
     /**

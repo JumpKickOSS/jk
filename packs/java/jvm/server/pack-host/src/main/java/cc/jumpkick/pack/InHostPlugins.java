@@ -338,7 +338,8 @@ final class InHostPlugins {
             Object writer = l.writer().newInstance(out, prefix);
             // The processes the plugin's code starts, on this thread or any thread it starts.
             l.runs().begin(run);
-            tracking = ChildEnv.track(l.loader(), run::accept);
+            // The step's lease bounds the JVM tools the plugin forks (TaskExec.ToolRun).
+            tracking = ChildEnv.track(l.loader(), run::accept, PluginFork.toolMemory());
             self.setContextClassLoader(l.loader());
             int exit;
             String thrown = null;

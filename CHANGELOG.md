@@ -321,6 +321,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **A resolve that no repository serves names every repository it asked.** When one repository
   refuses a coordinate (HTTP 429, a 5xx, no answer) and the next misses it or refuses too, the
   error lists each repository with what it said, not only the last one's answer.
+- **A JVM tool a plugin forks (R8 for `--minified`, a generator's main, Quarkus' and Spring's AOT)
+  is bounded by its step's memory lease**: `-XX:MaxRAM` of the lease and a 70 % heap, as the
+  pack's own JVMs, unless its arguments set a heap. It took a quarter of the machine's memory
+  before (R8 committed 1.04 GiB against a 704 MiB lease). A tool that runs out of that heap runs
+  again on twice the memory, at most three times, and the next run starts there.
 - **A pack host or worker is no longer launched into a memory squeeze it is known to die in.**
   When the machine has less available than the process is remembered to need beside its reserve,
   idle hosts and workers are shed and the launch waits (its step says it is held for memory), at

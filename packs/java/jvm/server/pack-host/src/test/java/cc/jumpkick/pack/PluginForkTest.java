@@ -97,4 +97,27 @@ class PluginForkTest {
         watch.get(10, TimeUnit.SECONDS);
         assertThat(watch.isDone()).isTrue();
     }
+
+    /**
+     * A forked plugin worker's tools get what its own JVM leaves of the step's lease, never less than
+     * a worker's share; an in-host plugin's tools see the whole lease on the run's thread and on the
+     * threads it starts, and nothing once it ends.
+     */
+    @Test
+    void theToolsOfAStepAreLeasedItsMemory() throws Exception {
+        assertThat(PluginFork.forkedToolMemory(0)).isZero();
+        assertThat(PluginFork.forkedToolMemory(Plugins.STEP_CHILD_BYTES)).isEqualTo(Plugins.STEP_CHILD_BYTES);
+        assertThat(PluginFork.forkedToolMemory(Plugins.STEP_CHILD_BYTES + (1L << 30))).isEqualTo(1L << 30);
+        long lease = 704L << 20;
+        try (cc.jumpkick.host.ChildEnv.Tracking t =
+                cc.jumpkick.host.ChildEnv.track(getClass().getClassLoader(), p -> {}, lease)) {
+            assertThat(cc.jumpkick.host.ChildEnv.toolMemory()).isEqualTo(lease);
+            long[] seen = new long[1];
+            Thread child = new Thread(() -> seen[0] = cc.jumpkick.host.ChildEnv.toolMemory());
+            child.start();
+            child.join();
+            assertThat(seen[0]).isEqualTo(lease);
+        }
+        assertThat(cc.jumpkick.host.ChildEnv.toolMemory()).isZero();
+    }
 }

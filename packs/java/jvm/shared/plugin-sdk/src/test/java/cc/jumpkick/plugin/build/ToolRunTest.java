@@ -107,4 +107,38 @@ class ToolRunTest {
         assertThat(exit).isZero();
         assertThat(lines).containsExactly("eof");
     }
+
+    /**
+     * A {@code java} tool a step forks is bounded by the step's lease, as the pack bounds its own
+     * JVMs: {@code -XX:MaxRAM} of the lease and a 70 % heap, before its own args. R8 forked with no
+     * ceiling committed 1.04 GiB against a 704 MiB lease.
+     */
+    @Test
+    void a_java_tool_gets_its_heap_ceiling_from_the_step_lease(@TempDir Path tmp) {
+        List<String> command = new TaskExec.ToolRun(tmp.resolve("jdk"), "java")
+                .classpath(List.of(tmp.resolve("r8.jar")))
+                .mainClass("com.android.tools.r8.R8")
+                .command(704L << 20);
+        int ram = command.indexOf("-XX:MaxRAM=" + (704L << 20));
+        assertThat(ram).isPositive();
+        assertThat(command.get(ram + 1)).isEqualTo("-XX:MaxRAMPercentage=70");
+        assertThat(ram).isLessThan(command.indexOf("-cp"));
+    }
+
+    @Test
+    void no_heap_ceiling_without_a_lease_for_other_tools_or_when_the_args_set_one(@TempDir Path tmp) {
+        Path jdk = tmp.resolve("jdk");
+        assertThat(new TaskExec.ToolRun(jdk, "java").mainClass("demo.Main").command(0))
+                .noneMatch(a -> a.startsWith("-XX:MaxRAM"));
+        assertThat(new TaskExec.ToolRun(jdk, "javac").arg("A.java").command(1L << 30))
+                .noneMatch(a -> a.startsWith("-XX:MaxRAM"));
+        assertThat(new TaskExec.ToolRun(tmp.resolve("protoc")).arg("x.proto").command(1L << 30))
+                .noneMatch(a -> a.startsWith("-XX:MaxRAM"));
+        for (String own : List.of("-Xmx2g", "-XX:MaxHeapSize=2g", "-XX:MaxRAM=4g", "-XX:MaxRAMPercentage=50")) {
+            List<String> command =
+                    new TaskExec.ToolRun(jdk, "java").arg(own).mainClass("demo.Main").command(1L << 30);
+            assertThat(command).as(own).contains(own).noneMatch(a -> a.equals("-XX:MaxRAMPercentage=70"));
+            assertThat(command).as(own).filteredOn(a -> a.startsWith("-XX:MaxRAM=")).hasSizeLessThanOrEqualTo(1);
+        }
+    }
 }
