@@ -228,7 +228,8 @@ func TestMavenReactor(t *testing.T) {
 	if r.code == 0 {
 		t.Fatalf("a build with a compile error passed: %s", r)
 	}
-	if !strings.Contains(r.stdout+r.stderr, filepath.Join("core", "src", "main", "java", "com", "acme", "core", "Broken.java")+":3:") {
+	// Workspace-relative with forward slashes on every platform, as every located diagnostic is.
+	if !strings.Contains(r.stdout+r.stderr, "core/src/main/java/com/acme/core/Broken.java:3:") {
 		t.Errorf("the compile error is not located at Broken.java:3:\n%s", r)
 	}
 	if err := os.Remove(broken); err != nil {
