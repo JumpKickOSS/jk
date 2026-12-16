@@ -292,6 +292,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 **Fixed.**
 - **`jk test --rerun` and `-F` run Go tests.** They skipped jk's record of the test step, but go
   still answered every unchanged package `(cached)`; the step now runs `go test -count=1`.
+- **Maven projects built with Maven work on macOS and Windows, and from a module's directory.**
+  The project's `mvnw`/`mvnw.cmd` and SDKMAN's Maven are tested end to end on all three systems; a
+  compile error on Windows is located workspace-relative like everywhere else; `jk build` in a
+  module directory builds the reactor above it; with no pack providing the JDK, the build fails
+  naming what is missing instead of "method not found".
 - **A build answered from the plan cache starts no pack host.** A job warmed its pack's
   toolchain catalog beside its plan by starting the pack's host, even when the plan needed none:
   while the catalog on disk was stale or its last ask had failed (offline), every no-op build began
