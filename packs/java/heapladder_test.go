@@ -170,7 +170,8 @@ func TestJavaTestHeapLadder(t *testing.T) {
 		if ended == "" {
 			t.Fatalf("the run did not climb: %v", b.diagnostics())
 		}
-		if ended != "768 MiB" {
+		// HotSpot may die of the heap leaving no mark; the ladder then says how it read the death.
+		if at, _, _ := strings.Cut(ended, " ("); at != "768 MiB" {
 			t.Fatalf("the ladder ended at %s, want 768 MiB (the case where the re-run fits in what the split held)", ended)
 		}
 		// One JVM (the suite's one class) of 544 MiB was leased; one of 768 MiB needs 928: what is
