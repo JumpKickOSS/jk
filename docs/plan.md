@@ -732,6 +732,19 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**Released: 0.73.0 (2026-12-16).** Tag `v0.73.0` on `554cf09d`; full CI green on the commit (run
+49873009173; macOS e2e on its second attempt, the first cancelled with no runner; the self-host perf
+gate job has no runner and is skipped), the release workflow's build rehearsed on it (49873015884)
+and `rehearse.sh` passed on it; the release run 49888158100 (`build.sh: reproducible`), the site, the
+plugin SDK and the installers uploaded, the GitHub release marked latest, `verify-release` passed
+(49919636574). From clean homes the installer installed it and a new Java project built on the pack
+fetched at first use on Linux, macOS arm64 and Windows, where `jk.exe`'s Authenticode signature is
+valid; `jk self update --check` on Linux and macOS says it is the latest. The update from 0.72.0 was
+exercised by `rehearse.sh` only. The tap and the bucket hold 0.73.0; neither was installed from. Not
+done: the scoreboard and jk-examples on the tip (jk-examples' `main` stays at 0.72.0), a Go module
+built without the pack, and the Sigstore bundles outside the workflow. Known on the commit: two Go
+environment tests fail on macOS outside CI, and one graph-service timing test failed once under load.
+
 **Released: 0.72.0 (2026-12-12).** Tag `v0.72.0` on `eae05d32`; full CI green on the commit (run
 48919680277; the self-host perf gate job has no runner and is skipped), the release workflow's build
 rehearsed on it (48919683407) and `rehearse.sh` passed on `a59e9626`, three commits earlier (the
