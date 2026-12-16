@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,8 @@ type resolvingHost struct {
 	reads    []bool // member/read's offline, in order
 	fetched  protocol.FetchResult
 	fetchErr error
+	// hold, when set, keeps deps/resolve from answering until it is closed (after its fetch).
+	hold chan struct{}
 }
 
 func (h *resolvingHost) serve(ctx context.Context, rwc ioRWC) error {
@@ -58,6 +61,9 @@ func (h *resolvingHost) serve(ctx context.Context, rwc ioRWC) error {
 				h.fetched = r
 			}
 			h.mu.Unlock()
+		}
+		if h.hold != nil {
+			<-h.hold
 		}
 		return protocol.ResolveResult{}, nil
 	}))
@@ -193,5 +199,75 @@ func TestHostAwaitingFetchIsNotShed(t *testing.T) {
 	defer h.mu.Unlock()
 	if h.fetchErr != nil {
 		t.Fatalf("fetch/get: %v", h.fetchErr)
+	}
+}
+
+// TestSilentPlanSaysWhatItWaitsOn: a deps/resolve jkd hears nothing of for silentAfter is said, in
+// jkd's log and as a note of the job: the URL of the registry request it waits on through jkd,
+// or, with none in flight, that the host is busy or stuck on its own work.
+func TestSilentPlanSaysWhatItWaitsOn(t *testing.T) {
+	was := silentAfter
+	silentAfter = 80 * time.Millisecond
+	t.Cleanup(func() { silentAfter = was })
+	for _, tc := range []struct {
+		name  string
+		fetch bool // the host fetches through jkd, which never answers until released
+		want  string
+	}{
+		{"waiting on a fetch", true, "; it waits on GET https://registry.example/index.json (for "},
+		{"busy on its own", false, "; no registry request of it is in flight through jkd: the host is busy or stuck on its own work"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release := make(chan struct{})
+			var logged []string
+			var mu sync.Mutex
+			w := newWS(t, nil, func(_ *ws, c *Config) {
+				c.PackCaches = filepath.Join(t.TempDir(), "packs")
+				c.Logf = func(format string, args ...any) {
+					mu.Lock()
+					logged = append(logged, fmt.Sprintf(format, args...))
+					mu.Unlock()
+				}
+				if tc.fetch {
+					c.Fetch = func(ctx context.Context, dir string, p protocol.FetchParams) (protocol.FetchResult, error) {
+						<-release
+						return protocol.FetchResult{NotFound: true}, nil
+					}
+				}
+			})
+			h := &resolvingHost{}
+			if !tc.fetch {
+				h.hold = release
+			}
+			if err := w.m.RegisterInProcess(InProcess{Pack: "reg", Host: h.serve}); err != nil {
+				t.Fatal(err)
+			}
+			m := w.member("app", "reg", `{}`, map[string]string{"a.txt": "x"})
+			notes := make(chan string, 16)
+			ctx := WithNotes(context.Background(), func(s string) { notes <- s })
+			done := make(chan error, 1)
+			go func() {
+				_, err := w.m.Plan(ctx, PlanRequest{Verb: "build", Members: []Member{m}, ResolveMode: protocol.ResolveLock})
+				done <- err
+			}()
+			var note string
+			select {
+			case note = <-notes:
+			case <-time.After(10 * time.Second):
+				t.Fatal("a silent deps/resolve said nothing")
+			}
+			close(release)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(note, "pack reg: deps/resolve has heard nothing for ") || !strings.Contains(note, tc.want) {
+				t.Errorf("note %q, want one naming %q", note, tc.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Contains(logged, note) {
+				t.Errorf("jkd's log lacks the note %q: %q", note, logged)
+			}
+		})
 	}
 }

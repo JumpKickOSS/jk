@@ -171,3 +171,53 @@ func TestRegistryFetchRefusesRedirectToPlainHTTP(t *testing.T) {
 		t.Fatalf("https to https redirect answered %q", b)
 	}
 }
+
+// TestRegistryFetchSilence: a registry that accepts a request and then says nothing — no headers,
+// or a body that stops — fails the fetch within the bound, naming the URL, and is not asked again
+// within the request (a second try would only wait as long): the pack goes on to its next
+// repository.
+func TestRegistryFetchSilence(t *testing.T) {
+	quit := make(chan struct{})
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		if r.URL.Path == "/stalls" {
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, "first bytes")
+			w.(http.Flusher).Flush()
+		}
+		select { // accepted, and then nothing
+		case <-r.Context().Done():
+		case <-quit:
+		}
+	}))
+	defer srv.Close()
+	defer close(quit)
+
+	for _, tc := range []struct{ path, want string }{
+		{"/silent", ": got no answer within 150ms"},
+		{"/stalls", ": the body stopped arriving: no bytes for 150ms"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			f := newRegistryFetch(creds.Store{Dir: filepath.Join(t.TempDir(), "creds")}, nil, nil)
+			f.answerWithin, f.stallWithin = 150*time.Millisecond, 150*time.Millisecond
+			f.sleep = func(context.Context, time.Duration) error { return nil }
+			start := time.Now()
+			_, err := f.fetch(context.Background(), t.TempDir(), protocol.FetchParams{URL: srv.URL + tc.path})
+			if err == nil || err.Error() != srv.URL+tc.path+tc.want {
+				t.Fatalf("fetch of a silent registry: %v, want %q", err, srv.URL+tc.path+tc.want)
+			}
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("the fetch took %v to give up", d)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if hits[tc.path] != 1 {
+				t.Errorf("%s asked %d times, want once: silence is not asked again", tc.path, hits[tc.path])
+			}
+		})
+	}
+}

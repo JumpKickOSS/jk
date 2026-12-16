@@ -522,7 +522,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 			return m.hostServed(ctx, h, label, launch, size, slots, onWait, pool.Busy()+pool.Idle())
 		}
 		w := &worker{label: label}
-		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off, nil)}
+		spec := peerSpec{label: label, serve: serve, memory: size, tap: m.cfg.Tap, register: m.registryMethods(h.name, &w.off, nil, nil)}
 		reserved := size
 		if serve == nil {
 			// The ceiling is what it was sized at; the reservation what it last held, when that

@@ -305,6 +305,11 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   moved javac's facts into the compile's report and appended the Kotlin or Groovy facts after
   them: in between the report held the Java files alone, and a failed append could leave half a
   line. The whole report is now written beside the output and moved into place once.
+- **A registry that accepts a request and then says nothing no longer holds a build for ten
+  minutes.** jkd's fetches for a pack fail after a minute without headers, or without a byte of
+  the body, naming the URL, and the resolve asks the next repository; a pack's resolve or plan
+  that jkd hears nothing of for a minute is said in jkd's log and as a note (`-v`, agents) with
+  the URL it waits on.
 - **A resolve that no repository serves names every repository it asked.** When one repository
   refuses a coordinate (HTTP 429, a 5xx, no answer) and the next misses it or refuses too, the
   error lists each repository with what it said, not only the last one's answer.

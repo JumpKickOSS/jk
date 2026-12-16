@@ -45,6 +45,11 @@ type registryFetch struct {
 	net *hostLedger
 	// keep is the CAS a successful GET's body is also stored in (nil: kept nowhere).
 	keep *cas.Store
+	// answerWithin bounds the wait for a response's headers, and stallWithin the wait for each
+	// next byte of its body (noAnswerWithin, both): a registry that accepts a request and then
+	// says nothing fails it naming the URL, instead of holding a plan for as long as the
+	// connection lives. A large body streams for as long as bytes keep coming.
+	answerWithin, stallWithin time.Duration
 }
 
 const (
@@ -54,6 +59,13 @@ const (
 	// defaultCooldown is how long a host that answered 429 without a Retry-After is left alone
 	// (jk's HostCooldown.DEFAULT_COOLDOWN: Maven Central sends none).
 	defaultCooldown = 5 * time.Minute
+	// noAnswerWithin is how long a registry may say nothing: before a response's headers, or
+	// between two reads of its body (jk's Http.REQUEST_TIMEOUT and StalledBodyGuard.NO_BYTES).
+	// Silence is not asked again within the request, as in jk's Http: a second try would only
+	// wait as long. The failure names the URL, and the pack goes on to its next repository.
+	noAnswerWithin = time.Minute
+	// putWithin bounds a whole fetch/put (an upload, its answer included).
+	putWithin = 5 * time.Minute
 )
 
 // newRegistryFetch answers fetch/get and fetch/put over store, accounting in net (a ledger of its
@@ -61,7 +73,7 @@ const (
 func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *registryFetch {
 	f := &registryFetch{
 		creds:  store,
-		client: &http.Client{Timeout: 5 * time.Minute, Transport: http.DefaultTransport, CheckRedirect: noPlainRedirect},
+		client: &http.Client{Transport: http.DefaultTransport, CheckRedirect: noPlainRedirect},
 		log:    log,
 		tries:  3,
 		wait:   func(n int) time.Duration { return time.Duration(250<<n) * time.Millisecond },
@@ -74,7 +86,9 @@ func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *reg
 				return nil
 			}
 		},
-		net: net,
+		net:          net,
+		answerWithin: noAnswerWithin,
+		stallWithin:  noAnswerWithin,
 	}
 	if f.net == nil {
 		f.net = newHostLedger()
@@ -307,14 +321,60 @@ type statusError struct {
 
 func (e *statusError) Error() string { return fmt.Sprintf("HTTP %d", e.status) }
 
+// silenceError is a registry that said nothing for its bound: before the headers, or mid-body.
+type silenceError struct {
+	within time.Duration
+	body   bool
+}
+
+func (e *silenceError) Error() string {
+	if e.body {
+		return "the body stopped arriving: no bytes for " + e.within.String()
+	}
+	return "got no answer within " + e.within.String()
+}
+
+// stallReader is a response body whose every read that brings bytes moves the silence timer on.
+type stallReader struct {
+	r     io.Reader
+	timer *time.Timer
+	d     time.Duration
+}
+
+func (s *stallReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if n > 0 {
+		s.timer.Reset(s.d)
+	}
+	return n, err
+}
+
 // once sends req and writes a 200's body into a new file in dir; retry says whether a failure
-// may pass on a second try.
+// may pass on a second try. Silence past answerWithin (before the headers) or stallWithin (between
+// two reads of the body) ends the request with a *silenceError, which is not tried again.
 func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResult, bool, error) {
-	resp, err := f.client.Do(req)
+	ctx, cancel := context.WithCancelCause(req.Context())
+	defer cancel(nil)
+	timer := time.AfterFunc(f.answerWithin, func() { cancel(&silenceError{within: f.answerWithin}) })
+	defer func() { timer.Stop() }()
+	silent := func(err error) error {
+		var se *silenceError
+		if errors.As(context.Cause(ctx), &se) {
+			return se
+		}
+		return err
+	}
+	resp, err := f.client.Do(req.WithContext(ctx))
 	if err != nil {
+		if err := silent(err); errors.As(err, new(*silenceError)) {
+			return protocol.FetchResult{}, false, err
+		}
 		return protocol.FetchResult{}, !errors.Is(err, errPlainRedirect), err
 	}
 	defer resp.Body.Close()
+	// The headers came: from here the bound is on each next byte of the body.
+	timer.Stop()
+	timer = time.AfterFunc(f.stallWithin, func() { cancel(&silenceError{within: f.stallWithin, body: true}) })
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return protocol.FetchResult{NotFound: true}, false, nil
@@ -330,12 +390,15 @@ func (f *registryFetch) once(req *http.Request, dir string) (protocol.FetchResul
 		return protocol.FetchResult{}, false, err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), resp.Body)
+	n, err := io.Copy(io.MultiWriter(out, h), &stallReader{r: resp.Body, timer: timer, d: f.stallWithin})
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		os.Remove(out.Name())
+		if err := silent(err); errors.As(err, new(*silenceError)) {
+			return protocol.FetchResult{}, false, err
+		}
 		return protocol.FetchResult{}, true, err
 	}
 	if f.keep != nil && req.Method == http.MethodGet {
@@ -431,6 +494,8 @@ func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.P
 		return 0, "", err
 	}
 	defer body.Close()
+	ctx, cancel := context.WithTimeout(ctx, putWithin)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, p.URL, body)
 	if err != nil {
 		return 0, "", err

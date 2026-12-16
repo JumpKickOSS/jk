@@ -100,6 +100,9 @@ type hostProc struct {
 	subs sync.Map // token -> func(protocol.PackEventParams)
 	// off is what is in flight on the host that asked for no network (fetch/get refuses for it).
 	off offlineCalls
+	// watches are its streaming calls in flight: what jkd last heard of each and the fetches each
+	// waits on, so a silent plan says what it waits on (watchSilence).
+	watches callWatches
 	// served is the worker of a pool the host serves itself (WorkerLaunch.ServedBy "host"), which
 	// the host's worker/* notifications and requests reach.
 	served atomic.Pointer[worker]
@@ -329,6 +332,11 @@ func (h *Host) tokenCall(ctx context.Context, method string, offline bool, param
 	}
 	defer c.p.off.begin(tok, offline)()
 	defer c.p.off.withEnv(tok, JobEnvOf(ctx))()
+	w, end := c.p.watches.begin(tok)
+	defer end()
+	stop := make(chan struct{})
+	defer close(stop)
+	go h.watchSilence(ctx, method, w, silentAfter, stop)
 	return h.wrap(ctx, c, method, c.conn.Call(ctx, method, withRoot(params(tok), h.m.cfg.WorkspaceRoot), result))
 }
 
@@ -834,9 +842,10 @@ func (p *hostProc) userFor(root string) *Manager {
 // fetch/put (Config.Put), each answered by the manager route names for the request (the workspace
 // whose root a host's fetch/get names). Both are refused, sending nothing, when jkd is offline or
 // the request they serve asked for no network (off: by its token, or while an offline call that
-// carries none is in flight on the connection). With a Config.Home it also serves trust/plugins:
+// carries none is in flight on the connection); a fetch is recorded in watches (nil: nowhere) under
+// its token while it runs. With a Config.Home it also serves trust/plugins:
 // the plugin trust list under <Home>/state, checked and read by jkd.
-func (m *Manager) registryMethods(pack string, off *offlineCalls, route func(root string) *Manager) func(*rpc.Mux) {
+func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(root string) *Manager) func(*rpc.Mux) {
 	if route == nil {
 		route = func(string) *Manager { return m }
 	}
@@ -851,6 +860,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, route func(roo
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					return protocol.FetchResult{}, err
 				}
+				defer watches.fetching(p.Token, p.URL)()
 				// The credential path may ask this pack for a login (creds/lookup), with the job's
 				// environment when the request that sent it carried one.
 				return u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), off.envOf(p.Token)), dir, p)
@@ -888,11 +898,12 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, route func(roo
 func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 	mux := rpc.NewMux()
 	mux.Register("pack/event", rpc.Notification(func(_ context.Context, ev protocol.PackEventParams) {
+		p.watches.heard(ev.Token)
 		if f, ok := p.subs.Load(ev.Token); ok {
 			f.(func(protocol.PackEventParams))(ev)
 		}
 	}))
-	m.registryMethods(p.name, &p.off, p.userFor)(mux)
+	m.registryMethods(p.name, &p.off, &p.watches, p.userFor)(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
 		if w := p.served.Load(); w != nil {
