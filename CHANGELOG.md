@@ -11,6 +11,12 @@ appears at the next update or rollback, or run the installer again to have it no
 cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing to delete.
 
 **Added.**
+- **A rename lists the old name written in a string** (`t.Fatalf("Reserve(%d) = %v", …)`,
+  `"Ledger.post(%s)"`) in Go, Java, TypeScript and JavaScript files, as "In strings", apart from
+  the uses; `also=strings` applies them and runs the edited members' tests. A function's rename
+  reads comments too (its call, its package's qualifier) and edits its doc comment's leading name.
+  With nothing left the answer says no string or comment writes the name, and names only what it
+  did not search. A candidate on a line the rename edited can now be applied with `also`.
 - **A hung Go test is cut early and named.** `jk test`, `jk build`, MCP `build` and a
   refactoring's proof stop a package whose tests run past 90 s, or five times the longest it took
   before when that is longer (6 minutes for a package never timed), not after Go's 10 minutes; the

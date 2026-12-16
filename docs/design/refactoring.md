@@ -53,6 +53,34 @@ from the design below:
   judged nothing and is not tried again. A rename proven (and, with `check`, passing) by its planned
   edits costs one proof; the second attempt costs another check build (a symbol) or graph refresh
   (an anchor), and a test run.
+- **Strings and comments (JK-GNAZV, `internal/refactor/byname.go`).** Beside the uses the
+  compiler bound, a rename of a type, a member of one or a function lists where text writes the old
+  name as a use, apart from the uses matched by name: "In strings" (a string literal) and "In
+  comments" (a comment or a document). What counts as a use is one rule for both: qualified as an
+  agent writes it (`Owner.name`, `owner.name`, `Owner#name`, `#name` in the declaring file;
+  `qualifiedBy`), a function's call (`name(…)`) or its package's qualifier (`shop.Reserve`), a
+  type's name as a word; a member's name alone never is (it is too often an English word), nor the
+  name inside a longer word, nor another name's member (`Journal.post` when `Ledger.post` is
+  renamed). A string's call (`"Reserve(%d) = %v"`) is also a member's use. In a file that declares
+  or uses another declaration of the name, an unqualified spelling is listed only inside a
+  declaration whose compiler references use the renamed one and not the other (the test of
+  `Inventory.Reserve`, not the one of `DockSchedule.Reserve`). Where a string is comes from the
+  file's language, never a text scan: `syntactic.StringRanges` (go/scanner for Go, the tier's
+  tree-sitter grammars for Java, TypeScript, TSX and JavaScript; a template's substitutions are
+  code). Only a file whose text holds such a spelling outside the planned edits is read (on the
+  ladder's 500-file rungs, even all 155 files holding `Inventory`: 36 ms for Java or TypeScript, 0.4
+  ms for Go); a file whose language has no reader, or past 256 KiB for tree-sitter, is named in the
+  closing line as not searched. Strings and comments are never taken by the trial and run no test
+  while they remain: a string's text is the program's choice. `also=strings` (`comments`, ids,
+  `all`) applies them; strings applied run the edited members' tests after the build, which say
+  whether a test expected the old text, and never undo the edit. Each list stops at 40 ("the first
+  40; more not listed"). With nothing left, the closing line says no string or comment writes the
+  name as a use and names only what was not searched: names built at run time, files jk does not
+  read (and those whose strings it does not parse). On the agent bench's Go rename (1 file) the
+  answer had said "Not searched: strings", and the agent grepped, read past another type's
+  `Reserve`, fixed a test's failure message with sed and ran `go test` itself: two or three turns,
+  38k to 62k tokens. A candidate kept for a later `also` reads as the files do after the rename
+  (`settled`): on a line the rename edited its columns move with the edits before it.
 - TypeScript and JavaScript (branch `tk-ts-exact`, JK-QT4XD): the same engine on the TypeScript
   host's exact facts (`docs/design/typescript.md` section 8). The build after the edit runs the
   member's type-check on the host when it has one; where it has none, the proof also refuses an
@@ -380,6 +408,7 @@ the answer. The pack owns what only the language knows.
 5. Mentions graded inferred or ambiguous become candidates `c1…`, never edits.
 6. Anchors and strings: the old engine's `RenameText` rules are Java's. They move to the pack
    as a `refactor/candidates` hook later; rename ships without them, and says so in the answer.
+   (Built in the core instead: strings and comments, "Strings and comments" above.)
 
 **What the pack supplies** (a new pack method `refactor/rules`, Java and Go answer from their
 packs):
