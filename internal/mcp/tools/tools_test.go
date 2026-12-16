@@ -70,8 +70,10 @@ var (
 	anyCard = mcptest.Ceiling{Limit: 1_044, Headroom: 32}
 	// listingCeiling is the default tools/list reply, paid on every turn. Lowered
 	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes), and with
-	// the cards' wording (2,608).
-	listingCeiling = mcptest.Ceiling{Limit: 2_808, Headroom: 200}
+	// the cards' wording (2,608). Raised to 3,522 on 2026-12-16: signature first-class; Sonnet
+	// made 0 signature calls behind skill+call and 3 of 3 with its own tool, -21% tokens, -17%
+	// USD on Woodpecker (bench mp-wp6s-adopt) (2,599 to 3,226 bytes where it is listed).
+	listingCeiling = mcptest.Ceiling{Limit: 3_522, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list.
