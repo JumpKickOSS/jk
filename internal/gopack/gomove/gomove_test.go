@@ -432,3 +432,83 @@ func (i *Inventory) All() []catalog.SKU {
 		})
 	}
 }
+
+// TestMoveThroughALink moves in a module reached through a symbolic link (macOS's temporary
+// directories are such a link, /var to /private/var): the go command resolves the link when its
+// working directory is not spelled as PWD says, and the answer must still be in the caller's
+// paths, relative to the root it was given.
+func TestMoveThroughALink(t *testing.T) {
+	goBin := needGo(t)
+	for _, c := range []struct {
+		name string
+		// rootLink, dirLink: whether Root and Dir are spelled through the link.
+		rootLink, dirLink bool
+		file              bool
+	}{
+		{name: "a type, root and member through the link", rootLink: true, dirLink: true},
+		{name: "a file, root and member through the link", rootLink: true, dirLink: true, file: true},
+		{name: "a type, the root through the link, the member resolved", rootLink: true},
+		{name: "a type, the root resolved, the member through the link", dirLink: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			real := t.TempDir()
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(real, link); err != nil {
+				t.Skipf("no symbolic links here: %v", err)
+			}
+			writeTree(t, real, with(shop, map[string]string{"inventory/fmt.go": "package inventory\n\n// Label is a label.\nfunc Label() string { return \"inv\" }\n"}))
+			spell := func(viaLink bool) string {
+				if viaLink {
+					return link
+				}
+				return real
+			}
+			ld := Loader{GoBin: goBin, Env: testEnv, Root: spell(c.rootLink), Dir: spell(c.dirLink)}
+			var ch *Change
+			var err error
+			if c.file {
+				ch, err = MoveFile(context.Background(), ld, "inventory/fmt.go", "labels/fmt.go")
+			} else {
+				ch, err = MoveType(context.Background(), ld, invSym, "inventory/inventory.go", "stock.Inventory")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var paths []string
+			for _, e := range ch.Edits {
+				paths = append(paths, e.Path)
+			}
+			for _, m := range ch.Moves {
+				paths = append(paths, m.From, m.To)
+			}
+			for _, n := range ch.Creates {
+				paths = append(paths, n.Path)
+			}
+			paths = append(paths, ch.Deletes...)
+			if len(paths) == 0 {
+				t.Fatalf("an empty change: %+v", ch)
+			}
+			for _, p := range paths {
+				if filepath.IsAbs(p) || strings.HasPrefix(p, "../") || strings.Contains(p, "private") {
+					t.Errorf("path %q is not relative to the root %s", p, ld.Root)
+				}
+			}
+			applyChange(t, ld.Root, ch)
+			want := "stock/inventory.go"
+			if c.file {
+				want = "labels/fmt.go"
+			}
+			if _, err := os.Stat(filepath.Join(real, filepath.FromSlash(want))); err != nil {
+				t.Errorf("%s not there after the move: %v (change %+v)", want, err, ch)
+			}
+			for _, args := range [][]string{{"vet", "./..."}, {"build", "./..."}} {
+				cmd := exec.Command(goBin, args...)
+				cmd.Dir = real
+				cmd.Env = append(os.Environ(), testEnv...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("go %s after the move: %v\n%s\nchange: %+v", args[0], err, out, ch)
+				}
+			}
+		})
+	}
+}

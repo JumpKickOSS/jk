@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -36,6 +37,13 @@ import (
 // Loader is how the module's packages are read: the member's go binary, environment, build flags
 // and tags, the workspace root (the answer's paths are relative to it) and the member's
 // directory (its module).
+//
+// Paths take one form: the root's, as the caller spells it, links and all. The member's
+// directory is first spelled under the root (respelled: it may come through a link the root does
+// not, or the other way round), and the go command runs there with PWD naming it, so every path
+// it reports shares the root's spelling (it otherwise resolves every link, as os.Getwd does when
+// PWD names another directory: macOS's /var is /private/var). Directories are compared as files,
+// never as strings.
 type Loader struct {
 	GoBin      string
 	Env        []string
@@ -121,6 +129,9 @@ func (ld Loader) mainModules(ctx context.Context) (map[string]string, error) {
 	cmd := exec.CommandContext(ctx, goBin, "list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
 	cmd.Dir = ld.Dir
 	cmd.Env = ld.env()
+	if runtime.GOOS != "windows" {
+		cmd.Env = append(cmd.Env, "PWD="+ld.Dir) // as go/packages sets it for its own go list
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -141,6 +152,7 @@ func (ld Loader) mainModules(ctx context.Context) (map[string]string, error) {
 
 // load reads every package of the workspace's main modules with its tests, from source.
 func (ld Loader) load(ctx context.Context) (*module, error) {
+	ld = ld.respelled()
 	mods, err := ld.mainModules(ctx)
 	if err != nil {
 		return nil, err
@@ -167,7 +179,7 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 				return nil, refuse("%s does not compile here (%s), so its uses cannot be read.\nTry: jk build, fix what it reports, and ask again.", p.PkgPath, e.Msg)
 			}
 		}
-		if p.Module != nil && p.Module.Main && filepath.Clean(p.Module.Dir) == filepath.Clean(ld.Dir) {
+		if p.Module != nil && p.Module.Main && sameDir(p.Module.Dir, ld.Dir) {
 			m.modPath, m.modDir = p.Module.Path, p.Module.Dir
 		}
 		u := &unit{pkg: p, files: map[string]*ast.File{}}
@@ -199,7 +211,7 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 	slices.Sort(m.ignored)
 	if m.modPath == "" {
 		for p, d := range mods {
-			if filepath.Clean(d) == filepath.Clean(ld.Dir) {
+			if sameDir(d, ld.Dir) {
 				m.modPath, m.modDir = p, d
 			}
 		}
@@ -208,6 +220,44 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 		return nil, fmt.Errorf("no module at %s", ld.Dir)
 	}
 	return m, nil
+}
+
+// respelled is ld with Dir spelled under Root when it is the same directory as one under Root
+// with links resolved; else ld as it is.
+func (ld Loader) respelled() Loader {
+	if ld.Root == "" || inside(ld.Root, ld.Dir) {
+		return ld
+	}
+	root, err := filepath.EvalSymlinks(ld.Root)
+	if err != nil {
+		return ld
+	}
+	dir, err := filepath.EvalSymlinks(ld.Dir)
+	if err != nil || !inside(root, dir) {
+		return ld
+	}
+	r, _ := filepath.Rel(root, dir)
+	ld.Dir = filepath.Join(ld.Root, r)
+	return ld
+}
+
+// inside reports whether path p is dir or under it, as spelled.
+func inside(dir, p string) bool {
+	r, err := filepath.Rel(dir, p)
+	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) && !filepath.IsAbs(r)
+}
+
+// sameDir reports whether a and b name one directory, however each is spelled.
+func sameDir(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	sa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	sb, err := os.Stat(b)
+	return err == nil && os.SameFile(sa, sb)
 }
 
 // read is the bytes of file fn, read once.
