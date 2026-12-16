@@ -156,8 +156,6 @@ type sigPlan struct {
 	// unnamed is the declarations a use may implement without naming them (a lambda), which a
 	// failed proof names as what may have failed it.
 	unnamed []sigSite
-	// lines is, by file, the lines of the declarations and calls edited.
-	lines map[string][]int
 	// uses is, by family id and file, how many exact uses (not its declarations) it had: the
 	// proof expects the same after. siblings is the same of the other declarations of a family
 	// member's name in its type (its overloads), which the change must leave theirs.
@@ -227,7 +225,6 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
 					}
 					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was", p.address)
-					pr.untested = !r.Check
 					return pr, nil
 				}
 			}
@@ -246,8 +243,8 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
 			}
 			// Every package the change reaches compiled, tests included, and every call was edited:
-			// that is the proof. Tests run only when asked.
-			return proof{ok: true, untested: !r.Check, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), p.address)}, nil
+			// that is the proof. Tests run only when asked (trial.tests).
+			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), p.address)}, nil
 		}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {
@@ -260,7 +257,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 		}
 		return "", err
 	}
-	return out.render(p.summaryLines(), nil, start, "", p.done(r.Check, out.testsCut)), nil
+	return out.render(p.summaryLines(out.edited), nil, start, "", p.done()), nil
 }
 
 // sigAddresses is the functions an address names: one, or several separated by commas (outside
@@ -393,7 +390,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		addrs = append(addrs, a.address)
 	}
 	p := &sigPlan{address: strings.Join(addrs, ", "), root: root, edits: map[string][]Edit{}, uses: map[string]map[string]int{},
-		siblings: map[string]map[string]int{}, lines: map[string][]int{}, g: g, sc: sc, rules: rules, form: form}
+		siblings: map[string]map[string]int{}, g: g, sc: sc, rules: rules, form: form}
 	if p.rules == nil {
 		p.rules = func(string) *protocol.RefactorRules { return nil }
 	}
@@ -657,7 +654,6 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			}
 			if fe.list(ranges, c.c.Open, c.c.Close, c.c.Open, args, false, false) {
 				p.calls++
-				p.lines[path] = append(p.lines[path], c.u.e.Span.Start.Line)
 			}
 		}
 		for _, d := range docs {
@@ -672,7 +668,6 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			}
 			if fe.list(ranges, d.c.Open, d.c.Close, d.c.Open, texts, false, false) {
 				p.docs++
-				p.lines[path] = append(p.lines[path], d.u.e.Span.Start.Line)
 			}
 		}
 		for i, l := range rd.lists {
@@ -706,7 +701,6 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			}
 			if fe.list(ranges, l.Open, l.Close, l.Insert, texts, l.Whole, l.Bare) {
 				p.decls++
-				p.lines[path] = append(p.lines[path], d.e.Span.Start.Line)
 			}
 		}
 		if len(unseen) > 0 {
@@ -1281,7 +1275,7 @@ func (p *sigPlan) prove(g *graph.Graph) (bool, string) {
 	return true, ""
 }
 
-func (p *sigPlan) summaryLines() []string {
+func (p *sigPlan) summaryLines(edited []string) []string {
 	var heads []string
 	for _, t := range p.targets {
 		var texts []string
@@ -1316,20 +1310,7 @@ func (p *sigPlan) summaryLines() []string {
 	if len(p.with) > 0 {
 		out = append(out, fmt.Sprintf("Changed as overrides of the above: %s.", strings.Join(p.with, ", ")))
 	}
-	paths := make([]string, 0, len(p.edits))
-	for path := range p.edits {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
-	for _, path := range paths {
-		ls := slices.Clone(p.lines[path])
-		slices.Sort(ls)
-		var lines []string
-		for _, l := range slices.Compact(ls) {
-			lines = append(lines, strconv.Itoa(l))
-		}
-		out = append(out, "  "+path+":"+strings.Join(lines, ","))
-	}
+	out = append(out, edited...)
 	if len(p.threaded) > 0 {
 		out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", strings.Join(p.threaded, ", ")))
 	}
@@ -1350,18 +1331,10 @@ func (p *sigPlan) summaryLines() []string {
 	return out
 }
 
-// done is the closing line of a kept change: what is left, if anything; what was not run (the
-// tests, unless asked: the compile of every package the change reaches is its proof); and what
-// was not searched.
-func (p *sigPlan) done(checked, cut bool) string {
+// done is the closing line of a kept change: what is left, if anything, and what was not searched.
+// What was not run is said with the proof (testsNotRun).
+func (p *sigPlan) done() string {
 	const unsearched = " Not searched: calls by a name built at run time or through apply/bind, files jk does not read."
-	notRun := " Not run: the tests (" + p.form.Affected() + " runs those the change affects)."
-	switch {
-	case checked && cut:
-		notRun = " Not run to the end: the tests above (" + p.form.Affected() + " runs them)."
-	case checked:
-		notRun = ""
-	}
 	var left []string
 	if len(p.notDone) > 0 {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
@@ -1373,9 +1346,9 @@ func (p *sigPlan) done(checked, cut bool) string {
 		left = append(left, "regenerating the generated files above")
 	}
 	if len(left) == 0 {
-		return "Nothing is left: the compiler finds every declaration and call it found before, each edited." + notRun + unsearched
+		return "Nothing is left: the compiler finds every declaration and call it found before, each edited." + unsearched
 	}
-	return "Left: " + strings.Join(left, "; ") + "." + notRun + unsearched
+	return "Left: " + strings.Join(left, "; ") + "." + unsearched
 }
 
 // notDoneLines lists the uses the change did not edit, under head.

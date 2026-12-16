@@ -666,8 +666,13 @@ func TestRefactorPassesThrough(t *testing.T) {
 	if res.IsError || !strings.HasSuffix(res.Text, "The task is done.\n") {
 		t.Fatalf("%+v", res)
 	}
-	if got := f.reqs[0]; got.Op != "rename" || got.Also != "c1,c3" || !got.Check || got.Goal != "rename total" || got.Dir != r.dir {
+	// The compile proves a rename: tests run only when asked (or while uses matched by name remain).
+	if got := f.reqs[0]; got.Op != "rename" || got.Also != "c1,c3" || got.Check || got.Goal != "rename total" || got.Dir != r.dir {
 		t.Errorf("request %+v", got)
+	}
+	c.Tool("rename", map[string]any{"goal": "rename total", "address": "Shop.total", "to": "sum", "check": true, "dir": r.dir})
+	if got := f.reqs[len(f.reqs)-1]; !got.Check {
+		t.Errorf("check=true not passed: %+v", got)
 	}
 	// signature takes the new parameters as a list, each item whole (a type may hold commas).
 	for _, tc := range []struct {

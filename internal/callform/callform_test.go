@@ -19,7 +19,7 @@ func TestForms(t *testing.T) {
 		{"find of no name", func(f Form) string { return f.Find("", Arg{"kind", Bare("method")}) }, "find(kind=method)", "jk code find '*' --kind method"},
 		{"tests", func(f Form) string { return f.Tests([]string{"a/b#TestX", "c"}) }, `build(kind=test, tests=["a/b#TestX","c"])`, "jk test -S a/b#TestX,c"},
 		{"a test with a space", func(f Form) string { return f.Tests([]string{"x#it works"}) }, `build(kind=test, tests=["x#it works"])`, "jk test -S 'x#it works'"},
-		{"affected", Form.Affected, "build()", "jk test"},
+		{"every test", Form.AllTests, "build()", "jk test"},
 		{"await", func(f Form) string { return f.Await(7) }, "build(jid=7)", ""},
 		{"also", func(f Form) string { return f.Also("c1,c2") }, `also="c1,c2"`, "--also c1,c2"},
 		{"also's name", Form.AlsoName, "also", "--also"},

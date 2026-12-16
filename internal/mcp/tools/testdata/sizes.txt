@@ -1,4 +1,4 @@
-default tools/list 2606 bytes (pinned 2534), every tool 15458 bytes; build and code 1651 bytes (pinned 1603)
+default tools/list 2599 bytes (pinned 2527), every tool 15451 bytes; build and code 1651 bytes (pinned 1603)
 * skill              card  299  description 107
 * call               card  225  description  76
   status             card  185  description  67
@@ -22,7 +22,7 @@ default tools/list 2606 bytes (pinned 2534), every tool 15458 bytes; build and c
   config             card  290  description  45
   toolchain          card  526  description 124
 * usages             card  763  description 133
-* rename             card  677  description 153
+* rename             card  670  description 146
   query              card  445  description 140
   read               card  505  description 136
   find               card  545  description 124
@@ -33,5 +33,5 @@ default tools/list 2606 bytes (pinned 2534), every tool 15458 bytes; build and c
   signature          card  724  description 335
   code               card 1012  description 342
 as jkd wires it (no app backend; rename and delete): 28 tools (skill, call, status, cancel, bind, project, history, flaky, slowest, diagnostics, details, build, publish, why, outdated, update, graph, deps, workspace, config, toolchain, usages, rename, query, read, find, delete, code)
-as jkd wires it: default tools/list 2606 bytes (pinned 2534), every tool 12162 bytes, instructions 930 bytes (pinned 896)
+as jkd wires it: default tools/list 2599 bytes (pinned 2527), every tool 12155 bytes, instructions 930 bytes (pinned 896)
 as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list 1409 bytes (pinned 1361), no instructions

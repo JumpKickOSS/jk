@@ -116,7 +116,7 @@ func TestPlanInComments(t *testing.T) {
 	if got := candidateSummary(p.Candidates); !slices.Equal(got, want) {
 		t.Errorf("candidates\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
-	if s := strings.Join(p.summaryLines(), "\n"); !strings.Contains(s, "1 doc comment opening with the name") || !strings.Contains(s, "In comments, not edited (1):\n  c1 comment p/Box.x:3") {
+	if s := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(s, "1 doc comment opening with the name") || !strings.Contains(s, "In comments, not edited (1):\n  c1 comment p/Box.x:3") {
 		t.Errorf("answer:\n%s", s)
 	}
 }

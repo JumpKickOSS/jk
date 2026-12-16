@@ -23,9 +23,20 @@ from the design below:
   compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
   (`RenameMentions`) and package renames are not built and are refused with that said; type moves
   are built for Go (below) and refused for the other languages.
-- `check` runs the edited members' tests. They are not part of the proof (a test may be red for a
-  reason the rename did not cause): a rename whose tests fail is kept, with their verdict. There is
-  no guard run.
+- The compile is a rename's or a move's whole proof (JK-03WWZ): either changes no behaviour the
+  compiler does not see, so no test runs, and the answer ends its proof line with "Tests not run: a
+  rename needs only the proof above; build() runs them." (`testsNotRun`, the one rule for rename,
+  file and type moves, anchors and the MCP move). While uses matched by name only remain (the trial's
+  candidates, a symbol's comments excepted), the edited members' tests run under the 90 s deadline and choose
+  between the attempts (below), and the answer says why they ran; `check` runs them whatever
+  remains. They are not part of the proof (a test may be red for a reason the rename did not
+  cause): a rename whose tests fail is kept, with their verdict. There is no guard run. Measured
+  before: a rename of `StringUtils.isEmpty` on commons-lang took 92 s, of which 81 s were its 95,939
+  tests, for what the 10 s compile had proven.
+- A kept refactoring's answer shows its changed lines as they now read (`  path:line  text`, the
+  line numbered as the file now reads) when they fit in 2,000 bytes, the tools/list a client naming
+  build and code pays on every turn; past that, each file's line numbers (`editedLines`). An agent
+  read the files a 13-edit rename changed again before building; a 96-edit one it searched once.
 - A use the compiler did not bind (graded `inferred` or `ambiguous`) is a candidate even in a file
   with exact facts (a TypeScript string key, the new name a re-export gives, a dynamic Groovy call),
   never a planned edit, and the proof does not expect it (branch `tk-ts-exact`).
@@ -120,8 +131,11 @@ from the design below:
   and a function nothing in the workspace calls (called by name at run time, as net/rpc's server
   methods are). A function given the parameter passes it where its body passed the placeholder.
   The proof is the check build (every dependent package compiled, tests included, none run);
-  `check` also runs the affected tests within 90 s, cancelled past it with what proves nothing
-  said. The answer ends `Nothing is left: … Not run: the tests … Not searched: …` or `Left: …`
+  `check` also runs the edited members' tests within 90 s, cancelled past it with what proves
+  nothing said. A change of parameters may change behaviour, but no sound selection of the tests
+  it reaches exists yet (the graph's impact knows no resource or name a test reads at run time), so
+  without `check` the proof line ends "Tests not run: a change of parameters may change behaviour;
+  build() runs them." The answer ends `Nothing is left: … Not searched: …` or `Left: …`
   (placeholder calls in functions that could take the parameter; generated files to
   regenerate). Rejected: propagating by default (it rewrites handlers' and RPC methods'
   contracts the compiler accepts but a runtime calls by name); inferring interface
@@ -200,7 +214,7 @@ that has some), so the proof
 holds what the project's type-check would say of the edited tree relative to the tree before; a
 project with no type-check step is type-checked all the same. After the pack's proof, the graph's
 check runs as after a build (the compiler's references are the planned ones). Proven: the change is
-kept, with no build and no tests. Refuted: every file is restored, and the host takes back its
+kept, with no build (tests as after a build: only while uses matched by name only remain, or asked). Refuted: every file is restored, and the host takes back its
 programs of the tree before, so the attempt with the uses matched by name is proven from them too.
 Unknown: the check build proves it, as without the pack.
 

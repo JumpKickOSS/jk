@@ -2461,8 +2461,8 @@ the syntactic tier (syntax only; a receiver's type is never checked, the exact t
   `TestJavaRenameFollowsItsTemplateAndListsComments`, `TestPlanTemplateUses`, `TestPlanInComments`).
 - A rename in one call (JK-0QA07, `internal/refactor/trial.go`), for a symbol and an anchor alike:
   the proof is the check build and the compiler's references (a symbol) or the graph read again
-  (an anchor). When the planned edits fail it, or with `check` their tests fail, and candidates
-  remain, the rename writes them with every candidate and tries once more; it keeps that (listing
+  (an anchor). When the planned edits fail it, or their tests fail (they run while candidates
+  remain, or with `check`), and candidates remain, the rename writes them with every candidate and tries once more; it keeps that (listing
   each site it took by name) when it proves and its tests pass or fail fewer of the same, else the
   planned edits with their test verdict. Only a failed proof restores every file, saying why both
   attempts failed. A rename proven and passing first time costs one proof. A TypeScript string literal type naming a property (an indexed access's key, a type
@@ -2629,7 +2629,9 @@ Not done:
   member without exact facts for its content, a library override, a clash in the owner or a
   related type or an edited file's imports, a reserved word), writes after an undo record, builds
   again and proves the compiler's references are the planned ones, else restores every file;
-  `check` runs the edited members' tests; name matches no compiler saw are candidates for `also`.
+  no test runs (the compile is a rename's proof, JK-03WWZ) unless name matches no compiler saw
+  remain or `check` asks; those matches are candidates for `also`. A small edit set's answer shows
+  the changed lines as they now read.
   Delete refuses with every use, an override, an entry name or a non-inert annotation, else cuts
   the declaration with its comment lines. The language's rules are descriptor data
   (`protocol.RefactorRules`). Tests: `TestJavaRefactor` (9 cases), `TestGoRefactor`, the

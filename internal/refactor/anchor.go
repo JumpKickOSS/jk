@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -225,32 +224,19 @@ func verbOf(rel string) string {
 	return "read"
 }
 
-// lines is the answer's body: counts, each edited file with its lines, candidates.
-func (p *anchorPlan) lines() []string {
+// lines is the answer's body: counts, the edited files (editedLines), candidates.
+func (p *anchorPlan) lines(edited []string) []string {
 	n := p.defs + p.uses
 	out := []string{fmt.Sprintf("Renamed %s to %s: %d edit%s in %d file%s (%d where it is set, %d where it is read).",
 		p.Address, p.To, n, plural(n), len(p.Edits), plural(len(p.Edits)), p.defs, p.uses)}
-	paths := make([]string, 0, len(p.Edits))
-	for path := range p.Edits {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
-	for _, path := range paths {
-		var ls []string
-		for _, e := range p.Edits[path] {
-			if l := strconv.Itoa(e.Span.Start.Line); !slices.Contains(ls, l) {
-				ls = append(ls, l)
-			}
-		}
-		out = append(out, "  "+path+":"+strings.Join(ls, ","))
-	}
+	out = append(out, edited...)
 	return append(out, candidateLines(p.Candidates)...)
 }
 
 // renameAnchor is the rename tool for an anchor (id, from the address): plan from the graph,
 // write with an undo record, prove from the graph after the edits, and run the edited members'
-// tests when asked. A failed proof undoes every file. No build runs before or after: the facts
-// are the extractors', not a compiler's.
+// tests when asked or while uses matched by name only remain. A failed proof undoes every file. No
+// build runs before or after: the facts are the extractors', not a compiler's.
 func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id string) (string, error) {
 	start := time.Now()
 	v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
@@ -305,7 +291,7 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 	if len(out.taken) > 0 {
 		p.Candidates = nil
 	}
-	said := p.lines()
+	said := p.lines(out.edited)
 	if err := writePending(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}

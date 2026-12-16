@@ -119,7 +119,8 @@ func candidateRows(cs []Candidate) []string {
 // language and file kind (.env, compose, Go, a Go test's Setenv, TypeScript through a parameter);
 // the places that only name it (a string, a key, a README: inferred) and every other whole-word
 // spelling (a comment, a file no extractor reads) are candidates; a longer name that starts alike
-// is neither. The graph after the edits proves it, with no build; also applies the candidates.
+// is neither. The graph after the edits proves it, with no build; the tests run, as uses matched by
+// name only remain; also applies the candidates.
 func TestRenameAnchorEditsEveryBoundSite(t *testing.T) {
 	root := writeTree(t, polyglot)
 	g := diskGraphs{t: t, root: root, members: []graphsvc.Member{{Dir: "svc"}, {Dir: "web"}}}
@@ -135,6 +136,7 @@ func TestRenameAnchorEditsEveryBoundSite(t *testing.T) {
 		"Matched by name only, not edited (5):",
 		"  c1 inferred README.md:3", "  c2 text notes.txt:1", "  c3 text svc/config.go:8", "  c4 inferred svc/config.go:11", "  c5 inferred web/test/config.test.ts:2",
 		"Checked by JumpKick: the graph after the edits sets or reads env:SHOP_HTTP_TIMEOUT_MS at every planned site and env:SHOP_TIMEOUT_MS nowhere",
+		"The tests ran, as uses matched by name only remain, which the compile does not prove.",
 	} {
 		if !strings.Contains(res.Text, want) {
 			t.Errorf("answer lacks %q", want)
@@ -167,14 +169,16 @@ func TestRenameAnchorEditsEveryBoundSite(t *testing.T) {
 	}
 }
 
-// noJobs fails a test that builds: an anchor rename runs no build.
+// noJobs fails a test that builds: an anchor rename runs no build (only tests).
 type noJobs struct {
 	tools.Jobs
 	t *testing.T
 }
 
 func (j noJobs) Submit(ctx context.Context, spec tools.JobSpec) (int64, error) {
-	j.t.Errorf("a build was submitted: %+v", spec)
+	if spec.Kind != "test" {
+		j.t.Errorf("a build was submitted: %+v", spec)
+	}
 	return 1, nil
 }
 func (j noJobs) Wait(ctx context.Context, id int64) error { return nil }

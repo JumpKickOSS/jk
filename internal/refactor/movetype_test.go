@@ -67,7 +67,7 @@ func TestMoveType(t *testing.T) {
 		isErr  bool
 	}{
 		{"moved and proven", moves, answer, []testRun{{status: "succeeded"}, {status: "succeeded"}},
-			[]string{"Moved p.Sq to q.Sq: 2 edits, 4 files changed.", "With it: nothing else.", "  q/Sq.x:1 (from p/Sq.x)", "  p/Use.x:2", "  q/doc.x (new)", "  p/Gone.x (deleted: nothing left in it)", "Checked by JumpKick: build #8 of the workspace root passed"},
+			[]string{"Moved p.Sq to q.Sq: 2 edits, 4 files changed.", "With it: nothing else.", "  q/Sq.x:1  package q", "  q/Sq.x (from p/Sq.x)", "  p/Use.x:2  class Use { q.Sq s; }", "  q/doc.x (new)", "  p/Gone.x (deleted: nothing left in it)", "Checked by JumpKick: build #8 of the workspace root passed"},
 			map[string]string{"p/Sq.x": "", "q/Sq.x": "package q\nclass Sq {}\n", "p/Use.x": "package p\nclass Use { q.Sq s; }\n", "q/doc.x": "package q\n", "p/Gone.x": ""}, false},
 		{"the build fails: restored", moves, answer, []testRun{{status: "succeeded"}, {status: "failed"}, {status: "succeeded"}},
 			[]string{"Nothing was kept: after the move the build failed, so every file was restored."},

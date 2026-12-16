@@ -187,8 +187,8 @@ func TestPlanSignatureOverloads(t *testing.T) {
 			if !slices.Equal(nd, tc.notDone) {
 				t.Errorf("not done %q, want %q", nd, tc.notDone)
 			}
-			if tc.summary != "" && p.summaryLines()[0] != tc.summary {
-				t.Errorf("summary %q, want %q", p.summaryLines()[0], tc.summary)
+			if tc.summary != "" && p.summaryLines(nil)[0] != tc.summary {
+				t.Errorf("summary %q, want %q", p.summaryLines(nil)[0], tc.summary)
 			}
 			if len(p.siblings) != 2 {
 				t.Errorf("overloads counted for the proof: %v", p.siblings)

@@ -94,7 +94,7 @@ func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphs
 	touched = append(touched, slices.Collect(maps.Keys(creates))...)
 	ms := members(own.Members, touched)
 	var failed *tools.Run
-	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, creates: creates, deletes: deletes,
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, creates: creates, deletes: deletes, move: true,
 		prove: func(ctx context.Context, written map[string][]Edit, _ []Candidate) (proof, error) {
 			run, err := e.build(ctx, r, ms)
 			if err != nil {
@@ -116,7 +116,7 @@ func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphs
 		}
 		return "", err
 	}
-	body := typeMoveSummary(r.Address, r.To, edits, moves, creates, deletes, res.Notes)
+	body := typeMoveSummary(r.Address, r.To, edits, moves, creates, deletes, res.Notes, out.edited)
 	if err := writePending(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Said: body, At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the move's answer", "err", err)
 	}
@@ -143,9 +143,9 @@ func orRootAll(ms []string) []string {
 	return out
 }
 
-// typeMoveSummary is a type move's answer body: what moved where, the pack's notes, and each file
-// with the lines edited (a moved file under its new path), written new or deleted.
-func typeMoveSummary(address, to string, edits map[string][]Edit, moves []Move, creates map[string]string, deletes []string, notes []string) []string {
+// typeMoveSummary is a type move's answer body: what moved where, the pack's notes, the edited
+// files (editedLines), and each file moved (from where), written new or deleted.
+func typeMoveSummary(address, to string, edits map[string][]Edit, moves []Move, creates map[string]string, deletes []string, notes, edited []string) []string {
 	n := 0
 	for _, es := range edits {
 		n += len(es)
@@ -158,28 +158,10 @@ func typeMoveSummary(address, to string, edits map[string][]Edit, moves []Move, 
 	}
 	out := []string{fmt.Sprintf("Moved %s to %s: %d edit%s, %d file%s changed.", address, to, n, plural(n), files, plural(files))}
 	out = append(out, notes...)
-	moved := map[string]string{}
-	for _, m := range moves {
-		moved[m.From] = m.To
-	}
+	out = append(out, edited...)
 	var lines []string
-	for p, es := range edits {
-		var ls []string
-		for _, e := range es {
-			if l := fmt.Sprint(e.Span.Start.Line); !slices.Contains(ls, l) {
-				ls = append(ls, l)
-			}
-		}
-		if to, ok := moved[p]; ok {
-			lines = append(lines, "  "+to+":"+strings.Join(ls, ",")+" (from "+p+")")
-			continue
-		}
-		lines = append(lines, "  "+p+":"+strings.Join(ls, ","))
-	}
 	for _, m := range moves {
-		if _, ok := edits[m.From]; !ok {
-			lines = append(lines, "  "+m.To+" (from "+m.From+")")
-		}
+		lines = append(lines, "  "+m.To+" (from "+m.From+")")
 	}
 	for p := range creates {
 		lines = append(lines, "  "+p+" (new)")

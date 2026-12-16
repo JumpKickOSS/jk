@@ -13,7 +13,7 @@ import (
 // A pack whose exact tier keeps the compiler state of its last answer can prove a refactoring's
 // change in place of the member's build (protocol.RefactorRules.Proves): once the change is written
 // it compares the tree after with that state, which was the tree before. A change it proves is kept
-// with no build and no tests; one it refutes is restored; one it cannot tell is proven by the build,
+// with no build; one it refutes is restored; one it cannot tell is proven by the build,
 // as without it. Only a change of one member's files is asked: a build of several members also
 // builds what one reads of another (its compiled output), which no one member's compiler state holds.
 
@@ -39,7 +39,7 @@ func (e *Engine) packProof(ctx context.Context, dir, member, pack, what string, 
 		}
 		e.log.Info("refactor: the pack's proof failed, building", "pack", pack, "err", err)
 	case pr.Verdict == protocol.ProofProven:
-		return proof{ok: true, untested: true, checked: pr.Said}, true
+		return proof{ok: true, checked: pr.Said}, true
 	case pr.Verdict == protocol.ProofRefuted:
 		return proof{fail: failure{why: "after " + what + " " + pr.Why}}, true
 	default:

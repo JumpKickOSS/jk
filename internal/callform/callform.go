@@ -96,8 +96,8 @@ func (f Form) Tests(ids []string) string {
 	return "build(kind=test, tests=" + mcpValue(ids) + ")"
 }
 
-// Affected builds and runs the tests a change affects.
-func (f Form) Affected() string {
+// AllTests builds and runs the tests: every one whose inputs changed, the others replayed.
+func (f Form) AllTests() string {
 	if f == CLI {
 		return "jk test"
 	}

@@ -28,7 +28,7 @@ func TestJavaCodeVerbs(t *testing.T) {
 	if r := e.jk(dir, "code", "find", "*", "-I", "Shape"); r.code != 0 || !strings.Contains(r.stdout, "Square") || !strings.Contains(r.stdout, "Circle") {
 		t.Errorf("jk code find -I Shape: %s", r)
 	}
-	r := e.jk(dir, "code", "rename", "Square.grow", "doubled", "--no-check")
+	r := e.jk(dir, "code", "rename", "Square.grow", "doubled")
 	if r.code != 0 || !strings.Contains(r.stdout, "Renamed Square.grow to doubled") {
 		t.Fatalf("jk code rename: %s", r)
 	}
@@ -74,7 +74,8 @@ public final class Sums {
 		t.Errorf("an instance method: %s", r)
 	}
 	r := e.jk(dir, "code", "move", "Area.of", "Sums")
-	if r.code != 0 || !strings.Contains(r.stdout, "Moved Area.of to") || !strings.Contains(r.stdout, "Checked by JumpKick") {
+	if r.code != 0 || !strings.Contains(r.stdout, "Moved Area.of to") || !strings.Contains(r.stdout, "Checked by JumpKick") ||
+		!strings.Contains(r.stdout, "Tests not run: a move needs only the proof above; jk test runs them.") {
 		t.Fatalf("jk code move: %s", r)
 	}
 	area, sums, gallery := read("api/src/main/java/shapes/api/Area.java"), read("api/src/main/java/shapes/api/Sums.java"), read("impl/src/main/java/shapes/impl/Gallery.java")

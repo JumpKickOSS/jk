@@ -60,7 +60,7 @@ func (f *fakeProver) Prove(_ context.Context, _, _, _ string, ch protocol.Change
 	return f.proof, f.err
 }
 
-// A proven change is kept untested with what the pack said; a refuted one fails with the pack's
+// A proven change is kept with what the pack said; a refuted one fails with the pack's
 // reason after what was done; one the pack cannot tell, or that it fails to answer, is left to the
 // build. The change goes to the pack in path order, edits as they are and moves after them.
 func TestPackProof(t *testing.T) {
@@ -89,7 +89,7 @@ func TestPackProof(t *testing.T) {
 			if decided != c.decided || pr.ok != c.ok {
 				t.Fatalf("packProof = %+v %v, want decided %v ok %v", pr, decided, c.decided, c.ok)
 			}
-			if c.ok && (!pr.untested || pr.checked != c.said) {
+			if c.ok && pr.checked != c.said {
 				t.Errorf("proven: %+v", pr)
 			}
 			if c.decided && !c.ok && pr.fail.why != c.said {

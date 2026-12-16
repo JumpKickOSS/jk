@@ -312,7 +312,7 @@ func goMoveFile(t *testing.T, e *env) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	r := e.jk(dir, "code", "rename", "file:calc/calc.go", "arith.go", "--no-check")
+	r := e.jk(dir, "code", "rename", "file:calc/calc.go", "arith.go")
 	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/calc.go to calc/arith.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
 		t.Fatalf("move within the package: %s", r)
 	}
@@ -325,7 +325,7 @@ func goMoveFile(t *testing.T, e *env) {
 	for _, c := range []struct{ from, to, want string }{
 		{"calc/arith.go", "arith_test.go", `"_test.go" would mark a test file`},
 	} {
-		r := e.jk(dir, "code", "rename", "file:"+c.from, c.to, "--no-check")
+		r := e.jk(dir, "code", "rename", "file:"+c.from, c.to)
 		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
 			t.Errorf("move to %s: want a refusal with %q: %s", c.to, c.want, r)
 		}
@@ -333,7 +333,7 @@ func goMoveFile(t *testing.T, e *env) {
 	if _, err := os.Stat(filepath.Join(dir, "calc", "arith.go")); err != nil {
 		t.Fatalf("a refused move moved the file: %v", err)
 	}
-	r = e.jk(dir, "code", "rename", "file:calc/twice.go", "calc/more/twice.go", "--no-check")
+	r = e.jk(dir, "code", "rename", "file:calc/twice.go", "calc/more/twice.go")
 	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/twice.go to calc/more/twice.go") || !strings.Contains(r.stdout, "cmd/tiny/main.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
 		t.Fatalf("move to another package: %s", r)
 	}
@@ -347,7 +347,7 @@ func goMoveFile(t *testing.T, e *env) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	r = e.jk(dir, "code", "rename", "file:calc/gen.go", "gen/gen.go", "--no-check")
+	r = e.jk(dir, "code", "rename", "file:calc/gen.go", "gen/gen.go")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "//go:generate line (line 3)") || !strings.Contains(r.stdout+r.stderr, "Try: move that line") {
 		t.Fatalf("a file with go:generate: want a refusal: %s", r)
 	}
@@ -366,11 +366,11 @@ func goMoveType(t *testing.T, e *env) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
-	r := e.jk(dir, "code", "rename", "calc.Sq", "geo.Square", "--no-check")
+	r := e.jk(dir, "code", "rename", "calc.Sq", "geo.Square")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "a move keeps the type's name (Sq)") {
 		t.Fatalf("a move that renames: want a refusal: %s", r)
 	}
-	r = e.jk(dir, "code", "rename", "calc.Sq", "geo.Sq", "--no-check")
+	r = e.jk(dir, "code", "rename", "calc.Sq", "geo.Sq")
 	for _, w := range []string{"Moved calc.Sq to geo.Sq", "New package geo in geo.", "With it: its method Area.", "With it: its constructor NewSq", "geo/sq.go", "cmd/tiny/main.go", "Checked by JumpKick: build #"} {
 		if r.code != 0 || !strings.Contains(r.stdout, w) {
 			t.Fatalf("type move: want %q: %s", w, r)
@@ -416,9 +416,17 @@ func goRename(t *testing.T, e *env) {
 	if s := read("calc/calc.go"); !strings.Contains(s, "func Plus(a, b int)") {
 		t.Errorf("calc.go:\n%s", s)
 	}
+	// Not asked to check, with nothing matched by name only: the compile is the proof, no test runs,
+	// and the answer says so with the call that runs them.
+	n := len(e.runRecords(t, dir))
 	out, isErr = c.tool("rename", map[string]any{"address": "Shape.Area", "to": "Size", "dir": dir})
-	if isErr {
+	if isErr || !strings.Contains(out, "Tests not run: a rename needs only the proof above; build() runs them.") {
 		t.Fatalf("rename Shape.Area: %s", out)
+	}
+	for _, rec := range e.runRecords(t, dir)[n:] {
+		if rec.Verb == "test" {
+			t.Errorf("a rename not asked to check ran the tests: %+v", rec)
+		}
 	}
 	if s := read("calc/shape.go"); strings.Contains(s, "Area()") || !strings.Contains(s, "func (q Sq) Size() int") || !strings.Contains(s, "s.Size()") {
 		t.Errorf("shape.go:\n%s", s)

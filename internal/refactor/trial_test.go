@@ -196,3 +196,69 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 		})
 	}
 }
+
+// A proven rename runs no test when nothing it left is beyond its proof, and says so with the call
+// that runs them; uses matched by name only, which no compile proves, run the tests and the answer
+// says why; asked (check), they run whatever remains. A change of parameters says it may change
+// behaviour.
+func TestAttemptRunsTestsOnlyWhereTheProofIsShort(t *testing.T) {
+	planned := map[string][]Edit{"a.ts": {{Path: "a.ts", Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}}
+	cands := []Candidate{{ID: "c1", Path: "a.ts", Span: graph.SpanOn(1, 12, 16), Grade: graph.Inferred, Old: "read", New: "value"}}
+	for _, c := range []struct {
+		name  string
+		op    string
+		cands []Candidate
+		check bool
+		jobs  int
+		want  []string
+		not   []string
+	}{
+		{"a rename with nothing left: compile only", "rename", nil, false, 0,
+			[]string{"Checked by JumpKick: build #9 passed (", "). Tests not run: a rename needs only the proof above; build() runs them."}, []string{"Tests of", "tests ran"}},
+		{"a move (a file's, a type's): compile only", "rename:move", nil, false, 0,
+			[]string{"Tests not run: a move needs only the proof above; build() runs them."}, nil},
+		{"a change of parameters: compile only, said to change behaviour", "signature", nil, false, 0,
+			[]string{"Tests not run: a change of parameters may change behaviour; build() runs them."}, nil},
+		{"asked: the tests run, no reason given", "rename", nil, true, 1,
+			[]string{"Tests of the workspace: 3 passed (build #7)."}, []string{"not run", "tests ran"}},
+		{"uses matched by name only: the tests run, and why", "rename", cands, false, 1,
+			[]string{"The tests ran, as uses matched by name only remain, which the compile does not prove. Tests of the workspace: 3 passed (build #7)."}, []string{"not run"}},
+		{"uses matched by name only, asked: no reason given", "rename", cands, true, 1,
+			[]string{" Tests of the workspace: 3 passed (build #7)."}, []string{"not run", "tests ran"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "a.ts"), []byte("read(); x[\"read\"]\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			jobs := &scriptedJobs{}
+			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			r := tools.RefactorRequest{Op: c.op, Address: "Col.read", To: "value", Check: c.check}
+			move := c.op == "rename:move"
+			if move {
+				r.Op = "rename"
+			}
+			out, err := e.attempt(context.Background(), trial{r: r, root: root, members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: c.cands, move: move,
+				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
+					return proof{ok: true, checked: "build #9 passed"}, nil
+				}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs.runs) != c.jobs {
+				t.Errorf("%d test jobs, want %d", len(jobs.runs), c.jobs)
+			}
+			text := out.render(nil, nil, time.Now(), "", "")
+			for _, w := range c.want {
+				if !strings.Contains(text, w) {
+					t.Errorf("lacks %q:\n%s", w, text)
+				}
+			}
+			for _, n := range c.not {
+				if strings.Contains(text, n) {
+					t.Errorf("says %q:\n%s", n, text)
+				}
+			}
+		})
+	}
+}

@@ -199,7 +199,7 @@ func TestNodeTSRename(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "exported")
 		_, before := e.tsHostLog()
-		r := e.jk(dir, "code", "rename", "src/shapes.total", "sumAreas", "--no-check")
+		r := e.jk(dir, "code", "rename", "src/shapes.total", "sumAreas")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/shapes.total to sumAreas: 8 edits in 4 files") ||
 			!strings.Contains(r.stdout, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
 			!strings.Contains(r.stdout, "Nothing is left: the compiler finds no use of the old name") {
@@ -226,7 +226,7 @@ func TestNodeTSRename(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "moved")
 		writeFile(t, filepath.Join(dir, "NOTES.md"), "The shapes live in src/shapes.ts.\n")
-		r := e.jk(dir, "code", "rename", "file:src/shapes.ts", "src/geo/shapes.ts", "--no-check")
+		r := e.jk(dir, "code", "rename", "file:src/shapes.ts", "src/geo/shapes.ts")
 		if r.code != 0 || !strings.Contains(r.stdout, "Moved src/shapes.ts to src/geo/shapes.ts: 5 edits in 3 files.") ||
 			!strings.Contains(r.stdout, "Checked by JumpKick: every import (") || !strings.Contains(r.stdout, ") resolves as before, and the project type-checks: the TypeScript host checked again the ") ||
 			!strings.Contains(r.stdout, "c1 text NOTES.md:1") {
@@ -291,11 +291,11 @@ export const deep = new Link().depth(3) + count(2);
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
 		e.tsHostLogWith(1)
-		r := e.jk(dir, "code", "rename", "Link.depth", "levels", "--no-check")
+		r := e.jk(dir, "code", "rename", "Link.depth", "levels")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed Link.depth to levels: 6 edits in 1 file") || !strings.Contains(r.stdout, "Checked by JumpKick") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
-		r = e.jk(dir, "code", "rename", "src/chain.count", "tally", "--no-check")
+		r = e.jk(dir, "code", "rename", "src/chain.count", "tally")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/chain.count to tally: 3 edits in 1 file") || !strings.Contains(r.stdout, "Checked by JumpKick") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
@@ -317,7 +317,7 @@ export const n = new Col().read() + ctx.read();
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
 		e.tsHostLogWith(1)
-		r := e.jk(dir, "code", "rename", "Col.read", "value", "--no-check")
+		r := e.jk(dir, "code", "rename", "Col.read", "value")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed Col.read to value: 5 edits in 1 file") || !strings.Contains(r.stdout, "Checked by JumpKick") ||
 			strings.Contains(r.stdout, "by name only") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
@@ -328,7 +328,7 @@ export const n = new Col().read() + ctx.read();
 	t.Run("a default export: the importer's own name stays", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "default")
-		r := e.jk(dir, "code", "rename", "describe", "explain", "--no-check")
+		r := e.jk(dir, "code", "rename", "describe", "explain")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed describe to explain") {
 			t.Fatalf("rename: %s", r)
 		}
@@ -339,7 +339,7 @@ export const n = new Col().read() + ctx.read();
 	t.Run("a property read by a string key: the host's proof refuses the rename without the key, so it is taken by name, proven again with no build, and said", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "keyed")
-		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
+		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
 			"Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:", "c1 inferred src/keys.ts:6",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
@@ -368,7 +368,7 @@ export const n = new Col().read() + ctx.read();
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
-		r := e.jk(dir, "code", "rename", "Account.owner", "holder", "--no-check")
+		r := e.jk(dir, "code", "rename", "Account.owner", "holder")
 		t.Logf("rename Account.owner:\n%s", r.stdout)
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
 			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)",
@@ -388,7 +388,7 @@ export const n = new Col().read() + ctx.read();
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
-		r := e.jk(dir, "code", "rename", "Counter.count", "amount", "--no-check")
+		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
 		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}

@@ -34,7 +34,8 @@ func TestEnvAnchorRenameAcrossLanguages(t *testing.T) {
 	c.notify("notifications/initialized")
 	text, isErr := c.tool("rename", map[string]any{"goal": "rename the timeout variable", "address": "env:INV_REQUEST_TIMEOUT_MS", "to": "INV_HTTP_TIMEOUT_MS", "check": false})
 	if isErr || !containsInOrder(text, "Renamed env:INV_REQUEST_TIMEOUT_MS to INV_HTTP_TIMEOUT_MS: 6 edits in 5 files (4 where it is set, 2 where it is read).",
-		"  .env.example:3", "  compose.yaml:6,11", "  svc/internal/settings/settings.go:23", "  svc/internal/settings/settings_test.go:6", "  ui/src/settings.ts:8",
+		"  .env.example:3  INV_HTTP_TIMEOUT_MS=3000", "  compose.yaml:6  - INV_HTTP_TIMEOUT_MS=3000", "  compose.yaml:11  INV_HTTP_TIMEOUT_MS: \"3000\"",
+		"  svc/internal/settings/settings.go:23", "  svc/internal/settings/settings_test.go:6", "  ui/src/settings.ts:8",
 		"Matched by name only, not edited (", "text svc/internal/settings/settings.go:17", "Checked by JumpKick: the graph after the edits") {
 		t.Fatalf("MCP rename of the variable:\n%s", text)
 	}

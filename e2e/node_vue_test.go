@@ -95,7 +95,7 @@ func TestNodeVueComponents(t *testing.T) {
 		t.Errorf("usages of the component: %s", r)
 	}
 
-	r := e.jk(dir, "code", "rename", "ApiClient.getRepo", "fetchRepo", "--no-check")
+	r := e.jk(dir, "code", "rename", "ApiClient.getRepo", "fetchRepo")
 	if r.code != 0 {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}

@@ -100,16 +100,23 @@ question about; a question there indexes it, and later CI builds keep it fresh.
 
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. `rename` edits every use the compiler
-bound, runs the edited members' tests, and lists uses no compiler saw as `c1, c2, …` to apply with
-`--also` / `also=`. When the build or the tests fail without them, it tries once more with them all
-and keeps that if it builds and its tests pass or fail less, naming each one it edited by name.
-Nothing is kept only when neither builds; failing tests keep the rename and show their verdict. Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
+bound and lists uses no compiler saw as `c1, c2, …` to apply with `--also` / `also=`. A rename or a
+move changes no behaviour the compiler does not see, so the compile of every member it reaches is
+its proof and no test runs; the answer says so and names the call that runs them. While uses
+matched by name only remain, the edited members' tests run too (90 s at most), and the answer says
+why: when the build or the tests fail without those uses, it tries once more with them all and
+keeps that if it builds and its tests pass or fail less, naming each one it edited by name.
+`--check` / `check=true` runs the tests whatever remains. Nothing is kept only when neither builds;
+failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
+line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each
+file's line numbers. Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
 
 A template's expressions are uses matched by name (`internal/graph/extract/templates`): `${account.owner}`,
 `*{owner}` under `th:object`, `th:field` (a property names its field and its `getX`/`isX`
 accessors), Go's `{{.Total}}`, `{{range .Items}}`, `{{$o.Total}}` (fields or methods of Go
 declarations), and `{{ account.owner }}`, in `.html`, `.jsp`, `.ftl`, `.tmpl`, `.gotmpl`, `.gohtml`,
-`.mustache` and `.hbs` files. A rename lists them as candidates, which its tests can call for; one
+`.mustache` and `.hbs` files. A rename lists them as candidates, which its tests can call for (they
+run while candidates remain); one
 read off a value named for the member's type (`account` for `Account.owner`) it edits with the
 planned edits, saying so. A comment or document writing the name as a use (`Ledger.post`,
 `ledger.post`, `{@link Account#getOwner}`, `[Statement.Total]`; a type's name as a word) is listed
@@ -141,7 +148,9 @@ and is listed as not done: the function passed or assigned as a value, a call th
 `apply` or `bind`, a list spread into its parameters, a call that leaves out a parameter its new
 argument needs, a use matched by name only. The edits are proven as a rename's (the check build
 passes and the compiler finds the function used, in each file, as often as before) or every file
-is restored, and the answer lists the not-done uses either way. TypeScript and JavaScript
+is restored, and the answer lists the not-done uses either way. A change of parameters may change
+behaviour, but no selection of the tests it reaches is sound yet: the tests run only with
+`--check` / `check=true`, and the answer says they did not. TypeScript and JavaScript
 (`e2e/signature_test.go` `TestNodeTSSignature`) and Go (`TestGoSignature`); not Java yet.
 Constructors are refused, and documentation comments (`@param`) are not edited.
 

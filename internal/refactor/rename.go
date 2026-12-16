@@ -21,7 +21,8 @@ import (
 
 // rename is the rename tool: build, plan from exact facts, write with an undo record, build
 // again, prove the compiler's references are the planned ones, and run the edited members' tests
-// when asked; when that fails and uses matched by name only remain, once more with them (attempt).
+// when asked or while uses matched by name only remain (trial.tests); when that fails and such uses
+// remain, once more with them (attempt).
 // Any failure after the write undoes every file.
 func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	if isFileAddress(r.Address) {
@@ -125,7 +126,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 		left = slices.DeleteFunc(slices.Clone(left), func(c Candidate) bool { return c.Where != inComment })
 	}
 	p.Candidates = left
-	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(), At: time.Now()}); err != nil {
+	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(out.edited), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	// The declarations that keep the old name are the graph's after the edits: a use the rename
@@ -134,7 +135,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if a, err := e.cfg.Graphs.Settled(ctx, r.Dir); err == nil {
 		after = a.Graph
 	}
-	return out.render(p.summaryLines(), left, start, notDone(left, callform.Of(ctx)), renameDone(after, p.Renames)), nil
+	return out.render(p.summaryLines(out.edited), left, start, notDone(left, callform.Of(ctx)), renameDone(after, p.Renames)), nil
 }
 
 // renameUnsearched is what a symbol's rename does not read, after its closing line.
@@ -204,17 +205,7 @@ func touchedPaths(edits map[string][]Edit, moves []Move) []string {
 	return slices.Compact(out)
 }
 
-// render is the answer's body: counts, each edited file with its lines, moves, candidates.
-func (p *Plan) render() string {
-	var b strings.Builder
-	for _, l := range p.summaryLines() {
-		b.WriteString(l)
-		b.WriteByte('\n')
-	}
-	return b.String()
-}
-
-func (p *Plan) summaryLines() []string {
+func (p *Plan) summaryLines(edited []string) []string {
 	n := 0
 	for _, es := range p.Edits {
 		n += len(es)
@@ -261,20 +252,7 @@ func (p *Plan) summaryLines() []string {
 		}
 		out = append(out, "Left as they are: "+strings.Join(left, ", ")+".")
 	}
-	paths := make([]string, 0, len(p.Edits))
-	for path := range p.Edits {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
-	for _, path := range paths {
-		var lines []string
-		for _, e := range p.Edits[path] {
-			if l := strconv.Itoa(e.Span.Start.Line); !slices.Contains(lines, l) {
-				lines = append(lines, l)
-			}
-		}
-		out = append(out, "  "+path+":"+strings.Join(lines, ","))
-	}
+	out = append(out, edited...)
 	for _, m := range p.Moves {
 		out = append(out, "Moved "+m.From+" to "+m.To+".")
 	}

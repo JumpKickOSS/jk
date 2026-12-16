@@ -21,20 +21,23 @@ import (
 // proves, naming each site it took by name; when neither proves every file is restored and the
 // answer says why each failed.
 //
-// The edited members' tests (check) are not part of the proof: a test may be red for a reason the
-// rename did not cause. They choose between the two attempts. When the planned edits prove but
-// tests fail and candidates remain, the rename tries them: it keeps the attempt with them when its
-// tests pass, or fail fewer of the same; else it keeps the planned edits, with their verdict, and
-// says the candidates did not help. A cancelled run judged nothing: no second attempt follows it.
+// A rename or a move changes no behaviour the compiler does not see: the compile of every member
+// it reaches is its whole proof, and no test runs. Uses matched by name only (the candidates) are
+// what the compiler does not see; while any remain, the edited members' tests run after a proven
+// attempt, under the test deadline, and choose between the two attempts. They are not part of the
+// proof (a test may be red for a reason the rename did not cause): when the planned edits prove
+// but tests fail, the rename tries the candidates too; it keeps that attempt when its tests pass,
+// or fail fewer of the same; else it keeps the planned edits, with their verdict, and says the
+// candidates did not help. A cancelled run judged nothing: no second attempt follows it. Asked
+// (check), the tests run whatever remains. A change of parameters may change behaviour, but no
+// selection of the tests it reaches is sound yet: they run only when asked, and its answer says
+// so (testsNotRun).
 
 // proof is what a prover found after the edits were written.
 type proof struct {
 	ok      bool
 	checked string  // proven: what proved it, after "Checked by JumpKick: "
 	fail    failure // not proven
-	// untested: the proof is whole without the edited members' tests (a move the pack proved
-	// exactly): none run.
-	untested bool
 }
 
 // failure is why an attempt did not prove: a clause (after "Nothing was kept: ") and the failed
@@ -87,10 +90,16 @@ type trial struct {
 	creates map[string]string
 	deletes []string
 	cands   []Candidate
+	// move: the change moves a declaration or a file to another place (its answer says "a move").
+	move bool
 	// prove proves the tree as written: edits are the planned ones with taken (candidates edited
 	// too) among them.
 	prove func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error)
 }
+
+// tests reports whether t's proven attempts run the edited members' tests: asked (check), or uses
+// matched by name only remain, which no compile proves.
+func (t trial) tests() bool { return t.r.Check || len(t.cands) > 0 }
 
 // tested is what the edited members' tests said of an attempt.
 type tested struct {
@@ -118,10 +127,11 @@ type outcome struct {
 	taken   []Candidate // the candidates its edits include, when the planned edits alone fell short
 	first   string      // why the planned edits alone fell short, when taken
 	checked string
-	tests   string // the tests' sentence or verdict (with its leading space or newline), "" without check
+	tests   string // the tests' sentence or verdict (with its leading space or newline), or why none ran
 	dropped string // the candidates tried and not kept, and why ("" when none were)
-	// testsCut: the tests ran past the deadline and were cancelled; the answer says how to run them.
-	testsCut bool
+	// edited is the edited files as the answer lists them (editedLines): their changed lines as
+	// they now read when they are few, else each file's line numbers.
+	edited []string
 }
 
 // attempt writes t's planned edits and proves them; when they do not prove, or their tests fail,
@@ -222,7 +232,7 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 	e.keep(u)
 	w := written{u: u, edits: edits, taken: taken}
 	w.proof, err = t.prove(ctx, edits, taken)
-	if err == nil && w.proof.ok && t.r.Check && !w.proof.untested {
+	if err == nil && w.proof.ok && t.tests() {
 		w.tests, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
 	}
 	if err != nil {
@@ -246,10 +256,12 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 // short when w took candidates, dropped the candidates tried and not kept. Its tests' verdict is
 // read now, from the files as kept.
 func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
-	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped, testsCut: w.tests.cut}
+	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped,
+		edited: editedLines(t.root, w.edits, t.moves)}
 	ts := w.tests
 	switch {
-	case !t.r.Check || w.proof.untested:
+	case !t.tests():
+		out.tests = testsNotRun(t.r.Op, t.move, callform.Of(ctx))
 	case ts.note != "":
 		out.tests = ts.note
 	case ts.passed && ts.run.Tests != nil && ts.run.Tests.Total > 0:
@@ -260,7 +272,23 @@ func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped st
 		out.tests = fmt.Sprintf("\nThe tests of %s failed (the rename is kept: its proof holds, and a test may fail for a reason the rename did not cause):\n%s",
 			ts.label, e.verdictIn(ctx, ts.run))
 	}
+	if t.tests() && !t.r.Check {
+		out.tests = " The tests ran, as uses matched by name only remain, which the compile does not prove." + out.tests
+	}
 	return out
+}
+
+// testsNotRun is the clause a kept refactoring's proof line ends with when no test ran: that the
+// proof is whole (a rename or a move changes no behaviour the compiler does not see), or that it
+// is not (a change of parameters may change behaviour), and the call that runs them.
+func testsNotRun(op string, move bool, form callform.Form) string {
+	switch {
+	case op == "signature":
+		return " Tests not run: a change of parameters may change behaviour; " + form.AllTests() + " runs them."
+	case op == "move" || move:
+		return " Tests not run: a move needs only the proof above; " + form.AllTests() + " runs them."
+	}
+	return " Tests not run: a rename needs only the proof above; " + form.AllTests() + " runs them."
 }
 
 // DefaultTestDeadline is how long a refactoring's tests may run inside its call: past it they are
@@ -301,7 +329,7 @@ func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tes
 			}
 			run, _, _ := e.cfg.Journal.FindJob(ctx, id)
 			return tested{label: label, run: run, cut: true, note: fmt.Sprintf(" The tests of %s ran past %s and were cancelled (build #%d): they prove nothing either way. To run them: %s.",
-				label, deadline.Round(time.Second), run.BuildNumber, callform.Of(ctx).Affected())}, nil
+				label, deadline.Round(time.Second), run.BuildNumber, callform.Of(ctx).AllTests())}, nil
 		}
 		if err == nil {
 			var ok bool

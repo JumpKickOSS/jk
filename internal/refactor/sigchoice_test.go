@@ -216,7 +216,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 					t.Errorf("lacks %q:\n%s", w, all)
 				}
 			}
-			out := strings.Join(p.summaryLines(), "\n") + "\n"
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n"
 			for _, l := range tc.lines {
 				if !strings.Contains(out, l) {
 					t.Errorf("answer lacks %q:\n%s", l, out)
@@ -238,7 +238,7 @@ func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	if !strings.Contains(got, "func Serve(ctx context.Context, st *model.Step) error { return S.Find(ctx, st) }") {
 		t.Errorf("api.go:\n%s", got)
 	}
-	if out := strings.Join(p.summaryLines(), "\n"); !strings.Contains(out, "Passing the new parameter in place of context.TODO() in the functions given it: api/api.go:"+strconv.Itoa(lineOf(wpAPISrc, "func Serve"))) {
+	if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, "Passing the new parameter in place of context.TODO() in the functions given it: api/api.go:"+strconv.Itoa(lineOf(wpAPISrc, "func Serve"))) {
 		t.Errorf("answer:\n%s", out)
 	}
 }

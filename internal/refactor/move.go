@@ -714,8 +714,8 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 	for _, f := range slices.Sorted(mapKeys(p.removed)) {
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: build #%d passed; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s). Strings that name it (reflection, configuration) were not searched.",
-		run.BuildNumber, p.dest.Name, p.src.Name, since(start))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: build #%d passed; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
+		run.BuildNumber, p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
 	return b.String(), nil
 }
 

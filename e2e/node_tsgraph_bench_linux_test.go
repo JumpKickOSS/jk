@@ -118,7 +118,7 @@ func TestNodeTSGraphBench(t *testing.T) {
 		s.add("jk: exact answer after the build", exact)
 
 		for _, step := range [][2]string{{symbol, to}, {renamed(symbol, to), lastName(symbol)}} {
-			r = e.jk(dir, "code", "rename", step[0], step[1], "--no-check")
+			r = e.jk(dir, "code", "rename", step[0], step[1])
 			if r.code != 0 || !strings.Contains(r.stdout, "Checked by JumpKick") {
 				t.Fatalf("rename %s to %s: %s", step[0], step[1], r)
 			}

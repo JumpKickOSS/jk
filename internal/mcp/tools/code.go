@@ -912,7 +912,7 @@ func (s *Set) notAvailable(ctx context.Context, c *mcp.Call, name string, req Re
 	return mcp.ErrorText(text + " Edit these by hand:\n\n" + uses + "\n")
 }
 
-const renameDescription = "Rename Type.method, Type.field+get/set, Type, a.pkg, env:X, file:path to `to` (qualified: moves it); edits, proves, tests: done unless it says otherwise."
+const renameDescription = "Rename Type.method, Type.field+get/set, Type, a.pkg, env:X, file:path to `to` (qualified: moves it); edits, proves: done unless it says otherwise."
 
 func (s *Set) renameTool() mcp.Tool {
 	spec := mcp.Spec{Name: "rename", Description: renameDescription,
@@ -936,7 +936,7 @@ func (s *Set) renameTool() mcp.Tool {
 		if also := c.Str("also"); also != "" && !alsoRE().MatchString(strings.ReplaceAll(also, " ", "")) {
 			return RefactorRequest{}, mcp.InvalidParams("also takes ids (c1,c3), ranges (c2-c5), declared, inferred, comments or all")
 		}
-		return RefactorRequest{Address: address, To: to, Also: c.Str("also"), Check: c.FlagOr("check", true)}, nil
+		return RefactorRequest{Address: address, To: to, Also: c.Str("also"), Check: c.Flag("check")}, nil
 	})
 }
 

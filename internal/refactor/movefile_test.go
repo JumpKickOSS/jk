@@ -262,7 +262,7 @@ func TestRenameFile(t *testing.T) {
 			map[string]string{"pkg/a.go": "", "pkg/b.go": "package pkg\n"}, false},
 		{"proven by the pack: no build, no tests", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", proven, nil,
 			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "Checked by JumpKick: every import re-resolved as before ("},
-			[]string{"build #", "Tests"}, map[string]string{"src/util/DateUtils.ts": "", "src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
+			[]string{"build #", "Tests of"}, map[string]string{"src/util/DateUtils.ts": "", "src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
 		{"refuted by the pack: restored, no build", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", refuted, nil,
 			[]string{"Nothing was kept: after the move an import in src/e.ts resolves to src/lib.ts, so every file was restored."}, []string{"build #"},
 			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"], "src/util/date/DateUtils.ts": "", "src/a.ts": tree["src/a.ts"]}, true},
@@ -276,7 +276,7 @@ func TestRenameFile(t *testing.T) {
 			g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{".ts": ts, ".go": gol}, edits: edits, proof: c.proof}
 			jobs := &scriptedJobs{script: c.builds}
 			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
-			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to, Check: true})
+			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to})
 			if err != nil {
 				t.Fatal(err)
 			}

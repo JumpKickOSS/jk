@@ -121,6 +121,14 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **A rename or a move runs no tests: the compile is its proof.** `jk code rename`, MCP `rename`,
+  `move` and `code` answer once every member the edit reaches compiles, and say the tests were not
+  run and which call runs them (on commons-lang a rename of `StringUtils.isEmpty` took 92 s, 81 of
+  them its 95,939 tests). While uses matched by name only remain the edited members' tests still
+  run, under 90 s, and choose between the attempts; the answer says why. `--check` / `check=true`
+  runs them always; `jk code rename --no-check` is gone. A change of parameters says it may change
+  behaviour and the tests were not run. A small edit set's answer shows each changed line as it now
+  reads (`path:line  text`); a wide one lists each file's line numbers.
 - **`signature` takes a rest parameter's every one-meaning spelling, and each refusal ends with a
   call to copy.** A rest parameter redeclared without its dots (`alias: string[]`, Go's `parts
   []string`) takes each call's arguments as one list (`[a, b]`, `[]string{a, b}`, a spread one as

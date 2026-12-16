@@ -102,10 +102,10 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	// A build proves the move where a pack builds the file; a file no pack builds is only moved.
 	build := own.Pack != "" && fm2 != nil
 	var failed *tools.Run
-	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves,
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, move: true,
 		prove: func(ctx context.Context, written map[string][]Edit, _ []Candidate) (proof, error) {
 			if !build {
-				return proof{ok: true, untested: true, checked: "no build: no pack builds " + from}, nil
+				return proof{ok: true, checked: "no build: no pack builds " + from}, nil
 			}
 			// The pack's own proof first, where it gives one: exact for a move, and seconds
 			// cheaper than the member's check build.
@@ -141,7 +141,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	// The mentions are read from the tree as moved: the moved files under their new paths, the
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
-	body := moveSummary(from, to, isDir, edits, moves)
+	body := moveSummary(from, to, isDir, edits, moves, out.edited)
 	if err := writePending(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now(), Anchor: !build}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
@@ -337,9 +337,8 @@ func moveEdits(root string, in []protocol.SpanEdit) (map[string][]Edit, error) {
 	return out, nil
 }
 
-// moveSummary is the answer's body: what moved, and each edited file with its lines (the moved
-// file's under its new path).
-func moveSummary(from, to string, isDir bool, edits map[string][]Edit, moves []Move) []string {
+// moveSummary is the answer's body: what moved, and the edited files (editedLines).
+func moveSummary(from, to string, isDir bool, edits map[string][]Edit, moves []Move, edited []string) []string {
 	n := 0
 	for _, es := range edits {
 		n += len(es)
@@ -352,26 +351,7 @@ func moveSummary(from, to string, isDir bool, edits map[string][]Edit, moves []M
 	if n > 0 {
 		head = fmt.Sprintf("%s: %d edit%s in %d file%s.", what, n, plural(n), len(edits), plural(len(edits)))
 	}
-	out := []string{head}
-	moved := map[string]string{}
-	for _, m := range moves {
-		moved[m.From] = m.To
-	}
-	var lines []string
-	for p, es := range edits {
-		var ls []string
-		for _, e := range es {
-			if l := fmt.Sprint(e.Span.Start.Line); !slices.Contains(ls, l) {
-				ls = append(ls, l)
-			}
-		}
-		if to, ok := moved[p]; ok {
-			p = to
-		}
-		lines = append(lines, "  "+p+":"+strings.Join(ls, ","))
-	}
-	slices.Sort(lines)
-	return append(out, lines...)
+	return append([]string{head}, edited...)
 }
 
 // mentionLines lists the mentions of the old path a move did not edit.

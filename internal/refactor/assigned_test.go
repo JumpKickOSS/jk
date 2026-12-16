@@ -148,7 +148,7 @@ func TestPlanFieldTakesAssignedLocals(t *testing.T) {
 			if n := len(p.Edits["p/Acct.x"]); n != tc.edits {
 				t.Errorf("edits: %d, want %d:\n%s", n, tc.edits, strings.Join(editLines(p), "\n"))
 			}
-			lines := strings.Join(p.summaryLines(), "\n")
+			lines := strings.Join(p.summaryLines(nil), "\n")
 			for _, a := range tc.answer {
 				if !strings.Contains(lines, a) {
 					t.Errorf("answer lacks %q:\n%s", a, lines)
@@ -188,7 +188,7 @@ func TestPlanFieldTakesTheLocalItsNameDeclares(t *testing.T) {
 	if want := []string{"p/Tag.x:2:19-24 label>name", "p/Tag.x:3:17-22 label>name", "p/Tag.x:3:9-14 label>name"}; !slices.Equal(editLines(p), want) {
 		t.Errorf("edits %q, want %q", editLines(p), want)
 	}
-	if lines := strings.Join(p.summaryLines(), "\n"); !strings.Contains(lines, "label → name (parameter of Tag(String), declared by it)") || len(p.Left) > 0 {
+	if lines := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(lines, "label → name (parameter of Tag(String), declared by it)") || len(p.Left) > 0 {
 		t.Errorf("answer:\n%s", lines)
 	}
 }
