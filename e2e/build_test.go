@@ -345,6 +345,63 @@ func TestOutside(t *testing.T) {
 	t.Logf("outside file changed: go answered cached=%v, jk %q exit %d", goCached, st, code)
 }
 
+// TestGoRerunRunsTheTests: jk test --rerun and -F run a Go member's tests, though nothing changed
+// and go's own test cache holds their pass. The test appends a line to a file outside the module
+// (which neither go's cache nor jk's key checks) each time it really runs.
+func TestGoRerunRunsTheTests(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "rerun")
+	runs := filepath.Join(t.TempDir(), "runs.txt")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "go.mod"), "module example.com/rerun\n\ngo 1.25\n")
+	write(t, filepath.Join(dir, "rerun_test.go"), `package rerun
+
+import (
+	"os"
+	"testing"
+)
+
+func TestRuns(t *testing.T) {
+	f, err := os.OpenFile(`+"`"+runs+"`"+`, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("ran\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+`)
+	count := func() int {
+		b, _ := os.ReadFile(runs)
+		return strings.Count(string(b), "ran\n")
+	}
+	want := 0
+	for _, c := range []struct {
+		args []string
+		ran  bool
+	}{
+		{[]string{"test"}, true},
+		{[]string{"test"}, false}, // replayed
+		{[]string{"test", "--rerun"}, true},
+		{[]string{"test", "-F"}, true},
+		{[]string{"test", "--rerun", "-S", "example.com/rerun#TestRuns"}, true},
+		{[]string{"test"}, false},
+	} {
+		if r := e.jk(dir, append([]string{"-O", "jsonl"}, c.args...)...); r.code != 0 {
+			t.Fatalf("jk %v: %s", c.args, r)
+		}
+		if c.ran {
+			want++
+		}
+		if got := count(); got != want {
+			t.Fatalf("after jk %v: the test ran %d times, want %d", c.args, got, want)
+		}
+	}
+}
+
 // slowestShape reports whether a slowest-tests line holds a non-empty list of containers, each
 // with a member, a container and a duration.
 func slowestShape(ev map[string]any) bool {

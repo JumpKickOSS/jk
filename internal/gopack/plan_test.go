@@ -738,6 +738,48 @@ func TestTestStepReplays(t *testing.T) {
 	}
 }
 
+// TestTestStepRerun: jk test --rerun and -F run the tests, so go must not answer them from its
+// own test cache: the step runs go test -count=1 (before the request's own flags, whose -count
+// wins), keys it, and is never kept; a plain request keeps go's cache and the step replayable.
+func TestTestStepRerun(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		req   *protocol.BuildRequest
+		rerun bool
+	}{
+		{"plain", nil, false},
+		{"--rerun", &protocol.BuildRequest{RerunTests: true}, true},
+		{"-F", &protocol.BuildRequest{Force: true}, true},
+		{"--rerun with its own -count", &protocol.BuildRequest{RerunTests: true, Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-count=3"]}`)}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res, _ := planFixture(t, "test", c.req, "")
+			a := actionByID(res, "planmod:go:test")
+			if a == nil {
+				t.Fatal("no test action")
+			}
+			argv := a.Run.Exec.Argv
+			at := slices.Index(argv, "-count=1")
+			if (at >= 0) != c.rerun {
+				t.Errorf("argv %q: -count=1 %v, want %v", argv, at >= 0, c.rerun)
+			}
+			if own := slices.Index(argv, "-count=3"); own >= 0 && own < at {
+				t.Errorf("argv %q: the request's -count comes before jk's", argv)
+			}
+			keyed := slices.ContainsFunc(a.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "count" })
+			if keyed != c.rerun {
+				t.Errorf("count keyed %v, want %v: %+v", keyed, c.rerun, a.Key.Material)
+			}
+			if kept := a.Cacheable == nil || *a.Cacheable; kept == c.rerun {
+				t.Errorf("replayable %v, want %v", kept, !c.rerun)
+			}
+			if b := actionByID(res, "planmod:go:build"); b != nil && slices.Contains(b.Run.Exec.Argv, "-count=1") {
+				t.Errorf("the build step got -count=1: %q", b.Run.Exec.Argv)
+			}
+		})
+	}
+}
+
 // TestTestStepWatch: the test step runs go test under jk gotest, which bounds a hung test from
 // what the packages took before (${testTimes}); go test's own arguments are the caller's, with no
 // -timeout added, so its cache keys a package's result as a plain run's. A -timeout the request

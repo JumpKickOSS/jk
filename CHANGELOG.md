@@ -290,6 +290,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   the rest. Delete `~/.jk/graph`: a stored graph keeps those keys as inferred until their files change.
 
 **Fixed.**
+- **`jk test --rerun` and `-F` run Go tests.** They skipped jk's record of the test step, but go
+  still answered every unchanged package `(cached)`; the step now runs `go test -count=1`.
 - **A build answered from the plan cache starts no pack host.** A job warmed its pack's
   toolchain catalog beside its plan by starting the pack's host, even when the plan needed none:
   while the catalog on disk was stale or its last ask had failed (offline), every no-op build began

@@ -974,6 +974,15 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 			extra = append(extra, protocol.KeyItem{Name: "run", Value: str(r)})
 		}
 	}
+	// jk test --rerun and -F run the tests: jk's executor skips its own record of the step, and
+	// -count=1 makes go skip its test cache too, which would otherwise answer "(cached)" for a
+	// package whose test binary did not change. Before the request's flags, so a -count of the
+	// caller's wins. Such a run is keyed apart and never kept, as any -count run.
+	rerun := pc.request != nil && (pc.request.RerunTests || pc.request.Force)
+	if rerun {
+		args = append(args, "-count=1")
+		extra = append(extra, protocol.KeyItem{Name: "count", Value: str("1")})
+	}
 	if len(pc.req.TestFlags) > 0 {
 		args = append(args, pc.req.TestFlags...)
 		extra = append(extra, protocol.KeyItem{Name: "testFlags", Value: str(strings.Join(pc.req.TestFlags, " "))})
@@ -986,7 +995,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		label = fmt.Sprintf("test (%d packages)", len(tested))
 	}
 	var cacheable *bool
-	if !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
+	if rerun || !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
 		no := false
 		cacheable = &no
 	}
