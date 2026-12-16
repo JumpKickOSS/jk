@@ -83,6 +83,9 @@ type trial struct {
 	members []graphsvc.Member
 	edits   map[string][]Edit
 	moves   []Move
+	// creates and deletes are the files the change writes new (path to text) and deletes.
+	creates map[string]string
+	deletes []string
 	cands   []Candidate
 	// prove proves the tree as written: edits are the planned ones with taken (candidates edited
 	// too) among them.
@@ -185,7 +188,7 @@ func (e *Engine) attempt(ctx context.Context, t trial) (outcome, error) {
 		}
 	}
 	// Back to the planned edits, proven before: written again as they were.
-	u, err := apply(t.root, e.stateDir(t.root), a1.edits, t.moves)
+	u, err := applyFiles(t.root, e.stateDir(t.root), a1.edits, t.moves, t.creates, t.deletes)
 	if err != nil {
 		return outcome{}, fmt.Errorf("refactor: writing the planned edits again after the candidates did not help: %w", err)
 	}
@@ -212,7 +215,7 @@ func fewer(b, a tested) bool {
 // members' tests. Unless proven, every file is restored before it returns.
 func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written, error) {
 	edits := withTaken(t.edits, taken)
-	u, err := apply(t.root, e.stateDir(t.root), edits, t.moves)
+	u, err := applyFiles(t.root, e.stateDir(t.root), edits, t.moves, t.creates, t.deletes)
 	if err != nil {
 		return written{}, err
 	}

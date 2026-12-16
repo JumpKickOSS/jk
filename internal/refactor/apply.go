@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -61,17 +62,36 @@ type undoFile struct {
 // apply writes edits (each file's sorted) and moves under root, after recording how to undo them
 // under state. Every edit's span must still read its old text, or nothing is written.
 func apply(root, state string, edits map[string][]Edit, moves []Move) (*undoRec, error) {
+	return applyFiles(root, state, edits, moves, nil, nil)
+}
+
+// applyFiles is apply that also writes the files of creates (path to text), each new, and deletes
+// the files of deletes, each kept in the undo record.
+func applyFiles(root, state string, edits map[string][]Edit, moves []Move, creates map[string]string, deletes []string) (*undoRec, error) {
 	moved := map[string]string{}
 	for _, m := range moves {
 		moved[m.From] = m.To
 	}
-	paths := make([]string, 0, len(edits)+len(moves))
+	paths := make([]string, 0, len(edits)+len(moves)+len(deletes))
 	for p := range edits {
 		paths = append(paths, p)
 	}
 	for _, m := range moves {
 		if _, ok := edits[m.From]; !ok {
 			paths = append(paths, m.From)
+		}
+	}
+	gone := map[string]bool{}
+	for _, d := range deletes {
+		if _, ok := edits[d]; ok || moved[d] != "" {
+			return nil, refuse("Nothing was edited: %s would be both changed and deleted.", d)
+		}
+		gone[d] = true
+		paths = append(paths, d)
+	}
+	for p := range creates {
+		if exists(root, p) {
+			return nil, refuse("Nothing was edited: %s exists already.", p)
 		}
 	}
 	slices.Sort(paths)
@@ -109,11 +129,19 @@ func apply(root, state string, edits map[string][]Edit, moves []Move) (*undoRec,
 	for _, m := range moves {
 		u.Created = append(u.Created, m.To)
 	}
+	made := slices.Sorted(maps.Keys(creates))
+	u.Created = append(u.Created, made...)
 	if err := u.save(); err != nil {
 		os.RemoveAll(u.dir)
 		return nil, err
 	}
 	for _, f := range u.Files {
+		if gone[f.Path] {
+			if err := os.Remove(filepath.Join(root, filepath.FromSlash(f.Path))); err != nil {
+				return nil, errors.Join(err, u.undo())
+			}
+			continue
+		}
 		dst := f.Path
 		if to, ok := moved[f.Path]; ok {
 			dst = to
@@ -138,6 +166,15 @@ func apply(root, state string, edits map[string][]Edit, moves []Move) (*undoRec,
 			if err := os.Remove(src); err != nil {
 				return nil, errors.Join(err, u.undo())
 			}
+		}
+	}
+	for _, p := range made {
+		fn := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(fn), 0o755); err != nil {
+			return nil, errors.Join(err, u.undo())
+		}
+		if err := cas.WriteFileAtomic(fn, []byte(creates[p]), 0o644); err != nil {
+			return nil, errors.Join(err, u.undo())
 		}
 	}
 	return u, nil

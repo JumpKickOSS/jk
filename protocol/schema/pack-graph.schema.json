@@ -77,6 +77,10 @@
           "minItems": 1,
           "description": "Asks no facts: the pack answers the edits moving each from to its to needs in the member's files (the result's edits), from the compiler state its exact tier reads; files are then the paths moved. Sent only to a pack whose rules declare fileMoves.edits."
         },
+        "moveType": {
+          "$ref": "#/$defs/TypeMove",
+          "description": "Asks no facts: the pack answers the change that moving a type to another namespace needs (the result's edits, moves, creates and deletes), from the compiler state its exact tier reads; files are then the type's file. Sent only to a pack whose rules declare typeMoves."
+        },
         "prove": {
           "$ref": "#/$defs/Change",
           "description": "Asks no facts: a refactoring wrote this change to the member's files, and the pack answers whether the tree after it holds as the tree before did (the result's proof), comparing with the compiler state of its last answer for the member; files are the paths the change edited and moved. Sent only to a pack whose rules declare proves."
@@ -129,7 +133,27 @@
         "edits": {
           "type": "array",
           "items": {"$ref": "#/$defs/SpanEdit"},
-          "description": "The answer to a call with moves: every edit the moves need."
+          "description": "The answer to a call with moves or moveType: every edit the change needs, each file named by its path before any move."
+        },
+        "moves": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/PathMove"},
+          "description": "The answer to a call with moveType: the files it moves whole."
+        },
+        "creates": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/NewFile"},
+          "description": "The answer to a call with moveType: the files it writes new."
+        },
+        "deletes": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "description": "The answer to a call with moveType: the files it leaves with nothing to declare, deleted."
+        },
+        "notes": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The answer to a call with moveType: lines for the answer, saying what moved with the type."
         },
         "proof": {"$ref": "#/$defs/Proof"},
         "identity": {
@@ -156,6 +180,27 @@
       "properties": {
         "id": {"type": "string", "minLength": 1, "description": "The basis's identity, as the pack named it."},
         "files": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "description": "Each file held under it: its path to the digest of the fragment holding its facts (one of held)."}
+      },
+      "additionalProperties": false
+    },
+    "TypeMove": {
+      "description": "The type symbol (its graph id, declared in file, workspace-relative) to move to to, the qualified name the rename gave, read in the language's terms.",
+      "type": "object",
+      "required": ["symbol", "file", "to"],
+      "properties": {
+        "symbol": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1},
+        "to": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "NewFile": {
+      "description": "A file a change writes new: its workspace-relative, slash-separated path and text.",
+      "type": "object",
+      "required": ["path", "text"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "text": {"type": "string"}
       },
       "additionalProperties": false
     },

@@ -22,6 +22,7 @@ import (
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/gopack/gograph"
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomove"
 	"jumpkick.build/jk/internal/gopack/testjson"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/rpc"
@@ -174,6 +175,9 @@ func (p *Pack) Host() packsdk.Host {
 				id, err := p.EnvIdentity(ctx, in)
 				return protocol.ExtractResult{Identity: id}, err
 			}
+			if in.MoveType != nil || len(in.Moves) > 0 {
+				return p.moveChange(ctx, in)
+			}
 			frags, diags, partial, err := p.ExtractFragments(ctx, in)
 			if err != nil {
 				return protocol.ExtractResult{}, err
@@ -323,13 +327,18 @@ var RefactorRules = &protocol.RefactorRules{
 	// library's value for a function not yet extended to accept one.
 	Placeholders: []protocol.RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}},
 	FileMoves:    fileMoves,
+	// A type renamed to another package's qualified name moves there with its methods and
+	// constructors (gomove).
+	TypeMoves: true,
 }
 
-// fileMoves is what moving a Go file means: a file is its directory's package, so it moves only
-// within the directory, where nothing names it; its name's suffixes are build constraints and
-// tests, and a leading _ or . has the go command ignore it, so a new name keeps each.
+// fileMoves is what moving a Go file means: a file is its directory's package, so moving it to
+// another directory moves its every declaration to that package, whose edits the exact tier
+// answers (gomove); within the directory nothing names it. Its name's suffixes are build
+// constraints and tests, and a leading _ or . has the go command ignore it, so a new name keeps
+// each.
 var fileMoves = &protocol.RefactorFileMoves{
-	InDirectory: "a Go file belongs to its directory's package; moving it to another directory moves each of its declarations to another package, which jk does not do for Go: move them by hand, or rename the file within its directory.",
+	Edits: true,
 	Names: []protocol.RefactorFileName{
 		{Pattern: `^[_.]`, What: "a file the go command ignores"},
 		{Pattern: `_test\.go$`, What: "a test file"},
@@ -709,56 +718,11 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 	if in.Tier != "exact" {
 		return nil, nil, false, rpc.Errorf(rpc.CodeUnsupported, "the Go pack extracts the exact tier only (jkd's syntactic tier covers Go)")
 	}
-	root := in.Root
-	p.mu.Lock()
-	member := in.Member
-	if member == "" {
-		member = "."
+	ps, err := p.passFor(in)
+	if err != nil {
+		return nil, nil, false, err
 	}
-	var dir string
-	var cfg Config
-	if st := p.members[member]; st != nil {
-		dir, cfg = st.dir, st.config
-	}
-	offline := p.offline
-	p.mu.Unlock()
-	if root == "" {
-		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract names no workspace root")
-	}
-	if dir == "" {
-		dir = filepath.Join(root, filepath.FromSlash(member))
-	}
-	env := append(environ(in.Env), golist.GoEnv(offline)...)
-	p.mu.Lock()
-	graphProg := p.opts.GraphCacheProg
-	p.mu.Unlock()
-	if graphProg != "" {
-		// A helper that does not start fails the pass, naming it, before the go command runs: how
-		// go list reports it differs by platform (on Windows a listing came back without the
-		// error, and the pass answered as if the cache were there; branch ports).
-		if err := cacheProgStarts(graphProg); err != nil {
-			return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
-		}
-		env = append(env, "GOCACHEPROG="+graphProg)
-	}
-	// The pass loads the packages as the member's builds do: its tags, -trimpath and cgo setting
-	// (planCtx.tags, planCtx.env), so it reads the files they build and its listing hits the
-	// export data they compiled. The [go] tables come with the call (a plan need not have read
-	// the member first).
-	if len(in.Tables) > 0 || len(in.RootTables) > 0 {
-		c, err := readConfig(in.RootTables, in.Tables)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		cfg = c
-	}
-	if cfg.Cgo != nil {
-		env = append(env, "CGO_ENABLED="+cgoValue(*cfg.Cgo))
-	}
-	var flags []string
-	if cfg.Trimpath {
-		flags = append(flags, "-trimpath")
-	}
+	member, root, dir, env, flags, cfg := ps.member, ps.root, ps.dir, ps.env, ps.flags, ps.cfg
 	m := p.graphMember(member, p.goBinFor(member), env, flags, cfg.Tags, root, dir)
 	extract := m.Extract
 	switch {
@@ -774,6 +738,93 @@ func (p *Pack) ExtractFragments(ctx context.Context, in protocol.ExtractParams) 
 		return nil, nil, false, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
 	return r.Fragments, r.Diagnostics, r.Partial, nil
+}
+
+// pass is how the exact pass reads a member: its directory, the go command's environment and
+// flags, and the member's [go] settings.
+type pass struct {
+	member, root, dir string
+	env, flags        []string
+	cfg               Config
+}
+
+// passFor is the pass a graph/extract call reads the member with: as the member's builds do (its
+// tags, -trimpath and cgo setting, planCtx.tags and planCtx.env), so it reads the files they
+// build and its listing hits the export data they compiled, with the build's GOCACHEPROG.
+func (p *Pack) passFor(in protocol.ExtractParams) (pass, error) {
+	root := in.Root
+	p.mu.Lock()
+	member := in.Member
+	if member == "" {
+		member = "."
+	}
+	var dir string
+	var cfg Config
+	if st := p.members[member]; st != nil {
+		dir, cfg = st.dir, st.config
+	}
+	offline := p.offline
+	graphProg := p.opts.GraphCacheProg
+	p.mu.Unlock()
+	if root == "" {
+		return pass{}, rpc.Errorf(rpc.CodeRequestFailed, "graph/extract names no workspace root")
+	}
+	if dir == "" {
+		dir = filepath.Join(root, filepath.FromSlash(member))
+	}
+	env := append(environ(in.Env), golist.GoEnv(offline)...)
+	if graphProg != "" {
+		// A helper that does not start fails the pass, naming it, before the go command runs: how
+		// go list reports it differs by platform (on Windows a listing came back without the
+		// error, and the pass answered as if the cache were there; branch ports).
+		if err := cacheProgStarts(graphProg); err != nil {
+			return pass{}, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+		}
+		env = append(env, "GOCACHEPROG="+graphProg)
+	}
+	// The [go] tables come with the call (a plan need not have read the member first).
+	if len(in.Tables) > 0 || len(in.RootTables) > 0 {
+		c, err := readConfig(in.RootTables, in.Tables)
+		if err != nil {
+			return pass{}, err
+		}
+		cfg = c
+	}
+	if cfg.Cgo != nil {
+		env = append(env, "CGO_ENABLED="+cgoValue(*cfg.Cgo))
+	}
+	var flags []string
+	if cfg.Trimpath {
+		flags = append(flags, "-trimpath")
+	}
+	return pass{member: member, root: root, dir: dir, env: env, flags: flags, cfg: cfg}, nil
+}
+
+// moveChange answers graph/extract with Moves or MoveType: the change moving a Go file to
+// another directory, or a type to another package (gomove), or the refusal as an error
+// diagnostic.
+func (p *Pack) moveChange(ctx context.Context, in protocol.ExtractParams) (protocol.ExtractResult, error) {
+	ps, err := p.passFor(in)
+	if err != nil {
+		return protocol.ExtractResult{}, err
+	}
+	ld := gomove.Loader{GoBin: p.goBinFor(ps.member), Env: ps.env, BuildFlags: ps.flags, Tags: ps.cfg.Tags, Root: ps.root, Dir: ps.dir}
+	var ch *gomove.Change
+	switch {
+	case in.MoveType != nil:
+		ch, err = gomove.MoveType(ctx, ld, in.MoveType.Symbol, in.MoveType.File, in.MoveType.To)
+	case len(in.Moves) == 1:
+		ch, err = gomove.MoveFile(ctx, ld, in.Moves[0].From, in.Moves[0].To)
+	default:
+		return protocol.ExtractResult{}, rpc.Errorf(rpc.CodeRequestFailed, "the Go pack moves one file at a time")
+	}
+	if msg, ok := gomove.IsRefusal(err); ok {
+		return protocol.ExtractResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: msg}}}, nil
+	}
+	if err != nil {
+		return protocol.ExtractResult{}, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
+	return protocol.ExtractResult{Edits: ch.Edits, Moves: ch.Moves, Creates: ch.Creates, Deletes: ch.Deletes, Notes: ch.Notes}, nil
 }
 
 // EnvIdentity is graph/extract with Identity set: the identity of the exact facts a pass under

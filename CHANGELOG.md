@@ -32,11 +32,20 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
 - **`rename` of a `file:` address moves the file** (`jk code rename file:src/util/DateUtils.ts
   src/util/date/DateUtils.ts`, MCP `rename`): TypeScript and JavaScript rewrite every specifier
   naming it (and the moved file's own) from the language service of the warm TypeScript host,
-  spelled as each importer wrote it, `paths` aliases kept; a directory moves too. A Go file moves
-  within its package's directory; elsewhere it is refused with what to do. A TypeScript move is
+  spelled as each importer wrote it, `paths` aliases kept; a directory moves too. A Go file moved
+  to another directory moves its declarations to that package (below). A TypeScript move is
   proven by the host in a second or two (every import resolving as before, no new error in a
   changed file), else by the check build; a failed proof restores every file. Other mentions of
   the old path are listed for `also`.
+- **A Go type moves to another package by rename to its qualified name** (`jk code rename
+  inventory.Inventory stock.Inventory`, MCP `rename`; `move` of a type answers with that call), with
+  its methods and constructors (`New`, `New<Type>`), into an existing package or a new directory;
+  a Go file moves to another directory by `rename file:`. Every use is requalified and each file's
+  imports fixed, from go/types; proven by a build, else every file is restored. An unexported name
+  cut from its uses, an import cycle, a clash, a file this platform does not build, cgo, and a
+  moved file's `//go:embed` or `//go:generate` are refused with what to try. The pack contract's
+  `graph/extract` gains `moveType` (answered with edits, moves, creates, deletes and notes), the
+  rules `typeMoves`; `fileMoves.inDirectory` is gone.
 - **`jk code signature <function> <param>…`** (MCP `signature`, off the default list) changes a
   function's parameters at its declarations, its overrides and implementations, and every call, in
   one call: keep, remove, reorder, retype and add (`scale: number <- 1`, the argument every call

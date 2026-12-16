@@ -98,8 +98,8 @@ The agent surface is behind where it matters most:
   `build -S` the tests are compiled in the background after the first graph question (branch
   `refactor`): about 35 s later on jk's tree they are exact.
 - Four of the five refactorings exist: rename and safe delete (branch `refactor`), a static move
-  and pull up (branch `rest`); extract interface does not, nor an instance move, a type move or a
-  package rename.
+  and pull up (branch `rest`); extract interface does not, nor an instance move, a Java type move
+  (Go's is built: branch `tk-go-move`) or a package rename.
 - Only env and config anchors are extracted.
 - Agents are wired (`jk agents`, branch `agents`); 3 of the 11 skill topics are not ported.
 - The agent bench's tier 0 (scripted) and the graph-retrieval questions run on both systems; tiers 0

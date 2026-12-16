@@ -78,10 +78,8 @@ func TestMoveTarget(t *testing.T) {
 	}
 }
 
-// goLikeMoves is a pack's rules for files that belong to their directory, whose names' suffixes
-// mean something.
+// goLikeMoves is a pack's rules for files whose names' suffixes mean something.
 var goLikeMoves = &protocol.RefactorFileMoves{
-	InDirectory: "a file belongs to its directory's package; move its declarations instead.",
 	Names: []protocol.RefactorFileName{
 		{Pattern: `^[_.]`, What: "a file the build ignores"},
 		{Pattern: `_test\.go$`, What: "a test file"},
@@ -90,8 +88,8 @@ var goLikeMoves = &protocol.RefactorFileMoves{
 }
 
 // What a pack's rules allow: a file of a pack that says nothing of moves is refused, a directory
-// where the pack moves only files, a file leaving its directory where it belongs there, and a new
-// name that changes what a name's suffix means; each refusal says what to do.
+// where the pack moves only files, and a new name that changes what a name's suffix means; each
+// refusal says what to do.
 func TestMoveAllowed(t *testing.T) {
 	edits := &protocol.RefactorFileMoves{Edits: true, Directories: true}
 	for _, c := range []struct {
@@ -107,7 +105,7 @@ func TestMoveAllowed(t *testing.T) {
 		{"within its directory", "golang", goLikeMoves, "pkg/a.go", "pkg/b.go", false, ""},
 		{"a constraint kept", "golang", goLikeMoves, "pkg/a_linux.go", "pkg/b_linux.go", false, ""},
 		{"a test kept", "golang", goLikeMoves, "pkg/a_linux_test.go", "pkg/b_linux_test.go", false, ""},
-		{"another directory", "golang", goLikeMoves, "pkg/a.go", "other/a.go", false, "Nothing was moved: a file belongs to its directory's package; move its declarations instead."},
+		{"another directory", "golang", goLikeMoves, "pkg/a.go", "other/a.go", false, ""},
 		{"a test no longer", "golang", goLikeMoves, "pkg/a_test.go", "pkg/a.go", false, `"_test.go" marks a test file`},
 		{"a test made", "golang", goLikeMoves, "pkg/a.go", "pkg/a_test.go", false, `"_test.go" would mark a test file`},
 		{"a constraint changed", "golang", goLikeMoves, "pkg/a_linux.go", "pkg/a_windows.go", false, `"_linux.go" marks a build constraint`},
@@ -222,8 +220,7 @@ func (g *moveGraphs) MoveEdits(_ context.Context, _, _, _ string, moves []protoc
 
 // A rename of a file: address moves the file with the pack's edits and proves it with a build of
 // its member; a failed build restores every file (and says so when the member does not build
-// without the move either); a file that belongs to its directory moves within it, with no edits
-// asked; a file no pack builds just moves; each leaves the old path's other mentions as
+// without the move either); a file of a pack that answers no edits moves with none asked; a file no pack builds just moves; each leaves the old path's other mentions as
 // candidates, which the same call with also applies.
 func TestRenameFile(t *testing.T) {
 	ts := &protocol.RefactorRules{FileMoves: &protocol.RefactorFileMoves{Edits: true, Directories: true}, Proves: true}
@@ -263,8 +260,6 @@ func TestRenameFile(t *testing.T) {
 		{"within its directory", "file:pkg/a.go", "b.go", nil, []testRun{{status: "succeeded"}},
 			[]string{"Moved pkg/a.go to pkg/b.go: no file names it.", "Checked by JumpKick: build #7 of the workspace root passed"}, []string{"Not done"},
 			map[string]string{"pkg/a.go": "", "pkg/b.go": "package pkg\n"}, false},
-		{"out of its directory", "file:pkg/a.go", "other/a.go", nil, nil,
-			[]string{"Nothing was moved: a file belongs to its directory's package"}, nil, map[string]string{"pkg/a.go": "package pkg\n"}, true},
 		{"proven by the pack: no build, no tests", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", proven, nil,
 			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "Checked by JumpKick: every import re-resolved as before ("},
 			[]string{"build #", "Tests"}, map[string]string{"src/util/DateUtils.ts": "", "src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},

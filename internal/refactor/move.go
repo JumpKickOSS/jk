@@ -659,6 +659,9 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 	}
 	p, err := planMove(v.Graph, v.Root, v.Refactor, r.Address, r.To, builtMembers(v))
 	if err != nil {
+		if call, ok := typeMoveCall(v.Graph, v.Refactor, r.Address, r.To, callform.Of(ctx)); ok {
+			return "", refuse("Nothing was moved: move moves a member to another type; a type moves to another package by rename to its qualified name: %s", call)
+		}
 		return "", err
 	}
 	u, err := p.write(v.Root, e.stateDir(v.Root))
@@ -724,4 +727,22 @@ func mapKeys[V any](m map[string]V) func(func(string) bool) {
 			}
 		}
 	}
+}
+
+// typeMoveCall is the rename that moves the type address names to the package to names, when
+// its pack moves types: the call a move of a type is answered with.
+func typeMoveCall(g *graph.Graph, rules map[string]*protocol.RefactorRules, address, to string, form callform.Form) (string, bool) {
+	nodes, _ := query.Resolve(g, normAddress(address))
+	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || !isTypeKind(n.Kind) })
+	if len(nodes) != 1 {
+		return "", false
+	}
+	if r := rulesFor(rules, nodes[0].ID); r == nil || !r.TypeMoves {
+		return "", false
+	}
+	to = strings.TrimSpace(to)
+	if !strings.HasSuffix(to, "."+nodes[0].Name) {
+		to += "." + nodes[0].Name
+	}
+	return form.Rename(address, to), true
 }

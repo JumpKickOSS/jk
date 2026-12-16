@@ -24,8 +24,8 @@ import (
 // The rename of a file: address moves the file (or a directory, where its pack moves those). What
 // a move means is the pack's (protocol.RefactorFileMoves): a pack whose exact tier answers the
 // edits a move needs (the specifiers naming the file in its importers, and the moved file's own)
-// is asked for them, from the compiler state its facts are read from; a pack whose files belong to
-// their directory moves them only within it, keeping what the name means. The edits and the move
+// is asked for them, from the compiler state its facts are read from (and may refuse the move,
+// saying why); a pack whose names mean something keeps what the name means. The edits and the move
 // are written with an undo record and proven by a build of the member, as a rename's are, and
 // restored when it fails. Every other spelling of the old path in the workspace's files (a
 // document, a configuration string) is a candidate, listed and applied with also.
@@ -252,9 +252,6 @@ func moveAllowed(own graphsvc.FileOwner, fm *protocol.RefactorFileMoves, from, t
 	}
 	if isDir && !fm.Directories {
 		return refuse("Nothing was moved: the %s pack moves files, not directories; move the files of %s one by one.", own.Pack, from)
-	}
-	if fm.InDirectory != "" && path.Dir(from) != path.Dir(to) {
-		return refuse("Nothing was moved: %s", fm.InDirectory)
 	}
 	for _, n := range fm.Names {
 		re, err := regexp.Compile(n.Pattern)

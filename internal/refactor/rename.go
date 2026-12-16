@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"os"
@@ -40,6 +41,10 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 		return e.applyAlso(ctx, r, v, pend)
 	}
 	p, err := planRename(v.Graph, root, v.Refactor, r.Address, r.To, builtMembers(v), callform.Of(ctx))
+	var tm *typeMoveAsked
+	if errors.As(err, &tm) {
+		return e.moveType(ctx, r, v, tm.node, start)
+	}
 	if err != nil {
 		if pend != nil && pend.Address == normAddress(r.Address) && pend.To == r.To {
 			return pend.again(callform.Of(ctx)), nil

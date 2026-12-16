@@ -65,3 +65,9 @@ func (s *Service) MoveEdits(ctx context.Context, dir, member, pack string, moves
 	}
 	return s.askExact(ctx, dir, pack, "what a move edits", protocol.ExtractParams{Tier: "exact", Member: member, Files: files, Moves: moves})
 }
+
+// MoveTypeEdits asks pack the change that moving a type to another namespace needs in member's
+// files (graph/extract with MoveType), in the environment its next exact pass would run in.
+func (s *Service) MoveTypeEdits(ctx context.Context, dir, member, pack string, mv protocol.TypeMove) (protocol.ExtractResult, error) {
+	return s.askExact(ctx, dir, pack, "what a type move edits", protocol.ExtractParams{Tier: "exact", Member: member, Files: []string{mv.File}, MoveType: &mv})
+}

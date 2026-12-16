@@ -244,6 +244,9 @@
           "items": {"$ref": "pack-graph.schema.json#/$defs/PathMove"},
           "minItems": 1
         },
+        "moveType": {
+          "$ref": "pack-graph.schema.json#/$defs/TypeMove"
+        },
         "prove": {
           "$ref": "pack-graph.schema.json#/$defs/Change"
         },

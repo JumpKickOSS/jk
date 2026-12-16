@@ -1,0 +1,139 @@
+package refactor
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/callform"
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/protocol"
+)
+
+// typeMoveGraphs is the graph service as a type move asks it: a view of one exact type, its
+// owner, and the pack's answer.
+type typeMoveGraphs struct {
+	root  string
+	g     *graph.Graph
+	rules *protocol.RefactorRules
+	res   protocol.ExtractResult
+	asked *protocol.TypeMove
+}
+
+func (g *typeMoveGraphs) Settled(context.Context, string) (graphsvc.View, error) {
+	return graphsvc.View{Graph: g.g, Root: g.root, Members: []graphsvc.Member{{Dir: "."}},
+		Refactor: map[string]*protocol.RefactorRules{"lang": g.rules}}, nil
+}
+
+func (g *typeMoveGraphs) OwnerOf(_ context.Context, _ string, p string) (graphsvc.FileOwner, error) {
+	return graphsvc.FileOwner{Root: g.root, Member: ".", Pack: "lang", Rules: g.rules, Members: []graphsvc.Member{{Dir: "."}}}, nil
+}
+
+func (g *typeMoveGraphs) MoveTypeEdits(_ context.Context, _, member, pack string, mv protocol.TypeMove) (protocol.ExtractResult, error) {
+	g.asked = &mv
+	return g.res, nil
+}
+
+// A rename of a type to a qualified name moves it through its pack where the pack's rules say it
+// moves types: the pack's edits, moves, new files and deletions are written and proven by a
+// build; a failed build restores every file, the ones written new removed and the deleted ones
+// back; the pack's refusal is the answer; a pack that does not move types refuses as before.
+func TestMoveType(t *testing.T) {
+	const sqID = "lang . . . p/Sq#"
+	files := map[string]string{
+		"p/Sq.x":   "package p\nclass Sq {}\n",
+		"p/Use.x":  "package p\nclass Use { Sq s; }\n",
+		"p/Gone.x": "package p\n",
+	}
+	answer := protocol.ExtractResult{
+		Edits:   []protocol.SpanEdit{{Path: "p/Use.x", Line: 2, Col: 13, EndLine: 2, EndCol: 15, Old: "Sq", New: "q.Sq"}, {Path: "p/Sq.x", Line: 1, Col: 9, EndLine: 1, EndCol: 10, Old: "p", New: "q"}},
+		Moves:   []protocol.PathMove{{From: "p/Sq.x", To: "q/Sq.x"}},
+		Creates: []protocol.NewFile{{Path: "q/doc.x", Text: "package q\n"}},
+		Deletes: []string{"p/Gone.x"},
+		Notes:   []string{"With it: nothing else."},
+	}
+	moves := &protocol.RefactorRules{Schemes: []string{"lang"}, Identifier: `[A-Za-z_][A-Za-z0-9_]*`, TypeMoves: true}
+	for _, c := range []struct {
+		name   string
+		rules  *protocol.RefactorRules
+		res    protocol.ExtractResult
+		builds []testRun
+		want   []string
+		after  map[string]string // "" for gone
+		isErr  bool
+	}{
+		{"moved and proven", moves, answer, []testRun{{status: "succeeded"}, {status: "succeeded"}},
+			[]string{"Moved p.Sq to q.Sq: 2 edits, 4 files changed.", "With it: nothing else.", "  q/Sq.x:1 (from p/Sq.x)", "  p/Use.x:2", "  q/doc.x (new)", "  p/Gone.x (deleted: nothing left in it)", "Checked by JumpKick: build #8 of the workspace root passed"},
+			map[string]string{"p/Sq.x": "", "q/Sq.x": "package q\nclass Sq {}\n", "p/Use.x": "package p\nclass Use { q.Sq s; }\n", "q/doc.x": "package q\n", "p/Gone.x": ""}, false},
+		{"the build fails: restored", moves, answer, []testRun{{status: "succeeded"}, {status: "failed"}, {status: "succeeded"}},
+			[]string{"Nothing was kept: after the move the build failed, so every file was restored."},
+			map[string]string{"p/Sq.x": files["p/Sq.x"], "q/Sq.x": "", "p/Use.x": files["p/Use.x"], "q/doc.x": "", "p/Gone.x": files["p/Gone.x"]}, true},
+		{"the pack refuses", moves, protocol.ExtractResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: "the move would make an import cycle: q → p → q.\nTry: move it elsewhere."}}}, nil,
+			[]string{"Nothing was moved: the move would make an import cycle: q → p → q.\nTry: move it elsewhere."}, map[string]string{"p/Sq.x": files["p/Sq.x"]}, true},
+		{"a pack that does not move types", &protocol.RefactorRules{Schemes: []string{"lang"}, Identifier: `[A-Za-z_][A-Za-z0-9_]*`}, answer, nil,
+			[]string{"moving p.Sq to another package is not in jkd yet"}, map[string]string{"p/Sq.x": files["p/Sq.x"]}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := &tree{t: t, root: t.TempDir()}
+			for p, s := range files {
+				f := tr.file(p, s, graph.Exact)
+				if p == "p/Sq.x" {
+					f.Decls = []graph.Decl{{Symbol: sqID, Kind: graph.KindType, Name: "Sq", Span: span(s, 2, "Sq", 0)}}
+				}
+			}
+			g := &typeMoveGraphs{root: tr.root, g: tr.graph(), rules: c.rules, res: c.res}
+			jobs := &scriptedJobs{script: c.builds}
+			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: tr.root, Address: "p.Sq", To: "q.Sq"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.IsError != c.isErr {
+				t.Fatalf("IsError %v:\n%s", res.IsError, res.Text)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(res.Text, w) {
+					t.Errorf("answer lacks %q:\n%s", w, res.Text)
+				}
+			}
+			if c.name == "moved and proven" && (g.asked == nil || g.asked.Symbol != sqID || g.asked.File != "p/Sq.x" || g.asked.To != "q.Sq") {
+				t.Errorf("asked %+v", g.asked)
+			}
+			for p, want := range c.after {
+				b, err := os.ReadFile(filepath.Join(tr.root, filepath.FromSlash(p)))
+				switch {
+				case want == "" && err == nil:
+					t.Errorf("%s is still there", p)
+				case want != "" && string(b) != want:
+					t.Errorf("%s reads %q, want %q", p, b, want)
+				}
+			}
+		})
+	}
+}
+
+// A move of a type is answered with the rename that moves it, where its pack moves types.
+func TestTypeMoveCall(t *testing.T) {
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("p/Sq.x", "package p\nclass Sq {}\n", graph.Exact)
+	f.Decls = []graph.Decl{{Symbol: "lang . . . p/Sq#", Kind: graph.KindType, Name: "Sq", Span: span("package p\nclass Sq {}\n", 2, "Sq", 0)}}
+	g := tr.graph()
+	moves := map[string]*protocol.RefactorRules{"lang": {Schemes: []string{"lang"}, TypeMoves: true}}
+	for _, c := range []struct {
+		to, want string
+		rules    map[string]*protocol.RefactorRules
+	}{
+		{"q", `rename(address="p.Sq", to="q.Sq")`, moves},
+		{"q.Sq", `rename(address="p.Sq", to="q.Sq")`, moves},
+		{"q", "", langRules},
+	} {
+		got, ok := typeMoveCall(g, c.rules, "p.Sq", c.to, callform.MCP)
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("move p.Sq to %s: %q %v, want %q", c.to, got, ok, c.want)
+		}
+	}
+}

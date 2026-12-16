@@ -257,6 +257,9 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	}
 	if strings.Contains(to, ".") {
 		if isTypeKind(kind) {
+			if r := rulesFor(rules, nodes[0].ID); r != nil && r.TypeMoves {
+				return nil, &typeMoveAsked{node: nodes[0]}
+			}
 			return nil, refuse("Nothing was edited: moving %s to another package is not in jkd yet; give a simple name to rename it in place.", address)
 		}
 		return nil, refuse("Nothing was edited: a qualified new name moves the member; use %s.", form.Move(address, to[:strings.LastIndexByte(to, '.')]))

@@ -2635,7 +2635,8 @@ Not done:
   (`protocol.RefactorRules`). Tests: `TestJavaRefactor` (9 cases), `TestGoRefactor`, the
   planner's unit cases. On jk's tree a rename of `Hashing.sha256Hex(Path)` (362 edits, 153 files)
   is proven in 55 s, one of `ZincJavaCompiler.compileJava` (43 edits) in 5–6 s. Not built: package
-  renames, type moves, text and prose candidates, the guard run, an instance move, extract
+  renames, type moves but Go's (branch `tk-go-move`: a Go type and a Go file to another package,
+  `internal/gopack/gomove`), text and prose candidates, the guard run, an instance move, extract
   interface (a static move and pull up since branch `rest`). Beside the Java-only jk's rename on the same tree (wave A integrated): 53.0 s against
   36.6 s for `sha256Hex` (jkd's proven, the old one's left a fixture use behind), 6.2 s against
   37.3 s for a private overload. TypeScript and JavaScript since branch `tk-ts-exact` (JK-QT4XD,

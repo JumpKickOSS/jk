@@ -516,6 +516,10 @@ type RefactorRules struct {
 	// FileMoves says what moving one of the language's source files means (a rename of a file:
 	// address); absent, jkd moves none of its files.
 	FileMoves *RefactorFileMoves `json:"fileMoves,omitempty"`
+	// TypeMoves says a rename of a type to a qualified name in another namespace (another
+	// package) moves the type there, and the pack's exact tier answers the change
+	// (ExtractParams.MoveType); absent, jkd refuses such a rename.
+	TypeMoves bool `json:"typeMoves,omitempty"`
 	// Proves says the pack's exact tier proves a refactoring's change of one member's files once
 	// written (ExtractParams.Prove): a change it proves is kept with no build of the member and no
 	// tests, one it refutes is restored, and one it cannot tell is proven by the member's build.
@@ -537,9 +541,6 @@ type RefactorFileMoves struct {
 	Edits bool `json:"edits,omitempty"`
 	// Directories: a directory moves too, with everything under it (with Edits).
 	Directories bool `json:"directories,omitempty"`
-	// InDirectory, when set, says a file belongs to its directory (its package) and moves only
-	// within it: a move elsewhere is refused with this line, which says what to do instead.
-	InDirectory string `json:"inDirectory,omitempty"`
 	// Names are the parts of a file's base name that give it meaning (a build constraint, a test
 	// file): a move whose new name matches one of them other than the old name does is refused.
 	Names []RefactorFileName `json:"names,omitempty"`
@@ -1544,6 +1545,11 @@ type ExtractParams struct {
 	// Files are then the paths moved. A pack whose rules say nothing of file moves
 	// (RefactorRules.FileMoves) is not asked.
 	Moves []PathMove `json:"moves,omitempty"`
+	// MoveType, when set, asks no facts: the pack answers the change that moving a type to
+	// another namespace needs (ExtractResult's Edits, Moves, Creates and Deletes), from the
+	// compiler state its exact tier reads; Files are then the type's file. Only a pack whose
+	// rules say typeMoves is asked.
+	MoveType *TypeMove `json:"moveType,omitempty"`
 	// Prove, when set, asks no facts: a refactoring wrote this change to the member's files, and
 	// the pack answers whether the tree after it holds as the tree before did (ExtractResult.Proof),
 	// comparing with the compiler state of its last answer for the member, which was the tree
@@ -1600,6 +1606,21 @@ const (
 	ProofUnknown = "unknown"
 )
 
+// TypeMove asks the change that moves the type Symbol (its graph id; declared in File, a
+// workspace-relative path) to To, the qualified name the rename gave ("stock.Inventory"), which
+// the pack reads in its language's terms.
+type TypeMove struct {
+	Symbol string `json:"symbol"`
+	File   string `json:"file"`
+	To     string `json:"to"`
+}
+
+// NewFile is a file a change writes new: its workspace-relative, slash-separated path and text.
+type NewFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
 // PathMove is a file or directory moved: workspace-relative, slash-separated paths.
 type PathMove struct {
 	From string `json:"from"`
@@ -1636,8 +1657,17 @@ type ExtractResult struct {
 	// pack's own extractor), so that equal identities mean equal facts. jkd hands each file's back
 	// with its fragment (ExtractParams.HeldBases). A pack may leave it out.
 	Bases []FactBasis `json:"bases,omitempty"`
-	// Edits answer a call with Moves: every edit the moves need, none for a file that needs none.
+	// Edits answer a call with Moves or MoveType: every edit the change needs, none for a file
+	// that needs none.
 	Edits []SpanEdit `json:"edits,omitempty"`
+	// Moves, Creates and Deletes answer a call with MoveType, beside its Edits (which name each
+	// file by its path before any move): the files it moves whole, the files it writes new, and
+	// the files it leaves with nothing to declare, deleted.
+	Moves   []PathMove `json:"moves,omitempty"`
+	Creates []NewFile  `json:"creates,omitempty"`
+	Deletes []string   `json:"deletes,omitempty"`
+	// Notes answer a call with MoveType: lines for the answer, saying what moved with the type.
+	Notes []string `json:"notes,omitempty"`
 	// Proof answers a call with Prove.
 	Proof *Proof `json:"proof,omitempty"`
 	// Identity answers a call with Identity: an opaque string, equal exactly when the exact facts

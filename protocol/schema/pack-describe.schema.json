@@ -847,6 +847,7 @@
         },
         "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."},
         "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."},
+        "typeMoves": {"type": "boolean", "description": "A rename of a type to a qualified name in another namespace moves the type there, and the pack's exact tier answers the change (extract with moveType); absent, jkd refuses such a rename."},
         "proves": {"type": "boolean", "description": "The pack's exact tier proves a refactoring's change of one member's files once written (extract with prove): a change it proves is kept with no build of the member and no tests, one it refutes is restored, and one it cannot tell is proven by the member's build."}
       },
       "additionalProperties": false
@@ -882,7 +883,6 @@
       "properties": {
         "edits": {"type": "boolean", "description": "The pack's exact tier answers the edits a move needs (graph/extract with moves): the specifiers naming the file in its importers, and the moved file's own."},
         "directories": {"type": "boolean", "description": "A directory moves too, with everything under it (with edits)."},
-        "inDirectory": {"type": "string", "description": "A file belongs to its directory (its package) and moves only within it: a move elsewhere is refused with this line, which says what to do instead."},
         "names": {"type": "array", "items": {"$ref": "#/$defs/RefactorFileName"}, "description": "The parts of a file's base name that give it meaning: a move whose new name matches one other than the old name does is refused."}
       },
       "additionalProperties": false

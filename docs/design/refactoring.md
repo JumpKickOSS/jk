@@ -21,7 +21,8 @@ from the design below:
   method) keeps its id and is compared under it.
 - A file of a built member without exact facts for its content refuses the plan; a file no build
   compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
-  (`RenameMentions`), package renames and type moves are not built and are refused with that said.
+  (`RenameMentions`) and package renames are not built and are refused with that said; type moves
+  are built for Go (below) and refused for the other languages.
 - `check` runs the edited members' tests. They are not part of the proof (a test may be red for a
   reason the rename did not cause): a rename whose tests fail is kept, with their verdict. There is
   no guard run.
@@ -146,8 +147,9 @@ exports, `import()`, `require`, type-only, triple-slash, `paths` aliases kept as
 moved file's own, and a tsconfig's `files`/`include`/`paths`; each importer's specifier keeps its
 extension or its lack of one; components' script blocks (`*.vue`) and the importers of a moved
 component are rewritten the same way, each specifier resolved as the compiler resolves it. The Go
-pack moves a file only within its directory (a package), keeping the name's meaning (`_test`, a
-`_GOOS`/`_GOARCH` constraint, a leading `_` or `.`); elsewhere it refuses in one line. The edits
+pack keeps the name's meaning (`_test`, a `_GOOS`/`_GOARCH` constraint, a leading `_` or `.`);
+within its directory a file moves with no edit, to another its every declaration moves to that
+package (`internal/gopack/gomove`, below). The edits
 and the move are written with an undo record and proven, or every file is restored. Where the
 pack proves changes (see "A pack's proof" below), a move is proven as a rename is, and also every
 import of every file resolves to the module it did before (the moved file at its new path): a file
@@ -223,6 +225,32 @@ refresh's link (~1.5 s): applying the first build's reports while it runs only m
 (0.5 s) and kept jkd above 200 MiB longer. A faster rename needs faster compiles (fixtures built by
 `build -S`; the second a small compile pays for a fresh processor loader and `ct.sym`), or test
 facts already exact when it is asked (the background test compile of a graph-active workspace).
+
+**A type moved to another package (branch `tk-go-move`, JK-FVD9J, `internal/refactor/movetype.go`,
+`internal/gopack/gomove`).** `rename` of a type to a qualified name in another package
+(`jk code rename inventory.Inventory stock.Inventory`) moves it where its pack's rules say
+`typeMoves`; elsewhere it is refused as before. The core asks the pack (`graph/extract` with
+`moveType`) and writes its answer, edits by line plus files moved whole, written new and deleted,
+with an undo record, proven by a build of every member it touched, restored when that fails; the
+pack's notes (what moved with the type) lead the answer. A `move` of a type answers with that
+rename. The Go pack reads the module's packages and tests from source with go/types, as this
+platform and the member's tags build them, and answers both this and a file moved to another
+directory (`rename file:`): the type with its methods (from any file of its package) and its
+constructors (`New`, `New<Type>` returning it) moves to `<dir>/<snake_case>.go`, or its file moves
+whole when it holds nothing else; the new package is an existing one the qualifier names (an
+import path, a directory from the module root, or a package name), else a new directory beside the
+old package. Every use is requalified (a qualifier naming the old package names the new one, an
+unqualified use in the old package or its internal tests gains one, a use in the new package loses
+it), the moved code's own uses of the old package are qualified, each touched file's imports added
+and dropped (an alias where the package's name is taken in that file), gofmt's layout, a moved
+file's package doc renamed, doc links rewritten, a file left with nothing deleted. Refused, with a
+`Try:` line, before anything is written: an unexported name used across the new boundary, an unkeyed
+literal of a moved struct with unexported fields, an import cycle (named), a name the new package
+declares already, a file this platform does not build naming what moves, cgo, a method in a test
+file or a generated file, a moved file's `//go:embed` or `//go:generate` line, a type file under a
+build constraint (moved whole by `rename file:` instead), a rename with the move, a directory the
+go command ignores, another module, a package main to import. A Java move would reuse the core
+half (`TypeMoves`, `moveType`, `applyFiles`' new and deleted files) with the pack answering.
 
 ## What the old engine does
 

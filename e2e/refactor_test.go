@@ -296,14 +296,19 @@ func TestGoRefactor(t *testing.T) {
 	e := newEnv(t)
 	t.Run("across packages and through an interface", func(t *testing.T) { goRename(t, e.sub(t)) })
 	t.Run("safe-edit tokens chain", func(t *testing.T) { goRefactorSHAChain(t, e.sub(t)) })
-	t.Run("a file moved within its package, and refused out of it", func(t *testing.T) { goMoveFile(t, e.sub(t)) })
+	t.Run("a file moved within its package and to another", func(t *testing.T) { goMoveFile(t, e.sub(t)) })
+	t.Run("a type moved to another package", func(t *testing.T) { goMoveType(t, e.sub(t)) })
 }
 
 // goMoveFile: the rename of a file: address on a Go module: within its directory it just moves,
-// proven by a build; to another directory, or to a name that makes it a test, it is refused in
-// one line that says what to do, and nothing moves.
+// proven by a build; to another directory its declarations move to that package, with every use
+// requalified and the imports each file needs, proven by a build; a name that makes it a test,
+// or a file the pack will not move (a //go:generate line), is refused in words that say what to
+// do, and nothing moves.
 func goMoveFile(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
+	write(t, filepath.Join(dir, "calc", "twice.go"), "package calc\n\n// Twice is n + n.\nfunc Twice(n int) int { return Add(n, n) }\n")
+	write(t, filepath.Join(dir, "cmd", "tiny", "main.go"), "// Command tiny prints a sum.\npackage main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/tiny/calc\"\n)\n\nfunc main() { fmt.Println(calc.Add(1, 2), calc.Twice(2)) }\n")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
 	}
@@ -317,17 +322,68 @@ func goMoveFile(t *testing.T, e *env) {
 	if _, err := os.Stat(filepath.Join(dir, "calc", "calc.go")); err == nil {
 		t.Fatal("calc/calc.go is still there")
 	}
-	for _, c := range []struct{ to, want string }{
-		{"other/arith.go", "a Go file belongs to its directory's package"},
-		{"arith_test.go", `"_test.go" would mark a test file`},
+	for _, c := range []struct{ from, to, want string }{
+		{"calc/arith.go", "arith_test.go", `"_test.go" would mark a test file`},
 	} {
-		r := e.jk(dir, "code", "rename", "file:calc/arith.go", c.to, "--no-check")
+		r := e.jk(dir, "code", "rename", "file:"+c.from, c.to, "--no-check")
 		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
 			t.Errorf("move to %s: want a refusal with %q: %s", c.to, c.want, r)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "calc", "arith.go")); err != nil {
 		t.Fatalf("a refused move moved the file: %v", err)
+	}
+	r = e.jk(dir, "code", "rename", "file:calc/twice.go", "calc/more/twice.go", "--no-check")
+	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/twice.go to calc/more/twice.go") || !strings.Contains(r.stdout, "cmd/tiny/main.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
+		t.Fatalf("move to another package: %s", r)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "calc", "more", "twice.go")); err != nil || !strings.Contains(string(b), "package more") || !strings.Contains(string(b), "return calc.Add(n, n)") {
+		t.Fatalf("calc/more/twice.go: %v\n%s", err, b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "cmd", "tiny", "main.go")); !strings.Contains(string(b), "more.Twice(2)") || !strings.Contains(string(b), `"example.com/tiny/calc/more"`) {
+		t.Fatalf("main.go after the move:\n%s", b)
+	}
+	write(t, filepath.Join(dir, "calc", "gen.go"), "package calc\n\n//go:generate echo hi\n\n// G is generated.\nconst G = 1\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r = e.jk(dir, "code", "rename", "file:calc/gen.go", "gen/gen.go", "--no-check")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "//go:generate line (line 3)") || !strings.Contains(r.stdout+r.stderr, "Try: move that line") {
+		t.Fatalf("a file with go:generate: want a refusal: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calc", "gen.go")); err != nil {
+		t.Fatalf("a refused move moved the file: %v", err)
+	}
+}
+
+// goMoveType: a type renamed to another package's qualified name moves there with its methods and
+// constructor: a new package, the file moved whole when nothing else is in it, every use
+// requalified, proven by a build; a move that renames too is refused, and nothing moves.
+func goMoveType(t *testing.T, e *env) {
+	dir := fixture(t, "tiny")
+	write(t, filepath.Join(dir, "calc", "sq.go"), "package calc\n\n// Sq is a square.\ntype Sq struct{ side int }\n\n// NewSq is a square of side s.\nfunc NewSq(s int) *Sq { return &Sq{side: s} }\n\n// Area is the square's.\nfunc (q *Sq) Area() int { return Mul(q.side, q.side) }\n")
+	write(t, filepath.Join(dir, "cmd", "tiny", "main.go"), "// Command tiny prints a sum.\npackage main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/tiny/calc\"\n)\n\nfunc main() { fmt.Println(calc.Add(1, 2), calc.NewSq(2).Area()) }\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r := e.jk(dir, "code", "rename", "calc.Sq", "geo.Square", "--no-check")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "a move keeps the type's name (Sq)") {
+		t.Fatalf("a move that renames: want a refusal: %s", r)
+	}
+	r = e.jk(dir, "code", "rename", "calc.Sq", "geo.Sq", "--no-check")
+	for _, w := range []string{"Moved calc.Sq to geo.Sq", "New package geo in geo.", "With it: its method Area.", "With it: its constructor NewSq", "geo/sq.go", "cmd/tiny/main.go", "Checked by JumpKick: build #"} {
+		if r.code != 0 || !strings.Contains(r.stdout, w) {
+			t.Fatalf("type move: want %q: %s", w, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calc", "sq.go")); err == nil {
+		t.Fatal("calc/sq.go is still there")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "geo", "sq.go")); err != nil || !strings.Contains(string(b), "package geo") || !strings.Contains(string(b), "calc.Mul(q.side, q.side)") {
+		t.Fatalf("geo/sq.go: %v\n%s", err, b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "cmd", "tiny", "main.go")); !strings.Contains(string(b), "geo.NewSq(2).Area()") || !strings.Contains(string(b), `"example.com/tiny/geo"`) {
+		t.Fatalf("main.go after the move:\n%s", b)
 	}
 }
 
