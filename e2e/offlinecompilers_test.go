@@ -58,8 +58,9 @@ func TestJavaOfflineCompilersAskNothing(t *testing.T) {
 }
 
 // TestJavaOfflineMissingCompilerJar: offline, a locked jar a compile needs that is on no path of
-// this machine fails the build at plan time with one plain line naming it and how to fetch it, and
-// nothing is asked of a registry.
+// this machine fails the build with one plain line naming it and how to fetch it, and
+// nothing is asked of a registry. (A member whose plan takes no such jar builds: the build-logic
+// tests in exrows_test.go, whose script host's jars are not in the seeded stores.)
 func TestJavaOfflineMissingCompilerJar(t *testing.T) {
 	e := langEnv(t)
 	asked := offlineProxy(t, e)
@@ -101,9 +102,11 @@ func TestJavaOfflineMissingCompilerJar(t *testing.T) {
 	if r.code == 0 {
 		t.Fatalf("jk build offline without %s succeeded: %s", jar, r)
 	}
-	want := "org.apache.groovy:groovy:6.0.0 (" + jar + ") is not on this machine and JK_PACK_JAVA_OFFLINE forbids fetching it: build once with the network (JK_PACK_JAVA_OFFLINE unset) to fetch it"
-	if !strings.Contains(r.stdout+r.stderr, want) {
-		t.Errorf("the failure does not say %q:\n%s", want, r)
+	// The plan's compiler closure, or the step that takes the jar, names it and the remedy.
+	out := r.stdout + r.stderr
+	if !strings.Contains(out, "org.apache.groovy:groovy") || !strings.Contains(out, "is not on this machine") ||
+		!strings.Contains(out, "build once with the network to fetch it") {
+		t.Errorf("the failure does not name the jar and how to fetch it:\n%s", r)
 	}
 	if got := asked(); len(got) > 0 {
 		t.Errorf("offline, %d requests reached the network:\n  %s", len(got), strings.Join(got, "\n  "))

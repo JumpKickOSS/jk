@@ -79,8 +79,10 @@ import org.jspecify.annotations.Nullable;
  * <p>Package files are what jkd fetches: a {@code file:} URL when the jar is already on this
  * machine with the locked digest (jk's content store, the copy jk's store keeps of the repository
  * that served it, or {@code ~/.m2}), else the repository's URL with the repository id as the
- * credentials realm (Maven Central needs none). Offline ({@link #OFFLINE_ENV}) a jar on no such
- * path fails the plan naming it ({@link #notOnThisMachine}): no step asks a registry for it.
+ * credentials realm (Maven Central needs none). Offline ({@link #OFFLINE_ENV}) a locked jar on no
+ * such path has no URL unless its repository is a loopback one ({@link #reachable}): no step asks
+ * a registry for it, and a step that takes it fails there, naming it (a member whose plan takes
+ * none of it builds).
  */
 final class Resolutions {
 
@@ -90,7 +92,7 @@ final class Resolutions {
             String version,
             String source,
             String file,
-            String url,
+            @Nullable String url,
             @Nullable String realm,
             String digest,
             long size) {}
@@ -567,9 +569,9 @@ final class Resolutions {
             } else if (stored != null) {
                 url = stored.toUri().toString();
                 size = Files.size(stored);
-            } else if (offlineByEnv()) {
-                throw notOnThisMachine(jar.group() + ":" + jar.artifact() + ":" + jar.version(), jar.fileName());
             } else {
+                // Not offline's to refuse: the script host is jk's own runtime, fetched as jk's
+                // engine fetches it, and the steps that run scripts say what they could not fetch.
                 url = b + rel;
             }
             out.add(new Pkg(
@@ -806,7 +808,7 @@ final class Resolutions {
                     : n + "-" + a.version() + (classifier.isEmpty() ? "" : "-" + classifier) + "." + ext;
             String id = "maven:" + g + ":" + n + (classifier.isEmpty() ? "" : ":" + classifier);
             Path local = cas.pathFor(hex);
-            String url;
+            @Nullable String url;
             String realm = null;
             long size = 0;
             if (Files.isRegularFile(local)) {
@@ -826,14 +828,12 @@ final class Resolutions {
                 } else if (stored != null) {
                     url = stored.toUri().toString();
                     size = Files.size(stored);
-                } else if (offlineByEnv()) {
-                    throw notOnThisMachine(g + ":" + n + ":" + a.version(), file);
                 } else {
                     RepositorySpec repo = repository(eff, a.source());
                     // Through the mirror this machine declares for it, as the solve was.
                     URI base = RepoMirrors.urlFor(repo.name(), repo.url()).orElse(repo.url());
                     String b = base.toString().endsWith("/") ? base.toString() : base + "/";
-                    url = b + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file;
+                    url = reachable(b + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
                     if (Rpc.TIMINGS) {
                         Log.info("pack-host: " + id + "@" + a.version() + " from " + url + " (not in the store; " + m2
                                 + (Files.isRegularFile(m2) ? " has another digest)" : " absent)"));
@@ -857,13 +857,17 @@ final class Resolutions {
     }
 
     /**
-     * A jar the plan needs that is on no path of this machine while {@link #OFFLINE_ENV} keeps the
-     * pack off the network: the plan fails naming it and how to fetch it, and nothing is asked of a
-     * registry.
+     * {@code url}, or null while {@link #OFFLINE_ENV} keeps the pack off the network and it is not
+     * a loopback repository's (as {@link JkdFetch} refuses it): a package with no URL is fetched by
+     * no one, and the step that takes it fails there, naming it.
      */
-    static IOException notOnThisMachine(String coordinate, String file) {
-        return new IOException(coordinate + " (" + file + ") is not on this machine and " + OFFLINE_ENV
-                + " forbids fetching it: build once with the network (" + OFFLINE_ENV + " unset) to fetch it");
+    static @Nullable String reachable(String url) {
+        if (!offlineByEnv()) return url;
+        try {
+            return RepositorySpec.loopback(URI.create(url).getHost()) ? url : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**

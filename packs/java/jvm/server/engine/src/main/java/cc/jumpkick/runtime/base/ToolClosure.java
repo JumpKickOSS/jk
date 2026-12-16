@@ -68,6 +68,10 @@ final class ToolClosure {
             shas.add(hit.get().fetched().sha256());
         }
         if (jars.isEmpty()) {
+            if (SessionContext.current().config().offlineOr(false)) {
+                throw new IOException(label + " " + version + " (" + module + ":" + version
+                        + ") is not on this machine and this run is offline: build once with the network to fetch it");
+            }
             throw new IOException(label + " " + version + " resolved to no jars; check that a repository has " + module
                     + ":" + version);
         }

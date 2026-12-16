@@ -320,7 +320,9 @@ func (f *packageFetcher) index(want cas.FileDigest, d cas.Digest) {
 // their sha256.
 func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage, file protocol.PackageFile, want cas.FileDigest) (cas.Digest, error) {
 	if file.URL == "" {
-		return cas.Digest{}, fmt.Errorf("%s: file %s has no URL and is not in jk's store", pkg.Package, file.Name)
+		// A pack gives no URL for a file it may not fetch (it plans offline): the step that takes
+		// the file is the one that fails, and the remedy is a build with the network.
+		return cas.Digest{}, fmt.Errorf("%s %s (%s) is not on this machine and its pack plans offline: build once with the network to fetch it", pkg.Package, pkg.Version, file.Name)
 	}
 	u, err := url.Parse(file.URL)
 	if err != nil {

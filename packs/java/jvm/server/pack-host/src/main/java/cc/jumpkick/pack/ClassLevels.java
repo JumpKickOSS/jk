@@ -81,6 +81,7 @@ final class ClassLevels {
 
     private static int read(Resolutions.Pkg k, JkdFetch.@Nullable Caller jkd, Path store)
             throws IOException, InterruptedException {
+        if (k.url() == null) throw new IOException("not on this machine, and offline");
         URI url = URI.create(k.url());
         if ("file".equals(url.getScheme())) return feature(Path.of(url));
         if (!k.digest().startsWith(SHA256)) throw new IOException("its digest " + k.digest() + " is not a sha256");

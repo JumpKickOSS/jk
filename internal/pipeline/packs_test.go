@@ -202,6 +202,16 @@ func TestPackageFetcher(t *testing.T) {
 	if _, err := off.Fetch(ctx, pkg, protocol.PackageFile{Name: "d.jar", URL: srv.URL + "/d.jar", Digest: digestOf([]byte("d"))}); err == nil || !strings.Contains(err.Error(), "offline") {
 		t.Errorf("offline download: %v", err)
 	}
+	// A file the pack gives no URL for (it plans offline) fails the step naming it and the remedy;
+	// no request is made.
+	before := hits.Load()
+	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "f-1.0.jar", Digest: digestOf([]byte("f"))})
+	if want := "maven:x:a 1.0 (f-1.0.jar) is not on this machine and its pack plans offline: build once with the network to fetch it"; err == nil || err.Error() != want {
+		t.Errorf("no URL: %v, want %q", err, want)
+	}
+	if hits.Load() != before {
+		t.Errorf("a file with no URL made %d requests", hits.Load()-before)
+	}
 	if _, err := f.Fetch(ctx, pkg, protocol.PackageFile{Name: "e.jar", Digest: "md5:abc"}); err == nil {
 		t.Error("a non-sha256 digest was accepted")
 	}

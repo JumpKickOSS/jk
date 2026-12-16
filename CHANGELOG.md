@@ -311,7 +311,8 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   unplanned step stands in for it.
 - **Offline, a Kotlin or Groovy compile asks no registry.** A locked jar the store keeps under
   the repository that served it is handed to the step from there; under `JK_PACK_JAVA_OFFLINE` a
-  locked jar on no path of this machine fails the plan naming it and how to fetch it.
+  locked jar on no path of this machine fails the step that takes it, naming it and how to fetch
+  it, and a member whose plan takes no such jar builds.
 - **A registry that accepts a request and then says nothing no longer holds a build for ten
   minutes.** jkd's fetches for a pack fail after a minute without headers, or without a byte of
   the body, naming the URL, and the resolve asks the next repository; a pack's resolve or plan
