@@ -678,6 +678,8 @@ class JkCheck:
         sh(["cp", "-a", "--reflink=auto", str(self.base / "projects" / task["project"]), str(sb)], check=True)
         g = ["git", "-c", "user.name=bench", "-c", "user.email=bench@localhost", "-c", "commit.gpgsign=false"]
         sh(g + ["init", "-q"], cwd=sb, check=True)
+        sh(["git", "config", "gc.auto", "0"], cwd=sb, check=True)  # no background repack (tsbench's materialise)
+        sh(["git", "config", "maintenance.auto", "false"], cwd=sb, check=True)
         (sb / ".git" / "info" / "exclude").write_text("node_modules/\n")
         sh(g + ["add", "-A"], cwd=sb, check=True)
         sh(g + ["commit", "-q", "-m", "baseline"], cwd=sb, check=True)

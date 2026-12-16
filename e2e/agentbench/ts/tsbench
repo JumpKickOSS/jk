@@ -423,6 +423,10 @@ def materialise(task: dict, sandbox: Path, arm: str = "") -> None:
     if ladder.is_mine(task) and arm not in JK_ARMS:
         ladder.plain_strip(task, sandbox)
     git(sandbox, "init", "-q")
+    # No automatic gc or maintenance: git 2.55 repacks in the background after a commit, and a
+    # copy of the sandbox (the grade's) racing it loses loose objects ("No such file or directory").
+    git(sandbox, "config", "gc.auto", "0")
+    git(sandbox, "config", "maintenance.auto", "false")
     (sandbox / ".git" / "info" / "exclude").write_text("node_modules/\n")
     git(sandbox, "add", "-A")
     git(sandbox, "commit", "-q", "-m", "baseline")
