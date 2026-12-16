@@ -1,0 +1,40 @@
+# The Maven tests' seed (packs/maven/test-seed.sh: a Maven local repository holding what the
+# fixture e2e/testdata/mavenreactor resolves), kept with actions/cache on Linux, keyed on the
+# script, the fixture's POMs and this file. Sets JK_E2E_MAVEN_REPO for the job's later steps, and
+# JK_E2E_MAVEN_HOME to the runner's Maven. With build, a miss makes the seed with the runner's
+# Maven (from Maven Central) and saves it; without, a miss fails the job. The repository holds
+# only jars and POMs: the java job hands it to macOS and Windows as an artifact (ci.yml).
+name: Maven test seed
+description: Restore the Maven tests' seed, or make and save it on a miss when build is true
+inputs:
+  build:
+    description: Make and save the seed when no cache holds it ("true"), or fail ("false")
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Where the seed lives, and the runner's Maven
+      shell: bash
+      run: |
+        echo "JK_E2E_MAVEN_REPO=$RUNNER_TEMP/maven-seed" >>"$GITHUB_ENV"
+        echo "JK_E2E_MAVEN_HOME=$(mvn --version | sed -n 's/^Maven home: //p')" >>"$GITHUB_ENV"
+    - name: Restore the seed
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.JK_E2E_MAVEN_REPO }}
+        key: maven-seed-${{ runner.os }}-${{ hashFiles('packs/maven/test-seed.sh', 'e2e/testdata/mavenreactor/**/pom.xml', '.github/actions/maven-seed/action.yml') }}
+        fail-on-cache-miss: ${{ inputs.build != 'true' }}
+    - name: Make the seed
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mvn --version
+        packs/maven/test-seed.sh "$JK_E2E_MAVEN_REPO"
+        du -sh "$JK_E2E_MAVEN_REPO"
+    - name: Save the seed
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.JK_E2E_MAVEN_REPO }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

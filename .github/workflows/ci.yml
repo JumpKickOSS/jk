@@ -3,10 +3,11 @@
 # pinned Java jk's guard over the Java tree in packs/java/jvm (house rules, KeyContract tokens, size
 # caps, formatting). Everything slower runs once a day and on request, and never blocks a push: the
 # checks on macOS and Windows, the end-to-end suite on all three, the unit tests without -short,
-# the Java pack's Go suites and its own Java suite, the plugin batteries, the slow and
-# network-gated tests, the self-host build and the performance gate. Run any of it on a
-# workstation with the scripts in scripts/ci (scripts/ci/gate.sh runs the merge gate's stages, the
-# same ones these jobs run, and with --tier batch the batch of merges' run).
+# the Java pack's Go suites and its own Java suite, the Maven tests on macOS and Windows, the
+# plugin batteries, the slow and network-gated tests, the self-host build and the performance
+# gate. Run any of it on a workstation with the scripts in scripts/ci (scripts/ci/gate.sh runs the
+# merge gate's stages, the same ones these jobs run, and with --tier batch the batch of merges'
+# run).
 #
 # The pinned Java jk's private build home (packs/java/build-home.sh: the jk itself, its store with
 # every package the tree and the fixtures resolved, its action cache) is kept with actions/cache,
@@ -259,9 +260,67 @@ jobs:
         id: kept
         run: echo "pack=ready" >>"$GITHUB_OUTPUT"
       - uses: ./.github/actions/node-seed
+      # The Maven tests' seed, made here on a miss; the maven job takes it for macOS and Windows.
+      - uses: ./.github/actions/maven-seed
+        with:
+          build: "true"
+      - name: Keep the Maven seed for the maven job
+        run: tar -C "$JK_E2E_MAVEN_REPO" -czf "$RUNNER_TEMP/maven-seed.tar.gz" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maven-seed
+          path: ${{ runner.temp }}/maven-seed.tar.gz
+          retention-days: 7
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
         run: scripts/ci/e2e.sh -v
+
+  # The Maven tests (an unmodified Maven project built through its own Maven, packs/maven) on
+  # macOS and Windows: they need the Java pack's JDK kind, so they take the pack the java job
+  # assembled (platform-neutral), and the seed it made, and build offline with the runner's Maven.
+  # On Linux they run in the java job's suite.
+  maven:
+    name: maven tests (${{ matrix.os }})
+    needs: java
+    if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: java-pack
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: maven-seed
+      - name: Unpack the Java pack and the Maven seed, and find the runner's Maven
+        shell: bash
+        run: |
+          # Relative archive paths: Git Bash's tar takes the drive letter of D:\a\... for a host.
+          (cd packs/java && tar -xzf ../../java-pack.tar.gz)
+          mkdir -p maven-seed && (cd maven-seed && tar -xzf ../maven-seed.tar.gz)
+          echo "JK_E2E_MAVEN_REPO=$GITHUB_WORKSPACE/maven-seed" >>"$GITHUB_ENV" # D:\a\..., not /d/a/...
+          mvn --version
+          echo "JK_E2E_MAVEN_HOME=$(mvn --version | tr -d '\r' | sed -n 's/^Maven home: //p')" >>"$GITHUB_ENV"
+      # A test that skips (no pack, no Maven, no seed) says why under -v; the step fails when none ran.
+      - name: The Maven tests
+        shell: bash
+        run: |
+          TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^TestMaven' -count=1 -v -timeout 25m | tee "$RUNNER_TEMP/maven.log"
+          grep -q -- '--- PASS: TestMavenReactor' "$RUNNER_TEMP/maven.log"
 
   # The pack's own Java suite (scripts/ci/gate.sh packtests: every module of packs/java/jvm built
   # and tested by the pinned Java jk). On a workstation it peaks near 9 GiB with 24 cores; here the
