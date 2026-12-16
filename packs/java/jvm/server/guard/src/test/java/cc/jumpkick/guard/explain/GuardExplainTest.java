@@ -181,7 +181,10 @@ class GuardExplainTest {
             jos.closeEntry();
         }
         String sha = Hashing.sha256Hex(staged);
-        Path cas = store.resolve("sha256").resolve(sha.substring(0, 2)).resolve(sha.substring(2, 4)).resolve(sha.substring(4));
+        Path cas = store.resolve("sha256")
+                .resolve(sha.substring(0, 2))
+                .resolve(sha.substring(2, 4))
+                .resolve(sha.substring(4));
         Files.createDirectories(cas.getParent());
         Files.move(staged, cas);
         Files.writeString(root.resolve("jk.toml"), "group = \"com.example\"\nname = \"demo\"\nversion = \"1.0.0\"\n");
