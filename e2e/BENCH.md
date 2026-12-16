@@ -14153,3 +14153,123 @@ recur: no test hung, and no `sed` waited on stdin.
 positive; the regex now needs a word boundary.
 
 **No signature call took over 100 s.**
+
+## Branch `tk-bench-t7`: the bench moves to bocaminipc-wsl; series mp-wp6-sonnet and the mp-wp6-opus anchor (2026-12-15, JK-0QB7C)
+
+**Host.** Every series before this one, back to t1, ran on the owner's desktop WSL (daybreak-wsl)
+with other processes present, so their wall columns carry that caveat. From here on the bench
+runs on bocaminipc-wsl, one run at a time:
+- WSL on the Mini PC: i7-12700H, 20 threads, 22 GB.
+- Rows on the two hosts do not compare. The new host's series are named `mp-…`, and the old host's
+  rows stay in the record as they were.
+- wp6-sonnet's 7 rows on daybreak (wp-cron-enabled: plain 1–2, jk-full 1–2, jk-cli 1–3) are a
+  partial series. They are kept and not mixed with these rows.
+- jk is built from **5e0a32f9** for both series. The Woodpecker base was copied from daybreak, the
+  Java pack was assembled on bocabox, and every jk arm starts on a fresh home.
+
+**Harness changes:**
+- c8b58d14: GNU `cp` (`gnucp`) where the system's `cp` is uutils'. Ubuntu 26.10's uutils `cp` fails
+  on a fresh repository's `.git/objects`.
+- 3b20daf4: no automatic `gc` in a sandbox. git 2.55's background repack after the baseline commit
+  raced the grade's copy, and the ladder's rung-500 selfchecks failed. Earlier hosts were not
+  affected.
+- dc53cfe9: each row's `host_start` and `host_end`: `/proc/loadavg`, and on WSL the Windows side's
+  CPU use. The merge gate's Windows stage would show there. Windows CPU at run start stayed at
+  0–6% in both series, apart from one run at 31%, which had a normal wall.
+- a3ce8f68, from the next series on: `--include-hook-events` and each run's hook nudges and denials
+  in the row. The section after this one gives the reason.
+
+### mp-wp6-sonnet: claude-sonnet-5-5, medium, 3 runs, the seven Woodpecker tasks
+
+**Stop gate (wp-cron-enabled):** 9 of 9 runs passed. **63 runs, 60 passed, 7.87 USD.**
+
+| task | arm | pass | turns | tokens in | out | cache read / write | wall s | tool s: jk / Bash | prep s | builds and test runs | first request | USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wp-cron-enabled | plain | 3/3 | 8 [6–11] | 115k [80k–122k] | 2k [1k–3k] | 100k [70k–106k] / 15k [10k–15k] | 23 [21–30] | – / 10.5 [10.1–13.1] | – | 3 [2–3] | 7330 [7328–7331] | 0.25 |
+|  | jk-full | 3/3 | 11 [9–15] | 106k [80k–116k] | 3k [1k–3k] | 90k [71k–102k] / 14k [10k–16k] | 29 [24–31] | 10.5 [10.1–11.0] / 0.0 [0.0–0.4] | 41 [41–41] | 1 | 9244 [9243–9244] | 0.26 |
+|  | jk-cli | 3/3 | 8 [6–10] | 74k [60k–80k] | 2k [1k–2k] | 65k [51k–70k] / 9k [9k–11k] | 19 [19–21] | 9.3 [8.0–9.4] / 0.1 [0.0–0.3] | 41 [41–41] | 1 | 7919 [7917–7920] | 0.18 |
+| wp-cli-auth | plain | 3/3 | 6 [5–7] | 58k [45k–73k] | 2k [1k–2k] | 50k [36k–64k] / 9k [8k–9k] | 22 [15–24] | – / 11.5 [5.2–13.1] | – | 1 [1–2] | 7502 | 0.17 |
+|  | jk-full | 3/3 | 6 [6–8] | 52k [52k–63k] | 1k [1k–2k] | 43k [43k–54k] / 9k [8k–9k] | 22 [19–47] | 11.9 [9.5–33.8] / 0.4 [0.3–0.4] | 86 [49–104] | 1 | 9414 [9413–9414] | 0.16 |
+|  | jk-cli | 3/3 | 7 [6–8] | 58k [52k–92k] | 2k [1k–2k] | 50k [45k–82k] / 8k [7k–10k] | 21 [18–22] | 9.4 [0.0–11.2] / 0.2 [0.0–10.6] | 63 [49–97] | 1 [1–2] | 8089 [8088–8090] | 0.16 |
+| wp-admin-revoke | plain | 3/3 | 14 [1–14] | 206k [36k–228k] | 5k [0k–5k] | 188k [36k–208k] / 18k [1k–21k] | 60 [47–1192] | – / 21.8 [11.3–632.0] | – | 3 [3–8] | 7567 [7567–7569] | 0.57 |
+|  | jk-full | 3/3 | 12 [8–13] | 127k [95k–181k] | 5k [4k–5k] | 111k [81k–165k] / 16k [15k–16k] | 73 [64–79] | 39.8 [33.6–43.4] / 0.6 [0.6–5.6] | 45 [44–63] | 2 [1–2] | 9483 | 0.36 |
+|  | jk-cli | 3/3 | 9 [8–10] | 118k [111k–160k] | 4k [4k–4k] | 102k [97k–143k] / 16k [15k–16k] | 68 [67–72] | 40.2 [33.0–43.0] / 0.6 [0.3–6.6] | 45 [43–65] | 2 [1–2] | 8157 [8156–8158] | 0.35 |
+| wp-forge-name | plain | 3/3 | 17 [12–17] | 258k [249k–422k] | 3k [3k–3k] | 233k [224k–391k] / 26k [25k–31k] | 43 [40–48] | – / 23.6 [18.7–23.9] | – | 3 | 7365 [7364–7365] | 0.51 |
+|  | jk-full | 3/3 | 16 [16–26] | 243k [196k–286k] | 3k [3k–5k] | 219k [175k–263k] / 23k [21k–24k] | 72 [71–73] | 38.9 [38.4–39.5] / 9.6 [0.4–10.3] | 55 [43–70] | 2 | 9274 | 0.44 |
+|  | jk-cli | 3/3 | 11 [8–13] | 156k [113k–222k] | 2k [2k–3k] | 142k [101k–205k] / 14k [13k–17k] | 55 [51–90] | 37.8 [37.1–40.7] / 0.5 [0.1–25.7] | 51 [44–69] | 1 [1–4] | 7950 [7949–7951] | 0.30 |
+| wp-logstore-ctx | plain | 3/3 | 26 [23–27] | 662k [611k–752k] | 11k [10k–11k] | 626k [575k–714k] / 36k [36k–38k] | 148 [126–152] | – / 71.0 [59.5–80.6] | – | 7 [5–11] | 7389 [7388–7390] | 0.96 |
+|  | jk-full | 2/3 | 30 [23–30] | 808k [739k–900k] | 10k [9k–10k] | 767k [700k–859k] / 40k [39k–42k] | 113 [107–118] | 0.0 [0.0–30.5] / 40.1 [4.9–52.5] | 49 [44–54] | 9 [6–10] | 9304 [9303–9304] | 1.00 |
+|  | jk-cli | 2/3 | 23 [22–27] | 573k [555k–828k] | 7k [6k–7k] | 541k [523k–792k] / 31k [31k–36k] | 181 [117–233] | 134.0 [75.1–169.3] / 0.5 [0.3–3.7] | 54 [43–73] | 5 [4–8] | 7979 [7976–7979] | 0.78 |
+| wp-prerelease-env | plain | 2/3 | 7 [5–7] | 95k [64k–96k] | 3k [2k–3k] | 82k [53k–84k] / 12k [11k–12k] | 23 [19–25] | – / 5.0 [2.8–5.3] | – | 1 [1–2] | 7391 [7390–7392] | 0.26 |
+|  | jk-full | 3/3 | 6 [5–9] | 71k [70k–83k] | 2k [2k–3k] | 60k [59k–68k] / 11k [11k–15k] | 38 [17–43] | 21.9 [0.0–24.6] / 0.4 [0.3–2.3] | 38 [37–60] | 1 | 9307 [9306–9307] | 0.24 |
+|  | jk-cli | 3/3 | 5 [5–7] | 95k [84k–111k] | 3k [3k–3k] | 77k [68k–95k] / 16k [16k–19k] | 42 [30–43] | 26.9 [6.3–27.1] / 0.1 [0.1–3.4] | 38 [37–60] | 1 | 7979 [7979–7980] | 0.31 |
+| wp-workflow-order | plain | 3/3 | 7 [7–8] | 75k [71k–90k] | 2k [2k–2k] | 64k [58k–77k] / 12k [10k–14k] | 23 [23–23] | – / 8.3 [7.9–10.8] | – | 1 | 7272 [7271–7273] | 0.23 |
+|  | jk-full | 3/3 | 8 [7–8] | 96k [96k–98k] | 2k [2k–2k] | 86k [84k–88k] / 10k [10k–12k] | 27 [25–29] | 0.0 / 8.5 [8.5–11.9] | 49 [49–76] | 1 | 9183 [9183–9184] | 0.22 |
+|  | jk-cli | 3/3 | 8 [7–8] | 85k [71k–103k] | 2k [2k–2k] | 75k [62k–93k] / 10k [9k–10k] | 26 [24–32] | 4.8 [4.8–18.8] / 7.6 [0.2–7.9] | 74 [49–122] | 1 | 7859 [7856–7860] | 0.19 |
+
+
+**One plain outlier.** wp-admin-revoke plain #2 started its own `go test` in the background. It
+then spent 19 minutes in a Bash `until grep` loop waiting for that run's output file, made one
+more turn and passed (1,192 s). Plain's totals carry this run. Without it, plain is 935 s over 20
+runs: 47 s a run, against 53 s for jk-full and 60 s for jk-cli. **On Sonnet, jk is not faster
+than plain on wall here.**
+
+On USD, jk-cli is solidly cheaper than plain on five tasks: wp-cron-enabled, wp-admin-revoke,
+wp-forge-name, wp-logstore-ctx and wp-workflow-order.
+
+**Where plain wins:**
+- wp-forge-name (both arms, wall, solid): jk-full's `build` takes about 39 s of tool time; plain
+  spends 24 s in Bash.
+- wp-workflow-order (tokens and wall, solid): jk-full makes no jk call at all, so it pays the larger
+  request for nothing.
+- wp-prerelease-env (jk-cli, wall and USD, solid): the whole-tree `jk test` takes 27 s, plain's
+  one-package `go test` 5 s.
+
+**The round's questions:**
+1. **Hung tests:** none occurred, so the cut was not exercised.
+2. **Signature:**
+   - jk-full makes no signature call on Sonnet. In 2 of its 3 wp-logstore-ctx runs it made no jk
+     call at all and edited by hand.
+   - jk-cli called signature about 10 times and 8 applied. Both refusals were the colon form
+     "ctx: context.Context <- …", as in wp6-opus.
+   - `Try:` again offered a no-op `jk code signature 'Service.LogFind, Store.LogFind' ...`, and no
+     agent copied it. The agents rewrote the spelling themselves and applied with overrides and
+     `--propagate`.
+   - jk-cli #3 and jk-full #3 still failed on a testify expectation that names `LogFind` in a
+     string.
+3. **Moves:** none in these tasks.
+4. **Reruns:**
+   - Checks after a green verdict with no edit between: plain 7, jk-full 4, jk-cli 2.
+   - Whole-tree `jk test`: jk-full 19, jk-cli 29, none with a selection.
+5. **Runs with no jk call:**
+   - jk-full: 6 of 21 (wp-workflow-order 3, wp-logstore-ctx 2, wp-prerelease-env 1).
+   - jk-cli: 1 (wp-cli-auth #3).
+6. **Plain wins:** see "Where plain wins" above.
+7. **Against wp5-sonnet (daybreak, so wall does not compare):**
+   - plain: tokens −7%, nothing solid.
+   - jk-full: tokens +39%, solidly worse on wp-cron-enabled and wp-logstore-ctx (514k → 808k, the
+     hand edits), better on wp-prerelease-env. USD +22%.
+   - jk-cli: tokens −12% and USD −10%, solidly better on wp-prerelease-env.
+   - No arm's turns changed solidly.
+
+### mp-wp6-opus: the anchor on the new host (claude-opus-5-5, wp-cron-enabled and wp-admin-revoke)
+
+**18 runs, 18 passed, 5.41 USD.** Stop gate: 9 of 9.
+
+| arm | tokens in | wall s | turns | USD |
+|---|---|---|---|---|
+| plain | 2.02M | 730 | 88 | 2.45 |
+| jk-full | 1.13M (−44%) | 370 (−49%) | 62 (−30%) | 1.56 (−36%) |
+| jk-cli | 0.84M (−58%) | 369 (−49%) | 56 (−36%) | 1.40 (−43%) |
+
+**Solid, against plain:**
+- wp-cron-enabled: jk-full on all four measures; jk-cli on tokens, wall and USD.
+- wp-admin-revoke: jk-full on wall and USD; jk-cli on all four.
+
+**Against wp6-opus on daybreak, per run:**
+- plain: tokens −21%, wall −16%, turns −23%.
+- jk-full: tokens −17%, wall −25%.
+- jk-cli: tokens −32%, wall −26%.
+
+Each arm has at most one solid difference, and every one is an improvement. The new host does not
+move the jk-against-plain picture on Opus. The walls are not comparable across hosts in any case.
