@@ -5,6 +5,9 @@
 //   node tsrefs.mjs --calls <project dir> <file> <Container.member | name>  JSON lines {file,line,args}:
 //        each call whose callee is a reference, its arguments' text with white space removed
 //   node tsrefs.mjs --has <project dir> <file> <Container.member | name>    exit 0 when declared, 3 when not
+//   node tsrefs.mjs --callers <project dir> <file> <Container.member | name>  JSON lines {key,file,line,hop}:
+//        every function or method that reaches the declaration through direct calls (the language
+//        service's call hierarchy, followed to the top), keyed `Class.method` or `function`
 //   node tsrefs.mjs --rename <project dir> <file> <Container.member> <new name>  applies the language
 //        service's rename (the selfcheck's reference solution)
 //   node tsrefs.mjs --move <project dir> <file> - <new path>  moves the file and applies the language
@@ -81,6 +84,31 @@ if (mode === "--rename") {
     byFile.get(l.fileName).textChanges.push({ span: l.textSpan, newText: target });
   }
   apply([...byFile.values()]);
+  process.exit(0);
+}
+if (mode === "--callers") {
+  const seen = new Set();
+  let todo = (ls.prepareCallHierarchy(file, pos) ?? []);
+  todo = Array.isArray(todo) ? todo : [todo];
+  for (let hop = 1; todo.length; hop++) {
+    const next = [];
+    for (const item of todo) {
+      for (const c of ls.provideCallHierarchyIncomingCalls(item.file, item.selectionSpan.start) ?? []) {
+        const f = c.from;
+        const id = `${f.file}:${f.selectionSpan.start}`;
+        if (seen.has(id) || (f.file === file && f.selectionSpan.start === pos)) continue;
+        seen.add(id);
+        next.push(f);
+        const s = ls.getProgram().getSourceFile(f.file);
+        const { line } = s.getLineAndCharacterOfPosition(f.selectionSpan.start);
+        // A method's container is its class; a module's function stands alone.
+        const owner = /^(method|constructor|getter|setter|property)$/.test(f.kind) && f.containerName ? f.containerName + "." : "";
+        const name = f.kind === "constructor" ? "constructor" : f.name;
+        console.log(JSON.stringify({ key: owner + name, kind: f.kind, file: path.relative(root, f.file), line: line + 1, hop }));
+      }
+    }
+    todo = next;
+  }
   process.exit(0);
 }
 const refs = ls.getReferencesAtPosition(file, pos) ?? [];
