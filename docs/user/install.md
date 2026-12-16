@@ -115,9 +115,11 @@ pwsh and powershell.
 
 - Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
 - The formula was tried with 0.72.0 on macOS arm64 (install, `brew test`); the manifest was last
-  tried on Windows amd64 with an earlier release's files (`scoop install`). Linux, Intel Macs,
+  tried on Windows amd64 with an earlier release's files (`scoop install`); neither was installed
+  from at 0.73.0. Linux, Intel Macs,
   Windows arm64 and upgrades through either have not been tried. The formula has no `livecheck`
   block.
 - The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
-  and Homebrew are not); the user service is systemd only.
+  and Homebrew are not). On Windows the user service (`jk daemon install-service`, a Task
+  Scheduler task) does not restart a daemon that was killed.
 - `jk activate` does not write an rc-file block.

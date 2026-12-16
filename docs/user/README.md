@@ -58,7 +58,12 @@ JumpKick Java:
 ## What is missing
 
 - Pages describe the code on `main`, which can be ahead of the latest release (`CHANGELOG.md`).
-- Supported languages today: Go (harness in this repository) and Java, Kotlin, Groovy and Scala
-  (the Java harness, whose JVM code is in `packs/java/jvm`). TypeScript, SQL, Python and the rest are planned (`docs/roadmap.md`).
-- Driving an unmodified Maven or Gradle build is not done; Java goes through JumpKick Java only.
-- Nothing has been run on macOS or Windows. Those builds pass `go vet` only.
+- Supported languages today: Go (built in); Java, Kotlin, Groovy and Scala (the Java harness,
+  whose JVM code is in `packs/java/jvm`); TypeScript and JavaScript (`packs/node`); PostgreSQL
+  schemas and migrations as graph anchors ([sql.md](sql.md)). Python and the rest are planned
+  (`docs/roadmap.md`).
+- A Maven or Gradle build with no `jk.toml` gets `jk build` and `jk test` through its own tool
+  (`packs/maven`, `packs/gradle`), and no other verb; Android is refused.
+- macOS and Windows run the checks and the end-to-end suite in CI once a day
+  (`.github/workflows/ci.yml`); the self-host build ran there once, and the performance budgets
+  hold on Linux only.
