@@ -25,6 +25,7 @@ questions' answers are.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import random
@@ -1360,6 +1361,7 @@ class TsEmitter(Emitter):
         self.files["package.json"] = json.dumps({"name": "shop", "version": "0.1.0", "private": True, "type": "module",
                                                  "scripts": {"typecheck": "tsc --noEmit", "test": "node --test"},
                                                  "devDependencies": {"@types/node": "25.9.13", "typescript": "5.9.3"}}, indent=2) + "\n"
+        self.files["package-lock.json"] = package_lock()
         self.files["tsconfig.json"] = TSCONFIG
         self.files["README.md"] = README.format(inv=f"`{self.mod(m.inventory)}`", target=self.v.target,
                                                 cfg="`config/defaults.json`", test="npm run typecheck && npm test")
@@ -1689,6 +1691,13 @@ TSCONFIG = """{
 }
 """
 
+def package_lock() -> str:
+    """The shop fixture's lock (TypeScript and Node's types, nothing else), under this project's name."""
+    lock = json.loads((Path(__file__).resolve().parents[2] / "fixtures" / "shop" / "web" / "package-lock.json").read_text())
+    lock["name"] = lock["packages"][""]["name"] = "shop"
+    return json.dumps(lock, indent=2) + "\n"
+
+
 EMITTERS = {"go": GoEmitter, "java": JavaEmitter, "ts": TsEmitter}
 
 
@@ -1733,6 +1742,7 @@ def decl_path(lang: str, rung: int, variant: str = "baseline") -> str:
     return e.mod(model(rung).inventory)
 
 
+@functools.cache
 def use_files(lang: str, rung: int) -> dict[str, int]:
     """Every file that calls Inventory.reserve, with its calls (main sources and tests)."""
     e = emit(lang, rung)
@@ -1746,6 +1756,7 @@ def use_files(lang: str, rung: int) -> dict[str, int]:
     return out
 
 
+@functools.cache
 def truth(lang: str, rung: int) -> dict:
     """The answers and the figures of a rung (what the report plots against)."""
     m = model(rung)
