@@ -14408,3 +14408,157 @@ follow-up is the same arm with the new hook.
 **Host load:** Windows CPU at run start was 0–4%, except one run at 24% (normal wall). The
 loadavg at start was 8.2–10.3 on 5 runs, the bench's own previous grade. The first gate run started
 right after warm.
+
+## Branch `tk-bench-t7`: the size ladder on 266fb640 (mp-lad-opus), and Opus with signature as a tool (mp-wp6o-adopt) (2026-12-16, JK-0QB7C)
+
+Host: bocaminipc-wsl, one run at a time. Rows before 2026-12-15 were taken on the owner's desktop
+WSL, so their wall columns are not comparable with these. The ladder's jk is 266fb640; the
+Woodpecker series stay on 5e0a32f9. claude-opus-5-5, effort medium, 3 runs per cell.
+
+The ladder (`ladder.py`) generates one shop project per language: Go, Java and TS. Rungs 1, 5, 20,
+100 and 500 are files; the lines and uses grow with them (`ladder/rungs.json`). Every rung carries
+rename and usages. Rungs 20 and 500 also carry move, signature and editask. Then commons-lang (cl)
+and typeorm. Before the first model run, `ladder.py jk` checked jk's own answers with no model: 72
+tasks, 16 of 16 usages answers exact, 42 edits applied and graded green.
+
+Stop gate lad-go020-rename: 9 of 9. **Parts a–c: 390 runs, 390 passed.** jk-cli ran at rungs 20 and
+500 only.
+
+### The size curve: rename and usages, plain -> jk-full
+
+Medians: turns | tokens in | wall s | USD; * where the ranges of the 3 runs do not overlap.
+
+| lang op | rung 1 | rung 5 | rung 20 | rung 100 | rung 500 |
+|---|---|---|---|---|---|
+| go usages | 4→3* · 36k→29k* · 6→3* · .05→.03* | 5→3* · 47k→29k* · 8→4* · .06→.03* | 5→3* · 52k→30k* · 9→4* · .09→.03* | 6→3* · 72k→31k* · 15→5* · .12→.04* | 6→3* · 83k→35k* · 17→9* · .14→.08* |
+| java usages | 4→3* · 37k→30k* · 7→4* · .05→.03* | 5→3* · 47k→30k* · 9→4* · .06→.04* | 5→3* · 60k→31k* · 13→5* · .11→.04* | 5→3* · 75k→33k* · 15→7* · .16→.06* | 11→4* · 139k→60k* · 38→18* · .20→.15* |
+| ts usages | 4→3* · 36k→29k* · 6→3* · .04→.03* | 5→3* · 47k→29k* · 10→4* · .06→.03* | 5→3* · 58k→29k* · 11→4* · .10→.03* | 5→3* · 77k→31k* · 17→6* · .18→.04* | 8→3 · 84k→35k · 27→11* · .12→.08* |
+| go rename | 4→6 · 38k→62k · 9→8 · .07→.05* | 5→5 · 50k→53k · 9→8* · .08→.06* | 4→5 · 43k→52k · 10→7* · .09→.07 | 6→5 · 90k→53k · 13→8* · .13→.06* | 7→4 · 71k→44k · 16→7* · .10→.05 |
+| java rename | 5→4 · 47k→31k · 13→6* · .06→.04* | 5→4* · 53k→31k* · 13→5* · .08→.04* | 5→4* · 68k→32k* · 16→5* · .14→.05* | 8→4* · 96k→33k* · 23→7* · .14→.05* | 8→4* · 114k→49k* · 41→7* · .20→.07* |
+| ts rename | 4→4 · 37k→30k* · 9→4* · .06→.04* | 4→4 · 41k→30k* · 8→5* · .07→.04* | 4→4 · 45k→31k* · 12→4* · .10→.04* | 7→4 · 125k→32k* · 18→8* · .19→.06* | 12→5* · 181k→45k* · 39→7* · .24→.06* |
+| cl (commons-lang) | rename 7→5* · 88k→47k* · 462→104* · .14→.07* | usages 5→4* · 50k→59k* · 13→9* · .08→.12* | | | |
+
+**The first rung where jk-full wins:**
+- **Usages:** rung 1, in every language and every measure. The win is solid everywhere except TS at
+  rung 500, where the turns and tokens ranges overlap.
+- **Java rename:** rung 1 on all four measures; solid from rung 5.
+- **TS rename:** rung 1 on tokens, wall and USD, solid. Turns are even until rung 500.
+- **Go rename:** wall and USD from rung 1. Turns and tokens lose below rung 100 and win, not solidly,
+  from rung 100.
+- **commons-lang:** rename wins solidly on everything. Usages wins on turns and wall but loses
+  solidly on tokens and USD (see below).
+
+**The fixed cost per request:** the system prompt plus the tool listing. jk-full's first request is
++1,905 tokens over plain's on Go and TS, and +2,146 on Java. jk-cli's is about +585.
+
+**Why Go rename loses at the small rungs.** At rung 1 the rename itself is one call. Opus then:
+- runs `go vet` and `go test` after build said OK, because the verdict does not say that vet ran;
+- fixes a test string `"Reserve(%d)"` by sed, which the answer listed under "Not searched: strings".
+
+The Java and TS fixtures have no such string. The Go fixture's README spells the method
+`Inventory.reserve` in lower case, so jk lists no README candidate for it. These are fixture
+differences; neither is tuned away here.
+
+**commons-lang usages.** jk-full's first answer was 6,490 bytes, cut ("TRUNCATED 53 of 97 lines").
+Opus then asked again with token_budget 4000 and got 11,069 bytes: 17.6 KB in all. Plain's greps
+returned 7.7–8.5 KB. The fix that lists files first in a cut answer is on 2481be32, not on 266fb640.
+
+### Move, signature and editask (rungs 20 and 500)
+
+Totals over the 18 tasks, 54 runs per arm, all passed:
+
+| arm | tokens in | turns | wall s | USD |
+|---|---|---|---|---|
+| plain | 6.63M | 424 | 1,853 | 10.42 |
+| jk-full | 4.96M | 385 | 949 | 7.00 |
+| jk-cli | 4.68M | 348 | 1,041 | 6.89 |
+
+| lang op | rung 20, plain→jk-full | rung 500, plain→jk-full |
+|---|---|---|
+| go move | 6→4* · 70k→40k* · 14→6* · .10→.04* | 9→4* · 131k→51k* · 27→7* · .19→.07* |
+| java move | 6→3* · 68k→32k* · 18→5* · .10→.04* | 8→5* · 86k→56k* · 28→9* · .14→.09* |
+| ts move | 5→5 · 51k→42k · 10→7* · .07→.05* | 4→6 · 48k→63k · 11→10* · .11→.08* |
+| go signature | 8→9 · 118k→103k · 23→18* · .20→.13* | 11→11 · 230k→187k · 59→37* · .34→.25* |
+| java signature | 8→13* · 141k→180k · 25→30 · .24→.23 | 14→14 · 221k→337k · 64→50 · .26→.38 |
+| ts signature | 8→9* · 120k→115k · 24→23 · .21→.13* | 9→12 · 135k→220k · 55→34* · .30→.25 |
+| go editask | 5→6 · 82k→43k* · 12→9* · .17→.06* | 9→6 · 176k→51k* · 38→16* · .26→.12* |
+| java editask | 6→6 · 77k→35k* · 17→9* · .16→.07* | 11→6* · 131k→61k* · 46→18* · .17→.13* |
+| ts editask | 5→5 · 77k→32k* · 11→8* · .15→.05* | 8→6 · 100k→50k* · 33→15* · .19→.11* |
+
+jk-cli beats plain on Java signature (java020 tokens −34%*), where jk-full loses.
+
+**What the agent did with `rename file:` and `signature`.** At 266fb640 these verbs are hours old.
+Counted by `opsq.py` from the transcripts:
+
+| cell | found the verb | form | refusals | re-reads after the answer | hand edits after it | test runs after "Tests not run" |
+|---|---|---|---|---|---|---|
+| go020 move | jk-full 3/3, jk-cli 0/3 | `file:inventory/inventory.go` to `stock/inventory.go` | 0 | 0 / 0 | 0 / 0 | 3 / 0 |
+| go500 move | 3/3, 3/3 | the same | 0 | 0 / 0 | 0 / 2 | 3 / 3 |
+| java020 move | 3/3, 0/3 | FQN to package FQN, or `file:` | 0 | 0 / 0 | 0 / 0 | 3 / 0 |
+| java500 move | 3/3, 3/3 | FQN | 0 | 4 / 3 | 2 / 2 | 3 / 3 |
+| ts020 move | 3/3, 2/3 | `file:src/inventory/Inventory.ts`, then a second rename | 0 | 2 / 0 | 0 / 2 | 3 / 2 |
+| ts500 move | 3/3, 3/3 | the same | 0 | 4 / 0 | 0 / 3 | 3 / 3 |
+| go020 signature | 3/3, 3/3 | the holders batched, `"..."`, `"reason string <- \"auto\""` | 2 / 0 | 2 / 1 | 4 / 4 | 3 / 3 |
+| go500 signature | 3/3, 3/3 | the same; `<- reason else "auto"` | 1 / 0 | 6 / 3 | 5 / 4 | 3 / 3 |
+| java020 signature | 3/3, 3/3 | the same | 5 / 0 | 8 / 0 | 9 / 1 | 3 / 3 |
+| java500 signature | 3/3, 3/3 | the same | 3 / 0 | 9 / 5 | 3 / 3 | 3 / 3 |
+| ts020 signature | 3/3, 3/3 | `"reason: string <- \"auto\""` | 0 / 0 | 6 / 2 | 7 / 4 | 3 / 3 |
+| ts500 signature | 3/3, 3/3 | the same | 0 / 1 (usages) | 9 / 4 | 5 / 4 | 3 / 3 |
+
+The pairs are jk-full / jk-cli.
+
+- **Found the verb:**
+  - jk-full went to `rename` first in all 18 move runs.
+  - jk-cli moved without jk in 5 of 18. On java020 all 3 runs called only usages.
+  - Every signature run in both arms used signature: jk-full through `skill`, then `call:signature`.
+- **Refusals:** the Java ones are Opus writing the TS/Kotlin form `reason: String` in a Java
+  project. 3b938937 (on 2481be32) accepts that form.
+  - In java020 #2 the agent sed-edited callers part way. The next call was refused with "the
+    workspace does not build now"; it reverted the sed and retried.
+- **The `Try:` line:** a refused new parameter got
+  `Try: signature(address=…, params=["sku","qty"])`, which drops the new parameter. No agent copied
+  it.
+- **Re-reads and hand edits:** the moves leave nothing to edit in Go. The signature edits after the
+  answer are the task's other half:
+  - test call sites take `"test"` where the answer put `"auto"`;
+  - the batched holders forward `reason`.
+
+  The verb cannot do that in one call.
+- **"Tests not run":** in every run that used a verb, the agent then ran the tests: jk-full through
+  `build` or a shell test (a shell `go test` after build on every Go move), jk-cli through
+  `jk test` or the shell.
+
+**Harness finding:** a bench agent wrote outside its sandbox (`cp -r src /tmp/bk_sig`, java020
+jk-full #2). Earlier series left patchmocks.py, mockery-bin and scr/ in /var/tmp on daybreak; they
+have been deleted.
+
+**Part d.** cl editask, move and signature and typeorm editask have 1 run each so far:
+
+| cell | plain→jk-full |
+|---|---|
+| cl editask | 15→7, 214k→60k, 247→109 s, $.29→.10 |
+| cl move | 8→5, 103k→56k, 276→124 s, $.16→.06 |
+| cl signature | 6→6, 55k→66k, 280→124 s, $.07→.07 |
+
+The row writer raised KeyError on typeorm, which has no use counts, before any model call (fixed
+in 265b6787). The rest of part d runs after mp-lad-sonnet.
+
+### mp-wp6o-adopt and mp-wp6-opus: signature as a tool on Opus (jk 5e0a32f9)
+
+jk-sig-tool (the build, usages, rename and signature tools, agents-mcp-sig.md, no hook) on Opus,
+the seven Woodpecker tasks. plain and jk-full were added for the five tasks the anchor did not
+cover.
+
+| arm | tokens in | turns | wall s | USD | passed |
+|---|---|---|---|---|---|
+| plain | 9.59M | 349 | 2,467 | 9.23 | 19/21 |
+| jk-full | 5.92M | 260 | 2,224 | 6.94 | 20/21 |
+| jk-sig-tool | 7.56M | 326 | 1,852 | 7.46 | 19/21 |
+
+**Does a first-class signature cost Opus anything against jk-full? Roughly neutral.**
+- Its one solid loss is wp-cron-enabled: Bash exploration there, and signature is not called.
+- It made 14 signature calls; 12 applied. The other 2 were rolled back whole after a failed build.
+- Every wp-logstore-ctx failure in all arms is the same strict test, TestDownloadStepLogs. The task
+  is strict; it is left as it is.
+
+On Sonnet the same arm beat jk-full (above); on Opus it does not.
