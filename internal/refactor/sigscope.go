@@ -342,6 +342,23 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 			if err != nil {
 				return nil, refuse("Nothing was edited: %q was not read whole: %v.", decl, err)
 			}
+			spelled, sd, readings, err := o.spelling(decl, d, ok)
+			if err != nil {
+				return nil, refuse("Nothing was edited: %q was not read whole: %v.", decl, err)
+			}
+			if len(readings) > 1 {
+				with := func(r string) string {
+					if has {
+						return r + sigSpecSep + it.arg
+					}
+					return r
+				}
+				return nil, refuse("Nothing was edited: %q declares a parameter here as %s; say which.\nTry: %s",
+					decl, quoteOr(readings), o.try(params, at, with(readings[0])))
+			}
+			if spelled != "" {
+				it.respelled, decl, d, ok = decl, spelled, sd, true
+			}
 			if !ok {
 				return nil, refuse("Nothing was edited: %q is no parameter of %s, nor one named parameter's declaration.\n%s\nA new parameter is \"declaration%sargument\"%s.\nTry: %s",
 					decl, o.address, o.declared(), sigSpecSep, o.restHint(params), o.try(params, at, o.meant(decl, arg, has)...))
@@ -400,6 +417,52 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		items = slices.Insert(items, rest, fill...)
 	}
 	return items, nil
+}
+
+// spelling is decl, read as d (ok when it reads as a declaration in the file's language), written
+// in another language's form: the file's language's spelling of it when exactly one reading names
+// an old parameter, or none does and decl reads only one way there; "" to take decl as it reads.
+// readings are the spellings when decl reads several ways and none is the one meant.
+func (o *sigParams) spelling(decl string, d syntactic.ParamDecl, ok bool) (string, syntactic.ParamDecl, []string, error) {
+	alts := syntactic.ParamSpellings(o.path, decl)
+	if len(alts) == 0 || ok && (o.index(d.Name) >= 0 || o.index(d.Pattern) >= 0) {
+		return "", d, nil, nil
+	}
+	// A reading naming the parameter after a type of the language's own is no reading.
+	ok = ok && syntactic.PlausibleParam(o.path, d)
+	var reads []syntactic.ParamDecl
+	var old []int
+	for i, a := range alts {
+		ad, aok, err := syntactic.ReadParam(o.path, a)
+		if err != nil {
+			return "", d, nil, err
+		}
+		reads = append(reads, ad)
+		if aok && o.index(ad.Name) >= 0 {
+			old = append(old, i)
+		}
+	}
+	switch {
+	case len(old) == 1:
+		return alts[old[0]], reads[old[0]], nil, nil
+	case ok:
+		return "", d, nil, nil // its own language's reading, which names no old parameter either
+	case len(alts) == 1:
+		return alts[0], reads[0], nil, nil
+	}
+	return "", d, alts, nil
+}
+
+// quoteOr is each of xs quoted, the last after "or".
+func quoteOr(xs []string) string {
+	q := make([]string, len(xs))
+	for i, x := range xs {
+		q[i] = strconv.Quote(x)
+	}
+	if len(q) < 2 {
+		return strings.Join(q, "")
+	}
+	return strings.Join(q[:len(q)-1], ", ") + " or " + q[len(q)-1]
 }
 
 // freeName is a name an argument reads that is no old parameter's.

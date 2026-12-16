@@ -71,6 +71,9 @@ type sigItem struct {
 	// no argument said: its calls pass the list of what they passed, or spread the one they passed.
 	reshape bool
 	d       syntactic.ParamDecl // the declaration read, when decl is given
+	// respelled is the declaration as asked when it was written in another language's form, which
+	// decl writes in the file's.
+	respelled string
 	// own: the argument was not given and the pack has a value for the type where a caller has
 	// none: each call passes its own value of the type, else that one.
 	own bool
@@ -1309,6 +1312,13 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	}
 	if len(p.with) > 0 {
 		out = append(out, fmt.Sprintf("Changed as overrides of the above: %s.", strings.Join(p.with, ", ")))
+	}
+	for _, t := range p.targets {
+		for _, it := range t.items {
+			if line := fmt.Sprintf("Read %q as %q, this language's declaration.", it.respelled, it.decl); it.respelled != "" && !slices.Contains(out, line) {
+				out = append(out, line)
+			}
+		}
 	}
 	out = append(out, edited...)
 	if len(p.threaded) > 0 {

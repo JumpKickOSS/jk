@@ -189,6 +189,18 @@ new Plain().join(", ", "a", "b")
 			params: []string{"sep", "count: number <- sep.length * 2", "...parts: string[]"},
 			lib:    strings.ReplaceAll(sigLib, "join(sep: string, ...parts: string[])", "join(sep: string, count: number, ...parts: string[])"),
 			use:    strings.Replace(sigUseSrc, `join(", ", "a", "b")`, `join(", ", ", ".length * 2, "a", "b")`, 1)},
+		{name: "a parameter in Go's form, read as this language's", address: "Joiner.join",
+			params: []string{"sep", "count number <- sep.length * 2", "...parts: string[]"},
+			lib:    strings.ReplaceAll(sigLib, "join(sep: string, ...parts: string[])", "join(sep: string, count: number, ...parts: string[])"),
+			use:    strings.Replace(sigUseSrc, `join(", ", "a", "b")`, `join(", ", ", ".length * 2, "a", "b")`, 1)},
+		{name: "a parameter in Java's form, read as this language's", address: "Joiner.join",
+			params: []string{"sep", "number count <- sep.length * 2", "...parts: string[]"},
+			lib:    strings.ReplaceAll(sigLib, "join(sep: string, ...parts: string[])", "join(sep: string, count: number, ...parts: string[])"),
+			use:    strings.Replace(sigUseSrc, `join(", ", "a", "b")`, `join(", ", ", ".length * 2, "a", "b")`, 1)},
+		{name: "a parameter in Java's form that reads two ways is refused with each", address: "Joiner.join",
+			params: []string{"sep", "Count n <- 2", "...parts: string[]"},
+			refused: `"Count n" declares a parameter here as "n: Count" or "Count: n"; say which.` + "\n" +
+				`Try: signature(address="Joiner.join", params=["sep", "n: Count <- 2", "...parts: string[]"])`},
 		{name: "a new parameter needs its argument", address: "Utils.build", params: []string{"1", "opts", "n: number", "alias"},
 			refused: `n is a new parameter; say what every call passes for it: "n: number <- <expression>"`},
 		{name: "no such position", address: "Utils.build", params: []string{"4", "1"},
@@ -526,6 +538,25 @@ func TestPlanSignatureGo(t *testing.T) {
 			lines: []string{"Changed the parameters of service_log.Service.Append (log.Service.Append) to (context.Context, *model.Step, now time.Time): 3 declarations and 1 call in 4 files.",
 				`Imported "time" in 4 files: file/file.go, mocks/mock_Service.go, svc/log/service.go, use/use.go.`,
 				"Generated file edited (declarations and what forwards their parameters; regenerate to match the rest): mocks/mock_Service.go."}},
+		{name: "a parameter in TypeScript's form, read as this language's",
+			address: "service_log.Service.Append", params: []string{"ctx", "step", "now: time.Time <- time.Now()"},
+			want: goNowAdded(),
+			lines: []string{"to (context.Context, *model.Step, now time.Time): 3 declarations",
+				`Read "now: time.Time" as "now time.Time", this language's declaration.`}},
+		{name: "a parameter in Java's form, read as this language's",
+			address: "service_log.Service.Append", params: []string{"ctx", "step", "time.Time now <- time.Now()"},
+			want: goNowAdded(),
+			lines: []string{"to (context.Context, *model.Step, now time.Time): 3 declarations",
+				`Read "time.Time now" as "now time.Time", this language's declaration.`}},
+		{name: "an old parameter redeclared in Java's form, its name and type the wrong way round in Go",
+			address: "Service.Append", params: []string{"context.Context ctx", "any step <- step"},
+			want: map[string]string{
+				"svc/log/service.go": strings.NewReplacer("Append(context.Context, *model.Step) error", "Append(context.Context, any) error", "\n\t\"m/model\"\n", "\n").Replace(goSvcSrc),
+				"file/file.go":       strings.NewReplacer("Append(_ context.Context, step *model.Step) error", "Append(_ context.Context, step any) error", "\n\t\"m/model\"\n", "\n").Replace(goFileSrc),
+				"mocks/mock_Service.go": strings.NewReplacer("Append(ctx context.Context, step *model.Step) error", "Append(ctx context.Context, step any) error",
+					"(func(context.Context, *model.Step) error)", "(func(context.Context, any) error)", "\n\t\"m/model\"\n", "\n").Replace(goMockSrc),
+			},
+			lines: []string{`Read "context.Context ctx" as "ctx context.Context"`, `Read "any step" as "step any"`}},
 		{name: "a parameter removed: the imports only it used go",
 			address: "log.Service.Append", params: []string{"2"},
 			want: map[string]string{
@@ -591,6 +622,22 @@ func TestPlanSignatureGo(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// goNowAdded is goSigTree after a parameter now time.Time, passed time.Now(), was added last to
+// Service.Append.
+func goNowAdded() map[string]string {
+	return map[string]string{
+		"svc/log/service.go": strings.Replace(strings.Replace(goSvcSrc, "Append(context.Context, *model.Step) error", "Append(context.Context, *model.Step, time.Time) error", 1),
+			"\t\"context\"\n", "\t\"context\"\n\t\"time\"\n", 1),
+		"file/file.go": strings.Replace(strings.Replace(goFileSrc, "Append(_ context.Context, step *model.Step) error", "Append(_ context.Context, step *model.Step, now time.Time) error", 1),
+			"\t\"context\"\n", "\t\"context\"\n\t\"time\"\n", 1),
+		"mocks/mock_Service.go": strings.NewReplacer("Append(ctx context.Context, step *model.Step) error", "Append(ctx context.Context, step *model.Step, now time.Time) error",
+			"(func(context.Context, *model.Step) error)", "(func(context.Context, *model.Step, time.Time) error)",
+			"f(ctx, step)", "f(ctx, step, now)", "\t\"context\"\n", "\t\"context\"\n\t\"time\"\n").Replace(goMockSrc),
+		"use/use.go": strings.Replace(strings.Replace(goUseSrc, "s.Append(ctx, st)", "s.Append(ctx, st, time.Now())", 1),
+			"\t\"context\"\n", "\t\"context\"\n\t\"time\"\n", 1),
 	}
 }
 

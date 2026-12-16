@@ -141,6 +141,11 @@ declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not av
   rest of the arguments for all of them separated by commas (`alias: string[] <- [alias]` turns
   `f(d, o, "a", "b")` into `f(d, ["a", "b"], …)`).
 
+A declaration is the file's language's. One written in another language's form (`name: Type`,
+`Type name`, `name Type`) is read as the language's own where it reads one way there, and the answer
+says how it was read (`Read "ctx: context.Context" as "ctx context.Context"`); one that reads two
+ways (`Count n` in TypeScript) is refused with both, and the call to make.
+
 An old parameter no item names is removed, with its argument at every call. The function's
 overrides and implementations (an interface method and the methods that implement or satisfy it)
 change with it, and every call of any of them. A use that is no call it can rewrite is not edited

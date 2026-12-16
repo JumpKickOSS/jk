@@ -7,6 +7,8 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -226,6 +228,79 @@ func ReadParam(p, text string) (d ParamDecl, ok bool, err error) {
 		it := pl.Items[0]
 		return ParamDecl{Name: it.Name, Pattern: string(src[it.Pattern.Start:it.Pattern.End]), Type: string(src[it.Type.Start:it.Type.End]), Variadic: it.Variadic}, true, nil
 	}
+}
+
+// paramNameRE is a parameter's name in every language the declaration forms below are of.
+var paramNameRE = regexp.MustCompile(`^[\p{L}_$][\p{L}\p{N}_$]*$`)
+
+// ParamSpellings is text, one parameter's declaration in another language's form ("name: Type",
+// "Type name", "name Type"), written in the form of the language of the file p, for each reading
+// of text that declares one parameter there: "Type name" first, text itself never. None for a
+// language that declares no types, or a declaration with a rest parameter's dots (the forms
+// differ in more than the order).
+func ParamSpellings(p, text string) []string {
+	l := sigLang(p)
+	if l == 0 || l == langJS || strings.Contains(text, "...") {
+		return nil
+	}
+	text = strings.TrimSpace(text)
+	type reading struct{ name, typ string }
+	var reads []reading
+	if i := strings.LastIndexAny(text, " \t"); i > 0 && paramNameRE.MatchString(text[i+1:]) {
+		reads = append(reads, reading{text[i+1:], strings.TrimSpace(text[:i])})
+	}
+	if i := strings.IndexAny(text, " \t"); i > 0 && paramNameRE.MatchString(text[:i]) {
+		reads = append(reads, reading{text[:i], strings.TrimSpace(text[i:])})
+	}
+	if name, typ, ok := strings.Cut(text, ":"); ok && paramNameRE.MatchString(strings.TrimSpace(name)) {
+		reads = append(reads, reading{strings.TrimSpace(name), strings.TrimSpace(typ)})
+	}
+	var out []string
+	for _, r := range reads {
+		if r.typ == "" {
+			continue
+		}
+		var s string
+		switch l {
+		case langGo:
+			s = r.name + " " + r.typ
+		case langJava:
+			s = r.typ + " " + r.name
+		default:
+			s = r.name + ": " + r.typ
+		}
+		if s == text || slices.Contains(out, s) {
+			continue
+		}
+		if d, ok, err := ReadParam(p, s); err == nil && ok && d.Name == r.name {
+			out = append(out, s)
+		}
+	}
+	if len(out) > 1 {
+		// A reading that names the parameter after one of the language's own types is not the one
+		// meant where another reads.
+		out = slices.DeleteFunc(out, func(s string) bool {
+			d, _, _ := ReadParam(p, s)
+			return !PlausibleParam(p, d)
+		})
+	}
+	return out
+}
+
+// predeclared is each language's types a declaration names without declaring them.
+var predeclared = map[language]map[string]bool{
+	langGo: setOf("bool", "byte", "complex64", "complex128", "error", "float32", "float64", "int", "int8", "int16",
+		"int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "any"),
+	langJava: setOf("boolean", "byte", "char", "short", "int", "long", "float", "double", "String", "Object"),
+	langTS:   setOf("string", "number", "boolean", "bigint", "symbol", "object", "any", "unknown", "never", "void"),
+	langTSX:  setOf("string", "number", "boolean", "bigint", "symbol", "object", "any", "unknown", "never", "void"),
+}
+
+// PlausibleParam reports whether d, read in the language of the file p, is a declaration a
+// person means: false when its name is one of the language's own types ("int count" read as Go
+// declares a parameter named int).
+func PlausibleParam(p string, d ParamDecl) bool {
+	return !predeclared[sigLang(p)][d.Name]
 }
 
 // ListOf is the expression, in the language of the file p, for the one list a rest parameter

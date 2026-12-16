@@ -124,6 +124,24 @@ func TestPlanSignatureOverloads(t *testing.T) {
 				"src/p/Desk.java": strings.NewReplacer(`s.hold("a", 2);`, `s.hold("a", 2, why);`, `s.hold("c", 3);`, `s.hold("c", 3, why);`).Replace(olDeskSrc),
 			},
 			summary: "Changed the parameters of Store.hold(String,int) to (final String sku, final int qty, String reason): 2 declarations, 1 documentation link and 3 calls in 3 files."},
+		{name: "a new last parameter in TypeScript's form, read as this language's",
+			address: "Store.hold(String,int)", params: []string{"...", `reason: String <- why else "auto"`},
+			after: map[string]string{
+				"src/p/Store.java": strings.NewReplacer("{@link #hold(String, int)}", "{@link #hold(String, int, String)}",
+					"void hold(final String sku, final int qty);", "void hold(final String sku, final int qty, final String reason);").Replace(olStoreSrc),
+				"src/p/Shelf.java": strings.NewReplacer("public void hold(final String sku, final int qty) {}", "public void hold(final String sku, final int qty, final String reason) {}",
+					"hold(sku, 1);", `hold(sku, 1, "auto");`).Replace(olShelfSrc),
+				"src/p/Desk.java": strings.NewReplacer(`s.hold("a", 2);`, `s.hold("a", 2, why);`, `s.hold("c", 3);`, `s.hold("c", 3, why);`).Replace(olDeskSrc),
+			},
+			summary: `Read "reason: String" as "String reason", this language's declaration.`},
+		{name: "an old parameter retyped in Go's form",
+			address: "Store.hold(String,int)", params: []string{"sku", "qty long"},
+			after: map[string]string{
+				"src/p/Store.java": strings.NewReplacer("{@link #hold(String, int)}", "{@link #hold(String, long)}",
+					"void hold(final String sku, final int qty);", "void hold(final String sku, final long qty);").Replace(olStoreSrc),
+				"src/p/Shelf.java": strings.NewReplacer("public void hold(final String sku, final int qty) {}", "public void hold(final String sku, final long qty) {}").Replace(olShelfSrc),
+			},
+			summary: `Read "qty long" as "long qty", this language's declaration.`},
 		{name: "a parameter removed and the other moved first",
 			address: "Store.hold(String,int)", params: []string{"qty"},
 			after: map[string]string{
@@ -187,8 +205,8 @@ func TestPlanSignatureOverloads(t *testing.T) {
 			if !slices.Equal(nd, tc.notDone) {
 				t.Errorf("not done %q, want %q", nd, tc.notDone)
 			}
-			if tc.summary != "" && p.summaryLines(nil)[0] != tc.summary {
-				t.Errorf("summary %q, want %q", p.summaryLines(nil)[0], tc.summary)
+			if tc.summary != "" && !slices.Contains(p.summaryLines(nil), tc.summary) {
+				t.Errorf("summary %q, want a line %q", p.summaryLines(nil), tc.summary)
 			}
 			if len(p.siblings) != 2 {
 				t.Errorf("overloads counted for the proof: %v", p.siblings)

@@ -138,6 +138,10 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   `WOODPECKER_USER`, `__APP_STATE__`).
 
 **Changed.**
+- **`signature` reads a parameter written in another language's form.** On a Go method
+  `ctx: context.Context` or `context.Context ctx` is `ctx context.Context`; on Java `name: Type` and
+  `name Type` are `Type name`; on TypeScript `name Type` and `Type name` are `name: Type`. The answer
+  says how it read one; a form that reads two ways there is refused with both and the call to make.
 - MCP `build` no longer takes `affected` (every call with it was refused) or `deadline_s` (read by
   nothing); a test holds every argument a job tool advertises to what jkd runs.
 - **A rename or a move runs no tests: the compile is its proof.** `jk code rename`, MCP `rename`,

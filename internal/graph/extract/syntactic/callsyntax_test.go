@@ -1,6 +1,7 @@
 package syntactic
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -251,6 +252,55 @@ func TestReadParam(t *testing.T) {
 		}
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("ReadParam(%s, %q) = %+v, %v; want %+v, %v", tc.path, tc.text, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// A parameter written in another language's declaration form reads in the file's language's form,
+// each language pair: TypeScript's and Go's on Java, Java's and TypeScript's on Go, Java's and Go's
+// on TypeScript. A form that reads two ways there gives both; one that reads none, or a rest
+// parameter, gives none.
+func TestParamSpellings(t *testing.T) {
+	tests := []struct {
+		path, text string
+		want       []string
+	}{
+		// On Go: TypeScript's "name: Type", Java's "Type name".
+		{"a.go", "ctx: context.Context", []string{"ctx context.Context"}},
+		{"a.go", "opts: *Options", []string{"opts *Options"}},
+		{"a.go", "context.Context ctx", []string{"ctx context.Context"}},
+		{"a.go", "[]string names", []string{"names []string"}},
+		{"a.go", "map[string]int counts", []string{"counts map[string]int"}},
+		{"a.go", "int count", []string{"count int"}}, // Go reads it too, as a parameter named int
+		{"a.go", "ctx context.Context", nil},         // Go's own
+		{"a.go", "List<String> xs", nil},
+		{"a.go", "xs: ...string", nil},
+		// On Java: TypeScript's "name: Type", Go's "name Type".
+		{"a.java", "ctx: Context", []string{"Context ctx"}},
+		{"a.java", "names: List<String>", []string{"List<String> names"}},
+		{"a.java", "names List<String>", []string{"List<String> names"}},
+		{"a.java", "ctx context.Context", []string{"context.Context ctx"}},
+		{"a.java", "names: string[]", []string{"string[] names"}},
+		{"a.java", "count int", []string{"int count"}},
+		{"a.java", "names []string", nil},
+		{"a.java", "Context ctx", []string{"ctx Context"}}, // reads both ways: the caller chooses
+		// On TypeScript: Go's "name Type", Java's "Type name".
+		{"a.ts", "ctx context.Context", []string{"ctx: context.Context"}},
+		{"a.ts", "names string[]", []string{"names: string[]"}},
+		{"a.ts", "Map<string, number> counts", []string{"counts: Map<string, number>"}},
+		{"a.ts", "context.Context ctx", []string{"ctx: context.Context"}},
+		{"a.ts", "Context ctx", []string{"ctx: Context", "Context: ctx"}}, // two readings
+		{"a.ts", "count number", []string{"count: number"}},               // not a parameter named number
+		{"a.ts", "string s", []string{"s: string"}},
+		{"a.ts", "ctx: Context", nil}, // TypeScript's own
+		{"a.ts", "String... xs", nil},
+		// No types to spell.
+		{"a.js", "ctx: Context", nil},
+		{"a.txt", "ctx: Context", nil},
+	}
+	for _, tc := range tests {
+		if got := ParamSpellings(tc.path, tc.text); !slices.Equal(got, tc.want) {
+			t.Errorf("ParamSpellings(%s, %q) = %q; want %q", tc.path, tc.text, got, tc.want)
 		}
 	}
 }
