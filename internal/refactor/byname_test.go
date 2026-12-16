@@ -219,8 +219,8 @@ func TestStringUses(t *testing.T) {
 	}
 }
 
-// A rename lists the old name written as a use in a string literal of a file jk parses (Go,
-// Java, TypeScript: plain, raw, text block, template, format string) as a candidate in strings:
+// A rename lists the old name written as a use in a string literal of a file whose language jk
+// parses (a case each: plain, raw, text block, template, format string) as a candidate in strings:
 // not a comment, an identifier, a template's substitution or a regular expression; not inside a
 // longer word; not another type's member; in a file declaring another post, only qualified. A
 // file whose strings no reader reads is said unread.
