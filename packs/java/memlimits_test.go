@@ -50,11 +50,21 @@ var hotSpotDeaths = []struct {
 // limit the pack's launches set (-XX:MaxMetaspaceSize).
 func TestJavaMemoryDeathsAreRead(t *testing.T) {
 	specs := map[string]*protocol.OutOfMemory{}
-	d, err := pack.ReadDescriptor("pack.json")
+	// pack.json alone, which is checked in: pack.ReadDescriptor would also read describe.json,
+	// which only an assembled pack has.
+	p, err := os.ReadFile("pack.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	specs["host"] = d.Host.Memory.OutOfMemory
+	var f struct {
+		Host struct {
+			Memory protocol.MemorySpec `json:"memory"`
+		} `json:"host"`
+	}
+	if err := json.Unmarshal(p, &f); err != nil {
+		t.Fatal(err)
+	}
+	specs["host"] = f.Host.Memory.OutOfMemory
 	if b, err := os.ReadFile("describe.json"); err == nil {
 		var desc protocol.Descriptor
 		if err := json.Unmarshal(b, &desc); err != nil {
