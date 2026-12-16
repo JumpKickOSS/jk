@@ -620,3 +620,73 @@ class EnvTest {
 		}
 	}
 }
+
+// A shell's jk test and an agent's build() over jk mcp, nothing changed between them, replay each
+// other's Java test result (JK-9M74R): the two callers' environments differ, as an agent's shell
+// and the jk mcp its client started do (PWD, variables one of them sets), but only in variables
+// the tests never read, and a result is keyed on what the tests read of the environment. A
+// variable they do read differing still runs them again.
+func TestJavaShellAndAgentReplayEachOther(t *testing.T) {
+	e := javaEnv(t)
+	// project is the fixture with a test that reads E2E_NAME; mark keeps one project's test
+	// classes from the other's, whose results they would replay.
+	project := func(mark string) string {
+		d := fixture(t, "javaapp")
+		write(t, filepath.Join(d, "src/test/java/com/example/EnvTest.java"), strings.Replace(envReadingTest, "MARK", mark, 1))
+		return d
+	}
+	jk := filepath.Join(bin, exe("jk"))
+	var dir string
+	shell := func(what, want string, extra ...string) {
+		t.Helper()
+		r := e.run(dir, append([]string{"E2E_NAME=ada"}, extra...), jk, "-O", "jsonl", "test")
+		if what == "first shell run" && r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("the fixture's packages are not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+		}
+		if got := stepStatuses(t, r.stdout)[". app:java:test"]; got != want {
+			t.Errorf("%s: java:test %q, want %s\n%s", what, got, want, tail(r.String(), 12))
+		}
+	}
+	agent := func(what string, wantReplayed bool, extra ...string) {
+		t.Helper()
+		c := e.agentMCP(t, dir, extra...)
+		before := len(e.runRecords(t, dir))
+		text, isErr := c.tool("build", map[string]any{"kind": "test"})
+		recs := e.runRecords(t, dir)
+		if len(recs) <= before || recs[len(recs)-1].Tests == nil {
+			t.Fatalf("%s: no test run recorded: %q\n%s", what, text, c.stderrText())
+		}
+		last := recs[len(recs)-1].Tests
+		if replayed := last.Replayed == last.Total && last.Total > 0; replayed != wantReplayed || (wantReplayed && isErr) {
+			t.Errorf("%s: %d tests, %d replayed (want all replayed: %v): %q", what, last.Total, last.Replayed, wantReplayed, text)
+		}
+	}
+	// The shell first, then the agent, then the shell again.
+	dir = project("shell first")
+	shell("first shell run", "succeeded", "E2E_SHELL_ONLY=1")
+	shell("the shell again", "cached", "E2E_SHELL_ONLY=1")
+	agent("the agent's build(), other unread variables", true, "E2E_NAME=ada", "E2E_AGENT_ONLY=1")
+	shell("the shell after the agent", "cached", "E2E_SHELL_ONLY=2")
+	agent("the agent with the variable the test reads changed", false, "E2E_NAME=bob")
+
+	// The agent first, then the shell.
+	dir = project("agent first")
+	agent("the agent's first build()", false, "E2E_NAME=ada", "E2E_AGENT_ONLY=1")
+	shell("the shell after the agent's first", "cached", "E2E_SHELL_ONLY=1")
+}
+
+const envReadingTest = `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class EnvTest {
+    static final String PROJECT = "MARK";
+
+    @Test
+    void readsOneVariable() {
+        assertEquals("ada", System.getenv("E2E_NAME"));
+    }
+}
+`
