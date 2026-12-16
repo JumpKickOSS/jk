@@ -1242,7 +1242,7 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
            "model_asked": model, "effort": effort,
            "date": dt.datetime.now().isoformat(timespec="seconds"), "load": os.getloadavg()[0], "host_start": host_load()}
     if ladder.is_mine(task):
-        row.update({k: task[k] for k in ("lang", "rung", "op", "files", "lines", "uses", "use_files", "touched")})
+        row.update({k: task.get(k) for k in ("lang", "rung", "op", "files", "lines", "uses", "use_files", "touched")})
     try:
         materialise(task, sb, arm)
         if arm in JK_ARMS:
