@@ -22,7 +22,7 @@ from the design below:
 - A file of a built member without exact facts for its content refuses the plan; a file no build
   compiles (guard sources, templates) is a candidate. Text candidates (`RenameText`), prose
   (`RenameMentions`) and package renames are not built and are refused with that said; type moves
-  are built for Go (below) and refused for the other languages.
+  are built for Go and Java (below) and refused for the other languages.
 - The compile is a rename's or a move's whole proof (JK-03WWZ): either changes no behaviour the
   compiler does not see, so no test runs, and the answer ends its proof line with "Tests not run: a
   rename needs only the proof above; build() runs them." (`testsNotRun`, the one rule for rename,
@@ -263,8 +263,43 @@ literal of a moved struct with unexported fields, an import cycle (named), a nam
 declares already, a file this platform does not build naming what moves, cgo, a method in a test
 file or a generated file, a moved file's `//go:embed` or `//go:generate` line, a type file under a
 build constraint (moved whole by `rename file:` instead), a rename with the move, a directory the
-go command ignores, another module, a package main to import. A Java move would reuse the core
-half (`TypeMoves`, `moveType`, `applyFiles`' new and deleted files) with the pack answering.
+go command ignores, another module, a package main to import.
+
+The Java pack answers the same call, and a Java file moved to another package's directory
+(`rename file:`), from javac (branch `tk-java-move`, `packs/java/jvm/server/pack-host/…/pack/TypeMoves.java`). Its exact facts come
+with its compiles, so its descriptor lists `graph/extract` without the exact tier: jkd sends it a
+refactoring's questions only (`Workspace.AskPacks`) and runs no pass on it. The workspace's Java
+sources are read (a project's output directory skipped), and those that could name what moves are
+attributed: the moved file, every source of the old package (a package-private use need not spell
+the name), every source spelling a moved name; the rest are on the source path, the libraries the
+members' last compiles in the host read on the class path (`CompileClasspaths`; none before a
+compile, and the analysis reads the sources alone). A short qualifier is the one package of the
+workspace ending in it, else a package beside the old one. The file moves to the new package's
+directory under its own source root (main stays main, test stays test), nested types with it. Each
+reference javac resolved is edited as Java scopes it: the package declaration; a single-type,
+on-demand or static import naming the type, a nested type or a member, changed, or dropped where it
+now names its file's own package; an import added where a simple name reached the type through its
+old package or an on-demand import of it; the package of a qualified name; a Javadoc link,
+qualified where no import holds it; an import of the type a simple name meant where the new
+package would shadow it (a file of the new package, or the moved file) or an on-demand import of it
+would make it ambiguous; the moved file's imports of the old package's types it used by their
+simple names, and its imports of the new package's dropped; an on-demand import of an old package
+the move empties; module-info's `exports` and `opens` of the old package following the type (moved
+when the old package empties, else joined by the new one's) and its `uses` and `provides` naming it
+anew. An import goes in order among the single-type imports. Refused, with a `Try:` line, before
+anything is written: a package-private (or, from no subclass, protected) type or member the move
+would cut from its uses, either way; an override across the move of a package-private method,
+which would stop overriding with no error; a file of more than one top-level type (`rename file:`
+moves them all); a nested type; the default package; a name or a package the new package already
+holds; a package of another member (a split package); a generated source, moved or edited; a
+Kotlin, Groovy or Scala source naming the type; two module-info directives of the two packages to
+different modules; a rename with the move. A file move keeps its file name (the public type's) and
+package-info and module-info stay where they are.
+
+The pack also answers the moved name's other spellings (`spellings`: `a.b.Foo` and `a/b/Foo`, old
+and new); the core lists each left in the workspace's files after the move (a string, a properties
+file, a resource path, at a name's boundaries) as a candidate, applied with `also` as a rename's
+are.
 
 ## What the old engine does
 

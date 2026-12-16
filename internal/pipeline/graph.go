@@ -77,6 +77,9 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			workers[d.Pack] = d.Graph.Worker != nil
 			envNames[d.Pack] = d.Graph.Env
 			identities[d.Pack] = d.Graph.EnvIdentity
+		} else if d.Graph != nil && slices.Contains(d.Methods, "graph/extract") {
+			out.AskPacks = append(out.AskPacks, d.Pack)
+			envNames[d.Pack] = d.Graph.Env
 		}
 	}
 	out.PackEnv = func(name string, env map[string]string) map[string]string {
@@ -113,7 +116,7 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			return r.Identity, true, nil
 		}
 	}
-	if len(out.ExactPacks) > 0 && mgr != nil {
+	if len(out.ExactPacks)+len(out.AskPacks) > 0 && mgr != nil {
 		out.Extract = func(ctx context.Context, pack string, params protocol.ExtractParams) (protocol.ExtractResult, error) {
 			tables(&params, pack)
 			if workers[pack] {

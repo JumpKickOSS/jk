@@ -46,6 +46,23 @@ cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing
   moved file's `//go:embed` or `//go:generate` are refused with what to try. The pack contract's
   `graph/extract` gains `moveType` (answered with edits, moves, creates, deletes and notes), the
   rules `typeMoves`; `fileMoves.inDirectory` is gone.
+- **A Java type moves to another package the same way** (`jk code rename
+  com.acme.inventory.Inventory com.acme.stock.Inventory`, MCP `rename`), with its nested types, into
+  the new package's directory under the same source root; a Java file moves to another package's
+  directory by `rename file:`, its types with it. From javac's attribution of the workspace: the
+  package declaration, every import naming the type, its nested types or members (single-type,
+  on-demand, static) changed or dropped, an import added where a use reached it through its old
+  package, qualified names and Javadoc links, an import of a lookalike the move would shadow or make
+  ambiguous, the moved file's imports of its old package's types, module-info's `exports`, `opens`,
+  `uses` and `provides`. Proven by a build of every member touched, else every file is restored.
+  Refused with what to try: a package-private type or member cut from its uses (either way), an
+  override that would stop overriding, a file of several top-level types (moved whole by
+  `rename file:`), a nested type, the default package, a clash, another member's package, a
+  generated source, a Kotlin, Groovy or Scala source naming it, a rename with the move. The moved
+  name's other spellings (a string, a properties file, a resource path) are listed for `also`, for
+  every pack that names them: `graph/extract`'s answer gains `spellings`. A pack whose facts come
+  with its builds answers `graph/extract` for a refactoring's change alone (it lists the method
+  without the exact tier).
 - **`jk code signature <function> <param>…`** (MCP `signature`, off the default list) changes a
   function's parameters at its declarations, its overrides and implementations, and every call, in
   one call: keep, remove, reorder, retype and add (`scale: number <- 1`, the argument every call

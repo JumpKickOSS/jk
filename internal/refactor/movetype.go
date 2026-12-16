@@ -1,11 +1,15 @@
 package refactor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/callform"
 	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +36,7 @@ func (t *typeMoveAsked) Error() string { return "a type move: " + t.node.ID }
 
 // typeMover is the graph service as a type move asks it (graphsvc.Service).
 type typeMover interface {
+	fileLister
 	OwnerOf(ctx context.Context, dir, p string) (graphsvc.FileOwner, error)
 	MoveTypeEdits(ctx context.Context, dir, member, pack string, mv protocol.TypeMove) (protocol.ExtractResult, error)
 }
@@ -117,10 +122,103 @@ func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphs
 		return "", err
 	}
 	body := typeMoveSummary(r.Address, r.To, edits, moves, creates, deletes, res.Notes, out.edited)
-	if err := writePending(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Said: body, At: time.Now()}); err != nil {
+	// The pack's spellings of the name left in the tree as written: candidates, applied with also.
+	var cands []Candidate
+	if len(res.Spellings) > 0 {
+		if _, _, paths, err := tm.Files(ctx, r.Dir); err == nil {
+			for p := range creates {
+				paths = append(paths, p)
+			}
+			cands = nameMentions(root, movedPaths(paths, moves), res.Spellings)
+		}
+	}
+	if err := writePending(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the move's answer", "err", err)
 	}
-	return out.render(body, nil, start, "", "Not searched: strings, names built at run time, files no build of this platform compiles."), nil
+	if len(cands) > 0 {
+		body = append(body, fmt.Sprintf("Mentions of the old name, not edited (%d):", len(cands)))
+		body = append(body, candidateItems(cands)...)
+	}
+	const unsearched = " Not searched: names built at run time, files jk does not read (ignored, binary or over 1 MiB)."
+	if len(res.Spellings) == 0 {
+		return out.render(body, nil, start, "", "Not searched: strings, names built at run time, files no build of this platform compiles."), nil
+	}
+	return out.render(body, cands, start,
+		"Not done: the mentions of the old name listed above are not code the compiler reads and were not edited; apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
+		"Nothing is left: no file jk reads spells the old name."+unsearched), nil
+}
+
+// nameMentions are the old spellings of sp left in the files at paths (workspace-relative), each
+// a candidate spelling the new one instead: at a name's boundaries (no name character or dot
+// before it, no name character after, so "a.b.Sq" is no mention in "x.a.b.Sq" or "a.b.Square"),
+// and not within a new spelling.
+func nameMentions(root string, paths []string, sp []protocol.Spelling) []Candidate {
+	var olds []string
+	for _, s := range sp {
+		olds = append(olds, s.Old)
+	}
+	var out []Candidate
+	for _, p := range spelling(root, slices.Compact(slices.Sorted(slices.Values(paths))), olds) {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil || len(b) > 1<<20 || bytes.IndexByte(b, 0) >= 0 {
+			continue
+		}
+		out = append(out, nameMentionsIn(p, b, sp)...)
+	}
+	for i := range out {
+		out[i].ID = fmt.Sprintf("c%d", i+1)
+	}
+	return out
+}
+
+func nameMentionsIn(p string, b []byte, sp []protocol.Spelling) []Candidate {
+	starts := lineStarts(b)
+	var news [][2]int
+	for _, s := range sp {
+		for i := 0; ; {
+			j := bytes.Index(b[i:], []byte(s.New))
+			if j < 0 {
+				break
+			}
+			news = append(news, [2]int{i + j, i + j + len(s.New)})
+			i += j + 1
+		}
+	}
+	var taken [][2]int
+	overlaps := func(set [][2]int, s, t int) bool {
+		return slices.ContainsFunc(set, func(x [2]int) bool { return s < x[1] && x[0] < t })
+	}
+	var out []Candidate
+	for _, s := range sp {
+		old := []byte(s.Old)
+		for i := 0; ; {
+			j := bytes.Index(b[i:], old)
+			if j < 0 {
+				break
+			}
+			at, end := i+j, i+j+len(old)
+			i = at + 1
+			if at > 0 && (nameByte(b[at-1]) || b[at-1] == '.' || b[at-1] == '$' || b[at-1] >= 0x80) || end < len(b) && (nameByte(b[end]) || b[end] >= 0x80) ||
+				overlaps(taken, at, end) || overlaps(news, at, end) {
+				continue
+			}
+			taken = append(taken, [2]int{at, end})
+			sp, tp := posOf(starts, at), posOf(starts, end)
+			line := string(b[starts[sp.Line-1]:])
+			if k := strings.IndexByte(line, '\n'); k >= 0 {
+				line = line[:k]
+			}
+			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "name:" + s.Old,
+				Line: strings.TrimSuffix(line, "\r"), Old: s.Old, New: s.New, Text: true})
+		}
+	}
+	slices.SortFunc(out, func(a, b Candidate) int {
+		if a.Span.Start.Less(b.Span.Start) {
+			return -1
+		}
+		return 1
+	})
+	return out
 }
 
 // inside is p cleaned, or "" when it leaves the workspace.

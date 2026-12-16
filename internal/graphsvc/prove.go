@@ -36,7 +36,7 @@ func (s *Service) askExact(ctx context.Context, dir, pack, what string, p protoc
 	if err != nil {
 		return protocol.ExtractResult{}, err
 	}
-	if w.Extract == nil || !slices.Contains(w.ExactPacks, pack) {
+	if w.Extract == nil || !slices.Contains(w.ExactPacks, pack) && !slices.Contains(w.AskPacks, pack) {
 		return protocol.ExtractResult{}, fmt.Errorf("the %s pack has no exact tier here to ask %s", pack, what)
 	}
 	st.mu.Lock()

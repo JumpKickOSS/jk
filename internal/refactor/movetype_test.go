@@ -2,8 +2,10 @@ package refactor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +35,18 @@ func (g *typeMoveGraphs) OwnerOf(_ context.Context, _ string, p string) (graphsv
 	return graphsvc.FileOwner{Root: g.root, Member: ".", Pack: "lang", Rules: g.rules, Members: []graphsvc.Member{{Dir: "."}}}, nil
 }
 
+func (g *typeMoveGraphs) Files(_ context.Context, _ string) (string, []graphsvc.Member, []string, error) {
+	var paths []string
+	err := filepath.WalkDir(g.root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			r, _ := filepath.Rel(g.root, p)
+			paths = append(paths, filepath.ToSlash(r))
+		}
+		return err
+	})
+	return g.root, []graphsvc.Member{{Dir: "."}}, paths, err
+}
+
 func (g *typeMoveGraphs) MoveTypeEdits(_ context.Context, _, member, pack string, mv protocol.TypeMove) (protocol.ExtractResult, error) {
 	g.asked = &mv
 	return g.res, nil
@@ -48,6 +62,7 @@ func TestMoveType(t *testing.T) {
 		"p/Sq.x":   "package p\nclass Sq {}\n",
 		"p/Use.x":  "package p\nclass Use { Sq s; }\n",
 		"p/Gone.x": "package p\n",
+		"app.conf": "impl = p.Sq\nother = p.Square, x.p.Sq\n",
 	}
 	answer := protocol.ExtractResult{
 		Edits:   []protocol.SpanEdit{{Path: "p/Use.x", Line: 2, Col: 13, EndLine: 2, EndCol: 15, Old: "Sq", New: "q.Sq"}, {Path: "p/Sq.x", Line: 1, Col: 9, EndLine: 1, EndCol: 10, Old: "p", New: "q"}},
@@ -69,6 +84,9 @@ func TestMoveType(t *testing.T) {
 		{"moved and proven", moves, answer, []testRun{{status: "succeeded"}, {status: "succeeded"}},
 			[]string{"Moved p.Sq to q.Sq: 2 edits, 4 files changed.", "With it: nothing else.", "  q/Sq.x:1  package q", "  q/Sq.x (from p/Sq.x)", "  p/Use.x:2  class Use { q.Sq s; }", "  q/doc.x (new)", "  p/Gone.x (deleted: nothing left in it)", "Checked by JumpKick: build #8 of the workspace root passed"},
 			map[string]string{"p/Sq.x": "", "q/Sq.x": "package q\nclass Sq {}\n", "p/Use.x": "package p\nclass Use { q.Sq s; }\n", "q/doc.x": "package q\n", "p/Gone.x": ""}, false},
+		{"the name's mentions listed", moves, withSpellings(answer), []testRun{{status: "succeeded"}, {status: "succeeded"}},
+			[]string{"Mentions of the old name, not edited (1):", "  c1 text app.conf:1  impl = p.Sq", "Not done: the mentions of the old name listed above", `also="c1,c2"`},
+			map[string]string{"q/Sq.x": "package q\nclass Sq {}\n", "app.conf": files["app.conf"]}, false},
 		{"the build fails: restored", moves, answer, []testRun{{status: "succeeded"}, {status: "failed"}, {status: "succeeded"}},
 			[]string{"Nothing was kept: after the move the build failed, so every file was restored."},
 			map[string]string{"p/Sq.x": files["p/Sq.x"], "q/Sq.x": "", "p/Use.x": files["p/Use.x"], "q/doc.x": "", "p/Gone.x": files["p/Gone.x"]}, true},
@@ -103,6 +121,15 @@ func TestMoveType(t *testing.T) {
 			if c.name == "moved and proven" && (g.asked == nil || g.asked.Symbol != sqID || g.asked.File != "p/Sq.x" || g.asked.To != "q.Sq") {
 				t.Errorf("asked %+v", g.asked)
 			}
+			if c.name == "the name's mentions listed" {
+				// Applied with also: the line spells the new name, proven by a build.
+				jobs.script = append(jobs.script, testRun{status: "succeeded"})
+				res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: tr.root, Address: "p.Sq", To: "q.Sq", Also: "c1"})
+				if err != nil || res.IsError || !strings.Contains(res.Text, "Applied c1") {
+					t.Fatalf("also: %v\n%s", err, res.Text)
+				}
+				c.after["app.conf"] = "impl = q.Sq\nother = p.Square, x.p.Sq\n"
+			}
 			for p, want := range c.after {
 				b, err := os.ReadFile(filepath.Join(tr.root, filepath.FromSlash(p)))
 				switch {
@@ -113,6 +140,37 @@ func TestMoveType(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func withSpellings(r protocol.ExtractResult) protocol.ExtractResult {
+	r.Spellings = []protocol.Spelling{{Old: "p.Sq", New: "q.Sq"}}
+	return r
+}
+
+// The spellings of a moved name left in a file: at a name's boundaries, a nested name's and a
+// member's included, none within a longer name or a new spelling.
+func TestNameMentionsIn(t *testing.T) {
+	sp := []protocol.Spelling{{Old: "a.b.Sq", New: "a.b.c.Sq"}, {Old: "a/b/Sq", New: "a/b/c/Sq"}}
+	for _, c := range []struct {
+		text string
+		want []string // the lines, in order
+	}{
+		{"x = a.b.Sq\n", []string{"1:5 a.b.Sq"}},
+		{"Class.forName(\"a.b.Sq$Inner\")\n", []string{"1:16 a.b.Sq"}},
+		{"see a.b.Sq#size\n", []string{"1:5 a.b.Sq"}},
+		{"a.b.Square x.a.b.Sq _a.b.Sq a.b.Sq_\n", nil},
+		{"a.b.c.Sq\n", nil},
+		{"res/a/b/Sq.properties\n", []string{"1:5 a/b/Sq"}},
+		{"one a.b.Sq\ntwo a.b.Sq\n", []string{"1:5 a.b.Sq", "2:5 a.b.Sq"}},
+	} {
+		var got []string
+		for _, m := range nameMentionsIn("f", []byte(c.text), sp) {
+			got = append(got, fmt.Sprintf("%d:%d %s", m.Span.Start.Line, m.Span.Start.Col, m.Old))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: %v, want %v", c.text, got, c.want)
+		}
 	}
 }
 

@@ -155,6 +155,11 @@
           "items": {"type": "string"},
           "description": "The answer to a call with moveType: lines for the answer, saying what moved with the type."
         },
+        "spellings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Spelling"},
+          "description": "The answer to a call with moveType: the moved type's name as text writes it where no compiler reads it (a qualified name in a string, a configuration file, a resource's path), old and new; jkd lists every one left after the change as a candidate, applied with also."
+        },
         "proof": {"$ref": "#/$defs/Proof"},
         "identity": {
           "type": "string",
@@ -191,6 +196,16 @@
         "symbol": {"type": "string", "minLength": 1},
         "file": {"type": "string", "minLength": 1},
         "to": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "Spelling": {
+      "description": "A name as text writes it, before and after a change.",
+      "type": "object",
+      "required": ["old", "new"],
+      "properties": {
+        "old": {"type": "string", "minLength": 1},
+        "new": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },

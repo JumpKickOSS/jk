@@ -1615,6 +1615,12 @@ type TypeMove struct {
 	To     string `json:"to"`
 }
 
+// Spelling is a name as text writes it, before and after a change.
+type Spelling struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+}
+
 // NewFile is a file a change writes new: its workspace-relative, slash-separated path and text.
 type NewFile struct {
 	Path string `json:"path"`
@@ -1668,6 +1674,11 @@ type ExtractResult struct {
 	Deletes []string   `json:"deletes,omitempty"`
 	// Notes answer a call with MoveType: lines for the answer, saying what moved with the type.
 	Notes []string `json:"notes,omitempty"`
+	// Spellings answer a call with MoveType: the moved type's name as text may write it where no
+	// compiler reads it (a qualified name in a string, a configuration file, a resource's path),
+	// each old spelling with its new one. jkd lists every one left in the workspace's files after
+	// the change as a candidate, applied with also, as a rename lists the name's other uses.
+	Spellings []Spelling `json:"spellings,omitempty"`
 	// Proof answers a call with Prove.
 	Proof *Proof `json:"proof,omitempty"`
 	// Identity answers a call with Identity: an opaque string, equal exactly when the exact facts

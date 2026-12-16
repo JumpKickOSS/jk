@@ -376,6 +376,8 @@ public final class PackWorkerMain {
         long phase = PhaseTrace.start();
         List<Path> sources = compileSources(x, spec);
         List<Path> classpath = PluginProvided.compileClasspath(x, spec);
+        // What a type move's analysis of the member reads its sources against (TypeMoves).
+        CompileClasspaths.record(x.cwd(), libraries(x));
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
         List<Path> langClasses = x.inputs(Langs.ROLE_CLASSES);
         classpath.addAll(0, langClasses);

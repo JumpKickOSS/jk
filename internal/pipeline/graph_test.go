@@ -23,12 +23,21 @@ func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
 		ip.Descriptor.Graph = &protocol.GraphSupport{Exact: true, Env: graphEnv}
 		return ip
 	}
+	// A pack whose facts come with its builds answers graph/extract's refactoring questions only:
+	// asked through Extract, never given a pass.
+	asks := func(name string, graphEnv []string) InProcessPack {
+		ip := fakeInProcess(name)
+		ip.Descriptor.Methods = []string{"graph/extract"}
+		ip.Descriptor.Graph = &protocol.GraphSupport{Env: graphEnv}
+		return ip
+	}
 	minimal := []string{"PATH=/bin", "HOME=/h", "GOPATH=/min"}
 	p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), Env: func() []string { return minimal },
 		InProcess: []InProcessPack{
 			exact("narrow", []string{"*"}, []string{"GO*", "HOME"}),
 			exact("planned", []string{"ACME_*"}, nil),
 			exact("nothing", nil, nil),
+			asks("asks", []string{"ASK_*"}),
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +50,9 @@ func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
 	if !slices.Equal(w.ExactPacks, []string{"narrow", "planned", "nothing"}) || w.PackEnv == nil {
 		t.Fatalf("exact packs %v, PackEnv set %v", w.ExactPacks, w.PackEnv != nil)
 	}
+	if !slices.Equal(w.AskPacks, []string{"asks"}) || w.Extract == nil {
+		t.Fatalf("asked packs %v, Extract set %v", w.AskPacks, w.Extract != nil)
+	}
 	asker := map[string]string{"GOFLAGS": "-tags=x", "HOME": "/u", "TERM": "xterm", "ACME_MODE": "fast", "SECRET": "s3"}
 	for _, c := range []struct {
 		pack string
@@ -52,6 +64,7 @@ func TestGraphSourceHandsEachPackTheEnvironmentItAsks(t *testing.T) {
 		{"planned", asker, nil},
 		{"planned", nil, nil},
 		{"nothing", asker, nil},
+		{"asks", map[string]string{"ASK_X": "1", "HOME": "/u"}, map[string]string{"ASK_X": "1"}},
 	} {
 		if got := w.PackEnv(c.pack, c.env); !maps.Equal(got, c.want) {
 			t.Errorf("%s handed %v from %v, want %v", c.pack, got, c.env, c.want)

@@ -55,6 +55,10 @@ type Workspace struct {
 	ExtractFragments func(ctx context.Context, pack string, p protocol.ExtractParams) (r Typed, typed bool, err error)
 	// ExactPacks are the packs whose descriptor lists graph/extract with the exact tier.
 	ExactPacks []string
+	// AskPacks are the packs whose descriptor lists graph/extract without the exact tier: their
+	// exact facts come with their builds (Reports), and graph/extract answers a refactoring's
+	// questions only (Moves, MoveType, Prove), through Extract. No pass runs on them.
+	AskPacks []string
 	// Syntax configures the syntactic extractors; nil derives it from the workspace's files
 	// ([syntactic.Discover]).
 	Syntax *syntactic.Options

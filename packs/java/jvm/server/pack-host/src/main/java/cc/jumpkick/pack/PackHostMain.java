@@ -150,7 +150,20 @@ public final class PackHostMain {
                                 "import", "import {name};",
                                 "staticImport", "import static {name};",
                                 "package", "package ",
-                                "implicit", J.list("java.lang")));
+                                "implicit", J.list("java.lang")),
+                // A rename of a type to a qualified name in another package moves it there, and a
+                // file moved to another directory moves its types to that directory's package:
+                // graph/extract answers the change (TypeMoves). A file's name is its public type's,
+                // so the edits refuse a new name; package-info and module-info keep theirs.
+                "typeMoves", true,
+                "fileMoves",
+                        J.obj(
+                                "edits",
+                                true,
+                                "names",
+                                J.list(
+                                        J.obj("pattern", "^package-info\\.java$", "what", "a package's documentation"),
+                                        J.obj("pattern", "^module-info\\.java$", "what", "a module's declaration"))));
     }
 
     /**
@@ -261,6 +274,9 @@ public final class PackHostMain {
             if (oneHost()) PackWorkerMain.serveOn(rpc, PackWorkerMain.POOL_JAVAC, true);
             // An IDE's model of the members, from the resolution jkd laid down (IdeModels).
             rpc.on("ide/model", (p, c) -> reading(p, w -> w.ideModels.model(p)));
+            // A type or file move's change: javac's reading of the workspace's sources (TypeMoves).
+            // The exact facts themselves come with the compiles (GraphFacts).
+            rpc.on("graph/extract", (p, c) -> TypeMoves.answer(p));
             rpc.on(
                     "project/export",
                     (p, c) -> workspaces.with(
@@ -522,7 +538,8 @@ public final class PackHostMain {
                             "project/import",
                             "creds/lookup",
                             "ide/model",
-                            "project/export"));
+                            "project/export",
+                            "graph/extract"));
         }
 
         /**
