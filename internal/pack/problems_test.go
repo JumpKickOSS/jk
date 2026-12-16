@@ -3,6 +3,7 @@ package pack
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"jumpkick.build/jk/protocol"
@@ -18,6 +19,11 @@ func TestExecProblems(t *testing.T) {
 		{Regexp: `^warning: (?P<message>.+)$`, Severity: protocol.SeverityWarning},
 	}
 	abs := filepath.Join(dir, "src", "A.java")
+	// As a tool may print it: forward slashes, and a file URI's path (/C:/… on Windows).
+	slashed, uriPath := filepath.ToSlash(abs), filepath.ToSlash(abs)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
 	cases := []struct {
 		name  string
 		lines []string
@@ -25,6 +31,12 @@ func TestExecProblems(t *testing.T) {
 		why   string
 	}{
 		{"an absolute file", []string{"[ERROR] " + abs + ":[3,9] cannot find symbol"},
+			[]protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "x:compile", Message: "cannot find symbol", Location: &protocol.Location{File: abs, Line: 3, Col: 9}}},
+			"cannot find symbol"},
+		{"a forward-slashed file is the platform's", []string{"[ERROR] " + slashed + ":[3,9] cannot find symbol"},
+			[]protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "x:compile", Message: "cannot find symbol", Location: &protocol.Location{File: abs, Line: 3, Col: 9}}},
+			"cannot find symbol"},
+		{"a file URI's path is the platform's", []string{"[ERROR] " + uriPath + ":[3,9] cannot find symbol"},
 			[]protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "x:compile", Message: "cannot find symbol", Location: &protocol.Location{File: abs, Line: 3, Col: 9}}},
 			"cannot find symbol"},
 		{"a relative file is the exec's directory's", []string{"[ERROR] src/A.java:[1,2] oops"},

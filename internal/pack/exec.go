@@ -1053,7 +1053,7 @@ func (s *stepEvents) problem(line string) *protocol.Diagnostic {
 		if d.Message == "" {
 			d.Message = strings.TrimSpace(line)
 		}
-		if f := group("file"); f != "" {
+		if f := problemFile(group("file")); f != "" {
 			if !filepath.IsAbs(f) && s.problemDir != "" {
 				f = filepath.Join(s.problemDir, filepath.FromSlash(f))
 			}
@@ -1065,6 +1065,16 @@ func (s *stepEvents) problem(line string) *protocol.Diagnostic {
 		return d
 	}
 	return nil
+}
+
+// problemFile is a file as a tool printed it, in the platform's spelling: a tool on Windows may
+// print C:/x/A.java or, from a file URI's path, /C:/x/A.java (javac through Maven does); the
+// drive's leading slash is dropped and the separators are the platform's.
+func problemFile(f string) string {
+	if len(f) > 3 && f[0] == '/' && filepath.VolumeName(f[1:]) != "" {
+		f = f[1:]
+	}
+	return filepath.FromSlash(f)
 }
 
 func (s *stepEvents) worker(ev protocol.WorkerEvent) {
