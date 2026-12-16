@@ -539,8 +539,12 @@ its wrapper or the installed Maven on the JDK the project asks for, as one keyed
 (`docs/design/native-builds.md`). Surefire's reports become jk's results; `jk test -S` selects
 through `-Dtest` and `-pl -am`; compile errors are located through the new `Exec.problems`. No-op
 under 0.05 s against plain mvn's 1.35 s (fixture) and 7.0 s (xxl-job); cold and edit builds cost
-0.0–0.4 s more than plain mvn (`TestMavenReactor`). Not built: Gradle, Failsafe, a Maven toolchain
-kind, the reactor root from a module directory, `jk run`, located mojo failures.
+0.0–0.4 s more than plain mvn (`TestMavenReactor`). 2026-12-16 (JK-TEJMY): green on macOS and
+Windows too; the project's real `mvnw`/`mvnw.cmd` and SDKMAN's Maven tested end to end
+(`TestMavenWrapper`, `TestMavenFromSDKMAN`); no pack declaring the JDK kind fails naming it
+(`TestMavenWithoutJDKKind`); a verb in a module directory builds the reactor above it; CI runs the
+Maven tests seeded on all three OSes. Not built: Failsafe, a Maven toolchain kind, `-pl` narrowing
+from a module directory, `jk run`, located mojo failures.
 
 **Unmodified Gradle builds, branch `tk-gradle` (2026-12-09, JK-WDCSX).** `packs/gradle`, hosted in
 jkd beside the Maven pack: a `settings.gradle[.kts]` or `build.gradle[.kts]` with no `jk.toml` is a
