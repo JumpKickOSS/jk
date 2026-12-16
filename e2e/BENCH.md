@@ -14695,8 +14695,8 @@ The cl editask and cl signature columns use the one plain run without a stall.
   and every wall column, but:
   - Go moves are a wash, because the verb goes unused;
   - Go and TS signature at rung 500 lose on tokens and USD, from the refusal loop.
-- **jk-sig-tool is the cheapest arm on Sonnet** (−39% tokens per run against jk-full on the cells
-  both ran). Its losses come from one extra check (Go rename) and from moves done by hand.
+- **jk-sig-tool is the cheapest arm on Sonnet** (on the 30 cells both ran, against jk-full:
+  tokens −15%, USD −9%, turns −8%, wall even). Its losses come from one extra check (Go rename) and from moves done by hand.
 - **The two fixes on 2481be32** remove most of the refusals counted here: other-language
   parameter forms, and cut answers that list files first. The follow-up round runs on that build.
 - **Three tickets the transcripts argue for:**
