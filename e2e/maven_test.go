@@ -1,11 +1,15 @@
 package e2e
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -33,7 +37,9 @@ func mavenEnv(t *testing.T) *env {
 	packs := javaPacks(t)
 	parallel(t, jvmSlots)
 	e := newEnv(t)
-	e.vars = append(e.vars, "JK_PACKS="+packs, "JAVA_HOME="+jdkHome())
+	// MAVEN_USER_HOME: where a wrapper keeps its distributions; Windows PowerShell's $HOME, which
+	// mvnw.cmd reads otherwise, is the account's profile whatever USERPROFILE says.
+	e.vars = append(e.vars, "JK_PACKS="+packs, "JAVA_HOME="+jdkHome(), "MAVEN_USER_HOME="+filepath.Join(e.user, ".m2"))
 	for i, kv := range e.vars {
 		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
 			e.vars[i] = "PATH=" + filepath.Join(home, "bin") + string(os.PathListSeparator) + v
@@ -251,5 +257,193 @@ func appendTo(t *testing.T, path, text string) {
 	defer f.Close()
 	if _, err := f.WriteString(text); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// mavenVersion is the version of the Maven installed at home, from its lib/maven-core-*.jar.
+func mavenVersion(t *testing.T, home string) string {
+	t.Helper()
+	ms, _ := filepath.Glob(filepath.Join(home, "lib", "maven-core-*.jar"))
+	re := regexp.MustCompile(`^maven-core-(\d[^/]*)\.jar$`)
+	for _, m := range ms {
+		if g := re.FindStringSubmatch(filepath.Base(m)); g != nil {
+			return g[1]
+		}
+	}
+	t.Fatalf("no maven-core jar in %s/lib", home)
+	return ""
+}
+
+// installMaven copies the Maven installed at home to dir, its launchers executable.
+func installMaven(t *testing.T, home, dir string) {
+	t.Helper()
+	if r, err := filepath.EvalSymlinks(home); err == nil {
+		home = r // SDKMAN's current is a link
+	}
+	copyTree(t, home, dir)
+	bins, _ := filepath.Glob(filepath.Join(dir, "bin", "*"))
+	for _, b := range bins {
+		if err := os.Chmod(b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// mavenToolNote is the message of the run's maven:tool diagnostic: what ran Maven.
+func mavenToolNote(t *testing.T, out string) string {
+	t.Helper()
+	for _, ev := range events(t, out) {
+		if d, _ := ev["diagnostic"].(map[string]any); d != nil && ev["type"] == "diagnostic" && d["code"] == "maven:tool" {
+			return fmt.Sprint(d["message"])
+		}
+	}
+	return ""
+}
+
+// wrapperDist is where the Apache Maven Wrapper (3.3) looks for the distribution of url under the
+// Maven user home: wrapper/dists/<the zip's name without -bin.zip>/<a hash of url>, the hash
+// Java's String.hashCode in hexadecimal for mvnw and SHA-256 in hexadecimal for mvnw.cmd.
+func wrapperDist(userHome, url string) string {
+	name := strings.TrimSuffix(strings.TrimSuffix(url[strings.LastIndex(url, "/")+1:], ".zip"), "-bin")
+	var hash string
+	if runtime.GOOS == "windows" {
+		sum := sha256.Sum256([]byte(url))
+		hash = hex.EncodeToString(sum[:])
+	} else {
+		var h uint32
+		for _, c := range []byte(url) {
+			h = h*31 + uint32(c)
+		}
+		hash = fmt.Sprintf("%x", h)
+	}
+	return filepath.Join(userHome, "wrapper", "dists", name, hash)
+}
+
+// TestMavenWrapper: a project with the Maven wrapper (the Apache Maven Wrapper's own mvnw and
+// mvnw.cmd, testdata/mavenwrapper) builds through it, not through the Maven on PATH: the wrapper
+// runs the distribution its properties pin, here the machine's Maven placed where the wrapper
+// keeps what it downloaded, so nothing is fetched. Its pin is an input: an edit to the properties
+// runs Maven again.
+func TestMavenWrapper(t *testing.T) {
+	e := mavenEnv(t)
+	home := mavenHome()
+	version := mavenVersion(t, home)
+	dir := fixture(t, "mavenreactor")
+	for _, f := range []string{"mvnw", "mvnw.cmd"} {
+		copyTree(t, filepath.Join("testdata", "mavenwrapper", f), filepath.Join(dir, f))
+	}
+	if err := os.Chmod(filepath.Join(dir, "mvnw"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	url := fmt.Sprintf("https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/%s/apache-maven-%s-bin.zip", version, version)
+	props := filepath.Join(dir, ".mvn", "wrapper", "maven-wrapper.properties")
+	writeAll(t, props, "wrapperVersion=3.3.4\ndistributionType=only-script\ndistributionUrl="+url+"\n")
+	// The wrapper's mirror is a port nothing listens on: a distribution placed where the wrapper
+	// does not look fails the download at once, and no test reaches the network. The wrapper
+	// hashes the URL with the mirror in it.
+	const mirror = "http://127.0.0.1:9"
+	e.vars = append(e.vars, "MVNW_REPOURL="+mirror)
+	// The distribution says when it runs: a line of its own launcher's, before Maven's.
+	dist := wrapperDist(filepath.Join(e.user, ".m2"), mirror+"/org/apache/maven/"+strings.SplitN(url, "/org/apache/maven/", 2)[1])
+	installMaven(t, home, dist)
+	const marker = "jk-e2e: the distribution the wrapper pins runs"
+	if runtime.GOOS == "windows" {
+		launcher := filepath.Join(dist, "bin", "mvn.cmd")
+		write(t, launcher, "@echo "+marker+"\r\n"+read(t, launcher))
+	} else {
+		launcher := filepath.Join(dist, "bin", "mvn")
+		first, rest, _ := strings.Cut(read(t, launcher), "\n")
+		write(t, launcher, first+"\necho '"+marker+"'\n"+rest)
+		if err := os.Chmod(launcher, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := projectFiles(t, dir)
+
+	r := e.jk(dir, "build", "--offline", "-O", "jsonl")
+	if r.code != 0 {
+		t.Fatalf("jk build through the wrapper: %s", r)
+	}
+	if note := mavenToolNote(t, r.stdout); !strings.Contains(note, "the Maven wrapper") {
+		t.Errorf("the build's maven:tool note is %q, want the Maven wrapper", note)
+	}
+	var ran, success bool
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "output" {
+			ran = ran || strings.Contains(fmt.Sprint(ev["line"]), marker)
+			success = success || strings.Contains(fmt.Sprint(ev["line"]), "BUILD SUCCESS")
+		}
+	}
+	if !ran || !success {
+		t.Errorf("the wrapper's distribution ran %v, Maven succeeded %v:\n%s", ran, success, r.stdout)
+	}
+	if got := casesIn(t, r.stdout); len(got) != 3 {
+		t.Errorf("the build through the wrapper reported %d test cases, want 3: %v", len(got), got)
+	}
+	if r := e.jk(dir, "build", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". maven:package"] != "cached" {
+		t.Errorf("the second build through the wrapper ran again:\n%s", r)
+	}
+	appendTo(t, props, "# pinned\n")
+	if r := e.jk(dir, "build", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". maven:package"] != "succeeded" {
+		t.Errorf("the build after an edit to the wrapper's properties did not run Maven:\n%s", r)
+	}
+	if after := projectFiles(t, dir); !slices.Equal(before, after) {
+		t.Errorf("jk wrote into the project outside target:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// TestMavenFromSDKMAN: with no wrapper and no mvn on PATH, the build finds the Maven SDKMAN
+// installed under the person's home.
+func TestMavenFromSDKMAN(t *testing.T) {
+	e := mavenEnv(t)
+	home := mavenHome()
+	// PATH without any directory holding a Maven launcher; a system directory holding one (a
+	// distribution's /usr/bin/mvn) cannot be left out, and the test skips.
+	for i, kv := range e.vars {
+		v, ok := strings.CutPrefix(kv, "PATH=")
+		if !ok {
+			continue
+		}
+		var keep []string
+		for _, d := range filepath.SplitList(v) {
+			if fileExists(filepath.Join(d, exe("mvn"))) || fileExists(filepath.Join(d, "mvn.cmd")) {
+				if fileExists(filepath.Join(d, "sh")) || fileExists(filepath.Join(d, "cmd.exe")) {
+					t.Skipf("Maven is installed in a system directory on PATH (%s)", d)
+				}
+				continue
+			}
+			keep = append(keep, d)
+		}
+		e.vars[i] = "PATH=" + strings.Join(keep, string(os.PathListSeparator))
+	}
+	version := mavenVersion(t, home)
+	installMaven(t, home, filepath.Join(e.user, ".sdkman", "candidates", "maven", version))
+	dir := fixture(t, "mavenreactor")
+
+	r := e.jk(dir, "build", "--offline", "-O", "jsonl")
+	if r.code != 0 {
+		t.Fatalf("jk build with SDKMAN's Maven: %s", r)
+	}
+	want := filepath.Join(".sdkman", "candidates", "maven", version, "bin")
+	if note := mavenToolNote(t, r.stdout); !strings.Contains(note, "Maven "+version) || !strings.Contains(note, want) {
+		t.Errorf("the build's maven:tool note is %q, want Maven %s from %s", note, version, want)
+	}
+	if got := casesIn(t, r.stdout); len(got) != 3 {
+		t.Errorf("the build with SDKMAN's Maven reported %d test cases, want 3: %v", len(got), got)
+	}
+}
+
+// TestMavenWithoutJDKKind: with no pack declaring the JDK kind Maven runs on (no Java pack
+// installed), a Maven project's build fails before it starts, naming the kind and the pack that
+// needs it.
+func TestMavenWithoutJDKKind(t *testing.T) {
+	e := newEnv(t)
+	dir := fixture(t, "mavenreactor")
+	r := e.jk(dir, "build", "--offline", "--no-ansi")
+	if r.code == 0 {
+		t.Fatalf("a Maven build with no pack declaring the JDK kind passed: %s", r)
+	}
+	if want := `no installed pack provides toolchain kind "jdk", which pack maven needs`; !strings.Contains(r.stdout+r.stderr, want) {
+		t.Errorf("the failure does not say %q:\n%s", want, r)
 	}
 }
