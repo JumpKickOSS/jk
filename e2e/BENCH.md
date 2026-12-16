@@ -14562,3 +14562,144 @@ cover.
   is strict; it is left as it is.
 
 On Sonnet the same arm beat jk-full (above); on Opus it does not.
+
+## Branch `tk-bench-t7`: the size ladder on 266fb640 with Sonnet (mp-lad-sonnet) (2026-12-16, JK-0QB7C)
+
+The same ladder, host and jk (266fb640) as mp-lad-opus. claude-sonnet-5-5, effort medium, 3 runs
+per cell. jk-sig-tool takes jk-cli's place at rungs 20 and 500 (the build, usages, rename and
+signature tools; agents-mcp-sig.md; no hook). Stop gate lad-go020-rename: 9 of 9.
+
+| arm | runs | passed | tokens in | turns | wall s | USD |
+|---|---|---|---|---|---|---|
+| plain | 162 | 158 | 10.88M | 908 | 9,933 (about 4,600 without its 4 stalls) | 9.56 |
+| jk-full | 162 | 162 | 9.07M | 826 | 2,234 | 6.68 |
+| jk-sig-tool | 90 | 90 | 5.69M | 517 | 1,100 | 4.56 |
+
+Plain's failures: lad-ts500-usages ×2, lad-java020-signature #1 and lad-ts500-signature #3.
+
+Plain's 4 stalls, of about 1,330 s each, are on cl-editask #1 and #3 and cl-signature #1 and #2.
+In each, Sonnet started Maven in the background and waited on it by hand:
+- in one, an `until` loop on the background task's output file, which stayed empty;
+- in another, `until ! pgrep -f "mvn|maven"`, a loop whose pgrep matches its own shell's command
+  line.
+
+Each such run ended green, after Claude Code's Bash timeouts. Their medians below are the
+stalls'.
+
+### The size curve on Sonnet: rename and usages, plain -> jk-full
+
+| lang op | rung 1 | rung 5 | rung 20 | rung 100 | rung 500 |
+|---|---|---|---|---|---|
+| go usages | 4→3 · 35k→29k · 5→4* · .02→.01* | 3→3 · 26k→29k* · 5→4* · .02→.02* | 3→3 · 31k→29k* · 6→4* · .03→.02* | 5→3 · 53k→30k* · 9→5* · .05→.02* | 5→3* · 61k→35k* · 12→8* · .07→.04* |
+| java usages | 3→3 · 26k→30k* · 4→4 · .02→.02* | 4→3 · 26k→30k · 5→4* · .02→.02* | 3→3 · 31k→31k* · 5→4 · .03→.02* | 5→3* · 55k→33k* · 10→6* · .07→.03* | 6→4* · 100k→59k* · 12→14 · .10→.07* |
+| ts usages | 4→3 · 38k→28k · 6→4 · .03→.01* | 3→3 · 27k→29k* · 4→4* · .02→.01* | 3→3 · 34k→29k* · 4→4 · .04→.02* | 4→3* · 47k→30k* · 8→6* · .07→.02* | 9→3* · 95k→35k* · 24→9* · .08→.04* |
+| go rename | 3→3 · 25k→29k · 4→4 · .02→.02* | 3→2 · 26k→19k · 5→2* · .02→.01* | 3→2* · 31k→20k* · 6→2* · .04→.02 | 4→2* · 55k→20k* · 8→4* · .06→.02* | 6→2* · 95k→20k* · 12→4* · .07→.02* |
+| java rename | 3→4* · 27k→30k* · 7→4* · .02→.02* | 4→4 · 34k→30k · 8→4* · .02→.02* | 4→4 · 49k→32k* · 10→4* · .05→.02* | 4→4 · 57k→32k* · 12→4* · .06→.02* | 6→4* · 60k→36k* · 19→4* · .05→.03 |
+| ts rename | 3→4* · 26k→29k* · 6→4* · .02→.02* | 3→4 · 27k→29k · 6→4* · .02→.02* | 5→3 · 46k→30k* · 9→5* · .04→.02* | 5→4* · 73k→31k* · 11→4* · .06→.02* | 5→3* · 47k→33k* · 14→5* · .04→.02* |
+| cl (commons-lang) | rename 6→3* · 76k→33k* · 259→5* · .08→.02* | usages 6→4* · 62k→59k · 11→8* · .06→.06 | | | |
+
+**The first rung where jk-full wins on Sonnet:**
+- **Wall and USD:** rung 1 nearly everywhere.
+- **Tokens:** usages loses solidly at rungs 1 and 5 in Java and TS (26–27k→29–30k), and wins
+  solidly from rung 100. Java and TS rename lose solidly at rung 1 and win solidly from rung 20.
+- **Turns:** even until rung 100, or until rung 500 for Go usages.
+- **Go rename:** wins turns and tokens from rung 20, solidly. It is the reverse of Opus, because
+  Sonnet answers DONE straight after the rename and runs no `go vet` or `go test`.
+
+Sonnet's plain arm is lean at the small rungs: 3 turns and 26k tokens. So jk-full's fixed cost of
+about 2k tokens per request decides rungs 1 and 5.
+
+**commons-lang usages** is even on tokens and USD on Sonnet. On Opus it was a solid loss.
+
+**jk-sig-tool against jk-full:**
+- Even on Java and TS; java500 rename is solidly better (turns −25%, USD −14%).
+- Solidly worse on Go rename (turns +50%, tokens +52–54%). After the rename, it calls `build`
+  ("Verify rename passes vet and tests"), where jk-full stops at once. That is a check the text
+  draws out, not exploration.
+
+### Move, signature and editask on Sonnet (rungs 20 and 500)
+
+| arm | passed | tokens in | turns | wall s | USD |
+|---|---|---|---|---|---|
+| plain | 52/54 | 5.09M | 404 | 1,162 | 4.16 |
+| jk-full | 54/54 | 5.52M | 448 | 894 | 3.97 |
+| jk-sig-tool | 54/54 | 4.41M | 393 | 872 | 3.54 |
+
+| lang op | rung 20, plain→jk-full | rung 500, plain→jk-full |
+|---|---|---|
+| go move | 5→5 · 50k→58k · 10→12 · .04→.04 | 9→8 · 102k→112k · 21→21 · .09→.08 |
+| java move | 4→4 · 40k→32k* · 10→6* · .04→.02* | 5→4* · 56k→40k* · 15→6* · .04→.04 |
+| ts move | 4→4 · 38k→30k · 7→4* · .03→.02* | 4→4 · 36k→35k* · 9→5* · .04→.03 |
+| go signature | 13→11 · 125k→137k · 21→22 · .09→.08 | 8→13* · 160k→313k* · 39→40 · .14→.19* |
+| java signature | 12→10 · 114k→112k · 25→18* · .10→.08* | 10→13 · 164k→237k · 43→33 · .12→.16 |
+| ts signature | 10→9 · 91k→112k · 20→18 · .08→.07 | 7→12* · 92k→195k* · 30→34 · .09→.13* |
+| go editask | 7→7 · 110k→46k* · 15→8* · .09→.03* | 6→7 · 109k→78k · 20→15* · .09→.10 |
+| java editask | 9→7* · 102k→46k* · 15→8* · .07→.03* | 7→7 · 114k→80k* · 28→15* · .10→.08* |
+| ts editask | 6→7 · 79k→48k* · 12→8* · .06→.04* | 6→7 · 63k→56k · 16→13* · .05→.06* |
+
+**What Sonnet did with `rename file:` and `signature`** (opsq.py):
+
+| cell | used the verb, jk-full / jk-sig-tool | refusals | re-reads after | hand edits after | tests after "Tests not run" |
+|---|---|---|---|---|---|
+| go020 move | 0/3 · 0/3 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 |
+| go500 move | 0/3 · 0/3 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 |
+| java020 move | 3/3 · 0/3 | 0 · 0 | 0 · 0 | 0 · 0 | 3 · 0 |
+| java500 move | 3/3 · 0/3 | 1 · 0 | 0 · 0 | 0 · 0 | 3 · 0 |
+| ts020 move | 3/3 · 1/3 | 0 · 0 | 0 · 0 | 0 · 0 | 3 · 1 |
+| ts500 move | 3/3 · 1/3 | 0 · 0 | 0 · 0 | 0 · 0 | 3 · 1 |
+| cl move | 3/3 · – | 0 | 0 | 0 | 0 |
+| go020 signature | 3/3 · 2/3 | 14 · 1 | 13 · 2 | 7 · 2 | 3 · 2 |
+| go500 signature | 3/3 · 3/3 | 7 · 1 | 9 · 7 | 8 · 6 | 3 · 3 |
+| java020 signature | 3/3 · 3/3 | 4 · 2 | 3 · 3 | 5 · 6 | 3 · 3 |
+| java500 signature | 3/3 · 3/3 | 4 · 4 | 9 · 5 | 5 · 5 | 3 · 3 |
+| ts020 signature | 3/3 · 3/3 | 1 · 0 | 3 · 0 | 4 · 3 | 3 · 3 |
+| ts500 signature | 3/3 · 3/3 | 1 · 0 | 6 · 3 | 4 · 5 | 3 · 3 |
+| cl signature | 3/3 · – | 7 | 3 | 4 | 3 |
+
+- **Sonnet does not use `rename file:` for Go moves.** In all 6 jk-full Go move runs it moved the
+  file by hand with mkdir, mv and sed, then ran `go test`. jk-sig-tool used the verb in 2 of 12
+  move runs. That is why it loses solidly to jk-full on Java moves (tokens +82–90%, wall
+  +107–137%). No arm's text says that rename moves a file.
+- **The signature refusal loop, go020 jk-full #1:**
+  1. Two refusals on the TS form `reason: string`.
+  2. The change applied to Inventory.Reserve.
+  3. Sonnet then edited the callers by hand to pass `reason`.
+  4. It called signature on each holder in turn. Every call was rolled back ("after the edits the
+     build failed, so every file was restored"), because the other holders still used the
+     undefined `reason`.
+
+  Opus avoided this by naming all the holders in one address. The rollback answer names the build
+  errors but not the batched call that would pass.
+- **The `Try:` line was copied, and it misled.** In cl-signature, Sonnet's first call kept a
+  parameter by a wrong name (`"o"`) and declared the new one in the TS form. The Try: replied
+  `params=["obj", "force: boolean <- true"]`: it corrected the name but echoed the foreign form.
+  Sonnet copied it verbatim and was refused again. That second refusal's Try: then dropped the new
+  parameter: `params=["obj"]`. Sonnet did not copy that one; it wrote `"boolean force <- true"`
+  itself. On 266fb640 the Try: line is right about kept parameters and wrong about a new one.
+  3b938937 (2481be32) accepts the other-language forms, which removes both refusals here.
+
+### Part d on Sonnet: commons-lang and typeorm, plain → jk-full
+
+| cell | turns | tokens | wall s | USD |
+|---|---|---|---|---|
+| cl move | 8→2* | 81k→21k* | 274→8* | .07→.02* |
+| cl editask | 11→6 (run 2) | 173k→38k | 265→104 | .14→.05 |
+| cl signature | 4→7 (run 3) | 34k→64k | 253→111 | .03→.04 |
+| typeorm editask | 15→7* | 200k→45k* | 38→19* | .12→.04* |
+
+The cl editask and cl signature columns use the one plain run without a stall.
+
+### What this says against Opus
+
+- **jk-full on Opus wins move, editask and Go/TS signature clearly.** On Sonnet it wins editask
+  and every wall column, but:
+  - Go moves are a wash, because the verb goes unused;
+  - Go and TS signature at rung 500 lose on tokens and USD, from the refusal loop.
+- **jk-sig-tool is the cheapest arm on Sonnet** (−39% tokens per run against jk-full on the cells
+  both ran). Its losses come from one extra check (Go rename) and from moves done by hand.
+- **The two fixes on 2481be32** remove most of the refusals counted here: other-language
+  parameter forms, and cut answers that list files first. The follow-up round runs on that build.
+- **Three tickets the transcripts argue for:**
+  - a refused new parameter's Try: should show the corrected "declaration <- argument" form;
+  - a rollback should name the other holders and show the batched address;
+  - the texts, or the hook, should say that `rename file:` moves a file.
