@@ -291,6 +291,7 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 	if len(out.taken) > 0 {
 		p.Candidates = nil
 	}
+	p.Candidates = settled(root, p.Candidates, out.edits, nil)
 	said := p.lines(out.edited)
 	if err := writePending(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)

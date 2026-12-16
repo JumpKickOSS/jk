@@ -319,3 +319,27 @@ func TestStringCandidatesListedApart(t *testing.T) {
 		}
 	}
 }
+
+// A candidate kept for a later also reads as the files do after the rename: on a line the rename
+// edited its columns move and its line is the new one; in a moved file its path is the new one.
+func TestSettledCandidates(t *testing.T) {
+	tr := &tree{t: t, root: t.TempDir()}
+	tr.file("p/T.x", "check(x.welcome(1), \"Greeter.greet(1)\")\n", graph.Exact)
+	tr.file("p/New.x", "// Old.greet\n", graph.Exact)
+	cs := []Candidate{
+		{Path: "p/T.x", Span: graph.SpanOn(1, 30, 35), Line: "check(x.greet(1), \"Greeter.greet(1)\")"},
+		{Path: "p/Old.x", Span: graph.SpanOn(1, 8, 13), Line: "// Old.greet"},
+	}
+	edits := map[string][]Edit{"p/T.x": {{Path: "p/T.x", Span: graph.SpanOn(1, 9, 14), Old: "greet", New: "welcome"}}}
+	got := settled(tr.root, cs, edits, []Move{{From: "p/Old.x", To: "p/New.x"}})
+	want := []Candidate{
+		{Path: "p/T.x", Span: graph.SpanOn(1, 32, 37), Line: "check(x.welcome(1), \"Greeter.greet(1)\")"},
+		{Path: "p/New.x", Span: graph.SpanOn(1, 8, 13), Line: "// Old.greet"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if cs[0].Span.Start.Col != 30 {
+		t.Error("settled changed its argument")
+	}
+}

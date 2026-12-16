@@ -127,6 +127,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if len(out.taken) > 0 {
 		left = slices.DeleteFunc(slices.Clone(left), func(c Candidate) bool { return !listedApart(c) })
 	}
+	left = settled(root, left, out.edits, p.Moves)
 	p.Candidates = left
 	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(out.edited), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)

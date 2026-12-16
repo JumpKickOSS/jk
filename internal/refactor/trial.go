@@ -135,6 +135,8 @@ type outcome struct {
 	// edited is the edited files as the answer lists them (editedLines): their changed lines as
 	// they now read when they are few, else each file's line numbers.
 	edited []string
+	// edits are the edits written, the candidates taken among them.
+	edits map[string][]Edit
 }
 
 // attempt writes t's planned edits and proves them; when they do not prove, or their tests fail,
@@ -260,7 +262,7 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 // read now, from the files as kept.
 func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
 	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped,
-		edited: editedLines(t.root, w.edits, t.moves)}
+		edited: editedLines(t.root, w.edits, t.moves), edits: w.edits}
 	switch {
 	case !t.tests():
 		out.tests = testsNotRun(t.r.Op, t.move, callform.Of(ctx))
@@ -391,6 +393,29 @@ func (e *Engine) verdictIn(ctx context.Context, run tools.Run) string {
 		again = "run the tests again"
 	}
 	return strings.ReplaceAll(e.failText(ctx, run), "run the same call again", again)
+}
+
+// settled is cs as the files read once edits (as written) and moves are: each span's columns moved
+// by the edits before it on its line, a moved file's path its new one, its line as it now reads.
+// A candidate on a line the rename edited is applied later (also) only while that line still reads
+// so.
+func settled(root string, cs []Candidate, edits map[string][]Edit, moves []Move) []Candidate {
+	fs := newFiles(root)
+	out := slices.Clone(cs)
+	for i, c := range out {
+		es := edits[c.Path]
+		c.Span.Start, c.Span.End = shift(es, c.Span.Start), shift(es, c.Span.End)
+		for _, m := range moves {
+			if m.From == c.Path {
+				c.Path = m.To
+			}
+		}
+		if l, ok := fs.line(c.Path, c.Span.Start.Line); ok {
+			c.Line = l
+		}
+		out[i] = c
+	}
+	return out
 }
 
 // withTaken is edits with the candidates taken edited too, each file's sorted.
