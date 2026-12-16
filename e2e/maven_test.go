@@ -170,6 +170,10 @@ func TestMavenReactor(t *testing.T) {
 	if n := casesIn(t, r.stdout); len(n) != 3 {
 		t.Errorf("the no-op replays %d test cases, want 3: %v", len(n), n)
 	}
+	// From a module's directory the build is the reactor's, the same pass.
+	if r := e.jk(filepath.Join(dir, "core"), "build", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". maven:package"] != "cached" {
+		t.Errorf("jk build in core/ is not the reactor's cached pass:\n%s", r)
+	}
 	// jk test after jk build is the same pass.
 	if r := e.jk(dir, "test", "--offline", "-O", "jsonl"); r.code != 0 || stepStatuses(t, r.stdout)[". maven:package"] != "cached" {
 		t.Errorf("jk test after jk build ran again:\n%s", r)

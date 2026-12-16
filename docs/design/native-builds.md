@@ -150,10 +150,14 @@ the wrapper and never manages the daemon. Orchestrating Gradle's internals is an
   - a test source path becomes its class.
 - **Refused loudly:** suites, tags and the guard; Maven has no such selection.
 - **Not built:** Failsafe (`verify`, an `integration` suite). Gradle's side is in "Gradle (built)".
-- **`jk test <path>` inside a module directory:** that directory is a project of its own (its
-  `pom.xml`) and builds the way `cd module && mvn` does. **Not built:** climbing to the reactor that
-  lists the module, so jk runs `-pl <module> -am` from the reactor root instead. It needs the core
-  to let a pack name an enclosing native root, the way Cargo and Gradle find theirs.
+- **A verb inside a module directory** builds the reactor the module belongs to: an aggregator
+  POM (one with `<modules>`) is a native workspace file (role `workspace`, `Contains: <modules>`)
+  whose one member is the reactor at its root, so the climb from `core/` finds the nearest
+  aggregator above it and the pass is the root's own (a no-op after a build at the root). A module
+  is never built against a stale copy of its siblings in the local repository, as `cd module &&
+  mvn` would. **Not built:** narrowing that run to `-pl <module> -am` (the module's own tests),
+  which needs the plan to learn the directory the verb ran in; and a nested aggregator's outer
+  reactor (the nearest aggregator wins).
 
 ## 6. Graph
 
@@ -192,8 +196,8 @@ and locates a failure at a test class's own stack frame.
 **Detection.** `settings.gradle[.kts]` and `build.gradle[.kts]` have the role `build`. A directory
 whose only build file is a project's `build.gradle` inside a build is a project of its own, as
 `cd app && gradle build` would make it; jk reads the settings script it climbs to for the project
-list, and the pass is not kept, since the build's other projects are not keyed (the reactor root
-from a module directory is not built for either tool). The core gained one neutral role,
+list, and the pass is not kept, since the build's other projects are not keyed (Maven's reactor
+root is found from a module directory; Gradle's build root is not). The core gained one neutral role,
 **`wrapper`** (`gradlew`, `gradlew.bat`, `mvnw`, `mvnw.cmd`): it makes nothing by itself, and
 decides between build files of several tools in one directory. The pack with a wrapper there wins;
 with both wrappers, or neither, the build is refused naming the files and the remedy whole:

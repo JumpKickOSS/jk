@@ -176,9 +176,9 @@ func TestMavenTool(t *testing.T) {
 func TestDescriptorNativeFiles(t *testing.T) {
 	var got []string
 	for _, n := range New(Options{}).Descriptor().NativeFiles {
-		got = append(got, n.Pattern+"="+n.Role)
+		got = append(got, n.Pattern+"="+n.Role+n.Contains)
 	}
-	if want := []string{"pom.xml=build", "mvnw=wrapper", "mvnw.cmd=wrapper"}; !slices.Equal(got, want) {
+	if want := []string{"pom.xml=build", "pom.xml=workspace<modules>", "mvnw=wrapper", "mvnw.cmd=wrapper"}; !slices.Equal(got, want) {
 		t.Errorf("native files %v, want %v", got, want)
 	}
 }
@@ -379,5 +379,25 @@ func TestContract(t *testing.T) {
 		if r == nil || r.Plan == nil || len(r.Plan.Actions) != 1 {
 			t.Fatalf("%s: the plan holds no one action: %+v", verb, r)
 		}
+	}
+}
+
+// TestReactorMembers: an aggregator POM names one member, the reactor at its root; any other
+// file is not the pack's to answer.
+func TestReactorMembers(t *testing.T) {
+	for _, c := range []struct {
+		file string
+		want []string
+		err  bool
+	}{
+		{"pom.xml", []string{"."}, false},
+		{"build.gradle", nil, true},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			got, err := reactorMembers(context.Background(), protocol.WorkspaceMembersParams{Root: t.TempDir(), File: c.file})
+			if (err != nil) != c.err || !slices.Equal(got.Members, c.want) {
+				t.Errorf("reactorMembers(%s) = %v, %v; want %v, error %v", c.file, got.Members, err, c.want, c.err)
+			}
+		})
 	}
 }

@@ -95,6 +95,7 @@ func (p *Pack) Host() packsdk.Host {
 		Plan: func(_ context.Context, _ *packsdk.Progress, in protocol.PlanParams) (protocol.PlanResult, error) {
 			return p.plan(in)
 		},
+		Members: reactorMembers,
 		Collect: func(_ context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
 			if in.Format != ReportSurefire {
 				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the maven pack's", in.Format)
@@ -115,17 +116,29 @@ func (p *Pack) Host() packsdk.Host {
 // Descriptor is what pack/describe answers.
 func (p *Pack) Descriptor() protocol.Descriptor {
 	return protocol.Descriptor{
-		Contract:    protocol.ContractVersion,
-		Pack:        PackName,
-		Version:     p.opts.Version,
-		Depth:       protocol.DepthDelegate,
-		NativeFiles: []protocol.NativeFile{{Pattern: "pom.xml", Role: "build"}, {Pattern: mavenTool.Wrapper, Role: "wrapper"}, {Pattern: mavenTool.Wrapper + mavenTool.WinExt, Role: "wrapper"}},
-		Resolution:  "none",
-		PlanEnv:     PlanEnv,
-		StepKinds:   StepKinds,
-		Graph:       &protocol.GraphSupport{SkipDirs: []string{"target"}},
-		Methods:     []string{"test/collect"},
+		Contract: protocol.ContractVersion,
+		Pack:     PackName,
+		Version:  p.opts.Version,
+		Depth:    protocol.DepthDelegate,
+		NativeFiles: []protocol.NativeFile{{Pattern: "pom.xml", Role: "build"}, {Pattern: "pom.xml", Role: "workspace", Contains: "<modules>"},
+			{Pattern: mavenTool.Wrapper, Role: "wrapper"}, {Pattern: mavenTool.Wrapper + mavenTool.WinExt, Role: "wrapper"}},
+		Resolution: "none",
+		PlanEnv:    PlanEnv,
+		StepKinds:  StepKinds,
+		Graph:      &protocol.GraphSupport{SkipDirs: []string{"target"}},
+		Methods:    []string{"test/collect", "workspace/members"},
 	}
+}
+
+// reactorMembers answers workspace/members for an aggregator POM (one with modules): the reactor
+// is one member, its root, so a directory inside any of its modules (jk build in core/) builds the
+// reactor that module belongs to, as Maven's own run at the root would. The nearest aggregator
+// above the directory is the reactor.
+func reactorMembers(_ context.Context, in protocol.WorkspaceMembersParams) (protocol.WorkspaceMembersResult, error) {
+	if in.File != "pom.xml" {
+		return protocol.WorkspaceMembersResult{}, rpc.Errorf(rpc.CodeInvalidParams, "workspace/members: %s is not a Maven POM", in.File)
+	}
+	return protocol.WorkspaceMembersResult{Members: []string{"."}}, nil
 }
 
 // collectMember is the member whose reports test/collect hands over: the one whose reactor
