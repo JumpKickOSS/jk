@@ -4,9 +4,15 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## Unreleased
+## 0.73.0
 
-**Upgrading from 0.72.0.** 0.72.0's `jk self update` links no `jkx`: after it, `~/.jk/bin/jkx`
+**Upgrading from 0.72.0.** `jk self update` installs this release, or run the installer again. After
+it, run `jk agents` again in each project wired for an agent: the tool list gained `signature`, the
+section text changed, and the hook's `--rename` option is gone (an old wiring's hook exits 64 on
+every call until it is rewritten). `jk code rename --no-check` is gone: drop the flag. Nothing on
+disk needs deleting.
+
+Also: 0.72.0's `jk self update` links no `jkx`: after it, `~/.jk/bin/jkx`
 appears at the next update or rollback, or run the installer again to have it now. The shell hook's
 cache under `~/.jk/activation` is rebuilt whenever it no longer answers: nothing to delete.
 
