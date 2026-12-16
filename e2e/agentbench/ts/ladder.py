@@ -736,11 +736,11 @@ class JkCheck:
         elif op == "usages":
             s1, _, out1 = call("code", "usages", addr)
             s2, _, out2 = call("code", "usages", addr)
-            row["truncated"] = "TRUNCATED" in out1
+            row["truncated"] = "TRUNCATED" in out1 or out1.lstrip().startswith("[!] CUT")
             if row["truncated"]:
                 # As an agent does: ask again with the budget the answer names.
-                m = re.search(r"Raise the token budget to (\d+)", out1)
-                s3, _, out1 = call("code", "usages", addr, "--budget", m.group(1) if m else "8000")
+                m = re.search(r"Raise the token budget to (\d+)|--budget (\d+)", out1)
+                s3, _, out1 = call("code", "usages", addr, "--budget", (m.group(1) or m.group(2)) if m else "8000")
                 row["again_s"] = s3
             files = jk_usage_files(out1)
             row.update({"first_s": s1, "warm_s": s2, "jk_files": len(files),
@@ -815,6 +815,10 @@ def jk_usage_files(out: str) -> set[str]:
         if line.startswith(("Declared at", "Searched:", "Complete", "Usages of", "[i]")):
             continue
         for m in re.finditer(r"([\w./-]+\.(?:go|java|ts)):\d", line):
+            files.add(m.group(1))
+        # The answer's "Files (N):" list: one path a line, then its count of sites.
+        m = re.match(r"^\s{2}([\w./-]+\.(?:go|java|ts))\s+\d+ sites?\b", line)
+        if m:
             files.add(m.group(1))
     return files
 
