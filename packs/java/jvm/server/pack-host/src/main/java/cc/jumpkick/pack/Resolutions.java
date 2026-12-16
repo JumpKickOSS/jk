@@ -32,6 +32,7 @@ import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.repo.HttpTransport;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.repo.MavenMetadataCache;
+import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoMirrors;
@@ -76,8 +77,10 @@ import org.jspecify.annotations.Nullable;
  * afresh.
  *
  * <p>Package files are what jkd fetches: a {@code file:} URL when the jar is already on this
- * machine (jk's store, or {@code ~/.m2} with the locked digest), else the repository's URL with the
- * repository id as the credentials realm (Maven Central needs none).
+ * machine with the locked digest (jk's content store, the copy jk's store keeps of the repository
+ * that served it, or {@code ~/.m2}), else the repository's URL with the repository id as the
+ * credentials realm (Maven Central needs none). Offline ({@link #OFFLINE_ENV}) a jar on no such
+ * path fails the plan naming it ({@link #notOnThisMachine}): no step asks a registry for it.
  */
 final class Resolutions {
 
@@ -551,12 +554,18 @@ final class Resolutions {
             Path m2 = M2Dirs.localRepository().resolve(rel);
             String url;
             long size = 0;
+            Path stored = stored(cas, central.name() + "+" + central.url(), rel, jar.sha256());
             if (Files.isRegularFile(local)) {
                 url = local.toUri().toString();
                 size = Files.size(local);
             } else if (Files.isRegularFile(m2) && jar.sha256().equals(digestOf(m2))) {
                 url = m2.toUri().toString();
                 size = Files.size(m2);
+            } else if (stored != null) {
+                url = stored.toUri().toString();
+                size = Files.size(stored);
+            } else if (offlineByEnv()) {
+                throw notOnThisMachine(jar.group() + ":" + jar.artifact() + ":" + jar.version(), jar.fileName());
             } else {
                 url = b + rel;
             }
@@ -806,9 +815,16 @@ final class Resolutions {
                         .resolve(n)
                         .resolve(a.version())
                         .resolve(file);
+                Path stored =
+                        stored(cas, a.source(), g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file, hex);
                 if (Files.isRegularFile(m2) && hex.equals(digestOf(m2))) {
                     url = m2.toUri().toString();
                     size = Files.size(m2);
+                } else if (stored != null) {
+                    url = stored.toUri().toString();
+                    size = Files.size(stored);
+                } else if (offlineByEnv()) {
+                    throw notOnThisMachine(g + ":" + n + ":" + a.version(), file);
                 } else {
                     RepositorySpec repo = repository(eff, a.source());
                     // Through the mirror this machine declares for it, as the solve was.
@@ -825,6 +841,26 @@ final class Resolutions {
             out.add(new Pkg(id, a.version(), a.source(), file, url, realm, "sha256:" + hex, size));
         }
         return out;
+    }
+
+    /**
+     * The copy jk's store keeps of {@code rel} from the repository {@code source} (a lock row's
+     * {@code <name>+<url>}) when it holds {@code sha256}, else null: a jar a resolve fetched, or a
+     * store seeded by copying, whose bytes the content store does not hold under their digest.
+     */
+    static @Nullable Path stored(Cas cas, String source, String rel, String sha256) throws IOException {
+        Optional<Path> copy = RepoArtifactStore.forSource(cas.root(), source).locate(rel);
+        return copy.isPresent() && sha256.equalsIgnoreCase(digestOf(copy.get())) ? copy.get() : null;
+    }
+
+    /**
+     * A jar the plan needs that is on no path of this machine while {@link #OFFLINE_ENV} keeps the
+     * pack off the network: the plan fails naming it and how to fetch it, and nothing is asked of a
+     * registry.
+     */
+    static IOException notOnThisMachine(String coordinate, String file) {
+        return new IOException(coordinate + " (" + file + ") is not on this machine and " + OFFLINE_ENV
+                + " forbids fetching it: build once with the network (" + OFFLINE_ENV + " unset) to fetch it");
     }
 
     /**
