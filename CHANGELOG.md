@@ -4,6 +4,14 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## Unreleased
+
+- A sibling's edit no longer reloads the annotation processors of a module that finds them on its
+  classpath (Lombok): a sibling ABI edit there took 159 ms and takes 80 ms. A save that renames a
+  file over itself keeps the cached plan (a body edit in three members: 65 ms to 37 ms), a
+  retargeted link does not, and the pack host's end-of-run trim waits a second for the next
+  command. Nothing to delete.
+
 ## 0.73.0
 
 **Upgrading from 0.72.0.** `jk self update` installs this release, or run the installer again. After
