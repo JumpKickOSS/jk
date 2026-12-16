@@ -193,7 +193,9 @@ func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
 
 // finished notes that pa will not run on its pool again in this run (it ran, or the cache had
 // it). The pool's last one trims the idle workers of the process it ran on, unless another pool
-// sharing that process still has work in this run.
+// sharing that process still has work in this run: at once while another process of the run has
+// work left (a compiler idle beside a test run's processes gives them its memory), RunTrimWait
+// later when none has (the run is ending, and the next command may start on it).
 func (x *Executor) finished(pa *PlannedAction) {
 	if pa.Run.Worker == nil || x.keepWorkers {
 		return
@@ -203,14 +205,18 @@ func (x *Executor) finished(pa *PlannedAction) {
 	x.left[pool]--
 	key, ran := x.process[pool]
 	idle := x.left[pool] <= 0 && ran
+	rest := false
 	for other, k := range x.process {
 		if k == key && other != pool && x.left[other] > 0 {
 			idle = false
 		}
+		if x.left[other] > 0 {
+			rest = true
+		}
 	}
 	x.mu.Unlock()
 	if idle {
-		x.m.trimProcess(key, false)
+		x.m.trimProcess(key, false, !rest)
 	}
 }
 
@@ -245,7 +251,7 @@ func (x *Executor) Done() {
 	}
 	x.mu.Unlock()
 	for _, k := range keys {
-		x.m.trimProcess(k, true)
+		x.m.trimProcess(k, true, true)
 	}
 }
 

@@ -560,7 +560,7 @@ func (e *Early) Stop() {
 		// No schedule went on with the workers these ran on: they give back now what the runs
 		// grew, as a run's Done trims its pools.
 		for _, key := range e.processes() {
-			e.m.trimProcess(key, true)
+			e.m.trimProcess(key, true, true)
 		}
 	}
 }

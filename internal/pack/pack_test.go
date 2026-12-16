@@ -1143,10 +1143,12 @@ func TestWorkerLeaseNeverWaitsForItsOwnExecution(t *testing.T) {
 	}
 }
 
-// When a run has no action left for a worker pool, the pool's idle workers give memory back at
-// once (worker/trim), not after the idle wait: a compiler idle beside a test run's JVMs held
-// gigabytes it no longer needed.
-func TestPoolWithNothingLeftIsTrimmedAtOnce(t *testing.T) {
+// When a run has no action left for a worker pool, the pool's idle workers give memory back
+// (worker/trim) when the run is over, RunTrimWait after its last action, not after the idle wait:
+// a host that had grown its heap kept it through the next minutes. Not sooner, so that the next
+// command of a script starts on it; and a worker that ran again in the wait is trimmed once, after
+// its later run.
+func TestPoolWithNothingLeftIsTrimmedAfterTheRun(t *testing.T) {
 	var mu sync.Mutex
 	var lines []string
 	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) {
@@ -1161,9 +1163,6 @@ func TestPoolWithNothingLeftIsTrimmedAtOnce(t *testing.T) {
 	}))
 	lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
 	app := w.member("app", "toy", `{"deps":["lib"]}`, map[string]string{"src/m.txt": "pub fn m\n"})
-	if r := w.run(context.Background(), w.plan(lib, app)); !r.Success {
-		t.Fatalf("run: %v", statuses(r))
-	}
 	trimmed := func() int {
 		mu.Lock()
 		defer mu.Unlock()
@@ -1175,18 +1174,33 @@ func TestPoolWithNothingLeftIsTrimmedAtOnce(t *testing.T) {
 		}
 		return n
 	}
+	start := time.Now()
+	if r := w.run(context.Background(), w.plan(lib, app)); !r.Success {
+		t.Fatalf("run: %v", statuses(r))
+	}
+	w.write("lib", "src/a.txt", "pub fn a2\n") // the second run runs again
+	second := w.plan(lib, app)
+	if time.Since(start) < RunTrimWait/2 { // else the machine is too slow to tell the wait from the runs
+		if n := trimmed(); n != 0 {
+			t.Fatalf("the worker was trimmed %d times before RunTrimWait passed", n)
+		}
+	}
+	if r := w.run(context.Background(), second); !r.Success {
+		t.Fatalf("second run: %v", statuses(r))
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for trimmed() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
+	time.Sleep(RunTrimWait + 200*time.Millisecond) // the first run's trim, had it not been skipped
 	if n := trimmed(); n != 1 {
-		t.Fatalf("the pool's worker was trimmed %d times after its run's last action, want once at once (the idle wait is an hour)", n)
+		t.Fatalf("the pool's worker was trimmed %d times after two runs a moment apart, want once, after the second (the idle wait is an hour)", n)
 	}
 }
 
 // A run that skips a pool's later actions (a failed dependency, here) never reaches the pool's
-// last action, yet its workers are trimmed when the run ends, not after the idle wait: a host that
-// had grown its heap kept it through the next seconds' builds.
+// last action, yet its workers are trimmed when the run ends (RunTrimWait after), not after the
+// idle wait: a host that had grown its heap kept it through the next minutes.
 func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 	var mu sync.Mutex
 	var lines []string
@@ -1227,7 +1241,7 @@ func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if n := trimmed(); n != 1 {
-		t.Fatalf("the pool's worker was trimmed %d times after a run that skipped its later actions, want once at once (the idle wait is an hour)", n)
+		t.Fatalf("the pool's worker was trimmed %d times after a run that skipped its later actions, want once, RunTrimWait after it (the idle wait is an hour)", n)
 	}
 	if n := runEnded.Load(); n != 1 {
 		t.Fatalf("%d trims said the run ended, want 1 (a process serving another job gives nothing back while that job runs)", n)

@@ -322,10 +322,19 @@ func (m *Manager) trimIdle(w *worker, since, now time.Time) {
 	m.trimIdleAfter(w, since, now, m.cfg.TrimAfter, protocol.TrimParams{})
 }
 
-// trimProcess trims, without the idle wait, every idle worker of the process key names
-// ("<pack>/<process>"): a run has nothing left for it. runEnded says the run ended (Executor.Done):
-// the process gives nothing back while anything else runs in it.
-func (m *Manager) trimProcess(key string, runEnded bool) {
+// RunTrimWait is how long after a run has nothing left for any process the idle workers of the
+// processes it ran on are trimmed (trimProcess): long enough that the next command of a script or an agent (a build, then
+// its tests) starts on the grown process, short beside the idle trim. A trim collects the whole
+// heap (the Java host's System.gc: 30-80 ms with every GC thread on a small build's host), and one
+// sent at once paused the next build's first planning call in 64 of 90 back-to-back builds, and
+// left it a shrunken heap to grow again.
+const RunTrimWait = time.Second
+
+// trimProcess trims every idle worker of the process key names ("<pack>/<process>"): a run has
+// nothing left for it. With wait, RunTrimWait from now and only a worker idle since then: one that
+// ran again in the meantime is left to its own run's trim. runEnded says the run ended
+// (Executor.Done): the process gives nothing back while anything else runs in it.
+func (m *Manager) trimProcess(key string, runEnded, wait bool) {
 	if m.cfg.TrimAfter < 0 {
 		return
 	}
@@ -335,9 +344,25 @@ func (m *Manager) trimProcess(key string, runEnded bool) {
 	if pool == nil {
 		return
 	}
-	now := m.cfg.Clock.Now()
-	pool.EachIdle(func(w *worker, since time.Time) {
-		m.trimIdleAfter(w, since, now, 0, protocol.TrimParams{RunEnded: runEnded})
+	if !wait {
+		now := m.cfg.Clock.Now()
+		pool.EachIdle(func(w *worker, since time.Time) {
+			m.trimIdleAfter(w, since, now, 0, protocol.TrimParams{RunEnded: runEnded})
+		})
+		return
+	}
+	m.goBackground(func(ctx context.Context) {
+		ch, stop := m.cfg.Clock.Timer(RunTrimWait)
+		defer stop()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+		now := m.cfg.Clock.Now()
+		pool.EachIdle(func(w *worker, since time.Time) {
+			m.trimIdleAfter(w, since, now, RunTrimWait, protocol.TrimParams{RunEnded: runEnded})
+		})
 	})
 }
 
