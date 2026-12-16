@@ -37,7 +37,9 @@ import (
 // against each member the request names, and those the answer reports (Reads). A file is checked
 // by its stamp, and by its content when the stamp moved or was too close to the write to vouch for
 // it; a tree by the stamp of every directory below it (an entry added or removed moves its
-// directory's stamp), and by the directory's listing when that stamp was racy; a dir (a directory
+// directory's stamp), and by the directory's listing when that stamp was racy or has moved (a file
+// written by a rename over it, as sed -i and most editors save, moves its directory's stamp and
+// leaves its entries as they were); a dir (a directory
 // of scripts) by its own stamp and each of its files', not a walk. A pack that
 // declares no planCache is never cached, nor is an answer that says it is uncacheable, a
 // deps/resolve that moved the lock, a plan/actions made while its pack's resolution moved, one
@@ -704,10 +706,13 @@ type fileStamp struct {
 }
 
 type dirStamp struct {
-	exists  bool
-	stamp   fstamp.Stamp
-	listing cas.Digest // of the sorted entry names and kinds, read when the stamp was racy
-	listed  bool
+	exists bool
+	stamp  fstamp.Stamp
+	// listing is the digest of the entries' names and kinds (listingDigest) as stamped: what a
+	// check compares when the stamp moved. Zero for a set kept by a daemon that did not take it,
+	// which then never matches.
+	listing cas.Digest
+	listed  bool // the stamp was racy: every check reads the listing again
 }
 
 // win is the racy window of an entry of stamp st: the set's, else its file system's.
@@ -922,14 +927,12 @@ func (s *stampSet) addListing(dir string) bool {
 	if err != nil || !fi.IsDir() {
 		return false
 	}
-	ds := dirStamp{exists: true, stamp: st}
-	if st.Racy(s.taken, s.win(st)) {
-		ents, err := os.ReadDir(dir)
-		if err != nil {
-			return false
-		}
-		ds.listing, ds.listed = listingDigest(ents), true
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return false
 	}
+	ds := dirStamp{exists: true, stamp: st, listing: listingDigest(ents)}
+	ds.listed = st.Racy(s.taken, s.win(st))
 	s.dirs[dir] = ds
 	s.listed[dir] = true
 	return true
@@ -992,10 +995,8 @@ func (s *stampSet) addTree(root string) bool {
 		if err != nil {
 			return false
 		}
-		ds := dirStamp{exists: true, stamp: st}
-		if st.Racy(s.taken, s.win(st)) {
-			ds.listing, ds.listed = listingDigest(ents), true
-		}
+		ds := dirStamp{exists: true, stamp: st, listing: listingDigest(ents)}
+		ds.listed = st.Racy(s.taken, s.win(st))
 		s.dirs[dir] = ds
 		for _, e := range ents {
 			if !e.IsDir() || e.Name() == ".git" {
@@ -1014,12 +1015,17 @@ func (s *stampSet) addTree(root string) bool {
 	return walk(root)
 }
 
+// listingDigest is the digest of a directory's entries (os.ReadDir's, sorted by name): each name
+// and whether it is a directory or a link.
 func listingDigest(ents []os.DirEntry) cas.Digest {
 	var b []byte
 	for _, e := range ents {
 		b = append(b, e.Name()...)
-		if e.IsDir() {
+		switch {
+		case e.IsDir():
 			b = append(b, '/')
+		case e.Type()&fs.ModeSymlink != 0:
+			b = append(b, '@')
 		}
 		b = append(b, 0)
 	}
@@ -1058,7 +1064,9 @@ func (s *stampSet) moved() string {
 			return "directory " + p + " appeared or went"
 		}
 		if err == nil && d.exists && st != d.stamp {
-			return "directory " + p
+			if ents, err := os.ReadDir(p); err != nil || listingDigest(ents) != d.listing {
+				return "directory " + p
+			}
 		}
 	}
 	return "nothing found moved (racy entries re-read)"
@@ -1121,17 +1129,20 @@ func (s *stampSet) check() (bool, *stampSet) {
 			}
 			continue
 		}
-		if err != nil || !d.exists || !fi.IsDir() || st != d.stamp {
+		if err != nil || !d.exists || !fi.IsDir() {
 			return false, nil
 		}
-		if d.listed {
-			ents, err := os.ReadDir(p)
-			if err != nil || listingDigest(ents) != d.listing {
-				return false, nil
-			}
-			if !st.Racy(now, s.win(st)) {
-				renew().dirs[p] = dirStamp{exists: true, stamp: st}
-			}
+		if st == d.stamp && !d.listed {
+			continue
+		}
+		// A racy stamp, or one that moved: the entries decide. A directory whose stamp moved and
+		// whose entries are the same names of the same kinds is the directory the answer read.
+		ents, err := os.ReadDir(p)
+		if err != nil || listingDigest(ents) != d.listing {
+			return false, nil
+		}
+		if !st.Racy(now, s.win(st)) {
+			renew().dirs[p] = dirStamp{exists: true, stamp: st, listing: d.listing}
 		}
 	}
 	return true, fresh

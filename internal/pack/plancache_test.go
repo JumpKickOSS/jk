@@ -427,6 +427,95 @@ func TestStampSetRacyTreeIsListed(t *testing.T) {
 	}
 }
 
+// A directory whose stamp moved holds while its entries are the same names of the same kinds: a
+// file saved by a rename over it (sed -i, most editors) moves its directory's stamp and nothing a
+// tree or listing answers. An entry added, removed or turned into a directory or a link does not.
+func TestStampSetMovedDirectoryIsListed(t *testing.T) {
+	defer setRacyWindow(0)()
+	for _, c := range []struct {
+		name  string
+		edit  func(t *testing.T, dir string)
+		holds bool
+	}{
+		{"a file renamed over", func(t *testing.T, dir string) {
+			tmp := filepath.Join(dir, ".A.java.swp")
+			if err := os.WriteFile(tmp, []byte("class A { int x; }"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tmp, filepath.Join(dir, "A.java")); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"only the times", func(t *testing.T, dir string) {}, true},
+		{"a file added", func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, "C.java"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a file removed", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "B.java")); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a file turned into a directory", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "B.java")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, "B.java"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a file turned into a link", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "B.java")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("A.java", filepath.Join(dir, "B.java")); err != nil {
+				t.Skip("no symbolic links here:", err)
+			}
+		}, false},
+	} {
+		for _, how := range []string{"tree", "listing"} {
+			t.Run(c.name+"/"+how, func(t *testing.T) {
+				root := t.TempDir()
+				dir := filepath.Join(root, "src")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range []string{"A.java", "B.java"} {
+					if err := os.WriteFile(filepath.Join(dir, f), []byte("class X {}"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				old := time.Now().Add(-time.Hour)
+				if err := os.Chtimes(dir, old, old); err != nil {
+					t.Fatal(err)
+				}
+				st := newStampSet(time.Now(), "")
+				if ok := map[string]func(string) bool{"tree": st.addTree, "listing": st.addListing}[how](dir); !ok {
+					t.Fatal("not stamped")
+				}
+				c.edit(t, dir)
+				moved := time.Now().Add(-30 * time.Minute) // the stamp moves whatever the clock's tick
+				if err := os.Chtimes(dir, moved, moved); err != nil {
+					t.Fatal(err)
+				}
+				ok, fresh := st.check()
+				if ok != c.holds {
+					t.Fatalf("holds %v, want %v (moved: %s)", ok, c.holds, st.moved())
+				}
+				if ok && (fresh == nil || fresh.dirs[dir].listing != st.dirs[dir].listing) {
+					t.Fatal("the renewed set does not keep the listing for the next check")
+				}
+				if ok {
+					if ok, again := fresh.check(); !ok || again != nil {
+						t.Fatalf("the renewed set: holds %v, renewed again %v", ok, again != nil)
+					}
+				}
+			})
+		}
+	}
+}
+
 // A host asked something after the cache answered earlier requests is first told them (member/read
 // before plan/actions), as a host planning from the start would be; a replay whose answer differs
 // from the cached one plans everything again without the cache.
