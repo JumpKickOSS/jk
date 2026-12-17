@@ -20,6 +20,7 @@ import cc.jumpkick.run.SourceLocation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -383,7 +385,7 @@ final class Members {
     Map<String, SourceDeps.Provider> providers(String id) {
         if (providers.isEmpty()) return Map.of();
         Map<String, SourceDeps.Provider> out = new LinkedHashMap<>();
-        for (String by : new java.util.TreeSet<>(providers.keySet())) {
+        for (String by : new TreeSet<>(providers.keySet())) {
             for (SourceDeps.Provider p : providers.get(by).values()) {
                 if (!p.member().equals(id)) out.putIfAbsent(p.ga(), p);
             }
@@ -397,7 +399,7 @@ final class Members {
      */
     private List<String> pathOf(String from, String to) {
         Map<String, String> parent = new LinkedHashMap<>();
-        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(List.of(from));
+        ArrayDeque<String> queue = new ArrayDeque<>(List.of(from));
         parent.put(from, from);
         while (!queue.isEmpty()) {
             String at = queue.poll();
