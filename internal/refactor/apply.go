@@ -319,6 +319,18 @@ func readPending(dir string) *pending {
 	return &p
 }
 
+// pend keeps p, the candidates a refactoring left, for a later also, and as its answer's record.
+func (e *Engine) pend(dir string, p *pending) error {
+	e.listed = p.Candidates
+	return writePending(dir, p)
+}
+
+// again is the answer to a refactoring asked again (pending.again), its record listing what is left.
+func (e *Engine) again(p *pending, form callform.Form) string {
+	e.listed = p.Candidates
+	return p.again(form)
+}
+
 func writePending(dir string, p *pending) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -339,18 +351,22 @@ func (p *pending) again(form callform.Form) string {
 	}
 	b.WriteByte('\n')
 	for _, l := range p.Said {
-		if strings.HasPrefix(l, "  c") || strings.HasPrefix(l, "Matched by name") || strings.HasPrefix(l, "In comments") || strings.HasPrefix(l, "In strings") {
+		if strings.HasPrefix(l, "  c") || strings.HasPrefix(l, "Matched by name") || strings.HasPrefix(l, "Left as written") || strings.HasPrefix(l, "In strings") {
 			continue
 		}
 		b.WriteString(l + "\n")
 	}
-	if len(p.Candidates) == 0 {
-		b.WriteString("It left nothing to apply.")
+	work := slices.DeleteFunc(slices.Clone(p.Candidates), isProse)
+	if len(work) == 0 {
+		b.WriteString("It left nothing to apply.\n")
 	} else {
 		b.WriteString("Left to apply with " + form.AlsoName() + ":\n")
-		for _, l := range candidateItems(p.Candidates) {
+		for _, l := range candidateItems(work) {
 			b.WriteString(l + "\n")
 		}
+	}
+	if prose := slices.DeleteFunc(slices.Clone(p.Candidates), func(c Candidate) bool { return !isProse(c) }); len(prose) > 0 {
+		b.WriteString(proseLine(prose, false, form) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

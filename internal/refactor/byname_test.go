@@ -116,7 +116,7 @@ func TestPlanInComments(t *testing.T) {
 	if got := candidateSummary(p.Candidates); !slices.Equal(got, want) {
 		t.Errorf("candidates\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
-	if s := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(s, "1 doc comment opening with the name") || !strings.Contains(s, "In comments, not edited (1):\n  c1 comment p/Box.x:3") {
+	if s := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(s, "1 doc comment opening with the name") || !strings.Contains(s, "Left as written: 1 mention in a comment or doc (c1: p/Box.x:3)") {
 		t.Errorf("answer:\n%s", s)
 	}
 }
@@ -304,10 +304,33 @@ func TestStringCandidatesListedApart(t *testing.T) {
 		{Path: "c.x", Span: graph.SpanOn(1, 1, 2), Grade: graph.Inferred},
 	}
 	numberCandidates(cs)
-	got := strings.Join(candidateLinesMore(cs, true, false), "\n")
-	want := "Matched by name only, not edited (1):\n  c1 inferred c.x:1  \nIn strings, not edited (the first 2; more not listed):\n  c2 string z.x:1  \n  c3 string a.x:9  \nIn comments, not edited (1):\n  c4 comment b.x:1  "
+	got := strings.Join(candidateLinesMore(cs, true, false, callform.MCP), "\n")
+	want := "Matched by name only, not edited (1):\n  c1 inferred c.x:1  \nIn strings, not edited (the first 2; more not listed):\n  c2 string z.x:1  \n  c3 string a.x:9  \n" +
+		`Left as written: 1 mention in a comment or doc (c4: b.x:1); also="comments" renames it.`
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	// Prose is one line of information, however many mentions: their ids, the first places.
+	prose := make([]Candidate, 5)
+	for i := range prose {
+		prose[i] = Candidate{ID: fmt.Sprintf("c%d", i+3), Path: fmt.Sprintf("docs/%c.md", 'a'+i), Span: graph.SpanOn(i+1, 1, 2), Where: inComment}
+	}
+	for _, c := range []struct {
+		cs   []Candidate
+		more bool
+		want string
+	}{
+		{prose[:2], false, `Left as written: 2 mentions in comments or docs (c3-c4: docs/a.md:1, docs/b.md:2); also="comments" renames them.`},
+		{prose, false, `Left as written: 5 mentions in comments or docs (c3-c7: docs/a.md:1, docs/b.md:2, docs/c.md:3, …); also="comments" renames them.`},
+		{prose, true, `Left as written: 5+ mentions in comments or docs (c3-c7: docs/a.md:1, docs/b.md:2, docs/c.md:3, …); also="comments" renames them.`},
+		{[]Candidate{prose[0], prose[3]}, false, `Left as written: 2 mentions in comments or docs (c3,c6: docs/a.md:1, docs/d.md:4); also="comments" renames them.`},
+	} {
+		if got := proseLine(c.cs, c.more, callform.MCP); got != c.want {
+			t.Errorf("got  %s\nwant %s", got, c.want)
+		}
+	}
+	if got := proseLine(prose[:1], false, callform.CLI); !strings.HasSuffix(got, "; --also comments renames it.") {
+		t.Errorf("CLI: %s", got)
 	}
 	for also, ids := range map[string]string{"strings": "c2,c3", "inferred": "c1", "comments": "c4", "all": "c1,c2,c3,c4"} {
 		chosen, err := chooseAlso(cs, also)
@@ -328,11 +351,11 @@ func TestStringCandidatesListedApart(t *testing.T) {
 		want string
 	}{
 		{cs[1:3], `Not done: the strings listed above still spell the old name; apply them with also="strings" (or ids).`},
-		{[]Candidate{cs[1], cs[3]}, `Not done: the strings and comments listed above still spell the old name; apply them with also="all" (or ids).`},
-		{[]Candidate{cs[3]}, `Not done: the comments listed above still name the old name; apply them with also="comments" (or ids).`},
+		{[]Candidate{cs[1], cs[3]}, `Not done: the strings listed above still spell the old name; apply them with also="strings" (or ids).`},
+		{[]Candidate{cs[3]}, ""}, // prose alone is information, not work left
 		{cs, `Not done: the uses listed above as c… were matched by name only and not edited`},
 	} {
-		if got := notDone(c.left, form, ""); !strings.HasPrefix(got, c.want) {
+		if got := notDone(c.left, form, ""); !strings.HasPrefix(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("got  %s\nwant %s", got, c.want)
 		}
 	}
@@ -359,5 +382,34 @@ func TestSettledCandidates(t *testing.T) {
 	}
 	if cs[0].Span.Start.Col != 30 {
 		t.Error("settled changed its argument")
+	}
+}
+
+// A rename asked again lists what is left to apply, and its prose in one line apart, as the
+// first answer did.
+func TestAgainKeepsProseApart(t *testing.T) {
+	str := Candidate{ID: "c1", Path: "a.x", Span: graph.SpanOn(2, 1, 2), Where: inString, Line: `say("Box.fill")`}
+	doc := Candidate{ID: "c2", Path: "README.md", Span: graph.SpanOn(12, 1, 2), Where: inComment, Line: "Box.fill fills it"}
+	for _, c := range []struct {
+		cands []Candidate
+		want  []string
+		not   []string
+	}{
+		{[]Candidate{str, doc}, []string{"Left to apply with also:\n  c1 string a.x:2", `Left as written: 1 mention in a comment or doc (c2: README.md:12); also="comments" renames it.`}, []string{"c2 comment"}},
+		{[]Candidate{doc}, []string{"It left nothing to apply.\nLeft as written: 1 mention"}, []string{"Left to apply"}},
+		{nil, []string{"It left nothing to apply."}, []string{"Left as written"}},
+	} {
+		p := &pending{Address: "Box.fill", To: "load", Candidates: c.cands, Said: []string{"Renamed Box.fill to load: 2 edits.", "Left as written: stale"}}
+		got := p.again(callform.MCP)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%d candidates: lacks %q:\n%s", len(c.cands), w, got)
+			}
+		}
+		for _, w := range append(c.not, "stale") {
+			if strings.Contains(got, w) {
+				t.Errorf("%d candidates: holds %q:\n%s", len(c.cands), w, got)
+			}
+		}
 	}
 }

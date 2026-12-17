@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A rename's mentions in comments and docs are one line of information, not work left**
+  (`jk code rename`, MCP `rename`): `Left as written: 2 mentions in comments or docs (c3-c4:
+  README.md:12, docs/x.md:3); also="comments" renames them.`, and with nothing in code left the
+  answer closes "Nothing is left in code", not "Not done". Strings in code (reflective names,
+  configuration keys, routes) stay listed as work left. `-O jsonl`'s `code-rename` record gains
+  `candidates`, every one whole. Nothing to delete.
 - **Moves go by `rename`, and every off-list call is written out**: MCP `rename`'s card says
   "Rename or move"; `skill(topic="move")` (or `mv`, `relocate`) answers the `rename` of a file or
   a type and the `call(tool="move", …)` of a static member in two lines, not the code page; the

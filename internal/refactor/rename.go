@@ -48,7 +48,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	}
 	if err != nil {
 		if pend != nil && pend.Address == normAddress(r.Address) && pend.To == r.To {
-			return pend.again(callform.Of(ctx)), nil
+			return e.again(pend, callform.Of(ctx)), nil
 		}
 		return "", err
 	}
@@ -129,7 +129,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	}
 	left = settled(root, left, out.edits, p.Moves)
 	p.Candidates = left
-	if err := writePending(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(out.edited), At: time.Now()}); err != nil {
+	if err := e.pend(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(out.edited), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	// The declarations that keep the old name are the graph's after the edits: a use the rename
@@ -138,7 +138,8 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	if a, err := e.cfg.Graphs.Settled(ctx, r.Dir); err == nil {
 		after = a.Graph
 	}
-	return out.render(p.summaryLines(out.edited), left, start, notDone(left, callform.Of(ctx), p.unsearched()), renameDone(after, p)), nil
+	work := slices.DeleteFunc(slices.Clone(left), isProse)
+	return out.render(p.summaryLines(out.edited), work, start, notDone(work, callform.Of(ctx), p.unsearched()), renameDone(after, p)), nil
 }
 
 // unsearched is what a symbol's rename did not read, after its closing line: what no rename reads,
@@ -160,18 +161,15 @@ func (p *Plan) unsearched() string {
 }
 
 // notDone is the closing line of a rename that left candidates, its call in form, with what it did
-// not search (unsearched) after it.
+// not search (unsearched) after it; "" when the only ones left are prose (isProse), which is no work
+// left.
 func notDone(left []Candidate, form callform.Form, unsearched string) string {
-	if !slices.ContainsFunc(left, func(c Candidate) bool { return !listedApart(c) }) {
-		strs := slices.ContainsFunc(left, func(c Candidate) bool { return c.Where == inString })
-		prose := slices.ContainsFunc(left, func(c Candidate) bool { return c.Where == inComment })
-		switch {
-		case strs && prose:
-			return "Not done: the strings and comments listed above still spell the old name; apply them with " + form.Also("all") + " (or ids)." + unsearched
-		case strs:
-			return "Not done: the strings listed above still spell the old name; apply them with " + form.Also("strings") + " (or ids)." + unsearched
-		}
-		return "Not done: the comments listed above still name the old name; apply them with " + form.Also("comments") + " (or ids)." + unsearched
+	left = slices.DeleteFunc(slices.Clone(left), isProse)
+	switch {
+	case len(left) == 0:
+		return ""
+	case !slices.ContainsFunc(left, func(c Candidate) bool { return !listedApart(c) }):
+		return "Not done: the strings listed above still spell the old name; apply them with " + form.Also("strings") + " (or ids)." + unsearched
 	}
 	return "Not done: the uses listed above as c… were matched by name only and not edited; apply them with " + form.Also("c1,c2") + " (or all)." + unsearched
 }
@@ -185,8 +183,12 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 func renameDone(g *graph.Graph, p *Plan) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
+	prose := slices.ContainsFunc(p.Candidates, isProse)
+	if prose {
+		none = "Nothing is left in code: the compiler finds no use of the old name"
+	}
 	switch {
-	case p.strs && p.prose:
+	case p.strs && p.prose && !prose:
 		none += ", and no string or comment writes it as one"
 	case p.strs:
 		none += ", and no string writes it as one"
@@ -301,23 +303,26 @@ func (p *Plan) summaryLines(edited []string) []string {
 
 // candidateLines lists the uses matched by name only, which the rename did not edit.
 func (p *Plan) candidateLines() []string {
-	return candidateLinesMore(p.Candidates, p.moreStrs, p.moreProse)
+	return candidateLinesMore(p.Candidates, p.moreStrs, p.moreProse, p.form)
 }
 
 // candidateLines lists cs, the uses a rename matched by name only and did not edit, under a header
-// each: those in code and templates, then those in strings, then those in comments. Each has its
-// grade ("text" for a spelling no extractor read, "template" for a template's expression).
-func candidateLines(cs []Candidate) []string { return candidateLinesMore(cs, false, false) }
+// each: those in code and templates, then those in strings. Each has its grade ("text" for a
+// spelling no extractor read, "template" for a template's expression). Its callers' lists (taken,
+// tried, an anchor's) hold no mention in prose.
+func candidateLines(cs []Candidate) []string {
+	return candidateLinesMore(cs, false, false, callform.MCP)
+}
 
-// candidateLinesMore is candidateLines, the strings' or the comments' header saying more were found
-// than listed (moreStrs, moreProse).
-func candidateLinesMore(cs []Candidate, moreStrs, moreProse bool) []string {
+// candidateLinesMore is candidateLines, the strings' header saying more were found than listed
+// (moreStrs), and the mentions in comments or docs in one line after them (proseLine).
+func candidateLinesMore(cs []Candidate, moreStrs, moreProse bool, form callform.Form) []string {
 	var uses, strs, prose []Candidate
 	for _, c := range cs {
-		switch c.Where {
-		case inComment:
+		switch {
+		case isProse(c):
 			prose = append(prose, c)
-		case inString:
+		case c.Where == inString:
 			strs = append(strs, c)
 		default:
 			uses = append(uses, c)
@@ -339,10 +344,57 @@ func candidateLinesMore(cs []Candidate, moreStrs, moreProse bool) []string {
 		out = append(out, candidateItems(strs)...)
 	}
 	if len(prose) > 0 {
-		out = append(out, fmt.Sprintf("In comments, not edited (%s):", count(len(prose), moreProse)))
-		out = append(out, candidateItems(prose)...)
+		out = append(out, proseLine(prose, moreProse, form))
 	}
 	return out
+}
+
+// isProse reports whether c is a mention in a comment or a document. The answer gives those one
+// line, as information: a test says nothing of prose, the code is renamed and proven without
+// them, and listed as work left they drew a turn on the agent bench where the task needed none
+// (r73-lad-sonnet, Java and TypeScript renames: 4 turns against plain's 3, JK-DZD7R). A string in
+// code (a reflective name, a configuration key, a route) stays listed as work left.
+func isProse(c Candidate) bool { return c.Where == inComment }
+
+// proseLine is the one line for prose, the mentions in comments or docs a rename left as written:
+// how many (more: more were found than listed), their ids, the first places, and the call that
+// renames them.
+func proseLine(prose []Candidate, more bool, form callform.Form) string {
+	n := strconv.Itoa(len(prose))
+	if more {
+		n += "+"
+	}
+	what, them := n+" mentions in comments or docs", "them"
+	if len(prose) == 1 && !more {
+		what, them = "1 mention in a comment or doc", "it"
+	}
+	var places []string
+	for i, c := range prose {
+		if i == 3 {
+			places = append(places, "…")
+			break
+		}
+		places = append(places, fmt.Sprintf("%s:%d", c.Path, c.Span.Start.Line))
+	}
+	return fmt.Sprintf("Left as written: %s (%s: %s); %s renames %s.", what, idRange(prose), strings.Join(places, ", "), form.Also("comments"), them)
+}
+
+// idRange is cs's ids, a run of consecutive ones as c3-c7.
+func idRange(cs []Candidate) string {
+	ids := make([]string, len(cs))
+	run, prev := len(cs) > 1, 0
+	for i, c := range cs {
+		ids[i] = c.ID
+		n, err := strconv.Atoi(strings.TrimPrefix(c.ID, "c"))
+		if err != nil || i > 0 && n != prev+1 {
+			run = false
+		}
+		prev = n
+	}
+	if run {
+		return ids[0] + "-" + ids[len(ids)-1]
+	}
+	return strings.Join(ids, ",")
 }
 
 // candidateItems is one line for each of cs.
@@ -614,17 +666,20 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	}
 	pend.Applied = append(pend.Applied, applied...)
 	pend.Candidates = slices.DeleteFunc(pend.Candidates, func(c Candidate) bool { return slices.Contains(applied, c.ID) })
-	_ = writePending(e.stateDir(v.Root), pend)
+	_ = e.pend(e.stateDir(v.Root), pend)
 	out := fmt.Sprintf("Applied %s of the rename of %s to %s; %s.", strings.Join(applied, ","), pend.Address, pend.To, checked)
 	if len(changed) > 0 {
 		out += " Skipped " + strings.Join(changed, ",") + ": the line changed since."
 	}
-	if len(pend.Candidates) > 0 {
+	if work := slices.DeleteFunc(slices.Clone(pend.Candidates), isProse); len(work) > 0 {
 		var ids []string
-		for _, c := range pend.Candidates {
+		for _, c := range work {
 			ids = append(ids, c.ID)
 		}
 		out += " Still listed: " + strings.Join(ids, ",") + "."
+	}
+	if prose := slices.DeleteFunc(slices.Clone(pend.Candidates), func(c Candidate) bool { return !isProse(c) }); len(prose) > 0 {
+		out += " " + proseLine(prose, false, callform.Of(ctx))
 	}
 	return out + tests, nil
 }

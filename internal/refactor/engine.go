@@ -57,6 +57,9 @@ type Engine struct {
 	// wrote is the writes of the refactoring in flight (under mu), for the files its answer
 	// gives a new sha of.
 	wrote []*undoRec
+	// listed is the candidates the refactoring in flight left to apply (under mu), for its
+	// answer's record (tools.RefactorResult.Listed).
+	listed []Candidate
 }
 
 // keep records a write of the refactoring in flight.
@@ -85,8 +88,8 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.wrote = nil
-	defer func() { e.wrote = nil }()
+	e.wrote, e.listed = nil, nil
+	defer func() { e.wrote, e.listed = nil, nil }()
 	// The graph passes it waits for and the proofs the packs give run in the caller's environment,
 	// as its check build and test run do (r.Env): the agent's, the one its build() ran in.
 	ctx = graphsvc.WithEnv(ctx, r.Env)
@@ -111,7 +114,7 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	if err != nil {
 		return tools.RefactorResult{}, err
 	}
-	res := tools.RefactorResult{Text: text}
+	res := tools.RefactorResult{Text: text, Listed: listedOf(e.listed)}
 	for _, u := range e.wrote {
 		if w := u.written(); len(w) > 0 {
 			res.Root = u.root
@@ -121,6 +124,23 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	slices.Sort(res.Files)
 	res.Files = slices.Compact(res.Files)
 	return res, nil
+}
+
+// listedOf is cs as a refactoring's result lists them.
+func listedOf(cs []Candidate) []tools.RefactorListed {
+	var out []tools.RefactorListed
+	for _, c := range cs {
+		where := c.Where
+		if where == "" {
+			where = "code"
+		}
+		grade := c.Grade.String()
+		if c.Text {
+			grade = "text"
+		}
+		out = append(out, tools.RefactorListed{ID: c.ID, Path: c.Path, Line: c.Span.Start.Line, Col: c.Span.Start.Col, Where: where, Grade: grade, Text: c.Line})
+	}
+	return out
 }
 
 // build runs a build of dir (members, or every one) that compiles the tests without running

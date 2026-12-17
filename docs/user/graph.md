@@ -129,15 +129,20 @@ run while candidates remain); one
 read off a value named for the member's type (`account` for `Account.owner`) it edits with the
 planned edits, saying so. A comment or document writing the name as a use (`Ledger.post`,
 `ledger.post`, `{@link Account#getOwner}`, `[Statement.Total]`; a function's call `Reserve(…)` or
-`shop.Reserve`; a type's name as a word) is listed apart, "In comments", never taken on a test's
-evidence, and applied with `also=comments`. A string literal writing it so (`"Ledger.post(%s)"`,
+`shop.Reserve`; a type's name as a word) is information, not work left: the answer gives those
+mentions one line, `Left as written: 2 mentions in comments or docs (c3-c4: README.md:12,
+docs/x.md:3); also="comments" renames them.` (their count, ids and first three places), never
+takes one on a test's evidence, and says the rename is done when nothing in code is left;
+`also=comments` applies them. `-O jsonl`'s `code-rename` record lists every candidate whole
+(`candidates`: id, path, line, col, where, grade and the line it read). A string literal writing it so (`"Ledger.post(%s)"`,
 `t.Fatalf("Reserve(%d) = %v", …)`), in a Go, Java, TypeScript or JavaScript file, is listed
 apart too, "In strings", never applied unasked, and applied with `also=strings`; the edited
 members' tests then run after the build. A member's name alone in text is not listed (it is too
 often a word), and where another declaration of the name is used, an unqualified spelling is listed
 only in a declaration that uses the renamed one. A declaration's own doc comment that opens with
 its name (`// Total is …`) is edited with it. With nothing left the answer says no string or comment
-writes the name as a use, and names only what it did not search. Not read: a message key (`#{…}`),
+writes the name as a use ("Nothing is left in code" when prose is left), and names only what it
+did not search. Not read: a message key (`#{…}`),
 a page's script, a SQL column (its own anchor), a configuration file's keys.
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`

@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -155,5 +157,61 @@ func TestToolsHeader(t *testing.T) {
 	}
 	if status, _, body := h.Post(init, map[string]string{mcp.CallsHeader: "shell"}); status != 400 || !strings.Contains(body, mcp.CallsHeader) {
 		t.Errorf("%s: shell: %d %s", mcp.CallsHeader, status, body)
+	}
+}
+
+// listingRefactor answers a rename that left two uses: a string and a mention in prose.
+type listingRefactor struct{ NoRefactor }
+
+func (listingRefactor) Available(op string) bool { return op == "rename" }
+func (listingRefactor) Refactor(context.Context, RefactorRequest) (RefactorResult, error) {
+	return RefactorResult{Text: "Renamed Shop.total to sum.\nLeft as written: 1 mention in a comment or doc (c2: README.md:12).", Listed: []RefactorListed{
+		{ID: "c1", Path: "a/Shop.x", Line: 3, Col: 9, Where: "string", Grade: "inferred", Text: `say("Shop.total")`},
+		{ID: "c2", Path: "README.md", Line: 12, Col: 1, Where: "comment", Grade: "inferred", Text: "Shop.total adds it up"},
+	}}, nil
+}
+
+// A rename's every candidate reaches the command line's record (-O jsonl), the prose the text
+// gives one line included, with the line each read; an agent's MCP answer is the text alone (a
+// host shown structuredContent in place of the text loses the answer).
+func TestRefactorRecordCarriesEveryCandidate(t *testing.T) {
+	r := newRig(t)
+	r.b.Refactor = listingRefactor{}
+	_, h := mcptest.NewHTTP(t, r.server(t))
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rename","arguments":{"address":"Shop.total","to":"sum","dir":` + strconv.Quote(r.dir) + `}}}`
+	for _, cli := range []bool{true, false} {
+		headers := map[string]string{"Accept": "application/json"}
+		if cli {
+			headers[mcp.CallsHeader] = "cli"
+		}
+		status, hdr, body := h.Post(init, headers)
+		if status != 200 {
+			t.Fatalf("initialize: %d %s", status, body)
+		}
+		headers[mcp.SessionHeader] = hdr.Get(mcp.SessionHeader)
+		_, _, body = h.Post(call, headers)
+		var reply struct {
+			Result struct {
+				Structured *struct {
+					Text       string           `json:"text"`
+					Candidates []RefactorListed `json:"candidates"`
+				} `json:"structuredContent"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(body), &reply); err != nil {
+			t.Fatalf("%v: %s", err, body)
+		}
+		st := reply.Result.Structured
+		if !cli {
+			if st != nil {
+				t.Errorf("an agent's answer carries structuredContent: %s", body)
+			}
+			continue
+		}
+		if st == nil || len(st.Candidates) != 2 || !strings.HasPrefix(st.Text, "Renamed Shop.total to sum.") ||
+			st.Candidates[1] != (RefactorListed{ID: "c2", Path: "README.md", Line: 12, Col: 1, Where: "comment", Grade: "inferred", Text: "Shop.total adds it up"}) {
+			t.Errorf("the command line's record: %s", body)
+		}
 	}
 }

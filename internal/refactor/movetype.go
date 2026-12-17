@@ -132,7 +132,7 @@ func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphs
 			cands = nameMentions(root, movedPaths(paths, moves), res.Spellings)
 		}
 	}
-	if err := writePending(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now()}); err != nil {
+	if err := e.pend(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the move's answer", "err", err)
 	}
 	if len(cands) > 0 {

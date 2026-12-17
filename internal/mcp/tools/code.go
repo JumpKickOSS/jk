@@ -898,7 +898,14 @@ func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (R
 				if line := shaLine("new_sha", res.Root, res.Files); line != "" && !res.IsError {
 					text += line + "\n"
 				}
-				return mcp.Result{Text: text, IsError: res.IsError}, nil
+				out := mcp.Result{Text: text, IsError: res.IsError}
+				if callform.Of(ctx) == callform.CLI && len(res.Listed) > 0 {
+					// The command line's -O jsonl record: every use left unedited, the prose the
+					// text gives one line included. A host shown structuredContent in place of the
+					// text would lose the answer, so an agent's call has none.
+					out.Structured = mcp.Obj("text", text, "isError", res.IsError, "candidates", res.Listed)
+				}
+				return out, nil
 			}
 			if !errors.Is(err, ErrRefactorUnavailable) {
 				return failed(err)

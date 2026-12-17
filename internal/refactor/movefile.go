@@ -59,7 +59,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	from, to, isDir, err := moveTarget(root, r.Address, r.To)
 	if err != nil {
 		if same {
-			return pend.again(callform.Of(ctx)), nil
+			return e.again(pend, callform.Of(ctx)), nil
 		}
 		return "", err
 	}
@@ -142,7 +142,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
 	body := moveSummary(from, to, isDir, edits, moves, out.edited)
-	if err := writePending(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now(), Anchor: !build}); err != nil {
+	if err := e.pend(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now(), Anchor: !build}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	body = append(body, mentionLines(cands)...)

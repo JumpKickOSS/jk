@@ -111,12 +111,30 @@ func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
 		t.Fatalf("build after the field rename: %s", r)
 	}
 
-	r = e.jk(dir, "code", "rename", "Ledger.post", "record")
-	t.Logf("rename Ledger.post (%d bytes):\n%s", len(r.stdout), r.stdout)
-	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Ledger.post to record:", "In comments, not edited (2):",
-		"comment src/main/java/com/acme/ledger/Journal.java:11", "comment src/main/java/com/acme/ledger/Payroll.java:15",
-		"Checked by JumpKick:", "Not done: the comments listed above") {
-		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	// The mentions in prose are one line of information, not work left; the record (-O jsonl)
+	// carries each of them whole, with the line it read.
+	_, recs := jsonlRecords(t, e, dir, 0, "code", "rename", "Ledger.post", "record")
+	rec := oneRecord(t, recs, "code-rename")
+	text, _ := rec["text"].(string)
+	t.Logf("rename Ledger.post (%d bytes):\n%s", len(text), text)
+	if !containsInOrder(text, "Renamed Ledger.post to record:",
+		"Left as written: 2 mentions in comments or docs (c1-c2: src/main/java/com/acme/ledger/Journal.java:11, src/main/java/com/acme/ledger/Payroll.java:15); --also comments renames them.",
+		"Checked by JumpKick:", "Nothing is left in code: the compiler finds no use of the old name") || strings.Contains(text, "Not done") {
+		t.Fatalf("rename: %s\n%s", text, e.jkdLogTail())
+	}
+	cands, _ := rec["candidates"].([]any)
+	var got []string
+	for _, c := range cands {
+		m, _ := c.(map[string]any)
+		got = append(got, fmt.Sprintf("%v %v %v:%v %v", m["id"], m["where"], m["path"], m["line"], strings.TrimSpace(fmt.Sprint(m["text"])) != ""))
+	}
+	if want := []string{"c1 comment src/main/java/com/acme/ledger/Journal.java:11 true", "c2 comment src/main/java/com/acme/ledger/Payroll.java:15 true"}; !slices.Equal(got, want) {
+		t.Errorf("the record's candidates %v, want %v", got, want)
+	}
+	// Asked again, the person reads the same line.
+	if r = e.jk(dir, "code", "rename", "Ledger.post", "record"); r.code != 0 || !containsInOrder(r.stdout, "Already renamed Ledger.post to record",
+		"It left nothing to apply.", "Left as written: 2 mentions in comments or docs (c1-c2:") {
+		t.Errorf("asked again: %s", r)
 	}
 	if b := read(t, src("java/com/acme/ledger/Journal.java")); !strings.Contains(b, "public void post(String line)") || !strings.Contains(b, "{@code Ledger.post}") {
 		t.Errorf("Journal.java:\n%s", b)

@@ -103,6 +103,8 @@ type Plan struct {
 	prose, strs         bool
 	unread              []string
 	moreProse, moreStrs bool
+	// form is the channel's call form, for the calls the answer names.
+	form callform.Form
 }
 
 // LeftLocal is a parameter or local a rename left as it is: Name in In, for Why.
@@ -287,7 +289,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		return nil, refuse("Nothing was edited: %s is already named %s.", address, to)
 	}
 
-	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, count: map[string]int{}, rules: r}
+	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, count: map[string]int{}, rules: r, form: form}
 	seen := map[string]bool{}
 	add := func(n graph.Node, newName, why string) {
 		if seen[n.ID] {

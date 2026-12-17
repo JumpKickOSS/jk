@@ -485,6 +485,23 @@ type RefactorResult struct {
 	// root), for the new_sha its answer ends with; none when it wrote nothing or undid it.
 	Root  string
 	Files []string
+	// Listed is every use the refactoring found and left unedited (c1, …), what an also applies,
+	// the mentions in prose included, which the text gives in one line: the command line's -O jsonl
+	// record carries them whole.
+	Listed []RefactorListed
+}
+
+// RefactorListed is one use a refactoring left unedited, as its answer numbers it.
+type RefactorListed struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Col  int    `json:"col"`
+	// Where is "code", "template", "string" or "comment" (a comment or a document).
+	Where string `json:"where"`
+	Grade string `json:"grade"`
+	// Text is the line as it read.
+	Text string `json:"text"`
 }
 
 // ErrRefactorUnavailable is a refactoring this daemon cannot make yet.

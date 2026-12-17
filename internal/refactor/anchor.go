@@ -260,7 +260,7 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 	p, err := planAnchorRename(v.Graph, root, files, r.Address, id, r.To, callform.Of(ctx))
 	if err != nil {
 		if same {
-			return pend.again(callform.Of(ctx)), nil
+			return e.again(pend, callform.Of(ctx)), nil
 		}
 		return "", err
 	}
@@ -293,7 +293,7 @@ func (e *Engine) renameAnchor(ctx context.Context, r tools.RefactorRequest, id s
 	}
 	p.Candidates = settled(root, p.Candidates, out.edits, nil)
 	said := p.lines(out.edited)
-	if err := writePending(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
+	if err := e.pend(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	const unsearched = " Not searched: names built at run time, files jk does not read."
