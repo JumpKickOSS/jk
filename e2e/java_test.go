@@ -607,7 +607,10 @@ class EnvTest {
 		{caller, "cached"},
 		{[]string{"E2E_NAME=bob", "E2E_OTHER=x", "OUT_OF_SCOPE=1"}, "failed"},
 		{[]string{"E2E_NAME=ada", "E2E_OTHER=y", "OUT_OF_SCOPE=1"}, "failed"},
-		{[]string{"E2E_NAME=ada", "E2E_OTHER=x", "OUT_OF_SCOPE=2"}, "cached"}, // out of scope: not seen, not keyed
+		// The newest run went red: the green the first environment had is not the answer until a
+		// run passes again.
+		{[]string{"E2E_NAME=ada", "E2E_OTHER=x", "OUT_OF_SCOPE=2"}, "succeeded"},
+		{[]string{"E2E_NAME=ada", "E2E_OTHER=x", "OUT_OF_SCOPE=3"}, "cached"}, // out of scope: not seen, not keyed
 	}
 	for i, s := range steps {
 		r := e.run(dir, s.env, jk, "-O", "jsonl", "test")

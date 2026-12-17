@@ -70,6 +70,55 @@ func TestTreeInputKey(t *testing.T) {
 	}
 }
 
+// TestNamesInputKey: a names input is taken when the action is prepared: a file made under it
+// moves the key, its content does not, nor do an in-tree output of the plan, .git or an excluded
+// directory.
+func TestNamesInputKey(t *testing.T) {
+	r := newMarkedRig(t)
+	dir := filepath.Join(r.root, "mod")
+	put := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("jk.toml", "name = \"m\"\n")
+	put("data/keep.txt", "a\n")
+	put("sub/keep.txt", "a\n")
+	pa := &PlannedAction{Root: dir, Dir: dir, OutDir: filepath.Join(r.root, "home", "out", "mod"),
+		skip: map[string]bool{filepath.Join(dir, "out"): true},
+		Action: protocol.Action{ID: ".:lang:test", Kind: "lang:test", Member: ".",
+			Inputs: []protocol.Input{{Role: "names", Path: ".", Names: true, Exclude: []string{"**/.cache/**"}}},
+			Key:    protocol.KeyMaterial{Version: "lang-test"}}}
+	key := func() string {
+		t.Helper()
+		p, err := r.m.Executor(&Plan{}, RunOptions{}).prepare(context.Background(), pa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.untreed != "" {
+			t.Fatalf("not keyed: %s", p.untreed)
+		}
+		return p.spec.Key.String()
+	}
+	a := key()
+	put("data/keep.txt", "b\n")
+	put("out/report.txt", "x\n")
+	put(".git/HEAD", "ref\n")
+	put("sub/.cache/x", "x\n")
+	if got := key(); got != a {
+		t.Error("a content change, an output, .git or an excluded directory moved the key")
+	}
+	put("data/opt.conf", "x\n")
+	if key() == a {
+		t.Error("a file made under the member did not move the key")
+	}
+}
+
 // TestDigestTreeJudgedByMarker: a store digest directory judged by its marker (a pnpm install's
 // node_modules) has the marker's digest: a test runner's cache written under it later leaves it
 // current, a new install (the marker rewritten) or a removed tree does not.

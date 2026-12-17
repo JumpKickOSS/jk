@@ -350,6 +350,12 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	if p.untreed != "" {
 		return false, nil
 	}
+	// A test action whose newest run under this key went red (a --rerun that failed, perhaps on
+	// a file the green run never read, so its read set and key differ) is red until a run of its
+	// tests passes: no older green is its answer, whatever read set it was stored under.
+	if pa.Tests != nil && testsRed(x.m.cfg.StateRoot, p.stable.Key.String()) {
+		return false, nil
+	}
 	tPrep = time.Now()
 	want := action.Want{Toolchains: p.spec.Toolchains}
 	r, ok := c.Restorable(ctx, p.spec.Key, want)
@@ -365,11 +371,6 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		x.mu.Lock()
 		p.spec = spec
 		x.mu.Unlock()
-	}
-	// A key whose last run went red (a --rerun after the green result was stored) is red until
-	// what failed passes in a run that runs it: the stored result is not its answer.
-	if pa.Tests != nil && len(readLedger(x.m.cfg.StateRoot, p.spec.Key.String()).Failed) > 0 {
-		return false, nil
 	}
 	outs := map[string]OutputInfo{}
 	for _, o := range pa.Outputs {
@@ -439,7 +440,7 @@ func (x *Executor) ranEarly(ctx context.Context, pa *PlannedAction) *earlyAction
 		return nil
 	}
 	x.mu.Lock()
-	stable := p.spec
+	stable := p.stable
 	x.mu.Unlock()
 	ea := x.opts.Early.take(pa.ID, stable.Key.String())
 	if ea == nil || ea.reads.Empty() {
@@ -531,7 +532,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	var watch *testWatch
 	var prev ledger
 	key := ""
-	stable := p.spec
+	stable := p.stable
 	if pa.Tests != nil {
 		if cacheable(pa) {
 			// Under the key the suite's newest read set gives now: the one its last run of
@@ -599,6 +600,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			}
 		}
 		x.settleTests(pa, watch, prev, key, err, p.leftOut, p.fresh)
+		if err := markTestsRed(x.m.cfg.StateRoot, p.stable.Key.String(), err != nil); err != nil {
+			x.m.logf("action %s: %v", pa.ID, err)
+		}
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
 				if _, cerr := collect(pa, outs, produced); cerr == nil {
@@ -680,6 +684,7 @@ func emptyDir(p string) bool {
 // prepared is an action's key and materialised inputs for one run.
 type prepared struct {
 	spec    action.Spec
+	stable  action.Spec // spec as prepare made it: the key every read set of the action hangs off
 	inputs  []protocol.MaterialInput
 	env     map[string]string   // env inputs: name to value
 	fresh   bool                // its tests run whatever a tool's own cache holds (TestReporting.FreshEnv)
@@ -858,6 +863,19 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 			if err := add(in.Role, prefix+in.Path, d); err != nil {
 				return nil, err
 			}
+		case in.Names:
+			// Taken now, before the run: what a test found missing or listed is keyed by the names
+			// it would have seen, whatever call it made. Not checked after the run.
+			dir, prefix := pa.inputBase(in.Base)
+			root := filepath.Join(dir, filepath.FromSlash(in.Path))
+			d, err := treekey.Names(root, namesFilter(pa, in.Exclude), namesSkip(pa, dir, in.Exclude))
+			if err != nil {
+				p.untreed = fmt.Sprintf("the names under %s%s could not be keyed: %v", prefix, in.Path, err)
+				d = "untreed"
+			}
+			if err := add(in.Role, prefix+in.Path, d); err != nil {
+				return nil, err
+			}
 		case in.Path != "":
 			dir, prefix := pa.inputBase(in.Base)
 			abs := filepath.Join(dir, filepath.FromSlash(in.Path))
@@ -968,7 +986,7 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 	// A soft toolchain is not keyed, but the record names it, so a reader prefers the record its
 	// own toolchain made (action.Want.Toolchains).
 	spec.Toolchains = soft
-	p.spec = spec
+	p.spec, p.stable = spec, spec
 	x.mu.Lock()
 	if q := x.prepared[pa.ID]; q != nil {
 		p = q

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -303,18 +305,41 @@ func entryDigest(p string) (token, digest string, err error) {
 	return token, "", nil
 }
 
-// globFiles returns the regular files and symbolic links under root matching pattern (relative,
-// /-separated, with path.Match segments and ** for any number of segments), as sorted relative
-// paths. A match of an exclude pattern is dropped, and a directory one names (the pattern, or the
-// pattern without a trailing "/**") is not walked; nor is any directory in skip (absolute paths:
-// the plan's in-tree outputs).
-func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]string, error) {
-	segs := strings.Split(pattern, "/")
+// namesSkip is what a Names input under base leaves out: the plan's in-tree outputs and jkd's
+// output root (pa.skip), and what an exclude pattern (relative to base, as a glob's) matches.
+func namesSkip(pa *PlannedAction, base string, exclude []string) func(abs, rel string, dir bool) bool {
+	excluded := excludeMatcher(exclude)
+	return func(abs, _ string, dir bool) bool {
+		if pa.skip[abs] {
+			return true
+		}
+		rel, err := filepath.Rel(base, abs)
+		return err == nil && excluded(filepath.ToSlash(rel), dir)
+	}
+}
+
+// namesFilter names what namesSkip leaves out, for treekey.Names to remember a directory's part
+// under: the exclude patterns and the skipped paths.
+func namesFilter(pa *PlannedAction, exclude []string) string {
+	skipped := slices.Sorted(maps.Keys(pa.skip))
+	h := sha256.New()
+	for _, s := range append(slices.Clone(exclude), "\x00") {
+		h.Write([]byte(s + "\n"))
+	}
+	for _, s := range skipped {
+		h.Write([]byte(s + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// excludeMatcher reports whether a /-separated relative path matches one of exclude's patterns:
+// the pattern itself, or for a directory, a pattern ending in "/**" without that ending.
+func excludeMatcher(exclude []string) func(rel string, dir bool) bool {
 	var ex [][]string
 	for _, e := range exclude {
 		ex = append(ex, strings.Split(e, "/"))
 	}
-	excluded := func(rel string, dir bool) bool {
+	return func(rel string, dir bool) bool {
 		name := strings.Split(rel, "/")
 		for _, e := range ex {
 			if matchSegs(e, name) {
@@ -326,6 +351,16 @@ func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]
 		}
 		return false
 	}
+}
+
+// globFiles returns the regular files and symbolic links under root matching pattern (relative,
+// /-separated, with path.Match segments and ** for any number of segments), as sorted relative
+// paths. A match of an exclude pattern is dropped, and a directory one names (the pattern, or the
+// pattern without a trailing "/**") is not walked; nor is any directory in skip (absolute paths:
+// the plan's in-tree outputs).
+func globFiles(root, pattern string, exclude []string, skip map[string]bool) ([]string, error) {
+	segs := strings.Split(pattern, "/")
+	excluded := excludeMatcher(exclude)
 	// Walk from the longest prefix without a meta character.
 	fixed := 0
 	for fixed < len(segs)-1 && !strings.ContainsAny(segs[fixed], "*?[") {

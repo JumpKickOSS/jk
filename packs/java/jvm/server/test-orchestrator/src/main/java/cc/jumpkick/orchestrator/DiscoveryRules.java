@@ -62,6 +62,9 @@ public final class DiscoveryRules {
                 <setting name="stackTrace">false</setting>
                 <setting name="threshold">0 ms</setting>
               </event>
+              <event name="jdk.DataLoss">
+                <setting name="enabled">true</setting>
+              </event>
               <event name="org.junit.TestExecution">
                 <setting name="enabled">false</setting>
               </event>
@@ -119,13 +122,17 @@ public final class DiscoveryRules {
         return classEvents ? SETTINGS.replace("</configuration>", CLASS_EVENTS + "</configuration>") : SETTINGS;
     }
 
+    /** What a JVM records when its recorder dropped events: its recording is not all that ran. */
+    public static final String DATA_LOSS = "jdk.DataLoss";
+
     /** The events a suite's recordings are read for, and the fields of each. */
     public static final Map<String, List<String>> EVENTS = Map.of(
             "jdk.FileRead", List.of("path"),
             "jdk.FileWrite", List.of("path"),
             "jdk.ProcessStart", List.of("command"),
             "jdk.SocketRead", List.of("host", "address"),
-            "jdk.SocketWrite", List.of("host", "address"));
+            "jdk.SocketWrite", List.of("host", "address"),
+            DATA_LOSS, List.of("amount"));
 
     /**
      * What one run's recordings say, event by event ({@link #EVENTS}): the files the run read or
@@ -139,6 +146,7 @@ public final class DiscoveryRules {
         private final FirstTouches touched;
         private final Set<String> commands = new TreeSet<>();
         private final Set<String> hosts = new TreeSet<>();
+        private boolean lost;
 
         public Recording(Path cwd, Path workspace, Predicate<Path> candidate) {
             this.cwd = cwd;
@@ -166,6 +174,7 @@ public final class DiscoveryRules {
                 case "jdk.SocketRead", "jdk.SocketWrite" -> {
                     if (!local(values[1])) hosts.add(hostName(values[0], values[1]));
                 }
+                case DATA_LOSS -> lost = true;
                 default -> {}
             }
         }
@@ -173,6 +182,16 @@ public final class DiscoveryRules {
         /** The files that are the run's inputs ({@link FirstTouches#inputs}). */
         public Set<Path> files() {
             return touched.inputs();
+        }
+
+        /** Each candidate file the run wrote, by its first write (epoch nanos). */
+        public Map<Path, Long> written() {
+            return touched.written();
+        }
+
+        /** Whether a recording said its recorder dropped events ({@link #DATA_LOSS}). */
+        public boolean lost() {
+            return lost;
         }
 
         public Set<String> commands() {
@@ -209,6 +228,11 @@ public final class DiscoveryRules {
 
         public void wrote(Path f, long atNanos) {
             written.merge(f, atNanos, Math::min);
+        }
+
+        /** Each file written, by its first write. */
+        Map<Path, Long> written() {
+            return Map.copyOf(written);
         }
 
         /** Whether {@code f} was read or written already, so it was a candidate. */

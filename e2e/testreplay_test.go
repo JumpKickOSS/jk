@@ -80,10 +80,14 @@ func TestJavaFirstTestAfterBuildReplays(t *testing.T) {
 	if got := stepStatuses(t, r.stdout)[". app:java:test"]; got != "failed" {
 		t.Errorf("the data file edited: java:test %q, want failed", got)
 	}
+	// Restored, the suite runs once (the newest run went red, so no older green answers), then
+	// replays.
 	write(t, data, "ada\n")
-	r = e.run(dir, []string{"E2E_READ=calm", "E2E_UNREAD=3"}, jk, "-O", "jsonl", "test")
-	if got := stepStatuses(t, r.stdout)[". app:java:test"]; got != "cached" {
-		t.Errorf("the data file restored: java:test %q, want cached\n%s", got, notCachedLines(r.stdout+r.stderr))
+	for _, want := range []string{"succeeded", "cached"} {
+		r = e.run(dir, []string{"E2E_READ=calm", "E2E_UNREAD=3"}, jk, "-O", "jsonl", "test")
+		if got := stepStatuses(t, r.stdout)[". app:java:test"]; got != want {
+			t.Errorf("the data file restored: java:test %q, want %s\n%s", got, want, notCachedLines(r.stdout+r.stderr))
+		}
 	}
 }
 

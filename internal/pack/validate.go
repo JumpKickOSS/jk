@@ -227,8 +227,8 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		default:
 			v.bad(a.ID, "%s: base %q (member or workspace)", where, in.Base)
 		}
-		if len(in.Exclude) > 0 && in.Glob == "" {
-			v.bad(a.ID, "%s: exclude goes with glob", where)
+		if len(in.Exclude) > 0 && in.Glob == "" && !in.Names {
+			v.bad(a.ID, "%s: exclude goes with glob or names", where)
 		}
 		for _, e := range in.Exclude {
 			if !safeGlob(e) {
@@ -241,10 +241,13 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		if in.Tree && in.Path == "" {
 			v.bad(a.ID, "%s: tree goes with path", where)
 		}
+		if in.Names && (in.Path == "" || in.Tree) {
+			v.bad(a.ID, "%s: names goes with path, and not with tree", where)
+		}
 		switch {
 		case in.Path != "":
 			// A tree may be its base itself.
-			if !action.IsSafeRelative(in.Path) && !(in.Tree && in.Path == ".") {
+			if !action.IsSafeRelative(in.Path) && !((in.Tree || in.Names) && in.Path == ".") {
 				v.bad(a.ID, "%s: path %q must be relative to its base, without . or ..", where, in.Path)
 			}
 		case in.Glob != "":

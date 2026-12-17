@@ -1305,7 +1305,8 @@ type Input struct {
 	// Base is what Path or Glob is relative to: "member" (default) or "workspace". An input
 	// under the workspace is keyed by its workspace-relative path ("//pnpm-lock.yaml").
 	Base string `json:"base,omitempty"`
-	// Exclude drops a glob's matches that match one of these patterns (same syntax, same base);
+	// Exclude drops a glob's (or a Names input's) matches that match one of these patterns (same
+	// syntax, same base);
 	// a directory a pattern matches, or one whose pattern ends in "/**", is not walked. A glob
 	// never walks into a declared output that lies in the tree (base member or workspace).
 	Exclude []string `json:"exclude,omitempty"`
@@ -1316,7 +1317,15 @@ type Input struct {
 	// writer). It is digested when the action is about to run, after the actions it follows, and
 	// neither handed to the run nor checked after it; a tree of more than 100,000 entries keeps
 	// the action's result out of the cache.
-	Tree      bool   `json:"tree,omitempty"`
+	Tree bool `json:"tree,omitempty"`
+	// Names, with Path, keys the names under the directory at Path: every entry by its relative
+	// path and kind (file, directory, a symbolic link with its target), never a size, a time or
+	// content, so a file made, removed or renamed anywhere under it moves the key, whatever a test
+	// would have used to find it missing. .git directories are left out, as are Exclude's matches
+	// (as a glob's: same syntax, same base) and the plan's in-tree outputs and jkd's output
+	// root. It is taken when the action is about to run and neither handed to the run nor checked
+	// after it; a tree of more than 1,000,000 entries keeps the action's result out of the cache.
+	Names     bool   `json:"names,omitempty"`
 	Action    string `json:"action,omitempty"`
 	Output    string `json:"output,omitempty"`
 	Interface bool   `json:"interface,omitempty"`

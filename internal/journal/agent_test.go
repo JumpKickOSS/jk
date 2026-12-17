@@ -164,6 +164,12 @@ func TestAgentVerdict(t *testing.T) {
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "notice", Message: "jk: warning: offline: no toolchain download"}}}
 			return r
 		}, want: []string{"W offline: no toolchain download\n"}},
+		{name: "a test result not kept says why", rec: func() *Record {
+			r := base()
+			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "lang:test-not-cached",
+				Message: "test results not cached: a test read /w/target/state.txt and then wrote it"}}}
+			return r
+		}, want: []string{"W test results not cached: a test read /w/target/state.txt and then wrote it\n"}},
 		// Two members failed on their own: both are in the verdict; the step that needs the failed
 		// build is named as not run, with why; a step skipped by no failure is not.
 		{name: "independent failures and what they kept from running", rec: func() *Record {

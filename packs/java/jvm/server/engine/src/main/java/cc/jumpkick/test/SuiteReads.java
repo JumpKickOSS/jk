@@ -81,7 +81,30 @@ public final class SuiteReads {
     /** The flag that records into {@code dir} under the settings file written there. */
     static String recordingFlag(Path dir) {
         return "-XX:StartFlightRecording=settings=" + jfrPath(dir.resolve(SETTINGS)) + ",filename=" + jfrPath(dir)
-                + ",dumponexit=true";
+                + ",dumponexit=true,maxsize=" + (MAX_RECORDING_BYTES >> 20) + "m";
+    }
+
+    /**
+     * The most a JVM's recording keeps on disk. Past it the recorder drops its oldest chunks and
+     * says nothing, so a recording near it may have lost what it recorded first ({@link
+     * #mayHaveDropped}).
+     */
+    static final long MAX_RECORDING_BYTES = 2L << 30;
+
+    /** A recorder's chunks: at most so much of a recording goes at once. */
+    static final long CHUNK_BYTES = 64L << 20;
+
+    /** Whether the recording {@code jfr} may have lost its oldest chunks to the size bound. */
+    static boolean mayHaveDropped(Path jfr) {
+        try {
+            return mayHaveDropped(Files.size(jfr));
+        } catch (IOException unreadable) {
+            return true;
+        }
+    }
+
+    static boolean mayHaveDropped(long size) {
+        return size >= MAX_RECORDING_BYTES - CHUNK_BYTES;
     }
 
     /**
@@ -111,10 +134,16 @@ public final class SuiteReads {
             Set<Path> files,
             Set<String> commands,
             Set<String> hosts,
+            Map<Path, Long> written,
             boolean complete,
             @Nullable String unread) {
         public Observed(Set<Path> files, Set<String> commands, Set<String> hosts, boolean complete) {
-            this(files, commands, hosts, complete, complete ? null : "a recording could not be read");
+            this(files, commands, hosts, Map.of(), complete, complete ? null : "a recording could not be read");
+        }
+
+        public Observed(
+                Set<Path> files, Set<String> commands, Set<String> hosts, boolean complete, @Nullable String unread) {
+            this(files, commands, hosts, Map.of(), complete, unread);
         }
 
         /** Whether the run reached past this host. */
@@ -175,12 +204,16 @@ public final class SuiteReads {
                 break;
             }
         }
+        if (unread == null && seen.lost()) unread = "the recorder dropped events";
+        for (Path jfr : recordings) {
+            if (unread == null && mayHaveDropped(jfr)) unread = jfr.getFileName() + " reached its size bound";
+        }
         if (unread != null) {
             // Nothing of an incomplete run is used: let it go before the caller goes on.
             seen.clear();
             return new Observed(Set.of(), seen.commands(), seen.hosts(), false, unread);
         }
-        return new Observed(seen.files(), seen.commands(), seen.hosts(), true, null);
+        return new Observed(seen.files(), seen.commands(), seen.hosts(), seen.written(), true, null);
     }
 
     /**

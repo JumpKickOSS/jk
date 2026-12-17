@@ -99,8 +99,15 @@ threads are dumped, each test it was running fails by name with the stack its th
 ## Caching
 
 A green suite replays while what it read holds. Its key covers the files the tests were found to
-read, by content (with the names in their directory), and the environment variables they read,
-by name: each by its value, or as unset. A variable they never read never reruns them; one they
+read, by content (with the names in their directory), the names of everything under the member's
+directory (each path and whether it is a file, a directory or a link; build output, `.git`, `.jk`,
+IDE folders and `node_modules` left out), and the environment variables they read, by name: each
+by its value, or as unset. So a file made, removed or renamed in the member reruns its tests,
+however a test looked for it. Under the build output (`target/`), a file a test reads is keyed by
+content unless the run wrote it first (then it is the run's own); a test that reads a file there
+and then writes it is never cached, and says so under `-v` (`java:test-not-cached`). Each run's
+`java.io.tmpdir` is new and empty. A run whose recording may have lost events is not cached and
+says why under `-v`. A variable they never read never reruns them; one they
 read reruns them when its value changes or it is unset. A suite that lists the environment's
 names (Spring and Quarkus bind their settings so) also reruns when a variable is set or unset.
 What a run read is found by running it, and its result is kept under what it found, so the first
@@ -108,7 +115,13 @@ run already counts: `jk test` after `jk build` replays the tests the build ran, 
 back to an environment seen before replays its result. A red suite run again under the same key
 runs whole, since a class may fail on what one before it in its JVM left (a property, a locale, a
 static field); and a key whose last run went red (`jk test --rerun` after a green result was
-stored) is not answered from the cache until what failed passes in a run that runs it.
+stored) is not answered from the cache until what failed passes in a run that runs it, even
+when the red run read files the green one did not.
+
+What the key does not cover: a file's size, times or permissions asked without reading it; a file
+found missing outside the member's directory (in another member's, or in the home directory: a
+file read there is keyed, one looked for and not found is not); what a program a test starts
+reads; and whether a file exists under the build output when no test read it.
 
 A suite whose tests start a program (IntelliJ's headless IDE runs `/sbin/ldconfig`) is keyed on the
 program and on the whole environment, since the program gets every variable and reads them unseen.

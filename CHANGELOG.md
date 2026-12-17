@@ -6,6 +6,16 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **Fixed: a cached Java test could pass where `jk test --rerun` failed** (0.73.0 and earlier).
+  Four ways: a test that found a file missing in its member (a failed open, an existence check, a
+  listing) went on passing once the file was there; a file under `target/` a test read was never
+  keyed; a file an earlier run left in the test JVM's `java.io.tmpdir` was read by the next; and a
+  `jk test --rerun` that went red on a file the green run never read let the next `jk test` answer
+  the older green (Java, Go and Node tests). A Java suite's key now holds the names under its
+  member's directory, a file under `target/` that a test reads is keyed by content (one it reads
+  and then writes keeps the run uncached, said under `-v`), each run gets an empty temp directory,
+  a run whose recording lost events is not cached, and the newest red run under a step's key holds
+  it red. Nothing to delete.
 - **Fixed: a Go `jk test --rerun` or `-F` that failed let the next `jk test` pass** (0.73.0 and
   earlier). The run was keyed apart and never recorded under the step's key, so the next `jk test`
   answered from jk's record of the last pass, and past that from go's own `(cached)`. It now runs

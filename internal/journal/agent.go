@@ -417,7 +417,8 @@ func (v *agentView) reason() (reason string, decided int) {
 func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode {
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode &&
+			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) {
 			continue
 		}
 		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))
@@ -874,6 +875,11 @@ func firstNonBlank(v ...string) string {
 
 // quarantineAddedCode is the warning a run that quarantined a flaky test carries.
 const quarantineAddedCode = "core:test-quarantined"
+
+// testNotCachedSuffix ends the code of a pack's note that a test step's result was not kept and
+// why (<pack>:test-not-cached): a person sees it under -v, an agent in its verdict, since the next
+// run runs the tests again.
+const testNotCachedSuffix = ":test-not-cached"
 
 // quarantinedReason is why a passing run had failed tests in quarantined containers, "" when it
 // had none: the headline says it.

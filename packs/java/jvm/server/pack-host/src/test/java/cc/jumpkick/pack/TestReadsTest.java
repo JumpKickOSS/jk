@@ -79,6 +79,19 @@ class TestReadsTest {
     }
 
     @Test
+    void aFileUnderTheBuildOutputReadAndThenWrittenKeepsTheRunUncached(@TempDir Path ws) {
+        Path out = ws.resolve("target");
+        Path state = out.resolve("state.txt");
+        Path input = out.resolve("data.txt");
+        Path source = ws.resolve("notes.txt");
+        // Read and then written: the next run reads what this one wrote.
+        assertThat(TestReads.readThenWritten(Set.of(state, input), Map.of(state, 5L), out))
+                .contains(state.toString());
+        // Read only, or written but outside the output (the workspace rule makes it an input): keyed.
+        assertThat(TestReads.readThenWritten(Set.of(input, source), Map.of(source, 5L), out)).isNull();
+    }
+
+    @Test
     void aRunThatStartedAProgramReportsItsFileAndEveryNameTheProgramSaw(@TempDir Path ws) {
         Map<String, Object> spec = Map.of(
                 "envPolicy", Map.of("strict", false, "scope", List.of(), "declared", List.of()),

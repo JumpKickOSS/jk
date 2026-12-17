@@ -154,9 +154,20 @@ final class CaseRun {
         TestReads reads = TestReads.start(scratch.resolve("reads"), Path.of(runner), testClasses.get(0));
         // The temp root is the sandbox's (outside the project) when jk's test environment names
         // one: a test may assume its @TempDir is not under the working directory.
+        // Each run's own and empty: what an earlier run left in the sandbox's is no input of this
+        // one's (a red run keeps its sandbox), as nothing keys it. jqwik's database of failed tries
+        // stays in the sandbox's, across runs ({@link #jqwikRoot}).
         Object tmp = env.get("TMPDIR");
-        Path tmpRoot = tmp == null ? scratch.resolve("tmp") : Path.of(String.valueOf(tmp));
-        Files.createDirectories(tmpRoot);
+        Path tmpRoot;
+        if (tmp == null) {
+            tmpRoot = Files.createDirectories(scratch.resolve("tmp"));
+            jqwikRoot = tmpRoot;
+        } else {
+            Path sandbox = Files.createDirectories(Path.of(String.valueOf(tmp)));
+            jqwikRoot = sandbox;
+            tmpRoot = Files.createTempDirectory(sandbox, "run-");
+        }
+        runTmp = tmpRoot;
         Map<String, String> childEnv = childEnv(
                 callerEnv(x.jobEnv(), policy(J.map(spec, "envPolicy"))),
                 x.env(),
@@ -228,8 +239,9 @@ final class CaseRun {
         if (split) exit = apart.rerun(exit, jvms, anyHung || unrun, again);
         long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
-        String uncacheable = settleReads(reads, cp, javaHome, results, env.keySet());
+        String uncacheable = settleReads(reads, cp, javaHome, results, scratch, env.keySet());
         PathUtil.deleteRecursively(scratch);
+        if (!tmpRoot.startsWith(scratch)) PathUtil.deleteRecursively(tmpRoot);
         write(results);
         long failed = spool().failed();
         // A selection that names its classes and ran no test is a typo or a filter that dropped
@@ -287,17 +299,22 @@ final class CaseRun {
      * this member's outputs): why its result may not be cached, said as a note, or null.
      */
     private @Nullable String settleReads(
-            TestReads reads, Set<String> cp, Path javaHome, Path results, Set<String> envNames) throws IOException {
+            TestReads reads, Set<String> cp, Path javaHome, Path results, Path scratch, Set<String> envNames)
+            throws IOException {
         List<Path> keyed = new ArrayList<>();
         for (String entry : cp) keyed.add(Path.of(entry));
         for (String entry : runnerPath) keyed.add(Path.of(entry));
         keyed.add(javaHome);
-        keyed.add(results.getParent()); // this member's outputs, and the run's scratch among them
+        // The run's own results and scratch; the rest of the member's build output is read as
+        // any file is: what an earlier run or another step left there keys the suite.
+        keyed.add(results);
+        keyed.add(scratch);
         String uncacheable = reads.settle(
                 x.cwd(),
                 Path.of(J.str(spec, "workspace", x.cwd().toString())),
                 Path.of(J.str(spec, "readsFile", "")),
                 Path.of(J.str(spec, "readsWorkspace", x.cwd().toString())),
+                results.getParent(),
                 keyed,
                 envNames,
                 spec,
@@ -341,7 +358,7 @@ final class CaseRun {
                 if (flag != null) w.write(quote(flag) + "\n");
             }
             w.write(quote("-Djava.io.tmpdir=" + tmpDir) + "\n");
-            w.write(quote("-Djqwik.database=" + tmpDir.resolve(".jqwik-database")) + "\n");
+            w.write(quote("-Djqwik.database=" + jqwikDatabase(tmpDir)) + "\n");
             // What jk's launcher gives a sandboxed suite (JUnitLauncher): native access, JUnit's
             // extension autodetection, the short @TempDir factory where the suite has it, the
             // shared test caches and the host's store.
@@ -486,6 +503,22 @@ final class CaseRun {
 
     /** The suite runs as a pull queue ({@link #runSplit}) however few JVMs at once, else {@link #runOne}. */
     private boolean split;
+
+    /** This run's temp root ({@code java.io.tmpdir}), and the sandbox's that holds it, set as the run starts. */
+    private @Nullable Path runTmp;
+
+    private @Nullable Path jqwikRoot;
+
+    /**
+     * Where a test JVM with the temp root {@code tmpDir} keeps jqwik's database of failed tries:
+     * at the same place under the sandbox's temp root as under the run's, so it outlives the run.
+     */
+    private Path jqwikDatabase(Path tmpDir) {
+        Path run = runTmp;
+        Path root = jqwikRoot;
+        if (run == null || root == null || !tmpDir.startsWith(run)) return tmpDir.resolve(".jqwik-database");
+        return root.resolve(run.relativize(tmpDir).toString()).resolve(".jqwik-database");
+    }
 
     /** A split run left classes it never ran (every JVM ended first): no rerun answers that. */
     private volatile boolean unrun;

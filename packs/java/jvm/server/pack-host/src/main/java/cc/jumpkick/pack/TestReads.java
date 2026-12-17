@@ -104,7 +104,10 @@ final class TestReads {
      * {@code x} ({@link #reported}): jkd stores the result under the key those reads give, so it
      * replays from this run on. Returns why the run's result may not be stored at all (the probe or
      * the recording missing, a program started, another host reached), or null. Variables jk fixes
-     * ({@code fixed}) are no reads of the caller's; {@code spec} is the action's.
+     * ({@code fixed}) are no reads of the caller's; {@code spec} is the action's. A file under the
+     * member's build output ({@code outputs}) that a test read is keyed by content as any read is,
+     * unless the run wrote it after reading it: what it read there was the last run's, so the run
+     * says so and is not stored.
      */
     @Nullable
     String settle(
@@ -112,6 +115,7 @@ final class TestReads {
             Path workspace,
             Path readsFile,
             Path readsWorkspace,
+            Path outputs,
             Collection<Path> keyed,
             Set<String> fixed,
             Map<String, Object> spec,
@@ -134,6 +138,7 @@ final class TestReads {
         Set<Path> read = DiscoveryRules.undeclared(seen.files(), roots, workspace, startedMillis);
         // jk's own state (engine endpoints, pids) moves with every engine and is never keyed.
         read.removeAll(DiscoveryRules.under(read, JkDirs.state()));
+        String rewritten = readThenWritten(read, seen.written(), outputs);
         Set<String> started = DiscoveryRules.undeclaredCommands(seen.commands(), roots, workspace, startedMillis);
         Set<String> hosts = networkAllowed ? Set.of() : seen.hosts();
         SuiteEnvReads.Record env = probeMissing == null ? envReads(envDir, fixed) : SuiteEnvReads.Record.NONE;
@@ -145,6 +150,7 @@ final class TestReads {
         if (!after.equals(before)) SuiteReads.save(readsFile, readsWorkspace, after);
         TestInputs.saveReach(readsFile, readsWorkspace, after);
         if (probeMissing != null) return probeMissing;
+        if (rewritten != null) return rewritten;
         String why = TestInputs.uncacheable(SuiteReads.Discovered.NONE.with(read, started, hosts, env), networkAllowed);
         if (why != null) return why;
         // A program a test started is keyed by its file, found as the launch found it; the whole
@@ -160,6 +166,22 @@ final class TestReads {
             whole = TestInputs.wholeNames(caller.keySet(), CaseRun.policy(J.map(spec, "envPolicy")), fixed);
         }
         x.reads = reported(after.env(), read, workspace, spec, programs.files(), whole);
+        return null;
+    }
+
+    /**
+     * Why a run is not kept when it read a file under the member's build output ({@code outputs})
+     * and then wrote it (a report a test appends to, a state file it updates), or null: the next
+     * run would read what this one wrote, so no content of it keys the result.
+     */
+    static @Nullable String readThenWritten(Set<Path> read, Map<Path, Long> written, Path outputs) {
+        Path out = outputs.toAbsolutePath().normalize();
+        for (Path f : new TreeSet<>(read)) {
+            Path abs = f.toAbsolutePath().normalize();
+            if (abs.startsWith(out) && written.containsKey(abs)) {
+                return "a test read " + abs + " and then wrote it";
+            }
+        }
         return null;
     }
 
@@ -220,7 +242,7 @@ final class TestReads {
                 if (!keyedAlready.contains(n) && !names.contains(n)) names.add(n);
             }
         }
-        if (names.isEmpty() && paths.isEmpty() && material.isEmpty()) return null;
+        if (names.isEmpty() && paths.isEmpty() && listings.isEmpty() && material.isEmpty()) return null;
         return J.obj("env", names, "files", paths, "dirs", listings, "material", material);
     }
 

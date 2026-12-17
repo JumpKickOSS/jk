@@ -170,6 +170,25 @@ final class CaseLaunches {
                 fork, moduleJvm, jvmArgs, wallsFile, jvms, fixedEnv, SuiteEnvReads.Policy.of(b), sources, basis);
     }
 
+    /** The role of the input that keys the names under the member's directory. */
+    static final String ROLE_NAMES = "names";
+
+    /**
+     * What the names under a member's directory leave out: directories tools and editors rewrite
+     * on their own (jk's, VCS, IDE and build tools' state, installed Node packages), and build
+     * output (a member's own {@code target}, where its guard keeps an index), wherever they sit.
+     */
+    static final List<String> NAMES_EXCLUDED = List.of(
+            "**/target/**",
+            "**/.jk/**",
+            "**/.hg/**",
+            "**/.svn/**",
+            "**/.idea/**",
+            "**/.vscode/**",
+            "**/.gradle/**",
+            "**/.kotlin/**",
+            "**/node_modules/**");
+
     /** One launch's test action over {@code ins} (the inputs every launch shares, copied). */
     private static Map<String, Object> testAction(MemberActions a, TestPick.Launch launch, List<Object> ins)
             throws IOException {
@@ -183,6 +202,10 @@ final class CaseLaunches {
         TestInputs.Plan reads = TestInputs.of(m, launch.recorded());
         reads.addReads(a.seams.picked().readFiles, a.seams.picked().readListings);
         for (String name : reads.callerNames()) ins.add(J.obj("role", "env", "env", name));
+        // The names under the member's directory, taken before the run: a test that found a file
+        // missing, or listed a directory, runs again once a file there is made, removed or renamed,
+        // whatever call it made. Build output, VCS and tool directories are left out.
+        ins.add(J.obj("role", ROLE_NAMES, "path", ".", "names", true, "exclude", new ArrayList<>(NAMES_EXCLUDED)));
         Jvms jvms = jvms(a, launch, reads);
         return J.obj(
                 "id",

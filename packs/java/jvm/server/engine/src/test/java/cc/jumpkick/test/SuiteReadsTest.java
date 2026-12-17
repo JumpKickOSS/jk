@@ -644,6 +644,24 @@ class SuiteReadsTest {
         else System.setProperty(key, value);
     }
 
+    /**
+     * A recorder that dropped events, or a recording near its size bound, whose oldest chunks may be
+     * gone, vouches for nothing: the run's result is not kept.
+     */
+    @Test
+    void a_recording_that_may_have_lost_events_reads_as_incomplete() {
+        DiscoveryRules.Recording seen = new DiscoveryRules.Recording(Path.of("/w"), Path.of("/w"), f -> true);
+        seen.event("jdk.FileRead", 1, new String[] {"/w/a"});
+        assertThat(seen.lost()).isFalse();
+        seen.event(DiscoveryRules.DATA_LOSS, 2, new String[] {"4096"});
+        assertThat(seen.lost()).isTrue();
+        assertThat(DiscoveryRules.recordingSettings(false))
+                .containsPattern("<event name=\"jdk.DataLoss\">\\s*<setting name=\"enabled\">true</setting>");
+        assertThat(SuiteReads.recordingFlag(Path.of("/r"))).contains(",maxsize=2048m");
+        assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES - SuiteReads.CHUNK_BYTES)).isTrue();
+        assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES / 2)).isFalse();
+    }
+
     @Test
     void only_a_comma_quotes_a_recording_path() {
         // A quoted space would split the argument on Windows, where the launcher wraps it in quotes again.
