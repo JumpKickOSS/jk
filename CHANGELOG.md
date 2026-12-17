@@ -4,7 +4,14 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## Unreleased
+## 0.73.1
+
+**Upgrading from 0.73.0.** `jk self update` installs this release, or run the installer again. After
+it: run `jk agents` again in each project wired for an agent and delete `~/.jk/agent-hook` (the
+hook only denies other build tools now); run `jk lock` once in a project with `[java.plugins]` or
+dependencies classified by platform (the lock holds plugin pins and every platform's rows). Java
+test results are keyed anew, so the first `jk test` of each module runs. Nothing else on disk needs
+deleting.
 
 - **A file moved to a package's name goes into that package** (`jk code rename file:<path>`, MCP
   `rename`): `to` is a path ending in the file's extension, a directory (the file keeps its
