@@ -32,6 +32,9 @@ so.
   sets are kept per planned key, as records of the service like any other, and expire with them.
   A second machine with the same tree fetches the read sets, values each name on its own machine
   (its own variables, its own files), and replays the result only when every value matches.
+- A test result answers from the service only on a machine with no last run of its own for those
+  inputs (one there, red or green, decides). A red run seen only on another machine, or one this
+  machine forgot when its cache aged it out, is not known here.
 
 ## What never leaves the machine
 

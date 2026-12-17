@@ -10,8 +10,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   Five ways: a test that found a file missing in its member (a failed open, an existence check, a
   listing) went on passing once the file was there; a file under `target/` a test read was never
   keyed; a file an earlier run left in the test JVM's `java.io.tmpdir` was read by the next; a red
-  `jk test --rerun` or `jk test -S` let a later `jk test` answer an older green; and so did a run
-  not kept (a test that read and rewrote a file under `target/`). A test step is now answered by
+  `jk test --rerun` or `jk test -S` let a later `jk test` answer an older green (and a red whole
+  suite let `jk test -S` answer its own older green); and so did a run not kept (a test that read
+  and rewrote a file under `target/`). A test step is now answered by
   its newest run alone (Java, Go and Node): green, kept, and what it read unchanged, or the tests
   run, and `-v` says why. Alternating two environments now runs the tests each time. A Java
   suite's key holds the names under its member's directory, a file under `target/` a test reads is

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -119,6 +120,85 @@ func TestJavaNewestRunAnswers(t *testing.T) {
 			{what: "the other class alone, green", args: []string{"test", "-S", "com.example.BTest"}, code: 0},
 			{what: "the whole suite after a green selection", args: []string{"test"}, code: 0, cached: true},
 		})
+	})
+	t.Run("a red selection after an edit and its revert", func(t *testing.T) {
+		// The suite last ran under the edited sources; the red selection runs under the
+		// reverted ones, and holds those red.
+		flag, set := flagFile(t)
+		e, dir := newestProject(t, map[string]string{
+			"ATest": `assertFalse(Files.exists(Path.of(` + q(flag) + `)), "flag");`,
+			"BTest": `assertTrue(true);`,
+		})
+		b := filepath.Join(dir, "src/test/java/com/example/BTest.java")
+		orig, err := os.ReadFile(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+			t.Fatalf("jk build -S: %s", r)
+		}
+		runNewest(t, e, dir, []newestStep{
+			{what: "first", args: []string{"test"}, code: 0},
+			{what: "an edit", args: []string{"test"}, before: func() {
+				write(t, b, strings.Replace(string(orig), "assertTrue(true);", "assertEquals(2, Integer.parseInt(\"2\"));", 1))
+			}, code: 0},
+			{what: "reverted, one class, red", args: []string{"test", "-S", "com.example.ATest"}, before: func() {
+				write(t, b, string(orig))
+				set(true)
+			}, code: 4},
+			{what: "the whole suite after it", args: []string{"test"}, code: 4},
+		})
+	})
+	t.Run("a selection after the whole suite went red", func(t *testing.T) {
+		flag, set := flagFile(t)
+		e, dir := newestProject(t, map[string]string{
+			"ATest": `assertFalse(Files.exists(Path.of(` + q(flag) + `)), "flag");`,
+			"BTest": `assertTrue(true);`,
+		})
+		if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+			t.Fatalf("jk build -S: %s", r)
+		}
+		runNewest(t, e, dir, []newestStep{
+			{what: "first", args: []string{"test"}, code: 0},
+			{what: "one class", args: []string{"test", "-S", "com.example.ATest"}, code: 0},
+			{what: "one class again", args: []string{"test", "-S", "com.example.ATest"}, code: 0, cached: true},
+			{what: "the whole suite, red", args: []string{"test", "--rerun"}, before: func() { set(true) }, code: 4},
+			{what: "the class after it", args: []string{"test", "-S", "com.example.ATest"}, code: 4},
+			{what: "the other class after it, green", args: []string{"test", "-S", "com.example.BTest"}, code: 0},
+			{what: "the other class again: the suite is still red", args: []string{"test", "-S", "com.example.BTest"}, code: 0},
+			{what: "flag gone, the whole suite", args: []string{"test"}, before: func() { set(false) }, code: 0},
+			{what: "the class after a green whole", args: []string{"test", "-S", "com.example.BTest"}, code: 0, cached: true},
+		})
+	})
+	t.Run("two checkouts alternating", func(t *testing.T) {
+		// What the suite read under the workspace (a directory's listing, a file) is the same in
+		// both: each replays the other's run.
+		e, dir := newestProject(t, map[string]string{
+			"ATest": `try (var s = Files.list(Path.of("data"))) { assertEquals(1, s.count()); }
+        assertEquals("one", Files.readString(Path.of("data/a.txt")).trim());`,
+		})
+		writeAll(t, filepath.Join(dir, "data/a.txt"), "one\n")
+		if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+			t.Fatalf("jk build -S: %s", r)
+		}
+		runNewest(t, e, dir, []newestStep{{what: "first", args: []string{"test"}, code: 0}})
+		dir2 := filepath.Join(t.TempDir(), "co2")
+		copyTree(t, dir, dir2)
+		if err := os.RemoveAll(filepath.Join(dir2, "target")); err != nil {
+			t.Fatal(err)
+		}
+		if r := e.jk(dir2, "build", "-S"); r.code != 0 {
+			t.Fatalf("jk build -S in the second checkout: %s", r)
+		}
+		for i := range 2 {
+			runNewest(t, e, dir2, []newestStep{{what: fmt.Sprintf("the second checkout, %d", i+1), args: []string{"test"}, code: 0, cached: true}})
+			runNewest(t, e, dir, []newestStep{{what: fmt.Sprintf("the first checkout, %d", i+1), args: []string{"test"}, code: 0, cached: true}})
+		}
+		// Each values the reads in its own tree: an edit in the second runs it there, and the
+		// first, whose inputs' newest run that was, runs again.
+		write(t, filepath.Join(dir2, "data/a.txt"), "two\n")
+		runNewest(t, e, dir2, []newestStep{{what: "the second checkout's data edited", args: []string{"test"}, code: 4}})
+		runNewest(t, e, dir, []newestStep{{what: "the first checkout after it", args: []string{"test"}, code: 0}})
 	})
 	t.Run("the output directory and the daemon gone", func(t *testing.T) {
 		flag, set := flagFile(t)
@@ -254,8 +334,9 @@ func TestJavaTestSaysWhyItRan(t *testing.T) {
 	if r := e.jk(dir, "test"); strings.Contains(r.stdout+r.stderr, said) {
 		t.Errorf("without -v it says why it ran:\n%s", r)
 	}
-	if r := e.run(dir, []string{"JK_AGENT=1"}, filepath.Join(bin, exe("jk")), "test"); !strings.Contains(r.stdout+r.stderr, said) {
-		t.Errorf("the agent's verdict does not say why it ran:\n%s", r)
+	// To an agent it is a note, never a W: nothing it must act on.
+	if r := e.run(dir, []string{"JK_AGENT=1"}, filepath.Join(bin, exe("jk")), "test"); !strings.Contains(r.stdout+r.stderr, "\nnote: tests ran again: "+said) || strings.Contains(r.stdout+r.stderr, "W tests ran again") {
+		t.Errorf("the agent's verdict does not note why it ran:\n%s", r)
 	}
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		return // a mode that keeps the owner out

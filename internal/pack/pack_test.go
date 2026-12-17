@@ -702,6 +702,29 @@ func TestValidateCaptureAndReports(t *testing.T) {
 			a.Reports = nil
 			a.Tests = &protocol.TestReporting{Results: "native"}
 		}, "no reports"},
+		{"a selection's whole suite", func(a *protocol.Action) {
+			w := *a
+			w.Tests = &protocol.TestReporting{Results: "native"}
+			a.Tests = &protocol.TestReporting{Results: "native", Whole: &w}
+		}, ""},
+		{"a whole suite of another action", func(a *protocol.Action) {
+			w := *a
+			w.ID = "m:toy:other"
+			w.Tests = &protocol.TestReporting{Results: "native"}
+			a.Tests = &protocol.TestReporting{Results: "native", Whole: &w}
+		}, "tests.whole is another action"},
+		{"a whole suite that selects", func(a *protocol.Action) {
+			w, inner := *a, *a
+			inner.Tests = &protocol.TestReporting{Results: "native"}
+			w.Tests = &protocol.TestReporting{Results: "native", Whole: &inner}
+			a.Tests = &protocol.TestReporting{Results: "native", Whole: &w}
+		}, "select none"},
+		{"a whole suite that does not validate", func(a *protocol.Action) {
+			w := *a
+			w.Reports = nil
+			w.Tests = &protocol.TestReporting{Results: "native"}
+			a.Tests = &protocol.TestReporting{Results: "native", Whole: &w}
+		}, "no reports"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

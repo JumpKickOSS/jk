@@ -206,6 +206,82 @@ func TestRemoteCacheSharesReadKeyedTestResults(t *testing.T) {
 	}
 }
 
+// TestRemoteCacheSharesTestResultsWithoutReads: a test result whose suite read nothing beyond
+// its planned key (no read set) reaches another home through the remote cache, in both languages
+// whose tests replay so: home B, with no last run of its own, replays home A's result. (A result
+// with a read set: TestRemoteCacheSharesReadKeyedTestResults.)
+func TestRemoteCacheSharesTestResultsWithoutReads(t *testing.T) {
+	parallel(t, generalSlots)
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.Token = "tok"
+	remote := func(e *env, writes bool) {
+		e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_TOKEN=tok")
+		if writes {
+			e.vars = append(e.vars, "JK_CACHE_REMOTE_WRITE=1")
+		}
+	}
+	// testStatus is the status of dir's test step whose id ends in suffix, in a test run of e.
+	testStatus := func(e *env, dir, suffix string) string {
+		t.Helper()
+		r := e.jk(dir, "-O", "jsonl", "test")
+		if r.code == protocol.ExitResolve && os.Getenv("JK_E2E_NETWORK") != "1" {
+			t.Skipf("the fixture's packages are not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
+		}
+		for step, st := range stepStatuses(t, r.stdout) {
+			if strings.HasSuffix(step, suffix) {
+				return st
+			}
+		}
+		t.Fatalf("no %s step:\n%s", suffix, r)
+		return ""
+	}
+	t.Run("java", func(t *testing.T) {
+		user := ""
+		home := func(writes bool) *env {
+			e := javaEnv(t)
+			if user == "" {
+				user = e.user
+			}
+			e.vars, e.user = append(e.vars, privateUserEnv(t, user)...), user
+			remote(e, writes)
+			return e
+		}
+		a, dirA := home(true), fixture(t, "javaapp")
+		if got := testStatus(a, dirA, "java:test"); got != "succeeded" {
+			t.Fatalf("home A: java:test %q", got)
+		}
+		a.stopDaemon() // flushes the uploads
+		b := home(false)
+		if got := testStatus(b, fixture(t, "javaapp"), "java:test"); got != "cached" {
+			t.Errorf("home B: java:test %q, want cached (A's result); calls %v", got, srv.Calls)
+		}
+	})
+	t.Run("node", func(t *testing.T) {
+		needNode(t)
+		checkout := func() string {
+			dir := filepath.Join(t.TempDir(), "web")
+			writeFile(t, filepath.Join(dir, "package.json"), `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "test": "node --test" } }
+`)
+			writeFile(t, filepath.Join(dir, "package-lock.json"), `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }
+`)
+			writeFile(t, filepath.Join(dir, "test/sum.test.mjs"), "import test from \"node:test\";\nimport assert from \"node:assert\";\ntest(\"adds\", () => assert.equal(1 + 1, 2));\n")
+			return dir
+		}
+		a := newEnv(t)
+		remote(a, true)
+		if got := testStatus(a, checkout(), "node:test"); got != "succeeded" {
+			t.Fatalf("home A: node:test %q", got)
+		}
+		a.stopDaemon()
+		b := newEnv(t)
+		remote(b, false)
+		if got := testStatus(b, checkout(), "node:test"); got != "cached" {
+			t.Errorf("home B: node:test %q, want cached (A's result); calls %v", got, srv.Calls)
+		}
+	})
+}
+
 // stepKeys lists a build's finished steps, one a line: member, step, status and action key.
 func stepKeys(t *testing.T, out string) string {
 	var b strings.Builder

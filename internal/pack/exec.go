@@ -550,6 +550,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	// last is how this run ends for the newest-run rule (lastrun.go), set once it is known.
 	var last *action.LastRun
 	var before map[string]string
+	var lastRun action.LastRun // the run before this one under stable
 	if pa.Tests != nil && x.m.cfg.Cache != nil {
 		x.mu.Lock()
 		ranAgain := p.ranAgain
@@ -557,10 +558,16 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		if ranAgain != "" {
 			x.infoDiag(pa, CodeTestRanAgain, "tests ran again: "+ranAgain)
 		}
+		lastRun, _ = x.m.cfg.Cache.LastRun(stable.Key)
 		if !selection(pa) {
 			x.noteSuite(pa, p)
+		} else if k, err := x.wholeKey(ctx, pa, p); err == nil { // keyed before the run: the inputs it ran with
+			// The whole suite went red running fresh: so does this part of it.
+			if wl, ok := x.m.cfg.Cache.LastRun(k); ok && wl.Red && wl.Fresh {
+				lastRun.Red, lastRun.Fresh = true, true
+			}
 		}
-		before = x.outBefore(p)
+		before = x.outBefore(pa, lastRun)
 		defer func() {
 			if last == nil {
 				return
@@ -570,7 +577,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 				last.Why = cmp.Or(p.uncacheable, p.unkept)
 				x.mu.Unlock()
 			}
-			x.noteLastRun(pa, p, *last)
+			x.noteLastRun(ctx, pa, p, *last)
 		}()
 	}
 	if pa.Tests != nil {
@@ -583,10 +590,11 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			return err
 		}
 		prev = readLedger(x.m.cfg.StateRoot, key)
-		// Asked to run them, or red under this key after a run that ran them so: a tool's own
-		// cache must not answer them (ledger.Fresh says why a plain red run does not count).
+		// Asked to run them, or red under this key after a run that ran them so (its own, or a
+		// selection's that held the whole suite red): a tool's own cache must not answer them
+		// (ledger.Fresh says why a plain red run does not count).
 		x.mu.Lock()
-		p.fresh = x.opts.RerunTests || x.opts.Force || (len(prev.Failed) > 0 && prev.Fresh)
+		p.fresh = x.opts.RerunTests || x.opts.Force || (len(prev.Failed) > 0 && prev.Fresh) || (lastRun.Red && lastRun.Fresh)
 		x.mu.Unlock()
 		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
 		defer watch.spill.remove()
@@ -633,9 +641,12 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 				last = &action.LastRun{Why: "it was cancelled"}
 			}
 		case err != nil:
-			last = &action.LastRun{Red: true, OutReads: outReads}
+			last = &action.LastRun{Red: true, Fresh: p.fresh, OutReads: outReads}
 		default:
 			last = &action.LastRun{Why: notKept, OutReads: outReads}
+		}
+		for i, f := range outReads {
+			outReads[i] = relPath(readsBase(pa), f)
 		}
 	}
 	// The key the result is kept under: the stable one, or the one what the run read gives.
@@ -745,7 +756,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		} else if last != nil {
 			last.Kept, last.Key = true, spec.Key
 			if settled && !reads.Empty() {
-				if b, err := json.Marshal(normalReads(reads)); err == nil {
+				if b, err := json.Marshal(relReads(readsBase(pa), normalReads(reads))); err == nil {
 					last.Reads = b
 				}
 				last.Values = readValues(stable, spec)
@@ -798,6 +809,11 @@ type prepared struct {
 	// missed (lastrun.go), for its run to say.
 	names    []namesInput
 	ranAgain string
+	// whole is the stable key of the whole suite a selection is of (TestReporting.Whole), keyed
+	// once (wholeOnce); wholeErr says why it could not be.
+	wholeOnce sync.Once
+	whole     action.Key
+	wholeErr  error
 }
 
 // inputCheck is one file input as its key holds it.
@@ -864,6 +880,22 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 		return p, nil
 	}
 	x.mu.Unlock()
+	p, err := x.keyAction(ctx, pa)
+	if err != nil {
+		return nil, err
+	}
+	x.mu.Lock()
+	if q := x.prepared[pa.ID]; q != nil {
+		p = q
+	} else {
+		x.prepared[pa.ID] = p
+	}
+	x.mu.Unlock()
+	return p, nil
+}
+
+// keyAction keys pa's inputs as they are now: the work of prepare, not kept.
+func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -1076,13 +1108,6 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 	// own toolchain made (action.Want.Toolchains).
 	spec.Toolchains = soft
 	p.spec, p.stable = spec, spec
-	x.mu.Lock()
-	if q := x.prepared[pa.ID]; q != nil {
-		p = q
-	} else {
-		x.prepared[pa.ID] = p
-	}
-	x.mu.Unlock()
 	return p, nil
 }
 

@@ -24,7 +24,8 @@ import (
 // last made under its stable key must have gone green, been kept, and read what holds now. A red
 // run, a result not kept, or a read that moved since, and the tests run; no older record answers
 // in its place, so what --rerun would say is what a plain run says. A selection of a suite (jk
-// test -S) answers only itself; going red it holds the whole suite red too.
+// test -S) answers only itself, and only while the whole suite's last run on the same inputs is
+// not red; going red it holds that whole suite red too.
 
 // Codes of the info diagnostics that say why a test action ran or was not kept: a person sees them
 // under -v, an agent in its verdict.
@@ -43,22 +44,52 @@ func suiteID(pa *PlannedAction) string {
 	return root + "\x00" + pa.Member + "\x00" + pa.ID
 }
 
-// selection reports whether pa runs a selection of its suite.
-func selection(pa *PlannedAction) bool { return pa.Tests != nil && pa.Tests.Selection }
+// selection reports whether pa runs a selection of its suite (TestReporting.Whole).
+func selection(pa *PlannedAction) bool { return pa.Tests != nil && pa.Tests.Whole != nil }
+
+// wholeKey is the stable key of the whole suite pa selects from, its inputs keyed as they are
+// when first asked (before the selection runs); kept on p.
+func (x *Executor) wholeKey(ctx context.Context, pa *PlannedAction, p *prepared) (action.Key, error) {
+	p.wholeOnce.Do(func() {
+		w := *pa
+		w.Action = *pa.Tests.Whole
+		q, err := x.keyAction(ctx, &w)
+		if err != nil {
+			p.wholeErr = err
+			return
+		}
+		p.whole = q.stable.Key
+	})
+	return p.whole, p.wholeErr
+}
 
 // lookupNewest is the record a test action's newest run left under stable, valued now, with the
 // spec it was stored under; or nil and why the tests run ("" when there is nothing to say: no run
-// of these inputs, and none that differs only in the member's names).
+// of these inputs, and none that differs only in the member's names). A selection answers only
+// while the whole suite's last run on these inputs is not red.
 func (x *Executor) lookupNewest(ctx context.Context, pa *PlannedAction, p *prepared, want action.Want) (*action.Record, action.Spec, string) {
 	c := x.m.cfg.Cache
 	stable := p.stable
 	why := ""
-	if !selection(pa) {
+	if selection(pa) {
+		k, err := x.wholeKey(ctx, pa, p)
+		if err != nil {
+			return nil, action.Spec{}, "the whole suite could not be keyed: " + err.Error()
+		}
+		if lr, ok := c.LastRun(k); ok && lr.Red {
+			return nil, action.Spec{}, "the whole suite's last run on these inputs went red"
+		}
+	} else {
 		why = x.noteSuite(pa, p)
 	}
 	lr, ok := c.LastRun(stable.Key)
 	if !ok {
-		// No run of these inputs on this machine: another's, through the remote tier.
+		// No run of these inputs on this machine: a result kept under the stable key (another
+		// machine's, through the remote tier), else one over a read set the remote tier holds,
+		// each of its reads valued here.
+		if r, ok := c.Restorable(ctx, stable.Key, want); ok {
+			return r, stable, ""
+		}
 		if r, spec := x.lookupReads(ctx, pa, stable, want, true); r != nil {
 			return r, spec, ""
 		}
@@ -79,6 +110,7 @@ func (x *Executor) lookupNewest(ctx context.Context, pa *PlannedAction, p *prepa
 		if err := json.Unmarshal(lr.Reads, &rs); err != nil {
 			return nil, action.Spec{}, ""
 		}
+		rs = absReads(readsBase(pa), rs)
 		var w string
 		if spec, w = x.readsWith(pa, stable, &rs, time.Time{}); w != "" {
 			return nil, action.Spec{}, w
@@ -89,9 +121,55 @@ func (x *Executor) lookupNewest(ctx context.Context, pa *PlannedAction, p *prepa
 	}
 	r, ok := c.Restorable(ctx, lr.Key, want)
 	if !ok {
-		return nil, action.Spec{}, ""
+		return nil, action.Spec{}, "its last run's result is no longer in the cache"
 	}
+	c.UsedLastRun(stable.Key)
 	return r, spec, ""
+}
+
+// relPath is abs relative to base, slash-separated, when it is under base; else abs.
+func relPath(base, abs string) string {
+	if base == "" {
+		return abs
+	}
+	r, err := filepath.Rel(base, filepath.Clean(abs))
+	if err != nil || !filepath.IsLocal(r) && r != "." {
+		return abs
+	}
+	return filepath.ToSlash(r)
+}
+
+// absPath is p, as relPath gave it, absolute again under base.
+func absPath(base, p string) string {
+	if filepath.IsAbs(p) || base == "" {
+		return p
+	}
+	return filepath.Join(base, filepath.FromSlash(p))
+}
+
+// relReads is rs with its paths under base relative to it (relPath): how a last run keeps them,
+// so two checkouts of the same inputs read each other's.
+func relReads(base string, rs protocol.ExecReads) protocol.ExecReads {
+	out := protocol.ExecReads{Env: rs.Env, Material: rs.Material}
+	for _, f := range rs.Files {
+		out.Files = append(out.Files, relPath(base, f))
+	}
+	for _, d := range rs.Dirs {
+		out.Dirs = append(out.Dirs, protocol.ReadDir{Path: relPath(base, d.Path), Except: d.Except})
+	}
+	return out
+}
+
+// absReads is the reverse of relReads.
+func absReads(base string, rs protocol.ExecReads) protocol.ExecReads {
+	out := protocol.ExecReads{Env: rs.Env, Material: rs.Material}
+	for _, f := range rs.Files {
+		out.Files = append(out.Files, absPath(base, f))
+	}
+	for _, d := range rs.Dirs {
+		out.Dirs = append(out.Dirs, protocol.ReadDir{Path: absPath(base, d.Path), Except: d.Except})
+	}
+	return out
 }
 
 // readValues are how spec values what it reads beyond stable: its inputs ("<role>:<name>") and
@@ -321,20 +399,16 @@ type namesInput struct {
 	skip func(abs, rel string, dir bool) bool
 }
 
-// outBefore is what the files a test action's last run read under the output root held before
+// outBefore is what the files a test action's last run (lr) read under the output root held before
 // this run started: path to readToken's token ("absent" when not there).
-func (x *Executor) outBefore(p *prepared) map[string]string {
-	c := x.m.cfg.Cache
-	if c == nil {
-		return nil
-	}
-	lr, ok := c.LastRun(p.stable.Key)
-	if !ok || len(lr.OutReads) == 0 {
+func (x *Executor) outBefore(pa *PlannedAction, lr action.LastRun) map[string]string {
+	if len(lr.OutReads) == 0 {
 		return nil
 	}
 	out := map[string]string{}
 	for _, f := range lr.OutReads {
-		out[f], _ = readToken(f)
+		abs := absPath(readsBase(pa), f)
+		out[abs], _ = readToken(abs)
 	}
 	return out
 }
@@ -392,8 +466,8 @@ func (x *Executor) settleOutReads(rs *protocol.ExecReads, before map[string]stri
 }
 
 // noteLastRun records how a test action's run under its stable key ended (action.LastRun); a
-// selection that went red holds its suite's whole-suite key red too.
-func (x *Executor) noteLastRun(pa *PlannedAction, p *prepared, lr action.LastRun) {
+// selection that went red holds the whole suite's key for the inputs it ran with red too.
+func (x *Executor) noteLastRun(ctx context.Context, pa *PlannedAction, p *prepared, lr action.LastRun) {
 	c := x.m.cfg.Cache
 	if c == nil {
 		return
@@ -403,10 +477,12 @@ func (x *Executor) noteLastRun(pa *PlannedAction, p *prepared, lr action.LastRun
 		x.m.logf("action %s: its last run not kept: %v", pa.ID, err)
 	}
 	if lr.Red && selection(pa) {
-		if sr, ok := c.Suite(suiteID(pa)); ok {
-			if err := c.SetLastRun(sr.Key, action.LastRun{At: lr.At, Red: true}); err != nil {
-				x.m.logf("action %s: its suite's last run not kept: %v", pa.ID, err)
-			}
+		k, err := x.wholeKey(context.WithoutCancel(ctx), pa, p)
+		if err == nil {
+			err = c.SetLastRun(k, action.LastRun{At: lr.At, Red: true, Fresh: lr.Fresh})
+		}
+		if err != nil {
+			x.m.logf("action %s: its whole suite's last run not kept: %v", pa.ID, err)
 		}
 	}
 }

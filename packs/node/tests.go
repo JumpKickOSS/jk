@@ -210,7 +210,13 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 	}
 	a.Outputs = []protocol.OutputDecl{{Name: "report", Path: "node-test-report." + map[string]string{ReportJUnit: "xml", ReportJest: "json"}[report], Kind: "file", Optional: true}}
 	a.Reports = []protocol.Report{{Output: "report", Format: report}}
-	a.Tests = &protocol.TestReporting{Results: "native", Selection: len(selected) > 0}
+	a.Tests = &protocol.TestReporting{Results: "native"}
+	if len(selected) > 0 {
+		// The whole suite under the same request: what a red selection holds red.
+		whole := *pc
+		whole.want.containers, whole.want.cases = nil, nil
+		a.Tests.Whole, _, _ = p.testAction(m, &whole, pm, prefix, inputs, env)
+	}
 	return a, diags, applied
 }
 

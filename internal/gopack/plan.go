@@ -1009,13 +1009,23 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
 		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
-		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv(), Selection: pc.selected()},
+		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
 		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.env(nil))},
 		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},
 	}
 	if depBuild {
 		a.Deps = []string{build}
+	}
+	if pc.selected() {
+		// The whole suite under the same request: what a red selection holds red.
+		whole := *pc
+		req := *pc.request
+		tests := *req.Tests
+		tests.Containers, tests.Cases = nil, nil
+		req.Tests = &tests
+		whole.request, whole.sel = &req, nil
+		a.Tests.Whole = whole.testAction(build, depBuild)
 	}
 	return a
 }

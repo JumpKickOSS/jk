@@ -289,6 +289,55 @@ final class TestPick {
     }
 
     /**
+     * The pick that plans the whole suite {@code launch} of this selection runs part of: the
+     * default suite as a request without a selection plans it, else the launch's suites with no
+     * class, case or tag named; coverage, debugger and profile as this one's.
+     */
+    TestPick whole(Launch launch) {
+        TestPick w = launch.suites().equals(Set.of(TestSuites.DEFAULT))
+                ? new TestPick(TestSelection.DEFAULT, false, onlyMembers, profile, List.of())
+                : new TestPick(
+                        new TestSelection(
+                                List.copyOf(new TreeSet<>(launch.suites())),
+                                false,
+                                List.of(),
+                                List.of(),
+                                false,
+                                false,
+                                false,
+                                List.of(),
+                                List.of()),
+                        true,
+                        onlyMembers,
+                        profile,
+                        List.of());
+        w.coverage = coverage;
+        w.debug = debug;
+        return w;
+    }
+
+    /**
+     * The launch of {@code m} this (whole) pick makes for the suites {@code launch} runs, under
+     * {@code launch}'s suffix, so its action has the same id and outputs; {@code launch} itself
+     * when this pick plans those suites otherwise.
+     */
+    Launch launchOf(Members.Member m, Launch launch) {
+        for (Launch l : launches(m)) {
+            if (l.suites().equals(launch.suites())) {
+                return new Launch(
+                        launch.suffix(),
+                        l.suites(),
+                        l.settings(),
+                        l.fork(),
+                        l.runnerArgs(),
+                        l.recorded(),
+                        l.describe());
+            }
+        }
+        return launch;
+    }
+
+    /**
      * Whether a test source of {@code m} may declare a class the {@code --class} patterns select:
      * true when the selection names no class, or a pattern names a nested class ({@code $}), which
      * sources do not show. A false answer lets the plan leave the member's suite out, as jk's

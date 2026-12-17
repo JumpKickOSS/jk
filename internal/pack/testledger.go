@@ -343,7 +343,6 @@ func (w *testWatch) Event(e protocol.JobEvent) {
 	w.next.Event(e)
 }
 
-// failedOuters are the outermost containers that failed in this run, sorted.
 // ranAny reports whether the run reported any test case.
 func (w *testWatch) ranAny() bool {
 	w.mu.Lock()
@@ -351,6 +350,7 @@ func (w *testWatch) ranAny() bool {
 	return w.anyCase
 }
 
+// failedOuters are the outermost containers that failed in this run, sorted.
 func (w *testWatch) failedOuters() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()

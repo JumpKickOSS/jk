@@ -114,8 +114,11 @@ ended, and replays only when that run was green, its result was kept, and what i
 now. After a red run, a run whose result was not kept, or a run under other values, the tests run
 again, and `-v` says why (`tests ran again: ...`). So alternating two environments (or two states of
 a file outside the member) runs the tests each time, and a second checkout of the same sources
-shares the record with the first. A selection (`jk test -S`, `--case`, a tag) answers only itself; a
-red one holds the whole suite red until a whole run passes. A red suite run again runs whole, since
+shares the record with the first. A selection (`jk test -S`, `--case`, a tag) answers only itself,
+and only while the whole suite's last run on the same inputs is not red; a red one holds the whole
+suite red on those inputs until a whole run passes. With no last run on this machine, a result from
+the [remote cache](../remote-cache.md) answers when every value it was keyed on matches here;
+a red run seen only in another home, or forgotten when the cache aged it out, is not known here. A red suite run again runs whole, since
 a class may fail on what one before it in its JVM left (a property, a locale, a static field).
 
 Under the build output (`target/`), a file a test reads is keyed by content, unless the run made it

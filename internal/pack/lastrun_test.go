@@ -97,3 +97,31 @@ func TestSettleOutReads(t *testing.T) {
 		t.Errorf("a file written in the run with nothing taken before: %q", why)
 	}
 }
+
+// A last run keeps the paths under the workspace relative to it, so another checkout of the same
+// inputs reads them as its own; a path outside stays as it was.
+func TestRelReads(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "ws")
+	other := filepath.Join(filepath.Dir(base), "elsewhere", "f")
+	in := protocol.ExecReads{
+		Env:   []string{"HOME"},
+		Files: []string{filepath.Join(base, "data", "a.txt"), other},
+		Dirs:  []protocol.ReadDir{{Path: base, Except: []string{"x"}}, {Path: filepath.Join(base, "data")}},
+	}
+	rel := relReads(base, in)
+	want := []string{"data/a.txt", other}
+	if !slices.Equal(rel.Files, want) || rel.Dirs[0].Path != "." || rel.Dirs[1].Path != "data" {
+		t.Fatalf("relative %+v", rel)
+	}
+	second := filepath.Join(filepath.Dir(base), "ws2")
+	got := absReads(second, rel)
+	if got.Files[0] != filepath.Join(second, "data", "a.txt") || got.Files[1] != other || got.Dirs[0].Path != second {
+		t.Fatalf("absolute in another checkout %+v", got)
+	}
+	if back := absReads(base, rel); !slices.Equal(back.Files, in.Files) || back.Dirs[1].Path != in.Dirs[1].Path {
+		t.Fatalf("round trip %+v", back)
+	}
+	if relPath("", other) != other {
+		t.Error("no base changed a path")
+	}
+}

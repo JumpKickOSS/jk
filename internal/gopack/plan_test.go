@@ -353,6 +353,17 @@ func TestPlanTestSelection(t *testing.T) {
 	if !slices.Equal(names, []string{"goenv", "race", "short", "run"}) {
 		t.Errorf("key material %v", names)
 	}
+	// The selection carries its whole suite under the same request: every test, the flags kept.
+	w := a.Tests.Whole
+	if w == nil || w.ID != a.ID || w.Tests == nil || w.Tests.Whole != nil {
+		t.Fatalf("the selection's whole suite: %+v", w)
+	}
+	if argv := strings.Join(w.Run.Exec.Argv, " "); strings.Contains(argv, "-run") || !strings.Contains(argv, "-race -short ./...") {
+		t.Errorf("whole suite argv %s", argv)
+	}
+	if res, _ := planFixture(t, "test", nil, ""); actionByID(res, "planmod:go:test").Tests.Whole != nil {
+		t.Error("a plain run carries a whole suite")
+	}
 	// A container selector that names another package plans no test for lib, and a narrowed test
 	// run plans no module-wide build either (go test compiles what the selected packages need).
 	res, _ = planFixture(t, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"example.com/other"}}}, "")
@@ -366,6 +377,9 @@ func TestPlanTestSelection(t *testing.T) {
 	}
 	if argv := actionByID(res, "planmod:go:test").Run.Exec.Argv; argv[len(argv)-1] != "./lib" {
 		t.Errorf("narrowed test argv %q", argv)
+	}
+	if w := actionByID(res, "planmod:go:test").Tests.Whole; w == nil || w.Run.Exec.Argv[len(w.Run.Exec.Argv)-1] != "./..." {
+		t.Errorf("narrowed test's whole suite %+v", w)
 	}
 }
 

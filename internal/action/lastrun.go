@@ -21,21 +21,26 @@ import (
 
 // LastRun is the newest run of a test action under one stable key.
 type LastRun struct {
-	At   time.Time `json:"at"`
-	Red  bool      `json:"red,omitempty"`
-	Kept bool      `json:"kept,omitempty"`
+	At  time.Time `json:"at"`
+	Red bool      `json:"red,omitempty"`
+	// Fresh says a red run ran its tests whatever the tool's own result cache held (jk test
+	// --rerun, -F, or a run after such a red one): the next run under the key does so too.
+	Fresh bool `json:"fresh,omitempty"`
+	Kept  bool `json:"kept,omitempty"`
 	// Why says why a green run's result was not kept.
 	Why string `json:"why,omitempty"`
 	// Key is the key a kept result was stored under: the stable key, or the one its reads gave.
 	Key Key `json:"key,omitzero"`
-	// Reads is the read set the kept result was keyed over (as AddReadSet takes it); nil when
-	// it read nothing beyond its stable key.
+	// Reads is the read set the kept result was keyed over, its paths under the workspace
+	// relative to it (slash-separated), the others absolute; nil when it read nothing beyond its
+	// stable key. Two checkouts of the same inputs share the record.
 	Reads json.RawMessage `json:"reads,omitempty"`
 	// Values is how each read was valued when the result was kept (Spec.Inputs and Spec.Env of
 	// its key past the stable key's): what a lookup that misses names as moved.
 	Values map[string]string `json:"values,omitempty"`
-	// OutReads are the files under the output directory the run read: the next run takes their
-	// content before it starts, so one the run rewrites with what was there is still an input.
+	// OutReads are the files under the output directory the run read, as Reads holds paths: the
+	// next run takes their content before it starts, so one the run rewrites with what was there
+	// is still an input.
 	OutReads []string `json:"outReads,omitempty"`
 }
 
@@ -53,6 +58,16 @@ func (c *Cache) LastRun(k Key) (LastRun, bool) {
 		return LastRun{}, false
 	}
 	return r, true
+}
+
+// UsedLastRun marks stable key k's last run as answering now, so the age policy keeps it while
+// its result is in use (Prune); at most once an hour.
+func (c *Cache) UsedLastRun(k Key) {
+	p := c.local.lastRunPath(k)
+	if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
+		now := time.Now()
+		_ = os.Chtimes(p, now, now)
+	}
 }
 
 // SetLastRun records r as the newest run under stable key k.
@@ -113,8 +128,9 @@ func (c *Cache) WriteSuiteFile(suite, name string, b []byte) error {
 	return replaceFile(c.SuiteFile(suite, name), b)
 }
 
-// replaceFile writes b to p whole, through a temporary file beside it. Concurrent writers each
-// replace the file whole: the last one wins.
+// replaceFile writes b to p whole and durably, through a temporary file beside it synced before
+// the rename, and the directory synced after it: a crash leaves the old file or the new one, never
+// an empty one. Concurrent writers each replace the file whole: the last one wins.
 func replaceFile(p string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
@@ -125,6 +141,9 @@ func replaceFile(p string, b []byte) error {
 	}
 	tmp := f.Name()
 	_, werr := f.Write(b)
+	if werr == nil {
+		werr = f.Sync()
+	}
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
@@ -139,5 +158,5 @@ func replaceFile(p string, b []byte) error {
 		}
 		return err
 	}
-	return nil
+	return syncDir(filepath.Dir(p))
 }

@@ -257,6 +257,16 @@ func TestNamesInputIsValid(t *testing.T) {
 	}
 }
 
+// A selection's action carries the action of its whole suite.
+func TestTestsWholeIsValid(t *testing.T) {
+	v := newValidator(t)
+	whole := `{"id":"m:t:test","member":"m","kind":"t:test","key":{"version":"1"},"run":{"exec":{"argv":["x"]}},"tests":{"results":"neutral"}}`
+	sel := `{"id":"m:t:test","member":"m","kind":"t:test","key":{"version":"1"},"run":{"exec":{"argv":["x","-run","A"]}},"tests":{"results":"neutral","whole":` + whole + `}}`
+	if err := v.ValidateJSON(def(sPlan, "Action"), []byte(sel)); err != nil {
+		t.Errorf("refused %s: %v", sel, err)
+	}
+}
+
 func TestInvalidInstancesAreRefused(t *testing.T) {
 	v := newValidator(t)
 	tests := []struct {
@@ -271,6 +281,7 @@ func TestInvalidInstancesAreRefused(t *testing.T) {
 		{"exclude without glob or names", def(sPlan, "Input"), `{"role":"source","path":"a","exclude":["b"]}`},
 		{"names without path", def(sPlan, "Input"), `{"role":"names","glob":"*","names":true}`},
 		{"names and tree", def(sPlan, "Input"), `{"role":"names","path":".","names":true,"tree":true}`},
+		{"tests.whole not an action", def(sPlan, "TestReporting"), `{"results":"neutral","whole":{"id":"a"}}`},
 		{"run with both", def(sPlan, "Run"), `{"worker":{"pool":"p","spec":{}},"exec":{"argv":["x"]}}`},
 		{"cancel by nothing", def(sJob, "CancelParams"), `{}`},
 		{"env ask both", def(sPrompt, "EnvAskParams"), `{"job":1,"names":["A"],"what":"all"}`},

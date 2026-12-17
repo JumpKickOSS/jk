@@ -31,7 +31,7 @@ import (
 //	+3 more: jk results -A | skill(tool="diagnostics", args={"file":"calc/x.go"})
 //
 // Lines: E an error at a source line or of a step, T a failed test, W a notice the run went
-// without something, FIX an action the diagnostic itself names, N steps a failure kept from
+// without something, "note:" what the run did that needs nothing (why a test step ran again), FIX an action the diagnostic itself names, N steps a failure kept from
 // running and why ("N not run: web node:test — dependency web:node:check failed"), NEXT what to
 // run next (Rerun: members passed of the total, the failed ones, the build tool's call that runs
 // only the failed tests, then the same call again); every failure that does not depend on another is in the
@@ -101,7 +101,7 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 	}
 	sb.WriteByte('\n')
 	for _, w := range v.notices(reason) {
-		sb.WriteString("W " + w + "\n")
+		sb.WriteString(w + "\n")
 	}
 	if !v.ok() {
 		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems, form: form}))
@@ -426,7 +426,13 @@ func (v *agentView) notices(reason string) []string {
 			line = strings.TrimPrefix(line, p)
 		}
 		if line != "" && line != reason {
-			out = append(out, v.one(line))
+			// Operational, nothing to act on (why a test step ran, why its result was not
+			// kept): a note, as the other agent surfaces show notes, never a W.
+			mark := "W "
+			if d.Diagnostic.Severity == protocol.SeverityInfo {
+				mark = "note: "
+			}
+			out = append(out, mark+v.one(line))
 		}
 	}
 	return out

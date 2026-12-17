@@ -86,12 +86,21 @@ final class CaseLaunches {
         List<String> testIds = new ArrayList<>();
         CoverageTools.@Nullable Jacoco jacoco = null;
         for (TestPick.Launch launch : launches) {
-            Map<String, Object> action = testAction(a, launch, new ArrayList<>(common));
+            Map<String, Object> action = testAction(a, pick, launch, new ArrayList<>(common));
             out.add(action);
+            if (pick.coverage && jacoco == null) jacoco = Coverage.jacoco(a.seams.resolutions(), m);
             if (pick.coverage || pick.debug != null) {
-                if (pick.coverage && jacoco == null) jacoco = Coverage.jacoco(a.seams.resolutions(), m);
                 underAgents(action, m, pick, jacoco);
                 testIds.add(J.str(action, "id"));
+            }
+            if (pick.given) {
+                // The whole suite the selection is of, as the same request plans it: jkd keys it,
+                // and a red run of the selection holds it red.
+                TestPick whole = pick.whole(launch);
+                TestPick.Launch wl = whole.launchOf(m, launch);
+                Map<String, Object> w = testAction(a, whole, wl, new ArrayList<>(common));
+                if (whole.coverage || whole.debug != null) underAgents(w, m, whole, jacoco);
+                J.map(action, "tests").put("whole", w);
             }
         }
         if (pick.coverage && jacoco != null && !testIds.isEmpty()) {
@@ -190,10 +199,9 @@ final class CaseLaunches {
             "**/node_modules/**");
 
     /** One launch's test action over {@code ins} (the inputs every launch shares, copied). */
-    private static Map<String, Object> testAction(MemberActions a, TestPick.Launch launch, List<Object> ins)
-            throws IOException {
+    private static Map<String, Object> testAction(
+            MemberActions a, TestPick pick, TestPick.Launch launch, List<Object> ins) throws IOException {
         Members.Member m = a.m;
-        TestPick pick = a.seams.picked().pick();
         String testId = a.prefix + "java:test" + launch.suffix();
         String resultsDir = "test-results" + launch.suffix();
         // What the tests read besides their classes: the caller's variables by name (keyed by
@@ -270,9 +278,10 @@ final class CaseLaunches {
                 J.list(
                         J.obj("output", Planner.LIVE_RESULTS, "format", Planner.REPORT_FORMAT),
                         J.obj("output", "test-results", "format", Planner.REPORT_FORMAT)),
-                // A selection answers only itself; red, it holds the whole suite red too.
+                // A selection answers only itself; red, it holds the whole suite red too (the
+                // whole suite's action is added under "whole" by plan).
                 "tests",
-                J.obj("results", "native", "selection", pick.given ? true : null));
+                J.obj("results", "native"));
     }
 
     private static Map<String, Object> testKey(

@@ -431,6 +431,24 @@ func TestGoRedRerunHoldsTheKeyRed(t *testing.T) {
 		}},
 		{"--rerun", nil},
 		{"-F", nil},
+		// A red selection run fresh holds the whole suite red and fresh: go's cache does not
+		// answer the next plain run's packages.
+		{"a red selection --rerun", []step{
+			{[]string{"test"}, false, false, 0, true, true},
+			{[]string{"test"}, false, false, 0, false, false},
+			{[]string{"test", "-S", "./red/...", "--rerun"}, true, false, 4, true, false},
+			{[]string{"test"}, true, false, 4, true, true},
+			{[]string{"test"}, false, false, 0, true, true},
+			{[]string{"test"}, false, false, 0, false, false},
+		}},
+		// After the whole suite went red running fresh, a selection runs fresh too: go's cache
+		// does not answer it from its pass before.
+		{"a selection after a red --rerun", []step{
+			{[]string{"test"}, false, false, 0, true, true},
+			{[]string{"test", "-S", "./red/..."}, false, false, 0, false, false}, // go's cache
+			{[]string{"test", "--rerun"}, true, false, 4, true, true},
+			{[]string{"test", "-S", "./red/..."}, true, false, 4, true, false},
+		}},
 	} {
 		if c.steps == nil {
 			c.steps = []step{

@@ -443,6 +443,16 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 		default:
 			v.bad(a.ID, "tests.results %q (neutral or native)", t.Results)
 		}
+		if w := t.Whole; w != nil {
+			switch {
+			case w.ID != a.ID || w.Member != a.Member || w.Kind != a.Kind:
+				v.bad(a.ID, "tests.whole is another action (%s, member %s, kind %s): it must be this one over the whole suite", w.ID, w.Member, w.Kind)
+			case w.Tests == nil || w.Tests.Whole != nil:
+				v.bad(a.ID, "tests.whole must run tests, and select none")
+			default:
+				v.one(w, mine, outputsOf, kinds, pools)
+			}
+		}
 	}
 }
 

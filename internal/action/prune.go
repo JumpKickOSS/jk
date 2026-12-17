@@ -3,7 +3,6 @@ package action
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -87,7 +86,7 @@ type PruneReport struct {
 	SweptTemps     int   // staging files a killed writer left
 	FinalBytes     int64 // records, pointers and blobs left; may exceed the budget under the grace
 	ReadSets       int   // read-set files no record leads to any more (reads/), past the grace
-	LastRuns       int   // last-run and suite files no record leads to any more (last/, suites/), past the grace
+	LastRuns       int   // last-run and suite files unused for the action window (last/, suites/)
 }
 
 type pruneBlob struct {
@@ -319,7 +318,7 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		}
 	}
 	rep.ReadSets = ev.sweepReadSets(entries)
-	rep.LastRuns = ev.sweepLastRuns(entries)
+	rep.LastRuns = ev.sweepLastRuns()
 	rep.FinalBytes = used
 	return rep, nil
 }
@@ -359,61 +358,38 @@ func (ev *evictor) sweepReadSets(entries []*pruneEntry) int {
 	return n
 }
 
-// sweepLastRuns removes the last-run files (last/<aa>/<key>.json) of stable keys no record left
-// names (its key or Record.ReadsOf), then the suite files (suites/) whose stable key has no
-// last-run file left, each once past the grace. A last run without a record answers nothing: a
-// lookup without one runs the tests, as one whose last run was not kept does.
-func (ev *evictor) sweepLastRuns(entries []*pruneEntry) int {
-	alive := map[string]bool{}
-	for _, e := range entries {
-		if e.deleted {
-			continue
-		}
-		alive[e.key.String()+".json"] = true
-		if !e.readsOf.IsZero() {
-			alive[e.readsOf.String()+".json"] = true
-		}
+// sweepLastRuns removes the last-run files (last/<aa>/<key>.json) and the suite files (suites/)
+// unused for the action window, as the age policy takes records: a red last run is not forgotten
+// sooner than a green one, nor kept by its record alone. A last run that answers is used
+// (Cache.UsedLastRun); one whose record went first makes its next lookup run the tests and say so.
+func (ev *evictor) sweepLastRuns() int {
+	window := ev.p.ActionWindow
+	if window <= 0 {
+		return 0
 	}
+	window = max(window, ev.p.Grace)
 	n := 0
-	old := func(de fs.DirEntry) bool {
-		fi, err := de.Info()
-		return err == nil && ev.now.Sub(fi.ModTime()) >= ev.p.Grace
-	}
-	remove := func(path string) {
-		if !ev.p.DryRun {
-			if err := os.Remove(path); err != nil {
-				return
-			}
-		}
-		n++
-	}
-	root := filepath.Join(ev.c.local.root, "last")
-	_ = filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
-		if err != nil || de.IsDir() || alive[de.Name()] || !old(de) {
-			return nil
-		}
-		remove(path)
-		return nil
-	})
-	suites := filepath.Join(ev.c.local.root, "suites")
-	_ = filepath.WalkDir(suites, func(path string, de fs.DirEntry, err error) error {
-		if err != nil || de.IsDir() || !old(de) {
-			return nil
-		}
-		main, _, _ := strings.Cut(de.Name(), ".json")
-		b, rerr := os.ReadFile(filepath.Join(filepath.Dir(path), main+".json"))
-		var r SuiteRun
-		if rerr == nil && json.Unmarshal(b, &r) == nil {
-			if _, err := os.Stat(ev.c.local.lastRunPath(r.Key)); err == nil {
+	for _, dir := range []string{"last", "suites"} {
+		root := filepath.Join(ev.c.local.root, dir)
+		_ = filepath.WalkDir(root, func(path string, de fs.DirEntry, err error) error {
+			if err != nil || de.IsDir() {
 				return nil
 			}
+			fi, err := de.Info()
+			if err != nil || ev.now.Sub(fi.ModTime()) < window {
+				return nil
+			}
+			if !ev.p.DryRun {
+				if err := os.Remove(path); err != nil {
+					return nil
+				}
+			}
+			n++
+			return nil
+		})
+		if !ev.p.DryRun {
+			pruneEmptyDirs(root)
 		}
-		remove(path)
-		return nil
-	})
-	if !ev.p.DryRun {
-		pruneEmptyDirs(root)
-		pruneEmptyDirs(suites)
 	}
 	return n
 }

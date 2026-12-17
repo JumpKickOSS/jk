@@ -1078,7 +1078,11 @@ second run; `TestJavaFirstTestAfterBuildReplays`, `TestReadsKeyTheFirstRun`). A 
 answered by its newest run alone (`action.LastRun`, `internal/pack/lastrun.go`): jkd keeps beside
 the records how the last run under each planned key ended, and replays only a green, kept run whose
 reads hold now, so a plain `jk test` says what `jk test --rerun` would; an environment seen before
-runs again (`TestJavaNewestRunAnswers`). Such a result reaches other machines through the remote cache (branch
+runs again (`TestJavaNewestRunAnswers`). A selection's action carries its whole suite's
+(`TestReporting.whole`), which jkd keys and never runs: the selection answers only while that key's
+last run is not red, and a red selection holds it red (and fresh, when it ran past the tool's
+cache). With no last run of its own a machine takes the remote's result under the planned key,
+then over its read sets. Such a result reaches other machines through the remote cache (branch
 `gofix2`, JK-E9FP5): a read set fit to leave the machine (workspace-relative files, no
 credential-named or `.env` variable, a set variable only under the team's key seed) uploads as one
 of eight write-once slot records of the planned key, beside its result; a machine that misses

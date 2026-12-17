@@ -884,9 +884,9 @@
             "type": "string"
           }
         },
-        "selection": {
-          "description": "The action runs a selection of its member's tests (a container, a case, a tag): a red run of it holds the whole suite red until a run of the whole suite passes; a green one answers only this selection.",
-          "type": "boolean"
+        "whole": {
+          "description": "Set when the action runs a selection of its member's tests (a container, a case, a tag): the action the same request plans for the whole suite the selection is of (same id, no tests.whole of its own). jkd keys it and never runs it: the selection is answered from the cache only while the whole suite's last run on these inputs is not red, and a red run of the selection holds that key red until a run of the whole suite passes.",
+          "$ref": "#/$defs/Action"
         }
       },
       "required": [

@@ -107,6 +107,11 @@ func TestTestSelection(t *testing.T) {
 				if !slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "selection" }) {
 					t.Fatalf("the selection is not keyed: %+v", ta.Key.Material)
 				}
+				// It carries its whole suite: the same script with nothing selected.
+				w := ta.Tests.Whole
+				if w == nil || w.ID != ta.ID || slices.ContainsFunc(w.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "selection" }) {
+					t.Fatalf("the selection's whole suite: %+v", w)
+				}
 			}
 			if !slices.Equal(res.AppliedTests, c.applied) {
 				t.Fatalf("applied %v, want %v", res.AppliedTests, c.applied)

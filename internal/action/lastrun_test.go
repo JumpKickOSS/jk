@@ -59,34 +59,68 @@ func TestLastRunIsReplaced(t *testing.T) {
 
 // TestPruneSweepsLastRunsNoRecordLeadsTo: past the grace, a last run whose stable key no record
 // names goes, and a suite whose last run went goes with it; one a record names stays.
-func TestPruneSweepsLastRunsNoRecordLeadsTo(t *testing.T) {
+// A last run, red or green, lives as long as the age policy keeps records, whether or not a
+// record remains: a red one forgotten sooner would let an older green answer.
+func TestPruneSweepsLastRunsByAge(t *testing.T) {
 	ctx := context.Background()
+	cases := []struct {
+		name   string
+		age    time.Duration
+		window time.Duration
+		swept  bool
+	}{
+		{"red, no record, two days old", 48 * time.Hour, 30 * 24 * time.Hour, false},
+		{"past the window", 31 * 24 * time.Hour, 30 * 24 * time.Hour, true},
+		{"no window", 400 * 24 * time.Hour, 0, false},
+		{"inside the grace", 2 * time.Hour, time.Minute, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newLastRunCache(t)
+			var k Key
+			k[0] = 9
+			if err := c.SetLastRun(k, LastRun{Red: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.SetSuite("s", SuiteRun{Key: k}); err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().Add(-tc.age)
+			for _, p := range []string{c.local.lastRunPath(k), c.local.suitePath("s")} {
+				if err := os.Chtimes(p, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rep, err := c.Prune(ctx, Policy{Grace: 3 * time.Hour, ActionWindow: tc.window})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, kept := c.LastRun(k)
+			_, suite := c.Suite("s")
+			if kept == tc.swept || suite == tc.swept {
+				t.Errorf("last run kept %v, suite kept %v (%d swept); want swept %v", kept, suite, rep.LastRuns, tc.swept)
+			}
+		})
+	}
+}
+
+// A last run that answers is kept by its use, not its writing.
+func TestUsedLastRunKeepsIt(t *testing.T) {
 	c := newLastRunCache(t)
-	var orphan Key
-	orphan[0] = 9
-	if err := c.SetLastRun(orphan, LastRun{Red: true}); err != nil {
+	var k Key
+	k[0] = 7
+	if err := c.SetLastRun(k, LastRun{Kept: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetSuite("s", SuiteRun{Key: orphan}); err != nil {
+	old := time.Now().Add(-40 * 24 * time.Hour)
+	if err := os.Chtimes(c.local.lastRunPath(k), old, old); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-48 * time.Hour)
-	for _, p := range []string{c.local.lastRunPath(orphan), c.local.suitePath("s")} {
-		if err := os.Chtimes(p, old, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rep, err := c.Prune(ctx, Policy{Grace: time.Hour})
-	if err != nil {
+	c.UsedLastRun(k)
+	if _, err := c.Prune(context.Background(), Policy{Grace: time.Hour, ActionWindow: 30 * 24 * time.Hour}); err != nil {
 		t.Fatal(err)
 	}
-	if rep.LastRuns != 2 {
-		t.Errorf("swept %d last-run and suite files, want 2", rep.LastRuns)
-	}
-	if _, ok := c.LastRun(orphan); ok {
-		t.Error("the orphan last run stayed")
-	}
-	if _, ok := c.Suite("s"); ok {
-		t.Error("the orphan suite stayed")
+	if _, ok := c.LastRun(k); !ok {
+		t.Error("a last run used now was swept")
 	}
 }
