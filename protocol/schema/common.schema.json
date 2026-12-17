@@ -34,7 +34,7 @@
       "pattern": "^[a-z][a-z0-9-]*(:[a-z0-9][a-z0-9._-]*)+$"
     },
     "Member": {
-      "description": "A workspace member, by its directory relative to the workspace root with forward slashes and no trailing slash; \".\" is the root (or the only project). Never empty, so an omitted member is never confused with the root.",
+      "description": "A workspace member, by its directory relative to the workspace root with forward slashes and no trailing slash; \".\" is the root (or the only project); a member included from outside the workspace (a project a member builds from source) is \"@<name>\", or \"@<name>/<its id>\" for a member of an included workspace. Never empty, so an omitted member is never confused with the root.",
       "type": "string",
       "pattern": "^(\\.|[^/.][^\\\\]*[^/\\\\]|[^/.\\\\])$"
     },

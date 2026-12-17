@@ -209,7 +209,7 @@ func depsMembers(w *workspace.Workspace, loc workspace.Location, specs []string)
 			asked = append(asked, ids...)
 		}
 	}
-	members, _, err := packMembers(w, w.Graph().Closure(asked), func(protocol.JobEvent) {})
+	members, _, err := packMembers(w, withIncluded(w, w.Graph().Closure(asked)), func(protocol.JobEvent) {})
 	if err != nil {
 		return nil, nil, err
 	}

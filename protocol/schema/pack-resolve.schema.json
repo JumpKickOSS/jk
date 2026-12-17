@@ -91,10 +91,35 @@
             "$ref": "common.schema.json#/$defs/PackName"
           },
           "description": "The packs with a part in the member, the one that plans it first."
+        },
+        "included": {
+          "type": "boolean",
+          "description": "A member from outside the workspace that a member builds from source (member/read's includes): its id starts with '@', and it is never selected or tested on its own."
         }
       },
       "required": [
         "member",
+        "dir"
+      ],
+      "additionalProperties": false
+    },
+    "Include": {
+      "description": "A project outside the workspace that a member builds from source.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The included members' id stem: the project's root is '@<name>', a member of an included workspace '@<name>/<its id>'. Two includes of one name and different directories are an error."
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The project's absolute directory, holding a jk.toml: a project or a workspace."
+        }
+      },
+      "required": [
+        "name",
         "dir"
       ],
       "additionalProperties": false
@@ -263,6 +288,13 @@
             "$ref": "#/$defs/SourceFilter"
           },
           "description": "Filters narrowing sourceRoots: a file of the member under a root whose filters leave it out (and that no other root takes) no build compiles, as one under no root (a build's declared source excludes). Read only beside sourceRoots."
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Include"
+          },
+          "description": "Projects outside the workspace that the member builds from source. jkd loads each as included members of this workspace (a workspace's every member), lists them in the next member/read's workspace with included set, and reads the member again; the pack then names them in dependsOn as it names a sibling."
         },
         "diagnostics": {
           "type": "array",

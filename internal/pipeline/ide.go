@@ -112,14 +112,26 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 	for round := 0; ; round++ {
 		plan, err := mgr.Plan(ctx, *req)
 		var pe *pack.PlanError
-		if err == nil || round > 8 || !errors.As(err, &pe) || len(pe.Missing) == 0 {
+		if err == nil || round > 8 || !errors.As(err, &pe) || len(pe.Missing) == 0 && len(pe.Includes) == 0 {
 			return plan, err
 		}
 		var ids []string
 		for _, m := range req.Members {
 			ids = append(ids, m.ID)
 		}
-		members, _, err2 := packMembers(w, w.Graph().Closure(append(ids, pe.Missing...)), func(protocol.JobEvent) {})
+		if len(pe.Includes) > 0 {
+			// Projects a member builds from source: read and resolved with it, for this answer
+			// (a build keeps them for the workspace's next jobs).
+			w2, err2 := w.Include(pe.Includes, workspace.LoadOptions{Claims: w.Claims})
+			if err2 != nil {
+				return nil, err2
+			}
+			w = w2
+			if req.Locks != nil {
+				_, req.Locks, req.ResolveModes = readLockState(w, false)
+			}
+		}
+		members, _, err2 := packMembers(w, withIncluded(w, w.Graph().Closure(append(ids, pe.Missing...))), func(protocol.JobEvent) {})
 		if err2 != nil {
 			return nil, err2
 		}

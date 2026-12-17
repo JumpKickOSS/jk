@@ -17,6 +17,31 @@ A package is `group:artifact` (`org.slf4j:slf4j-api`), or the artifact alone whe
 platform's BOM can manage it. Scopes: `main`, `test` (`[java.test-dependencies]`), `runtime`,
 `provided`, `processor`. A workspace's shared versions live in `[workspace.java.dependencies]`.
 
+## Another project's source
+
+A dependency can be another jk project on disk, outside the workspace, built from its source:
+
+```toml
+[java.dependencies]
+lib = { path = "../lib" }
+```
+
+jk includes that project in the build as `@lib`: it compiles and jars it as it does a member,
+through the same cache (an edit to its source rebuilds it; nothing changed, nothing runs), never
+runs its tests, and writes nothing into its directory (its outputs are under `target/@lib/`).
+Its dependencies join yours as a workspace sibling's do: a version only it asks for is a floor your
+graph may raise, and two exact pins that disagree fail the resolve naming both. A published
+dependency that asks for the project's `group:artifact` gets the source build instead. The lock
+holds a section for `@lib`, so a frozen build resolves nothing; edit its `jk.toml` and the next
+build relocks.
+
+| Failure | What to do |
+|---|---|
+| `lib = { path = "../lib" }: /abs/lib is no directory` | put the project there or correct the path (a frozen build with the project gone says the same) |
+| `… holds no jk.toml` | the path names a jk project: `jk import` there makes one of a Maven or Gradle build |
+| `… names member core of this workspace: write core.workspace = true` | a member is a workspace edge, not a path |
+| `two projects are included as lib: …` | two path dependencies of one name name two directories: rename one key |
+
 ## Editing
 
 | Shell | MCP | What |
@@ -140,7 +165,8 @@ resolution, and its id would land in every lock row's `source`.
 
 - `jk update` is not tested end to end: the offline fixtures have no newer version, so the
   manifest-pin and update-list paths are untested (`docs/plan.md`, "The Java pack's reach").
-- No git or path dependencies.
+- No git dependencies. A path dependency is a jk project; a Maven or Gradle build is not built
+  from source (`jk import` it first).
 - `jk repo login <id>` needs `--url` unless the id is a host. No `jk auth` (forge tokens), no
   `repo search` or `repo refresh`.
 - An import's pins are not raised against a solve.

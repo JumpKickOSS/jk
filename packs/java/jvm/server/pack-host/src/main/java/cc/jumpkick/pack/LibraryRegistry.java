@@ -13,7 +13,9 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -97,11 +99,14 @@ final class LibraryRegistry {
             String after = contentDigest();
             String from = needed ? retried : before;
             Map<String, Object> out = new LinkedHashMap<>(read);
+            // Beside what the answer says it read already (a path dependency's manifest).
+            List<Object> files = new ArrayList<>(J.strs(J.map(read, "reads"), "files"));
+            files.add(path);
             out.put(
                     "reads",
                     J.obj(
                             "files",
-                            J.list(path),
+                            files,
                             "digests",
                             after != null && after.equals(from) ? J.obj(path, "sha256:" + after) : null));
             return out;

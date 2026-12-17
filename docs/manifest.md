@@ -127,12 +127,37 @@ sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 |---|---|
 | `[java] version` | the Java level, the member's toolchain request (`version = { workspace = true }` inherits the root's) |
 | `[java] group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | keys of `[java]` |
-| every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables |
+| every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables; an entry is a version, a table, `{ workspace = true }` or `{ path = "../lib" }` (below) |
 | `[java.javac]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.train]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]` | sub-tables |
 | `[java.<plugin-id>]` | each JVM build plugin's table: `[java.intellij]`, `[java.protobuf]`, `[java.spring-boot]`, `[java.quarkus]`, … |
 | `[workspace.java.dependencies]` | the workspace's version catalog |
 | `[profiles.<name>.java]` | a profile's `javac` and `jvm-args` |
 | `[java.test]`, `[java.publish]`, `[java.format]` | the pack's halves of the split tables, below |
+
+### Dependencies built from source
+
+A dependency may be another jk project's source instead of a published artifact:
+
+```toml
+[java.dependencies]
+lib = { path = "../lib" }   # a jk project (or workspace) outside this workspace
+```
+
+The path is relative to the `jk.toml` that writes it and names a directory holding a `jk.toml`.
+The pack never builds it itself: member/read names it in `includes`, and jkd includes it in the
+workspace (`protocol.Include`, `workspace.Include`): the project's root becomes the member
+`@lib` (an included workspace's members `@lib/<id>`), outside every default selection, its
+outputs under this workspace's output tree (`target/@lib/`; nothing is written into its own),
+read with its own root's tables and none of this workspace's. The member reading it again finds it
+in `workspace` (`included = true`) and depends on it as on a sibling: its classes and jar come
+from actions keyed on its sources like any member's, its non-optional dependencies join the
+member's solve (by the rules of a sibling's: a version only it declares is a floor the member's
+graph may raise; two exact pins that disagree are the solver's error), its `group:artifact` is
+served by it wherever a published POM asks for it, and it has a section of its own in the
+workspace's `jk-lock.toml` (`"@lib" = '''…'''`). A plan keeps of it only what the workspace's own
+members consume: its tests never run. A path that names a member of the workspace is refused
+(write `workspace = true`), as are a directory that is absent and one with no `jk.toml`, before
+anything resolves, so a frozen build with the project gone fails naming the path.
 
 ### The platforms a lock covers
 

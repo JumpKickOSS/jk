@@ -112,6 +112,9 @@ final class Members {
 
     private final Map<String, Member> byId = new ConcurrentHashMap<>();
 
+    /** The members whose last read met a path dependency ({@link SourceDeps}). */
+    private final Set<String> withSources = ConcurrentHashMap.newKeySet();
+
     /** The directories of the workspace's front-end members (the node pack's), as member/read listed them. */
     private final Set<Path> frontEndDirs = ConcurrentHashMap.newKeySet();
 
@@ -436,7 +439,10 @@ final class Members {
                 && !st.isEmpty()
                 && J.maps(result, "diagnostics").isEmpty()
                 && LibraryRegistry.stillAsRead(result)
-                && m.build().plugins().isEmpty()) answers.put(id, new Answer(params, st, m, result));
+                && m.build().plugins().isEmpty()
+                // A member with path dependencies is read anew each time too: its answer depends
+                // on whether each project is there, which the manifests' stamp does not cover.
+                && !withSources.contains(id)) answers.put(id, new Answer(params, st, m, result));
         else answers.remove(id);
         return result;
     }
@@ -513,14 +519,16 @@ final class Members {
                 JkBuild[] read = registry.reading(J.bool(p, "offline"), () -> {
                     String flat = Manifests.flatText(toml);
                     // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
-                    String text = id.equals(".") && Manifests.listsItself(dir)
+                    String text = SourceDeps.ownId(id).equals(".") && Manifests.listsItself(dir)
                             ? ManifestTranslation.withoutMemberList(flat)
                             : flat;
                     JkBuild l = JkBuildParser.parseLocal(text, toml);
                     String prefix = inheritedFromRoot(l, p, pack, rootPack);
                     JkBuild b = prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml);
                     // The root's profiles, suites, [publish], image registry and env scope.
-                    return new JkBuild[] {l, RootInheritance.apply(b, RootInheritance.rootModel(id, dir), dir)};
+                    return new JkBuild[] {
+                        l, RootInheritance.apply(b, RootInheritance.rootModel(SourceDeps.ownId(id), dir), dir)
+                    };
                 });
                 local = read[0];
                 build = read[1];
@@ -553,8 +561,16 @@ final class Members {
                                     location(e, toml))));
         }
         noteFrontEnds(p);
+        // Path dependencies: an included member's become workspace edges onto it; the others are
+        // asked for (includes) or refused.
+        SourceDeps.Read sources = SourceDeps.apply(id, p, dir, local, build);
+        if (sources.reads().isEmpty()) withSources.remove(id);
+        else withSources.add(id);
+        local = sources.local();
+        build = sources.build();
         Edges edges = edges(id, p, local);
         List<Object> diags = edges.diags();
+        diags.addAll(sources.diags());
         Set<String> mainSiblings = edges.mainSiblings();
         Set<String> testSiblings = edges.testSiblings();
         testSiblings.removeAll(mainSiblings);
@@ -600,6 +616,8 @@ final class Members {
                                 TestJdk.request(m)),
                 "sourceRoots", sourceRoots(m),
                 "sourceFilters", sourceFilters(m),
+                "includes", sources.includes(),
+                "reads", sources.reads().isEmpty() ? null : J.obj("files", sources.reads()),
                 "section",
                         J.obj(
                                 "group", m.project().group(),
@@ -778,7 +796,7 @@ final class Members {
                             "manifestKey", e.getKey().tomlSection() + "." + d.library()));
                     continue;
                 }
-                if (d.isGit() || d.isPath() || d.isFile()) {
+                if (d.isGit() || d.isFile()) {
                     diags.add(J.obj(
                             "severity", "warning",
                             "message",

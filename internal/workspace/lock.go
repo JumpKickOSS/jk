@@ -398,6 +398,11 @@ func (w *Workspace) LockInputs() map[string]string {
 			if m.Manifest != nil {
 				h.addJSON(m.Manifest.PackTables(p))
 			}
+			if f := m.From; f != nil && f.Manifest != nil && f.Manifest != m.Manifest {
+				// An included member inherits from its own root, which no other entry covers.
+				h.add("included-root")
+				h.addJSON(f.Manifest.PackTables(p))
+			}
 			for _, n := range m.Native {
 				if n.Pack == p && n.Digest != "" {
 					h.add("native", n.File, n.Role, n.Digest)

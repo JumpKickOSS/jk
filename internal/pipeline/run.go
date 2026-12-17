@@ -204,11 +204,12 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if err != nil {
 		return configFailure(emit, err), nil
 	}
-	ids := w.Graph().Closure(picked)
+	ids := withIncluded(w, w.Graph().Closure(picked))
 	var want []string // the members whose actions the plan keeps, with what they consume
 	if req.MembersOnly && len(req.Members) > 0 {
 		want = picked
 	}
+	wanted := func() []string { return wantOwn(w, ids, want) }
 	if len(restrict) > 0 {
 		t := protocol.TestSelection{}
 		if req.Tests != nil {
@@ -280,13 +281,35 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// jk lock -F asks every pack again: no resolution is answered from the plan cache.
 		plan, err = mgr.Plan(ctx, pack.PlanRequest{Verb: verb, Members: members, Request: &req, Bind: bind,
 			Locks: locks, ResolveModes: modes, Update: req.Update, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
-			NoCache: verb == "lock" && req.Force, Early: early, Want: want})
+			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
 			continue
 		}
 		var pe *pack.PlanError
+		if err != nil && round <= 8 && errors.As(err, &pe) && len(pe.Includes) > 0 {
+			// A member builds a project outside the workspace from source: include it, and plan
+			// again with its members, the lock read for the workspace that holds them.
+			w2, err2 := p.include(e, w, pe.Includes)
+			if err2 != nil {
+				return configFailure(emit, err2), nil
+			}
+			w, r.w = w2, w2
+			ids = withIncluded(w, ids)
+			if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
+				return configFailure(emit, err2), nil
+			}
+			ls, locks, modes = readLockState(w, req.FreshenLock || len(req.Update) > 0)
+			ls.replace = verb == "lock"
+			if verb == "lock" {
+				relock(modes)
+			}
+			if ls.lock != nil {
+				bind.pins = ls.lock.Toolchains
+			}
+			continue
+		}
 		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.fetchStaged(pe.Planned) {
 			// The same, when the pack said an error about it: a member's tests held to a JDK range
 			// nothing installed is in (the error is the pack's word for "unbound"; bound, it goes).
@@ -441,6 +464,50 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		out.Run = cmd
 	}
 	return out, nil
+}
+
+// withIncluded is ids and every member w included from outside it (workspace.Include): a project
+// is included only because a member builds it from source, and the plan reads and resolves it
+// with them. What of it runs is what a member consumes (wantOwn).
+func withIncluded(w *workspace.Workspace, ids []string) []string {
+	out := slices.Clone(ids)
+	for _, id := range w.IncludedIDs() {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// wantOwn is the plan's Want: want when the request narrowed it, else, when the plan holds
+// included members, every planned member of the workspace's own, so an included project builds
+// only what they consume (its compile and jar, never its tests); nil (everything) otherwise.
+func wantOwn(w *workspace.Workspace, ids, want []string) []string {
+	if len(want) > 0 || len(w.IncludedIDs()) == 0 {
+		return want
+	}
+	var own []string
+	for _, id := range ids {
+		if !workspace.IsIncluded(id) {
+			own = append(own, id)
+		}
+	}
+	return own
+}
+
+// include is w with incs included (workspace.Include), kept as e's workspace while e still holds
+// w, so the next job starts with them.
+func (p *Pipeline) include(e *wsEntry, w *workspace.Workspace, incs []protocol.Include) (*workspace.Workspace, error) {
+	w2, err := w.Include(incs, workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers})
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	if e.w == w {
+		e.w = w2
+	}
+	e.mu.Unlock()
+	return w2, nil
 }
 
 // probeWindows learns, off the job's path, the racy window of the file systems of the workspace's

@@ -6,6 +6,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **Path dependencies**: `lib = { path = "../lib" }` in `[java.dependencies]` builds another jk
+  project outside the workspace from its source. jkd includes it in the workspace as `@lib`
+  (member/read's new `includes`; `workspace.Include`): compiled and jarred through the same
+  actions and cache as a member, its tests never run, its outputs under `target/@lib/`, its
+  dependencies in the member's solve as a sibling's, its own section in `jk-lock.toml`. A missing
+  directory, one without a `jk.toml`, and a path onto a workspace member are refused naming the
+  fix. Nothing to regenerate unless a project declares one: its next build relocks.
 - **A third-party build plugin may be pinned by Maven coordinate** (`[java.plugins] hello = {
   coordinate = "com.example:hello-plugin:0.1.0", sha256 = "…" }`): fetched at the pinned bytes only,
   trusted by them (`jk trust plugin sha256:…`, as a path pin), and locked with its closure. Every

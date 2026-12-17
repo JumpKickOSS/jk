@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"time"
 
@@ -187,4 +188,20 @@ func (f *Fingerprint) Changed() (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// mergePrints is one fingerprint of what a and b stamped (a workspace and a project it
+// included), taken at the earlier of their times.
+func mergePrints(a, b *Fingerprint) (*Fingerprint, error) {
+	if a == nil {
+		return b, nil
+	}
+	if b == nil {
+		return a, nil
+	}
+	taken := a.taken
+	if b.taken.Before(taken) {
+		taken = b.taken
+	}
+	return stamp(taken, append(slices.Clone(a.entries), b.entries...), nil, nil)
 }

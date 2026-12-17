@@ -153,6 +153,11 @@ type PlanError struct {
 	// Missing are members a planned member depends on (by its pack's member/read) that the
 	// request did not include; a caller may plan again with them added.
 	Missing []string
+	// Includes are projects outside the workspace that planned members build from source
+	// (member/read's includes) and the workspace does not hold yet: a caller includes them
+	// (workspace.Include) and plans again with their members added. Planning stopped after the
+	// reads.
+	Includes []protocol.Include
 	// Planned is the plan the packs answered when they planned actions but said an error (a
 	// member's tests need a JDK nothing installed satisfies): a caller that can still bind what
 	// the error is about (a toolchain role staged until its stage runs) reads which stages the
@@ -168,6 +173,9 @@ func (e *PlanError) Error() string {
 		}
 	}
 	parts = append(parts, e.Problems...)
+	for _, in := range e.Includes {
+		parts = append(parts, "a member builds "+in.Dir+" from source, which this request does not include")
+	}
 	return "plan: " + strings.Join(parts, "; ")
 }
 
@@ -344,6 +352,11 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		pm := plan.Members[mem.ID]
 		pm.Read = r
 		plan.Members[mem.ID] = pm
+	}
+	// A member builds a project outside the workspace from source: the caller includes it in the
+	// workspace and plans again (the members read again list it, and name it in dependsOn).
+	if incs := newIncludes(req.Members, plan.Members); len(incs) > 0 && !hasErrors(plan.Diagnostics) {
+		return nil, &PlanError{Includes: incs, Diagnostics: plan.Diagnostics}
 	}
 	if req.ReadOnly {
 		if hasErrors(plan.Diagnostics) {
@@ -781,6 +794,27 @@ func planRounds(packs []string, byPack map[string][]string, deps map[string][]st
 
 func (m *Manager) outDir(member string) string {
 	return filepath.Join(m.cfg.OutputRoot, filepath.FromSlash(member))
+}
+
+// newIncludes is the includes the members read ask for that their workspace does not hold, by
+// directory, in member order.
+func newIncludes(members []Member, read map[string]PlannedMember) []protocol.Include {
+	have := map[string]bool{}
+	for _, mem := range members {
+		for _, o := range mem.Workspace {
+			have[filepath.Clean(o.Dir)] = true
+		}
+	}
+	var out []protocol.Include
+	for _, mem := range members {
+		for _, in := range read[mem.ID].Read.Includes {
+			if d := filepath.Clean(in.Dir); !have[d] {
+				have[d] = true
+				out = append(out, in)
+			}
+		}
+	}
+	return out
 }
 
 func packEvents(f func(string, protocol.PackEventParams), pack string) func(protocol.PackEventParams) {

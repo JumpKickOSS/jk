@@ -427,7 +427,7 @@ func init() {
 		(*Signature)(nil), "Signature", (*ToolchainPin)(nil), "ToolchainPin",
 		(*CatalogParams)(nil), "CatalogParams", (*CatalogResult)(nil), "CatalogResult")
 	register(sResolve, (*MemberReadParams)(nil), "MemberReadParams", (*MemberReadResult)(nil), "MemberReadResult",
-		(*WorkspaceMember)(nil), "WorkspaceMember",
+		(*WorkspaceMember)(nil), "WorkspaceMember", (*Include)(nil), "Include",
 		(*WorkspaceMembersParams)(nil), "WorkspaceMembersParams", (*WorkspaceMembersResult)(nil), "WorkspaceMembersResult",
 		(*ToolResolveParams)(nil), "ToolResolveParams", (*ToolResolveResult)(nil), "ToolResolveResult",
 		(*ToolchainRequest)(nil), "ToolchainRequest", (*SourceFilter)(nil), "SourceFilter",

@@ -744,6 +744,10 @@ type WorkspaceMember struct {
 	Name   string   `json:"name,omitempty"`
 	Dir    string   `json:"dir"`
 	Packs  []string `json:"packs,omitempty"`
+	// Included marks a member from outside the workspace that a member builds from source
+	// (MemberReadResult.Includes): its id starts with "@" and it is never selected or tested on
+	// its own; its actions run when a member consumes them.
+	Included bool `json:"included,omitempty"`
 }
 
 // WorkspaceMembersParams: workspace/members. jkd asks it of the pack whose native workspace file
@@ -821,9 +825,24 @@ type MemberReadResult struct {
 	// whoever built the member and whenever (a build's declared source excludes). Read only
 	// beside SourceRoots.
 	SourceFilters []SourceFilter `json:"sourceFilters,omitempty"`
-	Diagnostics   []Diagnostic   `json:"diagnostics,omitempty"`
+	// Includes are projects outside the workspace that the member builds from source. jkd loads
+	// each as included members of this workspace (a workspace's every member), lists them in the
+	// next member/read's Workspace with Included set, and reads the member again; the pack then
+	// names them in DependsOn as it names a sibling.
+	Includes    []Include    `json:"includes,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 	// Reads is what the answer read beyond its request, for the plan cache.
 	Reads *PlanReads `json:"reads,omitempty"`
+}
+
+// Include is a project outside the workspace that a member builds from source.
+type Include struct {
+	// Name is the included members' id stem: the project's root is "@<name>", a member of an
+	// included workspace "@<name>/<its id>". Two includes of one name and different directories
+	// are an error.
+	Name string `json:"name"`
+	// Dir is the project's absolute directory, holding a jk.toml: a project or a workspace.
+	Dir string `json:"dir"`
 }
 
 // SourceFilter is which files of one source root a member's builds compile. Root is one of

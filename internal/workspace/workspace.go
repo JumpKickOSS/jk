@@ -45,6 +45,9 @@ type Member struct {
 	Toolchains []MemberToolchain
 	// Uses is the members whose outputs it consumes, resolved to ids.
 	Uses []MemberUse
+	// From is where an included member came from (Workspace.Include); nil for the workspace's
+	// own members.
+	From *Included
 }
 
 // NativeMatch is a native file found in a member directory.
@@ -137,8 +140,20 @@ func (w *Workspace) Members() []*Member { return slices.Clone(w.members) }
 // Member is the member with this id, or nil.
 func (w *Workspace) Member(id string) *Member { return w.byID[id] }
 
-// IDs is every member id in declared order.
+// IDs is every id of the workspace's own members in declared order: what a verb selects with
+// no -m. Included members (IncludedIDs) are not among them.
 func (w *Workspace) IDs() []string {
+	out := make([]string, 0, len(w.members))
+	for _, m := range w.members {
+		if m.From == nil {
+			out = append(out, m.ID)
+		}
+	}
+	return out
+}
+
+// allIDs is every member's id, included ones last.
+func (w *Workspace) allIDs() []string {
 	out := make([]string, len(w.members))
 	for i, m := range w.members {
 		out[i] = m.ID
@@ -159,7 +174,7 @@ func (w *Workspace) GraphWith(extra map[string][]string) (*Graph, error) {
 		}
 		edges[m.ID] = append(edges[m.ID], extra[m.ID]...)
 	}
-	return NewGraph(w.IDs(), edges)
+	return NewGraph(w.allIDs(), edges)
 }
 
 // Fingerprint is the stamp of everything that defined this workspace's shape when it loaded.
@@ -733,8 +748,13 @@ func (w *Workspace) MemberRead(id, pack string) (protocol.MemberReadParams, erro
 			p.Tables = b
 		}
 	}
-	if id != "." && w.Manifest != nil && w.Manifest != m.Manifest {
-		if t := w.Manifest.PackTables(pack); t != nil {
+	root := w.Manifest
+	if m.From != nil {
+		// An included member inherits from its own root, never from this workspace's.
+		root = m.From.Manifest
+	}
+	if root != nil && root != m.Manifest && (m.From != nil || id != ".") {
+		if t := root.PackTables(pack); t != nil {
 			b, err := json.Marshal(t)
 			if err != nil {
 				return p, err
@@ -748,7 +768,7 @@ func (w *Workspace) MemberRead(id, pack string) (protocol.MemberReadParams, erro
 		}
 	}
 	for _, o := range w.members {
-		p.Workspace = append(p.Workspace, protocol.WorkspaceMember{Member: o.ID, Name: o.Name, Dir: o.Dir, Packs: slices.Clone(o.Packs)})
+		p.Workspace = append(p.Workspace, protocol.WorkspaceMember{Member: o.ID, Name: o.Name, Dir: o.Dir, Packs: slices.Clone(o.Packs), Included: o.From != nil})
 	}
 	return p, nil
 }

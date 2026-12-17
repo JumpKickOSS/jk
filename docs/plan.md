@@ -992,7 +992,7 @@ template's defaults answer, as the old client without a terminal), no `--fronten
 projects; an import's pins are not raised against a solve (a Gradle import runs since branch `ide-imp`, its Gradle
 download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
 auth` (tokens on stdin are stored since branch `zero`), `mvn`/`gradle` passthrough, `jshell`, `node`/`npm`,
-`library`, `repo search|refresh`, git or path dependencies. The pack host and
+`library`, `repo search|refresh`, git dependencies (path dependencies since branch `tk-source-deps`). The pack host and
 its workers now take `user.home` from `HOME` (the JVM read the account's password-database home, so
 a jkd under a private `HOME`, as in every test, still read the account's `settings.xml` and git
 config).
@@ -1159,7 +1159,7 @@ this jk's `jk lock` (the Java jk's `jk-lock.toml` is removed from the copy); out
 it); a message from jk's model locates its problem in the translated text, not the file. Not done: the CLI's
 native image in a build (`[java.native] enabled = "always"`: only `jk native` links one, branch
 `ship`), the `[java.intellij]` battery and the batteries the plugin bridge does not carry (branch
-`plugins`, below), git/path dependencies. The pack host's JDK download runs end to end on Linux,
+`plugins`, below), git dependencies (path dependencies since branch `tk-source-deps`). The pack host's JDK download runs end to end on Linux,
 macOS and Windows (branch `hostjdk`); a member's JDK download from the pack's feed on Linux only. Compiler memory (2026-11-27, `e2e/BENCH.md`):
 one `javac` JVM now runs every compile of a build (24 slots on this host). jkd's worker pool gives
 workers slots, offers a new one no more than its run slots, the pool's budget (`JK_WORKER_MEMORY`),
@@ -4242,7 +4242,7 @@ stdlib); in a jkd workspace the root's `[java.repositories]` (with every member'
 jk's one solve joined them) and the root's `[java.resolve]` for the keys a member does not write;
 and `jk update` floating from the lock it replaces, with the repositories' version lists asked
 afresh (it solved afresh, and a transitive version could go down). Deliberately different or moot:
-git and path dependencies (warned and skipped), the JVM environment (only Android sets one;
+git dependencies (warned and skipped; path dependencies are built since branch `tk-source-deps`), the JVM environment (only Android sets one;
 refused), pins as floors (the import's probe), `--features`/`--platform`/`--sources` (no such
 flags), the JDK level when no `java` is declared (the pack builds at its host's release), the
 merged workspace solve (per member by design). Ten jk-examples scenarios lock alike on both but
@@ -4429,6 +4429,28 @@ with history in 2.3 s. Tests: `TestHungTestIsCut`, `TestBound`, `TestWatchCutsAP
 `TestWatchEndsWhatItCannotQuit`, `TestMainCutsAHungPackage`, `TestWatchCutsTheRunningTests`,
 `TestTimeoutCutsTheRunningTests`, `TestCutCase`, `TestWriteTestTimes`, `TestCutCaseIsNotTimed`,
 `TestTestStepWatch`.
+
+**Path dependencies, through included members** (branch `tk-source-deps`, 2026-12-16; ticket
+JK-TVY3F). `lib = { path = "../lib" }` in `[java.dependencies]` was warned and skipped (the class
+it named failed to compile). The core gained one neutral concept: an *included member*, a project
+outside the workspace that a member builds from source. The pack's member/read answers
+`includes` (`protocol.Include`: a name and an absolute directory); `pack.Manager.Plan` stops after
+the reads with `PlanError.Includes`; the pipeline loads each directory as a workspace of its own and
+adds its members to a copy of the workspace (`workspace.Include`: ids `@<name>` and
+`@<name>/<id>`, `Member.From`, read with their own root's tables, the fingerprint and the lock's
+inputs covering their manifests), keeps it for the next jobs, and plans again; `IDs()` leaves them
+out of every default selection, and the plan's `Want` keeps of their actions only what the
+workspace's own members consume (`wantOwn`: a consumer's `jk test` compiles `@lib` and never
+tests it). The Java pack turns the path edge onto the listed member into a workspace edge
+(`SourceDeps`), so everything a sibling has follows: classes by interface, its dependencies in the
+consumer's solve, its coordinate served, its own lock section; it refuses a missing directory, one
+without a `jk.toml` and a path onto a member, and reports the target's manifest among its reads.
+Outputs go under the consumer's output tree (`target/@lib`), never into the project. Not done: git
+dependencies, composite builds (an included workspace loads, but nothing declares one yet), the
+included project's own `jk-lock.toml` as preferences for its section, a Maven or Gradle build as
+the target. Tests: `TestJavaPathDependency` (e2e: built, cached, edit reaches the consumer, tests
+not run, gone and member paths refused), `TestInclude`, `TestWantOwn`, `TestNewIncludes`,
+`SourceDepsTest`.
 
 ## 9. Risks
 
