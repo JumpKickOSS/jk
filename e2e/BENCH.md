@@ -14719,3 +14719,123 @@ The cl editask and cl signature columns use the one plain run without a stall.
   - a refused new parameter's Try: should show the corrected "declaration <- argument" form;
   - a rollback should name the other holders and show the batched address;
   - the texts, or the hook, should say that `rename file:` moves a file.
+
+## Branch `tk-bench-t7`: round 0.73.0 on the 20-thread Linux VM, Woodpecker, the nine small tasks and the Sonnet ladder (2026-12-16/17, JK-0QB7C)
+
+jk at the tag v0.73.0 (554cf09d) with its Java pack assembled at that tag, in private homes. Arms
+plain, jk-full and jk-cli; effort medium; 3 runs per cell; plain on the same day and host.
+jk-full is now the default wiring: the tools build, usages, rename, signature, skill and call;
+the hook; the AGENTS.md section. jk-sig-tool is gone, because signature is on the default list.
+
+**Harness changes for this round:**
+- An agent's `/tmp` is its run's own folder (bwrap), never the host's.
+- A hand-rolled wait (`until`, `while … sleep`, `sleep N`, `wait`, `tail -f`) in flight for 300 s,
+  or nothing in flight and no event for 300 s, cuts the run. Its row says `stop: wait-cap`. The cap
+  is equal for every arm and recorded on every row (`wait_cap_s`). The first version measured
+  idleness on the stream, and Claude Code's 30 s heartbeats reset it, so it never fired. 3d53fb0f
+  cuts a wait by its own age. The one run that escaped, r73-wp-opus wp-admin-revoke jk-cli #1, is in
+  `excluded.jsonl` and its cell reran. No other r73 row, plain included, had a wait longer than
+  300 s.
+- A graded run keeps `work.patch` and deletes its sandbox (`regrade` rebuilds it), so a run leaves
+  a few MB, not 0.3–1 GB.
+
+**The outage.** At 21:08:51 on 12-16, during r73-wp-opus, the Mini PC's C: filled (0.0 GB free,
+ERROR_DISK_FULL). The WSL disk file could not grow, and the host stopped the VM. The VM's journal
+ends mid-activity, with no OOM, no ext4 error and no shutdown. After 77 GB of the bench's old
+sandboxes were deleted and the cleanup above was in place, the chain resumed from the cells
+without rows.
+
+**Contention.** The merge gate's Windows stage shares the host. Its windows come from the
+Windows OpenSSH log. Every series gives wall twice: over all rows, and over the rows that
+overlapped no window. A cell with no uncontended run gets no wall claim.
+
+### The four series
+
+| series | arm | passed | tokens in | turns | wall s, all / uncontended (n) | USD |
+|---|---|---|---|---|---|---|
+| r73-wp-sonnet | plain | 21/21 | 4.33M | 254 | 1,756 / – | 2.79 |
+| | jk-full | 19/21 | 3.33M | 249 | 1,739 / – | 2.55 |
+| | jk-cli | 19/21 | 4.26M | 229 | 1,273 / – | 2.50 |
+| r73-t9-sonnet | plain | 27/27 | 1.32M | 131 | 447 / – | 1.06 |
+| | jk-full | 27/27 | 1.02M | 103 | 209 / – | 0.71 |
+| | jk-cli | 27/27 | 0.96M | 100 | 260 / – | 0.71 |
+| r73-wp-opus | plain | 21/21 | 8.33M | 346 | 2,590 / 2,188 (18) | 8.93 |
+| | jk-full | 20/21 | 7.26M | 321 | 1,888 / 1,465 (16) | 7.66 |
+| | jk-cli | 21/21 | 6.84M | 298 | 1,892 / 1,395 (16) | 7.84 |
+| r73-t9-opus | plain | 27/27 | 1.76M | 156 | 580 / 468 (24) | 2.88 |
+| | jk-full | 27/27 | 1.34M | 117 | 318 / 267 (24) | 1.83 |
+| | jk-cli | 27/27 | 1.57M | 135 | 428 / 369 (25) | 2.34 |
+
+The Sonnet series ran before the gate windows were measured: 38 of 63 and 27 of 81 of their
+runs overlap one, so their walls are given over all rows only.
+
+### Where jk still loses, and why
+
+- **wp-logstore-ctx, every series:** `TestDownloadStepLogs` fails when the agent writes
+  `LogFind(c.Request.Context(), step)`. The hidden test calls the handler with no `c.Request`, so
+  the call panics before reaching the mock. That choice failed in 9 of 9 runs. Plain made it in
+  2 of its 12 runs (mp-wp6-opus #1 and #2) and failed the same way. Each failing run met the panic
+  in the visible test, jk's verdict included ("FAIL test … server/api.TestDownloadStepLogs runtime
+  error"), and fixed the test rather than the handler. jk's `signature` wrote the expression the
+  agent asked for, and no jk text suggests it. The other failures:
+  - r73-wp-sonnet jk-cli #1: a 1,400-line diff broke TestCancelRunningPipeline.
+  - r73-wp-sonnet jk-full and jk-cli wp-prerelease-env: design choices.
+- **go1-edit-ask-bonus (both models) and smoke-rename-field:** tiny tasks of 3–5 turns that need
+  no jk call. The first request is 9.7k tokens (jk-full) or 8.1k (jk-cli), against 7.5k for plain,
+  and the jk-wired agents read more before writing, or check a correct `rename` with `cat`, `grep`
+  and `build`.
+- **jk-cli ts1-move (Opus):** `jk code usages file:src/util/DateUtils.ts` answers only "No anchor
+  in src/util/DateUtils.ts …", not the files that import it. The agent then greps (39k characters)
+  and moves the file by hand.
+- **jk-cli wp-admin-revoke (Opus):** tokens +11%, turns even. It is a Vue task where no arm calls
+  jk, so the gap is run-to-run variance.
+- **The hook:** 23 nudges on wp-sonnet, 25 on wp-opus and 4 on t9-opus, and almost none was
+  followed. The next call was Bash in 22 of 25 on wp-opus.
+
+### The Sonnet ladder on 0.73.0 (r73-lad-sonnet) against 266fb640 (mp-lad-sonnet)
+
+The cells where the old build lost on Sonnet: usages and Java/TS rename at rungs 1 and 5, Go move
+at 20 and 500, signature at 20 and 500 in three languages, and commons-lang signature and usages.
+20 tasks. The model-free check (`ladder.py jk`) grades usages exact in 16 of 16 and 56 of 56 edits.
+The wait cap cut all 3 plain cl-signature runs, each on `until ! pgrep -f "mvn|maven"`, which
+matches itself. All 3 passed. Their turns and tokens come from the transcript, priced at rates
+fitted on the series' own rows. Plain's cost on that cell is understated, because the cut stopped
+it early.
+
+| series | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| mp-lad-sonnet | plain | 58/60 | 343 | 3.96M | 3,822 | 3.23 |
+| | jk-full | 60/60 | 410 | 5.31M | 1,118 | 3.38 |
+| r73-lad-sonnet | plain | 59/60 | 346 | 3.74M | 2,195 (2,109 uncontended) | 3.05 |
+| | jk-full | 60/60 | 354 | 4.36M | 990 (918) | 2.88 |
+| | jk-cli | 60/60 | 280 | 3.25M | 888 (830) | 2.20 |
+
+**What 0.73.0 recovered for jk-full:**
+- Against plain, turns went from +20% to +2%, and USD from +5% to −6%.
+- cl-usages: turns −50% and tokens −51%, where 266fb640 managed −5% on tokens. This is the whole
+  usages answer.
+- go500-move: tokens from +10% to −34%.
+- go500-signature: tokens from +95% to +12%.
+- java020-signature and ts020-signature: no longer lose.
+- cl-signature: turns from +600% to +40%.
+
+jk-cli wins nearly every cell on every measure.
+
+**Where jk-full still loses:**
+- **Java and TS rename at rungs 1 and 5:** turns +33%. `rename` succeeds, then lists a string
+  candidate ("Still listed: c2"), and the agent spends a turn applying a README mention
+  (`also: c1`).
+- **ts500 and java500 signature:** tokens +136% and +65%. After the one `signature` that changes
+  103 calls in 65 files, a second `signature` threads the parameter through about 70 callers,
+  then scripts fix the rest.
+- **go020-move:** turns +33%. `move` is not on the default list. `skill(topic: move)` says it is
+  reached through `call`, and the agent moves the file by hand.
+- **Usages at rungs 1 and 5:** tokens +10–17% with equal turns. This is the fixed cost of the
+  larger first request.
+- **cl-signature:** `signature: goal: unknown argument` costs a turn in 2 of 3 runs. That is
+  JK-8BDKN.
+
+**Tickets the transcripts argue for:**
+- `jk code usages file:X` should list X's importers.
+- A rename's string candidates should not invite a turn when the task does not need them.
+- `move` should be reachable without a detour through `skill` and `call`.
