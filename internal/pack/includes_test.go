@@ -2,6 +2,7 @@ package pack
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"jumpkick.build/jk/protocol"
@@ -45,6 +46,37 @@ func TestNewIncludes(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("newIncludes = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestIncludedCycle: a cycle of dependsOn edges through an included member is found, named from
+// its first member in id order; one among the workspace's own members, or none, is not.
+func TestIncludedCycle(t *testing.T) {
+	members := []Member{{ID: "app", Workspace: []protocol.WorkspaceMember{
+		{Member: "app"}, {Member: "core"}, {Member: "@lib", Included: true}, {Member: "@lib2", Included: true}}}}
+	read := func(edges map[string][]string) map[string]PlannedMember {
+		out := map[string]PlannedMember{}
+		for id, deps := range edges {
+			out[id] = PlannedMember{Read: protocol.MemberReadResult{DependsOn: deps}}
+		}
+		return out
+	}
+	cases := []struct {
+		name  string
+		edges map[string][]string
+		want  string
+	}{
+		{"none", map[string][]string{"app": {"@lib"}, "@lib": {"@lib2"}, "@lib2": nil}, ""},
+		{"back to the member", map[string][]string{"app": {"@lib"}, "@lib": {"app"}}, "@lib → app → @lib"},
+		{"between included", map[string][]string{"app": {"@lib"}, "@lib": {"@lib2"}, "@lib2": {"@lib"}}, "@lib → @lib2 → @lib"},
+		{"own members only", map[string][]string{"app": {"core"}, "core": {"app"}}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := strings.Join(includedCycle(members, read(c.edges)), " → "); got != c.want {
+				t.Fatalf("includedCycle = %q, want %q", got, c.want)
 			}
 		})
 	}

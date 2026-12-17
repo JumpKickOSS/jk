@@ -41,6 +41,7 @@ build relocks.
 | `… holds no jk.toml` | the path names a jk project: `jk import` there makes one of a Maven or Gradle build |
 | `… names member core of this workspace: write core.workspace = true` | a member is a workspace edge, not a path |
 | `two projects are included as lib: …` | two path dependencies of one name name two directories: rename one key |
+| `projects built from source depend on each other in a cycle: . → @lib → .` | a project built from source cannot depend on one that builds it: break one edge (publish one of them, or merge them into one workspace) |
 
 A dependency can also be a jk project in a git repository:
 

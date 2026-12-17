@@ -125,3 +125,43 @@ func TestJavaPathDependency(t *testing.T) {
 		t.Fatalf("jk build with a path dependency onto a member: %s", r)
 	}
 }
+
+// TestJavaSourceDependencyCycle: projects that build each other from source are a cycle, refused
+// naming its members, whether it closes on the workspace's own member or between two included
+// projects.
+func TestJavaSourceDependencyCycle(t *testing.T) {
+	e := javaEnv(t)
+	cases := []struct {
+		name string
+		lay  func(root string) string // writes the projects, answers the one to build
+		want []string
+	}{
+		{"back to the member", func(root string) string {
+			lib, app := filepath.Join(root, "lib"), filepath.Join(root, "app")
+			sourceLib(t, lib, "1.0.0", "source")
+			write(t, filepath.Join(lib, "jk.toml"), read(t, filepath.Join(lib, "jk.toml"))+"app = { path = \"../app\" }\n")
+			sourceApp(t, app, `{ path = "../lib" }`)
+			return app
+		}, []string{"cycle", ". → @lib → ."}},
+		{"between two included projects", func(root string) string {
+			lib, lib2, app := filepath.Join(root, "lib"), filepath.Join(root, "lib2"), filepath.Join(root, "app")
+			sourceLib(t, lib, "1.0.0", "source")
+			write(t, filepath.Join(lib, "jk.toml"), read(t, filepath.Join(lib, "jk.toml"))+"lib2 = { path = \"../lib2\" }\n")
+			writeAll(t, filepath.Join(lib2, "jk.toml"), "name = \"lib2\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example.lib\"\nversion = 25\n\n[java.dependencies]\nlib = { path = \"../lib\" }\n")
+			sourceApp(t, app, `{ path = "../lib" }`)
+			return app
+		}, []string{"cycle", "@lib → @lib2 → @lib"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			app := c.lay(t.TempDir())
+			r := e.jk(app, "build")
+			out := strings.ReplaceAll(r.stdout+r.stderr, "->", "→") // plain output spells the arrow so
+			for _, w := range c.want {
+				if r.code == 0 || !strings.Contains(out, w) {
+					t.Fatalf("jk build with a cycle of source dependencies (want %q): %s", w, r)
+				}
+			}
+		})
+	}
+}

@@ -358,6 +358,14 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	if incs := newIncludes(req.Members, plan.Members); len(incs) > 0 && !hasErrors(plan.Diagnostics) {
 		return nil, &PlanError{Includes: incs, Diagnostics: plan.Diagnostics}
 	}
+	// Projects built from source that depend on each other (one included project on another, or
+	// on the member that includes it) are a cycle no build order breaks: refused naming it, before
+	// anything resolves.
+	if cyc := includedCycle(req.Members, plan.Members); cyc != nil {
+		return nil, &PlanError{Diagnostics: plan.Diagnostics, Problems: []string{
+			"projects built from source depend on each other in a cycle: " + strings.Join(cyc, " → ") +
+				"; a project built from source cannot depend on one that builds it"}}
+	}
 	if req.ReadOnly {
 		if hasErrors(plan.Diagnostics) {
 			return nil, &PlanError{Diagnostics: plan.Diagnostics}
@@ -798,6 +806,65 @@ func (m *Manager) outDir(member string) string {
 
 // newIncludes is the includes the members read ask for that their workspace does not hold, by
 // directory, in member order.
+// includedCycle is a cycle of the members' dependsOn edges through an included member (its ids,
+// the first repeated last), or nil. Cycles among the workspace's own members are left to the
+// checks that know them.
+func includedCycle(members []Member, read map[string]PlannedMember) []string {
+	included := map[string]bool{}
+	for _, mem := range members {
+		for _, o := range mem.Workspace {
+			if o.Included {
+				included[o.Member] = true
+			}
+		}
+	}
+	if len(included) == 0 {
+		return nil
+	}
+	const (
+		unseen = iota
+		open
+		done
+	)
+	state := map[string]int{}
+	var stack []string
+	var found []string
+	var visit func(id string) bool
+	visit = func(id string) bool {
+		state[id] = open
+		stack = append(stack, id)
+		deps := slices.Clone(read[id].Read.DependsOn)
+		slices.Sort(deps)
+		for _, d := range deps {
+			if _, ok := read[d]; !ok {
+				continue
+			}
+			switch state[d] {
+			case open:
+				i := slices.Index(stack, d)
+				cyc := append(slices.Clone(stack[i:]), d)
+				if slices.ContainsFunc(cyc, func(c string) bool { return included[c] }) {
+					found = cyc
+					return true
+				}
+			case unseen:
+				if visit(d) {
+					return true
+				}
+			}
+		}
+		stack = stack[:len(stack)-1]
+		state[id] = done
+		return false
+	}
+	for _, id := range sortedKeys(read) {
+		if state[id] == unseen && visit(id) {
+			return found
+		}
+	}
+	return nil
+}
+
 // A project from a git repository (no directory yet) is held when a member is included under its
 // name ("@<name>", "@<name>/<id>").
 func newIncludes(members []Member, read map[string]PlannedMember) []protocol.Include {

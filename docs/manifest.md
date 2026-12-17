@@ -158,7 +158,10 @@ served by it wherever a published POM asks for it, and it has a section of its o
 workspace's `jk-lock.toml` (`"@lib" = '''…'''`). A plan keeps of it only what the workspace's own
 members consume: its tests never run. A path that names a member of the workspace is refused
 (write `workspace = true`), as are a directory that is absent and one with no `jk.toml`, before
-anything resolves, so a frozen build with the project gone fails naming the path.
+anything resolves, so a frozen build with the project gone fails naming the path. Projects built
+from source that depend on each other (an included project on another, or on the member that
+includes it, which its path then names as an edge) are a cycle: jkd refuses it after the reads,
+naming its members (`. → @lib → .`).
 
 A git dependency names a repository and one of `tag`, `branch` or `rev` (a commit), and
 optionally `path`, the project's directory in the repository. The pack answers it as an include

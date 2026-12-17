@@ -124,7 +124,11 @@ final class SourceDeps {
                 String manifest = target.resolve(ManifestNames.MANIFEST).toString();
                 if (!reads.contains(manifest)) reads.add(manifest);
                 Listed at = byDir.get(target);
-                if (at != null && !at.included()) {
+                if (at != null && !at.included() && id.startsWith("@") && at.name() != null) {
+                    // An included project's path onto a member of the workspace that includes it:
+                    // that member, as an edge; jkd refuses the cycle it closes, naming it.
+                    edges.put(d.library(), asWorkspaceEdge(d, at.name()));
+                } else if (at != null && !at.included()) {
                     edges.put(d.library(), null);
                     diags.add(refusal(
                             written + " names " + (at.id().equals(id) ? "this member" : "member " + at.id())

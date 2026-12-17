@@ -264,6 +264,36 @@ class SourceDepsTest {
         assertThat(SourceDeps.carriesCredential("file:///r/lib")).isFalse();
     }
 
+    /** An included project's path onto the member that includes it is an edge (jkd names the cycle), not a refusal. */
+    @Test
+    void anIncludedProjectsPathOntoAMemberIsAnEdge(@TempDir Path base) throws Exception {
+        Path app = base.resolve("app");
+        Path lib = base.resolve("lib");
+        Files.createDirectories(app);
+        Files.createDirectories(lib);
+        Files.writeString(app.resolve("jk.toml"), "name = \"app\"\n");
+        Files.writeString(
+                lib.resolve("jk.toml"),
+                "name = \"lib\"\n[java]\nversion = 25\ngroup = \"g\"\n[java.dependencies]\napp = { path = \"../app\" }\n");
+        List<Object> workspace = List.of(
+                J.obj("member", ".", "name", "app", "dir", app.toString(), "packs", List.of("java")),
+                J.obj(
+                        "member",
+                        "@lib",
+                        "name",
+                        "lib",
+                        "dir",
+                        lib.toString(),
+                        "packs",
+                        List.of("java"),
+                        "included",
+                        true));
+        Map<String, Object> r = new Members(() -> "s")
+                .read(J.obj("member", "@lib", "dir", lib.toString(), "version", "1.0", "workspace", workspace));
+        assertThat(J.maps(r, "diagnostics")).noneMatch(d -> "error".equals(d.get("severity")));
+        assertThat(J.strs(r, "dependsOn")).containsExactly(".");
+    }
+
     @Test
     void anIncludedMemberReadsAsItsOwnProjectsRoot() {
         assertThat(SourceDeps.ownId("@lib")).isEqualTo(".");
