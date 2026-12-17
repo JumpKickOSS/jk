@@ -133,6 +133,12 @@ func TestCheckoutRefusesAHostileTree(t *testing.T) {
 				if err != nil || fi.Mode()&(os.ModeDevice|os.ModeCharDevice|os.ModeNamedPipe|os.ModeSocket|os.ModeSymlink) != 0 {
 					t.Errorf("dev is laid down as %v, %v; want a plain file or folder", fi, err)
 				}
+			} else if err == nil && !linksAreLinks && strings.HasPrefix(c.name, "a chain of symlinks") {
+				// On Windows a link is a file holding its target: nothing is followed.
+				f, _ := s.Checkout(ctx, nil, u, commit, true)
+				if fi, err := os.Lstat(filepath.Join(f.Dir, "a", "b", "t")); err != nil || !fi.Mode().IsRegular() {
+					t.Errorf("a/b/t is laid down as %v, %v; want a file holding its target", fi, err)
+				}
 			} else if err == nil {
 				t.Errorf("a hostile tree was laid down")
 			}
@@ -350,6 +356,14 @@ func TestLayEntriesRefuses(t *testing.T) {
 					if linksAreLinks {
 						t.Fatalf("a link that climbs to nothing was kept")
 					}
+				}
+			} else if c.err == "outside the tree when followed" && !linksAreLinks {
+				// On Windows a link is a file holding its target: nothing is followed.
+				if err != nil {
+					t.Fatalf("layEntries: %v; want the links laid down as files", err)
+				}
+				if fi, err := os.Lstat(filepath.Join(root, "a", "b", "t")); err != nil || !fi.Mode().IsRegular() {
+					t.Fatalf("a/b/t is %v, %v; want a file", fi, err)
 				}
 			} else if err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Fatalf("layEntries: %v; want an error containing %q", err, c.err)
