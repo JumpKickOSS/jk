@@ -1312,10 +1312,49 @@ def run_in(task: dict, arm: str, n: int, series: str, model: str, effort: str, r
     (run_dir / "diff.patch").write_text(sh(["git", "diff", "HEAD"], cwd=sb).stdout)
     row.update(grade(task, sb, run_dir))
     row["outcome"] = "pass" if row["pass"] else "fail"
-    for rel in MODULE_DIRS:
-        shutil.rmtree(sb / rel, ignore_errors=True)
+    row["work_patch_bytes"] = save_work(sb, run_dir)
     (run_dir / "row.json").write_text(json.dumps(row, indent=1))
+    # The graded sandbox goes (a series of them filled the host's disk): the run keeps its row,
+    # transcript, stderr, the jk logs, diff.patch and work.patch, from which regrade rebuilds it.
+    if not os.environ.get("TSBENCH_KEEP_SANDBOX"):
+        drop(sb)
+    else:
+        for rel in MODULE_DIRS:
+            shutil.rmtree(sb / rel, ignore_errors=True)
     return row
+
+
+# A run's work above this many bytes is not kept whole (generated binaries); its row says so.
+WORK_PATCH_MAX = 50 << 20
+
+
+def save_work(sb: Path, run_dir: Path) -> int:
+    """The run's whole work against the baseline, new files included (diff.patch is `git diff HEAD`,
+    which leaves untracked files out), in a binary patch regrade can apply: work.patch. A private
+    index, so the sandbox's own is untouched. Returns its size, or -size when it was over the cap
+    and not kept."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(run_dir / ".work-index")}
+    out = run_dir / "work.patch"
+    try:
+        for args in (["read-tree", "HEAD"], ["add", "-A"]):
+            subprocess.run(["git", *args], cwd=sb, env=env, check=True, capture_output=True, timeout=600)
+        with out.open("wb") as f:
+            subprocess.run(["git", "diff", "--cached", "--binary", "HEAD"], cwd=sb, env=env, check=True,
+                           stdout=f, stderr=subprocess.DEVNULL, timeout=600)
+    finally:
+        (run_dir / ".work-index").unlink(missing_ok=True)
+    n = out.stat().st_size
+    if n > WORK_PATCH_MAX:
+        out.unlink()
+        return -n
+    return n
+
+
+def drop(path: Path) -> None:
+    """Delete a tree whatever its modes (Go's module cache writes read-only files)."""
+    if path.exists():
+        subprocess.run(["chmod", "-R", "u+w", str(path)], capture_output=True)
+        shutil.rmtree(path, ignore_errors=True)
 
 
 MODULE_DIRS = ("node_modules", "web/node_modules", *(f"{m}/node_modules" for m in RELAY_TS))
@@ -1338,13 +1377,24 @@ def regrade(ns) -> int:
         if r["task"] in (ns.task or [r["task"]]) and r["arm"] in (ns.arm or [r["arm"]]) and r["run"] in (ns.run or [r["run"]]):
             run_dir = BASE / "runs" / ns.series / r["arm"] / f"{r['task']}.{r['run']}"
             sb = run_dir / "sandbox"
+            rebuilt = not sb.exists()
+            if rebuilt:
+                # The sandbox was dropped after grading: the project as the run began, then its work.
+                if not (run_dir / "work.patch").exists():
+                    log(f"{r['task']} {r['arm']} #{r['run']}: no sandbox and no work.patch; not regraded")
+                    continue
+                materialise(all_tasks[r["task"]], sb, r["arm"])
+                git(sb, "apply", "--binary", "--whitespace=nowarn", str(run_dir / "work.patch"))
             restore_modules(all_tasks[r["task"]], sb)
             before = r["outcome"]
             r.update(grade(all_tasks[r["task"]], sb, run_dir))
             r["outcome"] = "pass" if r["pass"] else "fail"
             r["regraded"] = True
-            for rel in MODULE_DIRS:
-                shutil.rmtree(sb / rel, ignore_errors=True)
+            if rebuilt:
+                drop(sb)
+            else:
+                for rel in MODULE_DIRS:
+                    shutil.rmtree(sb / rel, ignore_errors=True)
             log(f"{r['task']} {r['arm']} #{r['run']}: {before} -> {r['outcome']} ({r['detail'][:200]})")
     f.write_text("".join(json.dumps(r) + "\n" for r in rows))
     return 0
