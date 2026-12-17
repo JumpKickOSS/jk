@@ -28,7 +28,7 @@ func TestFileUsagesNameImporters(t *testing.T) {
 	r := e.jk(dir, "code", "usages", "file:"+dates)
 	if r.code != 0 || !containsInOrder(r.stdout, dates+" is imported by 4 files in 3 directories (3 in main sources, 1 in tests):",
 		"  web/src/a.ts:1\n", "  web/src/index.ts:1 (re-exports it)\n", "  web/src/view/b.ts:1\n", "  web/src/test/dates.test.ts:2\n",
-		"To move it and rewrite its importers: jk code rename file:"+dates+" '<new path>'") {
+		"To move it and rewrite its importers: jk code rename file:"+dates+" '<new path or package>'") {
 		t.Errorf("jk code usages of a TypeScript module:\n%s", r)
 	}
 
@@ -62,7 +62,7 @@ func TestFileUsagesNameImporters(t *testing.T) {
 	c.notify("notifications/initialized")
 	text, _ := c.tool("usages", map[string]any{"address": "file:" + dates})
 	if !containsInOrder(text, dates+" is imported by 4 files in 3 directories", "  web/src/view/b.ts:1",
-		`To move it and rewrite its importers: rename(address="file:`+dates+`", to="<new path>")`) {
+		`To move it and rewrite its importers: rename(address="file:`+dates+`", to="<new path or package>")`) {
 		t.Errorf("MCP usages of a TypeScript module:\n%s", text)
 	}
 
@@ -71,7 +71,7 @@ func TestFileUsagesNameImporters(t *testing.T) {
 	r = e.jk(gdir, "code", "usages", "file:calc/calc.go")
 	if r.code != 0 || !containsInOrder(r.stdout, "calc/calc.go is in package example.com/tiny/calc, imported by ", "  cmd/tiny/main.go:",
 		"Used without an import of it by 2 files in 1 directory (1 in main sources, 1 in tests):", "  calc/twice.go:4", "  calc/calc_test.go:",
-		"To move it and rewrite its importers: jk code rename file:calc/calc.go '<new path>'") {
+		"To move it and rewrite its importers: jk code rename file:calc/calc.go '<new path or package>'") {
 		t.Errorf("jk code usages of a Go file:\n%s", r)
 	}
 }
@@ -92,7 +92,7 @@ func TestFileUsagesNameJavaImporters(t *testing.T) {
 	if r.code != 0 || !containsInOrder(r.stdout, shape+" is imported by 3 files in 1 directory (3 in main sources, 0 in tests):",
 		"  impl/src/main/java/shapes/impl/Circle.java:4", "  impl/src/main/java/shapes/impl/Gallery.java:5", "  impl/src/main/java/shapes/impl/Square.java:3",
 		"Used without an import of it by 1 file in 1 directory", "  api/src/main/java/shapes/api/Area.java:",
-		"To move it and rewrite its importers: jk code rename file:"+shape+" '<new path>'") {
+		"To move it and rewrite its importers: jk code rename file:"+shape+" '<new path or package>'") {
 		t.Errorf("jk code usages of a Java file:\n%s", r)
 	}
 }

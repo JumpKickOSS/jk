@@ -180,6 +180,12 @@ func (j *job) resolveSpec(spec string) error {
 		}
 	}
 	if strings.Contains(spec, "/") {
+		// An import path no module of the workspace holds (its first element a host's name), not a
+		// directory to make in this one.
+		first, _, _ := strings.Cut(spec, "/")
+		if _, err := os.Stat(filepath.Join(m.modDir, first)); err != nil && strings.Index(first, ".") > 0 {
+			return refuse("%s is an import path outside module %s.\nTry: give a package under it (%s/%s.%s), or a directory from its root.", spec, m.modPath, m.modPath, path.Base(spec), j.typeName)
+		}
 		return j.resolveDir(filepath.Join(m.modDir, filepath.FromSlash(spec)), false)
 	}
 	var hits []string

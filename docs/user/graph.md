@@ -106,7 +106,8 @@ question about; a question there indexes it, and later CI builds keep it fresh.
 
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. A file moves by `rename` of
-`file:<path>` to its new path, and a type to another package by `rename` to `pkg.T`, imports
+`file:<path>` to its new path, a directory, or (Go, Java) a package's name (`example.com/shop/stock`,
+`com.example.stock`: the file keeps its name in that package's directory), and a type to another package by `rename` to `pkg.T`, imports
 fixed (Go and Java; TypeScript and JavaScript move files); `skill(topic="move")` answers so,
 with the `call(tool="move", …)` for a static member. `rename` edits every use the compiler
 bound and lists uses no compiler saw as `c1, c2, …` to apply with `--also` / `also=`. A rename or a

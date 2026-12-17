@@ -81,6 +81,24 @@ func TestJavaMoveType(t *testing.T) {
 	if s := read("impl/src/main/java/shapes/impl/Circle.java"); !strings.Contains(s, "import shapes.meta.Measured;") {
 		t.Errorf("Circle.java:\n%s", s)
 	}
+	// A dotted package name: the file keeps its name in that package's directory under its source
+	// root; a name without the extension that is no package is refused.
+	r = e.jk(dir, "code", "rename", "file:api/src/main/java/shapes/meta/Measured.java", "Metric")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "does not end in .java") {
+		t.Fatalf("a bare name without the extension: want a refusal: %s", r)
+	}
+	r = e.jk(dir, "code", "rename", "file:api/src/main/java/shapes/meta/Measured.java", "shapes.metrics")
+	if r.code != 0 || !strings.Contains(r.stdout, "Moved api/src/main/java/shapes/meta/Measured.java into package shapes.metrics: api/src/main/java/shapes/metrics/Measured.java") ||
+		!strings.Contains(r.stdout, "Checked by JumpKick: build #") {
+		t.Fatalf("file move to a package: %s\n%s", r, e.jkdLogTail())
+	}
+	gone("api/src/main/java/shapes/meta/Measured.java")
+	if s := read("api/src/main/java/shapes/metrics/Measured.java"); !strings.HasPrefix(s, "package shapes.metrics;\n") {
+		t.Errorf("the file moved to a package:\n%s", s)
+	}
+	if s := read("impl/src/main/java/shapes/impl/Circle.java"); !strings.Contains(s, "import shapes.metrics.Measured;") {
+		t.Errorf("Circle.java after the move to a package:\n%s", s)
+	}
 
 	// Square's package-private grow() and resized, used from its package: refused, nothing moves.
 	write(t, filepath.Join(dir, "impl", "src", "main", "java", "shapes", "impl", "Grower.java"),

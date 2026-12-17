@@ -197,7 +197,7 @@ func (f Form) MoveFile(path, to string) string {
 		path = "file:<path>"
 	}
 	if to == "" {
-		to = "<new path>"
+		to = "<new path or package>"
 	}
 	return f.Rename(path, to)
 }

@@ -52,8 +52,8 @@ func TestCodeToolFacesTheGraphTools(t *testing.T) {
 		{map[string]any{"verb": "move", "address": "src/util/DateUtils.ts", "to": "src/util/date/DateUtils.ts"},
 			"code: verb: no verb move; a file moves, its imports fixed, by rename: " +
 				`code(verb="rename", address="file:src/util/DateUtils.ts", to="src/util/date/DateUtils.ts").` + "\n"},
-		{map[string]any{"verb": "mv", "address": "file:a.go"}, `code: verb: no verb mv; a file moves, its imports fixed, by rename: code(verb="rename", address="file:a.go", to="<new path>").`},
-		{map[string]any{"verb": "move", "address": "DateUtils"}, `code(verb="rename", address="file:<path>", to="<new path>")`},
+		{map[string]any{"verb": "mv", "address": "file:a.go"}, `code: verb: no verb mv; a file moves, its imports fixed, by rename: code(verb="rename", address="file:a.go", to="<new path or package>").`},
+		{map[string]any{"verb": "move", "address": "DateUtils"}, `code(verb="rename", address="file:<path>", to="<new path or package>")`},
 		{map[string]any{"address": "Shop"}, `code: verb: required`},
 		{map[string]any{"verb": "usages", "address": "Shop", "transitive": true}, "code: transitive: unknown argument. code takes verb, address, name, to, also, params, dir (also token_budget)."},
 		{map[string]any{"verb": "find", "name": "Shop*", "to": "x"}, "code: to: not an argument of verb find; code with verb find takes name, dir, token_budget.\n"},

@@ -548,6 +548,14 @@ type RefactorFileMoves struct {
 	// Names are the parts of a file's base name that give it meaning (a build constraint, a test
 	// file): a move whose new name matches one of them other than the old name does is refused.
 	Names []RefactorFileName `json:"names,omitempty"`
+	// Namespace, where the language keeps one directory per namespace (a package), is the
+	// separator of a namespace's name as the language writes it: a move whose destination is
+	// such a name ("." for a.b.c, "/" for an import path a.b/c) moves the file into that
+	// namespace's directory, keeping its name. The directory is read off the moved file's own
+	// namespace (its declarations' symbols): its name's last parts are the directories its
+	// directory ends with, so the parts before are a prefix every name of the member starts with,
+	// and a name without it is refused. Empty: a destination is a path.
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // RefactorFileName is a part of a file's base name with a meaning: Pattern (RE2) finds it, What

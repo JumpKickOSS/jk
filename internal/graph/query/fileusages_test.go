@@ -79,7 +79,7 @@ func TestFileUsages(t *testing.T) {
 		want             []string // the text's lines
 		sites            []string // file:line rel of every site
 	}{
-		{name: "a file imported by path, re-exported, and used through the re-export", path: "m/dates.x", move: "rename(address=\"file:m/dates.x\", to=\"<new path>\")",
+		{name: "a file imported by path, re-exported, and used through the re-export", path: "m/dates.x", move: "rename(address=\"file:m/dates.x\", to=\"<new path or package>\")",
 			want: []string{
 				"m/dates.x is imported by 3 files in 2 directories (2 in main sources, 1 in tests):",
 				syntactic,
@@ -88,7 +88,7 @@ func TestFileUsages(t *testing.T) {
 				"  m/test/dates_test.x:1,3",
 				"Used without an import of it by 1 file in 1 directory (1 in main sources, 0 in tests):",
 				"  m/b.x:4",
-				`To move it and rewrite its importers: rename(address="file:m/dates.x", to="<new path>")`,
+				`To move it and rewrite its importers: rename(address="file:m/dates.x", to="<new path or package>")`,
 			},
 			sites: []string{"m/a.x:1 import", "m/index.x:1 exports", "m/test/dates_test.x:1 import", "m/test/dates_test.x:3 import", "m/b.x:4 call"}},
 		{name: "a file whose package declaration it holds: the package's importers", path: "p/one.x",
@@ -114,11 +114,11 @@ func TestFileUsages(t *testing.T) {
 				"  s/User.x:2",
 			},
 			sites: []string{"s/User.x:2 import"}},
-		{name: "nothing imports it", path: "r/Lone.x", move: "jk code rename file:r/Lone.x '<new path>'",
+		{name: "nothing imports it", path: "r/Lone.x", move: "jk code rename file:r/Lone.x '<new path or package>'",
 			want: []string{
 				"No file imports r/Lone.x, and it names no anchor.",
 				"Complete: a type checker read every file that could import it, and every edge counted is bound or declared.",
-				"To move it and rewrite its importers: jk code rename file:r/Lone.x '<new path>'",
+				"To move it and rewrite its importers: jk code rename file:r/Lone.x '<new path or package>'",
 			}},
 		{name: "a file of anchors alone: the anchors' answer", path: "app.env",
 			want: []string{"app.env: 1 anchor, each with the other places that name it:", "  L1 env:TOKEN (defined here): no other place names it"}},

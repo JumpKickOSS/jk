@@ -800,7 +800,7 @@ func TestSkillCallsWorkPasted(t *testing.T) {
 			t.Errorf("topic %q: %q, want the move answer", topic, got)
 		}
 	}
-	for _, want := range []string{`rename(address="file:<path>", to="<new path>")`, `rename(address="Type", to="pkg.Type")`,
+	for _, want := range []string{`rename(address="file:<path>", to="<new path or package>")`, `rename(address="Type", to="pkg.Type")`,
 		`call(tool="move", args={"address": "Type.member", "to": "Other"})`} {
 		if !strings.Contains(moved, want) {
 			t.Errorf("move answer lacks %s:\n%s", want, moved)

@@ -883,7 +883,8 @@
       "properties": {
         "edits": {"type": "boolean", "description": "The pack's exact tier answers the edits a move needs (graph/extract with moves): the specifiers naming the file in its importers, and the moved file's own."},
         "directories": {"type": "boolean", "description": "A directory moves too, with everything under it (with edits)."},
-        "names": {"type": "array", "items": {"$ref": "#/$defs/RefactorFileName"}, "description": "The parts of a file's base name that give it meaning: a move whose new name matches one other than the old name does is refused."}
+        "names": {"type": "array", "items": {"$ref": "#/$defs/RefactorFileName"}, "description": "The parts of a file's base name that give it meaning: a move whose new name matches one other than the old name does is refused."},
+        "namespace": {"type": "string", "minLength": 1, "description": "Where the language keeps one directory per namespace, the separator of a namespace's name as it writes it (\".\" or \"/\"): a destination naming a namespace moves the file into its directory, keeping its name."}
       },
       "additionalProperties": false
     },

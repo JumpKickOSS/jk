@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
@@ -27,54 +28,122 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// A move's target is a path from the workspace root: a bare name keeps the directory, a target
-// ending in a separator or naming a directory keeps the name, a file's target without an extension
-// takes the file's; a directory renamed to a path that does not exist takes that path. What would
-// leave the workspace, overwrite a file, change an extension or go nowhere is refused.
+// A move's destination is what a person most plainly means by it: a path ending in the file's
+// extension (a bare name keeps the directory), a directory (one that exists, or a path ending in a
+// separator; the file keeps its name), and, where the pack keeps a directory per namespace, a
+// namespace's name (the file moves into its directory). Anything else is refused with the forms
+// that work, and so is what would leave the workspace, overwrite a file, change an extension, go
+// nowhere, make a directory that reads as a host or a module's path, or name a namespace outside
+// the member's.
 func TestMoveTarget(t *testing.T) {
 	root := t.TempDir()
-	writeFiles(t, root, map[string]string{"src/util/DateUtils.ts": "x", "src/util/pad.ts": "x", "src/lib/keep.ts": "x", "README.md": "x"})
+	writeFiles(t, root, map[string]string{"src/util/DateUtils.ts": "x", "src/util/pad.ts": "x", "src/lib/keep.ts": "x", "README.md": "x",
+		"inventory/inventory.go": "x", "store/store.go": "x", "src/main/java/com/example/inventory/Item.java": "x"})
+	// The import-path form: a module's path no directory spells, then the package's directories.
+	slash := &namespaces{sep: "/", home: func() (nsHome, bool) { return nsHome{prefix: []string{"example.com", "shop"}}, true }}
+	// The dotted form: a source root, then the package's directories.
+	dot := &namespaces{sep: ".", home: func() (nsHome, bool) { return nsHome{root: "src/main/java"}, true }}
 	for _, c := range []struct {
 		address, to string
+		ns          *namespaces
 		from, dest  string
+		into        string
 		isDir       bool
 		refusal     string
 	}{
-		{"file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
-		{"file:src/util/DateUtils.ts", "file:src/util/date/DateUtils.ts", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
-		{"file:./src/util/DateUtils.ts", `src\util\date\DateUtils.ts`, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
-		{"file:src/util/DateUtils.ts", "Dates.ts", "src/util/DateUtils.ts", "src/util/Dates.ts", false, ""},
-		{"file:src/util/DateUtils.ts", "Dates", "src/util/DateUtils.ts", "src/util/Dates.ts", false, ""},
-		{"file:src/util/DateUtils.ts", "src/util/date/", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
-		{"file:src/util/DateUtils.ts", "src/lib", "src/util/DateUtils.ts", "src/lib/DateUtils.ts", false, ""},
-		{"file:src/util/DateUtils.ts", "src/util/date/DateUtils", "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", false, ""},
-		{"file:src/util/", "src/utils/", "src/util", "src/utils", true, ""},
-		{"file:src/util", "src/lib", "src/util", "src/lib/util", true, ""},
-		{"file:src/util", "helpers", "src/util", "src/helpers", true, ""},
-		{"file:src/util/DateUtils.ts", "src/util/pad.ts", "", "", false, "src/util/pad.ts exists already"},
-		{"file:src/util/DateUtils.ts", "src/util/DateUtils.tsx", "", "", false, "would change its extension (.ts to .tsx)"},
-		{"file:src/util/DateUtils.ts", "../out/DateUtils.ts", "", "", false, "is not under the workspace root"},
-		{"file:src/util/DateUtils.ts", "src/util/", "", "", false, "is already at src/util/DateUtils.ts"},
-		{"file:src/util/Nope.ts", "src/x.ts", "", "", false, "no file src/util/Nope.ts in this workspace"},
-		{"file:src/util", "src/util/inner", "", "", true, "cannot move into itself"},
-		{"file:../elsewhere.ts", "x.ts", "", "", false, "is not a file under the workspace root"},
+		{"file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", "", false, ""},
+		{"file:src/util/DateUtils.ts", "file:src/util/date/DateUtils.ts", nil, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", "", false, ""},
+		{"file:./src/util/DateUtils.ts", `src\util\date\DateUtils.ts`, nil, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", "", false, ""},
+		{"file:src/util/DateUtils.ts", "Dates.ts", nil, "src/util/DateUtils.ts", "src/util/Dates.ts", "", false, ""},
+		{"file:src/util/DateUtils.ts", "src/util/date/", nil, "src/util/DateUtils.ts", "src/util/date/DateUtils.ts", "", false, ""},
+		{"file:src/util/DateUtils.ts", "src/lib", nil, "src/util/DateUtils.ts", "src/lib/DateUtils.ts", "", false, ""},
+		{"file:src/util/", "src/utils/", nil, "src/util", "src/utils", "", true, ""},
+		{"file:src/util", "src/lib", nil, "src/util", "src/lib/util", "", true, ""},
+		{"file:src/util", "helpers", nil, "src/util", "src/helpers", "", true, ""},
+		{"file:src/util/DateUtils.ts", "Dates", nil, "", "", "", false, "Nothing was moved: Dates is no directory and does not end in .ts; give a path ending in .ts (Dates/DateUtils.ts) or a directory ending in / (Dates/)."},
+		{"file:src/util/DateUtils.ts", "src/util/date/DateUtils", nil, "", "", "", false, "is no directory and does not end in .ts"},
+		{"file:src/util/DateUtils.ts", "example.com/lib", nil, "", "", "", false, "is no directory and does not end in .ts"},
+		{"file:src/util/DateUtils.ts", "example.com/lib/DateUtils.ts", nil, "", "", "", false, "would make a directory example.com, which reads as a host or a module's path"},
+		{"file:src/util/DateUtils.ts", "src/util/pad.ts", nil, "", "", "", false, "src/util/pad.ts exists already"},
+		{"file:src/util/DateUtils.ts", "src/util/DateUtils.tsx", nil, "", "", "", false, "does not end in .ts"},
+		{"file:src/util/DateUtils.ts", "../out/DateUtils.ts", nil, "", "", "", false, "is not under the workspace root"},
+		{"file:src/util/DateUtils.ts", "src/util/", nil, "", "", "", false, "is already at src/util/DateUtils.ts"},
+		{"file:src/util/Nope.ts", "src/x.ts", nil, "", "", "", false, "no file src/util/Nope.ts in this workspace"},
+		{"file:src/util", "src/util/inner", nil, "", "", "", true, "cannot move into itself"},
+		{"file:../elsewhere.ts", "x.ts", nil, "", "", "", false, "is not a file under the workspace root"},
+		// An import path under the module names the package's directory; one outside it is refused.
+		{"file:inventory/inventory.go", "example.com/shop/stock", slash, "inventory/inventory.go", "stock/inventory.go", "example.com/shop/stock", false, ""},
+		{"file:inventory/inventory.go", "example.com/shop/internal/stock", slash, "inventory/inventory.go", "internal/stock/inventory.go", "example.com/shop/internal/stock", false, ""},
+		{"file:inventory/inventory.go", "example.com/shop/store", slash, "inventory/inventory.go", "store/inventory.go", "example.com/shop/store", false, ""},
+		{"file:inventory/inventory.go", "stock/inventory.go", slash, "inventory/inventory.go", "stock/inventory.go", "", false, ""},
+		{"file:inventory/inventory.go", "stock/", slash, "inventory/inventory.go", "stock/inventory.go", "", false, ""},
+		{"file:inventory/inventory.go", "store", slash, "inventory/inventory.go", "store/inventory.go", "", false, ""},
+		{"file:inventory/inventory.go", "other.com/x", slash, "", "", "", false, "Nothing was moved: other.com/x is no package of this member, whose packages start example.com/shop/; give one of them, or the new path."},
+		{"file:inventory/inventory.go", "example.com/shop", slash, "", "", "", false, "is no package of this member"},
+		{"file:inventory/inventory.go", "stock", slash, "", "", "", false, "Nothing was moved: stock is no directory and does not end in .go; give a path ending in .go (stock/inventory.go), a directory ending in / (stock/) or a package's name."},
+		{"file:inventory/inventory.go", "example.com/shop/stock.go", slash, "", "", "", false, "would make a directory example.com"},
+		// A dotted package name names its directory under the source root.
+		{"file:src/main/java/com/example/inventory/Item.java", "com.example.stock", dot, "src/main/java/com/example/inventory/Item.java", "src/main/java/com/example/stock/Item.java", "com.example.stock", false, ""},
+		{"file:src/main/java/com/example/inventory/Item.java", "Thing.java", dot, "src/main/java/com/example/inventory/Item.java", "src/main/java/com/example/inventory/Thing.java", "", false, ""},
+		{"file:src/main/java/com/example/inventory/Item.java", "com.example.inventory", dot, "", "", "", false, "is already at"},
+		{"file:src/main/java/com/example/inventory/Item.java", "stock", dot, "", "", "", false, "is no directory and does not end in .java"},
 	} {
 		t.Run(c.address+" "+c.to, func(t *testing.T) {
-			from, dest, isDir, err := moveTarget(root, c.address, c.to)
+			from, isDir, err := moveSource(root, c.address)
+			dest, into := "", ""
+			if err == nil {
+				dest, into, err = moveDest(root, from, isDir, c.to, c.ns)
+			}
 			if c.refusal != "" {
 				if err == nil || !strings.Contains(err.Error(), c.refusal) {
 					t.Fatalf("got %q %q %v, want a refusal with %q", from, dest, err, c.refusal)
 				}
 				return
 			}
-			if err != nil || from != c.from || dest != c.dest || isDir != c.isDir {
-				t.Fatalf("got %q %q %v %v, want %q %q %v", from, dest, isDir, err, c.from, c.dest, c.isDir)
+			if err != nil || from != c.from || dest != c.dest || isDir != c.isDir || into != c.into {
+				t.Fatalf("got %q %q %q %v %v, want %q %q %q %v", from, dest, into, isDir, err, c.from, c.dest, c.into, c.isDir)
 			}
 		})
 	}
 	abs := filepath.Join(root, "src", "util", "DateUtils.ts")
-	if from, dest, _, err := moveTarget(root, "file:"+abs, filepath.Join(root, "src", "x", "D.ts")); err != nil || from != "src/util/DateUtils.ts" || dest != "src/x/D.ts" {
-		t.Fatalf("absolute paths: %q %q %v", from, dest, err)
+	from, isDir, err := moveSource(root, "file:"+abs)
+	if dest, _, err2 := moveDest(root, from, isDir, filepath.Join(root, "src", "x", "D.ts"), nil); err != nil || err2 != nil || from != "src/util/DateUtils.ts" || dest != "src/x/D.ts" {
+		t.Fatalf("absolute paths: %q %q %v %v", from, dest, err, err2)
+	}
+}
+
+// A member's namespaces are read off the moved file's: its name's last parts are the directories
+// its own ends with; the parts before, which no directory spells, start every name.
+func TestNamespaceHome(t *testing.T) {
+	for _, c := range []struct {
+		name, sep, dir string
+		want           nsHome
+	}{
+		{"example.com/shop/inventory", "/", "inventory", nsHome{prefix: []string{"example.com", "shop"}}},
+		// Read greedily: the same directory for every name under the module either way.
+		{"example.com/shop/inventory", "/", "shop/inventory", nsHome{prefix: []string{"example.com"}}},
+		{"example.com/shop", "/", ".", nsHome{prefix: []string{"example.com", "shop"}}},
+		{"com.example.inventory", ".", "src/main/java/com/example/inventory", nsHome{root: "src/main/java"}},
+		{"com.example.inventory", ".", "com/example/inventory", nsHome{}},
+	} {
+		if got := homeFrom(nameParts(c.name, c.sep), c.dir); !slices.Equal(got.prefix, c.want.prefix) || got.root != c.want.root {
+			t.Errorf("%s in %s: %+v, want %+v", c.name, c.dir, got, c.want)
+		}
+	}
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("src/main/java/com/example/inventory/Item.java", "class Item {}\n", graph.Exact)
+	f.Decls = []graph.Decl{{Symbol: "lang . . . com/example/inventory/Item#", Kind: graph.KindType, Name: "Item", Span: graph.SpanOn(1, 7, 11)}}
+	f = tr.file("inventory/inventory.go", "package inventory\n", graph.Exact)
+	f.Decls = []graph.Decl{{Symbol: "lang . . . `example.com/shop/inventory`/Item#", Kind: graph.KindType, Name: "Item", Span: graph.SpanOn(1, 9, 18)}}
+	g := tr.graph()
+	if h, ok := homeOf(g, "src/main/java/com/example/inventory/Item.java", "."); !ok || h.root != "src/main/java" || len(h.prefix) != 0 {
+		t.Errorf("dotted: %+v %v", h, ok)
+	}
+	if h, ok := homeOf(g, "inventory/inventory.go", "/"); !ok || h.root != "" || !slices.Equal(h.prefix, []string{"example.com", "shop"}) {
+		t.Errorf("import path: %+v %v", h, ok)
+	}
+	if _, ok := homeOf(g, "README.md", "/"); ok {
+		t.Errorf("a file that declares nothing has no namespace")
 	}
 }
 

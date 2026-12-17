@@ -34,7 +34,7 @@ func TestForms(t *testing.T) {
 		{"a file moved", func(f Form) string { return f.MoveFile("src/a.ts", "src/b/a.ts") }, `rename(address="file:src/a.ts", to="src/b/a.ts")`, "jk code rename file:src/a.ts src/b/a.ts"},
 		{"a file moved by its address", func(f Form) string { return f.MoveFile("file:a.go", "b.go") }, `rename(address="file:a.go", to="b.go")`, "jk code rename file:a.go b.go"},
 		{"a file moved, named by a module's name", func(f Form) string { return f.MoveFile("DateUtils", "") },
-			`rename(address="file:<path>", to="<new path>")`, "jk code rename 'file:<path>' '<new path>'"},
+			`rename(address="file:<path>", to="<new path or package>")`, "jk code rename 'file:<path>' '<new path or package>'"},
 		{"guard", Form.Guard, "build(kind=guard)", "jk guard"},
 		{"start the app", Form.StartApp, "run(action=start)", "jk run"},
 	} {

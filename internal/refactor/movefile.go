@@ -56,7 +56,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	if strings.TrimSpace(r.Also) != "" && same {
 		return e.applyAlso(ctx, r, graphsvc.View{Root: root}, pend)
 	}
-	from, to, isDir, err := moveTarget(root, r.Address, r.To)
+	from, isDir, err := moveSource(root, r.Address)
 	if err != nil {
 		if same {
 			return e.again(pend, callform.Of(ctx)), nil
@@ -70,12 +70,29 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	if own.Member == "" {
 		return "", refuse("Nothing was moved: %s is in no member of this workspace; move it by hand.", from)
 	}
-	if dest, err := fm.OwnerOf(ctx, r.Dir, to); err == nil && dest.Member != own.Member {
-		return "", refuse("Nothing was moved: %s is in member %s and %s would be in %s; a move between members is not done here, so move it by hand and fix its importers.", from, own.Member, to, orRoot(dest.Member))
-	}
 	var fm2 *protocol.RefactorFileMoves
 	if own.Rules != nil {
 		fm2 = own.Rules.FileMoves
+	}
+	var ns *namespaces
+	if fm2 != nil && fm2.Namespace != "" && !isDir {
+		ns = &namespaces{sep: fm2.Namespace, home: func() (nsHome, bool) {
+			v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+			if err != nil || v.Graph == nil {
+				return nsHome{}, false
+			}
+			return homeOf(v.Graph, from, fm2.Namespace)
+		}}
+	}
+	to, into, err := moveDest(root, from, isDir, r.To, ns)
+	if err != nil {
+		if same {
+			return e.again(pend, callform.Of(ctx)), nil
+		}
+		return "", err
+	}
+	if dest, err := fm.OwnerOf(ctx, r.Dir, to); err == nil && dest.Member != own.Member {
+		return "", refuse("Nothing was moved: %s is in member %s and %s would be in %s; a move between members is not done here, so move it by hand and fix its importers.", from, own.Member, to, orRoot(dest.Member))
 	}
 	if err := moveAllowed(own, fm2, from, to, isDir); err != nil {
 		return "", err
@@ -141,7 +158,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	// The mentions are read from the tree as moved: the moved files under their new paths, the
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
-	body := moveSummary(from, to, isDir, edits, moves, out.edited)
+	body := moveSummary(from, to, into, isDir, edits, moves, out.edited)
 	if err := e.pend(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now(), Anchor: !build}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
@@ -159,71 +176,184 @@ func orRoot(m string) string {
 	return m
 }
 
-// moveTarget is the workspace paths (slash-separated, root-relative) of a rename of address (a
-// file: address) to to, and whether it moves a directory. to is a path relative to the workspace
-// root (or absolute, inside it); a bare name keeps the directory; a target ending in a separator,
-// or naming a directory that exists, keeps the name; a file's target without an extension takes
-// the file's.
-func moveTarget(root, address, to string) (from, dest string, isDir bool, err error) {
-	rel := func(s string) (string, error) {
-		s = strings.TrimSpace(strings.ReplaceAll(s, `\`, "/"))
-		if native := filepath.FromSlash(s); filepath.IsAbs(native) {
-			r, err := filepath.Rel(root, native)
-			if err != nil {
-				return "", err
-			}
-			s = filepath.ToSlash(r)
-		}
-		return s, nil
-	}
-	raw, err := rel(strings.TrimPrefix(strings.TrimSpace(address), "file:"))
+// moveSource is the workspace path (slash-separated, root-relative) of a rename's file: address,
+// and whether it is a directory.
+func moveSource(root, address string) (from string, isDir bool, err error) {
+	raw, err := relTo(root, strings.TrimPrefix(strings.TrimSpace(address), "file:"))
 	if err != nil {
-		return "", "", false, refuse("Nothing was moved: %s is not under the workspace root.", address)
+		return "", false, refuse("Nothing was moved: %s is not under the workspace root.", address)
 	}
 	from = path.Clean(raw)
 	if from == "." || strings.HasPrefix(from, "../") || from == ".." {
-		return "", "", false, refuse("Nothing was moved: %s is not a file under the workspace root.", address)
+		return "", false, refuse("Nothing was moved: %s is not a file under the workspace root.", address)
 	}
 	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(from)))
 	if err != nil {
-		return "", "", false, refuse("Nothing was moved: no file %s in this workspace.", from)
+		return "", false, refuse("Nothing was moved: no file %s in this workspace.", from)
 	}
-	isDir = info.IsDir()
-	t, err := rel(strings.TrimPrefix(strings.TrimSpace(to), "file:"))
+	return from, info.IsDir(), nil
+}
+
+// relTo is s (a path, slash- or native-separated, absolute inside root or relative to it)
+// slash-separated and relative to root.
+func relTo(root, s string) (string, error) {
+	s = strings.TrimSpace(strings.ReplaceAll(s, `\`, "/"))
+	if native := filepath.FromSlash(s); filepath.IsAbs(native) {
+		r, err := filepath.Rel(root, native)
+		if err != nil {
+			return "", err
+		}
+		s = filepath.ToSlash(r)
+	}
+	return s, nil
+}
+
+// namespaces is how a move's destination may name a namespace, where the moved file's pack keeps
+// one directory per namespace (protocol.RefactorFileMoves.Namespace): sep separates a name's
+// parts, home is the moved file's own namespace (read only when a destination is no path).
+type namespaces struct {
+	sep  string
+	home func() (nsHome, bool)
+}
+
+// nsHome is where a member's namespaces live, read off one file's: every name starts with prefix
+// (its parts no directory spells, a module's path), and the rest of its parts are directories
+// under root (a source root, or the member's own directory).
+type nsHome struct {
+	prefix []string
+	root   string
+}
+
+// homeOf is the nsHome of the namespace the file p declares into (its declarations' symbols'
+// namespace descriptors, joined by sep): the last parts of its name are the directories p's
+// directory ends with. A name no directory of p's spells (an external test's package) is taken
+// only when p declares into no other.
+func homeOf(g *graph.Graph, p, sep string) (nsHome, bool) {
+	var first *nsHome
+	dir := path.Dir(p)
+	for _, d := range g.FileDecls(p) {
+		sym, err := graph.ParseSymbol(d.ID)
+		if err != nil {
+			continue
+		}
+		var names []string
+		for _, ds := range sym.Descriptors {
+			if ds.Kind != graph.Namespace {
+				break
+			}
+			names = append(names, ds.Name)
+		}
+		if len(names) == 0 {
+			continue
+		}
+		parts := nameParts(strings.Join(names, sep), sep)
+		h := homeFrom(parts, dir)
+		if len(h.prefix) < len(parts) || dir == "." {
+			return h, true
+		}
+		if first == nil {
+			first = &h
+		}
+	}
+	if first != nil {
+		return *first, true
+	}
+	return nsHome{}, false
+}
+
+// homeFrom is the nsHome of a namespace of the name parts whose files are in dir.
+func homeFrom(parts []string, dir string) nsHome {
+	var dirs []string
+	if dir != "." && dir != "" {
+		dirs = strings.Split(dir, "/")
+	}
+	k := 0
+	for k < len(parts) && k < len(dirs) && parts[len(parts)-1-k] == dirs[len(dirs)-1-k] {
+		k++
+	}
+	return nsHome{prefix: parts[:len(parts)-k], root: strings.Join(dirs[:len(dirs)-k], "/")}
+}
+
+// nameParts is a namespace's name split at sep, its empty parts dropped.
+func nameParts(name, sep string) []string {
+	return slices.DeleteFunc(strings.Split(name, sep), func(s string) bool { return s == "" })
+}
+
+// moveDest is where a rename of the file or directory from moves to to, and the namespace it
+// names when it names one (into). to is, as a person most plainly means it:
+//   - a directory (one that exists, or a path ending in a separator): the file keeps its name,
+//     moves into it (a directory that does not exist takes that path);
+//   - a path ending in the file's extension, from the workspace root (a bare name: the same
+//     directory);
+//   - where the file's pack keeps a directory per namespace (ns), a namespace's name: the file
+//     moves into its directory, keeping its name; a name outside the member's namespaces is
+//     refused.
+//
+// Anything else (a path without the file's extension, a directory that would read as a host
+// or a module's path) is refused, saying the forms that work: nothing is guessed.
+func moveDest(root, from string, isDir bool, to string, ns *namespaces) (dest, into string, err error) {
+	t, err := relTo(root, strings.TrimPrefix(strings.TrimSpace(to), "file:"))
 	if err != nil || t == "" {
-		return "", "", false, refuse("Nothing was moved: give to as the new path, relative to the workspace root.")
+		return "", "", refuse("Nothing was moved: give to as the new path, relative to the workspace root.")
 	}
+	ext := path.Ext(from)
 	inside := strings.HasSuffix(t, "/")
 	t = path.Clean(t)
+	isDirAt := func(p string) bool {
+		fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
+		return err == nil && fi.IsDir()
+	}
 	switch {
-	case !strings.Contains(t, "/") && !inside:
-		t = path.Join(path.Dir(from), t) // a bare name: the same directory
-	}
-	if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(t))); err == nil && fi.IsDir() && !sameFile(root, from, t) {
-		inside = true
-	}
-	if inside && !(isDir && !exists(root, t)) {
+	case isDir:
+		if !strings.Contains(t, "/") && !inside {
+			t = path.Join(path.Dir(from), t) // a bare name: the same directory
+		}
+		if (inside || isDirAt(t)) && exists(root, t) && !sameFile(root, from, t) {
+			t = path.Join(t, path.Base(from))
+		}
+	case inside || isDirAt(t) && !sameFile(root, from, t):
 		t = path.Join(t, path.Base(from))
-	}
-	if !isDir && path.Ext(t) == "" && path.Ext(from) != "" {
-		t += path.Ext(from)
+	case ext != "" && path.Ext(t) == ext:
+		if !strings.Contains(t, "/") {
+			t = path.Join(path.Dir(from), t) // a bare name: the same directory
+		}
+	case ns != nil && strings.Contains(t, ns.sep) && !strings.HasPrefix(t, "."):
+		h, ok := ns.home()
+		if !ok {
+			return "", "", refuse("Nothing was moved: jk cannot tell which package %s declares into, so it cannot place %s; give the new path, ending in %s.", from, t, ext)
+		}
+		parts := nameParts(t, ns.sep)
+		if len(parts) <= len(h.prefix) || !slices.Equal(parts[:len(h.prefix)], h.prefix) {
+			return "", "", refuse("Nothing was moved: %s is no package of this member, whose packages start %s; give one of them, or the new path.", t, strings.Join(append(slices.Clone(h.prefix), ""), ns.sep))
+		}
+		into = strings.Join(parts, ns.sep)
+		t = path.Join(append([]string{h.root}, append(parts[len(h.prefix):], path.Base(from))...)...)
+	default:
+		forms := fmt.Sprintf("a path ending in %s (%s/%s) or a directory ending in / (%s/)", ext, t, path.Base(from), t)
+		if ns != nil {
+			forms = fmt.Sprintf("a path ending in %s (%s/%s), a directory ending in / (%s/) or a package's name", ext, t, path.Base(from), t)
+		}
+		return "", "", refuse("Nothing was moved: %s is no directory and does not end in %s; give %s.", t, ext, forms)
 	}
 	if t == "." || t == ".." || strings.HasPrefix(t, "../") {
-		return "", "", false, refuse("Nothing was moved: %s is not under the workspace root.", to)
+		return "", "", refuse("Nothing was moved: %s is not under the workspace root.", to)
+	}
+	if first, _, _ := strings.Cut(t, "/"); into == "" && strings.Contains(t, "/") && strings.Index(first, ".") > 0 && !exists(root, first) {
+		return "", "", refuse("Nothing was moved: %s would make a directory %s, which reads as a host or a module's path; give the new path from the workspace root.", t, first)
 	}
 	if t == from {
-		return "", "", false, refuse("Nothing was moved: %s is already at %s.", from, t)
+		return "", "", refuse("Nothing was moved: %s is already at %s.", from, t)
 	}
 	if isDir && strings.HasPrefix(t+"/", from+"/") {
-		return "", "", false, refuse("Nothing was moved: %s cannot move into itself (%s).", from, t)
+		return "", "", refuse("Nothing was moved: %s cannot move into itself (%s).", from, t)
 	}
 	if exists(root, t) && !sameFile(root, from, t) {
-		return "", "", false, refuse("Nothing was moved: %s exists already; give another path, or move it away first.", t)
+		return "", "", refuse("Nothing was moved: %s exists already; give another path, or move it away first.", t)
 	}
-	if !isDir && path.Ext(t) != path.Ext(from) {
-		return "", "", false, refuse("Nothing was moved: %s would change its extension (%s to %s), which changes what it is; keep %s.", from, path.Ext(from), path.Ext(t), path.Ext(from))
+	if !isDir && path.Ext(t) != ext {
+		return "", "", refuse("Nothing was moved: %s would change its extension (%s to %s), which changes what it is; keep %s.", from, ext, path.Ext(t), ext)
 	}
-	return from, t, isDir, nil
+	return t, into, nil
 }
 
 func exists(root, p string) bool {
@@ -338,12 +468,15 @@ func moveEdits(root string, in []protocol.SpanEdit) (map[string][]Edit, error) {
 }
 
 // moveSummary is the answer's body: what moved, and the edited files (editedLines).
-func moveSummary(from, to string, isDir bool, edits map[string][]Edit, moves []Move, edited []string) []string {
+func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, moves []Move, edited []string) []string {
 	n := 0
 	for _, es := range edits {
 		n += len(es)
 	}
 	what := "Moved " + from + " to " + to
+	if into != "" {
+		what = "Moved " + from + " into package " + into + ": " + to
+	}
 	if isDir {
 		what += fmt.Sprintf(" (%d file%s)", len(moves), plural(len(moves)))
 	}

@@ -6,6 +6,17 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A file moved to a package's name goes into that package** (`jk code rename file:<path>`, MCP
+  `rename`): `to` is a path ending in the file's extension, a directory (the file keeps its
+  name), or, in Go and Java, a package's name: `example.com/shop/stock` or `com.example.stock`
+  answers `Moved inventory/inventory.go into package example.com/shop/stock:
+  stock/inventory.go`. 0.73.0 has the bug this fixes: an extension-less `to` took the file's
+  extension, so an import path made `example.com/shop/stock.go` and importers of
+  `"example.com/shop/example.com/shop"`, which built and was kept. Now a `to` without the
+  extension that is no directory or package, a package outside the module, or a path whose
+  first directory reads as a host is refused, naming the forms that work; a type moved to an
+  import path outside its Go module (`other.com/stock.Item`) is refused too. The usages hint
+  says `'<new path or package>'`. Nothing to delete; packs declare the new `fileMoves.namespace`.
 - **The agent hook only denies other build tools.** `jk agent-hook` no longer adds a `usages`
   note to a search for one of the project's names: on the 0.73.0 agent bench it fired 58 times
   and was never followed. It matches only shell calls now (`Bash`; Copilot CLI's `bash` and

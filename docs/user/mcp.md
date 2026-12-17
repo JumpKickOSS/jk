@@ -59,7 +59,7 @@ The server instructions name a few off-list tools this way (`history`, `details`
 `read`). `skill(topic=…)` returns one skill page; `skill()` the core page. A topic that names an
 off-list tool answers the call that runs it, its required arguments written out. `skill(topic="move")`
 (or `mv`, `relocate`) answers in two lines: a file or a type moves by `rename`, on the list
-(`rename(address="file:<path>", to="<new path>")`, `rename(address="Type", to="pkg.Type")`), a static
+(`rename(address="file:<path>", to="<new path or package>")`, `rename(address="Type", to="pkg.Type")`), a static
 member by `call(tool="move", args={"address": …, "to": …})`.
 
 A session pinned to a project whose `AGENTS.md` holds jk's section (`jk agents` writes it) gets one

@@ -352,6 +352,41 @@ func goMoveFile(t *testing.T, e *env) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "cmd", "tiny", "main.go")); !strings.Contains(string(b), "more.Twice(2)") || !strings.Contains(string(b), `"example.com/tiny/calc/more"`) {
 		t.Fatalf("main.go after the move:\n%s", b)
 	}
+	// A package named by its import path: the file keeps its name in that package's directory,
+	// and its importers name the package by its path (it once made example.com/tiny/stock.go and
+	// imported "example.com/tiny/example.com/tiny"). A path outside the module, or one that
+	// would make a directory named for a host, is refused and nothing moves.
+	for _, c := range []struct{ to, want string }{
+		{"other.com/stock", "other.com/stock is no package of this member, whose packages start example.com/tiny/"},
+		{"example.com/tiny/stock.go", "would make a directory example.com, which reads as a host or a module's path"},
+		{"stock", "stock is no directory and does not end in .go; give a path ending in .go (stock/twice.go), a directory ending in / (stock/) or a package's name."},
+	} {
+		r := e.jk(dir, "code", "rename", "file:calc/more/twice.go", c.to)
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
+			t.Errorf("move to %s: want a refusal with %q: %s", c.to, c.want, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calc", "more", "twice.go")); err != nil {
+		t.Fatalf("a refused move moved the file: %v", err)
+	}
+	r = e.jk(dir, "code", "rename", "file:calc/more/twice.go", "example.com/tiny/stock")
+	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/more/twice.go into package example.com/tiny/stock: stock/twice.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
+		t.Fatalf("move to an import path: %s", r)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "stock", "twice.go")); err != nil || !strings.Contains(string(b), "package stock") {
+		t.Fatalf("stock/twice.go: %v\n%s", err, b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "cmd", "tiny", "main.go")); !strings.Contains(string(b), "stock.Twice(2)") || !strings.Contains(string(b), `"example.com/tiny/stock"`) || strings.Contains(string(b), "example.com/tiny/example.com") {
+		t.Fatalf("main.go after the move to an import path:\n%s", b)
+	}
+	for _, p := range []string{"example.com", "calc/more/twice.go"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err == nil {
+			t.Errorf("%s is there after the move", p)
+		}
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build after the move to an import path: %s", r)
+	}
 	write(t, filepath.Join(dir, "calc", "gen.go"), "package calc\n\n//go:generate echo hi\n\n// G is generated.\nconst G = 1\n")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s", r)
@@ -379,8 +414,12 @@ func goMoveType(t *testing.T, e *env) {
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "a move keeps the type's name (Sq)") {
 		t.Fatalf("a move that renames: want a refusal: %s", r)
 	}
-	r = e.jk(dir, "code", "rename", "calc.Sq", "geo.Sq")
-	for _, w := range []string{"Moved calc.Sq to geo.Sq", "New package geo in geo.", "With it: its method Area.", "With it: its constructor NewSq", "geo/sq.go", "cmd/tiny/main.go", "Checked by JumpKick: build #"} {
+	r = e.jk(dir, "code", "rename", "calc.Sq", "other.com/geo.Sq")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "other.com/geo is an import path outside module example.com/tiny") {
+		t.Fatalf("a type to an import path outside the module: want a refusal: %s", r)
+	}
+	r = e.jk(dir, "code", "rename", "calc.Sq", "example.com/tiny/geo.Sq")
+	for _, w := range []string{"Moved calc.Sq to example.com/tiny/geo.Sq", "New package geo in geo.", "With it: its method Area.", "With it: its constructor NewSq", "geo/sq.go", "cmd/tiny/main.go", "Checked by JumpKick: build #"} {
 		if r.code != 0 || !strings.Contains(r.stdout, w) {
 			t.Fatalf("type move: want %q: %s", w, r)
 		}

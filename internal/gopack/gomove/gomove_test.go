@@ -304,6 +304,12 @@ func (i *Inventory) All() []catalog.SKU {
 			"orders/count.go": "package orders\n\nimport \"example.com/shop/inventory\"\n\n// Count makes one.\nfunc Count() int {\n\tstock := 1\n\t_ = inventory.New()\n\treturn stock\n}\n",
 		}), mv: typeMove("stock.Inventory"),
 			want: map[string][]string{"orders/count.go": {"stock2 \"example.com/shop/stock\"", "_ = stock2.New()"}}},
+		// A package named by its import path: under the module, its directory; outside it, refused
+		// (it once made a directory named for the host in the module).
+		{name: "a type to a package named by its import path", tree: shop, mv: typeMove("example.com/shop/stock.Inventory"),
+			want: map[string][]string{"stock/inventory.go": {"package stock\n"}, "orders/orders.go": {"\"example.com/shop/stock\""}, "inventory/inventory.go": {""}}},
+		{name: "a type to an import path outside the module", tree: shop, mv: typeMove("other.com/stock.Inventory"),
+			refusal: []string{"other.com/stock is an import path outside module example.com/shop", "Try: give a package under it (example.com/shop/stock.Inventory)"}},
 		{name: "a type renamed by the move", tree: shop, mv: typeMove("stock.Ledger"), refusal: []string{"a move keeps the type's name (Inventory)", "Try: move it as stock.Inventory"}},
 		{name: "a package name that is not an identifier", tree: shop, mv: typeMove("stock-room.Inventory"), refusal: []string{"not a Go identifier"}},
 		{name: "a file another platform builds names it", tree: with(shop, map[string]string{

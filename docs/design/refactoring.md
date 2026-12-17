@@ -178,9 +178,14 @@ from the design below:
 
 **A file moved (branch `tk-rename-file`, JK-QX0RM, `internal/refactor/movefile.go`).** `rename`
 of a `file:` address moves the file (agents ask for a move this way; no verb or card of its own).
-The target is a path from the workspace root; a bare name keeps the directory; a target ending
-in a separator, or naming a directory, keeps the name; a missing extension is the file's. A
-directory moves with everything under it where its pack moves directories. What a move means is
+The target is a path from the workspace root ending in the file's extension (a bare name keeps the
+directory); a target ending in a separator, or naming a directory, keeps the name; where the pack
+keeps a directory per namespace (`fileMoves.namespace`, the separator of its names: `/` for Go's
+import paths, `.` for Java's packages), a namespace's name is that namespace's directory, read off
+the moved file's own namespace (its name's last parts are the directories the file's ends with;
+the parts before, a module's path, start every name, and a name without them is refused).
+Anything else is refused with the forms that work: an extension-less target once took the file's
+extension, so `example.com/shop/stock` made `example.com/shop/stock.go`. A directory moves with everything under it where its pack moves directories. What a move means is
 the pack's (`RefactorRules.fileMoves`): the node pack's exact tier answers the edits
 (`graph/extract` with `moves`; `packs/node/tshost/move.cjs`): TypeScript's own
 `getEditsForFileRename` over the warm program of the member's project, its references and the

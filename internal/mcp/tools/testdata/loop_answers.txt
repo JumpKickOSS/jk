@@ -55,7 +55,7 @@ OK lock <dir> · 2 tests · 900ms
   "count": 1
 }
 == skill {"topic":"move"} (isError false)
-A file moves by rename, which fixes what imports it: rename(address="file:<path>", to="<new path>"); a type to another package: rename(address="Type", to="pkg.Type").
+A file moves by rename, which fixes what imports it: rename(address="file:<path>", to="<new path or package>"); a type to another package: rename(address="Type", to="pkg.Type").
 A static member to another type: call(tool="move", args={"address": "Type.member", "to": "Other"}).
 Topics: code, dependencies, tests, workspaces, lockfile, daemon; no topic gives the core.
 

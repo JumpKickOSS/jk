@@ -154,12 +154,15 @@ public final class PackHostMain {
                 // A rename of a type to a qualified name in another package moves it there, and a
                 // file moved to another directory moves its types to that directory's package:
                 // graph/extract answers the change (TypeMoves). A file's name is its public type's,
-                // so the edits refuse a new name; package-info and module-info keep theirs.
+                // so the edits refuse a new name; package-info and module-info keep theirs. A file
+                // moved to a dotted package name goes to that package's directory.
                 "typeMoves", true,
                 "fileMoves",
                         J.obj(
                                 "edits",
                                 true,
+                                "namespace",
+                                ".",
                                 "names",
                                 J.list(
                                         J.obj("pattern", "^package-info\\.java$", "what", "a package's documentation"),

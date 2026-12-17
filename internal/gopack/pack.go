@@ -339,6 +339,9 @@ var RefactorRules = &protocol.RefactorRules{
 // each.
 var fileMoves = &protocol.RefactorFileMoves{
 	Edits: true,
+	// A package is named by its import path, under the module's: moving a file to one moves it
+	// into that package's directory.
+	Namespace: "/",
 	Names: []protocol.RefactorFileName{
 		{Pattern: `^[_.]`, What: "a file the go command ignores"},
 		{Pattern: `_test\.go$`, What: "a test file"},
