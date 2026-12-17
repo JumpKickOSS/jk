@@ -50,9 +50,13 @@ lib = { git = "https://example.com/lib.git", tag = "v1.0.0" }   # or branch = "m
 json = { git = "https://example.com/mono.git", branch = "main", path = "json" }   # a directory in it
 ```
 
-jk fetches it with your system `git` (none of your git configuration, no credentials of jk's: a
-private repository is reached the way `git` reaches it by itself, such as through your SSH agent)
-and builds it as a path dependency. The lock pins the commit the tag or branch named and its tree:
+jk fetches it with your system `git` and builds it as a path dependency. jk uses none of your git
+configuration, so no credential helper runs, and passes no credential of its own: a private
+repository is reached the way git's transports reach it by themselves, through your SSH agent and
+`~/.ssh`, or `~/.netrc` for HTTPS. A URL with a password or token in it (`https://user:…@`) is
+refused: keep the credential in one of those places. What is built is the commit's tree as
+committed (no `.gitattributes` export or end-of-line rule applies). The lock pins the commit the
+tag or branch named and its tree:
 
 ```toml
 [[source]]
@@ -75,6 +79,10 @@ offline and with the repository gone.
 | `… no commit … there (a history rewritten under the lock?)` | `jk update lib` pins what the reference names now |
 | `… the repository is not the one locked; jk update lib …` | the commit's tree differs from the lock's: check the URL, then `jk update lib` |
 | `lib: verify-signed is not built` | drop it and pin a `rev` you trust |
+| `… the git URL carries a credential …` | remove it from the URL; let your SSH agent, `~/.ssh` or `~/.netrc` supply it |
+| `… commit …, laid down at …, was changed there: …` | a file under jk's cache was edited: delete the folder named, and the next build lays it down again |
+| `… path "…" is not a directory inside the repository` | `path` names a folder of the repository, relative to its root |
+| `… a link to … leaves the tree` (and the other checks of a fetched tree) | jk does not lay down that commit: pin another |
 
 To work on a library and its consumer together, include the library's workspace instead of
 editing each dependency (a composite build):

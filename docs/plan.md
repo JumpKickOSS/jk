@@ -4456,8 +4456,14 @@ rev, path }` was warned and skipped. An include may now name a git repository in
 directory (`protocol.Include` `git`, `ref` as `tag:`/`branch:`/`rev:`, `path`); the pipeline
 fetches it before including it (`sourceFetch`, `internal/gitsrc`): the system git, with
 `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0` and the caller's
-`GIT_*` dropped, into a bare mirror per URL and a tree per commit (`git archive`, extracted once)
-under `<home>/cache/git`. The lock gained core-owned `[[source]]` rows (name, git, ref, path,
+`GIT_*` dropped, into a bare mirror per URL (fetches with `fsckObjects`; a `rev` no ref reaches
+fetched by id) and a tree per commit under `<home>/cache/git`, written from `ls-tree` and `cat-file
+--batch` (no attributes, filters or hooks), its entries refused when one would leave the tree
+(absolute or climbing paths, `.git`, backslashes, case collisions, a file or link under another,
+links out by text or when followed; on Windows a link is a file of its target), recorded with each
+file's blob id and stamp, and checked on every use (`manifest.verify`: an edit, addition or removal
+fails naming the commit; a deleted tree is laid down again). A URL with a credential is refused
+before anything runs and never repeated; `path` is cleaned with either separator and kept inside. The lock gained core-owned `[[source]]` rows (name, git, ref, path,
 commit, tree): a build uses the pin, resolves the reference only when there is none, and `jk
 update` resolves it again (`jk update <name>` that one); `jk lock` of every member writes only the
 pins used. A pinned commit already fetched builds offline and with the repository gone; a tree id
@@ -4466,7 +4472,10 @@ workspace: every job includes it again from the lock's pin, which is what lets `
 Not done: submodules, `verify-signed` (refused), shallow fetches (the mirror holds every branch and
 tag), the fetch as a scheduled action with progress (it runs inline in planning, before the plan
 is shown). Tests: `TestJavaGitDependency` (e2e: a `file://` repository, pinned, kept on the moved
-branch, moved by `jk update`, frozen with the repository gone, a missing tag), `TestSourceFetch`,
+branch, moved by `jk update`, frozen with the repository gone, a missing tag, the cache's tree
+edited), `TestJavaGitDependencyRefusesACredential`, `TestCheckoutRefusesAHostileTree`,
+`TestLayEntriesRefuses`, `TestCheckoutIsTheTreeAsCommitted`, `TestCheckoutNoticesAChangedTree`,
+`TestCheckoutConcurrent`, `TestResolveARevNoRefReaches`, `TestSourceFetch`,
 `TestSourcePins`, `TestLockSources`, `internal/gitsrc` tests, `SourceDepsTest`.
 
 **Composite builds** (branch `tk-source-deps`, 2026-12-16). `[java.includes] <name> = "<dir>"` (a

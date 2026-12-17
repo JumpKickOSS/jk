@@ -59,12 +59,16 @@ func (f *sourceFetch) fetch(ctx context.Context, store *gitsrc.Store, incs []pro
 }
 
 func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.Include) (string, workspace.SourcePin, error) {
+	if err := gitsrc.CheckURL(in.Git); err != nil {
+		return "", workspace.SourcePin{}, fmt.Errorf("git dependency %s: %w", in.Name, err)
+	}
 	what := "git dependency " + in.Name + " (" + in.Git + " " + in.Ref + ")"
 	ref, err := gitsrc.ParseRef(in.Ref)
 	if err != nil {
 		return "", workspace.SourcePin{}, fmt.Errorf("%s: %w", what, err)
 	}
-	if in.Path != "" && (path.IsAbs(in.Path) || in.Path == ".." || strings.HasPrefix(in.Path, "../") || strings.Contains(in.Path, "/../")) {
+	sub, ok := inside(in.Path)
+	if !ok {
 		return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q is not a directory inside the repository", what, in.Path)
 	}
 	pin, held := f.lock.Source(in)
@@ -96,8 +100,33 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 	}
 	pin.Tree = got.Tree
 	dir := got.Dir
-	if in.Path != "" {
-		dir = filepath.Join(dir, filepath.FromSlash(in.Path))
+	if sub != "" {
+		dir = filepath.Join(dir, filepath.FromSlash(sub))
+		// A path through one of the tree's links stays inside it too.
+		real, err := filepath.EvalSymlinks(dir)
+		top, terr := filepath.EvalSymlinks(got.Dir)
+		if err != nil || terr != nil {
+			return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q: no such directory in commit %s", what, in.Path, pin.Commit)
+		}
+		if rel, err := filepath.Rel(top, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q is not a directory inside the repository", what, in.Path)
+		}
 	}
 	return dir, pin, nil
+}
+
+// inside is p (a directory in a repository, as a manifest writes it) cleaned, with either
+// separator, and whether it stays inside: neither absolute, nor a drive, nor climbing out.
+func inside(p string) (string, bool) {
+	if p == "" {
+		return "", true
+	}
+	c := path.Clean(strings.ReplaceAll(p, `\`, "/"))
+	if c == "." {
+		return "", true
+	}
+	if path.IsAbs(c) || c == ".." || strings.HasPrefix(c, "../") || strings.Contains(c, ":") {
+		return "", false
+	}
+	return c, true
 }

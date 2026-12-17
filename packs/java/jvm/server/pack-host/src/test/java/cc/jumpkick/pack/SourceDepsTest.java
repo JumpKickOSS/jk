@@ -251,6 +251,20 @@ class SourceDepsTest {
     }
 
     @Test
+    void aCredentialInAGitUrlIsRefusedWithoutRepeatingIt() {
+        assertThat(SourceDeps.carriesCredential("https://user:TOKEN@example.com/r.git"))
+                .isTrue();
+        assertThat(SourceDeps.carriesCredential("https://TOKEN@example.com/r.git"))
+                .isTrue();
+        assertThat(SourceDeps.carriesCredential("ssh://u:p@example.com/r.git")).isTrue();
+        assertThat(SourceDeps.carriesCredential("ssh://git@example.com/r.git")).isFalse();
+        assertThat(SourceDeps.carriesCredential("git@example.com:org/r.git")).isFalse();
+        assertThat(SourceDeps.carriesCredential("https://example.com/a@b/r.git"))
+                .isFalse();
+        assertThat(SourceDeps.carriesCredential("file:///r/lib")).isFalse();
+    }
+
+    @Test
     void anIncludedMemberReadsAsItsOwnProjectsRoot() {
         assertThat(SourceDeps.ownId("@lib")).isEqualTo(".");
         assertThat(SourceDeps.ownId("@plat/core")).isEqualTo("core");

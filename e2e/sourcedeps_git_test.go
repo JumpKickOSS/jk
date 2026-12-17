@@ -61,6 +61,31 @@ func TestJavaGitDependency(t *testing.T) {
 		t.Fatalf("the lock has no section of @lib's own:\n%s", lock)
 	}
 
+	// The laid-down tree edited under jk's cache: refused naming the commit, never built; deleted,
+	// laid down again and built as committed.
+	var co string
+	_ = filepath.WalkDir(e.home, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == first && filepath.Base(filepath.Dir(filepath.Dir(p))) == "co" {
+			co = p
+		}
+		return nil
+	})
+	if co == "" {
+		t.Fatalf("no tree of %s under %s", first, e.home)
+	}
+	libJava := filepath.Join(co, "src/main/java/com/example/lib/Lib.java")
+	_ = os.Chmod(libJava, 0o644)
+	write(t, libJava, "package com.example.lib;\n\npublic final class Lib {\n    public static String name() {\n        return \"tampered\";\n    }\n}\n")
+	if r = e.jk(app, "test"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "commit "+first) || !strings.Contains(r.stdout+r.stderr, "was changed there") {
+		t.Fatalf("jk test with the laid-down tree edited: %s", r)
+	}
+	if err := os.RemoveAll(co); err != nil {
+		t.Fatal(err)
+	}
+	if r = e.jk(app, "test"); r.code != 0 {
+		t.Fatalf("jk test with the tree deleted (laid down again): %s", r)
+	}
+
 	// The branch moves on: a build keeps the locked commit, jk update moves to the new one.
 	write(t, filepath.Join(lib, "src/main/java/com/example/lib/Lib.java"),
 		"package com.example.lib;\n\npublic final class Lib {\n    public static String name() {\n        return \"edited\";\n    }\n}\n")
@@ -94,5 +119,37 @@ func TestJavaGitDependency(t *testing.T) {
 	sourceApp(t, app, `{ git = "`+u+`", tag = "v9.9.9" }`)
 	if r = e.jk(app, "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "tag:v9.9.9 names no commit there") {
 		t.Fatalf("jk build with a tag that names nothing: %s", r)
+	}
+}
+
+// TestJavaGitDependencyRefusesACredential: a git URL with a user and password (or an HTTP URL
+// with a token as its user) is refused naming the remedy, and the credential reaches no output
+// and no file jk writes: not the person's error, not -O jsonl, not the results, details,
+// records or problems files, not the lock, not jkd's caches.
+func TestJavaGitDependencyRefusesACredential(t *testing.T) {
+	e := javaEnv(t)
+	for _, u := range []string{"https://user:TOKEN-SECRET-1@example.invalid/lib.git", "https://TOKEN-SECRET-1@example.invalid/lib.git"} {
+		app := filepath.Join(t.TempDir(), "app")
+		sourceApp(t, app, `{ git = "`+u+`", tag = "v1.0.0" }`)
+		for _, args := range [][]string{{"build"}, {"-O", "jsonl", "build"}, {"lock"}} {
+			r := e.jk(app, args...)
+			if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "carries a credential") {
+				t.Fatalf("jk %v with a credential in a git URL: %s", args, r)
+			}
+			if strings.Contains(r.stdout+r.stderr, "TOKEN-SECRET-1") {
+				t.Fatalf("jk %v printed the credential: %s", args, r)
+			}
+		}
+		for _, root := range []string{app, e.home} {
+			_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() || p == filepath.Join(app, "jk.toml") {
+					return nil
+				}
+				if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), "TOKEN-SECRET-1") {
+					t.Errorf("%s holds the credential", p)
+				}
+				return nil
+			})
+		}
 	}
 }

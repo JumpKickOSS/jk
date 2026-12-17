@@ -1,27 +1,31 @@
 // Package gitsrc fetches projects a member builds from source out of git repositories: a bare
-// mirror per repository and one read-only tree per commit, under jkd's cache, by the system git.
+// mirror per repository and one tree per commit, under jkd's cache, by the system git.
 //
 // jk passes git no credentials and none of the account's git configuration: the system and
-// global configuration files are off (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL), no prompt is
-// shown (GIT_TERMINAL_PROMPT=0), and every GIT_* variable of the caller's that would move what a
-// command reads or where it writes is dropped. A repository that needs a login is reached as the
-// transport reaches it on its own (an SSH agent the caller runs), or not at all.
+// global configuration files are off (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL), so no credential
+// helper runs; no prompt is shown (GIT_TERMINAL_PROMPT=0); and every GIT_* variable of the
+// caller's is dropped. What git's transports find by themselves still applies: ssh reads the
+// account's ~/.ssh and talks to the agent at SSH_AUTH_SOCK, and the HTTP transport reads
+// ~/.netrc. A URL that carries a user name and password is refused (CheckURL).
+//
+// A tree is laid down from git's objects themselves (ls-tree and cat-file), not by a checkout or
+// an archive: no attribute, filter, hook or end-of-line conversion of the repository applies, and
+// no entry writes outside the tree (tree.go). Fetches check every object (fsckObjects).
 package gitsrc
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -69,7 +73,8 @@ var (
 func IsCommit(s string) bool { return commitRE.MatchString(s) }
 
 // Store is the git cache under one directory: <Dir>/db/<hash of the URL> (bare mirrors) and
-// <Dir>/co/<hash of the URL>/<commit> (trees).
+// <Dir>/co/<hash of the URL>/<commit> (trees, each with <commit>.complete beside it: the tree as
+// it was laid down, which every later use checks the directory against).
 type Store struct {
 	Dir string
 	// Git is the program; "" is "git" on PATH.
@@ -83,73 +88,128 @@ type Store struct {
 type Fetched struct {
 	// Commit is the full commit id; Tree is its tree's id (git's digest of the files).
 	Commit, Tree string
-	// Dir is the tree's directory (read only by convention: a build writes nothing into it).
+	// Dir is the tree's directory. A build writes nothing into it; a change made there is found
+	// on the next Checkout, which refuses it.
 	Dir string
 }
 
+// CheckURL refuses a URL that carries a password, or an HTTP URL with any user (a token as the
+// user name): a credential belongs to git's own helper, an SSH agent or ~/.netrc, never to
+// jk.toml, the lock or jk's output. The error does not repeat the URL.
+func CheckURL(raw string) error {
+	if strings.HasPrefix(raw, "-") {
+		return errors.New("a git URL does not start with '-'")
+	}
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		return nil // scp-like (user@host:path) or a local path: a user there is an SSH login name
+	}
+	host := rest
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	at := strings.LastIndex(host, "@")
+	if at < 0 {
+		return nil
+	}
+	user := host[:at]
+	_, _, password := strings.Cut(user, ":")
+	if password || strings.HasPrefix(strings.ToLower(scheme), "http") {
+		return errors.New("the git URL carries a credential (a user or password before '@'): jk.toml holds none; remove it and let git's credential source supply it (an SSH agent, ~/.ssh or ~/.netrc)")
+	}
+	return nil
+}
+
 // Resolve fetches url into its mirror and answers the commit ref names there now. Git runs in
-// env (the job's; nil is jkd's own) as Env leaves it.
+// env (the job's; nil is jkd's own) as Env leaves it. A rev no branch or tag reaches is fetched by
+// its id, which needs the full id and a server that gives one (most do).
 func (s *Store) Resolve(ctx context.Context, env []string, url string, ref Ref) (string, error) {
-	db, unlock, err := s.mirror(ctx, env, url, true)
+	if err := CheckURL(url); err != nil {
+		return "", err
+	}
+	key := urlKey(url)
+	defer s.lock(key)()
+	db, err := s.mirror(ctx, env, key)
 	if err != nil {
 		return "", err
 	}
-	defer unlock()
+	if err := s.fetch(ctx, env, db, url); err != nil {
+		return "", err
+	}
 	out, err := s.git(ctx, env, db, "rev-parse", "--verify", "--quiet", "--end-of-options", ref.spec())
-	if err != nil {
+	if err == nil {
+		return strings.TrimSpace(out), nil
+	}
+	if ref.Kind != "rev" {
 		return "", fmt.Errorf("git %s: %s names no commit there", url, ref)
 	}
-	return strings.TrimSpace(out), nil
+	if !IsCommit(ref.Name) {
+		return "", fmt.Errorf("git %s: %s: no branch or tag there reaches it; write the full commit id, which jk fetches by id", url, ref)
+	}
+	if err := s.fetchID(ctx, env, db, url, ref.Name); err != nil {
+		return "", fmt.Errorf("git %s: %s: no branch or tag there reaches it, and fetching it by id failed: %v", url, ref, err)
+	}
+	return ref.Name, nil
 }
 
-// Checkout lays commit's tree of url down under the store (once; a later call finds it) and
-// answers it. With offline set nothing is fetched: a commit the mirror lacks is an error saying
-// so. A commit the mirror lacks online is fetched first.
+// Checkout lays commit's tree of url down under the store, once, and answers it; a later call
+// checks the directory against the tree as it was laid down, and refuses it changed. With offline
+// set nothing is fetched: a commit the mirror lacks is an error saying so. A commit the mirror
+// lacks online is fetched (by its id when no branch or tag reaches it).
 func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, offline bool) (Fetched, error) {
+	if err := CheckURL(url); err != nil {
+		return Fetched{}, err
+	}
 	if !IsCommit(commit) {
 		return Fetched{}, fmt.Errorf("git %s: %q is no full commit id", url, commit)
 	}
 	key := urlKey(url)
+	defer s.lock(key)()
 	dir := filepath.Join(s.Dir, "co", key, commit)
-	if b, err := os.ReadFile(dir + ".complete"); err == nil {
-		return Fetched{Commit: commit, Tree: strings.TrimSpace(string(b)), Dir: dir}, nil
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		_ = os.Remove(recordPath(dir)) // the tree deleted: laid down again below
 	}
-	db, unlock, err := s.mirror(ctx, env, url, false)
-	if err != nil && !offline {
-		return Fetched{}, err
+	if m, err := readManifest(dir); err == nil {
+		if err := m.verify(dir); err != nil {
+			return Fetched{}, fmt.Errorf("git %s: commit %s, laid down at %s, was changed there: %v; jk builds no changed copy: delete %s and the next build lays it down again", url, commit, dir, err, dir)
+		}
+		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 	}
-	if err == nil {
-		defer unlock()
-	}
-	if err != nil || !s.has(ctx, env, db, commit) {
+	db := filepath.Join(s.Dir, "db", key)
+	if !s.exists(db) || !s.has(ctx, env, db, commit) {
 		if offline {
 			return Fetched{}, fmt.Errorf("git %s: commit %s is not on this machine, and the job is offline: run it once online", url, commit)
+		}
+		var err error
+		if db, err = s.mirror(ctx, env, key); err != nil {
+			return Fetched{}, err
 		}
 		if err := s.fetch(ctx, env, db, url); err != nil {
 			return Fetched{}, err
 		}
 		if !s.has(ctx, env, db, commit) {
-			return Fetched{}, fmt.Errorf("git %s: no commit %s there (a history rewritten under the lock?); jk update moves the lock to what the reference names now", url, commit)
+			if err := s.fetchID(ctx, env, db, url, commit); err != nil || !s.has(ctx, env, db, commit) {
+				return Fetched{}, fmt.Errorf("git %s: no commit %s there (a history rewritten under the lock?); jk update moves the lock to what the reference names now", url, commit)
+			}
 		}
 	}
 	tree, err := s.git(ctx, env, db, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
 	if err != nil {
 		return Fetched{}, err
 	}
-	tree = strings.TrimSpace(tree)
-	if err := s.extract(ctx, env, db, commit, dir); err != nil {
+	m, err := s.lay(ctx, env, db, commit, dir)
+	if err != nil {
+		return Fetched{}, fmt.Errorf("git %s: commit %s: %w", url, commit, err)
+	}
+	m.Tree = strings.TrimSpace(tree)
+	if err := m.write(dir); err != nil {
 		return Fetched{}, err
 	}
-	if err := os.WriteFile(dir+".complete", []byte(tree+"\n"), 0o644); err != nil {
-		return Fetched{}, err
-	}
-	return Fetched{Commit: commit, Tree: tree, Dir: dir}, nil
+	return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 }
 
-// mirror is url's bare mirror, made (and, with fetch, fetched) under its lock, which the caller
-// releases.
-func (s *Store) mirror(ctx context.Context, env []string, url string, fetch bool) (string, func(), error) {
-	key := urlKey(url)
+// lock holds key's repository (its mirror and trees) for the caller, which runs the answer.
+func (s *Store) lock(key string) func() {
 	s.mu.Lock()
 	if s.locks == nil {
 		s.locks = map[string]*sync.Mutex{}
@@ -161,125 +221,56 @@ func (s *Store) mirror(ctx context.Context, env []string, url string, fetch bool
 	}
 	s.mu.Unlock()
 	l.Lock()
-	db := filepath.Join(s.Dir, "db", key)
-	if _, err := os.Stat(filepath.Join(db, "HEAD")); err != nil {
-		if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
-			l.Unlock()
-			return "", nil, err
-		}
-		_ = os.RemoveAll(db)
-		if _, err := s.git(ctx, env, "", "init", "--quiet", "--bare", db); err != nil {
-			l.Unlock()
-			return "", nil, err
-		}
-		fetch = true
-	}
-	if fetch {
-		if err := s.fetch(ctx, env, db, url); err != nil {
-			l.Unlock()
-			return "", nil, err
-		}
-	}
-	return db, l.Unlock, nil
+	return l.Unlock
 }
 
+func (s *Store) exists(db string) bool {
+	_, err := os.Stat(filepath.Join(db, "HEAD"))
+	return err == nil
+}
+
+// mirror is key's bare mirror, made if absent; the caller holds key's lock.
+func (s *Store) mirror(ctx context.Context, env []string, key string) (string, error) {
+	db := filepath.Join(s.Dir, "db", key)
+	if s.exists(db) {
+		return db, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
+		return "", err
+	}
+	_ = os.RemoveAll(db)
+	if _, err := s.git(ctx, env, "", "init", "--quiet", "--bare", db); err != nil {
+		return "", err
+	}
+	return db, nil
+}
+
+// fetchFlags check every object a fetch brings (a malformed tree, a .git entry, a symlink out of
+// the tree are refused there) and keep git from pruning what a pin names.
+var fetchFlags = []string{"-c", "fetch.fsckObjects=true", "-c", "transfer.fsckObjects=true", "-c", "gc.auto=0"}
+
 func (s *Store) fetch(ctx context.Context, env []string, db, url string) error {
-	_, err := s.git(ctx, env, db, "fetch", "--quiet", "--prune", "--no-tags", "--end-of-options", url,
+	args := append(slices.Clone(fetchFlags), "fetch", "--quiet", "--prune", "--no-tags", "--end-of-options", url,
 		"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
-	if err != nil {
+	if _, err := s.git(ctx, env, db, args...); err != nil {
 		return fmt.Errorf("git fetch %s: %w", url, err)
 	}
 	return nil
 }
 
+// fetchID fetches commit by its id and keeps it under refs/jk/, so no later fetch prunes it.
+func (s *Store) fetchID(ctx context.Context, env []string, db, url, commit string) error {
+	args := append(slices.Clone(fetchFlags), "fetch", "--quiet", "--no-tags", "--end-of-options", url, commit)
+	if _, err := s.git(ctx, env, db, args...); err != nil {
+		return err
+	}
+	_, err := s.git(ctx, env, db, "update-ref", "refs/jk/"+commit, commit)
+	return err
+}
+
 func (s *Store) has(ctx context.Context, env []string, db, commit string) bool {
 	_, err := s.git(ctx, env, db, "cat-file", "-e", "--end-of-options", commit+"^{commit}")
 	return err == nil
-}
-
-// extract writes commit's files to dir from git archive's tar stream (no worktree, no checkout
-// hooks, no filters), in a scratch directory renamed into place.
-func (s *Store) extract(ctx context.Context, env []string, db, commit, dir string) error {
-	tmp := dir + ".partial"
-	_ = os.RemoveAll(tmp)
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return err
-	}
-	cmd := s.command(ctx, env, db, "archive", "--format=tar", "--end-of-options", commit)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	rerr := untar(out, tmp)
-	_, _ = io.Copy(io.Discard, out)
-	if werr := cmd.Wait(); werr != nil {
-		return fmt.Errorf("git archive %s: %v: %s", commit, werr, strings.TrimSpace(stderr.String()))
-	}
-	if rerr != nil {
-		return rerr
-	}
-	_ = os.RemoveAll(dir)
-	return os.Rename(tmp, dir)
-}
-
-// untar writes a tar stream's regular files, directories and links under dir; a name that
-// would leave dir is refused.
-func untar(r io.Reader, dir string) error {
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		name := path.Clean(h.Name)
-		if name == "." || name == "pax_global_header" {
-			continue
-		}
-		if path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
-			return fmt.Errorf("git archive: %s leaves the tree", h.Name)
-		}
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(p, 0o755); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				return err
-			}
-			mode := os.FileMode(0o644)
-			if h.Mode&0o111 != 0 {
-				mode = 0o755
-			}
-			f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-			if err != nil {
-				return err
-			}
-			_, cerr := io.Copy(f, tr)
-			if err := f.Close(); cerr == nil {
-				cerr = err
-			}
-			if cerr != nil {
-				return cerr
-			}
-		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				return err
-			}
-			if err := os.Symlink(h.Linkname, p); err != nil {
-				return err
-			}
-		}
-	}
 }
 
 func (s *Store) git(ctx context.Context, env []string, db string, args ...string) (string, error) {
@@ -313,8 +304,8 @@ func (s *Store) command(ctx context.Context, env []string, db string, args ...st
 }
 
 // Env is base (nil: this process's) as git runs in it here: the account's configuration files
-// and prompts off, and no variable of the caller's that would move what git reads or where it
-// writes.
+// and prompts off, no credential helper, and no variable of the caller's that would move what git
+// reads or where it writes.
 func Env(base []string) []string {
 	if base == nil {
 		base = os.Environ()

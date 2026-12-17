@@ -165,10 +165,26 @@ optionally `path`, the project's directory in the repository. The pack answers i
 with `git`, `ref` (`tag:v1.2.0`, `branch:main`, `rev:<commit>`) and `path` and no directory; jkd
 fetches the repository with the system git into a bare mirror under its cache
 (`<home>/cache/git/db/<hash of the URL>`), lays the commit's tree down once
-(`<home>/cache/git/co/<hash>/<commit>`, by `git archive`: no hooks, filters or worktree), and
-includes that directory as it would a path, under the dependency's name. git runs with the
-system and global configuration files off, no prompt and none of the caller's `GIT_*` variables;
-jk hands it no credential. The lock pins each repository the build used:
+(`<home>/cache/git/co/<hash>/<commit>`), and includes that directory as it would a path, under
+the dependency's name. The tree is written from git's objects (`ls-tree`, `cat-file`), so it is
+the tree as committed: no attribute of the repository applies (`export-ignore`, `export-subst`,
+`eol`), and no hook, filter or worktree runs. Every fetch checks the objects it brings
+(`fetch.fsckObjects`), and the tree is refused, before anything is written, when an entry's path
+is absolute, climbs (`..`), holds a backslash, names `.git` in any spelling, is longer than 255
+bytes an element, or equals another's but for case, or when one entry is a file or link that
+another is below. Files are written new, under folders made while no link exists; the links last,
+each followed to prove it stays inside (an absolute link, or one that leaves by its text or when
+followed, is refused). On Windows a link is a file holding its target, as git writes it there
+without the privilege to make links. The tree laid down is recorded (each file's blob id and
+stamp) and checked on every use: a file edited, added or removed there fails the build naming the
+commit, and a deleted tree is laid down again. A `rev` no branch or tag reaches is fetched by its
+full id where the server allows it. git runs with the system and global configuration files off
+(so no credential helper), no prompt and none of the caller's `GIT_*` variables; jk hands it no
+credential, and what git's transports find by themselves still applies: ssh's `~/.ssh` and the
+agent at `SSH_AUTH_SOCK`, and `~/.netrc` for HTTP. A URL that carries a password, or an HTTP URL
+with any user (a token), is refused before anything is fetched, and never repeated in an error,
+the lock or an output. A `path` is cleaned with either separator and must stay inside the
+repository (through its links too). The lock pins each repository the build used:
 
 ```toml
 [[source]]

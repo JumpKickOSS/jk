@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
@@ -83,7 +84,15 @@ final class SourceDeps {
                 if (git != null) {
                     String key = e.getKey().tomlSection() + "." + d.library();
                     Listed at = byId.get("@" + d.library());
-                    if (git.verifySignature()) {
+                    if (carriesCredential(git.originalUrl())) {
+                        edges.put(d.library(), null);
+                        diags.add(refusal(
+                                d.library()
+                                        + ": the git URL carries a credential (a user or password before '@'):"
+                                        + " jk.toml holds none; remove it and let git's credential source supply it"
+                                        + " (an SSH agent, ~/.ssh or ~/.netrc)",
+                                key));
+                    } else if (git.verifySignature()) {
                         edges.put(d.library(), null);
                         diags.add(refusal(
                                 d.library() + ": verify-signed is not built: jk checks no commit signature;"
@@ -235,6 +244,27 @@ final class SourceDeps {
         if (!id.startsWith("@")) return id;
         int slash = id.indexOf('/');
         return slash < 0 ? "." : id.substring(slash + 1);
+    }
+
+    /**
+     * Whether a git URL carries a credential: a password, or any user of an HTTP URL (a token as
+     * the user name). An SSH URL's user ({@code ssh://git@host/…}, {@code git@host:…}) is a login
+     * name, not a credential.
+     */
+    static boolean carriesCredential(String url) {
+        int sep = url.indexOf("://");
+        if (sep < 0) return false;
+        String rest = url.substring(sep + 3);
+        int end = rest.length();
+        for (char c : new char[] {'/', '?', '#'}) {
+            int i = rest.indexOf(c);
+            if (i >= 0 && i < end) end = i;
+        }
+        String host = rest.substring(0, end);
+        int at = host.lastIndexOf('@');
+        if (at < 0) return false;
+        return host.substring(0, at).contains(":")
+                || url.substring(0, sep).toLowerCase(Locale.ROOT).startsWith("http");
     }
 
     /** A git reference as jkd's include names it: {@code tag:<name>}, {@code branch:<name>}, {@code rev:<commit>}. */

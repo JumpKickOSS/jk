@@ -16,7 +16,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **Git dependencies**: `lib = { git = "<url>", tag = "v1.0.0" }` (or `branch`, `rev`, and `path`
   for the project's directory in the repository) builds a jk project from a git repository as a
   path dependency is built. jkd fetches it with the system git (no account configuration, no
-  credentials of jk's) into `<home>/cache/git`, pins the reference to its full commit and tree in
+  credentials of jk's; a URL holding one is refused) into `<home>/cache/git`, checking every object,
+  writes the commit's tree from git's objects (no attributes applied; links and names that would
+  leave the tree refused), checks it on every use, pins the reference to its full commit and tree in
   the lock's new `[[source]]` rows, and builds that commit whatever the reference names later;
   `jk update` moves the pin. A frozen build of a pinned commit needs no network. `verify-signed`
   is refused. Nothing to regenerate unless a project declares one.

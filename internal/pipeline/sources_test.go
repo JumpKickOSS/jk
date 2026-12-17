@@ -64,6 +64,12 @@ func TestSourceFetch(t *testing.T) {
 		{"offline keeps the pin", locked, in, true, true, one, ""},
 		{"offline with no pin", nil, in, false, true, "", "the lock pins no commit for it and the job is offline: run jk lock once online"},
 		{"path leaving the repository", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "../x"}, false, false, "", "is not a directory inside the repository"},
+		{"path ./.. (the cache's folder)", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "./.."}, false, false, "", "is not a directory inside the repository"},
+		{"path with backslashes", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: `core\..\..`}, false, false, "", "is not a directory inside the repository"},
+		{"path core/../..", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "core/../.."}, false, false, "", "is not a directory inside the repository"},
+		{"path C:/x", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "C:/x"}, false, false, "", "is not a directory inside the repository"},
+		{"a URL with a password", nil, protocol.Include{Name: "core", Git: "https://user:TOKEN-SECRET@example.invalid/r.git", Ref: "branch:main"}, false, false, "", "carries a credential"},
+		{"an HTTP URL with a token as its user", nil, protocol.Include{Name: "core", Git: "https://TOKEN-SECRET@example.invalid/r.git", Ref: "branch:main"}, false, false, "", "carries a credential"},
 		{"bad reference", nil, protocol.Include{Name: "core", Git: u, Ref: "main"}, false, false, "", "want tag:<name>"},
 		{"a tree the lock does not name", &workspace.Lock{Sources: []workspace.SourcePin{{Name: "core", Git: u, Ref: "branch:main", Path: "core", Commit: one, Tree: strings.Repeat("0", 40)}}}, in, false, false, "", "the repository is not the one locked; jk update core"},
 	}
@@ -75,6 +81,9 @@ func TestSourceFetch(t *testing.T) {
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("fetch: %v; want an error containing %q", err, c.err)
+				}
+				if strings.Contains(err.Error(), "TOKEN-SECRET") {
+					t.Fatalf("the error repeats the credential: %v", err)
 				}
 				return
 			}
