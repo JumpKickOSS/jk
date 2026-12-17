@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.GitRefSpec;
 import cc.jumpkick.model.GitSource;
 import cc.jumpkick.model.JkBuild;
@@ -46,7 +47,21 @@ final class SourceDeps {
      * path dependency onto an included member turned into a workspace edge onto it; the
      * directories still to include ({@code includes}, member/read's), and the refusals.
      */
-    record Read(JkBuild local, JkBuild build, List<Object> includes, List<Object> diags, List<Object> reads) {}
+    record Read(
+            JkBuild local,
+            JkBuild build,
+            List<Object> includes,
+            List<Object> diags,
+            List<Object> reads,
+            Map<String, Provider> provides) {}
+
+    /**
+     * An included member of a workspace {@code [java.includes]} names, as the coordinate it stands
+     * in for: {@code ga} wherever the member's resolved graph reaches it, not only where the member
+     * names it ({@link Resolutions}).
+     */
+    record Provider(
+            String ga, String member, String name, @Nullable String version) {}
 
     /** One workspace member as member/read lists it. */
     private record Listed(String id, @Nullable String name, boolean included, Path dir) {}
@@ -192,8 +207,15 @@ final class SourceDeps {
                 }
             }
         }
-        if (edges.isEmpty()) return new Read(local, build, includes, diags, reads);
-        return new Read(rewrite(local, edges), rewrite(build, edges), includes, diags, reads);
+        Map<String, Provider> provides = new LinkedHashMap<>();
+        for (Served sv : served.values()) {
+            if (sv.member().name() != null)
+                provides.put(
+                        sv.ga(),
+                        new Provider(sv.ga(), sv.member().id(), sv.member().name(), sv.version()));
+        }
+        if (edges.isEmpty()) return new Read(local, build, includes, diags, reads, provides);
+        return new Read(rewrite(local, edges), rewrite(build, edges), includes, diags, reads, provides);
     }
 
     /**
@@ -215,6 +237,26 @@ final class SourceDeps {
             out.put(e.getKey(), ds);
         }
         return b.withDependencyScopes(out);
+    }
+
+    /** A main or test workspace edge onto the member named {@code name}, nothing else set. */
+    static Dependency workspaceEdge(String name) {
+        return new Dependency(
+                name,
+                Dependency.workspaceRef(name),
+                new VersionSelector.Latest("workspace"),
+                null,
+                null,
+                false,
+                false,
+                null,
+                List.of(),
+                true,
+                DependencyKind.MAIN,
+                false,
+                null,
+                List.of(),
+                null);
     }
 
     /**

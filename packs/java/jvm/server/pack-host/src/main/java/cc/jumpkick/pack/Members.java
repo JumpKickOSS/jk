@@ -112,6 +112,12 @@ final class Members {
 
     private final Map<String, Member> byId = new ConcurrentHashMap<>();
 
+    /**
+     * The coordinates included members stand in for, by the member whose {@code [java.includes]}
+     * (or its root's) names their workspace ({@link SourceDeps.Provider}).
+     */
+    private final Map<String, Map<String, SourceDeps.Provider>> providers = new ConcurrentHashMap<>();
+
     /** The members whose last read met a path dependency ({@link SourceDeps}). */
     private final Set<String> withSources = ConcurrentHashMap.newKeySet();
 
@@ -368,6 +374,52 @@ final class Members {
     }
 
     /** Every member read so far, by id. */
+    /** The coordinates included members stand in for in member {@code id}'s graph, by {@code group:artifact}. */
+    Map<String, SourceDeps.Provider> providers(String id) {
+        return providers.getOrDefault(id, Map.of());
+    }
+
+    /**
+     * Member {@code id} with workspace edges onto the included members its resolved graph reaches
+     * through a published artifact ({@code main} on its main graph, {@code test} on its test graph
+     * only), as if it named them: their classes on its classpaths, their dependencies in its solve.
+     */
+    Member reach(String id, List<SourceDeps.Provider> main, List<SourceDeps.Provider> test) {
+        Member m = byId.get(id);
+        Map<Scope, List<Dependency>> byScope =
+                new LinkedHashMap<>(m.build().dependencies().byScope());
+        List<String> mainSiblings = new ArrayList<>(m.mainSiblings());
+        List<String> testSiblings = new ArrayList<>(m.testSiblings());
+        for (SourceDeps.Provider p : main) {
+            List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(Scope.MAIN, List.of()));
+            ds.add(SourceDeps.workspaceEdge(p.name()));
+            byScope.put(Scope.MAIN, ds);
+            if (!mainSiblings.contains(p.member())) mainSiblings.add(p.member());
+            testSiblings.remove(p.member());
+        }
+        for (SourceDeps.Provider p : test) {
+            List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(Scope.TEST, List.of()));
+            ds.add(SourceDeps.workspaceEdge(p.name()));
+            byScope.put(Scope.TEST, ds);
+            if (!mainSiblings.contains(p.member()) && !testSiblings.contains(p.member())) testSiblings.add(p.member());
+        }
+        Member out = new Member(
+                m.id(),
+                m.dir(),
+                m.build().withDependencyScopes(byScope),
+                m.simpleLayout(),
+                m.name(),
+                m.declaredVersion(),
+                List.copyOf(mainSiblings),
+                List.copyOf(testSiblings),
+                m.assetSiblings(),
+                m.testOutputSiblings(),
+                m.fixtureSiblings(),
+                m.rootGroup());
+        byId.put(id, out);
+        return out;
+    }
+
     Map<String, Member> all() {
         return Map.copyOf(byId);
     }
@@ -566,6 +618,8 @@ final class Members {
         SourceDeps.Read sources = SourceDeps.apply(id, p, dir, local, build);
         if (sources.reads().isEmpty()) withSources.remove(id);
         else withSources.add(id);
+        if (sources.provides().isEmpty()) providers.remove(id);
+        else providers.put(id, Map.copyOf(sources.provides()));
         local = sources.local();
         build = sources.build();
         Edges edges = edges(id, p, local);

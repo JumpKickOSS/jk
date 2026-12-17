@@ -224,9 +224,13 @@ every dependency of the member whose `group:artifact` an included member publish
 `[java] group`, or its root's, and its `name`) becomes a workspace edge onto that member
 (`@platform/lib`). A version written that differs from the member's (its `version`, or its
 root's) is a warning naming both, and the source's wins; two included members of one coordinate
-are an error. Only the member's own dependencies are substituted: a published artifact that asks
-for the coordinate gets the source build only when the member reaches it (as a sibling serves
-one). `[java.includes]` is the pack host's: jk's own model never sees it.
+are an error. The substitution covers the whole resolved graph: the member's solve takes every
+coordinate an included member publishes from the include, and when the solved graph reaches one
+through a published artifact (`x`'s POM asks for `lib`), the member takes that included member as
+a sibling (its classes on the classpath, its dependencies in the solve) and resolves again, frozen
+builds alike (the lock's rows name the edge). So no lock row pins a published artifact an include
+stands in for, whichever member names it and in whatever order. `[java.includes]` is the pack
+host's: jk's own model never sees it.
 
 ### The platforms a lock covers
 

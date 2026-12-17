@@ -4482,15 +4482,20 @@ edited), `TestJavaGitDependencyRefusesACredential`, `TestCheckoutRefusesAHostile
 member's own or its root's; the translation to jk's model drops it) asks for another workspace as
 an include; once its members are listed (`@<name>/<id>`), the pack reads each one's coordinate
 from its manifest and its root's (`[java] group`, `name`, `version`) and turns every dependency of
-the member on that `group:artifact` into a workspace edge onto it (`SourceDeps.composite`). A
+the member on that `group:artifact` into a workspace edge onto it (`SourceDeps.composite`). The
+whole graph is substituted: every coordinate an include provides is served in the member's solve
+(`Resolutions.siblingModules`), and one the solved lock's rows reach through a published artifact
+makes the included member a sibling of the member (`Members.reach`), which resolves again
+(`Resolutions.reached`), frozen or not. A
 version written that is not the source's is a warning naming both; one coordinate served by two
 included members is an error. The core needed nothing new beyond a guard: an include asked for
 again once included (a workspace whose root is no member) fails instead of planning in a loop.
-Not done: substitution of a coordinate the member does not reach itself (a published artifact's
-transitive edge onto an included member that no direct edge reaches), and two included members of
-one name (the pack's sibling lookup is by name). Tests: `TestJavaCompositeBuild` (e2e: built from
-source, tests not run, the version difference stated, the lock's `@platform/lib` section and no
-published row, a missing directory), `SourceDepsTest`, `ManifestTranslationTest`.
+Not done: two included members of one name (the pack's sibling lookup is by name); a member reached
+only transitively is not in member/read's `dependsOn` (its actions are pulled in by the inputs).
+Tests: `TestJavaCompositeBuild` (e2e: built from source, tests not run, the version difference
+stated, the lock's `@platform/lib` section and no published row, a missing directory),
+`TestJavaCompositeBuildWholeGraph` (reached only through a published artifact; a workspace, both
+orders; frozen), `SourceDepsTest`, `ManifestTranslationTest`.
 
 ## 9. Risks
 

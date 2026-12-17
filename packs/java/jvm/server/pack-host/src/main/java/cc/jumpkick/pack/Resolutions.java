@@ -528,6 +528,13 @@ final class Resolutions {
                 Log.debug("no [native] metadata-repository pin for " + m.name(), e);
             }
         }
+        List<List<SourceDeps.Provider>> reached = reached(m, lock);
+        if (!reached.get(0).isEmpty() || !reached.get(1).isEmpty()) {
+            // The graph reaches an included member through a published artifact: the member takes
+            // it as a sibling (classes, dependencies) and resolves again with it.
+            Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
+            return resolveMember(with, lockText, mode, offline, update, warm, keep, warn);
+        }
         return rows(cas, lock, eff, m);
     }
 
@@ -620,7 +627,43 @@ final class Resolutions {
             // As declared: a solve, and the lock it writes, is the same for a release and a snapshot.
             if (ga != null) out.putIfAbsent(ga, s.declaredVersion());
         }
+        // An include stands in for its members' coordinates wherever the graph reaches them; one
+        // the member does not reach yet joins its siblings once the solve shows it does (reached).
+        for (SourceDeps.Provider p : members.providers(m.id()).values()) {
+            Members.Member s = members.get(p.member());
+            String version = s != null ? s.declaredVersion() : p.version();
+            out.putIfAbsent(p.ga(), version == null ? "0.0.0" : version);
+        }
         return out;
+    }
+
+    /**
+     * The included members {@code lock}'s rows reach (an edge of a published artifact onto the
+     * coordinate one stands in for) that {@code m} does not reach as a sibling yet: index 0 on its
+     * main graph, index 1 on its test graph only.
+     */
+    private List<List<SourceDeps.Provider>> reached(Members.Member m, Lockfile lock) {
+        Map<String, SourceDeps.Provider> provides = members.providers(m.id());
+        List<SourceDeps.Provider> main = new ArrayList<>();
+        List<SourceDeps.Provider> test = new ArrayList<>();
+        if (provides.isEmpty()) return List.of(main, test);
+        Set<String> have = new HashSet<>();
+        for (Members.Member s : members.closure(m.id(), true)) have.add(s.id());
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            for (String dep : a.deps()) {
+                String[] parts = dep.split(":", 3);
+                if (parts.length < 2) continue;
+                SourceDeps.Provider p = provides.get(parts[0] + ":" + parts[1]);
+                if (p == null || have.contains(p.member())) continue;
+                if (a.scopes().contains(Scope.MAIN) || a.scopes().contains(Scope.RUNTIME)) {
+                    test.remove(p);
+                    if (!main.contains(p)) main.add(p);
+                } else if (!main.contains(p) && !test.contains(p)) {
+                    test.add(p);
+                }
+            }
+        }
+        return List.of(main, test);
     }
 
     /**

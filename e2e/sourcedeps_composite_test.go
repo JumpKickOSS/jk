@@ -1,10 +1,108 @@
 package e2e
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// mavenRepo writes a Maven repository at dir: for each "g:a:v" an empty jar and a POM depending
+// on deps[that coordinate], with their checksums.
+func mavenRepo(t *testing.T, dir string, deps map[string][]string) {
+	t.Helper()
+	for gav, ds := range deps {
+		p := strings.Split(gav, ":")
+		base := filepath.Join(dir, strings.ReplaceAll(p[0], ".", "/"), p[1], p[2], p[1]+"-"+p[2])
+		var b strings.Builder
+		b.WriteString("<project><modelVersion>4.0.0</modelVersion><groupId>" + p[0] + "</groupId><artifactId>" + p[1] + "</artifactId><version>" + p[2] + "</version><dependencies>")
+		for _, d := range ds {
+			q := strings.Split(d, ":")
+			b.WriteString("<dependency><groupId>" + q[0] + "</groupId><artifactId>" + q[1] + "</artifactId><version>" + q[2] + "</version></dependency>")
+		}
+		b.WriteString("</dependencies></project>\n")
+		var jar bytes.Buffer
+		z := zip.NewWriter(&jar)
+		w, _ := z.Create("META-INF/MANIFEST.MF")
+		_, _ = w.Write([]byte("Manifest-Version: 1.0\n"))
+		_ = z.Close()
+		for ext, data := range map[string][]byte{".pom": []byte(b.String()), ".jar": jar.Bytes()} {
+			writeAll(t, base+ext, string(data))
+			s1, s256 := sha1.Sum(data), sha256.Sum256(data)
+			writeAll(t, base+ext+".sha1", hex.EncodeToString(s1[:]))
+			writeAll(t, base+ext+".sha256", hex.EncodeToString(s256[:]))
+		}
+	}
+}
+
+// TestJavaCompositeBuildWholeGraph: an include substitutes its members wherever the resolved
+// graph reaches their coordinates, not only where a member names one: app reaches
+// com.example.lib:lib only through the published com.example.x:x, whose POM asks for 1.0.0, and
+// compiles against the source's classes (the published jar is empty), its lock holding no row of
+// the published lib; in a workspace, alike for the member that names lib directly and the one that
+// reaches it through x, in either order of the two; and again frozen.
+func TestJavaCompositeBuildWholeGraph(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	mavenRepo(t, repo, map[string][]string{
+		"com.example.x:x:1.0.0":     {"com.example.lib:lib:1.0.0"},
+		"com.example.lib:lib:1.0.0": nil,
+	})
+	repos := "\n[java.repositories.local]\nurl = \"" + fileURL(repo) + "/\"\ngroups = [\"com.example.x\", \"com.example.lib\"]\n"
+	plat := filepath.Join(root, "platform")
+	writeAll(t, filepath.Join(plat, "jk.toml"), "name = \"platform\"\nversion = \"1.1.0\"\n\n[workspace]\nmembers = [\"lib\"]\n")
+	sourceLib(t, filepath.Join(plat, "lib"), "1.1.0", "source")
+	usesLib := func(dir, pkg string) {
+		writeAll(t, filepath.Join(dir, "src/main/java", pkg, "Use.java"),
+			"package "+pkg+";\n\npublic final class Use {\n    public static String word() {\n        return com.example.lib.Lib.name();\n    }\n}\n")
+	}
+	noPublishedLib := func(t *testing.T, dir string, members ...string) {
+		t.Helper()
+		lock := read(t, filepath.Join(dir, "jk-lock.toml"))
+		for _, m := range members {
+			if sec := lockSection(t, lock, m); sec == "" || strings.Contains(sec, `"com.example.lib:lib:jar:"`) {
+				t.Errorf("member %s's lock section pins the published lib (or is missing):\n%s", m, sec)
+			}
+		}
+	}
+
+	t.Run("reached only through a published dependency", func(t *testing.T) {
+		app := filepath.Join(root, "app")
+		writeAll(t, filepath.Join(app, "jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.includes]\nplatform = \"../platform\"\n\n[java.dependencies]\nx = \"com.example.x:x:1.0.0\"\n"+repos)
+		usesLib(app, "app")
+		for _, args := range [][]string{{"build"}, {"build"}} {
+			if r := e.jk(app, args...); r.code != 0 {
+				t.Fatalf("jk %v, lib reached through x: %s", args, r)
+			}
+		}
+		noPublishedLib(t, app, ".")
+	})
+
+	for _, order := range []struct{ name, m1, m2 string }{
+		{"direct first", `lib = "com.example.lib:lib:1.0.0"`, `x = "com.example.x:x:1.0.0"`},
+		{"through x first", `x = "com.example.x:x:1.0.0"`, `lib = "com.example.lib:lib:1.0.0"`},
+	} {
+		t.Run("a workspace, "+order.name, func(t *testing.T) {
+			ws := filepath.Join(root, "ws-"+strings.ReplaceAll(order.name, " ", "-"))
+			writeAll(t, filepath.Join(ws, "jk.toml"), "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.includes]\nplatform = \"../platform\"\n\n[workspace]\nmembers = [\"m1\", \"m2\"]\n"+repos)
+			writeAll(t, filepath.Join(ws, "m1", "jk.toml"), "name = \"m1\"\n\n[java.dependencies]\n"+order.m1+"\n")
+			writeAll(t, filepath.Join(ws, "m2", "jk.toml"), "name = \"m2\"\n\n[java.dependencies]\n"+order.m2+"\n")
+			usesLib(filepath.Join(ws, "m1"), "m1")
+			usesLib(filepath.Join(ws, "m2"), "m2")
+			for _, args := range [][]string{{"build"}, {"build"}} {
+				if r := e.jk(ws, args...); r.code != 0 {
+					t.Fatalf("jk %v: %s", args, r)
+				}
+			}
+			noPublishedLib(t, ws, "m1", "m2")
+		})
+	}
+}
 
 // TestJavaCompositeBuild: a project includes another workspace ([java.includes]); a dependency on
 // one of its members' published coordinates builds that member from source instead (its tests

@@ -97,7 +97,8 @@ lib = "com.example:lib:1.1.0"   # built from ../platform's source while the incl
 ```
 
 Every dependency whose `group:artifact` a member of the included workspace publishes is built from
-its source (`@platform/lib`), its tests never run. When the version you wrote differs from the
+its source (`@platform/lib`), its tests never run, whether you name it or a published library you
+use depends on it. When the version you wrote differs from the
 source's, a warning names both; the source's is used. Remove the include to go back to the
 published artifact.
 
