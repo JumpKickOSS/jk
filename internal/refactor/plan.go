@@ -279,7 +279,9 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			}
 			return nil, refuse("Nothing was edited: moving %s to another package is not in jkd yet; give a simple name to rename it in place.", address)
 		}
-		return nil, refuse("Nothing was edited: a qualified new name moves the member; use %s.", form.Move(address, to[:strings.LastIndexByte(to, '.')]))
+		// rename keeps a member in its type; the move tool, off the default list, moves a static
+		// one to another type: the call that reaches it, as pasted.
+		return nil, refuse("Nothing was edited: rename keeps a member in its type; to move it to another type: %s.", form.Move(address, to[:strings.LastIndexByte(to, '.')]))
 	}
 	r := rulesFor(rules, nodes[0].ID)
 	if err := checkName(r, to); err != nil {

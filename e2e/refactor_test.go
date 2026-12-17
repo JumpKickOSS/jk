@@ -157,7 +157,7 @@ public record Tag(String label, int weight) {
 		for _, tc := range []struct{ address, to, want string }{
 			{"Square.grow", "area", "already declares area"},
 			{"Square.grow", "class", "reserved word"},
-			{"Square.grow", "a.b.grow", "use move("},
+			{"Square.grow", "a.b.grow", `to move it to another type: call(tool="move", args={"address": "Square.grow", "to": "a.b"}).`},
 			{"Square.nothing", "x", "no declaration"},
 			{"Square.side", "resized", "already declares resized"},
 		} {
@@ -168,6 +168,15 @@ public record Tag(String label, int weight) {
 		}
 		if read(t, dir, square) != before {
 			t.Error("a refusal edited Square.java")
+		}
+		// The call the member's refusal names, pasted, reaches move: its own refusal (no type a.b),
+		// not one of the call's form.
+		out, isErr := c.tool("call", map[string]any{"tool": "move", "args": map[string]any{"address": "Square.grow", "to": "a.b", "dir": dir}})
+		if !isErr || !strings.Contains(out, "Nothing was moved: no type in this workspace is a.b.") {
+			t.Errorf("the refusal's move call: %v\n%s", isErr, out)
+		}
+		if read(t, dir, square) != before {
+			t.Error("the move call edited Square.java")
 		}
 	})
 

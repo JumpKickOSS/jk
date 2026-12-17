@@ -275,7 +275,7 @@ func TestPlanRefusals(t *testing.T) {
 		{"Sq.grow", "class", "reserved word"},
 		{"Sq.grow", "9x", "not a name"},
 		{"Sq.grow", "grow", "already named grow"},
-		{"Sq.grow", "q.Other.grow", "use call(tool=\"move\", args={\"address\": \"Sq.grow\", \"to\": \"q.Other\"})."},
+		{"Sq.grow", "q.Other.grow", "rename keeps a member in its type; to move it to another type: call(tool=\"move\", args={\"address\": \"Sq.grow\", \"to\": \"q.Other\"})."},
 		{"Sq", "q.Box", "another package is not in jkd yet"},
 		{"Nope.none", "x", "no declaration"},
 		{"Sq.Sq(int)", "Other", "constructor is named after its type"},
