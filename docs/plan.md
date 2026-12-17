@@ -4445,8 +4445,7 @@ tests it). The Java pack turns the path edge onto the listed member into a works
 (`SourceDeps`), so everything a sibling has follows: classes by interface, its dependencies in the
 consumer's solve, its coordinate served, its own lock section; it refuses a missing directory, one
 without a `jk.toml` and a path onto a member, and reports the target's manifest among its reads.
-Outputs go under the consumer's output tree (`target/@lib`), never into the project. Not done:
-composite builds (an included workspace loads, but nothing declares one yet), the
+Outputs go under the consumer's output tree (`target/@lib`), never into the project. Not done: the
 included project's own `jk-lock.toml` as preferences for its section, a Maven or Gradle build as
 the target. Tests: `TestJavaPathDependency` (e2e: built, cached, edit reaches the consumer, tests
 not run, gone and member paths refused), `TestInclude`, `TestWantOwn`, `TestNewIncludes`,
@@ -4469,6 +4468,20 @@ tag), the fetch as a scheduled action with progress (it runs inline in planning,
 is shown). Tests: `TestJavaGitDependency` (e2e: a `file://` repository, pinned, kept on the moved
 branch, moved by `jk update`, frozen with the repository gone, a missing tag), `TestSourceFetch`,
 `TestSourcePins`, `TestLockSources`, `internal/gitsrc` tests, `SourceDepsTest`.
+
+**Composite builds** (branch `tk-source-deps`, 2026-12-16). `[java.includes] <name> = "<dir>"` (a
+member's own or its root's; the translation to jk's model drops it) asks for another workspace as
+an include; once its members are listed (`@<name>/<id>`), the pack reads each one's coordinate
+from its manifest and its root's (`[java] group`, `name`, `version`) and turns every dependency of
+the member on that `group:artifact` into a workspace edge onto it (`SourceDeps.composite`). A
+version written that is not the source's is a warning naming both; one coordinate served by two
+included members is an error. The core needed nothing new beyond a guard: an include asked for
+again once included (a workspace whose root is no member) fails instead of planning in a loop.
+Not done: substitution of a coordinate the member does not reach itself (a published artifact's
+transitive edge onto an included member that no direct edge reaches), and two included members of
+one name (the pack's sibling lookup is by name). Tests: `TestJavaCompositeBuild` (e2e: built from
+source, tests not run, the version difference stated, the lock's `@platform/lib` section and no
+published row, a missing directory), `SourceDepsTest`, `ManifestTranslationTest`.
 
 ## 9. Risks
 

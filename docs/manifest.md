@@ -128,7 +128,7 @@ sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 | `[java] version` | the Java level, the member's toolchain request (`version = { workspace = true }` inherits the root's) |
 | `[java] group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | keys of `[java]` |
 | every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables; an entry is a version, a table, `{ workspace = true }`, `{ path = "../lib" }` or `{ git = "<url>", tag = "v1" }` (below) |
-| `[java.javac]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.train]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]` | sub-tables |
+| `[java.javac]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.train]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]`, `[java.includes]` | sub-tables (`includes`: below) |
 | `[java.<plugin-id>]` | each JVM build plugin's table: `[java.intellij]`, `[java.protobuf]`, `[java.spring-boot]`, `[java.quarkus]`, … |
 | `[workspace.java.dependencies]` | the workspace's version catalog |
 | `[profiles.<name>.java]` | a profile's `javac` and `jvm-args` |
@@ -187,6 +187,27 @@ workspace's members use and no others. Offline, a pinned commit already fetched 
 fetched, or no pin, fails saying to run once online. `verify-signed = true` is refused: jk checks
 no signature (pin a `rev` you trust). The fetched tree is the project's source: its own
 `jk-lock.toml` is not read.
+
+A composite build includes whole workspaces, so their members stand in for their published
+coordinates:
+
+```toml
+[java.includes]
+platform = "../platform"   # a jk workspace (or project), relative to this jk.toml
+
+[java.dependencies]
+lib = "com.example:lib:1.1.0"   # built from ../platform's member lib, not fetched
+```
+
+A member reads its own `[java.includes]` and its root's (a path relative to the manifest that
+writes it). The pack asks for each directory as an include under its key's name; once included,
+every dependency of the member whose `group:artifact` an included member publishes (its
+`[java] group`, or its root's, and its `name`) becomes a workspace edge onto that member
+(`@platform/lib`). A version written that differs from the member's (its `version`, or its
+root's) is a warning naming both, and the source's wins; two included members of one coordinate
+are an error. Only the member's own dependencies are substituted: a published artifact that asks
+for the coordinate gets the source build only when the member reaches it (as a sibling serves
+one). `[java.includes]` is the pack host's: jk's own model never sees it.
 
 ### The platforms a lock covers
 

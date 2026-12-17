@@ -20,6 +20,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   the lock's new `[[source]]` rows, and builds that commit whatever the reference names later;
   `jk update` moves the pin. A frozen build of a pinned commit needs no network. `verify-signed`
   is refused. Nothing to regenerate unless a project declares one.
+- **Composite builds**: `[java.includes] platform = "../platform"` includes another jk workspace;
+  a dependency on one of its members' `group:artifact` builds that member from source instead
+  (`@platform/<member>`), its tests never run. A version written that differs from the member's is
+  stated as a warning; two included members serving one coordinate are an error. Nothing to
+  regenerate unless a project declares one.
 - **A third-party build plugin may be pinned by Maven coordinate** (`[java.plugins] hello = {
   coordinate = "com.example:hello-plugin:0.1.0", sha256 = "…" }`): fetched at the pinned bytes only,
   trusted by them (`jk trust plugin sha256:…`, as a path pin), and locked with its closure. Every

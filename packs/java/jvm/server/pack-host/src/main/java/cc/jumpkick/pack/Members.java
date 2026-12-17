@@ -561,8 +561,8 @@ final class Members {
                                     location(e, toml))));
         }
         noteFrontEnds(p);
-        // Path dependencies: an included member's become workspace edges onto it; the others are
-        // asked for (includes) or refused.
+        // Dependencies built from source (path, git, [java.includes]): an included member's become
+        // workspace edges onto it; the others are asked for (includes) or refused.
         SourceDeps.Read sources = SourceDeps.apply(id, p, dir, local, build);
         if (sources.reads().isEmpty()) withSources.remove(id);
         else withSources.add(id);

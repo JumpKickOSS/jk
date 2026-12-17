@@ -187,6 +187,69 @@ class SourceDepsTest {
         assertThat(J.maps(r, "includes")).isEmpty();
     }
 
+    /**
+     * {@code [java.includes] plat = "../plat"}: asked for as an include, then {@code org.lib:lib}
+     * becomes an edge onto {@code @plat/lib}, with a warning that the version written is not the
+     * source's.
+     */
+    @Test
+    void anIncludedWorkspaceServesItsCoordinates(@TempDir Path base) throws Exception {
+        Path app = base.resolve("app");
+        Path plat = base.resolve("plat");
+        Path lib = plat.resolve("lib");
+        Files.createDirectories(app);
+        Files.createDirectories(lib);
+        Files.writeString(
+                plat.resolve("jk.toml"), "name = \"plat\"\nversion = \"2.0.0\"\n[java]\ngroup = \"org.lib\"\n");
+        Files.writeString(lib.resolve("jk.toml"), "name = \"lib\"\n");
+        Files.writeString(
+                app.resolve("jk.toml"),
+                "name = \"app\"\n[java]\nversion = 25\ngroup = \"g\"\n[java.includes]\nplat = \"../plat\"\n"
+                        + "[java.dependencies]\nlib = \"org.lib:lib:1.0.0\"\nother = \"org.other:other:1.0.0\"\n");
+        Object tables = J.obj("java", J.obj("includes", J.obj("plat", "../plat")));
+        Object own = J.obj("member", "app", "name", "app", "dir", app.toString(), "packs", List.of("java"));
+
+        Members first = new Members(() -> "s");
+        Map<String, Object> r = first.read(J.obj(
+                "member", "app", "dir", app.toString(), "version", "1.0", "tables", tables, "workspace", List.of(own)));
+        assertThat(J.maps(r, "diagnostics")).noneMatch(d -> "error".equals(d.get("severity")));
+        assertThat(J.maps(r, "includes")).containsExactly(J.obj("name", "plat", "dir", plat.toString()));
+
+        Members then = new Members(() -> "s");
+        Object included = J.obj(
+                "member",
+                "@plat/lib",
+                "name",
+                "lib",
+                "dir",
+                lib.toString(),
+                "packs",
+                List.of("java"),
+                "included",
+                true);
+        r = then.read(J.obj(
+                "member",
+                "app",
+                "dir",
+                app.toString(),
+                "version",
+                "1.0",
+                "tables",
+                tables,
+                "workspace",
+                List.of(own, included)));
+        assertThat(J.maps(r, "includes")).isEmpty();
+        assertThat(J.strs(r, "dependsOn")).containsExactly("@plat/lib");
+        assertThat(J.maps(r, "diagnostics")).singleElement().satisfies(d -> {
+            assertThat(d.get("severity")).isEqualTo("warning");
+            assertThat((String) d.get("message"))
+                    .contains("org.lib:lib 1.0.0 is built from source by @plat/lib, which is version 2.0.0");
+        });
+        assertThat(then.get("app").build().dependencies().of(Scope.MAIN))
+                .extracting(d -> d.isWorkspace() ? "workspace:" + d.workspaceName() : d.module())
+                .containsExactly("workspace:lib", "org.other:other");
+    }
+
     @Test
     void anIncludedMemberReadsAsItsOwnProjectsRoot() {
         assertThat(SourceDeps.ownId("@lib")).isEqualTo(".");

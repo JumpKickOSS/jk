@@ -76,6 +76,22 @@ offline and with the repository gone.
 | `… the repository is not the one locked; jk update lib …` | the commit's tree differs from the lock's: check the URL, then `jk update lib` |
 | `lib: verify-signed is not built` | drop it and pin a `rev` you trust |
 
+To work on a library and its consumer together, include the library's workspace instead of
+editing each dependency (a composite build):
+
+```toml
+[java.includes]
+platform = "../platform"
+
+[java.dependencies]
+lib = "com.example:lib:1.1.0"   # built from ../platform's source while the include is there
+```
+
+Every dependency whose `group:artifact` a member of the included workspace publishes is built from
+its source (`@platform/lib`), its tests never run. When the version you wrote differs from the
+source's, a warning names both; the source's is used. Remove the include to go back to the
+published artifact.
+
 ## Editing
 
 | Shell | MCP | What |

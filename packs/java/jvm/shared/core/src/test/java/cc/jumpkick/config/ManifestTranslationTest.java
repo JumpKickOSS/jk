@@ -44,6 +44,20 @@ class ManifestTranslationTest {
                         [test-dependencies]
                         junit-jupiter = "6.1.3"
                         """),
+                // [java.includes] is the pack host's (a composite build): jk's model never sees it.
+                Arguments.of("includes stay with the pack host", """
+                        name = "app"
+
+                        [java.includes]
+                        platform = "../platform"
+
+                        [java.dependencies]
+                        lib = "com.example:lib:1.0.0"
+                        """, false, """
+                        name = "app"
+                        [dependencies]
+                        lib = "com.example:lib:1.0.0"
+                        """),
                 // Keys merge in the order the document's tables first appear: [java] (opened by
                 // [java.test]) comes before [publish], so its url leads.
                 Arguments.of("split tables merge back", """

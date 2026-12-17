@@ -51,6 +51,13 @@ public final class ManifestTranslation {
     public static final String PACK = "java";
 
     /**
+     * {@code [java.includes]}: other workspaces whose members this one builds from source in place of
+     * their published coordinates (a composite build). The pack host reads it from jkd's tables; jk's
+     * model has no such table, so the translation leaves it out.
+     */
+    public static final String INCLUDES = "includes";
+
+    /**
      * The keys of the pack's table, {@code [java]}, as jkd's format spells them: {@code version}
      * (the Java level, the member's toolchain request), the keys and tables of jk's model that no
      * core table holds (docs/manifest.md, "The Java table"), the pack's halves of the split tables
@@ -100,6 +107,7 @@ public final class ManifestTranslation {
                 "forge",
                 "dokka",
                 "kotlin-plugins",
+                INCLUDES,
                 "test",
                 "publish",
                 "format"));
@@ -236,6 +244,7 @@ public final class ManifestTranslation {
     static List<String> flat(List<String> p, boolean modules) {
         String head = p.getFirst();
         if (head.equals(PACK)) {
+            if (p.size() >= 2 && p.get(1).equals(INCLUDES)) return List.of();
             if (p.size() >= 2 && p.get(1).equals("version")) {
                 List<String> out = new ArrayList<>(List.of(PACK));
                 out.addAll(p.subList(2, p.size()));

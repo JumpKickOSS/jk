@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.GitRefSpec;
@@ -9,6 +10,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PathSource;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,18 +18,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.tomlj.Toml;
+import org.tomlj.TomlParseResult;
 
 /**
  * Dependencies a member builds from source: {@code lib = { path = "../lib" }}, another jk project
- * outside the workspace, or {@code lib = { git = "<url>", tag = "v1.0.0" }}, one in a git
- * repository (jkd fetches it with the system git, pins the reference to a commit in the lock and
- * includes that commit's tree; {@code path} names the project's directory in the repository). The pack never builds one itself: member/read names its directory in
- * {@code includes}, jkd loads it as an included member of the workspace ({@code @lib}), and the
- * member read again finds it in {@code workspace} and depends on it as on a sibling. From there it
- * is one: its classes compile through the same actions and cache as any member's, keyed on its
- * sources; its non-optional dependencies join this member's solve, so a version conflict between
- * the two is the solver's error, never a silent pick; its {@code group:artifact} is served by it
- * wherever a published POM asks for it; and it has its own section in the workspace's lock.
+ * outside the workspace; {@code lib = { git = "<url>", tag = "v1.0.0" }}, one in a git repository
+ * (jkd fetches it with the system git, pins the reference to a commit in the lock and includes that
+ * commit's tree; {@code path} names the project's directory in the repository); and the members of
+ * a workspace {@code [java.includes]} names (a composite build), each built in place of its
+ * published {@code group:artifact} wherever this member names that coordinate. The pack never
+ * builds one itself: member/read names it in {@code includes}, jkd loads it as an included member
+ * of the workspace ({@code @lib}, {@code @platform/core}), and the member read again finds it in
+ * {@code workspace} and depends on it as on a sibling. From there it is one: its classes compile
+ * through the same actions and cache as any member's, keyed on its sources; its non-optional
+ * dependencies join this member's solve, so a version conflict between the two is the solver's
+ * error, never a silent pick; its {@code group:artifact} is served by it wherever a published POM
+ * asks for it; and it has its own section in the workspace's lock.
  */
 final class SourceDeps {
 
@@ -41,7 +48,10 @@ final class SourceDeps {
     record Read(JkBuild local, JkBuild build, List<Object> includes, List<Object> diags, List<Object> reads) {}
 
     /** One workspace member as member/read lists it. */
-    private record Listed(String id, @Nullable String name, boolean included) {}
+    private record Listed(String id, @Nullable String name, boolean included, Path dir) {}
+
+    /** An included member's coordinate and version, as its manifest and its project's root write them. */
+    private record Served(String ga, @Nullable String version, Listed member) {}
 
     static Read apply(String id, Map<String, Object> p, Path dir, JkBuild local, JkBuild build) {
         Map<Path, Listed> byDir = new LinkedHashMap<>();
@@ -50,7 +60,11 @@ final class SourceDeps {
             if (d == null) continue;
             byDir.put(
                     Path.of(d).toAbsolutePath().normalize(),
-                    new Listed(J.str(w, "member", ""), J.str(w, "name"), J.bool(w, "included")));
+                    new Listed(
+                            J.str(w, "member", ""),
+                            J.str(w, "name"),
+                            J.bool(w, "included"),
+                            Path.of(d).toAbsolutePath().normalize()));
         }
         List<Object> includes = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
@@ -61,6 +75,7 @@ final class SourceDeps {
         Map<String, @Nullable Dependency> edges = new LinkedHashMap<>();
         Map<String, Listed> byId = new LinkedHashMap<>();
         for (Listed l : byDir.values()) byId.put(l.id(), l);
+        Map<String, Served> served = composite(id, p, dir, byDir, byId, includes, diags, reads);
         for (Map.Entry<Scope, List<Dependency>> e :
                 local.dependencies().byScope().entrySet()) {
             for (Dependency d : e.getValue()) {
@@ -139,17 +154,45 @@ final class SourceDeps {
                 }
             }
         }
-        if (edges.isEmpty()) return new Read(local, build, List.of(), List.of(), List.of());
+        // A coordinate an included workspace's member serves: built from its source instead.
+        for (Map.Entry<Scope, List<Dependency>> e :
+                local.dependencies().byScope().entrySet()) {
+            for (Dependency d : e.getValue()) {
+                if (d.isPath() || d.isGit() || d.isWorkspace() || d.isFile()) continue;
+                Served by = served.get(d.module());
+                if (by == null || by.member().name() == null) continue;
+                edges.put(d.library(), asWorkspaceEdge(d, by.member().name()));
+                String want = d.version() == null ? "" : d.version().raw();
+                if (by.version() != null && !want.isEmpty() && !want.equals(by.version())) {
+                    diags.add(J.obj(
+                            "severity",
+                            "warning",
+                            "code",
+                            "java:source-dependency",
+                            "message",
+                            d.module() + " " + want + " is built from source by "
+                                    + by.member().id()
+                                    + ", which is version " + by.version()
+                                    + " ([java.includes]); the version written here is not used",
+                            "manifestKey",
+                            e.getKey().tomlSection() + "." + d.library()));
+                }
+            }
+        }
+        if (edges.isEmpty()) return new Read(local, build, includes, diags, reads);
         return new Read(rewrite(local, edges), rewrite(build, edges), includes, diags, reads);
     }
 
-    /** {@code b} with each path dependency replaced by its edge, or left out while it has none. */
+    /**
+     * {@code b} with each path or git dependency, and each coordinate an included workspace serves,
+     * replaced by its edge, or left out while it has none.
+     */
     private static JkBuild rewrite(JkBuild b, Map<String, @Nullable Dependency> edges) {
         Map<Scope, List<Dependency>> out = new LinkedHashMap<>();
         for (Map.Entry<Scope, List<Dependency>> e : b.dependencies().byScope().entrySet()) {
             List<Dependency> ds = new ArrayList<>();
             for (Dependency d : e.getValue()) {
-                if (!d.isPath() && !d.isGit()) {
+                if (!d.isPath() && !d.isGit() && !edges.containsKey(d.library())) {
                     ds.add(d);
                     continue;
                 }
@@ -201,6 +244,119 @@ final class SourceDeps {
             case GitRefSpec.Branch b -> "branch:" + b.name();
             case GitRefSpec.Rev v -> "rev:" + v.sha();
         };
+    }
+
+    /**
+     * The workspaces {@code [java.includes]} names (the member's own table, then its root's), each
+     * asked for as an include until it is one, and the coordinates their members serve once they
+     * are, by {@code group:artifact}. A path is relative to the manifest that writes it.
+     */
+    private static Map<String, Served> composite(
+            String id,
+            Map<String, Object> p,
+            Path dir,
+            Map<Path, Listed> byDir,
+            Map<String, Listed> byId,
+            List<Object> includes,
+            List<Object> diags,
+            List<Object> reads) {
+        Map<String, Path> named = new LinkedHashMap<>();
+        Map<String, Path> base = new LinkedHashMap<>();
+        String root = J.str(p, "root");
+        for (boolean ofRoot : new boolean[] {false, true}) {
+            Map<String, Object> pack = J.map(J.map(p, ofRoot ? "rootTables" : "tables"), ManifestTranslation.PACK);
+            Path from = ofRoot && root != null ? Path.of(root) : dir;
+            for (Map.Entry<String, Object> e :
+                    J.map(pack, ManifestTranslation.INCLUDES).entrySet()) {
+                if (named.containsKey(e.getKey())) continue;
+                if (!(e.getValue() instanceof String path)) {
+                    diags.add(refusal(
+                            "includes." + e.getKey() + " is a path to a jk workspace, as a string",
+                            "includes." + e.getKey()));
+                    continue;
+                }
+                named.put(e.getKey(), from.resolve(path).toAbsolutePath().normalize());
+                base.put(e.getKey(), from);
+            }
+        }
+        Map<String, Served> served = new LinkedHashMap<>();
+        for (Map.Entry<String, Path> e : named.entrySet()) {
+            String name = e.getKey();
+            Path target = e.getValue();
+            String key = "includes." + name;
+            String manifest = target.resolve(ManifestNames.MANIFEST).toString();
+            if (!reads.contains(manifest)) reads.add(manifest);
+            Listed at = byDir.get(target);
+            String prefix = "@" + name;
+            // An included workspace whose root is no member of its own lists only its members.
+            boolean included = byId.keySet().stream().anyMatch(m -> m.equals(prefix) || m.startsWith(prefix + "/"));
+            if (at != null && !at.included()) {
+                diags.add(refusal(
+                        key + " names " + (at.id().equals(id) ? "this member" : "member " + at.id())
+                                + " of this workspace; a workspace includes other workspaces",
+                        key));
+            } else if (included) {
+                for (Listed m : byId.values()) {
+                    if (!m.included() || !(m.id().equals(prefix) || m.id().startsWith(prefix + "/"))) continue;
+                    Served s = coordinate(m, target);
+                    if (s == null) continue;
+                    Served other = served.putIfAbsent(s.ga(), s);
+                    if (other != null && !other.member().id().equals(m.id())) {
+                        diags.add(refusal(
+                                s.ga() + " is served by two included members, "
+                                        + other.member().id() + " and " + m.id() + "; include one of their workspaces",
+                                key));
+                    }
+                }
+            } else if (!Files.isDirectory(target)) {
+                diags.add(refusal(
+                        key + " = "
+                                + Members.tomlScalar(
+                                        base.get(name).relativize(target).toString()) + ": " + target
+                                + " is no directory (an include is another jk workspace's directory, relative"
+                                + " to this " + ManifestNames.MANIFEST + "); put it there or correct the path",
+                        key));
+            } else if (!Files.isRegularFile(target.resolve(ManifestNames.MANIFEST))) {
+                diags.add(refusal(key + ": " + target + " holds no " + ManifestNames.MANIFEST, key));
+            } else if (includes.stream()
+                    .noneMatch(
+                            i -> i instanceof Map<?, ?> m && target.toString().equals(m.get("dir")))) {
+                includes.add(J.obj("name", name, "dir", target.toString()));
+            }
+        }
+        return served;
+    }
+
+    /**
+     * The {@code group:artifact} and version included member {@code m} publishes as: its manifest's
+     * {@code name}, {@code version} and {@code [java] group}, each inherited from its project's root
+     * ({@code rootDir}) when it writes none; null when it names no group.
+     */
+    private static @Nullable Served coordinate(Listed m, Path rootDir) {
+        if (m.name() == null) return null;
+        TomlParseResult own = toml(m.dir());
+        TomlParseResult root = m.dir().equals(rootDir) ? own : toml(rootDir);
+        String group = str(own, "java.group");
+        if (group == null) group = str(root, "java.group");
+        if (group == null) return null;
+        String version = str(own, "version");
+        if (version == null) version = str(root, "version");
+        return new Served(group + ":" + m.name(), version, m);
+    }
+
+    private static @Nullable TomlParseResult toml(Path dir) {
+        try {
+            TomlParseResult r = Toml.parse(Files.readString(dir.resolve(ManifestNames.MANIFEST)));
+            return r.hasErrors() ? null : r;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static @Nullable String str(@Nullable TomlParseResult t, String dotted) {
+        if (t == null) return null;
+        Object v = t.get(dotted);
+        return v instanceof String s && !s.isBlank() ? s : null;
     }
 
     private static Map<String, Object> refusal(String message, String key) {

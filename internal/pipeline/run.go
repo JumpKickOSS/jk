@@ -294,6 +294,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			srcs := &sourceFetch{lock: ls.lock, update: req.FreshenLock || len(req.Update) > 0, names: req.Update,
 				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
 			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
+			if err2 == nil && w2 == w {
+				// Included already, yet asked for again: the pack found none of its members.
+				err2 = fmt.Errorf("%s is included already and a member asks for it again: its root is no member any pack reads", pe.Includes[0].Dir+pe.Includes[0].Git)
+			}
 			if err2 != nil {
 				return configFailure(emit, err2), nil
 			}
