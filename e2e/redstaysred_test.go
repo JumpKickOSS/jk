@@ -72,16 +72,21 @@ class `+name+` {
 	}
 	manifest := filepath.Join(dir, "jk.toml")
 	write(t, manifest, readFile(t, manifest)+"\n[test]\nworkers = 1\n")
-	test("ATest", `System.setProperty("polluted", "yes");`)
-	test("BTest", `assertNull(System.getProperty("polluted"), "a class before me in this JVM set it");`)
+	// Each class fails on what the other left in their one JVM ([test] workers = 1), so whichever
+	// runs second fails and passes alone, in any class order (a runner may start either first).
+	for _, name := range []string{"ATest", "BTest"} {
+		test(name, `assertNull(System.getProperty("polluted"), "a class before me in this JVM set it");
+        System.setProperty("polluted", "`+name+`");`)
+	}
 	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
 		t.Fatalf("jk build -S: %s", r)
 	}
 	for i, what := range []string{"first jk test", "jk test again, nothing changed", "jk test a third time"} {
 		r := e.jk(dir, "-O", "jsonl", "test")
 		got, replayed := caseOutcomes(t, r.stdout)
-		if r.code != 4 || got["com.example.BTest#check()"] != "failed" || replayed != 0 {
-			t.Fatalf("%s (%d): exit %d, cases %v, %d replayed: want exit 4, BTest failed, nothing replayed\n%s", what, i, r.code, got, replayed, tail(r.stdout, 30))
+		a, b := got["com.example.ATest#check()"], got["com.example.BTest#check()"]
+		if r.code != 4 || len(got) != 2 || (a == "failed") == (b == "failed") || a == "" || b == "" || replayed != 0 {
+			t.Fatalf("%s (%d): exit %d, cases %v, %d replayed: want exit 4, both run, one failed, nothing replayed\n%s", what, i, r.code, got, replayed, tail(r.stdout, 30))
 		}
 	}
 
