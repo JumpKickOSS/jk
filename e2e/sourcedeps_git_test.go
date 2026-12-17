@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +30,7 @@ func gitRepo(t *testing.T, e *env, dir, tag string) (string, func(args ...string
 	git("add", ".")
 	git("commit", "-q", "-m", "lib")
 	git("tag", tag)
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String(), git
+	return fileURL(dir), git
 }
 
 // TestJavaGitDependency: a member depends on a jk project in a git repository. jk fetches it with
@@ -122,18 +121,25 @@ func TestJavaGitDependency(t *testing.T) {
 	}
 }
 
-// TestJavaGitDependencyRefusesACredential: a git URL with a user and password (or an HTTP URL
-// with a token as its user) is refused naming the remedy, and the credential reaches no output
+// TestJavaGitDependencyRefusesACredential: a git URL with a user and password, an HTTP URL with a
+// token as its user, one with a query (a token there) and a path in place of a URL (git would read
+// it against jkd's directory) are refused naming the remedy, and the credential reaches no output
 // and no file jk writes: not the person's error, not -O jsonl, not the results, details,
 // records or problems files, not the lock, not jkd's caches.
 func TestJavaGitDependencyRefusesACredential(t *testing.T) {
 	e := javaEnv(t)
-	for _, u := range []string{"https://user:TOKEN-SECRET-1@example.invalid/lib.git", "https://TOKEN-SECRET-1@example.invalid/lib.git"} {
+	for _, c := range []struct{ u, want string }{
+		{"https://user:TOKEN-SECRET-1@example.invalid/lib.git", "carries a credential"},
+		{"https://TOKEN-SECRET-1@example.invalid/lib.git", "carries a credential"},
+		{"https://example.invalid/lib.git?access_token=TOKEN-SECRET-1", "query or fragment"},
+		{"../../TOKEN-SECRET-1/lib", "is a path, not a URL"},
+	} {
+		u := c.u
 		app := filepath.Join(t.TempDir(), "app")
 		sourceApp(t, app, `{ git = "`+u+`", tag = "v1.0.0" }`)
 		for _, args := range [][]string{{"build"}, {"-O", "jsonl", "build"}, {"lock"}} {
 			r := e.jk(app, args...)
-			if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "carries a credential") {
+			if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
 				t.Fatalf("jk %v with a credential in a git URL: %s", args, r)
 			}
 			if strings.Contains(r.stdout+r.stderr, "TOKEN-SECRET-1") {

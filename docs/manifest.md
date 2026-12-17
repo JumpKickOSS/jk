@@ -184,9 +184,13 @@ commit, and a deleted tree is laid down again. A `rev` no branch or tag reaches 
 full id where the server allows it. git runs with the system and global configuration files off
 (so no credential helper), no prompt and none of the caller's `GIT_*` variables; jk hands it no
 credential, and what git's transports find by themselves still applies: ssh's `~/.ssh` and the
-agent at `SSH_AUTH_SOCK`, and `~/.netrc` for HTTP. A URL that carries a password, or an HTTP URL
-with any user (a token), is refused before anything is fetched, and never repeated in an error,
-the lock or an output. A `path` is cleaned with either separator and must stay inside the
+agent at `SSH_AUTH_SOCK`, and `~/.netrc` for HTTP. The URL is one with a scheme
+(`https://`, `ssh://`, an absolute `file:///…`) or an scp-like `user@host:path`; a path is refused
+(a relative one would be read against jkd's own directory: a project beside this one is a `path`
+dependency, a local repository an absolute `file://` URL). A URL that carries a password, an HTTP
+URL with any user (a token), and one with a query or fragment are refused before anything is
+fetched, and never repeated in an error, the lock or an output. Mirrors are keyed on the URL in
+canonical form (scheme and host in lower case, no trailing slash, a file URL's path cleaned). A `path` is cleaned with either separator and must stay inside the
 repository (through its links too). The lock pins each repository the build used:
 
 ```toml

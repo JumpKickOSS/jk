@@ -251,17 +251,27 @@ class SourceDepsTest {
     }
 
     @Test
-    void aCredentialInAGitUrlIsRefusedWithoutRepeatingIt() {
-        assertThat(SourceDeps.carriesCredential("https://user:TOKEN@example.com/r.git"))
-                .isTrue();
-        assertThat(SourceDeps.carriesCredential("https://TOKEN@example.com/r.git"))
-                .isTrue();
-        assertThat(SourceDeps.carriesCredential("ssh://u:p@example.com/r.git")).isTrue();
-        assertThat(SourceDeps.carriesCredential("ssh://git@example.com/r.git")).isFalse();
-        assertThat(SourceDeps.carriesCredential("git@example.com:org/r.git")).isFalse();
-        assertThat(SourceDeps.carriesCredential("https://example.com/a@b/r.git"))
-                .isFalse();
-        assertThat(SourceDeps.carriesCredential("file:///r/lib")).isFalse();
+    void aGitUrlJkDoesNotFetchIsRefusedWithoutRepeatingIt() {
+        for (String bad : List.of(
+                "https://user:SECRET@example.com/r.git",
+                "https://SECRET@example.com/r.git",
+                "ssh://u:SECRET@example.com/r.git",
+                "https://example.com/r.git?access_token=SECRET",
+                "https://example.com/r.git#SECRET",
+                "../../../SECRET",
+                "/srv/SECRET",
+                "C:\\SECRET",
+                "file://../SECRET")) {
+            assertThat(SourceDeps.urlProblem(bad)).as(bad).isNotNull().doesNotContain("SECRET");
+        }
+        for (String good : List.of(
+                "ssh://git@example.com/r.git",
+                "git@example.com:org/r.git",
+                "https://example.com/a@b/r.git",
+                "file:///r/lib")) {
+            assertThat(SourceDeps.urlProblem(good)).as(good).isNull();
+        }
+        assertThat(SourceDeps.urlProblem("../x")).contains("path dependency").contains("file://");
     }
 
     /** An included project's path onto the member that includes it is an edge (jkd names the cycle), not a refusal. */

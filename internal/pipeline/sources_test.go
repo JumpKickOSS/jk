@@ -44,7 +44,7 @@ func TestSourceFetch(t *testing.T) {
 	one := git("rev-parse", "HEAD")
 	git("commit", "-q", "--allow-empty", "-m", "two")
 	two := git("rev-parse", "HEAD")
-	u := (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String()
+	u := fileURL(dir)
 	in := protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "core"}
 	tree := git("rev-parse", one+"^{tree}")
 	locked := &workspace.Lock{Sources: []workspace.SourcePin{{Name: "core", Git: u, Ref: "branch:main", Path: "core", Commit: one, Tree: tree}}}
@@ -98,4 +98,13 @@ func TestSourceFetch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fileURL is the file:// URL of an absolute directory (file:///C:/... on Windows).
+func fileURL(dir string) string {
+	p := filepath.ToSlash(dir)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }

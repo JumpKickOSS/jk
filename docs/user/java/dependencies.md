@@ -82,6 +82,8 @@ offline and with the repository gone.
 | `… the repository is not the one locked; jk update lib …` | the commit's tree differs from the lock's: check the URL, then `jk update lib` |
 | `lib: verify-signed is not built` | drop it and pin a `rev` you trust |
 | `… the git URL carries a credential …` | remove it from the URL; let your SSH agent, `~/.ssh` or `~/.netrc` supply it |
+| `… the git URL has a query or fragment …` | write the repository's URL alone; a token goes where the line above says |
+| `… the git URL is a path, not a URL …` | a project beside yours is `{ path = "../lib" }`; a local repository is `file:///abs/path` |
 | `… commit …, laid down at …, was changed there: …` | a file under jk's cache was edited: delete the folder named, and the next build lays it down again |
 | `… path "…" is not a directory inside the repository` | `path` names a folder of the repository, relative to its root |
 | `… a link to … leaves the tree` (and the other checks of a fetched tree) | jk does not lay down that commit: pin another |

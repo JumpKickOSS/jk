@@ -99,14 +99,10 @@ final class SourceDeps {
                 if (git != null) {
                     String key = e.getKey().tomlSection() + "." + d.library();
                     Listed at = byId.get("@" + d.library());
-                    if (carriesCredential(git.originalUrl())) {
+                    String problem = urlProblem(git.originalUrl());
+                    if (problem != null) {
                         edges.put(d.library(), null);
-                        diags.add(refusal(
-                                d.library()
-                                        + ": the git URL carries a credential (a user or password before '@'):"
-                                        + " jk.toml holds none; remove it and let git's credential source supply it"
-                                        + " (an SSH agent, ~/.ssh or ~/.netrc)",
-                                key));
+                        diags.add(refusal(d.library() + ": " + problem, key));
                     } else if (git.verifySignature()) {
                         edges.put(d.library(), null);
                         diags.add(refusal(
@@ -293,24 +289,48 @@ final class SourceDeps {
     }
 
     /**
-     * Whether a git URL carries a credential: a password, or any user of an HTTP URL (a token as
-     * the user name). An SSH URL's user ({@code ssh://git@host/…}, {@code git@host:…}) is a login
-     * name, not a credential.
+     * What is wrong with a git URL for jk, without repeating it, or null: a path (git would read a
+     * relative one against jkd's directory), a file:// URL that is not absolute, a query or
+     * fragment (where a token travels), a password, or any user of an HTTP URL (a token as the
+     * user name). An SSH URL's user ({@code ssh://git@host/…}, {@code git@host:…}) is a login name.
      */
-    static boolean carriesCredential(String url) {
-        int sep = url.indexOf("://");
-        if (sep < 0) return false;
-        String rest = url.substring(sep + 3);
-        int end = rest.length();
-        for (char c : new char[] {'/', '?', '#'}) {
-            int i = rest.indexOf(c);
-            if (i >= 0 && i < end) end = i;
+    static @Nullable String urlProblem(String url) {
+        if (url.startsWith("-")) return "a git URL does not start with '-'";
+        if (url.indexOf('?') >= 0 || url.indexOf('#') >= 0) {
+            return "the git URL has a query or fragment ('?' or '#'), where a token travels: jk.toml holds"
+                    + " none; write the repository's URL alone";
         }
-        String host = rest.substring(0, end);
+        int sep = url.indexOf("://");
+        if (sep < 0) {
+            int colon = url.indexOf(':');
+            String host = colon < 0 ? url : url.substring(0, colon);
+            if (colon < 0
+                    || host.indexOf('/') >= 0
+                    || host.indexOf('\\') >= 0
+                    || host.length() == 1
+                    || host.equalsIgnoreCase("file")) {
+                return "the git URL is a path, not a URL, and jkd would read it against its own directory: a"
+                        + " project beside this one is a path dependency (lib = { path = \"../lib\" }), and a"
+                        + " local repository is an absolute file:// URL (file:///…)";
+            }
+            return null;
+        }
+        String scheme = url.substring(0, sep).toLowerCase(Locale.ROOT);
+        String rest = url.substring(sep + 3);
+        if (scheme.equals("file")) {
+            return rest.startsWith("/")
+                    ? null
+                    : "a local repository is an absolute file:// URL (file:///…), not a relative one";
+        }
+        int slash = rest.indexOf('/');
+        String host = slash < 0 ? rest : rest.substring(0, slash);
         int at = host.lastIndexOf('@');
-        if (at < 0) return false;
-        return host.substring(0, at).contains(":")
-                || url.substring(0, sep).toLowerCase(Locale.ROOT).startsWith("http");
+        if (at < 0) return null;
+        if (host.substring(0, at).contains(":") || scheme.startsWith("http")) {
+            return "the git URL carries a credential (a user or password before '@'): jk.toml holds none;"
+                    + " remove it and let git's credential source supply it (an SSH agent, ~/.ssh or ~/.netrc)";
+        }
+        return null;
     }
 
     /** A git reference as jkd's include names it: {@code tag:<name>}, {@code branch:<name>}, {@code rev:<commit>}. */

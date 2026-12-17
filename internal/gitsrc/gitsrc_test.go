@@ -32,7 +32,7 @@ func repo(t *testing.T) (string, string, func(args ...string) string) {
 		return strings.TrimSpace(string(out))
 	}
 	git("init", "-q", "-b", "main")
-	return dir, (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String(), git
+	return dir, fileURL(dir), git
 }
 
 func write(t *testing.T, p, text string) {
@@ -141,4 +141,62 @@ func TestEnvDropsTheCallersGit(t *testing.T) {
 			t.Errorf("Env lacks %s: %v", want, got)
 		}
 	}
+}
+
+// TestCheckURL: a git URL is a URL with a scheme or an scp-like host:path, never a path (relative
+// paths would resolve against jkd's directory), and carries no credential, query or fragment;
+// the error never repeats the URL.
+func TestCheckURL(t *testing.T) {
+	for _, c := range []struct{ url, err string }{
+		{"https://example.com/r.git", ""},
+		{"ssh://git@example.com/r.git", ""},
+		{"git@example.com:org/r.git", ""},
+		{"file:///srv/r", ""},
+		{"../../../gattr", "a path"},
+		{"lib", "a path"},
+		{"/srv/r", "a path"},
+		{`C:\repos\r`, "a path"},
+		{"file://../r", "absolute file:// URL"},
+		{"file:r", "a path"},
+		{"https://example.com/r.git?access_token=SECRET", "query"},
+		{"https://example.com/r.git#SECRET", "query"},
+		{"https://user:SECRET@example.com/r.git", "credential"},
+		{"https://SECRET@example.com/r.git", "credential"},
+		{"-oProxyCommand=x", "'-'"},
+	} {
+		err := CheckURL(c.url)
+		if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("CheckURL(%q) = %v, want %q", c.url, err, c.err)
+		}
+		if err != nil && strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("CheckURL(%q) repeats it: %v", c.url, err)
+		}
+	}
+}
+
+// TestURLKey: the mirror is keyed on the canonical URL: case of scheme and host, trailing
+// slashes and a file URL's spelling do not make a second mirror.
+func TestURLKey(t *testing.T) {
+	same := [][2]string{
+		{"https://Example.COM/r.git", "https://example.com/r.git"},
+		{"HTTPS://example.com/r.git/", "https://example.com/r.git"},
+		{"file:///srv/x/../r", "file:///srv/r"},
+	}
+	for _, p := range same {
+		if urlKey(p[0]) != urlKey(p[1]) {
+			t.Errorf("urlKey(%q) != urlKey(%q)", p[0], p[1])
+		}
+	}
+	if urlKey("https://example.com/a.git") == urlKey("https://example.com/b.git") {
+		t.Errorf("two repositories share a key")
+	}
+}
+
+// fileURL is the file:// URL of an absolute directory (file:///C:/... on Windows).
+func fileURL(dir string) string {
+	p := filepath.ToSlash(dir)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }

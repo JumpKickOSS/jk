@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -93,31 +94,67 @@ type Fetched struct {
 	Dir string
 }
 
-// CheckURL refuses a URL that carries a password, or an HTTP URL with any user (a token as the
-// user name): a credential belongs to git's own helper, an SSH agent or ~/.netrc, never to
-// jk.toml, the lock or jk's output. The error does not repeat the URL.
+// CheckURL refuses what jk does not fetch as a git URL, with an error that does not repeat it: a
+// path (relative to nothing a person sees: git would read it against jkd's own directory), a
+// file:// URL that is not absolute, a query or fragment (where a token travels), a password, or an
+// HTTP URL with any user (a token as the user name). A credential belongs to git's own sources (an
+// SSH agent, ~/.ssh, ~/.netrc), never to jk.toml, the lock or jk's output.
 func CheckURL(raw string) error {
 	if strings.HasPrefix(raw, "-") {
 		return errors.New("a git URL does not start with '-'")
 	}
+	if strings.ContainsAny(raw, "?#") {
+		return errors.New("the git URL has a query or fragment ('?' or '#'), where a token travels: jk.toml holds none; write the repository's URL alone")
+	}
 	scheme, rest, ok := strings.Cut(raw, "://")
 	if !ok {
-		return nil // scp-like (user@host:path) or a local path: a user there is an SSH login name
+		host, _, scp := strings.Cut(raw, ":")
+		if !scp || strings.ContainsAny(host, "/\\") || len(host) == 1 || strings.EqualFold(host, "file") {
+			return errors.New("the git URL is a path, not a URL, and jkd would read it against its own directory: a project beside this one is a path dependency (lib = { path = \"../lib\" }), and a local repository is an absolute file:// URL (file:///…)")
+		}
+		return nil // scp-like (user@host:path): a user there is an SSH login name
+	}
+	if strings.EqualFold(scheme, "file") {
+		if !strings.HasPrefix(rest, "/") {
+			return errors.New("a local repository is an absolute file:// URL (file:///…), not a relative one")
+		}
+		return nil
 	}
 	host := rest
-	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+	if i := strings.IndexByte(host, '/'); i >= 0 {
 		host = host[:i]
 	}
 	at := strings.LastIndex(host, "@")
 	if at < 0 {
 		return nil
 	}
-	user := host[:at]
-	_, _, password := strings.Cut(user, ":")
+	_, _, password := strings.Cut(host[:at], ":")
 	if password || strings.HasPrefix(strings.ToLower(scheme), "http") {
 		return errors.New("the git URL carries a credential (a user or password before '@'): jk.toml holds none; remove it and let git's credential source supply it (an SSH agent, ~/.ssh or ~/.netrc)")
 	}
 	return nil
+}
+
+// canonicalURL is url as one repository is spelled once: scheme and host in lower case, no
+// trailing slash, a file URL's path cleaned. What mirrors and trees are keyed on.
+func canonicalURL(url string) string {
+	url = strings.TrimSpace(url)
+	scheme, rest, ok := strings.Cut(url, "://")
+	if !ok {
+		host, p, _ := strings.Cut(url, ":")
+		return strings.ToLower(host) + ":" + strings.TrimRight(p, "/")
+	}
+	scheme = strings.ToLower(scheme)
+	if scheme == "file" {
+		return "file://" + path.Clean(rest)
+	}
+	host, p, _ := strings.Cut(rest, "/")
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		host = host[:at+1] + strings.ToLower(host[at+1:])
+	} else {
+		host = strings.ToLower(host)
+	}
+	return scheme + "://" + host + "/" + strings.TrimRight(p, "/")
 }
 
 // Resolve fetches url into its mirror and answers the commit ref names there now. Git runs in
@@ -323,6 +360,6 @@ func Env(base []string) []string {
 
 // urlKey names a repository's directories: its URL's hash.
 func urlKey(url string) string {
-	sum := sha256.Sum256([]byte(strings.TrimSuffix(strings.TrimSpace(url), "/")))
+	sum := sha256.Sum256([]byte(canonicalURL(url)))
 	return hex.EncodeToString(sum[:12])
 }
