@@ -174,13 +174,23 @@ the tree as committed: no attribute of the repository applies (`export-ignore`, 
 `eol`), and no hook, filter or worktree runs. Every fetch checks the objects it brings
 (`fetch.fsckObjects`), and the tree is refused, before anything is written, when an entry's path
 is absolute, climbs (`..`), holds a backslash, names `.git` in any spelling, is longer than 255
-bytes an element, or equals another's but for case, or when one entry is a file or link that
-another is below. Files are written new, under folders made while no link exists; the links last,
+bytes an element or deeper than 128 folders, or equals another's under case folding, or when one
+entry is a file or link that another is below. A name some supported file system would not hold
+as written, or would hold as another, is refused too: a control character, `:` (a drive, or an
+NTFS alternate data stream), `<>"|?*`, a trailing dot or space, a Windows device name (`CON`,
+`aux.java`, `COM1`), a short name's form (`PROGRA~1`), a combining mark (a decomposed name, which
+macOS takes for its composed twin) or a character macOS ignores. A tree of more than 1,000,000
+entries or 16 GiB is refused as git lists it, before anything is written. Files are written new, under folders made while no link exists; the links last,
 each followed to prove it stays inside (an absolute link, or one that leaves by its text or when
 followed, is refused). On Windows a link is a file holding its target, as git writes it there
 without the privilege to make links. The tree laid down is recorded (each file's blob id and
-stamp) and checked on every use: a file edited, added or removed there fails the build naming the
-commit, and a deleted tree is laid down again. A `rev` no branch or tag reaches is fetched by its
+stamp) and checked on every use: one walk of the tree, every file's stamp (size, modification and
+change time, identity) compared with the one recorded, and a file whose stamp moved hashed and
+compared with its blob id; a file edited, added or removed there fails the build naming the
+commit, and a deleted tree is laid down again. Where a stamp cannot vouch for content (a file
+system whose timestamps are coarser than a second, as FAT's and exFAT's, or that keeps no change
+time apart from the modification time), no stamp is recorded and every file is hashed on every
+use. A `rev` no branch or tag reaches is fetched by its
 full id where the server allows it. git runs with the system and global configuration files off
 (so no credential helper), no prompt and none of the caller's `GIT_*` variables; jk hands it no
 credential, and what git's transports find by themselves still applies: ssh's `~/.ssh` and the

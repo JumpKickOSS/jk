@@ -88,6 +88,8 @@ offline and with the repository gone.
 | `… the git URL has a query or fragment …` | write the repository's URL alone; a token goes where the line above says |
 | `… the git URL is a path, not a URL …` | a project beside yours is `{ path = "../lib" }`; a local repository is `file:///abs/path` |
 | `… commit …, laid down at …, was changed there: …` | a file under jk's cache was edited: delete the folder named, and the next build lays it down again |
+| `"ab:c": a ':' in a name …; jk lays down no such name` (or a device name, a trailing dot, a short name's form, a combining mark) | the repository holds a name Windows or macOS would not keep as written: rename it there |
+| `a tree of more than … entries` (or bytes) | the repository is past jk's bounds for a source tree (1,000,000 entries, 16 GiB): depend on a smaller one |
 | `… path "…" is not a directory inside the repository` | `path` names a folder of the repository, relative to its root |
 | `… a link to … leaves the tree` (and the other checks of a fetched tree) | jk does not lay down that commit: pin another |
 

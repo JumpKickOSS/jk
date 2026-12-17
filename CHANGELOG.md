@@ -21,7 +21,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   leave the tree refused), checks it on every use, pins the reference to its full commit and tree in
   the lock's new `[[source]]` rows, and builds that commit whatever the reference names later;
   `jk update` moves the pin. A frozen build of a pinned commit needs no network. `verify-signed`
-  is refused. Nothing to regenerate unless a project declares one.
+  is refused. A tree holding a name some supported file system would not keep as written (`ab:c`,
+  `CON`, `dir.`, `PROGRA~1`, a decomposed name) or past 1,000,000 entries or 16 GiB is refused; on
+  a file system with coarse timestamps or no change time the tree is hashed on every use. Nothing
+  to regenerate unless a project declares one.
 - **Composite builds**: `[java.includes] platform = "../platform"` includes another jk workspace;
   a dependency on one of its members' `group:artifact`, direct or through a published artifact,
   builds that member from source instead (`@platform/<member>`), everywhere in the build (inside

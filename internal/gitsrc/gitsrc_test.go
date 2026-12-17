@@ -200,3 +200,41 @@ func fileURL(dir string) string {
 	}
 	return (&url.URL{Scheme: "file", Path: p}).String()
 }
+
+// TestCheckoutBounds: a tree past the bounds of entries or bytes is refused before anything is
+// laid down, naming the bound; a tree within them is laid down.
+func TestCheckoutBounds(t *testing.T) {
+	dir, u, git := repo(t)
+	for i := range 5 {
+		write(t, filepath.Join(dir, "d", strings.Repeat("f", i+1)), strings.Repeat("x", 10))
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "one")
+	commit := git("rev-parse", "HEAD")
+	defer func(e int, b int64) { maxEntries, maxBytes = e, b }(maxEntries, maxBytes)
+	for _, c := range []struct {
+		entries int
+		bytes   int64
+		err     string
+	}{
+		{4, 1 << 20, "more than 4 entries"},
+		{100, 49, "more than 49 bytes"},
+		{5, 50, ""},
+	} {
+		maxEntries, maxBytes = c.entries, c.bytes
+		s := &Store{Dir: t.TempDir()}
+		f, err := s.Checkout(context.Background(), nil, u, commit, false)
+		if c.err == "" {
+			if err != nil {
+				t.Fatalf("Checkout within the bounds: %v", err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.err) {
+			t.Fatalf("Checkout with %d entries, %d bytes at most = %v, %v; want %q", c.entries, c.bytes, f, err, c.err)
+		}
+		if co, _ := filepath.Glob(filepath.Join(s.Dir, "co", "*", "*")); len(co) > 0 {
+			t.Errorf("a refused tree left %v", co)
+		}
+	}
+}

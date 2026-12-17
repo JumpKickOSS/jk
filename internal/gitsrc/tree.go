@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/fstamp"
 )
@@ -29,6 +31,7 @@ type entry struct {
 	Mode string // 100644, 100755 (a file), 120000 (a symbolic link), 160000 (a submodule)
 	ID   string // the blob's id (the commit's, for a submodule)
 	Path string // slash-separated, relative to the tree's root
+	Size int64  // the blob's bytes (0 for a submodule)
 }
 
 const (
@@ -37,33 +40,79 @@ const (
 	maxLink = 4096 // bytes of a symbolic link's target
 )
 
+// The bounds of one laid-down tree, generous for any source repository (the Linux kernel's tree
+// holds about 90,000 files and 1.5 GB): past them the tree is refused before anything is written.
+// Variables, so the tests can lower them.
+var (
+	maxEntries       = 1_000_000
+	maxDepth         = 128      // elements of one path
+	maxBytes   int64 = 16 << 30 // bytes of every file and link together
+)
+
 // laidTime is every laid-down file's modification time: an edit moves it, and no write within
 // the racy window of laying down can pass for the original.
 var laidTime = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// listTree is commit's tree, every entry, from git ls-tree -r -z.
+// listTree is commit's tree, every entry, read from git ls-tree -r -l -z as git writes it: past
+// maxEntries entries or maxBytes bytes the read stops, git is stopped, and the tree is refused.
 func (s *Store) listTree(ctx context.Context, env []string, db, commit string) ([]entry, error) {
-	out, err := s.git(ctx, env, db, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := s.command(ctx, env, db, "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", commit)
+	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
-	return parseLsTree(out)
-}
-
-func parseLsTree(out string) ([]entry, error) {
-	var es []entry
-	for rec := range strings.SplitSeq(out, "\x00") {
-		if rec == "" {
-			continue
-		}
-		meta, p, ok := strings.Cut(rec, "\t")
-		f := strings.Fields(meta)
-		if !ok || len(f) != 3 {
-			return nil, fmt.Errorf("git ls-tree: unreadable line %q", rec)
-		}
-		es = append(es, entry{Mode: f[0], ID: f[2], Path: p})
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	es, perr := parseLsTree(bufio.NewReader(out))
+	if perr != nil {
+		cancel() // git is stopped, not read to its end
+	}
+	werr := cmd.Wait()
+	if perr != nil {
+		return nil, perr
+	}
+	if werr != nil {
+		return nil, fmt.Errorf("git ls-tree: %v: %s", werr, strings.TrimSpace(stderr.String()))
 	}
 	return es, nil
+}
+
+// parseLsTree reads git ls-tree -r -l -z's records from r, within the bounds of one tree.
+func parseLsTree(r *bufio.Reader) ([]entry, error) {
+	var es []entry
+	var bytes int64
+	for {
+		rec, err := r.ReadString(0)
+		if err == io.EOF && rec == "" {
+			return es, nil
+		}
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		rec = strings.TrimSuffix(rec, "\x00")
+		meta, p, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 4 {
+			return nil, fmt.Errorf("git ls-tree: unreadable line %q", rec[:min(len(rec), 80)])
+		}
+		e := entry{Mode: f[0], ID: f[2], Path: p}
+		if f[3] != "-" {
+			if e.Size, err = strconv.ParseInt(f[3], 10, 64); err != nil || e.Size < 0 {
+				return nil, fmt.Errorf("git ls-tree: unreadable size in %q", rec[:min(len(rec), 80)])
+			}
+		}
+		if bytes += e.Size; bytes > maxBytes {
+			return nil, fmt.Errorf("a tree of more than %d bytes; jk lays down at most %d", maxBytes, maxBytes)
+		}
+		if es = append(es, e); len(es) > maxEntries {
+			return nil, fmt.Errorf("a tree of more than %d entries; jk lays down at most %d", maxEntries, maxEntries)
+		}
+	}
 }
 
 // checkEntries refuses a tree jk does not lay down: a path that is empty, absolute, holds an
@@ -74,7 +123,10 @@ func parseLsTree(out string) ([]entry, error) {
 // submodule). links are each link's target, by path: absolute, or leaving the tree by its text,
 // is refused here too.
 func checkEntries(es []entry, links map[string]string) error {
-	folded := map[string]string{} // lower-cased path → the entry's path
+	if len(es) > maxEntries {
+		return fmt.Errorf("a tree of more than %d entries; jk lays down at most %d", len(es), maxEntries)
+	}
+	folded := map[string]string{} // case-folded path → the entry's path
 	for _, e := range es {
 		if err := checkPath(e.Path); err != nil {
 			return err
@@ -84,7 +136,7 @@ func checkEntries(es []entry, links map[string]string) error {
 		default:
 			return fmt.Errorf("%s: mode %s is no file git writes (a file, an executable, a link or a submodule); jk lays down no such entry", e.Path, e.Mode)
 		}
-		k := strings.ToLower(e.Path)
+		k := fold(e.Path)
 		if prev, ok := folded[k]; ok {
 			return fmt.Errorf("%s and %s are one path on a file system that ignores case (or one entry twice); jk lays down neither", prev, e.Path)
 		}
@@ -92,7 +144,7 @@ func checkEntries(es []entry, links map[string]string) error {
 	}
 	for _, e := range es {
 		for d := path.Dir(e.Path); d != "."; d = path.Dir(d) {
-			if prev, ok := folded[strings.ToLower(d)]; ok {
+			if prev, ok := folded[fold(d)]; ok {
 				return fmt.Errorf("%s is a file or link, and %s is below it as below a folder; jk lays down neither", prev, e.Path)
 			}
 		}
@@ -112,6 +164,9 @@ func checkPath(p string) error {
 	if strings.ContainsAny(p, "\\\x00") || strings.HasPrefix(p, "/") {
 		return fmt.Errorf("%q: an entry's path is relative, '/'-separated, with no backslash", p)
 	}
+	if n := strings.Count(p, "/") + 1; n > maxDepth {
+		return fmt.Errorf("%s…: a path %d folders deep (at most %d)", p[:min(len(p), 40)], n, maxDepth)
+	}
 	for el := range strings.SplitSeq(p, "/") {
 		if el == "" || el == "." || el == ".." {
 			return fmt.Errorf("%q: an empty, '.' or '..' element", p)
@@ -122,11 +177,92 @@ func checkPath(p string) error {
 		if isDotGit(el) {
 			return fmt.Errorf("%s: an entry named .git; jk lays down no repository's own files", p)
 		}
-		if strings.Contains(el, ":") && len(el) >= 2 && el[1] == ':' {
-			return fmt.Errorf("%q: an element that is a drive on Windows", p)
+		if why := badName(el); why != "" {
+			return fmt.Errorf("%q: %s; jk lays down no such name", p, why)
 		}
 	}
 	return nil
+}
+
+// badName says why el is a name some file system jk runs on would not hold as written, or would
+// hold as another name, or "": a control character; ':' (a drive, or an NTFS alternate data
+// stream: "ab:c" writes a stream of "ab"); a character Windows refuses; a trailing dot or space
+// (Windows drops them); a device name (CON, aux.java); a short name's form (PROGRA~1, which NTFS
+// may give another entry); a combining mark (the same name decomposed, as macOS may store it); a
+// character macOS ignores in a name.
+func badName(el string) string {
+	if !utf8.ValidString(el) {
+		return "a name that is not UTF-8"
+	}
+	for _, r := range el {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			return "a control character in a name"
+		case r == ':':
+			return "a ':' in a name (a drive, or an alternate data stream on Windows)"
+		case strings.ContainsRune(`<>"|?*`, r):
+			return fmt.Sprintf("a %q in a name, which Windows refuses", r)
+		case combining(r):
+			return "a combining mark in a name (a decomposed name, another name's on macOS)"
+		case macIgnores(r):
+			return "a character macOS ignores in a name"
+		}
+	}
+	if strings.HasSuffix(el, ".") || strings.HasSuffix(el, " ") {
+		return "a name that ends in a dot or space, which Windows drops"
+	}
+	base, ext, _ := strings.Cut(el, ".")
+	switch b := strings.ToUpper(strings.TrimRight(base, " ")); b {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return "a device's name on Windows"
+	default:
+		if len(b) >= 4 && (strings.HasPrefix(b, "COM") || strings.HasPrefix(b, "LPT")) {
+			if d := strings.TrimPrefix(strings.TrimPrefix(b, "COM"), "LPT"); len([]rune(d)) == 1 && strings.ContainsAny(d, "0123456789\u00b9\u00b2\u00b3") {
+				return "a device's name on Windows"
+			}
+		}
+	}
+	if i := strings.LastIndexByte(el, '.'); i >= 0 {
+		base, ext = el[:i], el[i+1:]
+	} else {
+		base, ext = el, ""
+	}
+	if t := strings.LastIndexByte(base, '~'); t > 0 && t < len(base)-1 && len(base) <= 8 && len(ext) <= 3 {
+		if strings.Trim(base[t+1:], "0123456789") == "" {
+			return "a short name's form (" + el + "), which Windows may give another entry"
+		}
+	}
+	return ""
+}
+
+// combining reports whether r is a combining mark of the blocks a precomposed letter decomposes
+// into (Latin, Greek and Cyrillic diacritics, Hangul's conjoining jamo): a name holding one has a
+// composed twin that macOS takes for the same name.
+func combining(r rune) bool {
+	return r >= 0x0300 && r <= 0x036f || r >= 0x1ab0 && r <= 0x1aff || r >= 0x1dc0 && r <= 0x1dff ||
+		r >= 0x20d0 && r <= 0x20ff || r >= 0xfe20 && r <= 0xfe2f || r >= 0x1100 && r <= 0x11ff ||
+		r >= 0x3099 && r <= 0x309a
+}
+
+// macIgnores reports whether HFS+ ignores r in a name (zero-width and direction marks).
+func macIgnores(r rune) bool {
+	switch r {
+	case 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x206a, 0x206b, 0x206c, 0x206d, 0x206e, 0x206f, 0xfeff:
+		return true
+	}
+	return false
+}
+
+// fold is p as a file system that ignores case compares it: each character as the least of its
+// case-folding orbit (K, k and the Kelvin sign alike).
+func fold(p string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		return least
+	}, p)
 }
 
 // isDotGit reports whether el names ".git" on some file system: in any case, with trailing dots or
@@ -134,8 +270,7 @@ func checkPath(p string) error {
 func isDotGit(el string) bool {
 	e := strings.ToLower(strings.TrimRight(el, ". "))
 	e = strings.Map(func(r rune) rune {
-		switch r {
-		case 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x206a, 0x206b, 0x206c, 0x206d, 0x206e, 0x206f, 0xfeff:
+		if macIgnores(r) {
 			return -1
 		}
 		return r
@@ -250,6 +385,9 @@ func (s *Store) layInto(ctx context.Context, env []string, db, root string, es [
 		if err != nil {
 			return err
 		}
+		if n != e.Size {
+			return fmt.Errorf("%s: object %s is %d bytes, not the %d its tree lists", e.Path, e.ID, n, e.Size)
+		}
 		if _, err := io.CopyN(w, r, n); err != nil {
 			return err
 		}
@@ -257,7 +395,9 @@ func (s *Store) layInto(ctx context.Context, env []string, db, root string, es [
 		return err
 	}
 	m, lerr := layEntries(root, es, read)
-	_, _ = io.Copy(io.Discard, r)
+	if lerr != nil {
+		_ = cmd.Process.Kill() // stopped, not read to its end
+	}
 	werr := cmd.Wait()
 	if lerr != nil {
 		return nil, lerr
@@ -390,17 +530,17 @@ func readManifest(dir string) (*manifest, error) {
 	return &m, nil
 }
 
-// write records m for dir, with each file's stamp as it is now when that stamp is no longer racy
-// (an earlier stamp would let a write in the same clock tick pass): such a file is hashed on its
-// next use instead, and its stamp recorded then.
+// write records m for dir, with each file's stamp as it is now when that stamp can vouch for the
+// file (vouches): a file whose stamp cannot is hashed on its every use instead.
 func (m *manifest) write(dir string) error {
 	now := time.Now()
+	window := fstamp.Probe(filepath.Dir(dir))
 	for i, r := range m.Entries {
 		if r.Kind != "file" {
 			continue
 		}
 		st, _, err := fstamp.Stat(filepath.Join(dir, filepath.FromSlash(r.Path)))
-		if err == nil && !st.Racy(now, fstamp.DefaultRacyWindow) {
+		if err == nil && vouches(st, window, now) {
 			m.Entries[i].Stamp = st.Fold()
 		} else {
 			m.Entries[i].Stamp = 0
@@ -483,6 +623,16 @@ func (m *manifest) verify(dir string) error {
 		_ = m.write(dir)
 	}
 	return nil
+}
+
+// vouches reports whether st, taken at now on a file system of this racy window, can stand for
+// the file's content on a later use: the file system's timestamps are a second or finer (FAT's
+// and exFAT's are coarser), it keeps a change time apart from the modification time (laying down
+// sets the modification time back, so an honest change time is later; FAT has none, and a
+// hand that sets the modification time back with the content changed would pass), and the stamp
+// is not racy (a write in the same tick would leave it as it was).
+func vouches(st fstamp.Stamp, window time.Duration, now time.Time) bool {
+	return window <= time.Second && st.Ctime != 0 && st.Ctime > st.Mtime && !st.Racy(now, max(window, fstamp.DefaultRacyWindow))
 }
 
 // blobID is the file's id as a git blob of an id this long (40: SHA-1, 64: SHA-256).

@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/fstamp"
 )
 
 // object writes data as a git object of type typ into the repository at dir, unchecked (as a
@@ -311,8 +314,8 @@ func TestLayEntriesRefuses(t *testing.T) {
 		e    entry
 		data string
 	}
-	file := func(p, data string) blob { return blob{entry{"100644", "f" + p, p}, data} }
-	link := func(p, target string) blob { return blob{entry{"120000", "l" + p, p}, target} }
+	file := func(p, data string) blob { return blob{entry{Mode: "100644", ID: "f" + p, Path: p}, data} }
+	link := func(p, target string) blob { return blob{entry{Mode: "120000", ID: "l" + p, Path: p}, target} }
 	cases := []struct {
 		name string
 		list []blob
@@ -333,8 +336,24 @@ func TestLayEntriesRefuses(t *testing.T) {
 		{"a backslash", []blob{file(`..\..\pwned`, "x")}, "backslash"},
 		{"a dot-dot element", []blob{file("a/../../pwned", "x")}, "'..'"},
 		{"an absolute path", []blob{file("/pwned", "x")}, "backslash"},
-		{"a FIFO's mode", []blob{{entry{"010644", "p", "fifo"}, ""}}, "no file git writes"},
-		{"a device's mode", []blob{{entry{"020644", "d", "dev"}, ""}}, "no file git writes"},
+		{"a FIFO's mode", []blob{{entry{Mode: "010644", ID: "p", Path: "fifo"}, ""}}, "no file git writes"},
+		{"a device's mode", []blob{{entry{Mode: "020644", ID: "d", Path: "dev"}, ""}}, "no file git writes"},
+		// Names a file system jk runs on would not hold as written, or would hold as another.
+		{"an alternate data stream", []blob{file("ab:c", "x")}, "':'"},
+		{"a colon in a folder", []blob{file("d:x/f", "x")}, "':'"},
+		{"a trailing dot", []blob{file("dir./f", "x")}, "ends in a dot or space"},
+		{"a trailing space", []blob{file("f ", "x")}, "ends in a dot or space"},
+		{"a device name", []blob{file("src/CON", "x")}, "device"},
+		{"a device name with an extension", []blob{file("aux.java", "x")}, "device"},
+		{"a device name, its digit superscript", []blob{file("com¹.txt", "x")}, "device"},
+		{"a control character", []blob{file("ab", "x")}, "control character"},
+		{"a character Windows refuses", []blob{file("a<b>", "x")}, "Windows"},
+		{"a short name", []blob{file("PROGRA~1/f", "x"), file("program files/f", "y")}, "short name"},
+		{"a decomposed name", []blob{file("café.txt", "x")}, "combining"},
+		{"a character macOS ignores", []blob{file("a‌b", "x")}, "ignores"},
+		{"two names equal but for case, beyond ASCII", []blob{file("Ä.txt", "1"), file("ä.txt", "2")}, "ignores case"},
+		{"two names equal under case folding (the Kelvin sign)", []blob{file("K", "1"), file("k", "2")}, "ignores case"},
+		{"too deep", []blob{file(strings.Repeat("d/", maxDepth)+"f", "x")}, "deep"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -372,5 +391,30 @@ func TestLayEntriesRefuses(t *testing.T) {
 				t.Fatalf("wrote outside: %v", left)
 			}
 		})
+	}
+}
+
+// TestVouches: a laid-down file's stamp stands for its content only on a file system with
+// timestamps of a second or finer and a change time of its own, and once it is not racy; else
+// the file is hashed on every use.
+func TestVouches(t *testing.T) {
+	now := time.Now()
+	laid := laidTime.UnixNano()
+	old := now.Add(-time.Hour).UnixNano()
+	for _, c := range []struct {
+		name   string
+		st     fstamp.Stamp
+		window time.Duration
+		want   bool
+	}{
+		{"fine timestamps, a change time after laying down", fstamp.Stamp{Mtime: laid, Ctime: old}, 50 * time.Millisecond, true},
+		{"coarse timestamps (FAT, exFAT)", fstamp.Stamp{Mtime: laid, Ctime: old}, 2 * time.Second, false},
+		{"no change time", fstamp.Stamp{Mtime: laid}, 50 * time.Millisecond, false},
+		{"a change time that is the modification time (FAT on Linux)", fstamp.Stamp{Mtime: laid, Ctime: laid}, 50 * time.Millisecond, false},
+		{"racy: changed just now", fstamp.Stamp{Mtime: laid, Ctime: now.UnixNano()}, 50 * time.Millisecond, false},
+	} {
+		if got := vouches(c.st, c.window, now); got != c.want {
+			t.Errorf("%s: vouches = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
