@@ -210,7 +210,7 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 	}
 	a.Outputs = []protocol.OutputDecl{{Name: "report", Path: "node-test-report." + map[string]string{ReportJUnit: "xml", ReportJest: "json"}[report], Kind: "file", Optional: true}}
 	a.Reports = []protocol.Report{{Output: "report", Format: report}}
-	a.Tests = &protocol.TestReporting{Results: "native"}
+	a.Tests = &protocol.TestReporting{Results: "native", Selection: len(selected) > 0}
 	return a, diags, applied
 }
 

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,7 +21,8 @@ const NamesLimit = 1_000_000
 var namesMax = NamesLimit
 
 // Names is "names:" + a digest of every entry under root by its relative path and kind: a
-// directory, a regular file, a symbolic link with its target, anything else. No size, time, mode
+// directory, a regular file, a symbolic link (or a Windows junction) with its target, anything
+// else. No size, time, mode
 // or content enters it, so it moves only when an entry is made, removed, renamed or changes kind
 // (or a link its target). .git directories below the root are left out, and so is every entry skip
 // reports (a directory with all below it; rel is /-separated). A root that is not there digests as
@@ -68,18 +70,11 @@ func dirNames(dir, rel, filter string, skip func(abs, rel string, dir bool) bool
 				continue
 			}
 			count++
-			switch {
-			case t.IsDir():
+			if t.IsDir() {
 				subs = append(subs, e.Name())
 				continue
-			case t&fs.ModeSymlink != 0:
-				target, _ := os.Readlink(abs)
-				h.Write([]byte(e.Name() + "\x00link:" + filepath.ToSlash(target) + "\n"))
-			case t.IsRegular():
-				h.Write([]byte(e.Name() + "\x00file\n"))
-			default:
-				h.Write([]byte(e.Name() + "\x00other\n"))
 			}
+			h.Write([]byte(e.Name() + "\x00" + entryKind(abs, t) + "\n"))
 		}
 		own = hex.EncodeToString(h.Sum(nil))
 		if serr == nil && !st.RacyNow(time.Now()) {
@@ -139,4 +134,65 @@ func storeNames(key string, m namesMemo) {
 		names.m = map[string]namesMemo{}
 	}
 	names.m[key] = m
+}
+
+// NamesListLimit bounds the entries NamesList returns: a larger tree is listed as ErrTooLarge.
+const NamesListLimit = 200_000
+
+// NamesList is every entry Names digests under root, sorted: "<rel>\x00<kind>", kind being dir,
+// file, link:<target> or other. A root that is not there lists nothing.
+func NamesList(root string, skip func(abs, rel string, dir bool) bool) ([]string, error) {
+	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	var walk func(dir, rel string) error
+	walk = func(dir, rel string) error {
+		es, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range es {
+			r := e.Name()
+			if rel != "" {
+				r = rel + "/" + e.Name()
+			}
+			abs := filepath.Join(dir, e.Name())
+			t := e.Type()
+			if t.IsDir() && e.Name() == ".git" || skip != nil && skip(abs, r, t.IsDir()) {
+				continue
+			}
+			if len(out) >= NamesListLimit {
+				return ErrTooLarge
+			}
+			out = append(out, r+"\x00"+entryKind(abs, t))
+			if t.IsDir() {
+				if err := walk(abs, r); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root, ""); err != nil {
+		return nil, err
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// entryKind is how Names spells an entry's kind: dir, file, link:<target> (a symbolic link, or
+// a reparse point that reads as one, as a Windows junction does), or other.
+func entryKind(abs string, t fs.FileMode) string {
+	switch {
+	case t.IsDir():
+		return "dir"
+	case t.IsRegular():
+		return "file"
+	case t&(fs.ModeSymlink|fs.ModeIrregular) != 0:
+		if target, err := os.Readlink(abs); err == nil {
+			return "link:" + filepath.ToSlash(target)
+		}
+	}
+	return "other"
 }

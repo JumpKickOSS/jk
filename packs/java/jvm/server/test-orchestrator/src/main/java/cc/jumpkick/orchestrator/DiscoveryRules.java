@@ -127,12 +127,18 @@ public final class DiscoveryRules {
 
     /** The events a suite's recordings are read for, and the fields of each. */
     public static final Map<String, List<String>> EVENTS = Map.of(
-            "jdk.FileRead", List.of("path"),
-            "jdk.FileWrite", List.of("path"),
-            "jdk.ProcessStart", List.of("command"),
-            "jdk.SocketRead", List.of("host", "address"),
-            "jdk.SocketWrite", List.of("host", "address"),
-            DATA_LOSS, List.of("amount"));
+            "jdk.FileRead",
+            List.of("path"),
+            "jdk.FileWrite",
+            List.of("path"),
+            "jdk.ProcessStart",
+            List.of("command"),
+            "jdk.SocketRead",
+            List.of("host", "address"),
+            "jdk.SocketWrite",
+            List.of("host", "address"),
+            DATA_LOSS,
+            List.of("amount"));
 
     /**
      * What one run's recordings say, event by event ({@link #EVENTS}): the files the run read or

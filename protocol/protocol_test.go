@@ -248,6 +248,15 @@ func TestUnknownJobEventIsKept(t *testing.T) {
 	}
 }
 
+// TestNamesInputIsValid: a names input takes a path and drops what its exclude patterns match.
+func TestNamesInputIsValid(t *testing.T) {
+	v := newValidator(t)
+	in := `{"role":"names","path":".","names":true,"exclude":["**/target/**"]}`
+	if err := v.ValidateJSON(def(sPlan, "Input"), []byte(in)); err != nil {
+		t.Errorf("refused %s: %v", in, err)
+	}
+}
+
 func TestInvalidInstancesAreRefused(t *testing.T) {
 	v := newValidator(t)
 	tests := []struct {
@@ -259,6 +268,9 @@ func TestInvalidInstancesAreRefused(t *testing.T) {
 		{"step kind without namespace", def(sEvents, "StepStarted"), `{"job":1,"seq":1,"type":"step-started","member":"app","step":"c","kind":"compile"}`},
 		{"empty member", def(sEvents, "MemberStarted"), `{"job":1,"seq":1,"type":"member-started","member":""}`},
 		{"input with two sources", def(sPlan, "Input"), `{"role":"source","path":"a","glob":"*.java"}`},
+		{"exclude without glob or names", def(sPlan, "Input"), `{"role":"source","path":"a","exclude":["b"]}`},
+		{"names without path", def(sPlan, "Input"), `{"role":"names","glob":"*","names":true}`},
+		{"names and tree", def(sPlan, "Input"), `{"role":"names","path":".","names":true,"tree":true}`},
 		{"run with both", def(sPlan, "Run"), `{"worker":{"pool":"p","spec":{}},"exec":{"argv":["x"]}}`},
 		{"cancel by nothing", def(sJob, "CancelParams"), `{}`},
 		{"env ask both", def(sPrompt, "EnvAskParams"), `{"job":1,"names":["A"],"what":"all"}`},

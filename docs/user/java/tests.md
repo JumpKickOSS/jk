@@ -103,20 +103,29 @@ read, by content (with the names in their directory), the names of everything un
 directory (each path and whether it is a file, a directory or a link; build output, `.git`, `.jk`,
 IDE folders and `node_modules` left out), and the environment variables they read, by name: each
 by its value, or as unset. So a file made, removed or renamed in the member reruns its tests,
-however a test looked for it. Under the build output (`target/`), a file a test reads is keyed by
-content unless the run wrote it first (then it is the run's own); a test that reads a file there
-and then writes it is never cached, and says so under `-v` (`java:test-not-cached`). Each run's
-`java.io.tmpdir` is new and empty. A run whose recording may have lost events is not cached and
-says why under `-v`. A variable they never read never reruns them; one they
-read reruns them when its value changes or it is unset. A suite that lists the environment's
-names (Spring and Quarkus bind their settings so) also reruns when a variable is set or unset.
-What a run read is found by running it, and its result is kept under what it found, so the first
-run already counts: `jk test` after `jk build` replays the tests the build ran, and switching
-back to an environment seen before replays its result. A red suite run again under the same key
-runs whole, since a class may fail on what one before it in its JVM left (a property, a locale, a
-static field); and a key whose last run went red (`jk test --rerun` after a green result was
-stored) is not answered from the cache until what failed passes in a run that runs it, even
-when the red run read files the green one did not.
+however a test looked for it, and `-v` says which name appeared or went. A variable they never read
+never reruns them; one they read reruns them when its value changes or it is unset. A suite that
+lists the environment's names (Spring and Quarkus bind their settings so) also reruns when a
+variable is set or unset. What a run read is found by running it, so the first run already counts:
+`jk test` after `jk build` replays the tests the build ran.
+
+Only the newest run answers. jk keeps, beside its cache, how the last run of each set of inputs
+ended, and replays only when that run was green, its result was kept, and what it read holds
+now. After a red run, a run whose result was not kept, or a run under other values, the tests run
+again, and `-v` says why (`tests ran again: ...`). So alternating two environments (or two states of
+a file outside the member) runs the tests each time, and a second checkout of the same sources
+shares the record with the first. A selection (`jk test -S`, `--case`, a tag) answers only itself; a
+red one holds the whole suite red until a whole run passes. A red suite run again runs whole, since
+a class may fail on what one before it in its JVM left (a property, a locale, a static field).
+
+Under the build output (`target/`), a file a test reads is keyed by content, unless the run made it
+(then it is the run's own). A file there that the run may have rewritten keeps that run uncached,
+said under `-v` (`test results not cached: ...`): one that was there before and changed, or one
+whose content before the run jk did not take. jk takes, before each run, the content of the files
+there the last run read, so a fixture a test copies there and reads is kept from its second run.
+A test that reads a file there and then writes it is never cached. Each run's `java.io.tmpdir` is
+new and empty. A run whose recording may have lost events, or whose member holds a directory jk
+cannot list (or more than a million entries), is not cached, and `-v` says why.
 
 What the key does not cover: a file's size, times or permissions asked without reading it; a file
 found missing outside the member's directory (in another member's, or in the home directory: a

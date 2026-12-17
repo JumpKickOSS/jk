@@ -2,9 +2,11 @@ package pack
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -350,27 +352,39 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	if p.untreed != "" {
 		return false, nil
 	}
-	// A test action whose newest run under this key went red (a --rerun that failed, perhaps on
-	// a file the green run never read, so its read set and key differ) is red until a run of its
-	// tests passes: no older green is its answer, whatever read set it was stored under.
-	if pa.Tests != nil && testsRed(x.m.cfg.StateRoot, p.stable.Key.String()) {
-		return false, nil
-	}
 	tPrep = time.Now()
 	want := action.Want{Toolchains: p.spec.Toolchains}
-	r, ok := c.Restorable(ctx, p.spec.Key, want)
-	tLook = time.Now()
-	if !ok {
-		// The stable key leads to what earlier runs read beyond it, valued now (reads.go).
-		var spec action.Spec
-		r, spec = x.lookupReads(ctx, pa, p.spec, want)
-		tReads = time.Now()
-		if r == nil {
+	var r *action.Record
+	if pa.Tests != nil {
+		// A test action's newest run under its stable key answers, or nothing does (lastrun.go).
+		rec, spec, why := x.lookupNewest(ctx, pa, p, want)
+		tLook = time.Now()
+		if rec == nil {
+			x.mu.Lock()
+			p.ranAgain = why
+			x.mu.Unlock()
 			return false, nil
 		}
+		r = rec
 		x.mu.Lock()
 		p.spec = spec
 		x.mu.Unlock()
+	} else {
+		var ok bool
+		r, ok = c.Restorable(ctx, p.spec.Key, want)
+		tLook = time.Now()
+		if !ok {
+			// The stable key leads to what earlier runs read beyond it, valued now (reads.go).
+			var spec action.Spec
+			r, spec = x.lookupReads(ctx, pa, p.spec, want, false)
+			tReads = time.Now()
+			if r == nil {
+				return false, nil
+			}
+			x.mu.Lock()
+			p.spec = spec
+			x.mu.Unlock()
+		}
 	}
 	outs := map[string]OutputInfo{}
 	for _, o := range pa.Outputs {
@@ -533,6 +547,32 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	var prev ledger
 	key := ""
 	stable := p.stable
+	// last is how this run ends for the newest-run rule (lastrun.go), set once it is known.
+	var last *action.LastRun
+	var before map[string]string
+	if pa.Tests != nil && x.m.cfg.Cache != nil {
+		x.mu.Lock()
+		ranAgain := p.ranAgain
+		x.mu.Unlock()
+		if ranAgain != "" {
+			x.infoDiag(pa, CodeTestRanAgain, "tests ran again: "+ranAgain)
+		}
+		if !selection(pa) {
+			x.noteSuite(pa, p)
+		}
+		before = x.outBefore(p)
+		defer func() {
+			if last == nil {
+				return
+			}
+			if !last.Red && !last.Kept && last.Why == "" {
+				x.mu.Lock()
+				last.Why = cmp.Or(p.uncacheable, p.unkept)
+				x.mu.Unlock()
+			}
+			x.noteLastRun(pa, p, *last)
+		}()
+	}
 	if pa.Tests != nil {
 		if cacheable(pa) {
 			// Under the key the suite's newest read set gives now: the one its last run of
@@ -574,11 +614,35 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			p.uncacheable = why
 		}
 	}
+	// What a test run read under the output root is sorted first: its own output is no input, and
+	// a file it may have rewritten keeps the result out this once (settleOutReads).
+	reads := p.reads
+	var exempt map[string]bool
+	var outReads []string
+	notKept := ""
+	if pa.Tests != nil && ctx.Err() == nil {
+		reads, exempt, outReads, notKept = x.settleOutReads(p.reads, before, start)
+		if notKept != "" && p.uncacheable == "" && err == nil && cacheable(pa) {
+			x.infoDiag(pa, CodeTestNotCached, "test results not cached: "+notKept)
+		}
+	}
+	if pa.Tests != nil {
+		switch {
+		case ctx.Err() != nil:
+			if watch != nil && watch.ranAny() {
+				last = &action.LastRun{Why: "it was cancelled"}
+			}
+		case err != nil:
+			last = &action.LastRun{Red: true, OutReads: outReads}
+		default:
+			last = &action.LastRun{Why: notKept, OutReads: outReads}
+		}
+	}
 	// The key the result is kept under: the stable one, or the one what the run read gives.
 	final, unkept, settled := stable, "", false
-	if !p.reads.Empty() && cacheable(pa) && p.uncacheable == "" && ctx.Err() == nil {
+	if !reads.Empty() && cacheable(pa) && p.uncacheable == "" && notKept == "" && ctx.Err() == nil {
 		settled = true
-		final, unkept = x.settleReads(pa, stable, p.reads, start)
+		final, unkept = x.settleReads(pa, stable, reads, start, exempt)
 		x.mu.Lock()
 		if unkept == "" {
 			p.spec, p.readsKeyed = final, true
@@ -600,9 +664,6 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			}
 		}
 		x.settleTests(pa, watch, prev, key, err, p.leftOut, p.fresh)
-		if err := markTestsRed(x.m.cfg.StateRoot, p.stable.Key.String(), err != nil); err != nil {
-			x.m.logf("action %s: %v", pa.ID, err)
-		}
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
 				if _, cerr := collect(pa, outs, produced); cerr == nil {
@@ -629,6 +690,13 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	if p.untreed != "" && p.uncacheable == "" {
 		p.uncacheable = p.untreed
+		if pa.Tests != nil {
+			x.infoDiag(pa, CodeTestNotCached, "test results not cached: "+p.untreed)
+		}
+	}
+	if notKept != "" {
+		x.m.logf("action %s: not cached: %s", pa.ID, notKept)
+		return nil
 	}
 	x.setResults(pa.ID, outs)
 	if quarantined {
@@ -671,6 +739,17 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 		if err := x.store(ctx, pa, spec, outs, st); err != nil {
 			x.m.logf("action %s: not cached: %v", pa.ID, err)
+			if last != nil {
+				last.Why = "it could not be stored"
+			}
+		} else if last != nil {
+			last.Kept, last.Key = true, spec.Key
+			if settled && !reads.Empty() {
+				if b, err := json.Marshal(normalReads(reads)); err == nil {
+					last.Reads = b
+				}
+				last.Values = readValues(stable, spec)
+			}
 		}
 	}
 	return nil
@@ -715,6 +794,10 @@ type prepared struct {
 	settled, leftOut []string
 	// untreed says why a tree input could not be keyed: the action neither hits nor is stored.
 	untreed string
+	// names are the action's names inputs as keyed; ranAgain says why a test action's lookup
+	// missed (lastrun.go), for its run to say.
+	names    []namesInput
+	ranAgain string
 }
 
 // inputCheck is one file input as its key holds it.
@@ -868,10 +951,16 @@ func (x *Executor) prepare(ctx context.Context, pa *PlannedAction) (*prepared, e
 			// it would have seen, whatever call it made. Not checked after the run.
 			dir, prefix := pa.inputBase(in.Base)
 			root := filepath.Join(dir, filepath.FromSlash(in.Path))
-			d, err := treekey.Names(root, namesFilter(pa, in.Exclude), namesSkip(pa, dir, in.Exclude))
+			skip := namesSkip(pa, dir, in.Exclude)
+			d, err := treekey.Names(root, namesFilter(pa, in.Exclude), skip)
 			if err != nil {
+				if errors.Is(err, treekey.ErrTooLarge) {
+					err = fmt.Errorf("more than %d entries", treekey.NamesLimit)
+				}
 				p.untreed = fmt.Sprintf("the names under %s%s could not be keyed: %v", prefix, in.Path, err)
 				d = "untreed"
+			} else {
+				p.names = append(p.names, namesInput{key: in.Role + ":" + prefix + in.Path, root: root, skip: skip})
 			}
 			if err := add(in.Role, prefix+in.Path, d); err != nil {
 				return nil, err

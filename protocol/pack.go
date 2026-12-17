@@ -1506,6 +1506,10 @@ type TestReporting struct {
 	// whose last run went red after running so (the tool's cache may still hold an older pass of
 	// what failed). It is not key material: such a run is the action's own, kept under its key.
 	FreshEnv map[string]string `json:"freshEnv,omitempty"`
+	// Selection is set when the action runs a selection of its member's tests (a container, a
+	// case, a tag): a red run of it holds the whole suite red until a run of the whole suite
+	// passes; a green one answers only this selection.
+	Selection bool `json:"selection,omitempty"`
 }
 
 // TestTimes is the file ${testTimes} names: what each of the member's outermost test containers

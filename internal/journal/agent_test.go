@@ -170,6 +170,12 @@ func TestAgentVerdict(t *testing.T) {
 				Message: "test results not cached: a test read /w/target/state.txt and then wrote it"}}}
 			return r
 		}, want: []string{"W test results not cached: a test read /w/target/state.txt and then wrote it\n"}},
+		{name: "a test step that ran rather than replay says why", rec: func() *Record {
+			r := base()
+			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "core:test-ran-again",
+				Message: "tests ran again: 1 name appeared in the member: out-8f3a.txt"}}}
+			return r
+		}, want: []string{"W tests ran again: 1 name appeared in the member: out-8f3a.txt\n"}},
 		// Two members failed on their own: both are in the verdict; the step that needs the failed
 		// build is named as not run, with why; a step skipped by no failure is not.
 		{name: "independent failures and what they kept from running", rec: func() *Record {

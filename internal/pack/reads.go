@@ -36,7 +36,7 @@ import (
 // key item by what the plan gave it. since, when set, is when the run started: a file changed
 // after it is not keyed, and why says so. why is also set for a name the plan cannot value.
 func (x *Executor) readsWith(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time) (out action.Spec, why string) {
-	return x.readsWithMemo(pa, spec, rs, since, nil)
+	return x.readsValued(pa, spec, rs, since, nil, nil)
 }
 
 // readMemo holds what one lookup valued (file and listing tokens by path): the read sets of a
@@ -46,6 +46,12 @@ type readMemo map[string]string
 
 // readsWithMemo is readsWith, valuing each file and listing once through memo (nil: no memo).
 func (x *Executor) readsWithMemo(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time, memo readMemo) (out action.Spec, why string) {
+	return x.readsValued(pa, spec, rs, since, memo, nil)
+}
+
+// readsValued is readsWithMemo, a file in exempt keyed whenever it changed (its content is known
+// to be what it was before the run).
+func (x *Executor) readsValued(pa *PlannedAction, spec action.Spec, rs *protocol.ExecReads, since time.Time, memo readMemo, exempt map[string]bool) (out action.Spec, why string) {
 	inputs := map[string]string{}
 	env := map[string]string{}
 	seal := x.envSeal()
@@ -62,7 +68,7 @@ func (x *Executor) readsWithMemo(pa *PlannedAction, spec action.Spec, rs *protoc
 		if !seen {
 			var mod time.Time
 			tok, mod = readToken(abs)
-			if !since.IsZero() && mod.After(since) {
+			if !since.IsZero() && mod.After(since) && !exempt[abs] {
 				return action.Spec{}, keySpelling(pa, abs) + " changed while " + pa.ID + " ran"
 			}
 			if memo != nil {
@@ -190,15 +196,19 @@ func keySpelling(pa *PlannedAction, abs string) string {
 }
 
 // lookupReads looks the action up under each read set its stable key holds, newest first, valued
-// now: the record and the spec it was stored under, or nil. This disk's sets are tried on this
+// now: the record and the spec it was stored under, or nil. remoteOnly skips this disk's sets
+// (a test action, whose newest run here answers alone: lookupNewest). This disk's sets are tried on this
 // disk first; then, with a remote tier, every candidate key at once (this disk's sets and the
 // ones the tier keeps for the stable key, valued here) in one remote lookup. A set the tier gave
 // that matched is kept here.
-func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable action.Spec, want action.Want) (*action.Record, action.Spec) {
+func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable action.Spec, want action.Want, remoteOnly bool) (*action.Record, action.Spec) {
 	c := x.m.cfg.Cache
 	local := want
 	local.LocalOnly = true
-	sets := c.ReadSets(stable.Key)
+	var sets []json.RawMessage
+	if !remoteOnly {
+		sets = c.ReadSets(stable.Key)
+	}
 	// The set that matched last is tried first: the shell a developer is in now.
 	if v, ok := x.m.lastReads.Load(stable.Key); ok {
 		for i, raw := range sets {
@@ -413,11 +423,11 @@ func (x *Executor) newestReadsKey(pa *PlannedAction, stable action.Spec) action.
 // settleReads is the spec a run's result is stored under: the stable one when the run read
 // nothing beyond it, else the key its reads give (valued now, the run having started at since),
 // with the read set kept under the stable key. why says why the result may not be stored.
-func (x *Executor) settleReads(pa *PlannedAction, stable action.Spec, rs *protocol.ExecReads, since time.Time) (action.Spec, string) {
+func (x *Executor) settleReads(pa *PlannedAction, stable action.Spec, rs *protocol.ExecReads, since time.Time, exempt map[string]bool) (action.Spec, string) {
 	if rs.Empty() {
 		return stable, ""
 	}
-	spec, why := x.readsWith(pa, stable, rs, since)
+	spec, why := x.readsValued(pa, stable, rs, since, nil, exempt)
 	if why != "" {
 		return action.Spec{}, why
 	}

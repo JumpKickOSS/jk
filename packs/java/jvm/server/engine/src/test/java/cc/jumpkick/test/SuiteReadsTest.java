@@ -658,8 +658,10 @@ class SuiteReadsTest {
         assertThat(DiscoveryRules.recordingSettings(false))
                 .containsPattern("<event name=\"jdk.DataLoss\">\\s*<setting name=\"enabled\">true</setting>");
         assertThat(SuiteReads.recordingFlag(Path.of("/r"))).contains(",maxsize=2048m");
-        assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES - SuiteReads.CHUNK_BYTES)).isTrue();
-        assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES / 2)).isFalse();
+        assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES - SuiteReads.CHUNK_BYTES))
+                .isTrue();
+        assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES / 2))
+                .isFalse();
     }
 
     @Test

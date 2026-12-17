@@ -37,7 +37,8 @@ class ReplayReadsTest {
 // though the build's run was the first to find what the suite reads (the variable and the data
 // file). From there the result follows what was read and nothing else: a variable the suite never
 // read replays, one it read re-runs when its value moves or when it goes from set to absent, the
-// data file's edit re-runs, and the first environment back replays the first result.
+// data file's edit re-runs, and the first environment back runs again (only the newest run
+// answers), then replays.
 func TestJavaFirstTestAfterBuildReplays(t *testing.T) {
 	e := javaEnv(t)
 	dir := fixture(t, "javaapp")
@@ -63,7 +64,9 @@ func TestJavaFirstTestAfterBuildReplays(t *testing.T) {
 		{"unchanged again", "test", []string{"E2E_READ=other", "E2E_UNREAD=2"}, "cached"},
 		{"the variable it read unset", "test", []string{"E2E_UNREAD=2"}, "succeeded"},
 		{"unset again", "test", []string{"E2E_UNREAD=2"}, "cached"},
-		{"the first environment back", "test", []string{"E2E_READ=calm", "E2E_UNREAD=3"}, "cached"},
+		// Only the newest run answers: the environment green before runs again, then replays.
+		{"the first environment back", "test", []string{"E2E_READ=calm", "E2E_UNREAD=3"}, "succeeded"},
+		{"the first environment, unchanged", "test", []string{"E2E_READ=calm", "E2E_UNREAD=3"}, "cached"},
 		{"a value that fails", "test", []string{"E2E_READ=boom", "E2E_UNREAD=3"}, "failed"},
 	}
 	for i, s := range steps {

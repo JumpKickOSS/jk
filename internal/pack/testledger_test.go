@@ -271,22 +271,3 @@ func TestJSONLReplayForCounts(t *testing.T) {
 		t.Fatalf("forwarded %v, want %v", got, want)
 	}
 }
-
-// TestTestsRedMark: the newest run under a stable key marks it red or clears the mark.
-func TestTestsRedMark(t *testing.T) {
-	root := t.TempDir()
-	for i, s := range []struct {
-		red  bool
-		want bool
-	}{{true, true}, {true, true}, {false, false}, {false, false}, {true, true}} {
-		if err := markTestsRed(root, "k1", s.red); err != nil {
-			t.Fatal(err)
-		}
-		if got := testsRed(root, "k1"); got != s.want {
-			t.Errorf("step %d: red %v, want %v", i, got, s.want)
-		}
-	}
-	if testsRed(root, "k2") {
-		t.Error("another key is red")
-	}
-}

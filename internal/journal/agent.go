@@ -418,7 +418,7 @@ func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
 		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode &&
-			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) {
+			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}
 		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))
@@ -880,6 +880,10 @@ const quarantineAddedCode = "core:test-quarantined"
 // why (<pack>:test-not-cached): a person sees it under -v, an agent in its verdict, since the next
 // run runs the tests again.
 const testNotCachedSuffix = ":test-not-cached"
+
+// testRanAgainSuffix ends the code of a note that a test step ran rather than replay, and why
+// (core:test-ran-again: its last run went red, was not kept, or what it read moved).
+const testRanAgainSuffix = ":test-ran-again"
 
 // quarantinedReason is why a passing run had failed tests in quarantined containers, "" when it
 // had none: the headline says it.

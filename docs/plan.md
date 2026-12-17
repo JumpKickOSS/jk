@@ -1074,8 +1074,11 @@ reads beyond the planned key (`ExecuteResult.reads`), jkd stores the result unde
 valued now and keeps the names under the planned key (`internal/action` read sets,
 `internal/pack/reads.go`); a lookup values each kept read set again. The first run's result counts:
 `jk test` after `jk build` replays (it ran again before, the read set being keyed only from the
-second run), and an environment seen before replays its result (`TestJavaFirstTestAfterBuildReplays`,
-`TestReadsKeyTheFirstRun`). Such a result reaches other machines through the remote cache (branch
+second run; `TestJavaFirstTestAfterBuildReplays`, `TestReadsKeyTheFirstRun`). A test action is
+answered by its newest run alone (`action.LastRun`, `internal/pack/lastrun.go`): jkd keeps beside
+the records how the last run under each planned key ended, and replays only a green, kept run whose
+reads hold now, so a plain `jk test` says what `jk test --rerun` would; an environment seen before
+runs again (`TestJavaNewestRunAnswers`). Such a result reaches other machines through the remote cache (branch
 `gofix2`, JK-E9FP5): a read set fit to leave the machine (workspace-relative files, no
 credential-named or `.env` variable, a set variable only under the team's key seed) uploads as one
 of eight write-once slot records of the planned key, beside its result; a machine that misses

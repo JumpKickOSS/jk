@@ -522,9 +522,32 @@
         "version": [
           "package"
         ],
-        "exclude": [
-          "glob"
+        "names": [
+          "path"
         ]
+      },
+      "dependentSchemas": {
+        "exclude": {
+          "anyOf": [
+            {
+              "required": [
+                "glob"
+              ]
+            },
+            {
+              "required": [
+                "names"
+              ]
+            }
+          ]
+        },
+        "names": {
+          "not": {
+            "required": [
+              "tree"
+            ]
+          }
+        }
       },
       "additionalProperties": false
     },
@@ -860,6 +883,10 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "selection": {
+          "description": "The action runs a selection of its member's tests (a container, a case, a tag): a red run of it holds the whole suite red until a run of the whole suite passes; a green one answers only this selection.",
+          "type": "boolean"
         }
       },
       "required": [

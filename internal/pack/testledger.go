@@ -344,6 +344,13 @@ func (w *testWatch) Event(e protocol.JobEvent) {
 }
 
 // failedOuters are the outermost containers that failed in this run, sorted.
+// ranAny reports whether the run reported any test case.
+func (w *testWatch) ranAny() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.anyCase
+}
+
 func (w *testWatch) failedOuters() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -525,39 +532,4 @@ func (x *Executor) QuarantinedFailed() []string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return slices.Clone(x.quarantinedFailed)
-}
-
-// redPath is the mark that the newest run of a test action under its stable key (the key its
-// read sets hang off) went red.
-func redPath(stateRoot, stableKey string) string {
-	sum := sha256.Sum256([]byte("test-red\x00" + stableKey))
-	return filepath.Join(stateRoot, ".tests", hex.EncodeToString(sum[:16])+".red")
-}
-
-// testsRed reports whether the newest run of a test action under stableKey went red.
-func testsRed(stateRoot, stableKey string) bool {
-	if stateRoot == "" || stableKey == "" {
-		return false
-	}
-	_, err := os.Stat(redPath(stateRoot, stableKey))
-	return err == nil
-}
-
-// markTestsRed records how the newest run of a test action under stableKey ended: red marks it,
-// green clears the mark.
-func markTestsRed(stateRoot, stableKey string, red bool) error {
-	if stateRoot == "" || stableKey == "" {
-		return nil
-	}
-	p := redPath(stateRoot, stableKey)
-	if !red {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(p, nil, 0o644)
 }

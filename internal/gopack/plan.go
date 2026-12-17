@@ -816,6 +816,11 @@ func (pc *planCtx) selects(pk *golist.Package) bool {
 	return false
 }
 
+// selected reports whether the request selects tests: containers or cases.
+func (pc *planCtx) selected() bool {
+	return pc.narrowed() || pc.request != nil && pc.request.Tests != nil && len(pc.request.Tests.Cases) > 0
+}
+
 // narrowed reports whether the request selects test containers.
 func (pc *planCtx) narrowed() bool {
 	return pc.request != nil && pc.request.Tests != nil && len(pc.request.Tests.Containers) > 0
@@ -1004,7 +1009,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
 		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
-		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
+		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv(), Selection: pc.selected()},
 		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.env(nil))},
 		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},

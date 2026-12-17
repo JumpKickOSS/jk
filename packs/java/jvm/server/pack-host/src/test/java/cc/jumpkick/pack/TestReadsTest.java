@@ -88,7 +88,8 @@ class TestReadsTest {
         assertThat(TestReads.readThenWritten(Set.of(state, input), Map.of(state, 5L), out))
                 .contains(state.toString());
         // Read only, or written but outside the output (the workspace rule makes it an input): keyed.
-        assertThat(TestReads.readThenWritten(Set.of(input, source), Map.of(source, 5L), out)).isNull();
+        assertThat(TestReads.readThenWritten(Set.of(input, source), Map.of(source, 5L), out))
+                .isNull();
     }
 
     @Test

@@ -68,16 +68,21 @@ func TestTestResultsKeyWhatTheTestsRead(t *testing.T) {
 	write(t, golden, "Hello, Moon!\n")
 	did, _ = b.build()
 	expect(t, "golden file edited", did, map[string]string{"compile-test": "cached", "test": "failed"})
+	// The newest run went red: the green before it does not answer, the tests run once.
 	write(t, golden, "Hello, World!\n")
 	did, _ = b.build()
-	expect(t, "golden file restored", did, map[string]string{"test": "cached"})
+	expect(t, "golden file restored", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "golden file restored, unchanged", did, map[string]string{"test": "cached"})
 
 	b.jobEnv = append(slices.Clone(base), "JKD_PACK_TEST_STYLE=boom")
 	did, _ = b.build()
 	expect(t, "a variable the tests read set by the caller", did, map[string]string{"test": "failed"})
 	b.jobEnv = base
 	did, _ = b.build()
-	expect(t, "the variable unset again", did, map[string]string{"test": "cached"})
+	expect(t, "the variable unset again", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "the variable unset again, unchanged", did, map[string]string{"test": "cached"})
 }
 
 const listingTest = `package com.example;
@@ -130,9 +135,12 @@ func TestListingTestsAreCachedOnTheNamesAndTheValuesRead(t *testing.T) {
 	b.jobEnv = with("JKD_LISTED_STYLE=boom", "JKD_UNRELATED=2")
 	did, _ = b.build()
 	expect(t, "the variable the tests read changed", did, map[string]string{"test": "failed"})
+	// The newest run went red: the green before it does not answer, the tests run once.
 	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2")
 	did, _ = b.build()
-	expect(t, "the variable restored", did, map[string]string{"test": "cached"})
+	expect(t, "the variable restored", did, map[string]string{"test": "ran"})
+	did, _ = b.build()
+	expect(t, "the variable restored, unchanged", did, map[string]string{"test": "cached"})
 
 	b.jobEnv = with("JKD_LISTED_STYLE=calm", "JKD_UNRELATED=2", "JKD_LISTED_MORE=x")
 	did, _ = b.build()
@@ -182,8 +190,8 @@ class ProgramTest {
 // TestTestResultsKeyTheWholeEnvironmentWhenTheyMust (JK-8BWDB): the suites whose key is the whole
 // environment or a program they start, each a row of builds on one builder. A suite that reads
 // every variable's name and value replays while the environment is unchanged and runs again when
-// any variable is set, unset or changes value; the first environment back replays the first
-// result. A suite whose tests start programs is keyed on each program's file (by content; a bare
+// any variable is set, unset or changes value; the first environment back runs again (only the
+// newest run answers). A suite whose tests start programs is keyed on each program's file (by content; a bare
 // name by the PATH search that found it) and on the whole environment the program saw, and says
 // nothing about not being cached. A suite that starts a program by a path relative to the directory
 // it ran in, which jk cannot tell apart from another of that name, is never cached, and each run
@@ -228,7 +236,9 @@ func TestTestResultsKeyTheWholeEnvironmentWhenTheyMust(t *testing.T) {
 			{what: "unchanged again", env: []string{"JKD_E_A=1", "JKD_E_B=2"}, want: "cached"},
 			{what: "a variable newly set", env: []string{"JKD_E_A=1", "JKD_E_B=2", "JKD_E_C=x"}, want: "ran"},
 			{what: "a variable unset", env: []string{"JKD_E_A=1", "JKD_E_C=x"}, want: "ran"},
-			{what: "the first environment back", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "cached"},
+			// Only the newest run answers: an environment that was green before runs again.
+			{what: "the first environment back", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "ran"},
+			{what: "the first environment, unchanged", env: []string{"JKD_E_A=1", "JKD_E_B=1"}, want: "cached"},
 		}},
 		{name: "programs started", class: "ProgramTest", source: programTest(prog), steps: []step{
 			{what: "first", env: []string{"JKD_E_A=1"}, before: writeProg(prog, "#!/bin/sh\nexit 0\n"), want: "ran"},

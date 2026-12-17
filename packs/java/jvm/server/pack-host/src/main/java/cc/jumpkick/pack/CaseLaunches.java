@@ -270,8 +270,9 @@ final class CaseLaunches {
                 J.list(
                         J.obj("output", Planner.LIVE_RESULTS, "format", Planner.REPORT_FORMAT),
                         J.obj("output", "test-results", "format", Planner.REPORT_FORMAT)),
+                // A selection answers only itself; red, it holds the whole suite red too.
                 "tests",
-                J.obj("results", "native"));
+                J.obj("results", "native", "selection", pick.given ? true : null));
     }
 
     private static Map<String, Object> testKey(
