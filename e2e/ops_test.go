@@ -162,6 +162,12 @@ func TestHousekeepingVerbs(t *testing.T) {
 		if r.code != 0 {
 			t.Fatalf("selective run build: %s", r)
 		}
+		// A committed change is measured from the revision named: --since reaches jkd.
+		git("commit", "-q", "-am", "edit")
+		r = e.jk(dir, "-O", "jsonl", "selective", "resolve", "--since", "HEAD~1")
+		if r.code != 0 || !strings.Contains(r.stdout, `"files":["app/main.go"]`) {
+			t.Fatalf("selective --since HEAD~1 after a commit: %s", r)
+		}
 	}
 
 	// stats, tasks and inspect over the runs so far.

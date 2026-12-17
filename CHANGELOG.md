@@ -27,7 +27,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   builds that member from source instead (`@platform/<member>`), everywhere in the build (inside
   another include's members too), its tests never run. A version written that differs from the
   member's is stated as a warning; two included members serving one coordinate are an error, and
-  two includes that need each other a cycle named. Nothing to
+  two includes that need each other a cycle named. A changed file of an included project selects
+  its member and their dependants in `jk selective` and the affected tests.
+- `jk selective --since <rev>` measures from the revision again (the flag never reached jkd);
+  `--affected-since` is gone. Nothing to
   regenerate unless a project declares one.
 - **A third-party build plugin may be pinned by Maven coordinate** (`[java.plugins] hello = {
   coordinate = "com.example:hello-plugin:0.1.0", sha256 = "…" }`): fetched at the pinned bytes only,

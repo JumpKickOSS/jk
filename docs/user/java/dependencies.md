@@ -35,6 +35,9 @@ dependency that asks for the project's `group:artifact` gets the source build in
 holds a section for `@lib`, so a frozen build resolves nothing; edit its `jk.toml` and the next
 build relocks. The project's own `jk-lock.toml` is ignored: its dependencies are solved with
 yours, as one graph, and your lock alone pins them, so your build reproduces without it.
+A change to the project's files selects `@lib` and the members that depend on it in `jk selective`
+(by `--files`, or what git reports in the project's directory; `--since` there too when it shares
+your repository), and in the agents' affected tests; its own tests are never among them.
 
 | Failure | What to do |
 |---|---|

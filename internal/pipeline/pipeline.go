@@ -166,6 +166,9 @@ type wsEntry struct {
 	// dependsOn: a go.mod replace of a sibling), beside the manifests' [uses]: build/affected
 	// widens a change over both.
 	dependsOn map[string][]string
+	// readW is the workspace whose members build/affected last read through their packs
+	// (readMembers): the edges and included projects a fresh daemon has planned none of yet.
+	readW *workspace.Workspace
 	// sourceRoots are, by member, the source roots its pack named in its last plan (member/read's
 	// sourceRoots): the graph service grades the member's files under none of them as files no
 	// build compiles.

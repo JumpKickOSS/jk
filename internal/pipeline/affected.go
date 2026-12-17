@@ -19,6 +19,7 @@ import (
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -35,17 +36,28 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 	if err != nil {
 		return protocol.AffectedResult{}, err
 	}
-	e.mu.Lock()
-	w, extra := e.w, maps.Clone(e.dependsOn)
-	e.mu.Unlock()
+	w, extra := p.readMembers(ctx, e)
 	res := protocol.AffectedResult{Root: loc.Root}
 	files := in.Files
 	if len(files) == 0 {
 		if files, err = changedFiles(ctx, loc.Root, in.Since, p.cfg.Env()); err != nil {
 			return res, rpc.Errorf(rpc.CodeInvalidParams, "%v", err)
 		}
+		// The projects on disk the workspace builds from source: what git says changed in each
+		// (since the revision too when it shares the workspace's repository). One in jkd's git
+		// store is a commit's tree no edit moves.
+		for _, root := range p.includedRoots(w) {
+			xs, err := changedFiles(ctx, root, sameRepository(ctx, root, loc.Root, in.Since, p.cfg.Env()), p.cfg.Env())
+			if err != nil {
+				continue
+			}
+			for _, x := range xs {
+				files = append(files, filepath.Join(root, filepath.FromSlash(x)))
+			}
+		}
 	}
 	seen := map[string]bool{}
+	var inside []string // the files under the root: those the code graph holds
 	for _, f := range files {
 		rel := f
 		if filepath.IsAbs(f) {
@@ -54,20 +66,38 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 			}
 		}
 		rel = filepath.ToSlash(filepath.Clean(rel))
-		if rel == "." || strings.HasPrefix(rel, "../") || rel == "target" || strings.HasPrefix(rel, "target/") || seen[rel] {
+		if rel == "." || rel == "target" || strings.HasPrefix(rel, "target/") || seen[rel] {
 			continue
+		}
+		if strings.HasPrefix(rel, "../") || filepath.IsAbs(filepath.FromSlash(rel)) {
+			// Outside the workspace: a file of a project a member builds from source, or nothing.
+			abs := filepath.Join(loc.Root, filepath.FromSlash(rel))
+			if filepath.IsAbs(filepath.FromSlash(rel)) {
+				abs = filepath.FromSlash(rel)
+			}
+			m := w.Member(w.MemberAt(filepath.Dir(abs)))
+			if m == nil || m.From == nil || within(filepath.Join(m.Dir, "target"), abs) {
+				continue
+			}
+		} else {
+			inside = append(inside, rel)
 		}
 		seen[rel] = true
 		res.Files = append(res.Files, rel)
 	}
 	sort.Strings(res.Files)
+	sort.Strings(inside)
 	changed := map[string]bool{}
 	for _, f := range res.Files {
 		if slices.Contains(rootFiles, f) {
 			res.Everything = true
 			continue
 		}
-		if m := w.MemberAt(filepath.Join(loc.Root, filepath.FromSlash(path.Dir(f)))); m != "" {
+		abs := filepath.FromSlash(f)
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(loc.Root, abs)
+		}
+		if m := w.MemberAt(filepath.Dir(abs)); m != "" {
 			changed[m] = true
 		}
 	}
@@ -104,11 +134,17 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 		res.Note = "no changed files"
 		return res, nil
 	}
+	if len(inside) == 0 {
+		// Files of included projects only: the code graph is the workspace's, and an included
+		// project's tests never run in it.
+		res.Note = "no changed file in the workspace's code graph: members only"
+		return res, nil
+	}
 	if impact == nil {
 		res.Note = "no code graph here: members only"
 		return res, nil
 	}
-	ans, err := impact(ctx, in.Dir, res.Files)
+	ans, err := impact(ctx, in.Dir, inside)
 	if err != nil {
 		res.Note = "the code graph did not answer (" + err.Error() + "): members only"
 		return res, nil
@@ -119,6 +155,9 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 			return
 		}
 		member := w.MemberAt(filepath.Join(loc.Root, filepath.FromSlash(path.Dir(file))))
+		if workspace.IsIncluded(member) {
+			return // an included project's tests never run in this build
+		}
 		container := testContainer(sym)
 		if container == "" {
 			rel := path.Dir(file)
@@ -145,7 +184,7 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 	for _, d := range ans.Dependents {
 		add(d.Symbol.File, d.Symbol.ID, d.Hops)
 	}
-	for _, f := range res.Files {
+	for _, f := range inside {
 		add(f, "", 0)
 	}
 	for _, t := range tests {
@@ -176,6 +215,116 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 		res.Note = fmt.Sprintf("cut at the graph's budget (%s tier): more tests may reach the change", ans.Tier)
 	}
 	return res, nil
+}
+
+// readMembers reads e's members through their packs (member/read, through the plan cache) once
+// for each workspace e holds (a reload after an edit to a manifest or lock is a new one): the edges the packs report (dependsOn) and the
+// projects on disk the members build from source, which join e's workspace as a build's plan has
+// them join (included members, read in turn). A fresh daemon so maps a change as one that has
+// built. A read that fails leaves what it would have said out. It answers the workspace and the
+// member edges a change is mapped over.
+func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry) (*workspace.Workspace, map[string][]string) {
+	e.mu.Lock()
+	w0, mgr := e.w, e.mgr
+	if e.readW == w0 || mgr == nil {
+		defer e.mu.Unlock()
+		return w0, maps.Clone(e.dependsOn)
+	}
+	e.mu.Unlock()
+	w := w0
+	deps := map[string][]string{}
+	opts := workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers}
+	for range 8 {
+		held := map[string]bool{}
+		for _, m := range w.Members() {
+			if m.From != nil {
+				held[filepath.Clean(m.From.Root)] = true
+			}
+		}
+		var incs []protocol.Include
+		for _, m := range w.Members() {
+			id := m.ID
+			if m.Primary == "" {
+				continue
+			}
+			if _, err := mgr.Host(m.Primary); err != nil {
+				continue
+			}
+			params, err := w.MemberRead(id, m.Primary)
+			if err != nil {
+				continue
+			}
+			rd, err := mgr.ReadMember(ctx, m.Primary, params)
+			if err != nil {
+				continue
+			}
+			deps[id] = rd.DependsOn
+			for _, in := range rd.Includes {
+				if d := filepath.Clean(in.Dir); in.Git == "" && filepath.IsAbs(d) && !held[d] && w.MemberAt(d) == "" {
+					held[d] = true
+					incs = append(incs, in)
+				}
+			}
+		}
+		if len(incs) == 0 {
+			break
+		}
+		w2, err := w.Include(incs, opts)
+		if err != nil {
+			break
+		}
+		w = w2
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, d := range deps {
+		if _, planned := e.dependsOn[id]; planned || len(d) == 0 {
+			continue
+		}
+		if e.dependsOn == nil {
+			e.dependsOn = map[string][]string{}
+		}
+		e.dependsOn[id] = slices.Clone(d)
+	}
+	if e.w == w0 { // else a job or a reload moved the workspace meanwhile: this answer still reads w
+		e.w, e.readW = w, w
+	}
+	return w, maps.Clone(e.dependsOn)
+}
+
+// includedRoots are the roots of the projects on disk w's members build from source (not those
+// in jkd's git store, commits' trees no edit moves).
+func (p *Pipeline) includedRoots(w *workspace.Workspace) []string {
+	store := p.gitStore().Dir
+	var out []string
+	for _, m := range w.Members() {
+		if m.From == nil || within(store, m.From.Root) || slices.Contains(out, m.From.Root) {
+			continue
+		}
+		out = append(out, m.From.Root)
+	}
+	return out
+}
+
+// sameRepository is since when root lies in the git repository holding ws (so the revision names
+// a commit there too), else "": a project in a repository of its own reports what is uncommitted.
+func sameRepository(ctx context.Context, root, ws, since string, env []string) string {
+	if since == "" {
+		return ""
+	}
+	top := func(dir string) string {
+		cmd := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
+		cmd.Dir, cmd.Env = dir, env
+		out, err := cmd.Output()
+		if err != nil {
+			return ""
+		}
+		return filepath.Clean(strings.TrimSpace(string(out)))
+	}
+	if t := top(root); t != "" && t == top(ws) {
+		return since
+	}
+	return ""
 }
 
 // testContainer is the outermost type a symbol is declared in, as namespace.Type ("" when the

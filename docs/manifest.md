@@ -216,6 +216,13 @@ the two is the solver's error, never two versions on one classpath), and are pin
 consumer's lock under its own section (`"@lib"`), so the consumer's lock alone makes the build
 reproducible.
 
+A changed file of an included project on disk maps to its included member and that member's
+dependants wherever jkd maps a change to members (`build/affected`: `jk selective`, the agents'
+affected tests), named by `--files` or found by git in the project's own directory; a daemon that
+has planned nothing yet reads the members (through the plan cache) to learn their includes. The
+consumer's code graph holds its own files only: an included project's files are its own
+workspace's graph, and its symbols are reached in the consumer's by name.
+
 A composite build includes whole workspaces, so their members stand in for their published
 coordinates:
 

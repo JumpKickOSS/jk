@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -164,4 +165,56 @@ func TestJavaSourceDependencyCycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestJavaIncludedProjectFilesSelect: a file of a project a member builds from source maps to the
+// included member and its dependants, wherever a changed file is mapped to members: `jk selective
+// resolve --files` (named relative to the workspace or absolute), the same with the changes git
+// reports (the project in the same repository), and a fresh daemon that has planned nothing yet.
+func TestJavaIncludedProjectFilesSelect(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	lib, app := filepath.Join(root, "lib"), filepath.Join(root, "app")
+	sourceLib(t, lib, "1.0.0", "source")
+	sourceApp(t, app, `{ path = "../lib" }`)
+	libFile := filepath.Join(lib, "src/main/java/com/example/lib/Lib.java")
+	selects := func(what string, args ...string) {
+		t.Helper()
+		r := e.jk(app, append([]string{"selective", "resolve"}, args...)...)
+		if r.code != 0 || !strings.Contains(r.stdout, "@lib") || !strings.Contains(r.stdout, ".  (through @lib)") {
+			t.Errorf("selective resolve of %s selects not @lib and app through it: %s", what, r)
+		}
+	}
+	selects("a file of the included project, before any build", "--files", libFile)
+	if r := e.jk(app, "build"); r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+	// With the tests: the included project's own never run; app's are its member's.
+	if r := e.jk(app, "-O", "jsonl", "selective", "resolve", "--tests", "--files", libFile+",src/test/java/com/example/AppTest.java"); r.code != 0 ||
+		strings.Contains(r.stdout, "LibTest") || !strings.Contains(r.stdout, `"member":"."`) || !strings.Contains(r.stdout, "AppTest") {
+		t.Errorf("selective resolve --tests over a file of @lib and app's test: %s", r)
+	}
+	selects("an absolute path", "--files", libFile)
+	selects("a path relative to the workspace", "--files", "../lib/src/main/java/com/example/lib/Lib.java")
+	selects("its jk.toml", "--files", filepath.Join(lib, "jk.toml"))
+	if r := e.jk(app, "selective", "resolve", "--files", "src/main/java/com/example/App.java"); r.code != 0 || strings.Contains(r.stdout, "@lib") {
+		t.Errorf("a change in app selects @lib: %s", r)
+	}
+
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	writeAll(t, filepath.Join(root, ".gitignore"), "target/\n")
+	git("add", ".")
+	git("commit", "-q", "-m", "one")
+	writeAll(t, libFile, strings.Replace(read(t, libFile), "trim", "strip", 1))
+	selects("an uncommitted change git reports")
+	git("commit", "-q", "-am", "two")
+	selects("a change since a revision", "--since", "HEAD~1")
 }

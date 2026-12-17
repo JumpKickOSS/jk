@@ -45,6 +45,9 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	identities := map[string]bool{} // the packs that answer their facts' identity for an environment
 	workers := map[string]bool{}    // the packs a worker pool answers the exact tier of
 	for _, m := range w.Members() {
+		if m.From != nil {
+			continue // an included project's files are its own workspace's graph, not this one's
+		}
 		out.Members = append(out.Members, graphsvc.Member{Dir: m.ID, Packs: slices.Clone(m.Packs), SourceRoots: roots[m.ID], SourceFilters: filters[m.ID]})
 	}
 	for _, d := range g.p.descs {

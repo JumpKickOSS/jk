@@ -522,7 +522,7 @@ func (c *client) cmdExplain(ctx context.Context, inv *args.Invocation) int {
 // ---- selective and affected ----
 
 func (c *client) selectiveCommand() *args.Command {
-	since := args.Value("<REV>", "The revision the change is measured from (main, HEAD~1, a commit); default what is uncommitted", "--since", "--affected-since")
+	since := args.Value("<REV>", "The revision the change is measured from (main, HEAD~1, a commit); default what is uncommitted", "--since")
 	files := args.Value("<FILE>", "These changed files instead of asking version control", "--files").SplitOn(",")
 	resolve := &args.Command{
 		Name: "resolve", Help: "Print the members (and tests) the change reaches", OutputFormats: machineFormats,
