@@ -6,6 +6,14 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **Fixed: a red Java test suite could go green without what failed passing** (0.70.0 through
+  0.73.0). Run again with nothing changed, a red suite left out the classes that had passed and
+  ran the failed ones alone, so a class failing on what another left in its JVM (a system
+  property) passed and `jk test` exited 0 while `jk test --rerun` failed; a red suite now runs
+  again whole. And a `jk test --rerun` that went red after a green result was stored no longer
+  lets the next `jk test` answer green from the cache (Java and Node tests; for Java the failed
+  class was also missing from its report): a key gone red stays red until what failed passes in
+  a run that runs it. Nothing to delete.
 - **Path dependencies**: `lib = { path = "../lib" }` in `[java.dependencies]` builds another jk
   project outside the workspace from its source. jkd includes it in the workspace as `@lib`
   (member/read's new `includes`; `workspace.Include`): compiled and jarred through the same

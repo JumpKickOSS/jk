@@ -62,9 +62,9 @@ class ShakyTest {
 		if !strings.Contains(r.stdout+r.stderr, "passed on a re-run with no input changed") {
 			t.Errorf("round %d: no re-run warning:\n%s", round, r)
 		}
-		// The per-class test cache: the classes that passed in the red run are not run again.
-		if !strings.Contains(r.stdout+r.stderr, "passed earlier under the same inputs and were not run again") {
-			t.Errorf("round %d: the passed classes ran again:\n%s", round, r)
+		// A red suite runs again whole: no class that passed is left out of the green run.
+		if strings.Contains(r.stdout+r.stderr, "not run again") {
+			t.Errorf("round %d: classes that passed were left out:\n%s", round, r)
 		}
 		return r
 	}

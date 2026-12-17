@@ -105,8 +105,10 @@ read reruns them when its value changes or it is unset. A suite that lists the e
 names (Spring and Quarkus bind their settings so) also reruns when a variable is set or unset.
 What a run read is found by running it, and its result is kept under what it found, so the first
 run already counts: `jk test` after `jk build` replays the tests the build ran, and switching
-back to an environment seen before replays its result. When a red test action runs again under
-the same key, what passed is left out and replayed.
+back to an environment seen before replays its result. A red suite run again under the same key
+runs whole, since a class may fail on what one before it in its JVM left (a property, a locale, a
+static field); and a key whose last run went red (`jk test --rerun` after a green result was
+stored) is not answered from the cache until what failed passes in a run that runs it.
 
 A suite whose tests start a program (IntelliJ's headless IDE runs `/sbin/ldconfig`) is keyed on the
 program and on the whole environment, since the program gets every variable and reads them unseen.

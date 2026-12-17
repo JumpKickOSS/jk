@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -367,6 +366,11 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		p.spec = spec
 		x.mu.Unlock()
 	}
+	// A key whose last run went red (a --rerun after the green result was stored) is red until
+	// what failed passes in a run that runs it: the stored result is not its answer.
+	if pa.Tests != nil && len(readLedger(x.m.cfg.StateRoot, p.spec.Key.String()).Failed) > 0 {
+		return false, nil
+	}
 	outs := map[string]OutputInfo{}
 	for _, o := range pa.Outputs {
 		if pa.detached(o.Name) {
@@ -541,9 +545,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
 		defer watch.spill.remove()
 		ev.sink = watch
-		if !x.opts.Force && !x.opts.RerunTests && pa.Run.Worker != nil {
-			p.settled = slices.Sorted(maps.Keys(prev.Passed))
-		}
+		// What passed under this key before is not left out: a class may fail on what one before
+		// it in its JVM left (a property, a locale, a static field), so a red suite runs again
+		// whole and a failed class never runs alone.
 	}
 	start := time.Now()
 	var produced []protocol.ProducedOutput

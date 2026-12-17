@@ -89,13 +89,9 @@ func TestPassedOnRerunUnderTheSameKey(t *testing.T) {
 	if !slices.Equal(marked, []string{"Shaky"}) || !slices.Contains(w.diagnosticCodes(), CodePassedOnRerun) {
 		t.Fatalf("marked %v codes %v", marked, w.diagnosticCodes())
 	}
-	// Green, with Steady left out: the ledger keeps what passed and nothing failed.
-	ledgers, _ = filepath.Glob(filepath.Join(w.root, "ws", "target", ".state", ".tests", "*.json"))
-	if len(ledgers) != 1 {
-		t.Fatalf("ledgers %v", ledgers)
-	}
-	if b, _ := os.ReadFile(ledgers[0]); strings.Contains(string(b), `"failed":[`) || !strings.Contains(string(b), `"Steady"`) {
-		t.Fatalf("ledger after the green run: %s", b)
+	// Green, the suite run whole: no ledger is left.
+	if ledgers, _ = filepath.Glob(filepath.Join(w.root, "ws", "target", ".state", ".tests", "*.json")); len(ledgers) != 0 {
+		t.Fatalf("a green run leaves no ledger: %v", ledgers)
 	}
 	// Another key: a container that failed under the old one says nothing under the new one.
 	if err := os.WriteFile(flag, nil, 0o644); err != nil {
@@ -148,10 +144,11 @@ func (w *ws) cases() []protocol.TestResult {
 	return out
 }
 
-// The per-container test cache: a red action run again under the same key leaves out the
-// containers that passed, replays what they reported, and says so; its green result, stored
-// without them, replays them from the ledger on a hit. --rerun runs everything.
-func TestSettledContainersAreLeftOut(t *testing.T) {
+// A red test action run again under the same key runs whole: what passed before is not left out,
+// as a container may fail on what one before it left (a property, a static field), and a failed
+// one never runs alone. A key whose last run went red (a --rerun after its green result was
+// stored) is not answered from the cache until a run that runs what failed passes.
+func TestARedSuiteRunsAgainWhole(t *testing.T) {
 	flag := filepath.Join(t.TempDir(), "flaky-now")
 	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_FLAKY="+flag))
 	lib := w.member("lib", "toy", `{"tests":"pass Steady/a\npass Steady/b\nflaky Shaky/c"}`, map[string]string{"src/a.txt": "x\n"})
@@ -161,11 +158,10 @@ func TestSettledContainersAreLeftOut(t *testing.T) {
 	if r, _ := w.runX(w.plan(lib), RunOptions{}); r.Success {
 		t.Fatal("red first")
 	}
-	_ = os.Remove(flag)
+	// Red again, nothing changed: every container runs, none replayed.
 	w.reset()
-	r, _ := w.runX(w.plan(lib), RunOptions{})
-	if !r.Success {
-		t.Fatalf("green second: %v", statuses(r))
+	if r, _ := w.runX(w.plan(lib), RunOptions{}); r.Success {
+		t.Fatalf("red again: %v", statuses(r))
 	}
 	ran, replayed := 0, 0
 	for _, c := range w.cases() {
@@ -175,29 +171,40 @@ func TestSettledContainersAreLeftOut(t *testing.T) {
 			ran++
 		}
 	}
+	if ran != 3 || replayed != 0 || slices.Contains(w.diagnosticCodes(), CodeTestsNotRerun) {
+		t.Fatalf("red again: ran %d replayed %d codes %v, want all 3 run", ran, replayed, w.diagnosticCodes())
+	}
+	_ = os.Remove(flag)
+	w.reset()
+	r, _ := w.runX(w.plan(lib), RunOptions{})
 	report, _ := os.ReadFile(filepath.Join(w.root, "ws", "target", "lib", "reports", "report.txt"))
-	if ran != 1 || replayed != 2 || strings.Contains(string(report), "Steady") || !slices.Contains(w.diagnosticCodes(), CodeTestsNotRerun) {
-		t.Fatalf("ran %d replayed %d report %q codes %v", ran, replayed, report, w.diagnosticCodes())
+	if !r.Success || !strings.Contains(string(report), "Steady/a") {
+		t.Fatalf("green: %v %q", statuses(r), report)
 	}
-	// A hit on the stored green result replays the container it left out from the ledger.
 	w.reset()
-	r, _ = w.runX(w.plan(lib), RunOptions{})
-	if r.Nodes["lib:toy:test"].Status != sched.CachedHit {
-		t.Fatalf("third run: %v", statuses(r))
+	if r, _ = w.runX(w.plan(lib), RunOptions{}); r.Nodes["lib:toy:test"].Status != sched.CachedHit || len(w.cases()) != 3 {
+		t.Fatalf("a hit on the green result: %v, %d cases", statuses(r), len(w.cases()))
 	}
-	names := map[string]int{}
-	for _, c := range w.cases() {
-		names[c.Test.Container[0]+"/"+c.Test.Case]++
+	// --rerun runs every container; red now, its key is red until what failed passes again.
+	if err := os.WriteFile(flag, nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if len(names) != 3 || names["Steady/a"] != 1 || names["Shaky/c"] != 1 {
-		t.Fatalf("a hit replays %v", names)
-	}
-	// --rerun runs every container.
 	w.reset()
-	r, _ = w.runX(w.plan(lib), RunOptions{RerunTests: true})
-	report, _ = os.ReadFile(filepath.Join(w.root, "ws", "target", "lib", "reports", "report.txt"))
-	if !r.Success || r.Nodes["lib:toy:test"].Status == sched.CachedHit || !strings.Contains(string(report), "Steady/a") {
-		t.Fatalf("--rerun: %v %q", statuses(r), report)
+	if r, _ = w.runX(w.plan(lib), RunOptions{RerunTests: true}); r.Success || r.Nodes["lib:toy:test"].Status == sched.CachedHit {
+		t.Fatalf("--rerun, red: %v", statuses(r))
+	}
+	w.reset()
+	if r, _ = w.runX(w.plan(lib), RunOptions{}); r.Success || r.Nodes["lib:toy:test"].Status == sched.CachedHit {
+		t.Fatalf("after a red --rerun the key is red: %v", statuses(r))
+	}
+	_ = os.Remove(flag)
+	w.reset()
+	if r, _ = w.runX(w.plan(lib), RunOptions{}); !r.Success || r.Nodes["lib:toy:test"].Status == sched.CachedHit {
+		t.Fatalf("what failed passes in a run that runs it: %v", statuses(r))
+	}
+	w.reset()
+	if r, _ = w.runX(w.plan(lib), RunOptions{}); r.Nodes["lib:toy:test"].Status != sched.CachedHit {
+		t.Fatalf("green again, then a hit: %v", statuses(r))
 	}
 }
 

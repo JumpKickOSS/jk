@@ -1489,9 +1489,10 @@ and passes under the same action key passed on a re-run (the executor's per-key 
 `issue-url`); a test action whose failures are all in quarantined containers succeeds, is not
 cached and says `quarantined flaky test failed, not your change` in the headline, the agent
 verdict and the results file; `jk flaky list|show|issue|release`, `tests/quarantine`, MCP flaky
-issue and release, `jk test --quarantined`. The per-class cache's same-key half: a red test action
-run again under its key leaves out what passed (`worker/execute` `settled`, `leftOut`; the Java
-worker narrows the runner's class filter, `PH/CaseRun.withoutClasses`) and jkd replays it. `jk test
+issue and release, `jk test --quarantined`. A red test action run again under its key runs whole
+(no class that passed is offered as `settled`: one may fail on what another left in its JVM), and
+a key whose last run went red is not answered from the cache until what failed passes; `settled`
+carries only what a run whose worker died already reported. `jk test
 -X` (`tests.onlyMembers` from -m) and `--rerun` (`BuildRequest.rerunTests`) are unit-tested, not run
 on a fixture. Refactorings from exact facts with the language's spelling as pack data
 (`RefactorRules.moves`): a static move (`internal/refactor/move.go`, `TestJavaMove`) and pull up
