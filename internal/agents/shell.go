@@ -5,27 +5,23 @@ import (
 	"strings"
 )
 
-// The hook reads an agent's shell command as a shell would split it, far enough to tell what
-// each program in it is given: words with their quotes taken off, pipelines, the files a
-// redirection writes and the bodies of here-documents (data, not commands). It runs nothing and
-// expands nothing; what it does not know (arithmetic, functions, loops' structure) it reads as
-// words.
+// The hook reads an agent's shell command as a shell would split it, far enough to tell which
+// programs it runs: words with their quotes taken off and pipelines, with a redirection's file
+// and a here-document's body (data, not commands) passed over. It runs nothing and expands
+// nothing; what it does not know (arithmetic, functions, loops' structure) it reads as words.
 
-// stage is one program of a pipeline.
+// stage is one program of a pipeline: its words.
 type stage struct {
-	words  []string
-	writes []string // the targets of its output redirections
-	bodies []string // its here-documents
+	words []string
 }
 
 // pipeline is stages joined by |, read left to right.
 type pipeline []*stage
 
-// heredoc is a here-document whose body is still to be read.
+// heredoc is a here-document whose body is still to be passed over.
 type heredoc struct {
 	delim string
 	tabs  bool // <<-: leading tabs are stripped from its lines
-	st    *stage
 }
 
 // parseShell splits a command into pipelines: a pipeline ends at ;, &, &&, ||, a newline, a
@@ -37,7 +33,7 @@ func parseShell(s string) []pipeline {
 		st      = &stage{}
 		word    strings.Builder
 		have    bool // a word is open (it may be an empty quoted one)
-		target  int  // what the next word is: 0 a word, 1 a written file, 2 skipped, 3 a delimiter
+		target  int  // what the next word is: 0 a word, 1 skipped (a redirection's), 2 a delimiter
 		tabs    bool
 		pending []heredoc
 	)
@@ -49,11 +45,9 @@ func parseShell(s string) []pipeline {
 		word.Reset()
 		have = false
 		switch target {
-		case 1:
-			st.writes = append(st.writes, w)
-		case 3:
-			pending = append(pending, heredoc{w, tabs, st})
 		case 2:
+			pending = append(pending, heredoc{w, tabs})
+		case 1:
 		default:
 			st.words = append(st.words, w)
 		}
@@ -61,7 +55,7 @@ func parseShell(s string) []pipeline {
 	}
 	endStage := func() {
 		endWord()
-		if len(st.words) > 0 || len(st.writes) > 0 || len(st.bodies) > 0 {
+		if len(st.words) > 0 {
 			cur = append(cur, st)
 		}
 		st = &stage{}
@@ -79,9 +73,7 @@ func parseShell(s string) []pipeline {
 		case '\n':
 			endWord()
 			for _, h := range pending {
-				var body string
-				body, i = readHeredoc(s, i+1, h)
-				h.st.bodies = append(h.st.bodies, body)
+				i = skipHeredoc(s, i+1, h)
 				i-- // at the newline that ends the delimiter's line
 			}
 			pending = nil
@@ -174,8 +166,6 @@ func parseShell(s string) []pipeline {
 			}
 			if i+1 < len(s) && s[i+1] == '&' {
 				i++ // a duplication (2>&1): its word names a descriptor
-				target = 2
-				break
 			}
 			target = 1
 		case '<':
@@ -187,19 +177,19 @@ func parseShell(s string) []pipeline {
 			switch {
 			case strings.HasPrefix(s[i:], "<<<"):
 				i += 2
-				target = 2
+				target = 1
 			case strings.HasPrefix(s[i:], "<<"):
 				i++
 				tabs = i+1 < len(s) && s[i+1] == '-'
 				if tabs {
 					i++
 				}
-				target = 3
+				target = 2
 			case strings.HasPrefix(s[i:], "<("):
 				endPipeline()
 				i++
 			default:
-				target = 2
+				target = 1
 			}
 		default:
 			have = true
@@ -210,10 +200,9 @@ func parseShell(s string) []pipeline {
 	return out
 }
 
-// readHeredoc reads h's body from s at i up to its delimiter's line: the body and the index just
-// past that line.
-func readHeredoc(s string, i int, h heredoc) (string, int) {
-	var body strings.Builder
+// skipHeredoc passes over h's body in s from i to its delimiter's line: the index just past that
+// line.
+func skipHeredoc(s string, i int, h heredoc) int {
 	for i < len(s) {
 		j := strings.IndexByte(s[i:], '\n')
 		line, next := s[i:], len(s)
@@ -224,13 +213,11 @@ func readHeredoc(s string, i int, h heredoc) (string, int) {
 			line = strings.TrimLeft(line, "\t")
 		}
 		if line == h.delim {
-			return body.String(), next
+			return next
 		}
-		body.WriteString(line)
-		body.WriteByte('\n')
 		i = next
 	}
-	return body.String(), i
+	return i
 }
 
 func isAlnum(c byte) bool {

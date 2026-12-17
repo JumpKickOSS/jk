@@ -1103,19 +1103,14 @@ func (s *Service) Close() error {
 	return nil
 }
 
-// stateDirOf is the per-workspace state directory.
+// stateDirOf is the directory under Config.StateDir holding the graph state of the workspace at
+// root (Config.StateKey kept apart).
 func (s *Service) stateDirOf(root string) string {
-	return StateDirOf(s.cfg.StateDir, s.cfg.StateKey, root)
-}
-
-// StateDirOf is the directory under stateDir holding the graph state of the workspace at root,
-// for a service whose Config.StateKey is key.
-func StateDirOf(stateDir, key, root string) string {
-	if key != "" {
+	if key := s.cfg.StateKey; key != "" {
 		root = key + "\x00" + root
 	}
 	sum := sha256.Sum256([]byte(root))
-	return filepath.Join(stateDir, "graph", hex.EncodeToString(sum[:8]))
+	return filepath.Join(s.cfg.StateDir, "graph", hex.EncodeToString(sum[:8]))
 }
 
 // ElevatedKey is the Config.StateKey of an elevated daemon (Windows), whose graph state is its

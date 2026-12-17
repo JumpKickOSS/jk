@@ -96,8 +96,7 @@ type Probe struct {
 func (p Probe) Check(reply []byte) error { return p.check(bytes.TrimSpace(reply)) }
 
 // NewProbe is the sample call for a hook installed for host with options o: a command running
-// the first program o denies, else a symbol-shaped search the hook nudges (on a host whose reply
-// has no place for a nudge, the search must pass unremarked).
+// the first program o denies, else a command that must pass unremarked.
 func NewProbe(host string, o HookOptions) Probe {
 	shell := func(cmd string) []byte {
 		if host == Copilot {
@@ -134,18 +133,10 @@ func NewProbe(host string, o HookOptions) Probe {
 			return nil
 		}}
 	}
-	const cmd = "rg LedgerService.post"
-	if host == Copilot {
-		return Probe{Input: shell(cmd), What: "`" + cmd + "` passes (no program to deny; Copilot CLI takes no nudge)", check: func(reply []byte) error {
-			if len(reply) != 0 {
-				return fmt.Errorf("`%s` got %q", cmd, reply)
-			}
-			return nil
-		}}
-	}
-	return Probe{Input: shell(cmd), What: "`" + cmd + "` is nudged toward usages", check: func(reply []byte) error {
-		if !strings.Contains(field(reply, "additionalContext"), "usages") {
-			return fmt.Errorf("`%s` was not nudged (reply %q)", cmd, reply)
+	const cmd = "ls"
+	return Probe{Input: shell(cmd), What: "`" + cmd + "` passes (no program to deny)", check: func(reply []byte) error {
+		if len(reply) != 0 {
+			return fmt.Errorf("`%s` got %q", cmd, reply)
 		}
 		return nil
 	}}

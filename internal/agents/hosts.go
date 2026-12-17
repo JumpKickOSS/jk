@@ -230,7 +230,8 @@ func kiroWire(o *object) error {
 }
 
 // putHook adds a PreToolUse command hook running hook for matcher (Claude Code's and Codex's
-// hooks format), or sets the command of the hook entry jk wrote to hook.
+// hooks format), or sets the command of the hook jk wrote to hook, and the matcher of an entry
+// that holds only jk's hook to matcher.
 func putHook(o *object, matcher, hook string) error {
 	hooks, err := o.child("hooks")
 	if err != nil {
@@ -255,6 +256,9 @@ func putHook(o *object, matcher, hook string) error {
 			if cmd, _ := ho.vals["command"].(string); isJKHook(cmd) {
 				found = true
 				ho.set("command", hook)
+				if len(hs) == 1 {
+					eo.set("matcher", matcher)
+				}
 			}
 		}
 	}
@@ -304,11 +308,11 @@ func dropHooks(o *object) error {
 	return nil
 }
 
-// copilotTools are the Copilot CLI tools jk's hook reads: its shells and its searches.
-const copilotTools = "bash|powershell|grep|rg"
+// copilotTools are the Copilot CLI tools jk's hook reads: its shells.
+const copilotTools = "bash|powershell"
 
 // copilotWire adds jk's preToolUse hook to a Copilot CLI hooks file ({"version":1,"hooks":{…}};
-// one command for each shell), or sets the commands of the entry jk wrote.
+// one command for each shell), or sets the commands and the matcher of the entry jk wrote.
 func copilotWire(o *object, hook string) error {
 	if _, ok := o.vals["version"]; !ok {
 		o.setFirst("version", jsonInt(1))
@@ -331,6 +335,7 @@ func copilotWire(o *object, hook string) error {
 		for _, k := range []string{"bash", "powershell"} {
 			eo.set(k, hook)
 		}
+		eo.set("matcher", copilotTools)
 	}
 	if !found {
 		pre = append(pre, obj("type", "command", "bash", hook, "powershell", hook, "matcher", copilotTools, "timeoutSec", jsonInt(10)))

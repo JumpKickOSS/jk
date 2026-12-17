@@ -352,7 +352,7 @@ func claudeWire(o *object, hook string) error {
 		enabled = append(enabled, Server)
 	}
 	o.set("enabledMcpjsonServers", enabled)
-	return putHook(o, "Bash|Grep", hook)
+	return putHook(o, "Bash", hook)
 }
 
 func isJKHook(cmd string) bool {

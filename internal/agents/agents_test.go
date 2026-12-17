@@ -168,7 +168,7 @@ func TestInstallEveryAgentAndIdempotence(t *testing.T) {
 		t.Errorf(".mcp.json:\n%s", got)
 	}
 	settings := read(t, root, claudeSettings)
-	for _, want := range []string{`"mcp__jk"`, `"Bash(jk build *)"`, `"Bash(jk test)"`, `"ask": [`, `"Bash(jk publish *)"`, `"Bash(jk decide *)"`, `"enabledMcpjsonServers"`, `"matcher": "Bash|Grep"`, `"command": "jk agent-hook --deny mk,mkw"`} {
+	for _, want := range []string{`"mcp__jk"`, `"Bash(jk build *)"`, `"Bash(jk test)"`, `"ask": [`, `"Bash(jk publish *)"`, `"Bash(jk decide *)"`, `"enabledMcpjsonServers"`, `"matcher": "Bash"`, `"command": "jk agent-hook --deny mk,mkw"`} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("settings lack %s:\n%s", want, settings)
 		}

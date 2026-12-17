@@ -6,6 +6,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **The agent hook only denies other build tools.** `jk agent-hook` no longer adds a `usages`
+  note to a search for one of the project's names: on the 0.73.0 agent bench it fired 58 times
+  and was never followed. It matches only shell calls now (`Bash`; Copilot CLI's `bash` and
+  `powershell`), and `jk agents` rewrites the matcher of the hook it wrote. Run `jk agents` again
+  in each wired project, and delete `~/.jk/agent-hook`.
 - **A rename's mentions in comments and docs are one line of information, not work left**
   (`jk code rename`, MCP `rename`): `Left as written: 2 mentions in comments or docs (c3-c4:
   README.md:12, docs/x.md:3); also="comments" renames them.`, and with nothing in code left the

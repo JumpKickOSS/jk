@@ -28,14 +28,14 @@ Per agent:
 
 | Agent | Files |
 |---|---|
-| Claude Code | `CLAUDE.md` imports `AGENTS.md`; `.mcp.json` `mcpServers.jk`; `.claude/settings.json` allows `mcp__jk` and jk's read, build, test and code verbs (`Bash(jk build *)`, …), makes the outward and authority verbs ask (`publish`, `release`, `install`, `image`, `self`, `repo`, `auth`, `decide`, …), takes out an older `Bash(jk *)`, enables the server, and adds the PreToolUse hook on `Bash\|Grep` |
+| Claude Code | `CLAUDE.md` imports `AGENTS.md`; `.mcp.json` `mcpServers.jk`; `.claude/settings.json` allows `mcp__jk` and jk's read, build, test and code verbs (`Bash(jk build *)`, …), makes the outward and authority verbs ask (`publish`, `release`, `install`, `image`, `self`, `repo`, `auth`, `decide`, …), takes out an older `Bash(jk *)`, enables the server, and adds the PreToolUse hook on `Bash` |
 | Cursor | `.cursor/mcp.json` `mcpServers.jk`; `.cursor/rules/jk.mdc` (always on) |
 | VS Code | `.vscode/mcp.json` `servers.jk` (stdio), where the project has `.vscode/` (or with `-A`) |
 | Gemini | `.gemini/settings.json` `mcpServers.jk` (trusted); `context.fileName` reads `AGENTS.md` |
 | opencode | `opencode.json(c)` `mcp.jk` (local) |
 | agy | `.agents/rules/jk.md` (always on) |
 | Codex | `.codex/config.toml` `[mcp_servers.jk]` (merged line by line, your comments kept); `.codex/hooks.json` PreToolUse on `Bash`. Codex reads `.codex/` only in a trusted project, and runs a new hook only after you review it in `/hooks` |
-| Copilot CLI | `.github/hooks/jk.json` preToolUse (denials only: its reply has no place for a nudge); it reads `AGENTS.md` itself; MCP entry machine-wide only |
+| Copilot CLI | `.github/hooks/jk.json` preToolUse; it reads `AGENTS.md` itself; MCP entry machine-wide only |
 | Windsurf | `.windsurf/rules/jk.md` (always on); MCP entry machine-wide only |
 | Zed | `.zed/settings.json` `context_servers.jk`; no `.rules` file (Zed would read it instead of `AGENTS.md`) |
 | Cline | `.clinerules/jk.md`; MCP entry machine-wide only |
@@ -62,39 +62,13 @@ a sample call and reports ok, skip (not wired) or a failure. Each wiring is reco
 ## The hook
 
 Claude Code's PreToolUse hook (and Codex's and Copilot CLI's) runs `jk agent-hook`, which answers
-without the daemon: it never dials, starts or waits on one. It matches only `Bash` and `Grep` tool
-calls. Its posture:
+without the daemon: it never dials, starts or waits on one, and keeps no state. It matches only
+shell tool calls (`Bash`; Copilot CLI's `bash` and `powershell`). Its posture:
 
-- **Deny other build tools.** A shell command whose program the harness names is turned back to
-  jk with the call to make instead. The Java harness names `mvn`, `mvnw`, `gradle`, `gradlew`
-  (`packs/java/agents/hook.json`).
-- **Nudge symbol searches, once.** A search whose pattern is the project's symbol is let through
-  with one line naming the call to copy, address filled in: `jk: usages(address="deleteStoredLogs")
-  lists every use the compiler binds, in one call.` An alternation of names (`A|B`, `A\|B`,
-  `-e A -e B`) gets one line naming a call per name, at most four (`usages` takes one address).
-  The rules, one set for every agent (`internal/agents/hook.go`):
-  - the search is a `grep`, `egrep`, `fgrep`, `rg`, `ag`, `ack` or `git grep` pattern, or the
-    `Grep` tool's. In a pipeline it is the first search stage's pattern: a later `grep` filters
-    what it found. An inverted pattern (`-v`) and an option's value (`--include`, `--exclude`,
-    `-g '!…'`) are never the search;
-  - the pattern is a name or an alternation of names, each a plain or dotted identifier (with
-    `\b`, a call's paren and a leading dot taken off) in camel case, Pascal case or dotted; any
-    other pattern is text. A file name (`_test.go`, `flags.go`: a dotted name with no capital and
-    a short lowercase extension) or a path is not a symbol, nor are a word's spellings
-    (`Enabled|enabled`) or a search that ignores case;
-  - a command that edits (a redirection into a file, `sed -i` or any in-place, `-w`, `--write` or
-    `--fix` flag, a script that writes a file, `mv`, `cp`, `rm`, `tee`, a git command that changes
-    the tree, `find -delete`) or builds or tests (`make`, or a program's `build`, `test`, `vet`,
-    `check`, `compile`, `install`, `run`, `lint`) is not a search: the agent has decided;
-  - a name is nudged once per agent session: the hook keeps the names it nudged in a small file
-    per session (the input's `session_id`, hashed) under `<JK_HOME>/agent-hook/`, never in the
-    project; a session's first record removes those of sessions idle for a week;
-  - a name the workspace does not declare (each part of a dotted one) is a library's and is not
-    nudged. The hook reads that from the graph state jkd last wrote under `<JK_HOME>/graph/` (the
-    snapshot mapped without its checksum, a few names looked up: well under a millisecond); with
-    no state yet, or no `cwd` in the input, every symbol is nudged.
-- **Never block Read or Edit.** The hook is not registered for them, and any other tool call is let
-  through.
+- **Deny other build tools.** A shell command that runs a program the harness names, in any stage
+  of any of its pipelines, is turned back to jk with the call to make instead. The Java harness
+  names `mvn`, `mvnw`, `gradle`, `gradlew` (`packs/java/agents/hook.json`).
+- **Let everything else through, unremarked.** Searches, reads and edits pass with no reply.
 
 ## The skill
 

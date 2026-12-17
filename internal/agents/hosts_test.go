@@ -28,7 +28,7 @@ func TestInstallNewHosts(t *testing.T) {
 		{codexConfig, []string{"[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n"}},
 		{codexHooks, []string{`"PreToolUse"`, `"matcher": "Bash"`, `"command": "jk agent-hook --deny mk,mkw"`}},
 		{copilotHooks, []string{"{\n  \"version\": 1,\n  \"hooks\": {\n    \"preToolUse\"", `"bash": "jk agent-hook --host copilot --deny mk,mkw"`,
-			`"powershell": "jk agent-hook --host copilot --deny mk,mkw"`, `"matcher": "bash|powershell|grep|rg"`, `"timeoutSec": 10`}},
+			`"powershell": "jk agent-hook --host copilot --deny mk,mkw"`, `"matcher": "bash|powershell"`, `"timeoutSec": 10`}},
 		{windsurfRulesF, []string{"---\ntrigger: always_on\n---\nThis project builds with JumpKick", "never with `mk`, `mkw`", "`usages` once"}},
 		{zedSettings, []string{`"context_servers"`, `"source": "custom"`, `"command": "jk"`}},
 		{clineRulesF, []string{"This project builds with JumpKick"}},
@@ -65,6 +65,47 @@ func TestInstallNewHosts(t *testing.T) {
 		if s := read(t, root, f); s != before {
 			t.Errorf("%s changed when rename was served:\n%s", f, s)
 		}
+	}
+}
+
+// An install sets the matcher of the hook entry jk wrote, whatever it was; an entry that also
+// holds another hook keeps its own.
+func TestInstallSetsTheHookMatcher(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, before string
+		want, gone         []string
+	}{
+		{"claude", claudeSettings,
+			`{"hooks":{"PreToolUse":[{"matcher":"Bash|Grep","hooks":[{"type":"command","command":"jk agent-hook --deny mk"}]}]}}`,
+			[]string{`"matcher": "Bash",`}, []string{`Grep`}},
+		{"claude shared entry", claudeSettings,
+			`{"hooks":{"PreToolUse":[{"matcher":"Bash|Grep","hooks":[{"type":"command","command":"mine"},{"type":"command","command":"jk agent-hook --deny mk"}]}]}}`,
+			[]string{`"matcher": "Bash|Grep"`, `"command": "mine"`}, nil},
+		{"codex", codexHooks,
+			`{"hooks":{"PreToolUse":[{"matcher":"Bash|Grep","hooks":[{"type":"command","command":"jk agent-hook --deny mk"}]}]}}`,
+			[]string{`"matcher": "Bash",`}, []string{`Grep`}},
+		{"copilot", copilotHooks,
+			`{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"jk agent-hook --host copilot --deny mk","powershell":"jk agent-hook --host copilot --deny mk","matcher":"bash|powershell|grep|rg","timeoutSec":10}]}}`,
+			[]string{`"matcher": "bash|powershell",`}, []string{`grep`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, tc.file, tc.before)
+			if _, err := Install(root, Options{Mode: All, Caps: Caps{Deps: true}, Packs: []Pack{javaLike()}}); err != nil {
+				t.Fatal(err)
+			}
+			got := read(t, root, tc.file)
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("%s lacks %q:\n%s", tc.file, w, got)
+				}
+			}
+			for _, w := range tc.gone {
+				if strings.Contains(got, w) {
+					t.Errorf("%s still has %q:\n%s", tc.file, w, got)
+				}
+			}
+		})
 	}
 }
 
@@ -163,12 +204,12 @@ func TestHookHosts(t *testing.T) {
 		prefix   string // "" means no reply
 	}{
 		{"codex shell denied", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"mk test"}}`, o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"`},
-		{"codex symbol grep nudged", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rg Ledger.post"}}`, o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":`},
+		{"codex symbol grep passes", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rg Ledger.post"}}`, o, ""},
 		{"codex patch passes", `{"tool_name":"apply_patch","tool_input":{"command":"mk"}}`, o, ""},
 		{"copilot args as a string", `{"toolName":"bash","toolArgs":"{\"command\":\"cd x && mk build\"}"}`, cp, copilotDeny},
 		{"copilot args as an object", `{"toolName":"powershell","toolArgs":{"command":"mk build"}}`, cp, copilotDeny},
 		{"copilot snake case", `{"hook_event_name":"PreToolUse","tool_name":"bash","tool_input":{"command":"mk"}}`, cp, copilotDeny},
-		{"copilot nudge has no channel", `{"toolName":"rg","toolArgs":{"pattern":"Ledger.post"}}`, cp, ""},
+		{"copilot rg passes", `{"toolName":"rg","toolArgs":{"pattern":"Ledger.post"}}`, cp, ""},
 		{"copilot view passes", `{"toolName":"view","toolArgs":{"path":"mk"}}`, cp, ""},
 		{"copilot edit passes", `{"toolName":"edit","toolArgs":{"command":"mk"}}`, cp, ""},
 		{"copilot junk", `[1]`, cp, ""},
@@ -209,7 +250,7 @@ func TestProbes(t *testing.T) {
 			}
 			// A hook that answers nothing (or Claude's format to Copilot) is broken, unless
 			// nothing was asked of it.
-			if len(opts.Deny) > 0 || h.Host != Copilot {
+			if len(opts.Deny) > 0 {
 				if p.Check(nil) == nil {
 					t.Errorf("%s: an empty reply passes %s", h.Host, p.What)
 				}

@@ -8,7 +8,7 @@
 // What is wired per agent:
 //
 //	Claude Code  CLAUDE.md imports AGENTS.md; .mcp.json mcpServers.jk; .claude/settings.json
-//	             allows mcp__jk and jk's read/build verbs, asks for the outward ones, enables the jk server, PreToolUse hook on Bash|Grep
+//	             allows mcp__jk and jk's read/build verbs, asks for the outward ones, enables the jk server, PreToolUse hook on Bash
 //	Cursor       .cursor/mcp.json mcpServers.jk; .cursor/rules/jk.mdc (always on)
 //	VS Code      .vscode/mcp.json servers.jk (stdio), where the project has .vscode/
 //	Gemini       .gemini/settings.json mcpServers.jk (trusted), context.fileName reads AGENTS.md
@@ -16,9 +16,8 @@
 //	agy          .agents/rules/jk.md (always on)
 //	Codex        .codex/config.toml [mcp_servers.jk]; .codex/hooks.json PreToolUse hook on Bash (Codex
 //	             reads .codex/ in a trusted project, and runs a new hook once reviewed in /hooks)
-//	Copilot CLI  .github/hooks/jk.json preToolUse hook on bash|powershell|grep|rg (--host copilot:
-//	             its input and flat reply; denials only, its pre-tool reply has no context); reads
-//	             AGENTS.md itself; MCP only machine-wide
+//	Copilot CLI  .github/hooks/jk.json preToolUse hook on bash|powershell (--host copilot: its
+//	             input and flat reply); reads AGENTS.md itself; MCP only machine-wide
 //	Windsurf     .windsurf/rules/jk.md (always on); MCP only machine-wide
 //	Zed          .zed/settings.json context_servers.jk (Zed reads AGENTS.md when the project has no
 //	             .rules, so jk writes none)
