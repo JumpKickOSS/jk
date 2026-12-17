@@ -796,7 +796,7 @@ final class Members {
                             "manifestKey", e.getKey().tomlSection() + "." + d.library()));
                     continue;
                 }
-                if (d.isGit() || d.isFile()) {
+                if (d.isFile()) {
                     diags.add(J.obj(
                             "severity", "warning",
                             "message",

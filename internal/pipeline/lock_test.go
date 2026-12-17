@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,47 @@ func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
 			}
 			if got := l.Inputs["java"]; got != c.want {
 				t.Errorf("recorded inputs %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestSourcePins: a build writes its git pins over the lock's and keeps the others (a member it
+// did not plan may name them); jk lock of every member writes its own pins alone.
+func TestSourcePins(t *testing.T) {
+	pin := func(name, commit string) workspace.SourcePin {
+		return workspace.SourcePin{Name: name, Git: "file:///r/" + name, Ref: "tag:v1", Commit: strings.Repeat(commit, 40), Tree: strings.Repeat("f", 40)}
+	}
+	whole := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{}`)}, Members: map[string]pack.PlannedMember{"app": {}, "tool": {}}}
+	part := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{}`)}, Members: map[string]pack.PlannedMember{"app": {}}}
+	cases := []struct {
+		name      string
+		held, got []workspace.SourcePin
+		replace   bool
+		plan      *pack.Plan
+		want      []string
+		moved     bool
+	}{
+		{"none", nil, nil, false, whole, nil, false},
+		{"first pin", nil, []workspace.SourcePin{pin("lib", "a")}, false, whole, []string{"lib@a"}, true},
+		{"same pin", []workspace.SourcePin{pin("lib", "a")}, []workspace.SourcePin{pin("lib", "a")}, false, whole, []string{"lib@a"}, false},
+		{"moved", []workspace.SourcePin{pin("lib", "a")}, []workspace.SourcePin{pin("lib", "b")}, false, whole, []string{"lib@b"}, true},
+		{"build keeps another's", []workspace.SourcePin{pin("util", "c")}, []workspace.SourcePin{pin("lib", "a")}, false, whole, []string{"lib@a", "util@c"}, true},
+		{"lock drops an unnamed one", []workspace.SourcePin{pin("lib", "a"), pin("util", "c")}, []workspace.SourcePin{pin("lib", "a")}, true, whole, []string{"lib@a"}, true},
+		{"lock drops the last one", []workspace.SourcePin{pin("lib", "a")}, nil, true, whole, nil, true},
+		{"lock of some members keeps it", []workspace.SourcePin{pin("util", "c")}, nil, true, part, []string{"util@c"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ls := &lockState{lock: &workspace.Lock{Sources: c.held}, sources: c.got, replace: c.replace,
+				packMembers: map[string][]string{"java": {"app", "tool"}}}
+			out, moved := ls.sourcePins(c.plan)
+			var got []string
+			for _, p := range out {
+				got = append(got, p.Name+"@"+p.Commit[:1])
+			}
+			if !slices.Equal(got, c.want) || moved != c.moved {
+				t.Fatalf("sourcePins = %v, %v; want %v, %v", got, moved, c.want, c.moved)
 			}
 		})
 	}

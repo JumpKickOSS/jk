@@ -138,6 +138,44 @@ func TestLockDeterministic(t *testing.T) {
 	}
 }
 
+// TestLockSources: the git repositories' pins round-trip in name order, and one is found by the
+// include it pins (name, URL, reference and path all equal).
+func TestLockSources(t *testing.T) {
+	c1, t1 := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	c2, t2 := strings.Repeat("c", 40), strings.Repeat("d", 40)
+	l := &Lock{Sources: []SourcePin{
+		{Name: "util", Git: "https://example.com/u.git", Ref: "branch:main", Path: "core", Commit: c2, Tree: t2},
+		{Name: "lib", Git: "file:///r/lib", Ref: "tag:v1", Commit: c1, Tree: t1},
+	}}
+	data, err := l.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := lockHeader + "\n[[source]]\nname = \"lib\"\ngit = \"file:///r/lib\"\nref = \"tag:v1\"\ncommit = \"" + c1 + "\"\ntree = \"" + t1 + "\"\n" +
+		"\n[[source]]\nname = \"util\"\ngit = \"https://example.com/u.git\"\nref = \"branch:main\"\npath = \"core\"\ncommit = \"" + c2 + "\"\ntree = \"" + t2 + "\"\n"
+	if string(data) != want {
+		t.Fatalf("encoded\n%s\nwant\n%s", data, want)
+	}
+	back, err := ParseLock("jk-lock.toml", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		in   protocol.Include
+		want string
+	}{
+		{protocol.Include{Name: "lib", Git: "file:///r/lib", Ref: "tag:v1"}, c1},
+		{protocol.Include{Name: "util", Git: "https://example.com/u.git", Ref: "branch:main", Path: "core"}, c2},
+		{protocol.Include{Name: "lib", Git: "file:///r/lib", Ref: "tag:v2"}, ""},
+		{protocol.Include{Name: "util", Git: "https://example.com/u.git", Ref: "branch:main"}, ""},
+	} {
+		p, ok := back.Source(tc.in)
+		if got := map[bool]string{true: p.Commit}[ok]; got != tc.want {
+			t.Errorf("Source(%+v) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestLockRefusals(t *testing.T) {
 	enc := []struct {
 		name string
@@ -157,13 +195,16 @@ func TestLockRefusals(t *testing.T) {
 	parse := []struct {
 		name, src, want string
 	}{
-		{"unknown top", "jdk = \"x\"\n", "jk-lock.toml:1:1: unknown top-level key `jdk` in jk-lock.toml (expected inputs, toolchain, pack); it was written by another version of jk: run jk lock"},
+		{"unknown top", "jdk = \"x\"\n", "jk-lock.toml:1:1: unknown top-level key `jdk` in jk-lock.toml (expected inputs, toolchain, source, pack); it was written by another version of jk: run jk lock"},
 		{"pin without token", "[[toolchain]]\nkind = \"jdk\"\n", "jk-lock.toml:1:3: [[toolchain]] is missing required key `toolchain`"},
 		{"pin unknown key", "[[toolchain]]\nkind = \"jdk\"\ntoolchain = \"toolchain:jdk:x\"\nhome = \"/opt\"\n", "jk-lock.toml:4:1: [[toolchain]] unknown key `home` — expected one of: kind, toolchain, vendor, version, request, exact, members, download"},
 		{"bad digest", "[inputs]\njava = \"md5\"\n", "jk-lock.toml:2:1: inputs.java must be a digest (sha256:<hex>)"},
 		{"download needs digest", "[[toolchain]]\nkind = \"go\"\ntoolchain = \"toolchain:go:1.25\"\n[[toolchain.download]]\nplatform = \"linux/amd64\"\nurl = \"u\"\n", "jk-lock.toml:4:13: [[toolchain.download]] needs platform, url and digest"},
 		{"exact not a boolean", "[[toolchain]]\nkind = \"go\"\ntoolchain = \"toolchain:go:1.25\"\nexact = \"yes\"\n", "jk-lock.toml:4:1: [[toolchain]] exact must be a boolean"},
 		{"pack not a table", "pack = 1\n", "jk-lock.toml:1:1: `pack` must be a table of pack sections: [pack.<id>]"},
+		{"source unknown key", "[[source]]\nname = \"lib\"\nbranch = \"main\"\n", "jk-lock.toml:3:1: [[source]] unknown key `branch` — expected one of: name, git, ref, path, commit, tree"},
+		{"source without commit", "[[source]]\nname = \"lib\"\ngit = \"u\"\nref = \"tag:v1\"\ntree = \"t\"\n", "jk-lock.toml:1:3: [[source]] is missing required key `commit`"},
+		{"source short commit", "[[source]]\nname = \"lib\"\ngit = \"u\"\nref = \"tag:v1\"\ncommit = \"abc123\"\ntree = \"abc123\"\n", "jk-lock.toml:5:1: [[source]] lib: commit and tree are full git object ids"},
 	}
 	for _, c := range parse {
 		if _, err := ParseLock("jk-lock.toml", []byte(c.src)); err == nil || err.Error() != c.want {

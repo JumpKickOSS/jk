@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/gitsrc"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -83,6 +84,10 @@ type Pipeline struct {
 	cfg   Config
 	log   *slog.Logger
 	sched *sched.Scheduler
+
+	// git is the cache of git repositories members build projects from (gitStore).
+	git     *gitsrc.Store
+	gitOnce sync.Once
 
 	leases      *proc.Leases
 	admit       *proc.Admission // nil: every job is admitted at once

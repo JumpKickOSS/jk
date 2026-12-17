@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +39,9 @@ type lockState struct {
 	// packMembers is each pack's members in the workspace: a section a plan of only some of them
 	// answered is not recorded as produced from the inputs as they are (write).
 	packMembers map[string][]string
+	// sources are the git repositories' pins this job included projects at (sourceFetch), nil
+	// when it included none: write records them over the lock's of the same names.
+	sources []workspace.SourcePin
 }
 
 func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string]json.RawMessage, map[string]string) {
@@ -95,7 +99,8 @@ func (ls *lockState) readFile() {
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
 // or was produced from other inputs. A lock nobody changed is not rewritten.
 func (ls *lockState) write(plan *pack.Plan) (bool, error) {
-	if len(plan.Locks) == 0 {
+	srcs, srcsMoved := ls.sourcePins(plan)
+	if len(plan.Locks) == 0 && !srcsMoved {
 		return false, nil
 	}
 	if ls.foreign != nil && !ls.replace {
@@ -109,6 +114,9 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 		l = &workspace.Lock{}
 	}
 	changed := false
+	if srcsMoved {
+		l.Sources, changed = srcs, true
+	}
 	for pk, sec := range plan.Locks {
 		if l.Packs == nil {
 			l.Packs = map[string]json.RawMessage{}
@@ -138,6 +146,48 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 		return false, nil
 	}
 	return true, workspace.WriteLock(ls.file, l)
+}
+
+// sourcePins is the [[source]] rows the lock is to hold after the job, and whether they differ
+// from its own: the job's pins over the lock's, or, when jk lock or jk update planned every member
+// (replace), the job's pins alone, so a git dependency no member names any more leaves the lock.
+func (ls *lockState) sourcePins(plan *pack.Plan) ([]workspace.SourcePin, bool) {
+	var held []workspace.SourcePin
+	if ls.lock != nil && ls.foreign == nil {
+		held = ls.lock.Sources
+	}
+	base := held
+	if ls.replace && ls.coversAll(plan) {
+		base = nil
+	}
+	out := mergeSources(base, ls.sources)
+	return out, !slices.Equal(out, held)
+}
+
+// coversAll reports whether plan planned every member of every pack that answered a section.
+func (ls *lockState) coversAll(plan *pack.Plan) bool {
+	for pk := range plan.Locks {
+		if !ls.covers(pk, plan) {
+			return false
+		}
+	}
+	return true
+}
+
+// mergeSources is held with each pin of got in place of held's pin of the same name, in name
+// order. A build keeps a pin no member of its plan asked for (another member's, under -m).
+func mergeSources(held, got []workspace.SourcePin) []workspace.SourcePin {
+	out := slices.Clone(held)
+	for _, p := range got {
+		i := slices.IndexFunc(out, func(h workspace.SourcePin) bool { return h.Name == p.Name })
+		if i >= 0 {
+			out[i] = p
+		} else {
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b workspace.SourcePin) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 // covers reports whether plan planned every member of pack pk the workspace has (true when the

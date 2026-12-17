@@ -127,7 +127,7 @@ sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 |---|---|
 | `[java] version` | the Java level, the member's toolchain request (`version = { workspace = true }` inherits the root's) |
 | `[java] group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | keys of `[java]` |
-| every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables; an entry is a version, a table, `{ workspace = true }` or `{ path = "../lib" }` (below) |
+| every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables; an entry is a version, a table, `{ workspace = true }`, `{ path = "../lib" }` or `{ git = "<url>", tag = "v1" }` (below) |
 | `[java.javac]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.train]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]` | sub-tables |
 | `[java.<plugin-id>]` | each JVM build plugin's table: `[java.intellij]`, `[java.protobuf]`, `[java.spring-boot]`, `[java.quarkus]`, … |
 | `[workspace.java.dependencies]` | the workspace's version catalog |
@@ -141,6 +141,7 @@ A dependency may be another jk project's source instead of a published artifact:
 ```toml
 [java.dependencies]
 lib = { path = "../lib" }   # a jk project (or workspace) outside this workspace
+json = { git = "https://example.com/json.git", tag = "v1.2.0", path = "core" }
 ```
 
 The path is relative to the `jk.toml` that writes it and names a directory holding a `jk.toml`.
@@ -158,6 +159,34 @@ workspace's `jk-lock.toml` (`"@lib" = '''…'''`). A plan keeps of it only what 
 members consume: its tests never run. A path that names a member of the workspace is refused
 (write `workspace = true`), as are a directory that is absent and one with no `jk.toml`, before
 anything resolves, so a frozen build with the project gone fails naming the path.
+
+A git dependency names a repository and one of `tag`, `branch` or `rev` (a commit), and
+optionally `path`, the project's directory in the repository. The pack answers it as an include
+with `git`, `ref` (`tag:v1.2.0`, `branch:main`, `rev:<commit>`) and `path` and no directory; jkd
+fetches the repository with the system git into a bare mirror under its cache
+(`<home>/cache/git/db/<hash of the URL>`), lays the commit's tree down once
+(`<home>/cache/git/co/<hash>/<commit>`, by `git archive`: no hooks, filters or worktree), and
+includes that directory as it would a path, under the dependency's name. git runs with the
+system and global configuration files off, no prompt and none of the caller's `GIT_*` variables;
+jk hands it no credential. The lock pins each repository the build used:
+
+```toml
+[[source]]
+name = "json"
+git = "https://example.com/json.git"
+ref = "tag:v1.2.0"
+path = "core"
+commit = "4f1c…"   # the full commit id
+tree = "9ab0…"     # git's id of that commit's tree: a repository that answers another fails
+```
+
+A build uses the pinned commit whatever the reference names now; with no pin (a new dependency,
+or the reference changed in `jk.toml`) it resolves the reference and pins it. `jk update` (and
+`jk update json`) resolves the reference again and moves the pin. `jk lock` writes the pins the
+workspace's members use and no others. Offline, a pinned commit already fetched builds; one not
+fetched, or no pin, fails saying to run once online. `verify-signed = true` is refused: jk checks
+no signature (pin a `rev` you trust). The fetched tree is the project's source: its own
+`jk-lock.toml` is not read.
 
 ### The platforms a lock covers
 

@@ -32,6 +32,35 @@ type Lock struct {
 	Toolchains []ToolchainPin
 	// Packs are the packs' sections as deps/resolve returned them: JSON objects.
 	Packs map[string]json.RawMessage
+	// Sources are the git repositories members build projects from ([[source]]): each
+	// reference pinned to a commit.
+	Sources []SourcePin
+}
+
+// SourcePin is one included project from a git repository (protocol.Include with Git), pinned:
+// the commit its reference named when it was locked and that commit's tree id. A build includes
+// that commit's tree whatever the reference names now; jk update moves it.
+type SourcePin struct {
+	Name, Git, Ref, Path string
+	Commit, Tree         string
+}
+
+// Matches reports whether p pins in.
+func (p SourcePin) Matches(in protocol.Include) bool {
+	return p.Name == in.Name && p.Git == in.Git && p.Ref == in.Ref && p.Path == in.Path
+}
+
+// Source is the pin of in, or false.
+func (l *Lock) Source(in protocol.Include) (SourcePin, bool) {
+	if l == nil {
+		return SourcePin{}, false
+	}
+	for _, p := range l.Sources {
+		if p.Matches(in) {
+			return p, true
+		}
+	}
+	return SourcePin{}, false
 }
 
 // ToolchainPin is one pinned toolchain: the protocol's ToolchainPin (see Protocol) plus the
@@ -150,11 +179,53 @@ func ParseLock(file string, data []byte) (*Lock, error) {
 				}
 				l.Packs[id] = b
 			}
+		case "source":
+			arr, ok := v.([]any)
+			if !ok {
+				return nil, errorf(doc.at(key), "`source` must be an array of tables: [[source]]")
+			}
+			for i, e := range arr {
+				p, err := parseSource(doc, e, i)
+				if err != nil {
+					return nil, err
+				}
+				l.Sources = append(l.Sources, p)
+			}
 		default:
-			return nil, errorf(doc.at(key), "unknown top-level key `%s` in %s (expected inputs, toolchain, pack); it was written by another version of jk: run jk lock", key, LockName)
+			return nil, errorf(doc.at(key), "unknown top-level key `%s` in %s (expected inputs, toolchain, source, pack); it was written by another version of jk: run jk lock", key, LockName)
 		}
 	}
 	return l, nil
+}
+
+var commitRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`) })
+
+func parseSource(doc *document, e any, i int) (SourcePin, error) {
+	at := func(k ...string) Pos { return doc.at(append([]string{"source", strconv.Itoa(i)}, k...)...) }
+	t, ok := e.(map[string]any)
+	if !ok {
+		return SourcePin{}, errorf(at(), "`source` must be an array of tables: [[source]]")
+	}
+	var p SourcePin
+	fields := map[string]*string{"name": &p.Name, "git": &p.Git, "ref": &p.Ref, "path": &p.Path, "commit": &p.Commit, "tree": &p.Tree}
+	for k, v := range t {
+		dst, ok := fields[k]
+		if !ok {
+			return p, errorf(at(k), "[[source]] unknown key `%s` — expected one of: name, git, ref, path, commit, tree", k)
+		}
+		if *dst, ok = v.(string); !ok {
+			return p, errorf(at(k), "[[source]] %s must be a string", k)
+		}
+	}
+	for _, k := range []string{"name", "git", "ref", "commit", "tree"} {
+		if *fields[k] == "" {
+			return p, errorf(at(), "[[source]] is missing required key `%s`", k)
+		}
+	}
+	if !commitRE().MatchString(p.Commit) || !commitRE().MatchString(p.Tree) {
+		return p, errorf(at("commit"), "[[source]] %s: commit and tree are full git object ids", p.Name)
+	}
+	return p, nil
 }
 
 func parsePin(doc *document, e any, i int) (ToolchainPin, error) {
@@ -326,6 +397,19 @@ func (l *Lock) Encode() ([]byte, error) {
 			fmt.Fprintf(&b, "platform = %s\n", tomlString(d.Platform))
 			fmt.Fprintf(&b, "url = %s\n", tomlString(d.URL))
 		}
+	}
+	srcs := slices.Clone(l.Sources)
+	sort.SliceStable(srcs, func(i, j int) bool { return srcs[i].Name < srcs[j].Name })
+	for _, p := range srcs {
+		b.WriteString("\n[[source]]\n")
+		fmt.Fprintf(&b, "name = %s\n", tomlString(p.Name))
+		fmt.Fprintf(&b, "git = %s\n", tomlString(p.Git))
+		fmt.Fprintf(&b, "ref = %s\n", tomlString(p.Ref))
+		if p.Path != "" {
+			fmt.Fprintf(&b, "path = %s\n", tomlString(p.Path))
+		}
+		fmt.Fprintf(&b, "commit = %s\n", tomlString(p.Commit))
+		fmt.Fprintf(&b, "tree = %s\n", tomlString(p.Tree))
 	}
 	for _, id := range sortedKeys(l.Packs) {
 		dec := json.NewDecoder(bytes.NewReader(l.Packs[id]))

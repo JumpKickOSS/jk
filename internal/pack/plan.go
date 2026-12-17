@@ -798,18 +798,28 @@ func (m *Manager) outDir(member string) string {
 
 // newIncludes is the includes the members read ask for that their workspace does not hold, by
 // directory, in member order.
+// A project from a git repository (no directory yet) is held when a member is included under its
+// name ("@<name>", "@<name>/<id>").
 func newIncludes(members []Member, read map[string]PlannedMember) []protocol.Include {
 	have := map[string]bool{}
 	for _, mem := range members {
 		for _, o := range mem.Workspace {
 			have[filepath.Clean(o.Dir)] = true
+			if o.Included {
+				name, _, _ := strings.Cut(o.Member, "/")
+				have[name] = true
+			}
 		}
 	}
 	var out []protocol.Include
 	for _, mem := range members {
 		for _, in := range read[mem.ID].Read.Includes {
-			if d := filepath.Clean(in.Dir); !have[d] {
-				have[d] = true
+			k := "@" + in.Name
+			if in.Dir != "" {
+				k = filepath.Clean(in.Dir)
+			}
+			if !have[k] {
+				have[k] = true
 				out = append(out, in)
 			}
 		}

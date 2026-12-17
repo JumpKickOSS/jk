@@ -841,8 +841,19 @@ type Include struct {
 	// included workspace "@<name>/<its id>". Two includes of one name and different directories
 	// are an error.
 	Name string `json:"name"`
-	// Dir is the project's absolute directory, holding a jk.toml: a project or a workspace.
-	Dir string `json:"dir"`
+	// Dir is the project's absolute directory, holding a jk.toml: a project or a workspace. Set
+	// for a project on disk; empty for one in a git repository (Git).
+	Dir string `json:"dir,omitempty"`
+	// Git is a git repository's URL, as the manifest writes it: jkd fetches it with the system git
+	// (none of the account's configuration, no credentials of jk's), pins Ref to a full commit in
+	// the lock's [[source]] rows, and includes that commit's tree (Path below its root, if set),
+	// fetched once per commit under its cache.
+	Git string `json:"git,omitempty"`
+	// Ref is what Git's commit is: "tag:<name>", "branch:<name>" or "rev:<commit>".
+	Ref string `json:"ref,omitempty"`
+	// Path is the project's directory in the repository, relative and slash-separated; empty is
+	// its root.
+	Path string `json:"path,omitempty"`
 }
 
 // SourceFilter is which files of one source root a member's builds compile. Root is one of

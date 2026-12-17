@@ -1,0 +1,92 @@
+package pipeline
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/gitsrc"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// TestSourceFetch: a git include is fetched at the lock's pin, at its reference's commit when
+// the lock has none or update moves it, and refused offline with no pin, on a path leaving the
+// repository and on a tree the lock does not name.
+func TestSourceFetch(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on PATH")
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir, cmd.Env = dir, append(gitsrc.Env(nil), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	if err := os.MkdirAll(filepath.Join(dir, "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "core", "jk.toml"), []byte("name = \"core\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "one")
+	one := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "two")
+	two := git("rev-parse", "HEAD")
+	u := (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String()
+	in := protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "core"}
+	tree := git("rev-parse", one+"^{tree}")
+	locked := &workspace.Lock{Sources: []workspace.SourcePin{{Name: "core", Git: u, Ref: "branch:main", Path: "core", Commit: one, Tree: tree}}}
+
+	cases := []struct {
+		name    string
+		lock    *workspace.Lock
+		in      protocol.Include
+		update  bool
+		offline bool
+		commit  string
+		err     string
+	}{
+		{"no pin: the reference's commit", nil, in, false, false, two, ""},
+		{"the lock's pin", locked, in, false, false, one, ""},
+		{"update moves it", locked, in, true, false, two, ""},
+		{"offline keeps the pin", locked, in, true, true, one, ""},
+		{"offline with no pin", nil, in, false, true, "", "the lock pins no commit for it and the job is offline: run jk lock once online"},
+		{"path leaving the repository", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "../x"}, false, false, "", "is not a directory inside the repository"},
+		{"bad reference", nil, protocol.Include{Name: "core", Git: u, Ref: "main"}, false, false, "", "want tag:<name>"},
+		{"a tree the lock does not name", &workspace.Lock{Sources: []workspace.SourcePin{{Name: "core", Git: u, Ref: "branch:main", Path: "core", Commit: one, Tree: strings.Repeat("0", 40)}}}, in, false, false, "", "the repository is not the one locked; jk update core"},
+	}
+	store := &gitsrc.Store{Dir: t.TempDir()}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &sourceFetch{lock: c.lock, update: c.update, offline: c.offline, note: func(string) {}}
+			got, err := f.fetch(context.Background(), store, []protocol.Include{c.in})
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("fetch: %v; want an error containing %q", err, c.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f.pinned) != 1 || f.pinned[0].Commit != c.commit {
+				t.Fatalf("pinned %+v, want commit %s", f.pinned, c.commit)
+			}
+			if _, err := os.Stat(filepath.Join(got[0].Dir, "jk.toml")); err != nil || filepath.Base(got[0].Dir) != "core" {
+				t.Fatalf("include dir %s: %v", got[0].Dir, err)
+			}
+		})
+	}
+}

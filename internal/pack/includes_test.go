@@ -23,6 +23,8 @@ func TestNewIncludes(t *testing.T) {
 		{"none", map[string]PlannedMember{"app": read()}, nil},
 		{"one new", map[string]PlannedMember{"app": read(protocol.Include{Name: "util", Dir: "/x/util"})}, []string{"/x/util"}},
 		{"already included", map[string]PlannedMember{"app": read(protocol.Include{Name: "lib", Dir: "/x/lib/"})}, nil},
+		{"a git repository's, new", map[string]PlannedMember{"app": read(protocol.Include{Name: "json", Git: "file:///r/json", Ref: "tag:v1"})}, []string{"file:///r/json"}},
+		{"a git repository's, included", map[string]PlannedMember{"app": read(protocol.Include{Name: "lib", Git: "file:///r/lib", Ref: "tag:v1"})}, nil},
 		{"a member of its own", map[string]PlannedMember{"app": read(protocol.Include{Name: "app", Dir: "/w/app"})}, nil},
 		{"asked twice", map[string]PlannedMember{
 			"app":  read(protocol.Include{Name: "util", Dir: "/x/util"}),
@@ -39,7 +41,7 @@ func TestNewIncludes(t *testing.T) {
 			}
 			var got []string
 			for _, in := range newIncludes(members, tc.read) {
-				got = append(got, in.Dir)
+				got = append(got, in.Dir+in.Git)
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("newIncludes = %v, want %v", got, tc.want)

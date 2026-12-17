@@ -108,7 +108,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 // planWidening plans req, widened as a build is when a pack finds member dependencies the
 // workspace did not declare (a Java member's sibling, a go.mod replace): req.Members grows to
 // their closure and the plan is made again.
-func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace, req *pack.PlanRequest) (*pack.Plan, error) {
+func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace, req *pack.PlanRequest, fetch func(context.Context, []protocol.Include) ([]protocol.Include, error)) (*pack.Plan, error) {
 	for round := 0; ; round++ {
 		plan, err := mgr.Plan(ctx, *req)
 		var pe *pack.PlanError
@@ -122,7 +122,11 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 		if len(pe.Includes) > 0 {
 			// Projects a member builds from source: read and resolved with it, for this answer
 			// (a build keeps them for the workspace's next jobs).
-			w2, err2 := w.Include(pe.Includes, workspace.LoadOptions{Claims: w.Claims})
+			incs, err2 := fetch(ctx, pe.Includes)
+			if err2 != nil {
+				return nil, err2
+			}
+			w2, err2 := w.Include(incs, workspace.LoadOptions{Claims: w.Claims})
 			if err2 != nil {
 				return nil, err2
 			}

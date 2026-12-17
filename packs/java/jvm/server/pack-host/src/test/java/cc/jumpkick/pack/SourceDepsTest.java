@@ -119,6 +119,74 @@ class SourceDepsTest {
         }
     }
 
+    /** {@code lib = <dep>} of a git repository: asked for as an include, then an edge onto @lib. */
+    static Stream<Arguments> gitCases() {
+        return Stream.of(
+                Arguments.of("{ git = \"file:///r/lib\", tag = \"v1.0.0\" }", "tag:v1.0.0", null),
+                Arguments.of("{ git = \"file:///r/lib\", branch = \"main\" }", "branch:main", null),
+                Arguments.of(
+                        "{ git = \"file:///r/lib\", rev = \"0123abcd\", path = \"core\" }", "rev:0123abcd", "core"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("gitCases")
+    void aGitDependency(String dep, String ref, @Nullable String path, @TempDir Path base) throws Exception {
+        Path app = base.resolve("app");
+        Path lib = base.resolve("co");
+        Files.createDirectories(app);
+        Files.createDirectories(lib);
+        Files.writeString(lib.resolve("jk.toml"), "name = \"lib\"\nversion = \"2.0.0\"\n");
+        Files.writeString(
+                app.resolve("jk.toml"),
+                "name = \"app\"\n[java]\nversion = 25\ngroup = \"g\"\n[java.dependencies]\nlib = " + dep + "\n");
+        Object own = J.obj("member", "app", "name", "app", "dir", app.toString(), "packs", List.of("java"));
+
+        Members first = new Members(() -> "s");
+        Map<String, Object> r =
+                first.read(J.obj("member", "app", "dir", app.toString(), "version", "1.0", "workspace", List.of(own)));
+        assertThat(J.maps(r, "diagnostics")).noneMatch(d -> "error".equals(d.get("severity")));
+        assertThat(J.maps(r, "includes"))
+                .containsExactly(J.obj("name", "lib", "git", "file:///r/lib", "ref", ref, "path", path));
+        assertThat(first.get("app").build().dependencies().of(Scope.MAIN)).isEmpty();
+
+        Members then = new Members(() -> "s");
+        Object included = J.obj(
+                "member", "@lib", "name", "lib", "dir", lib.toString(), "packs", List.of("java"), "included", true);
+        r = then.read(
+                J.obj("member", "app", "dir", app.toString(), "version", "1.0", "workspace", List.of(own, included)));
+        assertThat(J.maps(r, "includes")).isEmpty();
+        assertThat(J.strs(r, "dependsOn")).containsExactly("@lib");
+        assertThat(then.get("app").build().dependencies().of(Scope.MAIN))
+                .singleElement()
+                .satisfies(d -> assertThat(d.workspaceName()).isEqualTo("lib"));
+    }
+
+    @Test
+    void aSignedGitDependencyIsRefused(@TempDir Path base) throws Exception {
+        Path app = base.resolve("app");
+        Files.createDirectories(app);
+        Files.writeString(
+                app.resolve("jk.toml"),
+                "name = \"app\"\n[java]\nversion = 25\ngroup = \"g\"\n[java.dependencies]\n"
+                        + "lib = { git = \"file:///r/lib\", tag = \"v1\", verify-signed = true }\n");
+        Map<String, Object> r = new Members(() -> "s")
+                .read(J.obj(
+                        "member",
+                        "app",
+                        "dir",
+                        app.toString(),
+                        "version",
+                        "1.0",
+                        "workspace",
+                        List.of(J.obj(
+                                "member", "app", "name", "app", "dir", app.toString(), "packs", List.of("java")))));
+        assertThat(J.maps(r, "diagnostics"))
+                .filteredOn(d -> "error".equals(d.get("severity")))
+                .singleElement()
+                .satisfies(d -> assertThat((String) d.get("message")).contains("verify-signed is not built"));
+        assertThat(J.maps(r, "includes")).isEmpty();
+    }
+
     @Test
     void anIncludedMemberReadsAsItsOwnProjectsRoot() {
         assertThat(SourceDeps.ownId("@lib")).isEqualTo(".");

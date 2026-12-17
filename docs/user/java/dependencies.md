@@ -42,6 +42,40 @@ build relocks.
 | `… names member core of this workspace: write core.workspace = true` | a member is a workspace edge, not a path |
 | `two projects are included as lib: …` | two path dependencies of one name name two directories: rename one key |
 
+A dependency can also be a jk project in a git repository:
+
+```toml
+[java.dependencies]
+lib = { git = "https://example.com/lib.git", tag = "v1.0.0" }   # or branch = "main", rev = "<commit>"
+json = { git = "https://example.com/mono.git", branch = "main", path = "json" }   # a directory in it
+```
+
+jk fetches it with your system `git` (none of your git configuration, no credentials of jk's: a
+private repository is reached the way `git` reaches it by itself, such as through your SSH agent)
+and builds it as a path dependency. The lock pins the commit the tag or branch named and its tree:
+
+```toml
+[[source]]
+name = "lib"
+git = "https://example.com/lib.git"
+ref = "tag:v1.0.0"
+commit = "4f1c2e…"
+tree = "9ab07d…"
+```
+
+Every build uses that commit, even after the branch moves or the tag is rewritten; `jk update`
+(or `jk update lib`) moves it to what the reference names now. A commit fetched once builds
+offline and with the repository gone.
+
+| Failure | What to do |
+|---|---|
+| `git dependency lib (… tag:v9): git …: tag:v9 names no commit there` | correct the tag, branch or rev |
+| `… the lock pins no commit for it and the job is offline: run jk lock once online` | run once online |
+| `… commit … is not on this machine, and the job is offline` | run once online |
+| `… no commit … there (a history rewritten under the lock?)` | `jk update lib` pins what the reference names now |
+| `… the repository is not the one locked; jk update lib …` | the commit's tree differs from the lock's: check the URL, then `jk update lib` |
+| `lib: verify-signed is not built` | drop it and pin a `rev` you trust |
+
 ## Editing
 
 | Shell | MCP | What |
@@ -165,8 +199,8 @@ resolution, and its id would land in every lock row's `source`.
 
 - `jk update` is not tested end to end: the offline fixtures have no newer version, so the
   manifest-pin and update-list paths are untested (`docs/plan.md`, "The Java pack's reach").
-- No git dependencies. A path dependency is a jk project; a Maven or Gradle build is not built
-  from source (`jk import` it first).
+- A path or git dependency is a jk project; a Maven or Gradle build is not built from source
+  (`jk import` it first). Git submodules are not fetched, signatures not verified.
 - `jk repo login <id>` needs `--url` unless the id is a host. No `jk auth` (forge tokens), no
   `repo search` or `repo refresh`.
 - An import's pins are not raised against a solve.

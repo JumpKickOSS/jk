@@ -13,6 +13,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   dependencies in the member's solve as a sibling's, its own section in `jk-lock.toml`. A missing
   directory, one without a `jk.toml`, and a path onto a workspace member are refused naming the
   fix. Nothing to regenerate unless a project declares one: its next build relocks.
+- **Git dependencies**: `lib = { git = "<url>", tag = "v1.0.0" }` (or `branch`, `rev`, and `path`
+  for the project's directory in the repository) builds a jk project from a git repository as a
+  path dependency is built. jkd fetches it with the system git (no account configuration, no
+  credentials of jk's) into `<home>/cache/git`, pins the reference to its full commit and tree in
+  the lock's new `[[source]]` rows, and builds that commit whatever the reference names later;
+  `jk update` moves the pin. A frozen build of a pinned commit needs no network. `verify-signed`
+  is refused. Nothing to regenerate unless a project declares one.
 - **A third-party build plugin may be pinned by Maven coordinate** (`[java.plugins] hello = {
   coordinate = "com.example:hello-plugin:0.1.0", sha256 = "…" }`): fetched at the pinned bytes only,
   trusted by them (`jk trust plugin sha256:…`, as a path pin), and locked with its closure. Every

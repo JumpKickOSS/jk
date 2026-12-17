@@ -992,7 +992,7 @@ template's defaults answer, as the old client without a terminal), no `--fronten
 projects; an import's pins are not raised against a solve (a Gradle import runs since branch `ide-imp`, its Gradle
 download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
 auth` (tokens on stdin are stored since branch `zero`), `mvn`/`gradle` passthrough, `jshell`, `node`/`npm`,
-`library`, `repo search|refresh`, git dependencies (path dependencies since branch `tk-source-deps`). The pack host and
+`library`, `repo search|refresh` (git and path dependencies since branch `tk-source-deps`). The pack host and
 its workers now take `user.home` from `HOME` (the JVM read the account's password-database home, so
 a jkd under a private `HOME`, as in every test, still read the account's `settings.xml` and git
 config).
@@ -1159,7 +1159,7 @@ this jk's `jk lock` (the Java jk's `jk-lock.toml` is removed from the copy); out
 it); a message from jk's model locates its problem in the translated text, not the file. Not done: the CLI's
 native image in a build (`[java.native] enabled = "always"`: only `jk native` links one, branch
 `ship`), the `[java.intellij]` battery and the batteries the plugin bridge does not carry (branch
-`plugins`, below), git dependencies (path dependencies since branch `tk-source-deps`). The pack host's JDK download runs end to end on Linux,
+`plugins`, below) (git and path dependencies are built since branch `tk-source-deps`). The pack host's JDK download runs end to end on Linux,
 macOS and Windows (branch `hostjdk`); a member's JDK download from the pack's feed on Linux only. Compiler memory (2026-11-27, `e2e/BENCH.md`):
 one `javac` JVM now runs every compile of a build (24 slots on this host). jkd's worker pool gives
 workers slots, offers a new one no more than its run slots, the pool's budget (`JK_WORKER_MEMORY`),
@@ -4242,7 +4242,7 @@ stdlib); in a jkd workspace the root's `[java.repositories]` (with every member'
 jk's one solve joined them) and the root's `[java.resolve]` for the keys a member does not write;
 and `jk update` floating from the lock it replaces, with the repositories' version lists asked
 afresh (it solved afresh, and a transitive version could go down). Deliberately different or moot:
-git dependencies (warned and skipped; path dependencies are built since branch `tk-source-deps`), the JVM environment (only Android sets one;
+git and path dependencies (built since branch `tk-source-deps`, as included members), the JVM environment (only Android sets one;
 refused), pins as floors (the import's probe), `--features`/`--platform`/`--sources` (no such
 flags), the JDK level when no `java` is declared (the pack builds at its host's release), the
 merged workspace solve (per member by design). Ten jk-examples scenarios lock alike on both but
@@ -4445,12 +4445,30 @@ tests it). The Java pack turns the path edge onto the listed member into a works
 (`SourceDeps`), so everything a sibling has follows: classes by interface, its dependencies in the
 consumer's solve, its coordinate served, its own lock section; it refuses a missing directory, one
 without a `jk.toml` and a path onto a member, and reports the target's manifest among its reads.
-Outputs go under the consumer's output tree (`target/@lib`), never into the project. Not done: git
-dependencies, composite builds (an included workspace loads, but nothing declares one yet), the
+Outputs go under the consumer's output tree (`target/@lib`), never into the project. Not done:
+composite builds (an included workspace loads, but nothing declares one yet), the
 included project's own `jk-lock.toml` as preferences for its section, a Maven or Gradle build as
 the target. Tests: `TestJavaPathDependency` (e2e: built, cached, edit reaches the consumer, tests
 not run, gone and member paths refused), `TestInclude`, `TestWantOwn`, `TestNewIncludes`,
 `SourceDepsTest`.
+
+**Git dependencies** (branch `tk-source-deps`, 2026-12-16). `lib = { git = "<url>", tag | branch |
+rev, path }` was warned and skipped. An include may now name a git repository instead of a
+directory (`protocol.Include` `git`, `ref` as `tag:`/`branch:`/`rev:`, `path`); the pipeline
+fetches it before including it (`sourceFetch`, `internal/gitsrc`): the system git, with
+`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0` and the caller's
+`GIT_*` dropped, into a bare mirror per URL and a tree per commit (`git archive`, extracted once)
+under `<home>/cache/git`. The lock gained core-owned `[[source]]` rows (name, git, ref, path,
+commit, tree): a build uses the pin, resolves the reference only when there is none, and `jk
+update` resolves it again (`jk update <name>` that one); `jk lock` of every member writes only the
+pins used. A pinned commit already fetched builds offline and with the repository gone; a tree id
+that differs from the pin's fails. Unlike a path include, a git include is not kept in the cached
+workspace: every job includes it again from the lock's pin, which is what lets `jk update` move it.
+Not done: submodules, `verify-signed` (refused), shallow fetches (the mirror holds every branch and
+tag), the fetch as a scheduled action with progress (it runs inline in planning, before the plan
+is shown). Tests: `TestJavaGitDependency` (e2e: a `file://` repository, pinned, kept on the moved
+branch, moved by `jk update`, frozen with the repository gone, a missing tag), `TestSourceFetch`,
+`TestSourcePins`, `TestLockSources`, `internal/gitsrc` tests, `SourceDepsTest`.
 
 ## 9. Risks
 

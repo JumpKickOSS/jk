@@ -115,12 +115,39 @@
         "dir": {
           "type": "string",
           "minLength": 1,
-          "description": "The project's absolute directory, holding a jk.toml: a project or a workspace."
+          "description": "The project's absolute directory, holding a jk.toml: a project or a workspace. Set for a project on disk; absent for one in a git repository (git)."
+        },
+        "git": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A git repository's URL, as the manifest writes it: jkd fetches it with the system git (none of the account's configuration, no credentials of jk's), pins ref to a full commit in the lock's [[source]] rows, and includes that commit's tree (path below its root, if set), fetched once per commit under its cache."
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^(tag|branch|rev):.+$",
+          "description": "What git's commit is: tag:<name>, branch:<name> or rev:<commit>."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The project's directory in the repository, relative and '/'-separated; absent is its root."
         }
       },
       "required": [
-        "name",
-        "dir"
+        "name"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "dir"
+          ]
+        },
+        {
+          "required": [
+            "git",
+            "ref"
+          ]
+        }
       ],
       "additionalProperties": false
     },

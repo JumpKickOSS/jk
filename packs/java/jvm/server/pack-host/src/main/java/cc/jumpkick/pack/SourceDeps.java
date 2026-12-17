@@ -3,6 +3,8 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.GitRefSpec;
+import cc.jumpkick.model.GitSource;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PathSource;
 import cc.jumpkick.model.Scope;
@@ -17,7 +19,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Dependencies a member builds from source: {@code lib = { path = "../lib" }}, another jk project
- * outside the workspace. The pack never builds one itself: member/read names its directory in
+ * outside the workspace, or {@code lib = { git = "<url>", tag = "v1.0.0" }}, one in a git
+ * repository (jkd fetches it with the system git, pins the reference to a commit in the lock and
+ * includes that commit's tree; {@code path} names the project's directory in the repository). The pack never builds one itself: member/read names its directory in
  * {@code includes}, jkd loads it as an included member of the workspace ({@code @lib}), and the
  * member read again finds it in {@code workspace} and depends on it as on a sibling. From there it
  * is one: its classes compile through the same actions and cache as any member's, keyed on its
@@ -55,9 +59,39 @@ final class SourceDeps {
         List<Object> reads = new ArrayList<>();
         // The edge each path dependency becomes (null: none yet, or refused), by its key.
         Map<String, @Nullable Dependency> edges = new LinkedHashMap<>();
+        Map<String, Listed> byId = new LinkedHashMap<>();
+        for (Listed l : byDir.values()) byId.put(l.id(), l);
         for (Map.Entry<Scope, List<Dependency>> e :
                 local.dependencies().byScope().entrySet()) {
             for (Dependency d : e.getValue()) {
+                GitSource git = d.gitSource();
+                if (git != null) {
+                    String key = e.getKey().tomlSection() + "." + d.library();
+                    Listed at = byId.get("@" + d.library());
+                    if (git.verifySignature()) {
+                        edges.put(d.library(), null);
+                        diags.add(refusal(
+                                d.library() + ": verify-signed is not built: jk checks no commit signature;"
+                                        + " pin a rev you trust instead",
+                                key));
+                    } else if (at != null && at.included() && at.name() != null) {
+                        edges.put(d.library(), asWorkspaceEdge(d, at.name()));
+                    } else if (at != null && at.included()) {
+                        edges.put(d.library(), null);
+                        diags.add(refusal(
+                                d.library() + ": the project in " + git.originalUrl() + " writes no name in its "
+                                        + ManifestNames.MANIFEST,
+                                key));
+                    } else {
+                        edges.put(d.library(), null);
+                        includes.add(J.obj(
+                                "name", d.library(),
+                                "git", git.originalUrl(),
+                                "ref", ref(git.ref()),
+                                "path", git.path() == null || git.path().isBlank() ? null : git.path()));
+                    }
+                    continue;
+                }
                 PathSource src = d.pathSource();
                 if (src == null) continue;
                 String key = e.getKey().tomlSection() + "." + d.library();
@@ -115,7 +149,7 @@ final class SourceDeps {
         for (Map.Entry<Scope, List<Dependency>> e : b.dependencies().byScope().entrySet()) {
             List<Dependency> ds = new ArrayList<>();
             for (Dependency d : e.getValue()) {
-                if (!d.isPath()) {
+                if (!d.isPath() && !d.isGit()) {
                     ds.add(d);
                     continue;
                 }
@@ -158,6 +192,15 @@ final class SourceDeps {
         if (!id.startsWith("@")) return id;
         int slash = id.indexOf('/');
         return slash < 0 ? "." : id.substring(slash + 1);
+    }
+
+    /** A git reference as jkd's include names it: {@code tag:<name>}, {@code branch:<name>}, {@code rev:<commit>}. */
+    static String ref(GitRefSpec r) {
+        return switch (r) {
+            case GitRefSpec.Tag t -> "tag:" + t.name();
+            case GitRefSpec.Branch b -> "branch:" + b.name();
+            case GitRefSpec.Rev v -> "rev:" + v.sha();
+        };
     }
 
     private static Map<String, Object> refusal(String message, String key) {

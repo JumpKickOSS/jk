@@ -291,7 +291,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if err != nil && round <= 8 && errors.As(err, &pe) && len(pe.Includes) > 0 {
 			// A member builds a project outside the workspace from source: include it, and plan
 			// again with its members, the lock read for the workspace that holds them.
-			w2, err2 := p.include(e, w, pe.Includes)
+			srcs := &sourceFetch{lock: ls.lock, update: req.FreshenLock || len(req.Update) > 0, names: req.Update,
+				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
+			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
 			if err2 != nil {
 				return configFailure(emit, err2), nil
 			}
@@ -301,6 +303,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 				return configFailure(emit, err2), nil
 			}
 			ls, locks, modes = readLockState(w, req.FreshenLock || len(req.Update) > 0)
+			ls.sources = srcs.pinned
 			ls.replace = verb == "lock"
 			if verb == "lock" {
 				relock(modes)
@@ -495,19 +498,39 @@ func wantOwn(w *workspace.Workspace, ids, want []string) []string {
 	return own
 }
 
-// include is w with incs included (workspace.Include), kept as e's workspace while e still holds
-// w, so the next job starts with them.
-func (p *Pipeline) include(e *wsEntry, w *workspace.Workspace, incs []protocol.Include) (*workspace.Workspace, error) {
-	w2, err := w.Include(incs, workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers})
+// include is w with incs included (workspace.Include). An include from a git repository is
+// fetched first, at the commit src's lock pins (or its reference names now, pinned for the lock
+// this job writes). The projects on disk stay included in e's workspace while e still holds w, so
+// the next job starts with them; those from git repositories are included anew by every job,
+// which so reads the lock's pin (moved by jk update, or by a hand) each time.
+func (p *Pipeline) include(ctx context.Context, e *wsEntry, w *workspace.Workspace, incs []protocol.Include, src *sourceFetch) (*workspace.Workspace, error) {
+	opts := workspace.LoadOptions{Claims: p.claims, NativeMembers: p.nativeMembers}
+	var onDisk []protocol.Include
+	for _, in := range incs {
+		if in.Git == "" {
+			onDisk = append(onDisk, in)
+		}
+	}
+	keep := w
+	if len(onDisk) > 0 {
+		var err error
+		if keep, err = w.Include(onDisk, opts); err != nil {
+			return nil, err
+		}
+		e.mu.Lock()
+		if e.w == w {
+			e.w = keep
+		}
+		e.mu.Unlock()
+	}
+	if len(onDisk) == len(incs) {
+		return keep, nil
+	}
+	fetched, err := src.fetch(ctx, p.gitStore(), incs)
 	if err != nil {
 		return nil, err
 	}
-	e.mu.Lock()
-	if e.w == w {
-		e.w = w2
-	}
-	e.mu.Unlock()
-	return w2, nil
+	return keep.Include(fetched, opts)
 }
 
 // probeWindows learns, off the job's path, the racy window of the file systems of the workspace's
