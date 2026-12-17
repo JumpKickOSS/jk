@@ -413,7 +413,7 @@
         },
         "beforeMs": {
           "$ref": "#/$defs/Millis",
-          "description": "The longest the case took in its remembered runs; absent when none timed it."
+          "description": "The longest the case's outermost container took in its remembered runs, what boundMs is drawn from; absent when none timed it."
         }
       },
       "additionalProperties": false

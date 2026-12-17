@@ -147,7 +147,8 @@ type TestResult struct {
 	// Cut, set by a pack on a case that was still running when its container was stopped as hung
 	// (its runner's bound, or one the pack drew from what the container took before, ${testTimes}),
 	// says so: the case neither passed nor failed on its own, DurationMs is how long it had run,
-	// Message where it was blocked when the runner says. jkd fills in what the case took before.
+	// Message where it was blocked when the runner says. jkd fills in what its outermost
+	// container took before.
 	// Outcome is failed.
 	Cut *TestCut `json:"cut,omitempty"`
 }
@@ -157,7 +158,8 @@ type TestCut struct {
 	// BoundMs is the bound the pack drew for the case's container from what it took before;
 	// absent when the runner stopped it on a bound of its own (go test -timeout).
 	BoundMs int64 `json:"boundMs,omitempty"`
-	// BeforeMs is the longest the case took in its remembered runs; absent when none timed it.
+	// BeforeMs is the longest the case's outermost container took in its remembered runs, what
+	// BoundMs is drawn from; absent when none timed it.
 	BeforeMs int64 `json:"beforeMs,omitempty"`
 }
 

@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hungFixture is a Go module of two packages: hang, whose RPC round trip waits forever for an
@@ -24,10 +25,15 @@ func hungFixture(t *testing.T) string {
 import (
 	"net/rpc"
 	"os"
+	"strconv"
 	"testing"
+	"time"
 )
 
-func TestQuick(t *testing.T) {}
+func TestQuick(t *testing.T) {
+	n, _ := strconv.Atoi(os.Getenv("FX_QUICK_TENTHS"))
+	time.Sleep(time.Duration(n) * 100 * time.Millisecond)
+}
 
 func TestRoundTrip(t *testing.T) {
 	t.Run("log find", func(t *testing.T) {
@@ -67,6 +73,15 @@ func TestSlow(t *testing.T) {
 		write(t, path, text)
 	}
 	return dir
+}
+
+// shortWall is ms as jk's cut message writes a duration: 15ms, 2.4s.
+func shortWall(ms float64) string {
+	d := time.Duration(ms) * time.Millisecond
+	if d < time.Second {
+		return d.Round(time.Millisecond).String()
+	}
+	return d.Round(100 * time.Millisecond).String()
 }
 
 // A hung test is cut at a bound that comes from what its package took before, not after Go's ten
@@ -117,14 +132,26 @@ func TestHungTestIsCut(t *testing.T) {
 		}
 		return r, got
 	}
-	wantCut := func(what string, got run, boundMs float64, before string) {
+	// wantCut checks a cut against the walls the hang package's timed runs left (none, or the
+	// longest of them, wallMs): the bound is the rule's for them (8 s with none; else the 2 s floor or five
+	// times the longest, whichever is more), and the record and the message say those walls.
+	wantCut := func(what string, got run, timed bool, wallMs float64) {
 		t.Helper()
 		if got.cut == nil || got.cut["outcome"] != "failed" {
 			t.Fatalf("%s: the hung test is not a failed case: %v", what, got.cut)
 		}
+		boundMs, before, beforeMs := 8000.0, "no earlier run of example.com/hung/hang was timed", 0.0
+		if timed {
+			// A run timed at 0 ms (go test's 0.00s) was timed: it says at least 1 ms.
+			boundMs, beforeMs = max(2000, 5*wallMs), max(wallMs, 1)
+			before = "example.com/hung/hang took under 10ms before"
+			if wallMs >= 10 {
+				before = "example.com/hung/hang took at most " + regexp.QuoteMeta(shortWall(wallMs)) + " before"
+			}
+		}
 		c := jobj(got.cut["cut"])
-		if jnum(c["boundMs"]) != boundMs {
-			t.Errorf("%s: cut %v, want a %v ms bound", what, c, boundMs)
+		if jnum(c["boundMs"]) != boundMs || jnum(c["beforeMs"]) != beforeMs {
+			t.Errorf("%s: cut %v, want a %v ms bound from a %v ms wall", what, c, boundMs, wallMs)
 		}
 		if ran := jnum(got.cut["durationMs"]); ran < boundMs-500 || ran > boundMs+1500 {
 			t.Errorf("%s: the hung test ran %v ms, want about the bound", what, ran)
@@ -136,8 +163,8 @@ func TestHungTestIsCut(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			blocked = ""
 		}
-		re := regexp.MustCompile(`^hung: still running after [0-9.]+s, cut at jk's ` + regexp.QuoteMeta(fmt.Sprint(boundMs/1000)) +
-			`s bound \((?:` + before + `)\)` + blocked + `$`)
+		re := regexp.MustCompile(`^hung: still running after [0-9.]+s, cut at jk's ` + regexp.QuoteMeta(shortWall(boundMs)) +
+			` bound \(` + before + `\)` + blocked + `$`)
 		if !re.MatchString(msg) {
 			t.Errorf("%s: message %q, want %s", what, msg, re)
 		}
@@ -159,7 +186,7 @@ func TestHungTestIsCut(t *testing.T) {
 	if r.code != 4 {
 		t.Fatalf("a hung test: want exit 4 (tests failed): %s", r)
 	}
-	wantCut("no history", got, 8000, "no earlier run timed it")
+	wantCut("no history", got, false, 0)
 	if got.slow == nil || got.slow["outcome"] != "passed" || got.slow["cut"] != nil {
 		t.Errorf("the slow test %v", got.slow)
 	}
@@ -168,9 +195,19 @@ func TestHungTestIsCut(t *testing.T) {
 	// Nothing hangs: both packages are timed, and the same run again replays (go's cache keys the
 	// results as a plain go test's; jk's watch changes nothing of it).
 	calm := []string{"FX_HANG=0", "FX_SLOW_TENTHS=15"}
-	if r, _ = jsonl(calm); r.code != 0 {
+	if v := os.Getenv("JK_E2E_HUNG_QUICK_TENTHS"); v != "" {
+		calm = append(calm, "FX_QUICK_TENTHS="+v) // a slow machine's hang package: past the floor
+	}
+	// The hang package's wall in its one timed run: the bound and what the cut says come from it.
+	r, got = jsonl(calm)
+	if r.code != 0 {
 		t.Fatalf("nothing hangs: %s", r)
 	}
+	ct := got.containers["[example.com/hung/hang]"]
+	if ct == nil || ct["replayedFrom"] != nil || ct["fromCache"] == true {
+		t.Fatalf("the hang package's first calm run did not run: %v", ct)
+	}
+	wall := jnum(ct["durationMs"])
 	r, got = jsonl(calm)
 	if r.code != 0 {
 		t.Fatalf("again: %s", r)
@@ -181,15 +218,16 @@ func TestHungTestIsCut(t *testing.T) {
 		}
 	}
 
-	// It hangs again: the hung package, timed at milliseconds, may run the 2 s floor; the slow
-	// package beside it is answered from go's cache. A person's plain output, the results file and
-	// an agent's verdict all name the cut.
+	// It hangs again: the hung package, timed at milliseconds (or less than 400 ms: a fast
+	// machine), may run the 2 s floor; the slow package beside it is answered from go's cache. A
+	// person's plain output, the results file and an agent's verdict all name the cut.
+	bound := shortWall(max(2000, 5*wall))
 	r = e.run(dir, append([]string{"NO_COLOR=1"}, hang...), jk, "--no-ansi", "test")
 	if r.code != 4 {
 		t.Fatalf("hangs again: want exit 4: %s", r)
 	}
 	person := r.stdout + r.stderr
-	if !regexp.MustCompile(`TestRoundTrip[\s\S]*hung: still running after [0-9.]+s, cut at jk's 2s bound`).MatchString(person) {
+	if !regexp.MustCompile(`TestRoundTrip[\s\S]*hung: still running after [0-9.]+s, cut at jk's ` + regexp.QuoteMeta(bound) + ` bound`).MatchString(person) {
 		t.Errorf("a person's plain output lacks the cut:\n%s", person)
 	}
 	t.Logf("a hung test with history: %v", r.wall)
@@ -198,7 +236,7 @@ func TestHungTestIsCut(t *testing.T) {
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	m.notify("notifications/initialized")
 	text, _ := m.tool("build", map[string]any{"id": "last"})
-	wants := []string{"FAIL test hung · 1 of ", "\nT " + hangCase + "\n  hung: still running after ", "cut at jk's 2s bound"}
+	wants := []string{"FAIL test hung · 1 of ", "\nT " + hangCase + "\n  hung: still running after ", "cut at jk's " + bound + " bound"}
 	if runtime.GOOS != "windows" {
 		wants = append(wants, "blocked (chan receive) in hang.TestRoundTrip.func1 at hang_test.go:", "\n  at hang/hang_test.go:")
 	}
@@ -211,7 +249,7 @@ func TestHungTestIsCut(t *testing.T) {
 	if r.code != 4 {
 		t.Fatalf("hangs a third time: %s", r)
 	}
-	wantCut("with history", got, 2000, "it took under 10ms before|it took at most [0-9.]+m?s before")
+	wantCut("with history", got, true, wall)
 	if ct := got.containers["[example.com/hung/slow]"]; ct == nil || ct["fromCache"] != true || ct["cut"] != nil {
 		t.Errorf("the slow package beside the hung one, unchanged: %v, want go's cached pass", ct)
 	}

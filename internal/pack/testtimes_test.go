@@ -10,7 +10,7 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// A case its pack cut is failed, carries the longest it took before, and its message says so
+// A case its pack cut is failed, carries the longest its outermost container took before, and its message says so
 // first, the runner's word on where it was blocked after.
 func TestCutCase(t *testing.T) {
 	id := protocol.TestID{Container: []string{"example.com/p", "TestRPC"}, Case: "log_find"}
@@ -24,13 +24,13 @@ func TestCutCase(t *testing.T) {
 		bfr   int64
 	}{
 		{"timed before", [][]int64{{4, 15, 9}}, 90_000, 90_400,
-			"hung: still running after 1m30s, cut at jk's 1m30s bound (it took at most 15ms before); blocked (chan receive) in rpc.(*Client).Call", 15},
+			"hung: still running after 1m30s, cut at jk's 1m30s bound (example.com/p took at most 15ms before); blocked (chan receive) in rpc.(*Client).Call", 15},
 		{"timed at 0 ms", [][]int64{{0, 0}}, 90_000, 90_100,
-			"hung: still running after 1m30s, cut at jk's 1m30s bound (it took under 10ms before); blocked (chan receive) in rpc.(*Client).Call", 1},
+			"hung: still running after 1m30s, cut at jk's 1m30s bound (example.com/p took under 10ms before); blocked (chan receive) in rpc.(*Client).Call", 1},
 		{"never timed", [][]int64{nil}, 360_000, 0,
-			"hung: still running after 6m0s, cut at jk's 6m0s bound (no earlier run timed it); blocked (chan receive) in rpc.(*Client).Call", 0},
+			"hung: still running after 6m0s, cut at jk's 6m0s bound (no earlier run of example.com/p was timed); blocked (chan receive) in rpc.(*Client).Call", 0},
 		{"a runner's own cut", [][]int64{{2_400}}, 0, 30_000,
-			"hung: still running after 30s, when its runner stopped it (it took at most 2.4s before); blocked (chan receive) in rpc.(*Client).Call", 2_400},
+			"hung: still running after 30s, when its runner stopped it (example.com/p took at most 2.4s before); blocked (chan receive) in rpc.(*Client).Call", 2_400},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -48,8 +48,10 @@ func TestCutCase(t *testing.T) {
 			if r.Message != c.want || r.Outcome != protocol.TestFailed || r.Cut.BoundMs != c.bound || r.Cut.BeforeMs != c.bfr {
 				t.Errorf("got %+v %+v", r, *r.Cut)
 			}
-			if len(asked) != 1 || asked[0].Case != "log_find" {
-				t.Errorf("asked %v, want the case", asked)
+			// The container the bound was drawn from, not the case: a package that took 400 ms
+			// holding a case timed at 0 ms is bounded, and said to have taken, 400 ms.
+			if len(asked) != 1 || asked[0].Case != "" || !slices.Equal(asked[0].Container, []string{"example.com/p"}) {
+				t.Errorf("asked %v, want the outermost container", asked)
 			}
 		})
 	}

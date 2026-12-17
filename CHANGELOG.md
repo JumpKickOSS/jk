@@ -17,6 +17,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   first directory reads as a host is refused, naming the forms that work; a type moved to an
   import path outside its Go module (`other.com/stock.Item`) is refused too. The usages hint
   says `'<new path or package>'`. Nothing to delete; packs declare the new `fileMoves.namespace`.
+- **Fixed: a hung Go test's message named the wrong time.** It said what the test case took before
+  ("it took under 10ms before") while jk's bound came from its whole package's longest run, so a
+  2.0 s bound read as five times nothing. The cut now records and names the package's time
+  ("example.com/app/rpc took at most 408ms before"), the one the bound is drawn from. Nothing to
+  delete.
 - **The agent hook only denies other build tools.** `jk agent-hook` no longer adds a `usages`
   note to a search for one of the project's names: on the 0.73.0 agent bench it fired 58 times
   and was never followed. It matches only shell calls now (`Bash`; Copilot CLI's `bash` and

@@ -4437,9 +4437,9 @@ process table) the whole run is ended and every unfinished test reported. go tes
 untouched: a first version passed the bound as `-timeout`, which go keys its test cache on, and a
 refactoring's proof after an agent's first build replayed nothing. testjson reads the cut event
 and the dump: each test still running is a `cut` case with how long it ran, the goroutine it is
-blocked in and the `_test.go` line; jkd adds what the case took before, and the message every
-channel shows ("hung: still running after 1m30s, cut at jk's 1m30s bound (it took at most 15ms
-before); blocked (chan receive) in rpc.(*Client).Call at client.go:321"). A cut is never cached
+blocked in and the `_test.go` line; jkd adds what its package took before (the walls the bound was
+drawn from), and the message every channel shows ("hung: still running after 1m30s, cut at jk's
+1m30s bound (example.com/hung/hang took at most 15ms before); blocked (chan receive) in rpc.(*Client).Call at client.go:321"). A cut is never cached
 nor timed in the history, and ranks in no slowest list. A caller's `-timeout` (request or
 `GOFLAGS`) is theirs and the run is not watched; go's own timeout panic is still read as a cut.
 The Java pack's own hang watch (`TestWatch`, `[test] idle-timeout`) is unchanged. On the e2e

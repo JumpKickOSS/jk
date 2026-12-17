@@ -17,7 +17,7 @@ import (
 // after it: what each of the member's outermost containers took in its remembered runs (the
 // journal's test history, what jk slowest ranks), and which was cut before it was ever timed. A
 // case the pack reports cut (protocol.TestResult.Cut) is a failure, never cached and never timed;
-// jkd adds what the case took before and the sentence every channel shows first (a person's
+// jkd adds what its outermost container took before (what the bound was drawn from) and the sentence every channel shows first (a person's
 // terminal, -O jsonl, the results file, an agent's verdict).
 
 // asksTestTimes reports whether an exec action takes ${testTimes}.
@@ -64,31 +64,40 @@ func (x *Executor) writeTestTimes(pa *PlannedAction) (string, error) {
 	return f.Name(), nil
 }
 
-// cutCase completes a case its pack reported cut: the longest it took before, and the sentence
-// every channel shows first, the runner's word on where it was blocked after it.
+// cutCase completes a case its pack reported cut: the longest its outermost container took in
+// its remembered runs (what a bound is drawn from, ${testTimes}), and the sentence every channel
+// shows first, the runner's word on where it was blocked after it.
 func (x *Executor) cutCase(pa *PlannedAction, c *protocol.TestResult) {
-	if x.opts.TestTimes != nil {
-		if w := x.opts.TestTimes(pa.Member, []protocol.TestID{c.Test}); len(w) == 1 && len(w[0]) > 0 {
+	outer := ""
+	if len(c.Test.Container) > 0 {
+		outer = c.Test.Container[0]
+	}
+	if x.opts.TestTimes != nil && outer != "" {
+		if w := x.opts.TestTimes(pa.Member, []protocol.TestID{{Container: []string{outer}}}); len(w) == 1 && len(w[0]) > 0 {
 			// A run timed at 0 ms (go test's 0.00s) was timed: at least 1 ms says so.
 			c.Cut.BeforeMs = max(c.Cut.BeforeMs, slices.Max(w[0]), 1)
 		}
 	}
 	c.Outcome = protocol.TestFailed
-	c.Message = joinNonEmpty(cutSentence(c.DurationMs, c.Cut), c.Message)
+	c.Message = joinNonEmpty(cutSentence(c.DurationMs, outer, c.Cut), c.Message)
 }
 
-// cutSentence says a case was cut: how long it ran against how long it took before.
-func cutSentence(ranMs int64, cut *protocol.TestCut) string {
+// cutSentence says a case was cut: how long it ran against how long its outermost container
+// (outer) took before.
+func cutSentence(ranMs int64, outer string, cut *protocol.TestCut) string {
 	ran := time.Duration(ranMs) * time.Millisecond
 	if ran <= 0 {
 		ran = time.Duration(cut.BoundMs) * time.Millisecond
 	}
-	before := "no earlier run timed it"
+	if outer == "" {
+		outer = "its container"
+	}
+	before := "no earlier run of " + outer + " was timed"
 	switch {
 	case cut.BeforeMs >= 10:
-		before = "it took at most " + shortDuration(time.Duration(cut.BeforeMs)*time.Millisecond) + " before"
+		before = outer + " took at most " + shortDuration(time.Duration(cut.BeforeMs)*time.Millisecond) + " before"
 	case cut.BeforeMs > 0:
-		before = "it took under 10ms before" // go test times a test in hundredths of a second
+		before = outer + " took under 10ms before" // go test times a package in hundredths of a second
 	}
 	if cut.BoundMs <= 0 {
 		return fmt.Sprintf("hung: still running after %s, when its runner stopped it (%s)", shortDuration(ran), before)

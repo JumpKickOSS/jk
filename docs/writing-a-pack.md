@@ -249,8 +249,9 @@ of a `TestTimes` file, written for the run and removed after it: what each of th
 outermost containers took in its remembered runs (the test history `jk slowest` reads), and which
 was cut before it was ever timed. When a container runs far longer, the pack stops it and marks
 each case still running `cut`, with the bound, how long it ran and, as its message, where it was
-blocked; jkd adds the longest the case took before, and the sentence every channel shows first
-("hung: still running after 1m30s, cut at jk's 1m30s bound (it took at most 15ms before)"). A cut
+blocked; jkd adds the longest its outermost container took before (what the bound was drawn
+from), and the sentence every channel shows first ("hung: still running after 1m30s, cut at jk's
+1m30s bound (example.com/hung/hang took at most 15ms before)"). A cut
 is a failure, never cached, and not remembered as the test's time. The Go pack runs go test under
 `jk gotest` (`internal/gopack/testwatch`), which follows the `-json` stream as it is written and
 gives each package `max(90 s, 5 x its slowest remembered run)` from its first test event, 6
