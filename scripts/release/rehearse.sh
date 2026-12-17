@@ -67,6 +67,9 @@
 # re-signed in SSH form with the throwaway key: jk self update <previous> by name, then the previous
 # release's jk self rollback back to the candidate.
 set -euo pipefail
+# The checks read what a person sees: a coding agent's CLI that runs this script (CLAUDECODE and
+# the like, output.SpawnedVars) must not turn on jk's agent mode, whose report replaces the notes.
+export JK_AGENT=0
 S="${1:?usage: rehearse.sh SCRATCH [JAVA_REPO]}"
 JAVA_REPO="${2:-}"
 WT="$(cd "$(dirname "$0")/../.." && pwd)"
