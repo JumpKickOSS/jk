@@ -238,7 +238,11 @@ coordinate an included member publishes from the include, and when the solved gr
 through a published artifact (`x`'s POM asks for `lib`), the member takes that included member as
 a sibling (its classes on the classpath, its dependencies in the solve) and resolves again, frozen
 builds alike (the lock's rows name the edge). So no lock row pins a published artifact an include
-stands in for, whichever member names it and in whatever order. `[java.includes]` is the pack
+stands in for, whichever member names it and in whatever order. An include stands in for its
+coordinates everywhere in the build, inside another include's members too: with `platform` and
+`yplat` both included, `@platform/lib`'s `com.example.y:y` is `@yplat/y`'s source. Two includes
+that need each other are a cycle, refused naming it (`@platform/lib → @yplat/y → @platform/lib`).
+`[java.includes]` is the pack
 host's: jk's own model never sees it.
 
 ### The platforms a lock covers

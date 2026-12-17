@@ -374,18 +374,71 @@ final class Members {
     }
 
     /** Every member read so far, by id. */
-    /** The coordinates included members stand in for in member {@code id}'s graph, by {@code group:artifact}. */
+    /**
+     * The coordinates included members stand in for in member {@code id}'s graph, by {@code
+     * group:artifact}: every include of the build's, whichever member names it, since an include
+     * means its coordinates come from source everywhere in the build (inside another include's
+     * members too). By member id order, so two includes of one coordinate answer alike each time.
+     */
     Map<String, SourceDeps.Provider> providers(String id) {
-        return providers.getOrDefault(id, Map.of());
+        if (providers.isEmpty()) return Map.of();
+        Map<String, SourceDeps.Provider> out = new LinkedHashMap<>();
+        for (String by : new java.util.TreeSet<>(providers.keySet())) {
+            for (SourceDeps.Provider p : providers.get(by).values()) {
+                if (!p.member().equals(id)) out.putIfAbsent(p.ga(), p);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The members from {@code from} to {@code to} over sibling edges (main and test), both ends
+     * included; empty when {@code to} is not reached.
+     */
+    private List<String> pathOf(String from, String to) {
+        Map<String, String> parent = new LinkedHashMap<>();
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(List.of(from));
+        parent.put(from, from);
+        while (!queue.isEmpty()) {
+            String at = queue.poll();
+            if (at.equals(to)) {
+                List<String> out = new ArrayList<>();
+                for (String x = to; ; x = parent.get(x)) {
+                    out.addFirst(x);
+                    if (x.equals(from)) return out;
+                }
+            }
+            Member m = byId.get(at);
+            if (m == null) continue;
+            List<String> next = new ArrayList<>(m.mainSiblings());
+            next.addAll(m.testSiblings());
+            for (String n : next) {
+                if (parent.putIfAbsent(n, at) == null) queue.add(n);
+            }
+        }
+        return List.of();
     }
 
     /**
      * Member {@code id} with workspace edges onto the included members its resolved graph reaches
-     * through a published artifact ({@code main} on its main graph, {@code test} on its test graph
-     * only), as if it named them: their classes on its classpaths, their dependencies in its solve.
+     * through a published artifact or its own dependencies ({@code main} on its main graph, {@code
+     * test} on its test graph only), as if it named them: their classes on its classpaths, their
+     * dependencies in its solve. One that reaches {@code id} back is a cycle, refused naming it.
      */
-    Member reach(String id, List<SourceDeps.Provider> main, List<SourceDeps.Provider> test) {
+    synchronized Member reach(String id, List<SourceDeps.Provider> main, List<SourceDeps.Provider> test) {
         Member m = byId.get(id);
+        List<SourceDeps.Provider> all = new ArrayList<>(main);
+        all.addAll(test);
+        for (SourceDeps.Provider p : all) {
+            List<String> back = pathOf(p.member(), id);
+            if (!back.isEmpty()) {
+                List<String> cycle = new ArrayList<>(List.of(id));
+                cycle.addAll(back);
+                throw new IllegalStateException("projects built from source depend on each other in a cycle: "
+                        + String.join(" → ", cycle)
+                        + "; a project built from source cannot depend on one that builds it");
+            }
+        }
         Map<Scope, List<Dependency>> byScope =
                 new LinkedHashMap<>(m.build().dependencies().byScope());
         List<String> mainSiblings = new ArrayList<>(m.mainSiblings());

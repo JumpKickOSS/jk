@@ -27,6 +27,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.WorkspaceMerge;
@@ -649,6 +650,22 @@ final class Resolutions {
         if (provides.isEmpty()) return List.of(main, test);
         Set<String> have = new HashSet<>();
         for (Members.Member s : members.closure(m.id(), true)) have.add(s.id());
+        // Its own dependencies (and those its siblings fold in) on a coordinate an include provides.
+        for (Map.Entry<Scope, List<Dependency>> e :
+                applied(m).manifest().dependencies().byScope().entrySet()) {
+            for (Dependency d : e.getValue()) {
+                if (d.isWorkspace() || d.isPath() || d.isGit() || d.isFile()) continue;
+                SourceDeps.Provider p = provides.get(d.module());
+                if (p == null || have.contains(p.member())) continue;
+                Scope sc = e.getKey();
+                if (sc == Scope.MAIN || sc == Scope.RUNTIME || sc == Scope.PROVIDED || sc == Scope.EXPORT) {
+                    test.remove(p);
+                    if (!main.contains(p)) main.add(p);
+                } else if (sc == Scope.TEST && !main.contains(p) && !test.contains(p)) {
+                    test.add(p);
+                }
+            }
+        }
         for (Lockfile.Artifact a : lock.artifacts()) {
             for (String dep : a.deps()) {
                 String[] parts = dep.split(":", 3);

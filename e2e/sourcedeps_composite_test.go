@@ -141,3 +141,69 @@ func TestJavaCompositeBuild(t *testing.T) {
 		t.Fatalf("jk build with an include of no directory: %s", r)
 	}
 }
+
+// TestJavaCompositeBuildTwoIncludes: an include stands in for its coordinates everywhere in the
+// build, inside another include's members too: platform's lib asks for the published
+// com.example.y:y (an empty jar), the other include builds y from source, and lib compiles
+// against that source, in either order of the includes; no lock section pins the published y.
+// When the two includes need each other, the cycle is refused naming it.
+func TestJavaCompositeBuildTwoIncludes(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	mavenRepo(t, repo, map[string][]string{"com.example.y:y:1.0.0": nil, "com.example.lib:lib:1.0.0": nil})
+	repos := "\n[java.repositories.local]\nurl = \"" + fileURL(repo) + "/\"\ngroups = [\"com.example.y\", \"com.example.lib\"]\n"
+	lay := func(dir string, cycle bool) {
+		plat, yplat := filepath.Join(dir, "platform"), filepath.Join(dir, "yplat")
+		writeAll(t, filepath.Join(plat, "jk.toml"), "name = \"platform\"\nversion = \"1.1.0\"\n\n[workspace]\nmembers = [\"lib\"]\n")
+		writeAll(t, filepath.Join(plat, "lib", "jk.toml"), "name = \"lib\"\n\n[java]\ngroup = \"com.example.lib\"\nversion = 25\n\n[java.dependencies]\ny = \"com.example.y:y:1.0.0\"\n"+repos)
+		writeAll(t, filepath.Join(plat, "lib", "src/main/java/com/example/lib/Lib.java"),
+			"package com.example.lib;\n\npublic final class Lib {\n    public static String name() {\n        return com.example.y.Y.word();\n    }\n}\n")
+		writeAll(t, filepath.Join(yplat, "jk.toml"), "name = \"yplat\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"y\"]\n")
+		ydeps := ""
+		if cycle {
+			ydeps = "\n[java.dependencies]\nlib = \"com.example.lib:lib:1.0.0\"\n" + repos
+		}
+		writeAll(t, filepath.Join(yplat, "y", "jk.toml"), "name = \"y\"\n\n[java]\ngroup = \"com.example.y\"\nversion = 25\n"+ydeps)
+		writeAll(t, filepath.Join(yplat, "y", "src/main/java/com/example/y/Y.java"),
+			"package com.example.y;\n\npublic final class Y {\n    public static String word() {\n        return \"source\";\n    }\n}\n")
+	}
+	app := func(dir, includes string) string {
+		a := filepath.Join(dir, "app")
+		writeAll(t, filepath.Join(a, "jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.includes]\n"+includes+"\n[java.dependencies]\nlib = \"com.example.lib:lib:1.0.0\"\n"+repos)
+		writeAll(t, filepath.Join(a, "src/main/java/app/Use.java"),
+			"package app;\n\npublic final class Use {\n    public static String word() {\n        return com.example.lib.Lib.name() + com.example.y.Y.word();\n    }\n}\n")
+		return a
+	}
+	for _, order := range []struct{ name, includes string }{
+		{"platform first", "platform = \"../platform\"\nyplat = \"../yplat\"\n"},
+		{"yplat first", "yplat = \"../yplat\"\nplatform = \"../platform\"\n"},
+	} {
+		t.Run(order.name, func(t *testing.T) {
+			dir := t.TempDir()
+			lay(dir, false)
+			a := app(dir, order.includes)
+			for range 2 {
+				if r := e.jk(a, "build"); r.code != 0 {
+					t.Fatalf("jk build with two includes: %s", r)
+				}
+			}
+			lock := read(t, filepath.Join(a, "jk-lock.toml"))
+			for _, m := range []string{".", "@platform/lib"} {
+				if sec := lockSection(t, lock, m); sec == "" || strings.Contains(sec, `"com.example.y:y:jar:"`) {
+					t.Errorf("%s's lock section pins the published y (or is missing):\n%s", m, sec)
+				}
+			}
+		})
+	}
+	t.Run("the includes need each other", func(t *testing.T) {
+		dir := t.TempDir()
+		lay(dir, true)
+		a := app(dir, "platform = \"../platform\"\nyplat = \"../yplat\"\n")
+		r := e.jk(a, "build")
+		out := strings.ReplaceAll(r.stdout+r.stderr, "->", "→")
+		if r.code == 0 || !strings.Contains(out, "cycle") || !strings.Contains(out, "@platform/lib") || !strings.Contains(out, "@yplat/y") {
+			t.Fatalf("jk build with includes that need each other: %s", r)
+		}
+	})
+}
