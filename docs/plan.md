@@ -4445,9 +4445,10 @@ tests it). The Java pack turns the path edge onto the listed member into a works
 (`SourceDeps`), so everything a sibling has follows: classes by interface, its dependencies in the
 consumer's solve, its coordinate served, its own lock section; it refuses a missing directory, one
 without a `jk.toml` and a path onto a member, and reports the target's manifest among its reads.
-Outputs go under the consumer's output tree (`target/@lib`), never into the project. Not done: the
-included project's own `jk-lock.toml` as preferences for its section, a Maven or Gradle build as
-the target. Tests: `TestJavaPathDependency` (e2e: built, cached, edit reaches the consumer, tests
+Outputs go under the consumer's output tree (`target/@lib`), never into the project. The included
+project's own `jk-lock.toml` is ignored by design: it resolves in the consumer's solve and is
+pinned in the consumer's lock (`"@lib"`), which alone reproduces the build. Not done: a Maven or
+Gradle build as the target. Tests: `TestJavaPathDependency` (e2e: built, cached, edit reaches the consumer, tests
 not run, gone and member paths refused), `TestInclude`, `TestWantOwn`, `TestNewIncludes`,
 `SourceDepsTest`.
 

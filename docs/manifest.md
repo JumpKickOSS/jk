@@ -204,8 +204,13 @@ or the reference changed in `jk.toml`) it resolves the reference and pins it. `j
 `jk update json`) resolves the reference again and moves the pin. `jk lock` writes the pins the
 workspace's members use and no others. Offline, a pinned commit already fetched builds; one not
 fetched, or no pin, fails saying to run once online. `verify-signed = true` is refused: jk checks
-no signature (pin a `rev` you trust). The fetched tree is the project's source: its own
-`jk-lock.toml` is not read.
+no signature (pin a `rev` you trust).
+
+An included project's own `jk-lock.toml` (path, git or composite) is ignored, by design: its
+dependencies resolve inside the consumer's solve, one graph with the consumer's (a conflict between
+the two is the solver's error, never two versions on one classpath), and are pinned in the
+consumer's lock under its own section (`"@lib"`), so the consumer's lock alone makes the build
+reproducible.
 
 A composite build includes whole workspaces, so their members stand in for their published
 coordinates:

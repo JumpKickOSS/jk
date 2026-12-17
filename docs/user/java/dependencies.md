@@ -33,7 +33,8 @@ Its dependencies join yours as a workspace sibling's do: a version only it asks 
 graph may raise, and two exact pins that disagree fail the resolve naming both. A published
 dependency that asks for the project's `group:artifact` gets the source build instead. The lock
 holds a section for `@lib`, so a frozen build resolves nothing; edit its `jk.toml` and the next
-build relocks.
+build relocks. The project's own `jk-lock.toml` is ignored: its dependencies are solved with
+yours, as one graph, and your lock alone pins them, so your build reproduces without it.
 
 | Failure | What to do |
 |---|---|
