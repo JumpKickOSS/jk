@@ -102,10 +102,11 @@ MODEL = os.environ.get("TSBENCH_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("TSBENCH_EFFORT", "medium")
 MAX_TURNS = 80
 MAX_SECONDS = 25 * 60
-# A hand-rolled wait (an `until`/`while … sleep` loop, `sleep N`, `wait`, `tail -f`) in flight, or
-# nothing in flight at all (the agent waiting on a background task's notification), with no event
-# for this long: the run is cut and its row says "wait-cap". Equal for every arm. A direct command
-# that runs long (a build, a test) is not cut by it, only by MAX_SECONDS.
+# A hand-rolled wait (an `until`/`while … sleep` loop, `sleep N`, `wait`, `tail -f`) in flight this
+# long, or nothing in flight with no event but Claude Code's heartbeats for this long (the agent
+# waiting on a background task's notification): the run is cut and its row says "wait-cap". Equal
+# for every arm. A direct command that runs long (a build, a test) is not cut by it, only by
+# MAX_SECONDS.
 WAIT_CAP_S = 300
 WAIT_CMD = re.compile(r"\buntil\b|\bwhile\b[^\n]*\bsleep\b|(?:^|[\s;&|(])sleep\s+\d|(?:^|[\s;&|(])wait(?:\s|$|;)"
                       r"|\btail\s+-[a-zA-Z]*[fF]|\binotifywait\b")
@@ -575,15 +576,16 @@ def confined(cmd: list[str], tmp: Path | None) -> list[str]:
     return [bwrap, "--dev-bind", "/", "/", "--bind", str(tmp), "/tmp", "--", *cmd]
 
 
-def in_flight(ev: dict, calls: dict) -> None:
-    """Track the tool calls begun and not yet answered: id -> the Bash command (or the tool name)."""
+def in_flight(ev: dict, calls: dict, t: float = 0.0) -> None:
+    """Track the tool calls begun and not yet answered: id -> (the Bash command or the tool name,
+    when it began)."""
     msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
     for c in msg.get("content") or []:
         if not isinstance(c, dict):
             continue
         if c.get("type") == "tool_use":
             inp = c.get("input") or {}
-            calls[c.get("id")] = (inp.get("command") or "") if c.get("name") == "Bash" else c.get("name", "")
+            calls[c.get("id")] = ((inp.get("command") or "") if c.get("name") == "Bash" else c.get("name", ""), t)
         elif c.get("type") == "tool_result":
             calls.pop(c.get("tool_use_id"), None)
 
@@ -609,9 +611,9 @@ def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[f
                 stop = "wall"
                 os.killpg(p.pid, signal.SIGTERM)
                 break
-            if now - last > WAIT_CAP_S and events:
-                waits = [c for c in calls.values() if WAIT_CMD.search(c)]
-                if waits or not calls:
+            if events:
+                waits = [c for c, t0 in calls.values() if WAIT_CMD.search(c) and now - t0 > WAIT_CAP_S]
+                if waits or (not calls and now - last > WAIT_CAP_S):
                     stop, capped_on = "wait-cap", (waits[0] if waits else "(no call in flight)")[:300]
                     os.killpg(p.pid, signal.SIGTERM)
                     break
@@ -623,7 +625,6 @@ def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[f
             if not line:
                 break
             t = time.monotonic() - start
-            last = t
             tf.write(json.dumps({"t": round(t, 3)}) [:-1] + ", \"ev\": " + line.rstrip("\n") + "}\n")
             try:
                 ev = json.loads(line)
@@ -631,7 +632,9 @@ def run_agent(cmd, cwd: Path, env: dict, transcript: Path) -> tuple[list[tuple[f
                 continue
             events.append((t, ev))
             if isinstance(ev, dict):
-                in_flight(ev, calls)
+                if ev.get("type") != "tool_progress":  # Claude Code's 30 s heartbeat of a running call
+                    last = t
+                in_flight(ev, calls, t)
         try:
             p.wait(timeout=30)
         except subprocess.TimeoutExpired:
