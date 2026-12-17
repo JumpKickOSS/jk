@@ -670,7 +670,7 @@ func TestGraphTools(t *testing.T) {
 		{"rename", map[string]any{"address": "Shop.total"}, `rename: to: required, as "to": "…". rename takes goal, address, to, also, check, base_sha, dir.` + "\n"},
 		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred, strings, comments or all\n"},
 		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, `delete: kind: expected one of method, field, type, as "kind": "method"; got "package".` + "\n"},
-		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, via, base_sha, dir.` + "\n"},
+		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, via, base_sha, dir (also goal).` + "\n"},
 		{"usages", map[string]any{}, `usages: address: required, as "address": "…" (` + addressDescription + `). usages takes address, transitive, max_hops, token_budget, fresh, dir.` + "\n"},
 		{"read", map[string]any{"address": "Shop", "view": "all"}, `read: view: expected one of content, structure, headline, as "view": "content"; got "all".` + "\n"},
 		{"query", map[string]any{}, `query: question: required, as "question": "…". query takes question, token_budget, fresh, dir.` + "\n"},
@@ -745,6 +745,43 @@ func TestRefactorPassesThrough(t *testing.T) {
 		t.Errorf("delete: %+v", res)
 	}
 }
+
+// Every refactoring takes goal, on its card (rename) or quietly: an agent passes it by habit to
+// every tool that edits, and a refusal of it costs a turn (signature refused it in 2 of 3 runs of
+// the agent bench's r73-wp-sonnet, JK-8BDKN).
+func TestRefactorsTakeGoal(t *testing.T) {
+	r := newRig(t)
+	f := &everyRecorded{}
+	r.b.Refactor = f
+	c, _ := r.client(t, "http", nil)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"rename", map[string]any{"address": "Shop.total", "to": "sum"}},
+		{"signature", map[string]any{"address": "Shop.total", "params": []any{"..."}}},
+		{"delete", map[string]any{"address": "Shop.items"}},
+		{"move", map[string]any{"address": "Shop.total", "to": "Base"}},
+		{"pull_up", map[string]any{"address": "Shop.total"}},
+		{"extract_interface", map[string]any{"address": "Shop", "to": "Totals"}},
+	} {
+		tc.args["goal"], tc.args["dir"] = "tidy the shop", r.dir
+		n := len(f.reqs)
+		res := c.Tool(tc.tool, tc.args)
+		if res.IsError || res.Err != nil || len(f.reqs) != n+1 {
+			t.Errorf("%s with goal: %+v", tc.tool, res)
+			continue
+		}
+		if got := f.reqs[n]; got.Goal != "tidy the shop" {
+			t.Errorf("%s: goal not passed: %+v", tc.tool, got)
+		}
+	}
+}
+
+// everyRecorded is fakeRefactor serving every refactoring.
+type everyRecorded struct{ fakeRefactor }
+
+func (*everyRecorded) Available(string) bool { return true }
 
 // --- project, config, toolchain, status ---
 

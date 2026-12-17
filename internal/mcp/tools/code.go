@@ -858,7 +858,13 @@ func codeName(w string) bool {
 
 // --- refactoring ---
 
+// refactorTool is a refactoring's tool. Each takes goal: on its card where it asks for it (rename),
+// else quietly, at no cost to the card, as run does: an agent passes it by habit to every tool that
+// edits, and a refusal of it cost a turn in 2 of 3 runs of signature (JK-8BDKN).
 func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (RefactorRequest, error)) mcp.Tool {
+	if _, ok := spec.Input.Prop(goalArg); !ok {
+		spec.Quiet = append(spec.Quiet, mcp.P(goalArg, goal()))
+	}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		req, err := fields(c)
 		if err != nil {

@@ -6,6 +6,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **MCP `signature`, `delete`, `move`, `pull_up` and `extract_interface` take `goal`** as
+  `rename` and `build` do, off their cards: an agent passing it by habit was refused a call.
+  Nothing to delete.
 - **`usages file:<path>` says who imports the file** (`jk code usages`, `-O jsonl`, MCP
   `usages`): the files that import it, re-export it, import what it declares or import its
   package, counted by directory and by main and test sources, with their lines; the files that
