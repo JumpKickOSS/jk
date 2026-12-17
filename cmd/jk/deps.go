@@ -323,7 +323,11 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 	if inv.IsSet("dry-run") {
 		return tui.ExitOK
 	}
-	c.lockUpdate = append([]string{}, named...)
-	c.lockUpdate = append(c.lockUpdate, moved...)
+	// Named packages move, with those their edits moved; none named, every pin moves (each
+	// package and git dependency), whatever the edits moved.
+	c.lockUpdate = []string{}
+	if len(named) > 0 {
+		c.lockUpdate = append(append(c.lockUpdate, named...), moved...)
+	}
 	return c.runJob(ctx, inv, "lock", "Update")
 }

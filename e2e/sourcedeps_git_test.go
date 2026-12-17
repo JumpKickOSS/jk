@@ -159,3 +159,38 @@ func TestJavaGitDependencyRefusesACredential(t *testing.T) {
 		}
 	}
 }
+
+// TestJavaUpdateMovesEveryPin: jk update with no name moves every pin, a git dependency's beside
+// the packages it finds newer releases of: a direct dependency with a newer compatible release (x
+// 1.0.0, 1.0.1 published) once made the update one of x alone, and the branch's pin stayed (what a
+// seeded repository with a newer junit-jupiter did to TestJavaGitDependency).
+func TestJavaUpdateMovesEveryPin(t *testing.T) {
+	e := javaEnv(t)
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	mavenRepo(t, repo, map[string][]string{"com.example.x:x:1.0.0": nil, "com.example.x:x:1.0.1": nil})
+	writeAll(t, filepath.Join(repo, "com/example/x/x/maven-metadata.xml"),
+		"<metadata><groupId>com.example.x</groupId><artifactId>x</artifactId><versioning><latest>1.0.1</latest><release>1.0.1</release><versions><version>1.0.0</version><version>1.0.1</version></versions></versioning></metadata>\n")
+	lib, app := filepath.Join(root, "lib"), filepath.Join(root, "app")
+	sourceLib(t, lib, "1.0.0", "source")
+	u, git := gitRepo(t, e, lib, "v1.0.0")
+	sourceApp(t, app, `{ git = "`+u+`", branch = "main" }`)
+	writeAll(t, filepath.Join(app, "jk.toml"), read(t, filepath.Join(app, "jk.toml"))+
+		"\n[java.repositories.local]\nurl = \""+fileURL(repo)+"/\"\ngroups = [\"com.example.x\"]\n")
+	toml := read(t, filepath.Join(app, "jk.toml"))
+	writeAll(t, filepath.Join(app, "jk.toml"), strings.Replace(toml, "[java.dependencies]\n", "[java.dependencies]\nx = \"com.example.x:x:1.0.0\"\n", 1))
+	if r := e.jk(app, "build"); r.code != 0 {
+		t.Fatalf("jk build: %s", r)
+	}
+	writeAll(t, filepath.Join(lib, "src/main/java/com/example/lib/Lib.java"),
+		"package com.example.lib;\n\npublic final class Lib {\n    public static String name() {\n        return \"edited\";\n    }\n}\n")
+	git("commit", "-q", "-am", "edited")
+	second := git("rev-parse", "HEAD")
+	r := e.jk(app, "update")
+	if r.code != 0 {
+		t.Fatalf("jk update: %s", r)
+	}
+	if lock := read(t, filepath.Join(app, "jk-lock.toml")); !strings.Contains(lock, `commit = "`+second+`"`) {
+		t.Fatalf("jk update moved x and left the branch's pin: %s\n%s", r, lock)
+	}
+}

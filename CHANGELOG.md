@@ -32,6 +32,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   member's is stated as a warning; two included members serving one coordinate are an error, and
   two includes that need each other a cycle named. A changed file of an included project selects
   its member and their dependants in `jk selective` and the affected tests.
+- `jk update` with no name moves every pin again, git dependencies' too: a package it found a
+  newer release of made the update one of that package alone.
 - `jk selective --since <rev>` measures from the revision again (the flag never reached jkd);
   `--affected-since` is gone. Nothing to
   regenerate unless a project declares one.
