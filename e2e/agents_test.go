@@ -109,7 +109,7 @@ func TestAgentsWiring(t *testing.T) {
 		}
 	}
 	// jkd serves rename (internal/refactor): the section gives its call, and the CLI's.
-	if !strings.Contains(string(guide), "- Rename: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`)") {
+	if !strings.Contains(string(guide), "- Rename or move `file:<path>` or a type to `pkg.T`: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`)") {
 		t.Errorf("AGENTS.md must give rename's call, which this jkd serves:\n%s", guide)
 	}
 	// signature is served and the Java pack's rules say jkd changes its methods' parameters: a

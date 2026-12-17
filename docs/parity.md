@@ -439,8 +439,8 @@ AGENTS.md section names. The whole list under AllTools: 14,856 bytes.
 
 **Update, 2026-12-16.** The default list is **build, usages, rename, signature, skill, call**
 (`diagnostics` left it after the TypeScript bench; `signature` joined it on the Sonnet adoption
-bench, `docs/plan.md` Status, listed only where a pack changes parameters): 3,231 bytes with it,
-2,604 without (`internal/mcp/tools/testdata/sizes.txt`).
+bench, `docs/plan.md` Status, listed only where a pack changes parameters): 3,239 bytes with it,
+2,612 without (`internal/mcp/tools/testdata/sizes.txt`).
 
 Graph-tool budgets: `token_budget` default 2000 (100–32,000), `max_hops` 8 (1–50). These are the
 same on both sides (`MCPO/CodeGraphTool.java:36,309,312`; `internal/mcp/tools/code.go:21-34,107`,

@@ -56,7 +56,11 @@ Hosts let a model call only what `tools/list` returned. The in-band route to eve
 - `skill(tool="history", args={…})` calls a read-only one in this session, as if the host had listed it; `call(tool="delete", args={…})` runs one that writes. `skill` is read-only and `call` is not, so a host that asks before a tool that writes asks before `call` and never before a card or a topic.
 
 The server instructions name a few off-list tools this way (`history`, `details`, `cancel`,
-`read`). `skill(topic=…)` returns one skill page; `skill()` the core page.
+`read`). `skill(topic=…)` returns one skill page; `skill()` the core page. A topic that names an
+off-list tool answers the call that runs it, its required arguments written out. `skill(topic="move")`
+(or `mv`, `relocate`) answers in two lines: a file or a type moves by `rename`, on the list
+(`rename(address="file:<path>", to="<new path>")`, `rename(address="Type", to="pkg.Type")`), a static
+member by `call(tool="move", args={"address": …, "to": …})`.
 
 A session pinned to a project whose `AGENTS.md` holds jk's section (`jk agents` writes it) gets one
 line of instructions instead, pointing at that section: the section carries the same playbook, and
@@ -81,7 +85,7 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 | bind | 175 | | config | 290 |
 | project | 301 | | toolchain | 526 |
 | history | 676 | | usages\* | 763 |
-| flaky | 450 | | rename\* | 670 |
+| flaky | 450 | | rename\* | 678 |
 | slowest | 502 | | query | 445 |
 | diagnostics | 273 | | read | 505 |
 | details | 716 | | find | 545 |
@@ -92,9 +96,9 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 | outdated | 339 | | signature\* | 722 (698 as listed, pinned) |
 | | | | code | 1,012 |
 
-The default `tools/list` is 3,231 bytes pinned to a project that lists `signature`, 2,604 bytes
-without it (2,532 pinned); every tool together 15,454 bytes. As the
-fixture wires jkd (31 tools), all of them are 14,026 bytes and the instructions 925 bytes (891
+The default `tools/list` is 3,239 bytes pinned to a project that lists `signature`, 2,612 bytes
+without it (2,540 pinned); every tool together 15,462 bytes. As the
+fixture wires jkd (31 tools), all of them are 14,034 bytes and the instructions 925 bytes (891
 pinned; 106 in a project whose `AGENTS.md` holds jk's section).
 
 ## Safe edits: `base_sha` and `new_sha`

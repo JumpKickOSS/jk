@@ -481,7 +481,7 @@ func mcpReachesOffListTools(t *testing.T, e *env) {
 		t.Fatalf("build: %q\nstderr: %s", text, c.stderrText())
 	}
 	card, isErr := c.tool("skill", map[string]any{"tool": "history"})
-	if isErr || !strings.HasPrefix(card, "Card of `history`; skill(tool=\"history\", args={…}) runs it") || !strings.Contains(card, `"inputSchema"`) {
+	if isErr || !strings.HasPrefix(card, "Card of `history`; skill(tool=\"history\", args={}) runs it") || !strings.Contains(card, `"inputSchema"`) {
 		t.Errorf("card: %q", card)
 	}
 	text, isErr := c.tool("skill", map[string]any{"tool": "history", "args": map[string]any{"limit": 1}})

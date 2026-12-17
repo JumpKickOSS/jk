@@ -924,7 +924,7 @@ func (s *Set) notAvailable(ctx context.Context, c *mcp.Call, name string, req Re
 	return mcp.ErrorText(text + " Edit these by hand:\n\n" + uses + "\n")
 }
 
-const renameDescription = "Rename Type.method, Type.field+get/set, Type, a.pkg, env:X, file:path to `to` (qualified: moves it); edits, proves: done unless it says otherwise."
+const renameDescription = "Rename or move Type.method, Type.field+get/set, Type, a.pkg, env:X, file:path to `to` (qualified: moves it); edits, proves: done unless it says otherwise."
 
 func (s *Set) renameTool() mcp.Tool {
 	spec := mcp.Spec{Name: "rename", Description: renameDescription,

@@ -338,7 +338,7 @@ own `classifier` stays one word.
 tools/list is build, usages, rename, signature, skill, call: `signature` is called by its own name,
 as rename is, and `call`/`skill` reach the rest (move, find, read, …). `signature` is listed only
 to a session pinned to a project whose packs change parameters (`Catalog.Default(project)`), so
-any other pays the 2,604 bytes it pays without it. Its card says the request
+any other pays the 2,612 bytes it pays without it. Its card says the request
 form in a neutral line (`"name: T <- arg"`, which every language reads since a parameter in another
 language's form is), an example, several addresses and what the answer says. `AGENTS.md`'s section
 is one line per operation with its call (the CLI's in parentheses), signature's in the task's

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -80,8 +81,10 @@ var (
 	// "file:<path> (importers, anchors)" (was "(its anchors)", less "a" before "symbol id"):
 	// a file's usages name its importers, which an agent moving a TypeScript file on the agent
 	// bench (ts1-move, 0.73.0) grepped for instead (39k characters), set on the owner's
-	// coordinator's word (JK-VH2KK).
-	listingWithoutSignature = 2_604
+	// coordinator's word (JK-VH2KK). Raised to 2,612 on 2026-12-17 by the 8 bytes of rename's
+	// "Rename or move": on the agent bench (r73-lad-sonnet, go020-move, +33% turns) Sonnet asked
+	// skill how to move a type and moved it by hand (JK-FHSZG).
+	listingWithoutSignature = 2_612
 	// instructionsCeiling is initialize's instructions, the playbook every host shows. Raised
 	// from 1,000 by the 30 bytes the signature line (84 bytes, where the tool changes the pinned
 	// project's functions) takes past the headroom, on the owner's coordinator's word (906 to 990).
@@ -102,8 +105,10 @@ var (
 	// the 101 bytes of signature's rest form (77) and move's "A file moves by rename." (24)
 	// (15,357 to 15,458 bytes): on the agent bench's t8, signature through MCP succeeded in 2 of
 	// 10 calls, each refused guess a rest parameter's form, and file moves were made by hand
-	// (JK-R4V5D).
-	everyTool = mcptest.Ceiling{Limit: 15_858, Headroom: 400}
+	// (JK-R4V5D). Raised to 15,862 on 2026-12-17 by the 4 bytes past the headroom of rename's
+	// "Rename or move" (8; 15,454 to 15,462 bytes): on the agent bench (r73-lad-sonnet, go020-move)
+	// Sonnet asked skill how to move a type, never called rename, and moved it by hand (JK-FHSZG).
+	everyTool = mcptest.Ceiling{Limit: 15_862, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -778,6 +783,62 @@ func TestRefactorsTakeGoal(t *testing.T) {
 	}
 }
 
+// The calls the skill names for a tool off the default list are made as written: each one the
+// move answer and the code page write out, pasted with its placeholders, reaches its tool (no
+// refusal of the call's form), and the move answer names rename, on the list, for a file and a
+// type (an agent told only "move is an MCP tool: call(…)" moved the file by hand, JK-FHSZG).
+func TestSkillCallsWorkPasted(t *testing.T) {
+	r := newRig(t)
+	f := &everyRecorded{}
+	r.b.Refactor = f
+	r.b.Signatures = func(string) bool { return true }
+	c, _ := r.client(t, "http", nil)
+	c.Tool("bind", map[string]any{"dir": r.dir})
+	moved := c.Tool("skill", map[string]any{"topic": "move"}).Text
+	for _, topic := range []string{"mv", "move file", "relocate"} {
+		if got := c.Tool("skill", map[string]any{"topic": topic}).Text; got != moved {
+			t.Errorf("topic %q: %q, want the move answer", topic, got)
+		}
+	}
+	for _, want := range []string{`rename(address="file:<path>", to="<new path>")`, `rename(address="Type", to="pkg.Type")`,
+		`call(tool="move", args={"address": "Type.member", "to": "Other"})`} {
+		if !strings.Contains(moved, want) {
+			t.Errorf("move answer lacks %s:\n%s", want, moved)
+		}
+	}
+	code := c.Tool("skill", map[string]any{"topic": "code"}).Text
+	pasted := regexp.MustCompile(`\b(rename|call|skill)\((?:tool="([a-z_]+)", args=\{([^}]*)\}|address="([^"]*)", to="([^"]*)")\)`)
+	key := regexp.MustCompile(`"?([a-z_]+)"?:\s*("[^"]*"|[A-Za-z]+)`)
+	calls := pasted.FindAllStringSubmatch(moved+code, -1)
+	if len(calls) < 7 {
+		t.Fatalf("%d calls in the move answer and the code page: %q", len(calls), calls)
+	}
+	for _, m := range calls {
+		tool, args := m[2], map[string]any{}
+		if m[1] == "rename" {
+			tool, args["address"], args["to"] = "rename", m[4], m[5]
+		}
+		for _, kv := range key.FindAllStringSubmatch(m[3], -1) {
+			args[kv[1]] = strings.Trim(kv[2], `"`)
+		}
+		n := len(f.reqs)
+		var res mcptest.ToolResult
+		switch m[1] {
+		case "rename":
+			res = c.Tool("rename", args)
+		default:
+			res = c.Tool(m[1], map[string]any{"tool": tool, "args": args})
+		}
+		if res.Err != nil || strings.Contains(res.Text, "unknown argument") || strings.Contains(res.Text, ": required") || strings.Contains(res.Text, "no tool") {
+			t.Errorf("%s as pasted: %+v", m[0], res)
+			continue
+		}
+		if t2 := New(r.b).Tool(tool); t2 != nil && !t2.Spec().ReadOnly && len(f.reqs) != n+1 {
+			t.Errorf("%s as pasted did not reach %s: %+v", m[0], tool, res)
+		}
+	}
+}
+
 // everyRecorded is fakeRefactor serving every refactoring.
 type everyRecorded struct{ fakeRefactor }
 
@@ -1038,7 +1099,7 @@ func TestSkillReachesOffListTools(t *testing.T) {
 			t.Fatalf("default list: %s", listed)
 		}
 		card := c.Tool("skill", map[string]any{"tool": "history"})
-		if card.IsError || !strings.HasPrefix(card.Text, "Card of `history`; skill(tool=\"history\", args={…}) runs it") ||
+		if card.IsError || !strings.HasPrefix(card.Text, "Card of `history`; skill(tool=\"history\", args={}) runs it") ||
 			!strings.Contains(card.Text, `"name":"history"`) || !strings.Contains(card.Text, `"inputSchema":{"type":"object"`) {
 			t.Errorf("card: %+v", card)
 		}
@@ -1060,7 +1121,7 @@ func TestSkillReachesOffListTools(t *testing.T) {
 			t.Errorf("the delegated call did not bind the session: %s", m.Raw)
 		}
 		// A tool that writes: its card names call, skill runs nothing, call runs it.
-		if res := c.Tool("skill", map[string]any{"tool": "cancel"}); !strings.HasPrefix(res.Text, "Card of `cancel`; call(tool=\"cancel\", args={…}) runs it") {
+		if res := c.Tool("skill", map[string]any{"tool": "cancel"}); !strings.HasPrefix(res.Text, "Card of `cancel`; call(tool=\"cancel\", args={}) runs it") {
 			t.Errorf("a writing tool's card: %.120q", res.Text)
 		}
 		if res := c.Tool("skill", map[string]any{"tool": "cancel", "args": map[string]any{"jid": 77}}); res.IsError || !strings.Contains(res.Text, "Nothing ran.") {
@@ -1103,7 +1164,7 @@ func TestSkill(t *testing.T) {
 			t.Errorf("topic %q: %.120q", topic, res.Text)
 		}
 	}
-	if res := c.Tool("skill", map[string]any{"topic": "history"}); !strings.HasPrefix(res.Text, "`history` is an MCP tool, not a topic: skill(tool=\"history\", args={…}) runs it.") {
+	if res := c.Tool("skill", map[string]any{"topic": "history"}); !strings.HasPrefix(res.Text, "`history` is an MCP tool, not a topic: skill(tool=\"history\", args={}) runs it.") {
 		t.Errorf("tool topic: %.120q", res.Text)
 	}
 	if res := c.Tool("skill", map[string]any{"topic": "cooking"}); res.Text != "No skill topic `cooking`. Topics: code, dependencies, tests, workspaces, lockfile, daemon; no topic gives the core.\n" || res.IsError {
@@ -1120,8 +1181,12 @@ var (
 	skillCore = mcptest.Ceiling{Limit: 2_816, Headroom: 128}
 	// code: raised from 2,000 to 2,112 for the signature row (the page went 1,961 -> 2,080 bytes),
 	// and to 2,140 for the 31 bytes that say rename moves a file: (2,077 -> 2,108), which agents on
-	// the bench's t8 never found and moved files by hand (JK-R4V5D).
-	codeTopic = mcptest.Ceiling{Limit: 2_140, Headroom: 32}
+	// the bench's t8 never found and moved files by hand (JK-R4V5D). Raised to 2,212 on 2026-12-17
+	// (2,107 -> 2,180 bytes): each tool off the default list is written as the call that runs it
+	// (call(tool=…, args=…), skill for read and find) in place of a footnote sending the agent to
+	// its card, and the rename row says a type moves to pkg.T; an agent sent to a card for move
+	// moved by hand on the agent bench (r73-lad-sonnet, go020-move, JK-FHSZG).
+	codeTopic = mcptest.Ceiling{Limit: 2_212, Headroom: 32}
 )
 
 // The earlier system's ceilings (JkSkillTest): SKILL.md at most 2,816 bytes with a one-line

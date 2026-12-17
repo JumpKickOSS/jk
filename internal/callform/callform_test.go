@@ -25,7 +25,7 @@ func TestForms(t *testing.T) {
 		{"also", func(f Form) string { return f.Also("c1,c2") }, `also="c1,c2"`, "--also c1,c2"},
 		{"also's name", Form.AlsoName, "also", "--also"},
 		{"propagate", Form.Propagate, "propagate: true", "--propagate"},
-		{"move", func(f Form) string { return f.Move("A.m", "B") }, `move(address="A.m", to="B")`, "jk code move A.m B"},
+		{"move", func(f Form) string { return f.Move("A.m", "B") }, `call(tool="move", args={"address": "A.m", "to": "B"})`, "jk code move A.m B"},
 		{"signature", func(f Form) string { return f.Signature("calc.Plus", []string{"a", "c int <- 0"}) },
 			`signature(address="calc.Plus", params=["a", "c int <- 0"])`, "jk code signature calc.Plus a 'c int <- 0'"},
 		{"diagnostics of a file", func(f Form) string { return f.Diagnostics("a.go", 50) }, `skill(tool="diagnostics", args={"file":"a.go","limit":50})`, "jk results -A"},

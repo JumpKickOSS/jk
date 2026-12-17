@@ -145,12 +145,13 @@ func (f Form) Propagate() string {
 	return "propagate: true"
 }
 
-// Move moves address to the type to.
+// Move moves address to the type to. The move tool is off the default list, so a tool call
+// reaches it through call.
 func (f Form) Move(address, to string) string {
 	if f == CLI {
 		return "jk code move " + Word(address) + " " + Word(to)
 	}
-	return "move(address=" + strconv.Quote(address) + ", to=" + strconv.Quote(to) + ")"
+	return `call(tool="move", args={"address": ` + strconv.Quote(address) + `, "to": ` + strconv.Quote(to) + `})`
 }
 
 // Signature sets address's parameters to params at its declarations and every call.

@@ -7,9 +7,11 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/mcp"
 )
 
@@ -50,6 +52,9 @@ func (s *Set) skillTool() mcp.Tool {
 		// the same answer.
 		name := toolName(topic)
 		topics := "Topics: " + strings.Join(s.skills.Topics(), ", ") + "; no topic gives the core.\n"
+		if callform.MovesFile(name) && s.listed(c, "rename") {
+			return mcp.Text(s.movesBy(callform.Of(ctx)) + topics), nil
+		}
 		if t := s.byName[name]; t != nil && name != "skill" {
 			how := "call it directly. "
 			if !s.listed(c, name) {
@@ -66,13 +71,36 @@ func (s *Set) skillTool() mcp.Tool {
 	}}
 }
 
-// runs is how the model runs off-list tool name: skill for a read-only one,
-// call for one that writes.
+// runs is how the model runs off-list tool name, its required arguments written out to fill in:
+// skill for a read-only one, call for one that writes.
 func (s *Set) runs(name string) string {
-	if t := s.byName[name]; t != nil && t.Spec().ReadOnly {
-		return "skill(tool=\"" + name + "\", args={…})"
+	t := s.byName[name]
+	if t == nil {
+		return ""
 	}
-	return "call(tool=\"" + name + "\", args={…})"
+	var args []string
+	for _, a := range t.Spec().Input.Required {
+		if a != goalArg && a != "dir" {
+			args = append(args, strconv.Quote(a)+": \"…\"")
+		}
+	}
+	via := "call"
+	if t.Spec().ReadOnly {
+		via = "skill"
+	}
+	return via + "(tool=\"" + name + "\", args={" + strings.Join(args, ", ") + "})"
+}
+
+// movesBy is the answer to an agent asking how to move (skill(topic="move")): a file or a type
+// moves by rename, on its list, and a member to another type by move, which is not. An agent told
+// only "move is an MCP tool: call(…)" moved the file by hand on the agent bench (JK-FHSZG).
+func (s *Set) movesBy(form callform.Form) string {
+	text := "A file moves by rename, which fixes what imports it: " + form.MoveFile("", "") +
+		"; a type to another package: " + form.Rename("Type", "pkg.Type") + ".\n"
+	if s.byName["move"] != nil {
+		text += "A static member to another type: " + form.Move("Type.member", "Other") + ".\n"
+	}
+	return text
 }
 
 // reach is skill(tool=name): the tool's card, or with args a read-only tool's
@@ -285,7 +313,7 @@ func (s *Set) served(text string) string {
 	for _, l := range lines {
 		drop := false
 		for _, name := range gone {
-			if strings.Contains(l, "`"+name+"(") || strings.HasPrefix(l, "`"+name+"`") {
+			if strings.Contains(l, "`"+name+"(") || strings.HasPrefix(l, "`"+name+"`") || strings.Contains(l, `tool="`+name+`"`) {
 				drop = true
 				break
 			}

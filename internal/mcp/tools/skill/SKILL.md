@@ -9,7 +9,7 @@ Where the project has `jk.toml`, that is its manifest and `jk-lock.toml` its loc
 
 ## Loop
 
-Run, read the verdict, edit, rerun. The verdict is the whole answer; scrape nothing else. \* is off the default tool list: `skill(tool=name)` is its card and says how to run it.
+Run, read the verdict, edit, rerun. The verdict is the whole answer; scrape nothing else.
 
 | | Shell | MCP |
 |---|---|---|
@@ -20,7 +20,7 @@ Run, read the verdict, edit, rerun. The verdict is the whole answer; scrape noth
 | add, remove or pin a dependency, where the harness edits them (topic dependencies) | | `call(tool="deps", args={action: "add", …})` |
 | every problem, with lines | `jk results -A` | `skill(tool="diagnostics", args={})` |
 | who calls or uses a symbol, and whether that is complete (`transitive`: all reaching it) | `jk code usages T.m` | `usages(address=T.m)` |
-| rename a function, field or type (topic code) | `jk code rename T.m new` | `rename(address=T.m, to=new)` |
+| rename a function, field or type; move a type to another package (topic code) | `jk code rename T.m new` / `T pkg.T` | `rename(address=T.m, to=new)` / `rename(address=T, to=pkg.T)` |
 | move a file or directory and fix what imports it | `jk code rename file:src/a.ts src/lib/a.ts` | `rename(address=file:src/a.ts, to=src/lib/a.ts)` |
 | one skill topic | `jk skill <topic>` | `skill(topic=…)` |
 

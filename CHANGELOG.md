@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **Moves go by `rename`, and every off-list call is written out**: MCP `rename`'s card says
+  "Rename or move"; `skill(topic="move")` (or `mv`, `relocate`) answers the `rename` of a file or
+  a type and the `call(tool="move", …)` of a static member in two lines, not the code page; the
+  code page and every answer write an off-list tool as the call that runs it
+  (`call(tool="move", args={…})`, required arguments filled), never as a bare `move(…)` or a
+  pointer to its card. `jk agents`' section says the same: run `jk agents` again to rewrite it.
 - **MCP `signature`, `delete`, `move`, `pull_up` and `extract_interface` take `goal`** as
   `rename` and `build` do, off their cards: an agent passing it by habit was refused a call.
   Nothing to delete.

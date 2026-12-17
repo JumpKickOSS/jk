@@ -91,12 +91,12 @@ func Section(caps Caps, packs []Pack) string {
 	b.WriteString("Done when OK. \"Passed before on identical inputs\": verified, not rerun.\n")
 	b.WriteString("- Who uses `T.m`, `T.f`, `T`, `env:NAME`: `usages(address=\"T.m\")` (`jk code usages`). A complete answer is final: no grep or re-read to check it.\n")
 	if caps.Rename {
-		b.WriteString("- Rename: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`) first, no `usages` before it; done when it says the task is done.\n")
+		b.WriteString("- Rename or move `file:<path>` or a type to `pkg.T`: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`) first, no `usages` before it; done when it says the task is done.\n")
 	}
 	if caps.Signature {
 		b.WriteString("- Change a function's parameters at its declaration and every call: `" + SignatureCall + "` (`jk code signature`). A declaration as the language writes it; `\"...\"` keeps the rest.\n")
 	}
-	b.WriteString("- Move, find, read, the rest: `skill(topic=…)`, a tool's card `skill(tool=…)` (`jk skill`).\n")
+	b.WriteString("- Find, read, more: `skill(topic=…)`, a tool's card `skill(tool=…)` (`jk skill`).\n")
 	for _, p := range packs {
 		if p.Section != "" {
 			b.WriteString(p.Section + "\n")
