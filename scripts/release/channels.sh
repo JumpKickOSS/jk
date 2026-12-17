@@ -40,6 +40,9 @@ keys="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
 die() { echo "channels.sh: $*" >&2; exit 1; }
 [ -n "$keys" ] || die "no trusted key (install.sh's BUILTIN_KEYS is empty)"
 export JK_RELEASE_KEYS="$keys"
+# Under Git for Windows a variable whose value starts with "/" is rewritten as a path when a native
+# program starts, and a base64 key starts with "/" one time in 64: leave this one as it is.
+export MSYS2_ENV_CONV_EXCL="JK_RELEASE_KEYS${MSYS2_ENV_CONV_EXCL:+;$MSYS2_ENV_CONV_EXCL}"
 
 from="$src"
 [ -f "$src/$version/SHA256SUMS" ] && from="$src/$version"
