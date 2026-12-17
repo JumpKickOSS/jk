@@ -851,7 +851,7 @@
           ]
         },
         "freshEnv": {
-          "description": "Environment an exec's process gets over its own when its tests must run whatever the tool's own result cache holds: jk test --rerun, -F, and a run under a key whose last run went red. Not key material.",
+          "description": "Environment an exec's process gets over its own when its tests must run whatever the tool's own result cache holds: jk test --rerun, -F, and a run under a key whose last run went red after running so. Not key material.",
           "type": "object",
           "additionalProperties": {
             "type": "string"

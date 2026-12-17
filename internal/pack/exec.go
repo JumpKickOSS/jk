@@ -542,9 +542,10 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			return err
 		}
 		prev = readLedger(x.m.cfg.StateRoot, key)
-		// Asked to run them, or red under this key: a tool's own cache must not answer them.
+		// Asked to run them, or red under this key after a run that ran them so: a tool's own
+		// cache must not answer them (ledger.Fresh says why a plain red run does not count).
 		x.mu.Lock()
-		p.fresh = x.opts.RerunTests || x.opts.Force || len(prev.Failed) > 0
+		p.fresh = x.opts.RerunTests || x.opts.Force || (len(prev.Failed) > 0 && prev.Fresh)
 		x.mu.Unlock()
 		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
 		defer watch.spill.remove()
@@ -597,7 +598,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 				key = final.Key.String()
 			}
 		}
-		x.settleTests(pa, watch, prev, key, err, p.leftOut)
+		x.settleTests(pa, watch, prev, key, err, p.leftOut, p.fresh)
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
 				if _, cerr := collect(pa, outs, produced); cerr == nil {

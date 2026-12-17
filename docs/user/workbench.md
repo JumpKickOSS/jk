@@ -145,7 +145,8 @@ that opens a file under `.git` or jk's `target/`. To run the tests whatever the 
 answers nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
 a pass is kept for a replay, and a failure holds the key red, so the next `jk test` runs the tests
 the same way rather than answering from either cache, until they pass
-(`TestGoRedRerunHoldsTheKeyRed`).
+(`TestGoRedRerunHoldsTheKeyRed`). After a plain `jk test` that failed, the next one runs the
+failed packages again and go's cache answers the ones that passed, as `go test` does.
 
 So a Go test's verdict is keyed on its test binary (what its packages compile and embed), the
 environment, and what the test process itself opens or stats inside the module. A test that

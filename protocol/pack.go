@@ -1494,8 +1494,8 @@ type TestReporting struct {
 	Results string `json:"results"` // neutral, native
 	// FreshEnv is environment an exec's process gets over its own when its tests must run
 	// whatever the tool's own result cache holds: jk test --rerun, -F, and a run under a key
-	// whose last run went red. It is not key material: such a run is the action's own, kept under
-	// its key.
+	// whose last run went red after running so (the tool's cache may still hold an older pass of
+	// what failed). It is not key material: such a run is the action's own, kept under its key.
 	FreshEnv map[string]string `json:"freshEnv,omitempty"`
 }
 

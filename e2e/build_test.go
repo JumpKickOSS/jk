@@ -404,22 +404,58 @@ func TestRuns(t *testing.T) {
 
 // TestGoRedRerunHoldsTheKeyRed: a jk test --rerun or -F that goes red under the key a pass was
 // kept under holds that key red: the next jk test runs the tests (past go's own test cache too,
-// which still holds the pass) rather than answering green, until a run of them passes, whose
-// result is kept again. The test fails while a file outside the module exists, which neither
-// go's cache nor jk's key checks.
+// which may still hold the pass) rather than answering green, until a run of them passes, whose
+// result is kept again. A plain run that goes red leaves go's cache to answer the packages that
+// passed: go keeps no failure, so the failed package runs again anyway, and nothing in go's cache
+// is older than that run. Package red fails while a file outside the module exists, which neither
+// go's cache nor jk's key checks, or when its source says so; package ok always passes.
 func TestGoRedRerunHoldsTheKeyRed(t *testing.T) {
 	parallel(t, generalSlots)
-	for _, ask := range []string{"--rerun", "-F"} {
-		t.Run(ask, func(t *testing.T) {
+	type step struct {
+		args    []string
+		rain    bool // the file outside the module exists
+		wet     bool // red's source fails
+		code    int
+		red, ok bool // the package's test ran
+	}
+	for _, c := range []struct {
+		name  string
+		steps []step
+	}{
+		{"plain", []step{
+			{[]string{"test"}, false, false, 0, true, true},
+			{[]string{"test"}, false, true, 4, true, false}, // ok from go's cache
+			{[]string{"test"}, false, true, 4, true, false},
+			{[]string{"test"}, false, false, 0, false, false}, // red's source as it passed: go's cache
+			{[]string{"test"}, false, false, 0, false, false}, // replayed
+		}},
+		{"--rerun", nil},
+		{"-F", nil},
+	} {
+		if c.steps == nil {
+			c.steps = []step{
+				{[]string{"test"}, false, false, 0, true, true},
+				{[]string{"test"}, false, false, 0, false, false}, // replayed
+				{[]string{"test", c.name}, true, false, 4, true, true},
+				{[]string{"test"}, true, false, 4, true, true},  // the key is red: not replayed, and not go's "(cached)"
+				{[]string{"test"}, true, false, 4, true, true},  // still red after a run that ran fresh
+				{[]string{"test"}, false, false, 0, true, true}, // a run of them passes
+				{[]string{"test"}, false, false, 0, false, false},
+			}
+		}
+		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
 			dir := filepath.Join(t.TempDir(), "red")
-			runs := filepath.Join(t.TempDir(), "runs.txt")
+			runs := filepath.Join(t.TempDir(), "runs")
 			rain := filepath.Join(t.TempDir(), "rain")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
+			for _, d := range []string{filepath.Join(dir, "red"), filepath.Join(dir, "ok"), runs} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			write(t, filepath.Join(dir, "go.mod"), "module example.com/red\n\ngo 1.25\n")
-			write(t, filepath.Join(dir, "red_test.go"), `package red
+			source := func(pkg, cond string) string {
+				return `package ` + pkg + `
 
 import (
 	"os"
@@ -427,54 +463,63 @@ import (
 )
 
 func TestDry(t *testing.T) {
-	f, err := os.OpenFile(`+"`"+runs+"`"+`, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(` + "`" + filepath.Join(runs, pkg) + "`" + `, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
 	_, _ = f.WriteString("ran\n")
-	if _, err := os.Stat(`+"`"+rain+"`"+`); err == nil {
+	if ` + cond + ` {
 		t.Fatal("it rained")
 	}
 }
-`)
-			count := func() int {
-				b, _ := os.ReadFile(runs)
+`
+			}
+			write(t, filepath.Join(dir, "ok", "ok_test.go"), source("ok", "false"))
+			count := func(pkg string) int {
+				b, _ := os.ReadFile(filepath.Join(runs, pkg))
 				return strings.Count(string(b), "ran\n")
 			}
-			want := 0
-			for _, c := range []struct {
-				args []string
-				rain bool
-				code int
-				ran  bool
-			}{
-				{[]string{"test"}, false, 0, true},
-				{[]string{"test"}, false, 0, false}, // replayed
-				{[]string{"test", ask}, true, 4, true},
-				{[]string{"test"}, true, 4, true}, // the key is red: not replayed, and not go's "(cached)"
-				{[]string{"test"}, true, 4, true},
-				{[]string{"test"}, false, 0, true}, // a run of them passes
-				{[]string{"test"}, false, 0, false},
-			} {
-				if c.rain {
+			wantRed, wantOK := 0, 0
+			for i, s := range c.steps {
+				cond := "false"
+				if s.wet {
+					cond = "true"
+				}
+				src := filepath.Join(dir, "red", "red_test.go")
+				if want := source("red", cond+` || func() bool { _, err := os.Stat(`+"`"+rain+"`"+`); return err == nil }()`); !fileHolds(src, want) {
+					write(t, src, want)
+				}
+				if s.rain {
 					write(t, rain, "")
 				} else if err := os.Remove(rain); err != nil && !os.IsNotExist(err) {
 					t.Fatal(err)
 				}
-				r := e.jk(dir, append([]string{"-O", "jsonl"}, c.args...)...)
-				if r.code != c.code {
-					t.Fatalf("jk %v (rain %v): exit %d, want %d\n%s", c.args, c.rain, r.code, c.code, r)
+				r := e.jk(dir, append([]string{"-O", "jsonl"}, s.args...)...)
+				if r.code != s.code {
+					t.Fatalf("step %d, jk %v (rain %v, wet %v): exit %d, want %d\n%s", i, s.args, s.rain, s.wet, r.code, s.code, r)
 				}
-				if c.ran {
-					want++
+				if s.red {
+					wantRed++
 				}
-				if got := count(); got != want {
-					t.Fatalf("after jk %v (rain %v): the test ran %d times, want %d", c.args, c.rain, got, want)
+				if s.ok {
+					wantOK++
+				}
+				if got := count("red"); got != wantRed {
+					t.Fatalf("step %d, jk %v: package red's test ran %d times, want %d", i, s.args, got, wantRed)
+				}
+				if got := count("ok"); got != wantOK {
+					t.Fatalf("step %d, jk %v: package ok's test ran %d times, want %d", i, s.args, got, wantOK)
 				}
 			}
 		})
 	}
+}
+
+// fileHolds reports whether the file at path holds exactly want.
+func fileHolds(path, want string) bool {
+	b, err := os.ReadFile(path)
+	return err == nil && string(b) == want
 }
 
 // slowestShape reports whether a slowest-tests line holds a non-empty list of containers, each

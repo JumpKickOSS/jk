@@ -40,6 +40,11 @@ type ledger struct {
 	// Passed are the outermost containers that passed, with when; what they reported is in the
 	// ledger's cases file.
 	Passed map[string]ledgerContainer `json:"passed,omitempty"`
+	// Fresh says the last run ran its tests past a tool's own result cache (TestReporting.FreshEnv).
+	// Such a run going red may have left that cache holding an older pass of what just failed, so
+	// the next run under the key runs fresh too, until one is green. A plain red run needs no such
+	// thing: a tool does not keep a failure, and what passed in it is soundly the tool's to answer.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // ledgerContainer is a passing outermost container.
@@ -471,7 +476,7 @@ func (s *seenOuters) Event(e protocol.JobEvent) {
 
 // settleTests records a finished test action's ledger and warns of the containers that passed on
 // a re-run with nothing changed. A green run leaves no ledger: its whole result is in the cache.
-func (x *Executor) settleTests(pa *PlannedAction, w *testWatch, prev ledger, key string, runErr error, leftOut []string) {
+func (x *Executor) settleTests(pa *PlannedAction, w *testWatch, prev ledger, key string, runErr error, leftOut []string, fresh bool) {
 	if len(leftOut) > 0 {
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 			Severity: protocol.SeverityWarning, Code: CodeTestsNotRerun,
@@ -496,6 +501,7 @@ func (x *Executor) settleTests(pa *PlannedAction, w *testWatch, prev ledger, key
 		// Red: what passed stands for the next run under this key. Green with containers left
 		// out: the cached result lacks them, so the ledger keeps them for its hits.
 		next = w.nextLedger(prev, time.Now().UnixMilli())
+		next.Fresh = fresh && len(next.Failed) > 0
 	}
 	if !w.spill.done() {
 		x.m.logf("action %s: test ledger not written: %v", pa.ID, w.spill.err)

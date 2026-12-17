@@ -11,7 +11,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   answered from jk's record of the last pass, and past that from go's own `(cached)`. It now runs
   under the step's key (`-count=1` goes in `GOFLAGS`, which is not keyed): a failure holds the key
   red and the next `jk test` runs the tests past go's cache too, until they pass; a pass is kept.
-  Nothing to delete.
+  After a plain red `jk test`, go's cache still answers the packages that passed. Nothing to
+  delete.
 - **Fixed: a red Java test suite could go green without what failed passing** (0.70.0 through
   0.73.0). Run again with nothing changed, a red suite left out the classes that had passed and
   ran the failed ones alone, so a class failing on what another left in its JVM (a system
