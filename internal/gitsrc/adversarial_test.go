@@ -221,8 +221,28 @@ func TestCheckoutNoticesAChangedTree(t *testing.T) {
 			}
 		}, "src/A.java"},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+	// Each change to a tree checked in full, and to one held (every stamp vouched for, so a use
+	// stats it without reading its record or listing a folder).
+	for _, held := range []bool{false, true} {
+		for _, c := range cases {
+			name := c.name
+			if held {
+				name += ", held"
+			}
+			t.Run(name, func(t *testing.T) {
+				if held {
+					t.Parallel() // each waits out the racy window: at once
+				}
+				checkChanged(t, c.change, c.err, held)
+			})
+		}
+	}
+}
+
+func checkChanged(t *testing.T, change func(t *testing.T, dir string), want string, held bool) {
+	c := struct{ err string }{want}
+	{
+		{
 			dir, u, git := repo(t)
 			write(t, filepath.Join(dir, "src", "A.java"), "class A {}\n")
 			git("add", ".")
@@ -234,7 +254,23 @@ func TestCheckoutNoticesAChangedTree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c.change(t, f.Dir)
+			if held {
+				// Hashed once (racy when laid down), then past the racy window, checked in full and held.
+				if _, err := s.Checkout(ctx, nil, u, commit, true); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(fstamp.DefaultRacyWindow + 200*time.Millisecond)
+				if _, err := s.Checkout(ctx, nil, u, commit, true); err != nil {
+					t.Fatal(err)
+				}
+				if s.holds(f.Dir) == nil {
+					if fstamp.Probe(filepath.Dir(f.Dir)) > time.Second {
+						t.Skip("this file system's timestamps are coarse: no tree is held")
+					}
+					t.Fatal("a tree checked in full, every stamp past the racy window, is not held")
+				}
+			}
+			change(t, f.Dir)
 			_, err = s.Checkout(ctx, nil, u, commit, true)
 			if c.err == "" {
 				if err != nil {
@@ -245,7 +281,7 @@ func TestCheckoutNoticesAChangedTree(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.err) || !strings.Contains(err.Error(), commit) {
 				t.Fatalf("checkout of a changed tree: %v; want an error naming %s and the commit", err, c.err)
 			}
-		})
+		}
 	}
 }
 

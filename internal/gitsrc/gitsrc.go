@@ -83,6 +83,9 @@ type Store struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+	// held is, by tree directory, what its last full check saw (held.go): a later use whose
+	// stamps all hold stats the tree, without reading its record or listing its folders.
+	held map[string]*heldTree
 }
 
 // Fetched is a commit's tree on disk.
@@ -206,10 +209,14 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		_ = os.Remove(recordPath(dir)) // the tree deleted: laid down again below
 	}
+	if m := s.holds(dir); m != nil {
+		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
+	}
 	if m, err := readManifest(dir); err == nil {
 		if err := m.verify(dir); err != nil {
 			return Fetched{}, fmt.Errorf("git %s: commit %s, laid down at %s, was changed there: %v; jk builds no changed copy: delete %s and the next build lays it down again", url, commit, dir, err, dir)
 		}
+		s.remember(dir, m)
 		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
 	}
 	db := filepath.Join(s.Dir, "db", key)

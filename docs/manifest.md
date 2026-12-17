@@ -186,8 +186,10 @@ followed, is refused). On Windows a link is a file holding its target, as git wr
 without the privilege to make links. The tree laid down is recorded (each file's blob id and
 stamp) and checked on every use: one walk of the tree, every file's stamp (size, modification and
 change time, identity) compared with the one recorded, and a file whose stamp moved hashed and
-compared with its blob id; a file edited, added or removed there fails the build naming the
-commit, and a deleted tree is laid down again. Where a stamp cannot vouch for content (a file
+compared with its blob id; once a full check finds every stamp vouched for, jkd keeps it, and a
+later use stats the folders and files only (an entry added, removed or renamed moves its folder's
+stamp), checking in full again when any moved. A file edited, added or removed there fails the
+build naming the commit, and a deleted tree is laid down again. Where a stamp cannot vouch for content (a file
 system whose timestamps are coarser than a second, as FAT's and exFAT's, or that keeps no change
 time apart from the modification time), no stamp is recorded and every file is hashed on every
 use. A `rev` no branch or tag reaches is fetched by its
