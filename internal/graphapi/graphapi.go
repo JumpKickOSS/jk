@@ -33,6 +33,9 @@ type View struct {
 	// the files that answer rests on (an answer about files no pack type-checks is syntactic
 	// beside an exact workspace).
 	For func(c graph.Coverage) (note string, tier protocol.GraphAnswerTier)
+	// MovesFile, when set, reports whether a rename of the file at a path relative to Root moves
+	// it and rewrites its importers (a pack says what moving it edits).
+	MovesFile func(file string) bool
 }
 
 // lead is an answer's text with the view's lead line before it.
@@ -119,9 +122,9 @@ func coverage(c graph.Coverage) protocol.GraphCoverage {
 
 var lineSuffix = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`:\d+$`) })
 
-// GraphUsages answers graph/usages: a symbol's or anchor's uses, or, for file:<path>, the
-// anchors the file names with the other places that name them (led by what its last edit left
-// stale).
+// GraphUsages answers graph/usages: a symbol's or anchor's uses, or, for file:<path>, the files
+// that import it and the anchors it names with the other places that name them (led by what its
+// last edit left stale).
 func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (protocol.GraphUsagesResult, error) {
 	a := graphask.Ask{Off: off(p.Fresh)}
 	if f, ok := strings.CutPrefix(p.Query, "file:"); ok {
@@ -136,17 +139,21 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	g := v.Graph
 	if f, ok := strings.CutPrefix(p.Query, "file:"); ok {
 		f = rel(v.Root, lineSuffix().ReplaceAllString(f, ""))
-		a := query.FileAnchors(g, f)
+		a := query.FileUsages(g, f)
+		if v.MovesFile != nil && a.Code && v.MovesFile(f) {
+			a.Move = callform.CLI.MoveFile(graph.FileID(f), "")
+		}
 		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(a.Tally), Coverage: coverage(a.Coverage), Complete: a.Complete,
 			Text: v.lead(a.Text(p.Budget))}
 		out.Note, out.GraphAnswerTier = v.answer(a.Coverage)
 		if n, ok := g.Node(graph.FileID(f)); ok {
 			out.Targets = []protocol.GraphSymbol{Sym(n)}
 		}
-		for _, row := range a.Rows {
-			for _, e := range row.Others {
-				out.Sites = append(out.Sites, site(e))
-			}
+		if a.Package.ID != "" {
+			out.Targets = append(out.Targets, Sym(a.Package))
+		}
+		for _, e := range a.Sites() {
+			out.Sites = append(out.Sites, site(e))
 		}
 		if r.Stale != nil {
 			if s := r.Stale(ctx, v.Root, f); s != "" {

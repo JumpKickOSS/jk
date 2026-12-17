@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **`usages file:<path>` says who imports the file** (`jk code usages`, `-O jsonl`, MCP
+  `usages`): the files that import it, re-export it, import what it declares or import its
+  package, counted by directory and by main and test sources, with their lines; the files that
+  use what it declares without an import; the rename that moves it and rewrites its importers,
+  where its pack moves files (TypeScript and JavaScript, Go, Java); then its anchors as before.
+  Nothing imports it: it says so. Nothing to delete.
 - **Fixed: a cached Java test could pass where `jk test --rerun` failed** (0.73.0 and earlier).
   Five ways: a test that found a file missing in its member (a failed open, an existence check, a
   listing) went on passing once the file was there; a file under `target/` a test read was never

@@ -23,8 +23,11 @@ A use marked (inferred) was matched by text and nothing checked it.
   env:TOKEN  1 definition, 1 use  app.env:1
     Cart.checkout()  a/Cart.x:7 (inferred)
 == usages {"address":"file:a/Cart.x:7"} (isError false)
+No file imports a/Cart.x.
+Not complete: anchors match by literal name; scripts and computed names are not searched; 1 of 1 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x; lines marked (inferred) or (ambiguous) were matched by name.
 a/Cart.x: 1 anchor, each with the other places that name it:
   L7 env:TOKEN: app.env:1
+Searched: 1 file that could use it (1 .x).
 == usages {"address":"Nope.nothing"} (isError false)
 No node matching 'Nope.nothing' found.
 == usages {"address":"Shop","token_budget":1} (isError false)

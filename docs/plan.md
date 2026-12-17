@@ -338,7 +338,7 @@ own `classifier` stays one word.
 tools/list is build, usages, rename, signature, skill, call: `signature` is called by its own name,
 as rename is, and `call`/`skill` reach the rest (move, find, read, …). `signature` is listed only
 to a session pinned to a project whose packs change parameters (`Catalog.Default(project)`), so
-any other pays the 2,599 bytes it paid before. Its card says the request
+any other pays the 2,604 bytes it pays without it. Its card says the request
 form in a neutral line (`"name: T <- arg"`, which every language reads since a parameter in another
 language's form is), an example, several addresses and what the answer says. `AGENTS.md`'s section
 is one line per operation with its call (the CLI's in parentheses), signature's in the task's
@@ -2601,6 +2601,17 @@ and `usages file:` list a whole file's anchors), `query`, which already lists an
 and edges, and the host agent's own Read, Grep and Edit, which jk sees only through a pre-tool hook
 (`internal/agents`), so no result of theirs passes through jk. Cost: `e2e/BENCH.md`, "Anchors in
 read".
+
+**A file's importers** (branch `tk-usages-file`, JK-VH2KK; `internal/graph/query` `FileUsages`).
+Done: `usages file:<path>` (jk code, its `-O jsonl` sites, MCP) first lists the files that import
+the file, from the graph's neutral edges: an `import` or `exports` edge to the file (a module
+specifier), to a declaration in it, or to the declared module its declarations are in (a
+package imported whole, said as such); then the files that use its declarations without one;
+then, where the pack that takes the file says what moving it edits (`RefactorFileMoves.Edits`),
+the rename that moves it; then its anchors. TypeScript and JavaScript (relative specifiers and
+re-exports), Go (the package's importers) and Java (imports of its types, its package's other
+files as uses) have the edges; no Python extractor reads imports yet, and the syntactic tier
+reads only relative specifiers as file edges.
 
 **Java exact facts** (branch `java-facts`, Java side `wip/pack-graph`; `e2e/BENCH.md`, "Java exact
 graph facts"). Done:

@@ -92,9 +92,9 @@ From `internal/mcp/tools/testdata/sizes.txt` (a test fixture; \* is on the defau
 | outdated | 339 | | signature\* | 722 (698 as listed, pinned) |
 | | | | code | 1,012 |
 
-The default `tools/list` is 3,226 bytes pinned to a project that lists `signature`, 2,599 bytes
-without it (2,527 pinned); every tool together 15,449 bytes. As the
-fixture wires jkd (31 tools), all of them are 14,021 bytes and the instructions 925 bytes (891
+The default `tools/list` is 3,231 bytes pinned to a project that lists `signature`, 2,604 bytes
+without it (2,532 pinned); every tool together 15,454 bytes. As the
+fixture wires jkd (31 tools), all of them are 14,026 bytes and the instructions 925 bytes (891
 pinned; 106 in a project whose `AGENTS.md` holds jk's section).
 
 ## Safe edits: `base_sha` and `new_sha`

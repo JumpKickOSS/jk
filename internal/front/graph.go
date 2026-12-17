@@ -110,6 +110,7 @@ func (g *graphs) reader() graphapi.Reader {
 		Graph: func(ctx context.Context, dir string, env map[string]string) (graphapi.View, error) {
 			v, err := g.view(ctx, dir, env)
 			return graphapi.View{Graph: v.Graph, Root: v.Root, Note: v.Note, Lead: v.Lead, Tier: answerTier(v),
+				MovesFile: func(file string) bool { return g.movesFile(ctx, dir, file) },
 				For: func(c graph.Coverage) (string, protocol.GraphAnswerTier) {
 					a := v.For(c)
 					a.Lead = v.Lead // the freshener's, said of this view
@@ -140,8 +141,16 @@ func (g *graphs) Graph(ctx context.Context, dir string) (tools.GraphView, error)
 		return tools.GraphView{}, err
 	}
 	return tools.GraphView{Graph: v.Graph, Root: v.Root, Note: v.Note, Lead: v.Lead, Tier: v.Tier, Aliases: aliases, Search: v.Search,
-		For:   func(c graph.Coverage) string { return v.For(c).Note },
-		Stale: func(file string) string { return g.stale(ctx, v.Root, file) }}, nil
+		For:       func(c graph.Coverage) string { return v.For(c).Note },
+		Stale:     func(file string) string { return g.stale(ctx, v.Root, file) },
+		MovesFile: func(file string) bool { return g.movesFile(ctx, dir, file) }}, nil
+}
+
+// movesFile reports whether a rename of the workspace file p moves it and rewrites its
+// importers: a pack of its member takes it and says what moving it edits.
+func (g *graphs) movesFile(ctx context.Context, dir, p string) bool {
+	own, err := g.svc.OwnerOf(ctx, dir, p)
+	return err == nil && own.Pack != "" && own.Rules != nil && own.Rules.FileMoves != nil && own.Rules.FileMoves.Edits
 }
 
 func ms(t time.Time) int64 {

@@ -2348,13 +2348,23 @@ func (r AnchorsResult) Text(budget int) string {
 		return fmt.Sprintf("No file %s in the graph.", r.Path)
 	}
 	if len(r.Rows) == 0 {
-		return fmt.Sprintf("No anchor in %s: no route, SQL table or column, config key, environment variable, port, image, service, CI job or page global is named there.", r.Path)
+		return noAnchorText(r.Path)
 	}
+	return graph.CutLines(r.lines(), budgetOr(budget), "Raise the budget, or ask for one anchor's usages.")
+}
+
+// noAnchorText says a file names no anchor.
+func noAnchorText(p string) string {
+	return fmt.Sprintf("No anchor in %s: no route, SQL table or column, config key, environment variable, port, image, service, CI job or page global is named there.", p)
+}
+
+// lines are the anchors' head and rows.
+func (r AnchorsResult) lines() []string {
 	lines := []string{fmt.Sprintf("%s: %s, each with the other places that name it:", r.Path, count(len(r.Rows), "anchor"))}
 	for _, row := range r.Rows {
 		lines = append(lines, "  "+row.text())
 	}
-	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or ask for one anchor's usages.")
+	return lines
 }
 
 // TestPath reports whether the file at p is a test source by its path, as most build layouts

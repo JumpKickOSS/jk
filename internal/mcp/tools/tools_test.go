@@ -76,8 +76,12 @@ var (
 	listingCeiling = mcptest.Ceiling{Limit: 3_522, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
-	// signature joined the list.
-	listingWithoutSignature = 2_599
+	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
+	// "file:<path> (importers, anchors)" (was "(its anchors)", less "a" before "symbol id"):
+	// a file's usages name its importers, which an agent moving a TypeScript file on the agent
+	// bench (ts1-move, 0.73.0) grepped for instead (39k characters), set on the owner's
+	// coordinator's word (JK-VH2KK).
+	listingWithoutSignature = 2_604
 	// instructionsCeiling is initialize's instructions, the playbook every host shows. Raised
 	// from 1,000 by the 30 bytes the signature line (84 bytes, where the tool changes the pinned
 	// project's functions) takes past the headroom, on the owner's coordinator's word (906 to 990).

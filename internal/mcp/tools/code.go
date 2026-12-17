@@ -126,7 +126,7 @@ func withNote(text string, v GraphView, c *graph.Coverage) mcp.Result {
 
 const usagesDescription = "Who calls or uses address, at file:line, and whether that is complete; transitive=true: all that reach it. Call it before any search."
 
-const addressDescription = "Type.method, Type.field, Type, a symbol id, file:<path> (its anchors), or an anchor, for uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind."
+const addressDescription = "Type.method, Type.field, Type, symbol id, file:<path> (importers, anchors), or an anchor, for uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind."
 
 func (s *Set) usagesTool() mcp.Tool {
 	spec := mcp.Spec{Name: "usages", Description: usagesDescription, ReadOnly: true,
@@ -147,7 +147,7 @@ func (s *Set) usagesTool() mcp.Tool {
 		if stop != nil || err != nil {
 			return deref(stop), err
 		}
-		text, cov := usagesText(v.Graph, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), usagesBudget(c), callform.Of(ctx))
+		text, cov := usagesText(v, address, c.Flag("transitive"), c.Count("max_hops", defaultMaxHops, 1, 50), usagesBudget(c), callform.Of(ctx))
 		if p, ok := strings.CutPrefix(address, "file:"); ok && v.Stale != nil {
 			if lead := v.Stale(lineSuffix().ReplaceAllString(p, "")); lead != "" {
 				text = withNewline(lead) + text
@@ -160,12 +160,17 @@ func (s *Set) usagesTool() mcp.Tool {
 // lineSuffix is a trailing ":<line>" on a file address.
 var lineSuffix = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`:\d+$`) })
 
-// usagesText answers usages for address: a file's anchors, a kind's anchors,
+// usagesText answers usages for address: a file's importers and anchors, a kind's anchors,
 // everything that reaches it, or its uses; with the coverage it rests on (nil for a kind's
 // anchors). The calls it names are in form.
-func usagesText(g *graph.Graph, address string, transitive bool, maxHops, budget int, form callform.Form) (string, *graph.Coverage) {
+func usagesText(v GraphView, address string, transitive bool, maxHops, budget int, form callform.Form) (string, *graph.Coverage) {
+	g := v.Graph
 	if p, ok := strings.CutPrefix(address, "file:"); ok {
-		r := query.FileAnchors(g, lineSuffix().ReplaceAllString(p, ""))
+		p = lineSuffix().ReplaceAllString(p, "")
+		r := query.FileUsages(g, p)
+		if v.MovesFile != nil && r.Code && v.MovesFile(p) {
+			r.Move = form.MoveFile(graph.FileID(p), "")
+		}
 		return r.Text(budget), &r.Coverage
 	}
 	if k, ok := query.Listing(g, address); ok {
@@ -909,7 +914,7 @@ func (s *Set) notAvailable(ctx context.Context, c *mcp.Call, name string, req Re
 	if err != nil || v.Graph == nil {
 		return mcp.ErrorText(text + " Make the edit by hand.\n")
 	}
-	uses, _ := usagesText(v.Graph, req.Address, false, defaultMaxHops, defaultTokenBudget, callform.Of(ctx))
+	uses, _ := usagesText(GraphView{Graph: v.Graph}, req.Address, false, defaultMaxHops, defaultTokenBudget, callform.Of(ctx))
 	return mcp.ErrorText(text + " Edit these by hand:\n\n" + uses + "\n")
 }
 
