@@ -402,6 +402,81 @@ func TestRuns(t *testing.T) {
 	}
 }
 
+// TestGoRedRerunHoldsTheKeyRed: a jk test --rerun or -F that goes red under the key a pass was
+// kept under holds that key red: the next jk test runs the tests (past go's own test cache too,
+// which still holds the pass) rather than answering green, until a run of them passes, whose
+// result is kept again. The test fails while a file outside the module exists, which neither
+// go's cache nor jk's key checks.
+func TestGoRedRerunHoldsTheKeyRed(t *testing.T) {
+	parallel(t, generalSlots)
+	for _, ask := range []string{"--rerun", "-F"} {
+		t.Run(ask, func(t *testing.T) {
+			e := newEnv(t)
+			dir := filepath.Join(t.TempDir(), "red")
+			runs := filepath.Join(t.TempDir(), "runs.txt")
+			rain := filepath.Join(t.TempDir(), "rain")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "go.mod"), "module example.com/red\n\ngo 1.25\n")
+			write(t, filepath.Join(dir, "red_test.go"), `package red
+
+import (
+	"os"
+	"testing"
+)
+
+func TestDry(t *testing.T) {
+	f, err := os.OpenFile(`+"`"+runs+"`"+`, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	_, _ = f.WriteString("ran\n")
+	if _, err := os.Stat(`+"`"+rain+"`"+`); err == nil {
+		t.Fatal("it rained")
+	}
+}
+`)
+			count := func() int {
+				b, _ := os.ReadFile(runs)
+				return strings.Count(string(b), "ran\n")
+			}
+			want := 0
+			for _, c := range []struct {
+				args []string
+				rain bool
+				code int
+				ran  bool
+			}{
+				{[]string{"test"}, false, 0, true},
+				{[]string{"test"}, false, 0, false}, // replayed
+				{[]string{"test", ask}, true, 4, true},
+				{[]string{"test"}, true, 4, true}, // the key is red: not replayed, and not go's "(cached)"
+				{[]string{"test"}, true, 4, true},
+				{[]string{"test"}, false, 0, true}, // a run of them passes
+				{[]string{"test"}, false, 0, false},
+			} {
+				if c.rain {
+					write(t, rain, "")
+				} else if err := os.Remove(rain); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				r := e.jk(dir, append([]string{"-O", "jsonl"}, c.args...)...)
+				if r.code != c.code {
+					t.Fatalf("jk %v (rain %v): exit %d, want %d\n%s", c.args, c.rain, r.code, c.code, r)
+				}
+				if c.ran {
+					want++
+				}
+				if got := count(); got != want {
+					t.Fatalf("after jk %v (rain %v): the test ran %d times, want %d", c.args, c.rain, got, want)
+				}
+			}
+		})
+	}
+}
+
 // slowestShape reports whether a slowest-tests line holds a non-empty list of containers, each
 // with a member, a container and a duration.
 func slowestShape(ev map[string]any) bool {

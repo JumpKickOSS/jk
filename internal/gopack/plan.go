@@ -645,6 +645,15 @@ func (pc *planCtx) env(target *protocol.Platform) map[string]string {
 	return env
 }
 
+// freshTestEnv is the test step's environment when jk asks its tests to run (jk test --rerun, -F,
+// a key whose last run went red): -count=1 in GOFLAGS makes go skip its test cache, which would
+// otherwise answer "(cached)" for a package whose test binary did not change. First in GOFLAGS,
+// so a -count of the caller's there or on the command line wins. Not key material: the run is
+// the plain step's, so a red one holds its key red and a green one is kept as its result.
+func (pc *planCtx) freshTestEnv() map[string]string {
+	return map[string]string{"GOFLAGS": strings.Join(append([]string{"-count=1"}, pc.goFlags()...), " ")}
+}
+
 func goArgv(args ...string) []string { return append([]string{"${toolchain}/bin/go"}, args...) }
 
 // testArgv runs go test with args under jk gotest (testwatch), which takes a package's test binary
@@ -974,15 +983,6 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 			extra = append(extra, protocol.KeyItem{Name: "run", Value: str(r)})
 		}
 	}
-	// jk test --rerun and -F run the tests: jk's executor skips its own record of the step, and
-	// -count=1 makes go skip its test cache too, which would otherwise answer "(cached)" for a
-	// package whose test binary did not change. Before the request's flags, so a -count of the
-	// caller's wins. Such a run is keyed apart and never kept, as any -count run.
-	rerun := pc.request != nil && (pc.request.RerunTests || pc.request.Force)
-	if rerun {
-		args = append(args, "-count=1")
-		extra = append(extra, protocol.KeyItem{Name: "count", Value: str("1")})
-	}
 	if len(pc.req.TestFlags) > 0 {
 		args = append(args, pc.req.TestFlags...)
 		extra = append(extra, protocol.KeyItem{Name: "testFlags", Value: str(strings.Join(pc.req.TestFlags, " "))})
@@ -995,7 +995,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		label = fmt.Sprintf("test (%d packages)", len(tested))
 	}
 	var cacheable *bool
-	if rerun || !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
+	if !testFlagsCacheable(pc.req.TestFlags) || !testFlagsCacheable(pc.goFlags()) {
 		no := false
 		cacheable = &no
 	}
@@ -1004,7 +1004,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
 		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
-		Tests:     &protocol.TestReporting{Results: "native"},
+		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
 		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.env(nil))},
 		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},

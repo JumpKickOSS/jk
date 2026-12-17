@@ -1492,6 +1492,11 @@ type Cost struct {
 // native (its Reports carry them).
 type TestReporting struct {
 	Results string `json:"results"` // neutral, native
+	// FreshEnv is environment an exec's process gets over its own when its tests must run
+	// whatever the tool's own result cache holds: jk test --rerun, -F, and a run under a key
+	// whose last run went red. It is not key material: such a run is the action's own, kept under
+	// its key.
+	FreshEnv map[string]string `json:"freshEnv,omitempty"`
 }
 
 // TestTimes is the file ${testTimes} names: what each of the member's outermost test containers

@@ -738,19 +738,20 @@ func TestTestStepReplays(t *testing.T) {
 	}
 }
 
-// TestTestStepRerun: jk test --rerun and -F run the tests, so go must not answer them from its
-// own test cache: the step runs go test -count=1 (before the request's own flags, whose -count
-// wins), keys it, and is never kept; a plain request keeps go's cache and the step replayable.
+// TestTestStepRerun: jk test --rerun and -F plan the plain step, under its key and kept as its
+// result; when jkd asks the tests to run (those, or a key gone red), the step's FreshEnv puts
+// -count=1 first in GOFLAGS so go does not answer them from its own test cache, and a -count of
+// the caller's wins. The caller's own -count is go's "run them again" and is never kept.
 func TestTestStepRerun(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		req   *protocol.BuildRequest
-		rerun bool
+		name string
+		req  *protocol.BuildRequest
+		kept bool
 	}{
-		{"plain", nil, false},
+		{"plain", nil, true},
 		{"--rerun", &protocol.BuildRequest{RerunTests: true}, true},
 		{"-F", &protocol.BuildRequest{Force: true}, true},
-		{"--rerun with its own -count", &protocol.BuildRequest{RerunTests: true, Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-count=3"]}`)}}, true},
+		{"--rerun with its own -count", &protocol.BuildRequest{RerunTests: true, Packs: map[string]json.RawMessage{PackName: json.RawMessage(`{"testFlags":["-count=3"]}`)}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			res, _ := planFixture(t, "test", c.req, "")
@@ -758,23 +759,17 @@ func TestTestStepRerun(t *testing.T) {
 			if a == nil {
 				t.Fatal("no test action")
 			}
-			argv := a.Run.Exec.Argv
-			at := slices.Index(argv, "-count=1")
-			if (at >= 0) != c.rerun {
-				t.Errorf("argv %q: -count=1 %v, want %v", argv, at >= 0, c.rerun)
+			if argv := a.Run.Exec.Argv; slices.Contains(argv, "-count=1") {
+				t.Errorf("argv %q: -count=1 is jkd's to add", argv)
 			}
-			if own := slices.Index(argv, "-count=3"); own >= 0 && own < at {
-				t.Errorf("argv %q: the request's -count comes before jk's", argv)
+			if a.Tests == nil || !strings.HasPrefix(a.Tests.FreshEnv["GOFLAGS"], "-count=1") {
+				t.Errorf("fresh env %+v: want GOFLAGS led by -count=1", a.Tests)
 			}
-			keyed := slices.ContainsFunc(a.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "count" })
-			if keyed != c.rerun {
-				t.Errorf("count keyed %v, want %v: %+v", keyed, c.rerun, a.Key.Material)
+			if slices.ContainsFunc(a.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "count" }) {
+				t.Errorf("count keyed: %+v", a.Key.Material)
 			}
-			if kept := a.Cacheable == nil || *a.Cacheable; kept == c.rerun {
-				t.Errorf("replayable %v, want %v", kept, !c.rerun)
-			}
-			if b := actionByID(res, "planmod:go:build"); b != nil && slices.Contains(b.Run.Exec.Argv, "-count=1") {
-				t.Errorf("the build step got -count=1: %q", b.Run.Exec.Argv)
+			if kept := a.Cacheable == nil || *a.Cacheable; kept != c.kept {
+				t.Errorf("replayable %v, want %v", kept, c.kept)
 			}
 		})
 	}

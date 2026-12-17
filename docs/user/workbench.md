@@ -141,8 +141,11 @@ in the workspace, under `$HOME` or a temporary directory), the network, the cloc
 process the test starts reads. The go command answers `(cached)` when only those changed, and jk
 does the same (`TestGoTestReplayAgreesWithGo`). The one place jk checks less than go is a test
 that opens a file under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
-`jk test --rerun` or `-F`: the step then runs `go test -count=1`, so go's cache answers nothing
-either, and the run is not kept for a replay (`TestGoRerunRunsTheTests`).
+`jk test --rerun` or `-F`: the step then runs with `-count=1` first in `GOFLAGS`, so go's cache
+answers nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
+a pass is kept for a replay, and a failure holds the key red, so the next `jk test` runs the tests
+the same way rather than answering from either cache, until they pass
+(`TestGoRedRerunHoldsTheKeyRed`).
 
 So a Go test's verdict is keyed on its test binary (what its packages compile and embed), the
 environment, and what the test process itself opens or stats inside the module. A test that

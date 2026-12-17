@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **Fixed: a Go `jk test --rerun` or `-F` that failed let the next `jk test` pass** (0.73.0 and
+  earlier). The run was keyed apart and never recorded under the step's key, so the next `jk test`
+  answered from jk's record of the last pass, and past that from go's own `(cached)`. It now runs
+  under the step's key (`-count=1` goes in `GOFLAGS`, which is not keyed): a failure holds the key
+  red and the next `jk test` runs the tests past go's cache too, until they pass; a pass is kept.
+  Nothing to delete.
 - **Fixed: a red Java test suite could go green without what failed passing** (0.70.0 through
   0.73.0). Run again with nothing changed, a red suite left out the classes that had passed and
   ran the failed ones alone, so a class failing on what another left in its JVM (a system

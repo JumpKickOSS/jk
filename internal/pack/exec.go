@@ -542,6 +542,10 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			return err
 		}
 		prev = readLedger(x.m.cfg.StateRoot, key)
+		// Asked to run them, or red under this key: a tool's own cache must not answer them.
+		x.mu.Lock()
+		p.fresh = x.opts.RerunTests || x.opts.Force || len(prev.Failed) > 0
+		x.mu.Unlock()
 		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
 		defer watch.spill.remove()
 		ev.sink = watch
@@ -569,8 +573,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 	}
 	// The key the result is kept under: the stable one, or the one what the run read gives.
-	final, unkept := stable, ""
+	final, unkept, settled := stable, "", false
 	if !p.reads.Empty() && cacheable(pa) && p.uncacheable == "" && ctx.Err() == nil {
+		settled = true
 		final, unkept = x.settleReads(pa, stable, p.reads, start)
 		x.mu.Lock()
 		if unkept == "" {
@@ -583,7 +588,10 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	quarantined := false
 	if watch != nil && ctx.Err() == nil {
 		replayLedger(ev.sink, ev.ref, x.m.cfg.StateRoot, key, prev, p.leftOut, false)
-		if key != "" {
+		// The ledger goes under the key the run's own reads give; a run whose reads were not
+		// settled (a red one its pack would not keep) keeps the key the next run looks up, so
+		// what failed in it holds that key red.
+		if key != "" && settled {
 			key = ""
 			if unkept == "" {
 				key = final.Key.String()
@@ -673,6 +681,7 @@ type prepared struct {
 	spec    action.Spec
 	inputs  []protocol.MaterialInput
 	env     map[string]string   // env inputs: name to value
+	fresh   bool                // its tests run whatever a tool's own cache holds (TestReporting.FreshEnv)
 	envIn   []string            // every env input's name, set or unset
 	unset   []string            // env inputs keyed as unset
 	byName  map[string][]string // input name or role to paths, for ${input:...}
@@ -1793,6 +1802,11 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	for k, v := range p.env {
 		env[k] = v
+	}
+	if p.fresh && pa.Tests != nil {
+		for k, v := range pa.Tests.FreshEnv {
+			env[k] = sub(v)
+		}
 	}
 	vals := launchVals{memoryBytes: mem, platform: x.m.cfg.Platform}
 	dir := pa.Dir
