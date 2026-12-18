@@ -283,6 +283,9 @@ func newEnv(t *testing.T) *env {
 	}
 	e.vars = append(e.vars,
 		"JK_HOME="+e.home,
+		// A jk built with the jke2e tag (the fixture site's releases) runs only with JK_HOME and
+		// the user's home under this (internal/daemoncmd/hooks_jke2e.go).
+		"JK_E2E_TMP="+tmp,
 
 		"GOCACHE="+gocache,
 		"GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=", "GONOSUMDB=", "GOSUMDB=off",
@@ -715,6 +718,20 @@ func (r result) String() string {
 func (e *env) jk(dir string, args ...string) result {
 	e.t.Helper()
 	return e.run(dir, nil, filepath.Join(bin, exe("jk")), args...)
+}
+
+// command is name with args as a child of this test: in dir, with the test's environment and
+// extra, checked (checkEnv: JK_HOME and HOME the test's own, nothing naming the owner's). Every
+// process a test starts by hand goes through it.
+func (e *env) command(ctx context.Context, dir string, extra []string, name string, args ...string) *exec.Cmd {
+	e.t.Helper()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(append([]string{}, e.vars...), extra...)
+	if err := e.checkEnv(cmd.Env); err != nil {
+		e.t.Fatalf("%s %v: %v", name, args, err)
+	}
+	return cmd
 }
 
 func (e *env) run(dir string, extra []string, name string, args ...string) result {

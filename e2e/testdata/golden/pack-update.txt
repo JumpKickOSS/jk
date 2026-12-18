@@ -8,12 +8,14 @@ jk: + Pack > the fakep pack 2.0.0 is installed
 == pipe: jk self update
 exit 0
 -- stdout
-
 jk: * Download > jk 2.0.1: <SIZE> from 127.0.0.1:<PORT>
 jk: * Download > fakep pack 2.0.1: <SIZE> from 127.0.0.1:<PORT>
 jk: + Download > fakep pack 2.0.1 <SIZE> - took <T>
 jk: + Update > Updated jk 2.0.0 -> 2.0.1
 
+-- stderr
+
+jk: ! Update > from <SITE> (JK_RELEASES_URL), trusting 1 key(s) of JK_RELEASE_KEYS
 == plain: jk pack list --no-ansi
 exit 0
 -- stdout
@@ -24,7 +26,6 @@ exit 0
 == pipe: jk self update -v
 exit 0
 -- stdout
-
 jk: * Download > jk 2.0.2: <SIZE> from 127.0.0.1:<PORT>
 jk: * Download > fakep pack 2.0.2: <SIZE> from 127.0.0.1:<PORT>
 jk: + Download > fakep pack 2.0.2 <SIZE> - took <T>
@@ -32,3 +33,6 @@ jk: + Download > fakep pack 2.0.2 <SIZE> - took <T>
 removed the pack payload fakep 2.0.0
 jk: + Update > Updated jk 2.0.1 -> 2.0.2
 
+-- stderr
+
+jk: ! Update > from <SITE> (JK_RELEASES_URL), trusting 1 key(s) of JK_RELEASE_KEYS

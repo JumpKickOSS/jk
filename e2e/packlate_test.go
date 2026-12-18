@@ -51,7 +51,7 @@ func TestPackInstalledWhileTheDaemonRuns(t *testing.T) {
 // A release's jk records the packs it ships. Run with a home that lacks one (JK_HOME at a fresh
 // directory, the binary outside it, so no packs beside it either), a table named for that pack
 // says the pack is not installed and the command that installs it, and so does jk pack install of
-// it; the command does install it. A name the release does not ship reads as before.
+// it. A name the release does not ship reads as before.
 func TestReleaseNamesAPackTheHomeLacks(t *testing.T) {
 	parallel(t, generalSlots)
 	rel := sharedRelease(t)
@@ -62,7 +62,7 @@ func TestReleaseNamesAPackTheHomeLacks(t *testing.T) {
 	write(t, toml, "name = \"p\"\n\n[fakep]\n")
 
 	want := "[fakep]: the fakep pack is not installed (" + osfile.RealPath(e.home) + " has no " + filepath.Join("packs", "fakep") +
-		"); `jk self update 2.0.0` installs this jk's release, its packs with it"
+		"); `jk self update 2.0.0` installs this jk's release, its packs with it (the installer, for a jk outside a home)"
 	if r := e.run(dir, nil, rel.stamped, "--no-ansi", "build"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, want) {
 		t.Errorf("a table named for a pack the release ships and the home lacks: want %q: %s", want, r)
 	}
@@ -75,13 +75,14 @@ func TestReleaseNamesAPackTheHomeLacks(t *testing.T) {
 		t.Errorf("a table the release ships no pack for: %s", r)
 	}
 
-	// What the message names installs the pack.
+	// This jk is installed in no home, so it changes none: jk self update names the installer, and
+	// installs nothing into the home JK_HOME names.
 	site := rel.site(t, "2.0.0")
 	rel.latest(t, site, "2.0.0", 0)
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer srv.Close()
-	if r := e.run(dir, []string{"JK_RELEASES_URL=" + srv.URL}, rel.stamped, "--no-ansi", "self", "update", "2.0.0"); r.code != 0 ||
-		!fileExists(filepath.Join(e.home, "packs", "fakep", "pack.json")) {
-		t.Errorf("jk self update 2.0.0 left no %s: %s", filepath.Join(e.home, "packs", "fakep"), r)
+	if r := e.run(dir, []string{"JK_RELEASES_URL=" + srv.URL}, rel.stamped, "--no-ansi", "self", "update", "2.0.0"); r.code == 0 ||
+		!strings.Contains(r.stdout+r.stderr, "the installer installs into a home") || fileExists(filepath.Join(e.home, "packs", "fakep")) {
+		t.Errorf("jk self update 2.0.0 from a jk in no home: %s", r)
 	}
 }

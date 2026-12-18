@@ -128,7 +128,9 @@ func TestSelfUpdate(t *testing.T) {
 		g.check()
 	}
 
-	if r := e.run(t.TempDir(), env, jk, "self", "rollback"); r.code != 0 || !strings.Contains(strings.ReplaceAll(r.stdout, "->", "→"), "2.0.2 → 2.0.1") {
+	// The key that is not built in is said as a warning, which -q keeps: a person must know whose
+	// signature made a version current.
+	if r := e.run(t.TempDir(), env, jk, "-q", "self", "rollback"); r.code != 0 || !strings.Contains(r.stderr, "trusting 1 key(s) of JK_RELEASE_KEYS") {
 		t.Fatalf("self rollback: %s", r)
 	}
 	if r := e.run(t.TempDir(), env, jk, "--version"); strings.TrimSpace(r.stdout) != "jk 2.0.1" {

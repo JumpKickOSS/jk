@@ -90,6 +90,10 @@ type releaseSite struct {
 
 var releaseVersions = []string{"2.0.0", "2.0.1", "2.0.2"}
 
+// badRelease is a release of the shared site built to fail: its daemon refuses to start (build tag
+// jkfailstart), for the background update's trial. Only the sites that ask for it serve it.
+const badRelease = "2.0.3"
+
 var (
 	releaseOnce  sync.Once
 	releaseBuilt *releaseSite
@@ -139,13 +143,19 @@ func buildRelease() (*releaseSite, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i, v := range releaseVersions {
+	for i, v := range append(slices.Clone(releaseVersions), badRelease) {
 		plats := [][2]string{host}
 		if i == 0 {
 			plats = s.plats
 		}
+		// Test releases: the update's interval from JKD_UPDATE_EVERY (jke2e), and the bad one's
+		// daemon refusing to start (jkfailstart).
+		tags := []string{"jke2e"}
+		if v == badRelease {
+			tags = append(tags, "jkfailstart")
+		}
 		if _, err := dist.Build(context.Background(), dist.Options{Root: root, Version: v, Out: s.dir, Platforms: plats,
-			Packs: []string{fake, fakep}, AllowDirty: true, Epoch: time.Unix(1795000000, 0)}); err != nil {
+			Packs: []string{fake, fakep}, AllowDirty: true, Epoch: time.Unix(1795000000, 0), Tags: tags}); err != nil {
 			return nil, err
 		}
 		if err := dist.Sign(s.dir, v, priv, false, time.Time{}); err != nil {
@@ -172,7 +182,7 @@ func buildRelease() (*releaseSite, error) {
 
 // issued is version v's issue time.
 func (s *releaseSite) issued(v string) time.Time {
-	return s.t0.Add(time.Duration(slices.Index(releaseVersions, v)) * time.Minute)
+	return s.t0.Add(time.Duration(slices.Index(append(slices.Clone(releaseVersions), badRelease), v)) * time.Minute)
 }
 
 // site is a copy of the release for t to serve and change: versions (every one when none is
@@ -242,11 +252,18 @@ func TestReleasePipeline(t *testing.T) {
 		if fileExists(filepath.Join(v, "packs", "fake", "build-only")) || fileExists(filepath.Join(v, "packs", "fake", "dist.toml")) {
 			t.Error("the release ships a pack file its dist.toml does not name")
 		}
-		if !fileExists(filepath.Join(e.home, "packs", "fake", "pack.json")) || !fileExists(filepath.Join(e.home, "bin", exeName)) {
-			t.Error("the home has no bin or packs")
-		}
-		if st := release.State(e.home); st.Current != "2.0.0" {
-			t.Errorf("state %+v", st)
+		if !run {
+			// Another platform's build is unpacked, not made current: that machine's jk does it.
+			if fileExists(filepath.Join(e.home, "bin", exeName)) || release.State(e.home).Current != "" {
+				t.Errorf("another platform's build was made current here: %+v", release.State(e.home))
+			}
+		} else {
+			if !fileExists(filepath.Join(e.home, "packs", "fake", "pack.json")) || !fileExists(filepath.Join(e.home, "bin", exeName)) {
+				t.Error("the home has no bin or packs")
+			}
+			if st := release.State(e.home); st.Current != "2.0.0" {
+				t.Errorf("state %+v", st)
+			}
 		}
 		// The payload pack: its stub in the release, its lib/ in an archive of its own.
 		if !fileExists(filepath.Join(v, "packs", "fakep", "payload.json")) || fileExists(filepath.Join(v, "packs", "fakep", "lib")) {
@@ -317,20 +334,22 @@ func TestReleasePipeline(t *testing.T) {
 			!fileExists(filepath.Join(ew.home, "pack-payloads", "fakep", "2.0.0", "lib", "a.txt")) {
 			t.Errorf("install.ps1 with fakep: %s", r)
 		}
-		// The Windows .zip: everything but running jk.exe, which this host cannot.
+		// The Windows .zip: unpacked and recorded; jk.exe, which this host cannot run, makes it
+		// current on its own machine.
 		w := newEnv(t)
 		if r := w.run(t.TempDir(), append(psEnv, append(good, "JK_VERSION=2.0.0", "JK_INSTALL_PLATFORM=windows/amd64")...),
 			ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 {
 			t.Fatalf("install.ps1 windows/amd64: %s", r)
 		}
 		installed(w, "jk.exe", false)
-		// A second install of the same version keeps the first's file aside and the state.
+		// A second install of the same archive keeps the first's files.
+		first, _ := os.Stat(filepath.Join(w.home, "versions", "2.0.0", "bin", "jk.exe"))
 		if r := w.run(t.TempDir(), append(psEnv, append(good, "JK_INSTALL_PLATFORM=windows/amd64")...),
-			ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 {
+			ps, "-NoProfile", "-NonInteractive", "-File", script); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "self activate 2.0.0") {
 			t.Fatalf("install.ps1 again: %s", r)
 		}
-		if !fileExists(filepath.Join(w.home, "bin", "jk.exe.old")) {
-			t.Error("the second install did not move the first jk.exe aside")
+		if again, err := os.Stat(filepath.Join(w.home, "versions", "2.0.0", "bin", "jk.exe")); err != nil || first == nil || !os.SameFile(first, again) {
+			t.Error("the second install of the same archive replaced the first's files")
 		}
 		// Refusals: an untrusted key, a tampered SHA256SUMS, no key given.
 		other, _, _ := ed25519.GenerateKey(rand.Reader)
