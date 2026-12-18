@@ -99,7 +99,7 @@ func TestFormCheck(t *testing.T) {
 			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and jk " + version + ", which an older jk updated to and ran again for it, reads form " + strconv.Itoa(cur) + " at most"},
 		{name: "another form's rerun mark does not block", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next + 1), wantRerun: true},
 		{name: "on CI a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"CI": "true"}, wantCode: tui.ExitConfig, noUpdate: true,
-			wantOut: "jk fetches no release by itself here: CI=true. Pin a jk that reads form " + strconv.Itoa(next) + " in the pipeline", wantNo: "turn updates on"},
+			wantOut: "jk fetches no release by itself here: CI=true. Install jk in the pipeline with its installer, which then runs the release that reads form " + strconv.Itoa(next), wantNo: "turn updates on"},
 		{name: "with updates off a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"JK_AUTO_UPDATE": "0"}, wantCode: tui.ExitConfig, noUpdate: true,
 			wantOut: "auto-update is off (JK_AUTO_UPDATE). Install a jk that reads form " + strconv.Itoa(next) + " (jk self update does), or turn updates on", wantNo: "CI"},
 		{name: "with updates off in config.toml a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, config: "[config]\nauto-update = false\n", wantCode: tui.ExitConfig, noUpdate: true,
@@ -171,6 +171,100 @@ func TestFormCheck(t *testing.T) {
 			}
 			if tc.wantCode == tui.ExitConfig && (!strings.Contains(all, release.FormCode) && !strings.Contains(all, "Core:form") || strings.Contains(all, "Form >")) {
 				t.Errorf("the refusal is not the job's diagnostic (%s):\n%s", release.FormCode, all)
+			}
+		})
+	}
+}
+
+// Where jk may not write the project's files, a form this jk does not read is the chosen
+// release's to run (docs/design/project-form.md, "In CI the project chooses the jk"): fetched only
+// in CI and online, said in one notice line, run with the re-run's guard; each refusal is one
+// error coded core:form, exit 2.
+func TestFormSelect(t *testing.T) {
+	next := release.Form + 1
+	for _, tc := range []struct {
+		name        string
+		env         map[string]string
+		rerunOf     string
+		jsonl       bool
+		choose      error // the fake choice's error
+		wantFetch   bool
+		wantNoFetch string
+		wantChoose  bool
+		wantRerun   bool
+		wantOut     string // in stderr (stdout under -O jsonl)
+	}{
+		{name: "CI fetches and runs the chosen release", env: map[string]string{"CI": "true"}, wantChoose: true, wantFetch: true, wantRerun: true,
+			wantOut: "jk 9.8.7 runs this project (form " + strconv.Itoa(next) + "); installed " + version},
+		{name: "-O jsonl: the notice is a record on stdout", env: map[string]string{"CI": "1"}, jsonl: true, wantChoose: true, wantFetch: true, wantRerun: true,
+			wantOut: `"message":"jk 9.8.7 runs this project (form ` + strconv.Itoa(next) + `); installed ` + version + `"`},
+		{name: "CI offline fetches nothing", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true},
+		{name: "the off switch fetches nothing, on CI too", env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, wantChoose: true, wantNoFetch: "auto-update is off (JK_AUTO_UPDATE)", wantRerun: true},
+		{name: "a retired form", env: map[string]string{"CI": "true"}, wantChoose: true, wantFetch: true,
+			choose:  &release.RetiredError{Form: next, Since: time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)},
+			wantOut: "jk-lock.toml: form " + strconv.Itoa(next) + " is retired since 2027-01-02: run jk locally and commit the regenerated files"},
+		{name: "none installed where nothing is fetched names the release that would", env: map[string]string{"JK_AUTO_UPDATE": "0"}, wantChoose: true, wantNoFetch: "auto-update is off",
+			choose:  &release.FetchOffError{Form: next, Would: "9.8.7", Why: "auto-update is off (JK_AUTO_UPDATE)"},
+			wantOut: "jk fetches no release by itself here: auto-update is off (JK_AUTO_UPDATE). Install a jk that reads form " + strconv.Itoa(next) + " (jk self update does), or turn updates on, and run the command again (jk 9.8.7 reads form " + strconv.Itoa(next) + ")"},
+		{name: "no release reads it", env: map[string]string{"CI": "true"}, wantChoose: true, wantFetch: true,
+			choose:  &release.NoReaderError{Form: next, Checked: time.Now()},
+			wantOut: "no release writes form " + strconv.Itoa(next) + " yet (last checked just now)"},
+		{name: "the chosen jk does not read it either", env: map[string]string{"CI": "true"}, rerunOf: strconv.Itoa(next),
+			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and jk " + version + ", which was run for it in place of the installed jk, reads"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, wd := formProject(t, next, -1, true)
+			h := newHarness(t, tc.env)
+			h.c.getwd = func() (string, error) { return wd, nil }
+			h.c.formRerun = tc.rerunOf
+			h.c.formUpdate = func(context.Context, int) (protocol.UpdateResult, error) {
+				t.Error("frozen, the daemon was asked to update")
+				return protocol.UpdateResult{}, nil
+			}
+			chose := false
+			h.c.formChoose = func(_ context.Context, form int, fetch bool, noFetch string) (release.Selection, error) {
+				chose = true
+				if form != next || fetch != tc.wantFetch || !strings.Contains(noFetch, tc.wantNoFetch) || fetch && noFetch != "" {
+					t.Errorf("chose for form %d, fetch %v (%q); want %d, %v (%q)", form, fetch, noFetch, next, tc.wantFetch, tc.wantNoFetch)
+				}
+				return release.Selection{Version: "9.8.7", Exe: filepath.Join(t.TempDir(), "versions", "9.8.7", "bin", "jk")}, tc.choose
+			}
+			var rerun string
+			h.c.rerun = func(exe string, _ []string) error {
+				rerun = exe
+				if got := os.Getenv(formRerunVar); got != strconv.Itoa(next) {
+					t.Errorf("the run has %s=%q, want %d", formRerunVar, got, next)
+				}
+				return errors.New("not here")
+			}
+			argv := []string{"config"}
+			if tc.jsonl {
+				argv = []string{"-O", "jsonl", "config"}
+			}
+			code := h.run(argv...)
+			if code != tui.ExitConfig {
+				t.Fatalf("exit %d, want %d: %s%s", code, tui.ExitConfig, h.out.String(), h.err.String())
+			}
+			if chose != tc.wantChoose || (rerun != "") != tc.wantRerun || tc.wantRerun && !strings.HasSuffix(filepath.ToSlash(rerun), "versions/9.8.7/bin/jk") {
+				t.Errorf("chose %v, ran %q; want %v, %v", chose, rerun, tc.wantChoose, tc.wantRerun)
+			}
+			if tc.wantRerun && !strings.Contains(h.out.String()+h.err.String(), "running jk 9.8.7, which reads it, failed: not here") {
+				t.Errorf("a run that failed is not said:\n%s%s", h.out.String(), h.err.String())
+			}
+			where := h.err.String()
+			if tc.jsonl {
+				where = h.out.String()
+				if h.err.String() != "" {
+					t.Errorf("-O jsonl wrote stderr:\n%s", h.err.String())
+				}
+			} else if tc.wantRerun && h.out.String() != "" {
+				t.Errorf("stdout holds:\n%s", h.out.String())
+			}
+			if tc.wantOut != "" && !strings.Contains(where, tc.wantOut) {
+				t.Errorf("lacks %q:\n%s", tc.wantOut, where)
+			}
+			if v, ok := os.LookupEnv(formRerunVar); ok {
+				t.Errorf("%s=%s is left in this process's environment", formRerunVar, v)
 			}
 		})
 	}

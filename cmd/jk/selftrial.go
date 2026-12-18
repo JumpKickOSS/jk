@@ -251,7 +251,8 @@ func (c *client) stale() bool {
 var executable = os.Executable
 
 // updatesOffBy is the setting of this environment that turns the background update off ("" none):
-// JK_AUTO_UPDATE false, or CI set (release.CISet; until a CI selects its release by form, JK-92YQ9).
+// JK_AUTO_UPDATE false, or CI set (release.CISet: a CI's release is the project's form's, chosen per
+// invocation, never the background update's).
 func updatesOffBy(env func(string) string) string {
 	if v := env("JK_AUTO_UPDATE"); v != "" {
 		if on, ok := clientcfg.ParseBool(v); ok && !on {

@@ -116,8 +116,11 @@ type client struct {
 	// formUpdate stands in for the daemon's update for a project of form (tests); nil asks the
 	// daemon (updateForForm).
 	formUpdate func(ctx context.Context, form int) (protocol.UpdateResult, error)
+	// formChoose stands in for choosing the release that reads a project's form where jk may not
+	// write (tests); nil chooses from the home (chooseForForm).
+	formChoose func(ctx context.Context, form int, fetch bool, noFetch string) (release.Selection, error)
 	// formRerun is JK_FORM_RERUN as this process started with it (newClient takes it out of the
-	// environment): the form an older jk updated to this one for.
+	// environment): the form an older jk updated to this one for, or a frozen jk chose it for.
 	formRerun string
 
 	// journal stands in for the daemon's journal reads (tests); nil dials the daemon.

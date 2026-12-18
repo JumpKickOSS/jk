@@ -185,6 +185,7 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 			Version  string `json:"version"`
 			Form     int    `json:"form,omitempty"`
 			LastUsed int64  `json:"lastUsed,omitempty"`
+			Selected int64  `json:"selected,omitempty"`
 			Keep     string `json:"keep,omitempty"`
 			Gone     string `json:"removedBy,omitempty"`
 		}
@@ -196,6 +197,9 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 			}
 			if !v.LastUsed.IsZero() {
 				r.LastUsed = v.LastUsed.UnixMilli()
+			}
+			if !v.Selected.IsZero() {
+				r.Selected = v.Selected.UnixMilli()
 			}
 			rows = append(rows, r)
 		}
