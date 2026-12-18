@@ -111,17 +111,11 @@ func defaultDoing() string {
 	return strings.Join(words, " ")
 }
 
-// Wait is how a person's verb takes the activation lock: waiting up to lockWaitLimit (Limit when
-// set, and then a BusyError), and telling Say (when set) after lockNoticeAfter who holds it.
+// Wait is how a person's verb takes the activation lock: waiting up to lockWaitLimit, and telling
+// Say (when set) after lockNoticeAfter who holds it.
 type Wait struct {
-	Say   func(line string)
-	Limit time.Duration
+	Say func(line string)
 }
-
-// takeWait is how a line for the person is taken from the trial file or the notice: past a short
-// hold (a daemon starting, a check's record), so that a notice that must be said once is said by
-// the invocation it is for; a holder that keeps it longer (one stopped) leaves it for the next.
-var takeWait = &Wait{Limit: 5 * time.Second}
 
 // BusyError is the activation lock held by another process when it was only tried.
 type BusyError struct{ Holder string }

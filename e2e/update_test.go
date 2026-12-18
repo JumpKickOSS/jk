@@ -310,6 +310,33 @@ func TestBackgroundUpdateRollback(t *testing.T) {
 	}
 }
 
+// saidOnce runs builds until one says line (at most five: an invocation that finds the activation
+// lock busy leaves the line for the next), then two more, which must not; "" when it was so, else
+// what the builds said.
+func saidOnce(t *testing.T, h *updateHome, dir, line string) string {
+	t.Helper()
+	said := ""
+	build := func() bool {
+		r := h.run(t, dir, nil, "build", "-S")
+		if r.code != 0 {
+			t.Fatalf("build: %s", r)
+		}
+		said += r.stderr
+		return strings.Contains(r.stderr, line)
+	}
+	found := false
+	for i := 0; i < 5 && !found; i++ {
+		found = build()
+	}
+	for range 2 {
+		build()
+	}
+	if !found || strings.Count(said, line) != 1 {
+		return strconv.Quote(said)
+	}
+	return ""
+}
+
 // TestBackgroundUpdateWithdrawal: a signed release index that withdraws the running release moves
 // the home to the successor it names, older or not; a replayed (older) index changes nothing.
 func TestBackgroundUpdateWithdrawal(t *testing.T) {
@@ -375,25 +402,16 @@ func TestBackgroundUpdateWithdrawal(t *testing.T) {
 	if st := release.State(h.e.home); st.Current != "2.0.2" || release.Staged(h.e.home) != "" {
 		t.Fatalf("a withdrawal onto another form moved the home: %+v", st)
 	}
-	said := ""
-	for range 2 {
-		r := h.run(t, dir, nil, "build", "-S")
-		if r.code != 0 {
-			t.Fatalf("build: %s", r)
-		}
-		said += r.stderr
-	}
-	if strings.Count(said, "jk 2.0.2 is withdrawn") != 1 {
-		t.Errorf("the withdrawal it cannot follow was not said once: %q", said)
+	if said := saidOnce(t, h, dir, "jk 2.0.2 is withdrawn"); said != "" {
+		t.Errorf("the withdrawal it cannot follow was not said once: %s", said)
 	}
 	// The withdrawal, signed now: 2.0.2's users move to 2.0.1.
 	ix(time.Now().Add(time.Second), release.Withdrawal{Version: "2.0.2", Successor: "2.0.1"})
 	h.waitCurrent(t, "2.0.1")
-	r := h.run(t, dir, nil, "build", "-S")
-	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 (was 2.0.2)") {
+	if said := saidOnce(t, h, dir, "jk 2.0.1 (was 2.0.2)"); said != "" {
 		notice, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "notice"))
 		trial, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "trial"))
-		t.Fatalf("after the withdrawal: %s\nnotice %q, trial %q", r, notice, trial)
+		t.Fatalf("after the withdrawal, the update was not said once: %s\nnotice %q, trial %q", said, notice, trial)
 	}
 	// LATEST still names the withdrawn 2.0.2: it is no target.
 	time.Sleep(1500 * time.Millisecond)

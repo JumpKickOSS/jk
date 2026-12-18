@@ -267,8 +267,8 @@ func PassTrial(o Owned, v string) error {
 }
 
 // TakeRolledBack consumes the record that v was refused while from was restored: true for the one
-// caller that removed it (which says so), false for every other, and while the lock stays busy
-// (takeWait).
+// caller that removed it (which says so), false for every other, and while the lock is busy (the
+// line stays for the next invocation).
 func TakeRolledBack(o Owned, from string) (Trial, bool) {
 	return takeTrial(o, func(t Trial) bool { return t.Kind == "rolledback" && t.From == from })
 }
@@ -296,7 +296,7 @@ func takeTrial(o Owned, match func(Trial) bool) (Trial, bool) {
 		after := maps.Clone(now)
 		after[trialFile] = ""
 		return after, true, nil
-	}, how{wait: takeWait})
+	}, how{})
 	return took, ok && err == nil
 }
 
@@ -337,7 +337,7 @@ func TakeNotice(o Owned, v string) (from string, ok bool) {
 		after := maps.Clone(now)
 		after[noticeFile] = ""
 		return after, true, nil
-	}, how{wait: takeWait})
+	}, how{})
 	return from, ok && err == nil
 }
 

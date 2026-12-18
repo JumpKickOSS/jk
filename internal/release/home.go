@@ -353,11 +353,6 @@ func (h *homeFS) lock(w *Wait) (func(), error) {
 	}
 	start, said := time.Now(), false
 	for !ok {
-		if w.Limit > 0 && time.Since(start) >= w.Limit {
-			f.Close()
-			hd, _ := holder(h.dir)
-			return nil, &BusyError{Holder: hd}
-		}
 		if time.Since(start) >= lockWaitLimit {
 			f.Close()
 			hd, pid := holder(h.dir)
