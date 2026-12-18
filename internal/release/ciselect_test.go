@@ -145,7 +145,9 @@ func TestSelectForForm(t *testing.T) {
 	at := func(d time.Duration) SelectOptions { x := o; x.Now = now.Add(d); return x }
 
 	sel, err := SelectForForm(ctx, 1, at(0))
-	if err != nil || sel.Version != "1.0.1" || !sel.Fetched || sel.Exe != filepath.Join(home, "versions", "1.0.1", "bin", exeName("jk")) {
+	// The jk by identity, never by spelling: Windows may name the test's home by its short (8.3)
+	// name and the selection by the long one.
+	if err != nil || sel.Version != "1.0.1" || !sel.Fetched || !sameFile(sel.Exe, filepath.Join(home, "versions", "1.0.1", "bin", exeName("jk"))) {
 		t.Fatalf("form 1: %+v, %v", sel, err)
 	}
 	if b, _ := os.ReadFile(sel.Exe); string(b) != "jk 1.0.1" {
@@ -322,7 +324,8 @@ func TestSelectForFormRecordWithoutForm(t *testing.T) {
 	o.Fetch, o.NoFetch = false, "offline (JK_OFFLINE, or [config] offline)"
 	var fo *FetchOffError
 	_, err := SelectForForm(ctx, 1, o)
-	if !errors.As(err, &fo) || fo.Would != "1.0.0" || !strings.Contains(err.Error(), filepath.Join(home, "versions", "1.0.0")) ||
+	// The directory by its tail: the home may be spelled otherwise (a short name on Windows).
+	if !errors.As(err, &fo) || fo.Would != "1.0.0" || !strings.Contains(err.Error(), filepath.Join("versions", "1.0.0", installedRecord)) ||
 		!strings.Contains(err.Error(), "install it again") || strings.Contains(err.Error(), "form 0") {
 		t.Fatalf("offline, a record without FORM: %v", err)
 	}
@@ -362,6 +365,16 @@ func TestSelectedIsInUse(t *testing.T) {
 	if gone, err := Retain(own(t, home), ro, false); err != nil || len(gone) != 1 || gone[0].Version != "1.0.0" {
 		t.Fatalf("once the mark is gone, the cleanup removes it: %v, %v", gone, err)
 	}
+}
+
+// sameFile reports whether a and b name one existing file, however each is spelled.
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 func mustRead(t *testing.T, p string) []byte {
