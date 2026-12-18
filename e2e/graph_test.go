@@ -155,7 +155,17 @@ func TestCodeGraphOnRepository(t *testing.T) {
 	if sitesOf(t, r.stdout, "internal/cas/e2e_extra.go") != 1 {
 		t.Errorf("the edit's new caller is not in the next answer:\n%s", r.stdout)
 	}
-	waitExact(t, e, dir, 2*time.Minute)
+	// The pass after the edit re-checks internal/cas and what imports it (39 of the host pass's
+	// 112 packages), after the go command compiles their export data again: 43 s against the first
+	// pass's 133 s on 4 CPUs of a loaded host with a cold build cache, 60 s against 200 s with four
+	// busy loops on them. The suite's build cache is shared and warm, so the first pass here may
+	// have compiled little and the edit's pass compiles cas's importers: it is held to twice what
+	// the first pass took on this machine, never under 2 min (a saturated 4-CPU runner landed the
+	// first pass after 2m45s and the edit's not within 2 min). Both walls go to the log.
+	editLimit := max(2*time.Minute, 2*landed)
+	edited := waitExact(t, e, dir, editLimit)
+	t.Logf("exact pass after the edit landed %v after its answer (the first pass: %v; limit %v)",
+		edited.Round(time.Millisecond), landed.Round(time.Millisecond), editLimit.Round(time.Second))
 	r = e.jk(dir, "-O", "jsonl", "code", "usages", "Store.PutBytes")
 	if sum := summaryOf(t, r, "graph-usages"); sum["complete"] != true || sum["tier"] != "exact" || sitesOf(t, r.stdout, "") != sites+1 {
 		t.Errorf("after the edit's pass: %d sites (was %d), %v", sitesOf(t, r.stdout, ""), sites, sum)
