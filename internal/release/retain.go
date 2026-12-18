@@ -155,6 +155,11 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 	if o.Now.IsZero() {
 		o.Now = time.Now()
 	}
+	// The daemon's cleanup, at every idle boundary, takes the lock only when there is something to
+	// do: a lock held for nothing turns away a client's try (its notice, its recovery).
+	if o.Wait == nil && !dryRun && !own.IsZero() && !retainWork(own.dir, o) {
+		return nil, nil
+	}
 	h, unlock, err := lockHome(own, o.Wait)
 	if err != nil {
 		return nil, err
@@ -194,6 +199,30 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 		return gone, fmt.Errorf("removing installed versions: %s", strings.Join(errs, "; "))
 	}
 	return gone, nil
+}
+
+// retainWork reports, without the lock, whether Retain would change anything in home: a record or
+// a stopped activation's leftovers, an in-use mark of a dead process, a temporary of a dead writer,
+// or a version that would go. Retain decides again under the lock.
+func retainWork(home string, o RetainOptions) bool {
+	if _, err := os.Lstat(filepath.Join(versionsDir(home), intentFile)); err == nil {
+		return true
+	}
+	for _, g := range sweepGlobs() {
+		if m, _ := filepath.Glob(filepath.Join(home, filepath.FromSlash(g))); len(m) > 0 {
+			return true
+		}
+	}
+	if m, _ := filepath.Glob(filepath.Join(versionsDir(home), ".*.tmp-*")); slices.ContainsFunc(m, tempOfDead) {
+		return true
+	}
+	ents, _ := os.ReadDir(filepath.Join(versionsDir(home), inUseDir))
+	for _, e := range ents {
+		if pid, err := strconv.Atoi(e.Name()); err != nil || pid <= 0 || !proc.ProcessAlive(pid) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(Versions(home, o), func(v InstalledVersion) bool { return v.Keep == "" })
 }
 
 // inUseDir holds a file per running daemon of the home, named by its pid and holding its version:

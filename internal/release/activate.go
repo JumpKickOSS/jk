@@ -263,11 +263,7 @@ func activateHow(o Owned, p plan, ho how) error {
 // pointers' temporary files, and packs directories on their way in or out. It runs under the lock
 // (recovery, an explicit activation, the cleanup), so none of them is another's in progress.
 func (h *homeFS) sweep() {
-	globs := []string{"bin/.*.new-*", "bin/*.old-*", "packs.new-*", "packs.old-*", "versions/" + intentTmp}
-	for _, n := range append(slices.Clone(pointerFiles), intentFile) {
-		globs = append(globs, "versions/."+n+".tmp-*")
-	}
-	for _, g := range globs {
+	for _, g := range sweepGlobs() {
 		for _, m := range h.glob(g) {
 			_ = h.removeAll(m) // an aside a process still runs from (Windows) goes at a later sweep
 		}
@@ -279,6 +275,15 @@ func (h *homeFS) sweep() {
 			_ = h.remove(m)
 		}
 	}
+}
+
+// sweepGlobs are the leftovers of a stopped activation the sweep removes, relative to the home.
+func sweepGlobs() []string {
+	globs := []string{"bin/.*.new-*", "bin/*.old-*", "packs.new-*", "packs.old-*", "versions/" + intentTmp}
+	for _, n := range append(slices.Clone(pointerFiles), intentFile) {
+		globs = append(globs, "versions/."+n+".tmp-*")
+	}
+	return globs
 }
 
 // apply makes the home what to says: the binaries and packs of its current version (when it is not

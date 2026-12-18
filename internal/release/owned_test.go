@@ -126,3 +126,43 @@ func TestTakeNoticeTriesTheLock(t *testing.T) {
 		}
 	}
 }
+
+// The daemon's cleanup takes the lock only when it has something to do: with nothing, a held lock
+// is no matter (it never tried it); with something to remove, it tries and finds it busy.
+func TestRetainLocksOnlyForWork(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		work bool
+	}{
+		{"nothing to remove", false},
+		{"an in-use mark of a dead process", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := twoVersions(t)
+			o := own(t, home)
+			if tc.work {
+				cmd := exec.Command(os.Args[0], "-test.run=^$")
+				if err := cmd.Run(); err != nil {
+					t.Fatal(err)
+				}
+				dir := filepath.Join(home, "versions", inUseDir)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(cmd.Process.Pid)), []byte("1.0.0\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, unlock, err := lockHome(o, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+			opts := RetainOptions{Running: []string{"1.0.0"}}
+			_, err = Retain(o, opts, false)
+			if IsBusy(err) != tc.work {
+				t.Errorf("Retain with the lock held: %v, want busy %v", err, tc.work)
+			}
+		})
+	}
+}
