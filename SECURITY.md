@@ -247,6 +247,22 @@ older than the installed one, or that was issued before the newest `LATEST` this
 jk. Both installers refuse a `LATEST` issued before the one the home accepted too. A version asked
 for by name (`jk self update 0.9.0`) may be older: that is your choice.
 
+The release index (`latest/INDEX`, signed as `LATEST` is) is refused when it was issued before the
+copy the home kept, or names no release line for the running jk's own version (an index older
+than the release running cannot list it; development builds excepted). The kept copy is stored
+with its signature and verified again at every read.
+
+In CI (`CI` set), a project whose committed form the installed jk does not read runs the newest
+signed release that reads it, beside the installed one (`docs/design/project-form.md`, "In CI the
+project chooses the jk"). A repository thereby chooses a form, never a version, site or key: but
+it can make a CI run the newest release of any form not yet marked defunct in the signed index.
+Nothing time-based bounds that on the client; marking a form defunct is a deliberate signed step,
+taken by policy two weeks after the form is superseded, and withdrawing a release is the control
+for a flawed one (a withdrawn release is never chosen). A repository can also force jk not to
+fetch, through its own offline setting. Caching a jk home in CI caches its trust (the keys and
+site in `config.toml`, `versions/`, the kept index): cache the whole home, `bin` included, or none
+of it.
+
 The home an update changes is the running binary's, never the environment's: the real path of the
 executable must be `<H>/bin/jk`, and `H` is the home updated, its site and keys read only from
 `H/config.toml` and the binary. When the real path of `JK_HOME` is not `H`, nothing is updated,

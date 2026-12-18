@@ -222,77 +222,119 @@ failed runs the release that reads `L` instead:
    when the record is one this jk does not read as it is and jk is frozen. A jk not installed in
    its home (`release.Own`: a package manager's, a checkout's, `JK_HOME` naming another) cannot
    choose: a newer form is error 4 as before, an older lock the job's error 3.
-2. **The index.** The home's kept copy (`<home>/versions/INDEX`) while the home's last check is
-   under `release.FormCheckEvery` (10 min) old; otherwise one fetch of `latest/INDEX` and its
-   signature, recorded as the home's check (the rate limit the older jk's update and the
-   background update share). A fetch that fails leaves the kept copy in force. Only in CI and
-   online: the off switch and offline never ask the site. Site and keys are the binary's and the
-   home's `config.toml`'s (`release.HomeRelease`), never `JK_RELEASES_URL` or `JK_RELEASE_KEYS`.
+2. **The index.** The home's kept copy (`<home>/versions/INDEX`, with its signature
+   `INDEX.sig`, verified against the home's keys at every read: an unverifiable copy is ignored
+   and fetched again) while the home's last check is under `release.FormCheckEvery` (10 min) old;
+   otherwise one fetch of `latest/INDEX` and its signature, recorded as the home's check (the rate
+   limit the older jk's update and the background update share). A served index is refused, and
+   the kept copy stays in force, when it does not verify, was issued before the kept copy, or names
+   no `release` line for the running jk's own version: an index older than this release cannot
+   list it, so a fresh home's floor is the release its installer put there (`servedIndex`, which
+   the background update's check goes through too). A development build (`…-dev`) has no such
+   floor. Only in CI and online: the off switch and offline never ask the site (a repository can
+   force this path by its own offline setting; it then runs only what is installed). Site and keys
+   are the binary's and the home's `config.toml`'s (`release.HomeRelease`), never
+   `JK_RELEASES_URL` or `JK_RELEASE_KEYS`.
 3. **The pick** (`Index.Pick`). A form the index names defunct is the retired error, whatever is
    installed. Otherwise the newest release whose `release` line's range (`reads-since` to `form`)
    holds `L`; one the index withdraws is replaced by its successor when that is a release the
    index names whose range holds `L`, and is skipped otherwise. Only `release` lines count: a
-   release published without the updater is never chosen.
-4. **The install.** A pick installed already runs when it verifies (`release.VerifyInstalled`:
-   its signed `SHA256SUMS`, the archive digest, every file of `bin` and `packs`) and its `FORM`
-   is the index's; that read is the whole cost of a later run (hashing the 83 MB binary took
-   55 ms here; the packs' stubs add little, their payloads are not under `packs`). Otherwise, in CI and online, it is fetched under the activation lock through the path
-   every activation takes (`fetch`: signed `SHA256SUMS`, archive digest, unpacked through the
-   home's `os.Root`, `INSTALLED`), its `FORM` checked against the index. `current`, `previous` and
+   release published without the updater is never chosen, nor is an installed version a present
+   index has no `release` line for.
+4. **The install.** A pick installed already runs when it verifies and its recorded form is the
+   index's (`release.VerifiedForm`: its signed `SHA256SUMS`, the archive digest, every file of
+   `bin` and `packs`, and `FORM`, which `INSTALLED` now records as it records the binary, by jk
+   and both installers); that read is the whole cost of a later run (hashing the 83 MB binary took
+   55 ms here; the packs' stubs add little, their payloads are not under `packs`). Otherwise, in CI
+   and online, it is fetched as the background update fetches (`fetch`: signed `SHA256SUMS`,
+   archive digest, unpacked through the home's `os.Root` beside its place and renamed in,
+   `INSTALLED`), with no lock held: two pipelines on one home choosing it at once both get it (one
+   that finds it placed meanwhile, intact, keeps it), and an ordinary invocation never waits for
+   the activation lock beyond main's rule. Then it is checked as above. `current`, `previous` and
    `staged` never change: CI caches are shared between projects of different forms, so the choice
-   is per invocation, never a swap. The lock also keeps two pipelines on one home from unpacking
-   it twice.
-5. **The fallback.** When the pick cannot be had (no fetch allowed, its fetch failed, no index),
-   the newest installed version that verifies, is not withdrawn and reads `L` (by its `release`
-   line, else by its `FORM`, since a release reads its own form) runs. None: the frozen refusal
-   (errors 3 and 4), naming the pick when the index has one (`(jk 0.75.2 reads form 1)`), or a
-   failed fetch said as such.
+   is per invocation, never a swap. No form is read from a file the record does not hold.
+5. **The fallback.** When the pick cannot be had (no fetch allowed, its fetch failed): with a
+   verified index, the newest installed version it names by a `release` line whose range holds
+   `L`, not withdrawn, that verifies with its recorded form the index's. With no verified index at
+   all nothing can be known withdrawn or even released, so only an installed version that verifies
+   (it was put there by the installer or a choice, with its signed `SHA256SUMS`) and whose recorded
+   form is `L` runs, and the notice says so: `(no release index here: whether it was withdrawn is
+   not checked)`. None: the frozen refusal (errors 3 and 4), naming the pick when the index has one
+   (`(jk 0.75.2 reads form 1)`), or a failed fetch said as such.
 6. **The run.** `<home>/versions/<v>/bin/jk` with the same arguments (`jkx …` as `jk tool run
    …`, since a version's `bin` holds `jk` alone), through the older jk's run again (`c.rerun`:
    exec on Unix, so the exit code and Ctrl-C are the chosen jk's; on Windows a child the parent
-   waits for, an interrupt meanwhile the child's alone), with `JK_FORM_RERUN=<L>`: a chosen jk
-   that does not read `L` either fails (`… which was run for it in place of the installed jk,
-   reads …`) instead of choosing again. A chosen version is never the running one.
+   waits for, an interrupt meanwhile the child's alone), with `JK_FORM_RERUN=<L>`. A jk started
+   with that variable set at all (chosen, or updated to by an older jk) never chooses or updates
+   again: when the project still holds a record it does not read (the lock's form and an
+   `AGENTS.md` marker of another), it ends with one error naming each record and its form, so a
+   run is at most two processes deep on every platform. A chosen version is never the running one.
 
 **What a person sees.** One notice line on stderr, before the chosen jk starts, coded `core:form`
 (so `-q` keeps it): `jk 0.75.2 runs this project (form 1); installed 0.76.0`. It says "runs", not
-"ran": on Unix the chosen jk replaces the process, so the line can only come before. Under `-O
-jsonl` it is a `diagnostic` record on stdout and stderr stays empty; a download says once on stderr
-`jk-lock.toml is at form 1: fetching the jk that reads it` (a hint, not under `-O jsonl`).
+"ran": on Unix the chosen jk replaces the process, so the line can only come before. A download
+says once on stderr `jk-lock.toml is at form 1: fetching the jk that reads it` (a hint). Under `-O
+jsonl` stderr stays empty and stdout holds the notice as a `diagnostic` record and a
+`form-release` record: `file`, `form`, `version`, `installed`, `fetched` (downloaded for this run)
+and `withdrawalChecked`. The older jk's update says the same to agents in a `form-update` record
+(`file`, `form`, `from`, `to`) before its run again, whose `self-updated` record follows.
 
 **The daemon.** The chosen jk is a client like any: it dials the home's daemon with its own
 version. Main's election, read in `internal/transport/dial.go`: one daemon per home; a connect
 whose version differs from the running daemon's (either way: there is no "newer wins") gets
-`version-skew`, asks that daemon to drain (its running jobs finish on their connections) and spawns
-its own. That rule is kept: the chosen version starts its own daemon from its own `bin`, with its
-own packs (`versions/<v>/packs` first, `daemoncmd.withReleasePacks`). No per-version daemons, no
-second socket. The cost: a pipeline that alternates projects of two forms on one home restarts the
-daemon at each switch (one daemon start). The chosen version's daemon is never `Eligible` (not the
-current version), so it never updates or cleans the home; `MarkInUse` keeps its version from the
-cleanup while it runs. A chosen release of a newer form re-applies the home's user-level agent
-wiring once (as any daemon of a newer form does): a write to the home, not to a tracked file.
+`version-skew`, asks that daemon to drain and spawns its own. A drain cancels nothing: the running
+jobs finish on their connections (`TestCISelectionLeavesARunningBuild`). That rule is kept: the
+chosen version starts its own daemon from its own `bin`, with its own packs (`versions/<v>/packs`
+first, `daemoncmd.withReleasePacks`). No per-version daemons, no second socket. The cost: a
+pipeline that alternates projects of two forms on one home starts a cold daemon at each switch
+(its caches in memory are lost; those on disk are shared), and while a build runs on the old one
+two daemons overlap, the draining one until its last job ends. The chosen version's daemon is
+never `Eligible` (not the current version), so it never updates or cleans the home; `MarkInUse`
+keeps its version from the cleanup while it runs. A chosen release of a newer form re-applies the
+home's user-level agent wiring once (as any daemon of a newer form does): a write to the home, not
+to a tracked file.
 
 **Retention.** Each choice writes `<home>/versions/<v>/selected` (its time). The cleanup keeps a
 version selected within 14 days (`selected <date>` in `jk self status`, `selected` in its `-O
 jsonl` rows) ahead of the superseded and unused rules, since a newer release of its form may read
-a different range; a withdrawn or defunct one still goes. A selection counts as a run for the
-superseded rule. The daemon's cleanup does not run under `CI=true`; `jk cache clean` runs it there.
+a different range; a withdrawn or defunct one goes at once. A selection counts as a run for the
+superseded rule. The daemon's cleanup does not run under `CI=true`, so after a choice that fetched,
+the choosing jk runs the cleanup for selected versions alone (`RetainOptions.SelectedOnly`: never
+current, previous, staged, one on trial, one in use or one selected within 14 days; only tried:
+skipped, silently, while another holds the lock). A home on a persistent runner thus holds at most
+the versions selected in the last 14 days besides what the cleanup keeps. `jk cache clean` runs
+the whole cleanup on demand.
 
 **A pin.** No key is needed: the off switch is the pin. `JK_VERSION=<v>` for the installer plus
 `JK_AUTO_UPDATE=0` in the pipeline runs that version and fetches nothing; a project of a form it
 does not read runs another installed version that does, else fails naming the release that would.
 An exact pin for a CI whose cache holds several versions would need a key; nothing asks for it yet.
 
-**Security.** Unchanged from the update path: only the jk's own home (`release.Own`); site and keys
-only from the binary and that home's `config.toml`; a repository chooses a **form**, never a
-version, site or key (the lock's `form` line is an integer that selects among signed `release`
-lines). The binary run is one the index names and the signed `SHA256SUMS` vouches for, verified
-before each run. A CI cache that holds the home (and its `config.toml`) is trusted as the home's
-own `bin/jk` already is.
+**Security.** What is unchanged from the update path: only the jk's own home (`release.Own`); site
+and keys only from the binary and that home's `config.toml`; a repository chooses a **form**,
+never a version, site or key. What a repository can do with that, stated plainly:
 
-**Not covered.** A member of a group root whose form differs from the group's (it fails with
-`NewerRefusal`, as before); Homebrew and Scoop installs (not in a home: they cannot choose,
-JK-PF6R9).
+- It can make a CI run the newest release of **any** form the index names and has not marked
+  defunct, by committing that form number. Nothing time-based bounds this on the client: a form
+  stays selectable until we mark it defunct in the signed index, a deliberate step that policy
+  takes two weeks after the form is superseded. A security withdrawal ignores that window, and
+  withdrawal (with a successor) is the control for a flawed release: a withdrawn release is never
+  chosen.
+- It can force the no-fetch path through its own offline setting; jk then runs only what is
+  installed, or refuses.
+- The binary run is one a signed `release` line names and the signed `SHA256SUMS` vouches for,
+  verified (with its recorded form) before each run; the kept index is verified at each read.
+
+Caching a jk home in CI caches its trust: `config.toml`'s `[release]` keys and site, `versions/`
+(every installed binary and its record), the kept index and its signature. Whoever can write the
+cache can change all of it, as they could change `bin/jk`. Cache the whole home, `bin` included,
+or none of it; never restore part of a home over another.
+
+**Not covered.** Homebrew and Scoop installs (not in a home: they cannot choose, JK-PF6R9). A
+group root's member of a form this jk does not read is not chosen for inside the group's run: in
+CI and with the off switch it fails with `… run the command in the member itself (jk -C <member>
+...), where jk runs the release that reads it`, which is true there (the member's own run makes
+the choice); elsewhere with the error it had.
 
 ## Group roots
 
