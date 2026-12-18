@@ -173,7 +173,7 @@ func TestZeroConfigGoWork(t *testing.T) {
 var harnessWords = regexp.MustCompile(`(?i)\b(java|jvm|jdk|maven|gradle|kotlin|groovy|scala|classpath)\b|target/`)
 
 // A Go-only repository with no jk.toml, on a daemon that has the Java pack too: what jk agents
-// writes, the MCP instructions, the default tool list and the skill's core name nothing of the
+// writes, initialize (which sends no instructions), the default tool list and the skill's core name nothing of the
 // Java harness and no target/, and the written files are exactly the reported ones.
 func TestZeroConfigGoModuleNoHarnessWords(t *testing.T) {
 	e := javaEnv(t)
@@ -206,8 +206,8 @@ func TestZeroConfigGoModuleNoHarnessWords(t *testing.T) {
 	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 	c.notify("notifications/initialized")
-	if in, _ := init["instructions"].(string); harnessWords.MatchString(in) {
-		t.Errorf("instructions name the Java harness: %v", harnessWords.FindAllString(in, 5))
+	if in, has := init["instructions"]; has {
+		t.Errorf("initialize sent instructions: %v", in)
 	}
 	list, _ := json.Marshal(c.call("tools/list", map[string]any{}))
 	if d := e.jk(dir, "-O", "jsonl", "toolchain"); !strings.Contains(d.stdout, "jdk") {

@@ -38,7 +38,7 @@ func isLink(t *testing.T, root, rel, target string) {
 // AGENTS.md) keeps the links: jk writes through a link to its target once and never copies the
 // guide into a second file.
 func TestInstallKeepsAgentsSymlinks(t *testing.T) {
-	o := Options{Mode: All, Caps: Caps{Deps: true}, Packs: []Pack{javaLike()}}
+	o := Options{Mode: All, Packs: []Pack{javaLike()}}
 	for _, tc := range []struct {
 		name       string
 		file, link string // the regular file, and the link to it

@@ -215,7 +215,7 @@ func hostRules(caps Caps, deny []string) string {
 	b.WriteString(".\n\n")
 	b.WriteString("- Who calls `T.m`: `usages` once. Its answer says whether it is complete; a complete one is final.\n")
 	if caps.Rename {
-		b.WriteString("- Rename `T.m`: `rename` once. It edits every use and runs the edited tests.\n")
+		b.WriteString("- Rename `T.m`: `rename` once. It edits and compiles every use.\n")
 	}
 	b.WriteString("- Anything else: `skill(topic=…)`.\n")
 	return b.String()

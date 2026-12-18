@@ -80,14 +80,13 @@ func TestAgentsWiring(t *testing.T) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, guide)
 		}
 	}
-	// jkd serves rename (internal/refactor): the section gives its call, and the CLI's.
-	if !strings.Contains(string(guide), "- Rename or move `file:<path>` or a type to `pkg.T`: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`)") {
-		t.Errorf("AGENTS.md must give rename's call, which this jkd serves:\n%s", guide)
+	// jkd serves rename (internal/refactor): the section names it, and the CLI's verb, and says a
+	// rename that succeeded is done. signature is on the tool list and the code skill page, not here.
+	if !strings.Contains(string(guide), "Use `rename` (`jk code rename`) to rename or move") || !strings.Contains(string(guide), "When `rename` succeeds the task is done") {
+		t.Errorf("AGENTS.md must name rename, which this jkd serves:\n%s", guide)
 	}
-	// signature is served and the Java pack's rules say jkd changes its methods' parameters: a
-	// Java workspace's section names it, a first-class tool, with its call.
-	if !strings.Contains(string(guide), "- Change a function's parameters at its declaration and every call: `signature(address=") {
-		t.Errorf("AGENTS.md of a Java workspace lacks the signature line:\n%s", guide)
+	if strings.Contains(string(guide), "signature") {
+		t.Errorf("AGENTS.md names signature, which its tool card and the code skill page carry:\n%s", guide)
 	}
 	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	if !strings.Contains(string(settings), `"command": "jk agent-hook --deny gradle,gradlew,mvn,mvnw"`) {
@@ -141,11 +140,11 @@ func TestAgentsWiring(t *testing.T) {
 	}
 
 	// MCP: the dependency tools are listed and answer from the Java pack.
-	// The section is the playbook: the instructions only point at it.
+	// The section and the cards say what an agent needs: initialize sends no instructions.
 	c := e.mcp(dir)
 	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-	if instr, _ := init["instructions"].(string); !strings.HasPrefix(instr, "The playbook is the JumpKick section of AGENTS.md.") || len(instr) > 120 {
-		t.Errorf("instructions in a project with jk's section: %q, want one line pointing at it", instr)
+	if instr, has := init["instructions"]; has {
+		t.Errorf("instructions in a project with jk's section: %q, want none", instr)
 	}
 	c.notify("notifications/initialized")
 	list := c.call("tools/list", map[string]any{"extended": true})

@@ -30,8 +30,8 @@
 // tag of its first hex digits, the client's name, the negotiated revision,
 // the elicitation modes declared, and a bind. The first call that carries dir
 // binds an unbound session; bind switches. A session opened with a project
-// (the Jk-Project header, or ServeStdio's project) is pinned: its cards and
-// instructions carry no dir. The table holds [Options.MaxSessions]; with a
+// (the Jk-Project header, or ServeStdio's project) is pinned: its cards carry no
+// dir. The table holds [Options.MaxSessions]; with a
 // [SessionStore] idle sessions are unloaded and come back on their next
 // request, without one a full table answers initialize 503 with Retry-After.
 // A session idle past [Options.SessionExpiry] ends.

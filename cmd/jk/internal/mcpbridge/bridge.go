@@ -44,7 +44,7 @@ type Config struct {
 	Env map[string]string
 
 	// Tools are the tools the client lists (`jk mcp --tools`), sent as the Jk-Tools header: the
-	// daemon lists those and sends no instructions. Nil: its default list.
+	// daemon lists those. Nil: its default list.
 	Tools []string
 
 	// CLICalls marks the answers as read in a shell (jk's own verbs ask the tools), sent as the

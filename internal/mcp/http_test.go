@@ -113,8 +113,8 @@ func TestHTTPPinnedSession(t *testing.T) {
 	s := newServer(t, newHarness(), mcp.Options{})
 	c, h := mcptest.NewHTTP(t, s)
 	h.Project = "/proj"
-	if res := c.Initialize(nil).ResultMap(); res["instructions"] != "pinned playbook" {
-		t.Fatalf("instructions %v", res["instructions"])
+	if res := c.Initialize(nil).ResultMap(); res["serverInfo"] == nil || res["instructions"] != nil {
+		t.Fatalf("initialize: %v", res)
 	}
 	if list := string(c.Request("tools/list", nil).Raw); strings.Contains(list, `"dir"`) {
 		t.Errorf("pinned card lists dir: %s", list)

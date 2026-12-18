@@ -396,10 +396,9 @@ func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 	)
 	reply := Obj("protocolVersion", string(rev), "capabilities", caps,
 		"serverInfo", Obj("name", s.opt.Name, "version", s.opt.Version))
-	if len(ex.listed) == 0 {
-		// A client that chose its tools gets none: the instructions name the default list's.
-		reply = append(reply, Obj("instructions", s.opt.Catalog.Instructions(sess.Project()))...)
-	}
+	// No instructions: a host shows them on every request, and on the agent bench (r74b, JK-SW4M0)
+	// their loop added a closing build turn; AGENTS.md's section and the cards say what an agent
+	// needs. The field is optional in InitializeResult, so it is left out.
 	return reply, nil
 }
 

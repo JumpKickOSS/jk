@@ -11,7 +11,7 @@ import (
 
 func TestInstallNewHosts(t *testing.T) {
 	root := t.TempDir()
-	o := Options{Mode: All, Caps: Caps{Deps: true}, Packs: []Pack{javaLike()}}
+	o := Options{Mode: All, Packs: []Pack{javaLike()}}
 	r, err := Install(root, o)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestInstallSetsTheHookMatcher(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			write(t, root, tc.file, tc.before)
-			if _, err := Install(root, Options{Mode: All, Caps: Caps{Deps: true}, Packs: []Pack{javaLike()}}); err != nil {
+			if _, err := Install(root, Options{Mode: All, Packs: []Pack{javaLike()}}); err != nil {
 				t.Fatal(err)
 			}
 			got := read(t, root, tc.file)
@@ -391,7 +391,7 @@ func TestRemoveRestoresTheTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := snapshot(t, root)
-	o := Options{Mode: All, Caps: Caps{Deps: true, Rename: true}, Packs: []Pack{javaLike()}}
+	o := Options{Mode: All, Caps: Caps{Rename: true}, Packs: []Pack{javaLike()}}
 	r, err := Install(root, o)
 	if err != nil {
 		t.Fatal(err)

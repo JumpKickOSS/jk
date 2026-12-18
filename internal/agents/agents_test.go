@@ -37,35 +37,28 @@ func javaLike() Pack {
 }
 
 // sectionCeiling is the section's budget, with its headroom: the section is in an agent's context
-// on every request. The earlier system's 1,600, lowered when the diagnostics row left (1,531 to
-// 1,463 bytes with every shipped pack). Raised by 88 bytes, the signature line (shown only where
-// the tool changes the workspace's functions), on the owner's coordinator's word (1,463 to 1,551).
-var sectionCeiling = mcptest.Ceiling{Limit: 1_624, Headroom: 64}
+// on every request. The earlier system's 1,600, lowered when the diagnostics row left, raised to
+// 1,624 for the signature line. Lowered to 1,156 on 2026-12-17 (1,558 to 1,092 bytes with every
+// shipped pack, 772 to 540 with none): the agent bench's ablation (r74b, JK-SW4M0) found the
+// length cost little but two of the old lines cost turns, so the section is three sentences and
+// the skill's pages carry the rest.
+var sectionCeiling = mcptest.Ceiling{Limit: 1_156, Headroom: 64}
 
-// The earlier system's budget: the section is read on every session start.
 func TestSectionBudgetAndContent(t *testing.T) {
-	for _, caps := range []Caps{{}, {Deps: true}, {Deps: true, Rename: true}, {Deps: true, Rename: true, Signature: true}} {
+	for _, caps := range []Caps{{}, {Rename: true}} {
 		s := Section(caps, []Pack{javaLike()})
-		// The signature tool is named only where it changes the workspace's functions, as one
-		// line with the call to copy, in the task's words.
-		if strings.Contains(s, "signature") != caps.Signature ||
-			caps.Signature && !strings.Contains(s, "- Change a function's parameters at its declaration and every call: `"+SignatureCall+"`") {
-			t.Errorf("%+v: the signature line:\n%s", caps, s)
-		}
 		sectionCeiling.Check(t, fmt.Sprintf("%+v: section", caps), len(s))
-		for _, want := range []string{"jk skill", "(`jk test -a`)", "(`jk code usages`)", "`build()`", "`usages(address=", "never run `mk`"} {
+		// The two sentences the bench measured: a small project is read as usual with the tests
+		// run once beside the last edit, and a rename that succeeded is done. Each tool carries
+		// the shell's verb for an agent with no MCP, and the line on rewriting stays.
+		for _, want := range []string{"On a project of a few files, read and edit as usual", "(`jk test`)", "`usages` (`jk code usages`)",
+			"where grep would be slow or unsure", "jk rewrites this section; put project rules outside the markers.", "never run `mk`"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%+v: section lacks %q", caps, want)
 			}
 		}
-		// One line per operation, each with the MCP call to copy (a pack's lines are the pack's).
-		for _, line := range strings.Split(Section(caps, nil), "\n") {
-			if strings.HasPrefix(line, "- ") && !strings.Contains(line, "(") {
-				t.Errorf("%+v: a line with no call: %s", caps, line)
-			}
-		}
-		if strings.Contains(s, "rename") != caps.Rename {
-			t.Errorf("%+v: the section names a tool it does not serve:\n%s", caps, s)
+		if strings.Contains(s, "rename") != caps.Rename || caps.Rename && (!strings.Contains(s, RenameDone) || !strings.Contains(s, "`rename` (`jk code rename`)")) {
+			t.Errorf("%+v: the rename lines follow the tool:\n%s", caps, s)
 		}
 		// Editing dependencies, packaging and publishing are a harness's: its lines say them, in
 		// its projects only (docs/roadmap.md, "Two products, one engine").
@@ -78,6 +71,10 @@ func TestSectionBudgetAndContent(t *testing.T) {
 		if core := Section(caps, nil); strings.Contains(strings.ToLower(core), "java") || strings.Contains(core, "Maven") {
 			t.Errorf("the neutral section names a language:\n%s", core)
 		}
+	}
+	// A rename proves by compiling and runs tests only when asked: the sentence promises no more.
+	if !strings.Contains(RenameDone, "compiled") || !strings.Contains(RenameDone, "unless the task asks for tests") {
+		t.Errorf("the rename sentence must say what rename proves: %s", RenameDone)
 	}
 }
 
@@ -151,7 +148,7 @@ func TestGuideRefreshAndRemove(t *testing.T) {
 
 func TestInstallEveryAgentAndIdempotence(t *testing.T) {
 	root := t.TempDir()
-	o := Options{Mode: All, Caps: Caps{Deps: true}, Packs: []Pack{javaLike()}}
+	o := Options{Mode: All, Packs: []Pack{javaLike()}}
 	r, err := Install(root, o)
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +280,7 @@ func TestRemove(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, GuideFile, "# Mine\n\nrules\n")
 	write(t, root, claudeSettings, `{"model":"x","hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"lint"}]}]}}`)
-	o := Options{Mode: All, Caps: Caps{Deps: true}, Packs: []Pack{javaLike()}}
+	o := Options{Mode: All, Packs: []Pack{javaLike()}}
 	r0, err := Install(root, o)
 	if err != nil {
 		t.Fatal(err)
@@ -355,7 +352,7 @@ func TestShippedPacksParts(t *testing.T) {
 		}
 		packs = append(packs, p)
 	}
-	s := Section(Caps{Deps: true, Rename: true, Signature: true}, packs)
+	s := Section(Caps{Rename: true}, packs)
 	sectionCeiling.Check(t, "section with every shipped pack", len(s))
 	t.Logf("section with every shipped pack: %d bytes; hook: %s", len(s), HookCommand(packs))
 }

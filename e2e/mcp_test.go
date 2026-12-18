@@ -459,22 +459,21 @@ func TestOverlapsAcrossSessions(t *testing.T) {
 }
 
 // mcpReachesOffListTools: the in-band route through a real `jk mcp` session: a host lets the model call only the tools
-// tools/list returned, so the instructions name skill(tool=…), which answers an off-list tool's
+// tools/list returned, so the skill card names skill(tool=…), which answers an off-list tool's
 // card and, given args, calls it on the same session.
 func mcpReachesOffListTools(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	c := e.mcpFor(t, dir)
-	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-	instr, _ := init["instructions"].(string)
-	if !strings.Contains(instr, `skill(tool="history")`) || strings.Contains(instr, "extended") {
-		t.Errorf("instructions: %s", instr)
-	}
 	c.notify("notifications/initialized")
 	list := c.call("tools/list", map[string]any{})
 	for _, x := range list["tools"].([]any) {
-		if n := x.(map[string]any)["name"]; n == "history" || n == "read" || n == "status" {
+		tl := x.(map[string]any)
+		if n := tl["name"]; n == "history" || n == "read" || n == "status" {
 			t.Errorf("%s is on the default list", n)
+		} else if d, _ := tl["description"].(string); n == "skill" && !strings.Contains(d, "tool= any tool's card, listed or not") {
+			t.Errorf("the skill card does not give the route to off-list tools: %s", d)
 		}
 	}
 	if text, isErr := c.tool("build", map[string]any{"kind": "build"}); isErr || !strings.HasPrefix(text, "OK build tiny ·") {

@@ -4,6 +4,17 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## Unreleased
+
+- **A shorter AGENTS.md section, and no MCP instructions.** `jk agents` writes three sentences: on
+  a project of a few files read and edit as usual and run the tests once with the last edit;
+  `rename` and `usages` where grep would be slow or unsure; a rename that succeeded is done (it
+  compiled every use). `initialize` sends no instructions. The verdict loop, "passed before on
+  identical inputs", `signature` and moves are on the skill's pages (`jk skill`). On the agent
+  bench (r74b) the old section's lines and the instructions' loop each cost an agent a turn on
+  small projects, and the new text cost nothing on 500-file ones. Run `jk agents` again in each
+  wired project.
+
 ## 0.73.1
 
 **Upgrading from 0.73.0.** `jk self update` installs this release, or run the installer again. After

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/mcp"
 )
 
@@ -177,70 +176,6 @@ func (s *Set) listed(c *mcp.Call, name string) bool {
 
 // Tool is the tool named name, or nil.
 func (s *Set) Tool(name string) mcp.Tool { return s.byName[name] }
-
-// Instructions is the system prompt an MCP host shows the model. Every tool
-// it calls is on the default list; the off-list tools it names are reached
-// through skill(tool=…), the one route a model inside any host can take.
-// Some clients show the model this text and not the tool cards, so it carries
-// the graph calls whole: a model that sees only this still calls them first,
-// with their arguments. It names no language and no build tool: what a
-// language adds is the harness's, in AGENTS.md and the skill's pages.
-//
-// A session pinned to a project whose AGENTS.md holds jk's section (`jk agents`
-// wrote it, and every host it wires reads it) gets [GuidedInstructions]
-// instead: the section carries every fact of the playbook, and the host shows
-// the model both texts on every turn.
-func (s *Set) Instructions(project string) string {
-	if project != "" && agents.HasGuide(project) {
-		return GuidedInstructions
-	}
-	pinned := project != ""
-	var b strings.Builder
-	if s.byName["deps"] != nil {
-		b.WriteString("Build, test and change dependencies with these jk tools, not the build tool's commands. ")
-	} else {
-		b.WriteString("Build and test with these jk tools, not the build tool's commands. ")
-	}
-	b.WriteString("Tools: " + strings.Join(s.Default(project), ", ") + ". Call them as written below: no card or skill page is needed. ")
-	if pinned {
-		b.WriteString("Loop: build() returns the verdict → edit → build(). ")
-	} else {
-		b.WriteString("Loop: build(dir=<project>) returns the verdict, binding the session → edit → build(). ")
-	}
-	b.WriteString("Who uses a method, field, type or column: usages(address=\"Type.method\"), once, before any search; its second line says if it is complete. ")
-	if s.refac.Available("rename") {
-		b.WriteString("Rename or move a method, field (with getter and setter), type, package, file: rename(goal=\"<the task>\", address=\"Type.field\", to=\"newName\") first, no usages call before it; it edits and proves every use. Uses it lists unapplied: repeat with also=\"c1,c3\". ")
-		b.WriteString("A complete answer is final: do not grep, read or re-run to check it; when rename says the task is done, it is. ")
-	} else {
-		b.WriteString("A complete answer is final: do not grep, read or re-run to check it. ")
-	}
-	if s.signatures(project) {
-		b.WriteString("Params: " + agents.SignatureCall + ". ")
-	}
-	b.WriteString("skill(topic=…) has the rest. ")
-	if off := s.reachable(); len(off) > 0 {
-		b.WriteString("Other tools (" + strings.Join(off, ", ") + ", …): skill(tool=\"" + off[0] + "\") is its card and says how to run it.")
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// GuidedInstructions is the instructions of a session whose project's
-// AGENTS.md holds jk's section ([agents.Section]): where the playbook is, and
-// the loop.
-const GuidedInstructions = "The playbook is the JumpKick section of AGENTS.md. Loop: build() returns the verdict → edit → build()."
-
-// reachable is the off-list tools the instructions name as examples of what
-// skill(tool=…) reaches: the ones an agent most often needs and could not
-// otherwise call, those this set serves.
-func (s *Set) reachable() []string {
-	var out []string
-	for _, name := range []string{"history", "details", "cancel", "read"} {
-		if s.byName[name] != nil && !slices.Contains(s.def, name) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
 
 // Prompts is the one-line playbooks.
 func (s *Set) Prompts() []mcp.Prompt { return s.prompts }

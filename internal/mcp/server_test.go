@@ -37,12 +37,6 @@ func (c *catalog) Default(string) []string { return c.def }
 func (c *catalog) Prompts() []mcp.Prompt {
 	return []mcp.Prompt{{Name: "fix", Description: "build then edit", Text: "build then edit"}}
 }
-func (c *catalog) Instructions(project string) string {
-	if project != "" {
-		return "pinned playbook"
-	}
-	return "playbook: pass dir"
-}
 func (c *catalog) Resources() []mcp.Resource {
 	return []mcp.Resource{{URI: "jk://dir", Description: "the bound dir", MimeType: "text/plain"}}
 }
@@ -166,7 +160,8 @@ func TestInitializeAndList(t *testing.T) {
 	transports(t, mcp.Options{}, func(t *testing.T, _ *harness, c *mcptest.Client) {
 		m := c.Initialize(map[string]any{"protocolVersion": "2025-06-18"})
 		res := m.ResultMap()
-		if res["protocolVersion"] != "2025-06-18" || res["instructions"] != "playbook: pass dir" {
+		// instructions is optional in InitializeResult, and jk sends none.
+		if _, has := res["instructions"]; res["protocolVersion"] != "2025-06-18" || has || res["serverInfo"] == nil {
 			t.Fatalf("initialize: %s", m.Raw)
 		}
 		caps := res["capabilities"].(map[string]any)
@@ -402,8 +397,8 @@ func TestStdioPinnedProjectAndConcurrency(t *testing.T) {
 		t.Fatalf("pre-initialize: %s", m.Raw)
 	}
 	res := c.Initialize(nil).ResultMap()
-	if res["instructions"] != "pinned playbook" {
-		t.Fatalf("instructions %v", res["instructions"])
+	if _, has := res["instructions"]; has || res["serverInfo"] == nil {
+		t.Fatalf("initialize: %v", res)
 	}
 	if list := string(c.Request("tools/list", nil).Raw); strings.Contains(list, `"dir"`) {
 		t.Errorf("pinned card lists dir: %s", list)

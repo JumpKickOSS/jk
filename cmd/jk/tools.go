@@ -55,7 +55,7 @@ func (c *client) toolCommands() []*args.Command {
 		},
 		{
 			Name: "mcp", Help: "MCP server on stdio for this project (an agent launches it)",
-			Options: []args.Opt{args.Value("<NAMES>", "List only these tools, in this order (comma-separated), and send no instructions", "--tools").SplitOn(",")},
+			Options: []args.Opt{args.Value("<NAMES>", "List only these tools, in this order (comma-separated)", "--tools").SplitOn(",")},
 			Run:     c.cmdMcp,
 		},
 	}

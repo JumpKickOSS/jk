@@ -28,7 +28,7 @@ const (
 	// a shell (jk's own verbs), whose next step is jk's command line, not a tool call. Absent: MCP.
 	CallsHeader = "Jk-Calls"
 	// ToolsHeader is the tools a client lists, comma-separated (`jk mcp --tools`): tools/list
-	// answers those, in that order, and initialize sends no instructions (the cards say it all).
+	// answers those, in that order.
 	ToolsHeader = "Jk-Tools"
 )
 

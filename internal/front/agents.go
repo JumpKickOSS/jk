@@ -88,11 +88,9 @@ func (a *agentsService) root(dir string) (string, []string) {
 	return dir, nil
 }
 
-// caps is what the tool set serves an agent in a workspace whose members build with the packs
-// used.
-func (a *agentsService) caps(used []string) agents.Caps {
-	return agents.Caps{Deps: a.set.Tool("deps") != nil, Rename: a.set.Tool("rename") != nil,
-		Signature: a.set.Tool("signature") != nil && a.f.signatures(used)}
+// caps is what the tool set serves an agent.
+func (a *agentsService) caps() agents.Caps {
+	return agents.Caps{Rename: a.set.Tool("rename") != nil}
 }
 
 // signatureRules is a pipeline that says which packs' functions the signature refactoring changes.
@@ -151,12 +149,12 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	case p.Remove && p.Global:
 		r, err = agents.RemoveGlobal(root, rec.Forget(true, root).Dirs...)
 	case p.Remove:
-		r, err = agents.Remove(root, a.caps(used), a.workspacePacks(used), rec.Forget(false, root).Dirs...)
+		r, err = agents.Remove(root, a.caps(), a.workspacePacks(used), rec.Forget(false, root).Dirs...)
 	case p.Global:
 		r, err = agents.InstallGlobal(root, agents.GlobalOptions{Mode: mode, Present: p.Present})
 		rec.Note(true, root, mode, r.Dirs)
 	default:
-		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(used), Packs: a.workspacePacks(used)})
+		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(), Packs: a.workspacePacks(used)})
 		rec.Note(false, root, mode, r.Dirs)
 	}
 	if recErr == nil && err == nil {
@@ -226,7 +224,7 @@ func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root s
 	if err != nil || !strings.Contains(string(b), agents.Begin) {
 		return "no section", root
 	}
-	c, err := agents.RefreshGuide(root, agents.Section(a.caps(used), a.workspacePacks(used)))
+	c, err := agents.RefreshGuide(root, agents.Section(a.caps(), a.workspacePacks(used)))
 	if err != nil {
 		return err.Error(), root
 	}

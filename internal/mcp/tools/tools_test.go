@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/mcptest"
@@ -85,10 +84,6 @@ var (
 	// "Rename or move": on the agent bench (r73-lad-sonnet, go020-move, +33% turns) Sonnet asked
 	// skill how to move a type and moved it by hand (JK-FHSZG).
 	listingWithoutSignature = 2_612
-	// instructionsCeiling is initialize's instructions, the playbook every host shows. Raised
-	// from 1,000 by the 30 bytes the signature line (84 bytes, where the tool changes the pinned
-	// project's functions) takes past the headroom, on the owner's coordinator's word (906 to 990).
-	instructionsCeiling = mcptest.Ceiling{Limit: 1_030, Headroom: 40}
 	// loopDescription is a default card's description.
 	loopDescription = mcptest.Ceiling{Limit: 160, Headroom: 4}
 	// everyTool is the whole extended tools/list, which a host never asks for, but
@@ -163,91 +158,29 @@ func TestBudgets(t *testing.T) {
 			t.Errorf("%s card carries a jk_ prefix", sp.Name)
 		}
 	}
-	for _, refac := range []Refactor{NoRefactor{}, &fakeRefactor{}} {
-		for _, b := range []Backends{{Refactor: refac}, {Refactor: refac, Deps: &fakeDeps{}, Jobs: newFakeJobs(&fakeJournal{}), Journal: &fakeJournal{}}} {
-			set := New(b)
-			for _, pinned := range []bool{false, true} {
-				in := set.Instructions(project(pinned))
-				instructionsCeiling.Check(t, fmt.Sprintf("instructions (pinned %v, deps %v, rename %v)", pinned, b.Deps != nil, refac.Available("rename")), len(in))
-				if !strings.Contains(in, `usages(address="Type.method")`) || !strings.Contains(in, "do not grep, read or re-run to check it") {
-					t.Errorf("instructions lost the graph call: %s", in)
-				}
-				// The playbook calls only tools on the default list; the rest it reaches through skill.
-				for _, tl := range set.Tools() {
-					name := tl.Spec().Name
-					if !slices.Contains(Default, name) && strings.Contains(in, name+"(") {
-						t.Errorf("instructions call %s, which is off the default list", name)
-					}
-				}
-				if !strings.Contains(in, `skill(tool="history")`) || strings.Contains(in, "extended") {
-					t.Errorf("instructions must give the in-band route to off-list tools, not tools/list extended: %s", in)
-				}
-				if pinned == strings.Contains(in, "dir=") {
-					t.Errorf("pinned %v instructions: %s", pinned, in)
-				}
-			}
-			if strings.Contains(set.Instructions(""), "rename(") != refac.Available("rename") {
-				t.Errorf("rename sentence must follow its availability")
-			}
-			// The signature call is written out only where the tool changes the project's functions;
-			// the tool is on the default list wherever it is served.
-			for _, changes := range []bool{false, true} {
-				b.Signatures = func(string) bool { return changes }
-				set := New(b)
-				in := set.Instructions(project(true))
-				instructionsCeiling.Check(t, fmt.Sprintf("instructions (deps %v, rename %v, signatures %v)", b.Deps != nil, refac.Available("rename"), changes), len(in))
-				want := changes && refac.Available("signature")
-				if strings.Contains(in, agents.SignatureCall) != want || strings.Contains(set.Instructions(""), "signature(") ||
-					strings.Contains(in, ", signature,") != want {
-					t.Errorf("signature line (served %v): %s", want, in)
-				}
-			}
-		}
-	}
 }
 
-// project is the project a session is pinned to, "" when it is not: one
-// without jk's AGENTS.md section, so it gets the whole playbook.
-func project(pinned bool) string {
-	if pinned {
-		return "/pinned"
-	}
-	return ""
-}
-
-// A session pinned to a project whose AGENTS.md holds jk's section is pointed
-// at it, and the section carries every fact the playbook does; one without the
-// section, or with an AGENTS.md of the project's own only, gets the playbook.
-func TestInstructionsDeferToTheGuide(t *testing.T) {
-	set := New(Backends{Refactor: &fakeRefactor{}, Jobs: newFakeJobs(&fakeJournal{}), Journal: &fakeJournal{}})
-	bare, own, guided := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(own, agents.GuideFile), []byte("# AGENTS.md\n\nProject rules.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	section := agents.Section(agents.Caps{Rename: true}, nil)
-	if _, err := agents.SyncGuide(guided, section); err != nil {
-		t.Fatal(err)
-	}
-	full := set.Instructions(project(true))
-	for _, dir := range []string{bare, own} {
-		if got := set.Instructions(dir); got != full {
-			t.Errorf("%s: got %q, want the playbook", dir, got)
+// The AGENTS.md section is three sentences (agents.Section) and initialize sends no instructions:
+// what they taught that still matters is on the skill's pages, which skill() and `jk skill` serve.
+func TestSkillCarriesWhatTheSectionDropped(t *testing.T) {
+	core := DefaultSkills{}.Core()
+	code, _ := DefaultSkills{}.Topic("code")
+	for _, c := range []struct{ page, text, want string }{
+		{"core", core, "Run, read the verdict, edit, rerun."},
+		{"core", core, "`passed before on identical inputs` is verified"},
+		{"core", core, "`build(tests=[\"T\"])`"},
+		{"core", core, "move a file or directory"},
+		{"code", code, "`signature(address=X, params=[…])`"},
+		{"code", code, "move a type to `pkg.T`"},
+		{"code", code, "Call it first, no `usages` before it"},
+		{"code", code, "A complete answer is final"},
+	} {
+		if !strings.Contains(c.text, c.want) {
+			t.Errorf("the %s page lacks %q", c.page, c.want)
 		}
 	}
-	got := set.Instructions(guided)
-	if got != GuidedInstructions || !strings.Contains(got, "AGENTS.md") || !strings.Contains(got, "build()") {
-		t.Errorf("guided instructions: %q", got)
-	}
-	if len(got) > 120 {
-		t.Errorf("guided instructions are %d bytes: one line, the section has the rest", len(got))
-	}
-	// What the playbook says, the section says: the loop, usages before any search and final when
-	// complete, rename first, done when rename says so, and the route to the tools off the list.
-	for _, want := range []string{"`build()`", "`usages(", "answer is final", "first, no `usages` before it",
-		"says the task is done", "`skill(topic=…)`", "`skill(tool=…)`"} {
-		if !strings.Contains(section, want) {
-			t.Errorf("the section lacks %q, which the playbook it stands for says:\n%s", want, section)
-		}
+	if d := New(everyBackend()).Tool("skill").Spec().Description; !strings.Contains(d, "tool= any tool's card, listed or not") {
+		t.Errorf("the skill card must give the route to off-list tools: %s", d)
 	}
 }
 
@@ -297,8 +230,6 @@ func TestCardsGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "cards.json", b.String()+"\n")
-	golden(t, "instructions.txt", New(Backends{}).Instructions("")+"\n\n"+New(Backends{}).Instructions(project(true))+"\n\n"+
-		New(everyBackend()).Instructions("")+"\n")
 	nb := everyBackend()
 	nb.Signatures = func(string) bool { return false }
 	without, _ := mcp.NewServer(mcp.Options{Catalog: New(nb), Version: "t"})
@@ -322,9 +253,9 @@ func TestCardsGolden(t *testing.T) {
 		servedNames = append(servedNames, tl.Spec().Name)
 	}
 	fmt.Fprintf(&sizes, "as jkd wires it (no app backend; rename, delete, move, pull_up, signature): %d tools (%s)\n", len(servedNames), strings.Join(servedNames, ", "))
-	fmt.Fprintf(&sizes, "as jkd wires it: default tools/list %d bytes (pinned %d), every tool %d bytes, instructions %d bytes (pinned %d)\n",
-		len(ss.Listing(false, false)), len(ss.Listing(false, true)), len(ss.Listing(true, false)), len(served.Instructions("")), len(served.Instructions(project(true))))
-	fmt.Fprintf(&sizes, "as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list %d bytes (pinned %d), no instructions\n",
+	fmt.Fprintf(&sizes, "as jkd wires it: default tools/list %d bytes (pinned %d), every tool %d bytes\n",
+		len(ss.Listing(false, false)), len(ss.Listing(false, true)), len(ss.Listing(true, false)))
+	fmt.Fprintf(&sizes, "as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list %d bytes (pinned %d)\n",
 		len(ss.ListingOf([]string{"build", "code"}, false, false)), len(ss.ListingOf([]string{"build", "code"}, false, true)))
 	golden(t, "sizes.txt", sizes.String())
 }
@@ -347,7 +278,7 @@ type everyRefactor struct{ NoRefactor }
 
 func (everyRefactor) Available(string) bool { return true }
 
-// A tool whose backend the daemon lacks is neither listed nor named by the instructions or a
+// A tool whose backend the daemon lacks is neither listed nor named by a
 // playbook: it would only answer "not available" while its card costs every turn (D2).
 func TestUnservedToolsAreNotListed(t *testing.T) {
 	set := New(Backends{})
@@ -362,12 +293,6 @@ func TestUnservedToolsAreNotListed(t *testing.T) {
 	}
 	if !slices.Equal(set.Default("/pinned"), []string{"build", "usages", "skill", "call"}) {
 		t.Errorf("default %v", set.Default("/pinned"))
-	}
-	for _, pinned := range []bool{false, true} {
-		in := set.Instructions(project(pinned))
-		if strings.Contains(in, "deps") || strings.Contains(in, "rename") || strings.Contains(in, "change dependencies") {
-			t.Errorf("instructions name an unserved tool: %s", in)
-		}
 	}
 	for _, p := range set.Prompts() {
 		if strings.Contains(p.Text, "deps") {

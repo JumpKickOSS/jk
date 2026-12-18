@@ -17,4 +17,4 @@ One call answers a question about a symbol, from JumpKick's code graph. Facts co
 
 Each edit above compiles or undoes itself, refuses if a `base_sha` file changed, and ends `new_sha` (the next edit's `base_sha`). With no refactoring engine for the language, it edits nothing and lists the uses.
 
-`rename` edits every use the compiler bound, and uses no compiler saw when its proof or tests need them ("Edited by name only"); it lists the rest (c1, …): add those the task wants with `also=c1,c3`. It runs the edited tests and says when the task is done. A complete answer is final: do not grep or open files to check it. Unread files it names, check by hand.
+`rename` edits every use the compiler bound, and uses no compiler saw when its proof or tests need them ("Edited by name only"); it lists the rest (c1, …): add those the task wants with `also=c1,c3`. Call it first, no `usages` before it; it says when the task is done. A complete answer is final: no grep or read checks it. Unread files it names, check by hand.

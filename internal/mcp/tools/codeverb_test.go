@@ -102,8 +102,7 @@ func TestCodeCardFollowsTheBackends(t *testing.T) {
 // build,code`, the agent bench's jk-mcp-min arm), paid on every turn.
 var codeListing = mcptest.Ceiling{Limit: 2_000, Headroom: 40}
 
-// A client that names its tools gets those, in its order, and no instructions; the code tool is
-// on no other list.
+// A client that names its tools gets those, in its order; the code tool is on no other list.
 func TestToolsHeader(t *testing.T) {
 	r := newRig(t)
 	s := r.server(t)
@@ -141,8 +140,8 @@ func TestToolsHeader(t *testing.T) {
 	if !slices.Equal(names, []string{"code", "build"}) {
 		t.Errorf("tools/list named %v", names)
 	}
-	// Without the header: the default list and the instructions.
-	if m := c.Initialize(nil); !strings.Contains(string(m.Raw), `"instructions"`) {
+	// No initialize sends instructions: AGENTS.md's section and the cards say what an agent needs.
+	if m := c.Initialize(nil); strings.Contains(string(m.Raw), `"instructions"`) || !strings.Contains(string(m.Raw), `"serverInfo"`) {
 		t.Errorf("initialize without %s: %s", mcp.ToolsHeader, m.Raw)
 	}
 	for _, tc := range []struct{ bad, says string }{

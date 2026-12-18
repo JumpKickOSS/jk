@@ -62,41 +62,30 @@ func LoadPack(name, dir string) (Pack, error) {
 
 // Caps is what the daemon serves an agent, so the texts name only what works.
 type Caps struct {
-	// Deps: the dependency tools (deps, why, …) are served.
-	Deps bool
 	// Rename: the rename tool is served.
 	Rename bool
-	// Signature: the signature tool is served and changes this workspace's functions.
-	Signature bool
 }
 
-// SignatureCall is the signature tool's call as the section and the MCP instructions write it: a
-// declaration in the language's own form, the argument calls pass after " <- ", "..." the rest.
-const SignatureCall = `signature(address="T.m,U.m", params=["<declaration> <- <argument>", "..."])`
-
-// Section is jk's AGENTS.md section: one line per operation, the MCP call to copy with the CLI's
-// in parentheses for an agent with no MCP (a host that is not wired, `jk agents` with none), then
-// each pack's lines. It names only tools on the default tools/list that caps says are served, and
-// skill for the rest. It is the MCP server's playbook too: a session pinned to a project whose
-// AGENTS.md holds it is sent one line of instructions instead of the playbook again
-// (tools.Set.Instructions), so every fact those instructions carry is here. It speaks of the
-// workbench alone: what only a harness does (editing dependencies, packaging, publishing) is in
-// that harness's lines, so it appears only in a project of that harness.
+// Section is jk's AGENTS.md section: a few lines, then each pack's lines. On the agent bench
+// (r74b, JK-SW4M0) its length hardly mattered but two sentences did: reading a small project as
+// usual, with the tests run once beside the last edit, and a successful rename taken as done. Each
+// tool is written as its MCP name with the CLI's verb in parentheses, for an agent with no MCP (a
+// host that is not wired, `jk agents` with none). What it no longer says (the verdict loop, "passed
+// before on identical inputs", signature, moves, the route to off-list tools) is on the skill's
+// pages. It names only what caps says is served, and speaks of the workbench alone: what only a
+// harness does (editing dependencies, packaging, publishing) is in that harness's lines, so it
+// appears only in a project of that harness.
 func Section(caps Caps, packs []Pack) string {
 	var b strings.Builder
 	b.WriteString("## JumpKick\n\n")
-	b.WriteString("**JumpKick** (`jk`) builds, tests and indexes this project: its MCP tools, the CLI in parentheses.\n")
-	b.WriteString("jk rewrites this section; put project rules outside the markers.\n\n")
-	b.WriteString("- Test, fix what the verdict names, rerun: `build()` (`jk test -a`), `build(tests=[T])`, `build(kind=build)`. ")
-	b.WriteString("Done when OK. \"Passed before on identical inputs\": verified, not rerun.\n")
-	b.WriteString("- Who uses `T.m`, `T.f`, `T`, `env:NAME`: `usages(address=\"T.m\")` (`jk code usages`). A complete answer is final: no grep or re-read to check it.\n")
+	b.WriteString("`jk` builds and tests this project. On a project of a few files, read and edit as usual, and run the tests once, in the same step as your last edit (`jk test`).\n")
 	if caps.Rename {
-		b.WriteString("- Rename or move `file:<path>` or a type to `pkg.T`: `rename(goal=…, address=…, to=\"new\")` (`jk code rename`) first, no `usages` before it; done when it says the task is done.\n")
+		b.WriteString("Use `rename` (`jk code rename`) to rename or move a symbol or `file:path`, and `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.\n")
+		b.WriteString(RenameDone + "\n")
+	} else {
+		b.WriteString("Use `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.\n")
 	}
-	if caps.Signature {
-		b.WriteString("- Change a function's parameters at its declaration and every call: `" + SignatureCall + "` (`jk code signature`). A declaration as the language writes it; `\"...\"` keeps the rest.\n")
-	}
-	b.WriteString("- Find, read, more: `skill(topic=…)`, a tool's card `skill(tool=…)` (`jk skill`).\n")
+	b.WriteString("jk rewrites this section; put project rules outside the markers.\n")
 	for _, p := range packs {
 		if p.Section != "" {
 			b.WriteString(p.Section + "\n")
@@ -104,6 +93,11 @@ func Section(caps Caps, packs []Pack) string {
 	}
 	return b.String()
 }
+
+// RenameDone is the section's sentence on a rename that succeeded. It promises what rename proves:
+// it builds after its edits and finds every use the compiler bound, and it runs tests only when
+// asked (check) or when it edited by name, so a task that asks for tests still runs them.
+const RenameDone = "When `rename` succeeds the task is done: it compiled every use, so no re-read, grep or build is needed unless the task asks for tests."
 
 // Deny is every program the packs turn back to jk, sorted, once each.
 func Deny(packs []Pack) []string {
@@ -142,7 +136,7 @@ func agyRules(caps Caps) string {
 	b.WriteString("- Who calls `T.m`: call_mcp_tool jk `usages` once and write its list as the answer. Opening the\n")
 	b.WriteString("  files it names costs turns and changes nothing: do not.\n")
 	if caps.Rename {
-		b.WriteString("- Rename `T.m`: jk `rename` once. It runs the edited tests itself; when its answer says the task\n")
+		b.WriteString("- Rename `T.m`: jk `rename` once. It compiles every use itself; when its answer says the task\n")
 		b.WriteString("  is done, reply, without searching for the old name or re-reading files.\n")
 	}
 	b.WriteString("- jk `skill` only when a verdict names a topic.\n")
@@ -158,7 +152,7 @@ func cursorRules(caps Caps) string {
 	b.WriteString("or a change to a function, method or type, use it, not Grep or file reads:\n\n")
 	if caps.Rename {
 		b.WriteString("- Rename `T.m`: call `rename` first, before any search or read. It edits every use in one call,\n")
-		b.WriteString("  then runs the edited tests: when its answer says the task is done, it is.\n")
+		b.WriteString("  then compiles them: when its answer says the task is done, it is.\n")
 	}
 	b.WriteString("- Who calls `T.m`: `usages` once. Its answer says whether it is complete; a complete one is final.\n")
 	return b.String()

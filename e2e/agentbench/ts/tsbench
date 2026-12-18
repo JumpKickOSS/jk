@@ -117,15 +117,15 @@ BUILDS = ("jk-old", "jk-new")
 # (no arm reads another's cache), prepared alike (`jk build`, `jk code status --refresh`), then
 # wired (prepare_jk):
 #   full        `jk agents` as a user runs it: CLAUDE.md -> AGENTS.md with jk's prescriptive
-#               section, .mcp.json (`jk mcp`: the default tools and their instructions),
+#               section, .mcp.json (`jk mcp`: the default tools; jk-old's instructions too),
 #               .claude/settings.json (permissions and the PreToolUse hook)
 #   full-quiet  full, the hook removed and jk's AGENTS.md section replaced by arms/agents-mcp.md
 #               (descriptive); `jk mcp --tools <the default list>`: the same tool cards, no
 #               instructions. Against full: what prescription and the hook do.
 #   mcp-min     full-quiet with `jk mcp --tools build,code`: two cards. Against full-quiet: what
 #               the schema's size does.
-#   cli         no MCP server, no hook, no settings file; jk on PATH and arms/agents-cli.md (the
-#               same facts as agents-mcp.md, naming the verbs); the shell runs jk in agent mode
+#   cli         no MCP server, no hook, no settings file; jk on PATH and arms/agents-cli.md (jk's
+#               section in the verbs' terms, JK-SW4M0); the shell runs jk in agent mode
 #               (CLAUDECODE), so a verb answers as the MCP tool does. Against mcp-min: the
 #               channel.
 # The Sonnet adoption arms, each full-quiet's wiring with another text and tool list (WIRED):
@@ -1734,8 +1734,8 @@ def expect(info: dict) -> list[str]:
         want("hook", True)
         want("jk_section", True)
         want("tools", DEFAULT_TOOLS.split(","))
-        if not info.get("instructions_bytes"):
-            bad.append("no instructions")
+        if ARM_SPECS[info["arm"]][0] == "jk-new":
+            want("instructions_bytes", 0)  # jk sends none (JK-SW4M0); jk-old's still does
         return bad
     want("hook", False)
     want("jk_section", False)

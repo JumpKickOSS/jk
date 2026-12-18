@@ -17,10 +17,23 @@ else kept in order. A file jk cannot read as strict JSON is left alone, with a n
 
 Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick -->` and
 `<!-- END:jumpkick -->`. Everything outside the markers is yours. A build refreshes the section
-where `AGENTS.md` has one. The section is one line per operation, each the MCP call to copy with
-the shell's verb in parentheses (for an agent without the MCP server): build and test, `usages`,
-`rename`, `signature` (named only in a workspace whose harness changes its functions' parameters)
-and `skill` for the rest. A harness adds its lines; the Java harness adds that settings live under
+where `AGENTS.md` has one. The section is three sentences, each tool with the shell's verb in
+parentheses (for an agent without the MCP server):
+
+```
+## JumpKick
+
+`jk` builds and tests this project. On a project of a few files, read and edit as usual, and run the tests once, in the same step as your last edit (`jk test`).
+Use `rename` (`jk code rename`) to rename or move a symbol or `file:path`, and `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.
+When `rename` succeeds the task is done: it compiled every use, so no re-read, grep or build is needed unless the task asks for tests.
+jk rewrites this section; put project rules outside the markers.
+```
+
+On the agent bench (r74b) the old section's length cost little, but these two sentences each
+saved a turn: a small project read as usual with the tests run once beside the last edit, and a
+rename that succeeded taken as done. The rest (the verdict loop, "passed before on identical
+inputs", `signature`, moves, off-list tools) is on the skill's pages (`jk skill`, `skill()`). The
+rename lines appear only where jkd serves rename. A harness adds its lines; the Java harness adds that settings live under
 `[java]`, dependencies are `group:artifact`, and never to add `pom.xml` or Gradle files
 (`packs/java/agents/section.md`).
 
@@ -98,7 +111,7 @@ MCP tools do:
   form (the `Jk-Calls: cli` header jk sends; `TestAgentCLIAnswersAsMCP` holds the two equal after
   that mapping, and the shell's free of tool calls).
 
-`jk mcp --tools build,code` lists only the tools named, in that order, and sends no instructions:
+`jk mcp --tools build,code` lists only the tools named, in that order:
 `code` is one card over usages, find, read, rename and signature (`{verb, address, …}`), listed
 only to a client that names it; each verb takes the arguments its tool declares, and a call is
 refused naming them. The default list is unchanged; the agent bench's `jk-mcp-min` arm
