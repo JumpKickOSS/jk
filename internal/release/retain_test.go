@@ -39,7 +39,7 @@ func TestRetain(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(dir, FormFile), []byte(strconv.Itoa(x.form)+"\n"), 0o644)
 		}
 		if x.used != 0 {
-			TouchUsed(home, x.v, now.Add(-x.used))
+			TouchUsed(own(t, home), x.v, now.Add(-x.used))
 		} else {
 			at := now.Add(-x.neverAt)
 			_ = os.Chtimes(filepath.Join(dir, "bin"), at, at)

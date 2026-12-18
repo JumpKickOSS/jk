@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -137,105 +138,194 @@ func PackRemedy(pack, version string) string {
 // the self-update uses into a fresh directory with the stub copied in, and renamed into place
 // once complete: nothing ever loads half a pack.
 func InstallPackPayload(ctx context.Context, f PackFetch) (string, error) {
-	p := f.Payload
-	if p == nil {
+	if f.Payload == nil {
 		return f.Stub, nil
 	}
+	if dir, ok := PackPayloadInstalled(f.Home, f.Payload); ok {
+		return dir, nil
+	}
+	// A cache of the home the person named, wherever its pack-payloads leads: the root is opened
+	// at its real path, and nothing written leaves it.
+	dir := filepath.Join(f.Home, "pack-payloads")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(real)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	return installPayload(ctx, f, root, dir)
+}
+
+// InstallOwnedPackPayload is InstallPackPayload for an update (the background one, jk self update):
+// into the home o owns, through its root, checked with pack-payloads one of its own directories.
+func InstallOwnedPackPayload(ctx context.Context, o Owned, f PackFetch) (string, error) {
+	h, err := ownFS(o)
+	if err != nil {
+		return "", err
+	}
+	defer h.close()
+	if err := h.mkdirAll(payloadsDir); err != nil {
+		return "", err
+	}
+	root, err := h.root.OpenRoot(payloadsDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	return installPayload(ctx, f, root, h.abs(payloadsDir))
+}
+
+// payloadsDir is the home's directory of pack payloads.
+const payloadsDir = "pack-payloads"
+
+// installPayload installs f.Payload into root, a home's pack-payloads (at dir), every path relative
+// to it.
+func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string) (string, error) {
+	p := f.Payload
 	if f.Progress == nil {
 		f.Progress = func(Step) {}
 	}
-	if dir, ok := PackPayloadInstalled(f.Home, p); ok {
-		return dir, nil
+	installed := func() bool {
+		b, err := root.ReadFile(filepath.Join(p.Pack, p.Version, payloadMarker))
+		return err == nil && strings.TrimSpace(string(b)) == p.SHA256
 	}
-	parent := filepath.Dir(PackPayloadDir(f.Home, p))
-	if err := os.MkdirAll(parent, 0o755); err != nil {
+	dest := filepath.Join(dir, p.Pack, p.Version)
+	if installed() {
+		return dest, nil
+	}
+	if err := root.MkdirAll(p.Pack, 0o755); err != nil {
 		return "", err
 	}
-	unlock, err := cas.LockFile(filepath.Join(parent, "."+p.Version+".lock"))
+	unlock, err := lockIn(ctx, root, filepath.Join(p.Pack, "."+p.Version+".lock"))
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	if dir, ok := PackPayloadInstalled(f.Home, p); ok {
-		return dir, nil // another install finished while this one waited
+	if installed() {
+		return dest, nil // another install finished while this one waited
 	}
-	archive := f.From
-	if archive == "" {
+	open := func() (*os.File, error) { return os.Open(f.From) }
+	download := filepath.Join(p.Pack, "."+p.Version+".download")
+	if f.From == "" {
 		if f.Offline {
 			return "", fmt.Errorf("the %s pack %s is not on this machine and this build is offline: %s", p.Pack, p.Version, PackRemedy(p.Pack, p.Version))
 		}
-		archive = filepath.Join(parent, "."+p.Version+".download")
-		if err := download(ctx, f, archive); err != nil {
+		if err := fetchPayload(ctx, f, root, download); err != nil {
 			return "", err
 		}
+		open = func() (*os.File, error) { return root.Open(download) }
 	}
 	f.Progress(Step{Phase: "verify", Done: p.Size, Total: p.Size})
-	got, err := fileSHA256(archive)
+	in, err := open()
 	if err != nil {
 		return "", err
 	}
-	if got != p.SHA256 {
-		if f.From == "" {
-			_ = os.Remove(archive) // never resumed from: its bytes are wrong
-		}
-		return "", fmt.Errorf("%s: sha256 %s, the release's pack names %s: refused, nothing unpacked", filepath.Base(archive), got, p.SHA256)
-	}
-	f.Progress(Step{Phase: "unpack", Done: p.Size, Total: p.Size})
-	dest := PackPayloadDir(f.Home, p)
-	tmp := dest + ".part-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	fail := func(err error) (string, error) {
-		_ = os.RemoveAll(tmp)
+	defer in.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, in); err != nil {
 		return "", err
 	}
-	if err := unpackFile(archive, p.Archive, tmp); err != nil {
+	if got := hex.EncodeToString(h.Sum(nil)); got != p.SHA256 {
+		name := filepath.Base(f.From)
+		if f.From == "" {
+			name = filepath.Base(download)
+			_ = root.Remove(download) // never resumed from: its bytes are wrong
+		}
+		return "", fmt.Errorf("%s: sha256 %s, the release's pack names %s: refused, nothing unpacked", name, got, p.SHA256)
+	}
+	f.Progress(Step{Phase: "unpack", Done: p.Size, Total: p.Size})
+	rel := path.Join(p.Pack, p.Version)
+	tmp := rel + ".part-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	fail := func(err error) (string, error) {
+		_ = root.RemoveAll(filepath.FromSlash(tmp))
+		return "", err
+	}
+	fi, err := in.Stat()
+	if err != nil {
 		return fail(err)
 	}
-	if err := copyStub(f.Stub, tmp); err != nil {
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
 		return fail(err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, payloadMarker), []byte(p.SHA256+"\n"), 0o644); err != nil {
+	if err := unpackIn(in, fi.Size(), p.Archive, root, tmp); err != nil {
 		return fail(err)
 	}
-	_ = os.RemoveAll(dest) // one without its marker: an older layout or a hand-made copy
-	if err := os.Rename(tmp, dest); err != nil {
+	if err := copyStub(f.Stub, root, tmp); err != nil {
+		return fail(err)
+	}
+	if err := root.WriteFile(filepath.FromSlash(path.Join(tmp, payloadMarker)), []byte(p.SHA256+"\n"), 0o644); err != nil {
+		return fail(err)
+	}
+	_ = root.RemoveAll(filepath.FromSlash(rel)) // one without its marker: an older layout or a hand-made copy
+	if err := root.Rename(filepath.FromSlash(tmp), filepath.FromSlash(rel)); err != nil {
 		return fail(err)
 	}
 	if f.From == "" {
-		_ = os.Remove(archive)
+		_ = root.Remove(download)
 	}
-	cleanParts(parent, p.Version)
+	cleanParts(root, p.Pack, p.Version)
 	return dest, nil
 }
 
-// copyStub copies the stub's files into dir. A file the payload already put there must be the same
-// bytes (the pack's notices travel in both halves); any other is refused.
-func copyStub(stub, dir string) error {
-	return filepath.Walk(stub, func(path string, fi os.FileInfo, err error) error {
+// lockIn takes the lock file rel under root, waiting for another holder (or ctx).
+func lockIn(ctx context.Context, root *os.Root, rel string) (func(), error) {
+	lf, err := root.OpenFile(rel, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		unlock, ok, err := cas.TryLockOpen(lf)
+		if err != nil {
+			lf.Close()
+			return nil, err
+		}
+		if ok {
+			return func() { unlock(); lf.Close() }, nil
+		}
+		select {
+		case <-ctx.Done():
+			lf.Close()
+			return nil, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// copyStub copies the stub's files into dir under root. A file the payload already put there must
+// be the same bytes (the pack's notices travel in both halves); any other is refused.
+func copyStub(stub string, root *os.Root, dir string) error {
+	return filepath.Walk(stub, func(p string, fi os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(stub, path)
-		t := filepath.Join(dir, rel)
+		rel, _ := filepath.Rel(stub, p)
+		t := filepath.Join(filepath.FromSlash(dir), rel)
 		if fi.IsDir() {
-			return os.MkdirAll(t, 0o755)
+			return root.MkdirAll(t, 0o755)
 		}
 		if !fi.Mode().IsRegular() {
 			return nil
 		}
-		if _, err := os.Lstat(t); err == nil {
-			a, _ := os.ReadFile(path)
-			b, _ := os.ReadFile(t)
+		if _, err := root.Lstat(t); err == nil {
+			a, _ := os.ReadFile(p)
+			b, _ := root.ReadFile(t)
 			if bytes.Equal(a, b) {
 				return nil
 			}
 			return fmt.Errorf("the pack's payload and its stub hold different %s", filepath.ToSlash(rel))
 		}
-		in, err := os.Open(path)
+		in, err := os.Open(p)
 		if err != nil {
 			return err
 		}
 		defer in.Close()
-		out, err := os.OpenFile(t, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
+		out, err := root.OpenFile(t, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
 		if err != nil {
 			return err
 		}
@@ -247,27 +337,20 @@ func copyStub(stub, dir string) error {
 	})
 }
 
-// cleanParts removes the unpack directories an interrupted install of version left in parent.
-func cleanParts(parent, version string) {
-	ents, _ := os.ReadDir(parent)
-	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), version+".part-") {
-			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
+// cleanParts removes the unpack directories an interrupted install of version left in pack's
+// directory under root.
+func cleanParts(root *os.Root, pack, version string) {
+	d, err := root.Open(pack)
+	if err != nil {
+		return
+	}
+	names, _ := d.Readdirnames(-1)
+	d.Close()
+	for _, n := range names {
+		if strings.HasPrefix(n, version+".part-") {
+			_ = root.RemoveAll(filepath.Join(pack, n))
 		}
 	}
-}
-
-func fileSHA256(file string) (string, error) {
-	in, err := os.Open(file)
-	if err != nil {
-		return "", err
-	}
-	defer in.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, in); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // noDowngrade refuses a redirect from https to http: the bytes are checked anyway, but a
@@ -282,9 +365,9 @@ func noDowngrade(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// download fetches f's payload into file, resuming a partial one when the server answers a range
-// request with 206, never writing more than the payload's size.
-func download(ctx context.Context, f PackFetch, file string) error {
+// fetchPayload fetches f's payload into file under root, resuming a partial one when the server
+// answers a range request with 206, never writing more than the payload's size.
+func fetchPayload(ctx context.Context, f PackFetch, root *os.Root, file string) error {
 	p := f.Payload
 	base := strings.TrimRight(f.Base, "/")
 	if base == "" {
@@ -296,10 +379,10 @@ func download(ctx context.Context, f PackFetch, file string) error {
 		client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: noDowngrade}
 	}
 	var have int64
-	if fi, err := os.Stat(file); err == nil {
+	if fi, err := root.Stat(file); err == nil {
 		have = fi.Size()
 		if have > p.Size {
-			_ = os.Remove(file)
+			_ = root.Remove(file)
 			have = 0
 		}
 	}
@@ -336,7 +419,7 @@ func download(ctx context.Context, f PackFetch, file string) error {
 	default:
 		return refuse(errors.New(resp.Status))
 	}
-	out, err := os.OpenFile(file, flags, 0o644)
+	out, err := root.OpenFile(file, flags, 0o644)
 	if err != nil {
 		return err
 	}
@@ -351,7 +434,7 @@ func download(ctx context.Context, f PackFetch, file string) error {
 		return refuse(fmt.Errorf("the download stopped at %s of %s (%v); the next attempt resumes it", mib(have+n), mib(p.Size), err))
 	}
 	if have+n > p.Size {
-		_ = os.Remove(file)
+		_ = root.Remove(file)
 		return fmt.Errorf("%s: the server sent more than the %d bytes the release's pack is: refused, nothing unpacked", url, p.Size)
 	}
 	if have+n < p.Size {
@@ -382,22 +465,29 @@ func (w *progressWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// PrunePackPayloads removes the payloads under home of every version keep refuses (the self-update
-// keeps the current version's and the one rollback returns to).
-func PrunePackPayloads(home string, keep func(version string) bool) []string {
+// PrunePackPayloads removes the payloads of the home o owns of every version keep refuses (the
+// self-update keeps the current version's and the one rollback returns to), through its root.
+func PrunePackPayloads(o Owned, keep func(version string) bool) []string {
+	h, err := ownFS(o)
+	if err != nil {
+		return nil
+	}
+	defer h.close()
+	return h.prunePayloads(keep)
+}
+
+// prunePayloads is PrunePackPayloads in h.
+func (h *homeFS) prunePayloads(keep func(version string) bool) []string {
 	var gone []string
-	root := filepath.Join(home, "pack-payloads")
-	packs, _ := os.ReadDir(root)
-	for _, pk := range packs {
+	for _, pk := range h.readDir(payloadsDir) {
 		if !pk.IsDir() {
 			continue
 		}
-		vs, _ := os.ReadDir(filepath.Join(root, pk.Name()))
-		for _, v := range vs {
+		for _, v := range h.readDir(path.Join(payloadsDir, pk.Name())) {
 			if !v.IsDir() || strings.Contains(v.Name(), ".part-") || keep(v.Name()) {
 				continue
 			}
-			if os.RemoveAll(filepath.Join(root, pk.Name(), v.Name())) == nil {
+			if h.removeAll(path.Join(payloadsDir, pk.Name(), v.Name())) == nil {
 				gone = append(gone, pk.Name()+" "+v.Name())
 			}
 		}

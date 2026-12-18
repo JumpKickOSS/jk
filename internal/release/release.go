@@ -540,21 +540,6 @@ func unpackFrom(data archiveReader, size int64, name, dir string) error {
 	return unpackIn(data, size, name, r, ".")
 }
 
-// unpackFile is unpack of an archive on disk, read as it is extracted: a pack archive is too
-// large to hold in memory for nothing.
-func unpackFile(file, name, dir string) error {
-	f, err := os.Open(file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	return unpackFrom(f, fi.Size(), name, dir)
-}
-
 // unpackIn is unpack into dir under root, every file written through it.
 func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir string) error {
 	if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
@@ -629,56 +614,9 @@ func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir st
 	}
 }
 
-// renameHeld renames src to dst, trying again for up to two seconds while another process holds
-// the file open ([heldOpen]).
-func renameHeld(src, dst string) error {
-	delay := 10 * time.Millisecond
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		err := os.Rename(src, dst)
-		if err == nil || !heldOpen(err) || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(delay)
-		if delay < 160*time.Millisecond {
-			delay *= 2
-		}
-	}
-}
-
 func dirExists(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.IsDir()
-}
-
-func copyTree(src, dst string) error {
-	return filepath.Walk(src, func(p string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		t := filepath.Join(dst, rel)
-		if fi.IsDir() {
-			return os.MkdirAll(t, 0o755)
-		}
-		if !fi.Mode().IsRegular() {
-			return nil
-		}
-		in, err := os.Open(p)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.OpenFile(t, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fi.Mode().Perm())
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(out, in)
-		if cerr := out.Close(); err == nil {
-			err = cerr
-		}
-		return err
-	})
 }
 
 // Layout writes a release into dir as the site serves it: one archive per platform (files maps

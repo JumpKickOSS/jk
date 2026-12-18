@@ -486,23 +486,27 @@ or a relative path to it is the same home. The version running must also be the 
 
 One entry point decides whether a process may change or act on a home's versions: `release.Own`,
 true only for the home the process's own binary is installed in. It returns a `release.Owned`,
-which nothing else can make, and every function that writes under `bin`, `packs` or `versions`
-(but a version's `last-used` mark) or runs a home's binary again takes one: the activations, the
-recovery of a record, the trial's verdicts, refusals and deferrals, staging, the cleanup, the
-in-use marks, and the client's re-run of the current version. A jk whose `JK_HOME` names a home it
-is not installed in recovers nothing there, reads no trial, runs nothing of it and changes nothing
-in it; it runs as the binary it is. The activation lock checks again, once held, that the home is
-still the binary's and that `bin`, `versions` and `packs` are real directories inside its real path
-(`release.CheckLayout`), on every platform. Every path an activation then reads or writes is
-relative to the home's real directory opened once (`os.Root`): a directory swapped for a link
-after the check cannot carry a write out of the home (a test races 500 activations against a
-swapper of the three directories). Every placement of a version into `bin` and `packs`, the
-recovery's included, verifies it then and there (signature, record, files) and checks each file's
-digest as it is copied; a recovery whose recorded target no longer verifies puts the version before
-back when that verifies, else stops with a plain error naming the installer.
+which nothing else can make, and every function that writes what a home runs (`bin`, `packs`,
+`versions`, a version's `last-used` mark included) or what the updater deletes or fetches for it
+(`pack-payloads`, on cleanup and an update's payloads), or runs a home's binary again, takes one:
+the activations, the recovery of a record, the trial's verdicts, refusals and deferrals, staging,
+the cleanup, the in-use marks, and the client's re-run of the current version. A jk whose `JK_HOME`
+names a home it is not installed in recovers nothing there, reads no trial, runs nothing of it and
+updates, rolls back or cleans up nothing in it; it runs as the binary it is. The rule is about what
+a home runs and what the updater deletes, not its caches: a build's pack payloads (first use, `jk
+pack install`) are fetched into whatever home `JK_HOME` names, as any data a jk is pointed at.
+Every check of a home before a write (`ownFS`, and the activation lock again once held) is one
+function: the home is still the binary's, and `bin`, `versions`, `packs` and `pack-payloads` are
+real directories inside its real path (`release.CheckLayout`), on every platform. Every path then
+read or written is relative to the home's real directory opened once (`os.Root`): a directory
+swapped for a link after the check cannot carry a write out of the home (a test races 500
+activations against a swapper of the three directories). Every placement of a version into `bin`
+and `packs`, the recovery's included, verifies it then and there (signature, record, files) and
+checks each file's digest as it is copied; a recovery whose recorded target no longer verifies puts
+the version before back when that verifies, else stops with a plain error naming the installer.
 
-A home whose `bin`, `versions` or `packs` cannot be written (installed read-only) runs every verb
-as it is and is never updated; `jk self status` says why in one line. A full disk while staging or
+A home whose `bin`, `versions` or `packs` cannot be written (installed read-only, found by asking
+the system, never by creating a file) runs every verb as it is and is never updated; `jk self status` says why in one line. A full disk while staging or
 activating fails the command plainly and leaves the home on a coherent version: the unpack is
 removed, and an activation is undone, or finished by the next jk.
 

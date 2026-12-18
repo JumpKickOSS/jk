@@ -3,9 +3,7 @@ package release
 import (
 	"bufio"
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -113,11 +111,17 @@ func defaultDoing() string {
 	return strings.Join(words, " ")
 }
 
-// Wait is how a person's verb takes the activation lock: waiting up to lockWaitLimit, and telling
-// Say (when set) after lockNoticeAfter who holds it.
+// Wait is how a person's verb takes the activation lock: waiting up to lockWaitLimit (Limit when
+// set, and then a BusyError), and telling Say (when set) after lockNoticeAfter who holds it.
 type Wait struct {
-	Say func(line string)
+	Say   func(line string)
+	Limit time.Duration
 }
+
+// takeWait is how a line for the person is taken from the trial file or the notice: past a short
+// hold (a daemon starting, a check's record), so that a notice that must be said once is said by
+// the invocation it is for; a holder that keeps it longer (one stopped) leaves it for the next.
+var takeWait = &Wait{Limit: 5 * time.Second}
 
 // BusyError is the activation lock held by another process when it was only tried.
 type BusyError struct{ Holder string }
@@ -169,8 +173,8 @@ func RealHome(home string) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-// CheckLayout fails unless the home's bin, versions and packs are each its own directory, or
-// absent: a link (or a junction) leading anywhere would let an activation write outside the home
+// CheckLayout fails unless the home's bin, versions, packs and pack-payloads are each its own
+// directory, or absent: a link (or a junction) leading anywhere would let an activation write outside the home
 // it was asked to change, into another home's bin say. home is a RealHome. An activation checks it
 // again under the lock, through the root it writes through (lockHome).
 func CheckLayout(home string) error {
@@ -630,48 +634,6 @@ func writeInstalledIn(root *os.Root, dir, archive, digest string, sums, sig []by
 		}
 	}
 	return nil
-}
-
-// SealInstalled is WriteInstalled for a version a test lays out by hand: its SHA256SUMS lists
-// archive with digest, signed by priv, whose public half the test's home must trust (TrustKey).
-func SealInstalled(dir, archive, digest string, priv ed25519.PrivateKey) error {
-	sums := []byte(digest + "  " + archive + "\n")
-	return WriteInstalled(dir, archive, digest, sums, Sign(priv, sums))
-}
-
-// TrustKey adds pub to [release] trusted-keys in home's config.toml (a test's home).
-func TrustKey(home string, pub ed25519.PublicKey) error {
-	p := filepath.Join(home, "config.toml")
-	b, _ := os.ReadFile(p)
-	k := base64.StdEncoding.EncodeToString(pub)
-	if strings.Contains(string(b), k) {
-		return nil
-	}
-	if strings.Contains(string(b), "trusted-keys") {
-		return fmt.Errorf("%s names trusted keys already: add %s there", p, k)
-	}
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		return err
-	}
-	add := "trusted-keys = [\"" + k + "\"]\n"
-	if i := strings.Index(string(b), "[release]\n"); i >= 0 {
-		j := i + len("[release]\n")
-		return os.WriteFile(p, []byte(string(b[:j])+add+string(b[j:])), 0o644)
-	}
-	return os.WriteFile(p, []byte("[release]\n"+add+"\n"+string(b)), 0o644)
-}
-
-func fileDigest(p string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // installedArchive is the archive and digest version v was unpacked from ("" none recorded).

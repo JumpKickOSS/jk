@@ -32,8 +32,8 @@ type Owned struct {
 var errNotOwned = errors.New("this jk may not change that home: it is not the home this jk is installed in")
 
 // Own is home, when the real path of exe (this process's executable) is <home>/bin/jk (or jkx, or
-// <home>/versions/<v>/bin/jk) and home's bin, versions and packs are its own directories
-// (SameHome); otherwise an error saying why. home may be relative, or a link to the home.
+// <home>/versions/<v>/bin/jk) and home's bin, versions, packs and pack-payloads are its own
+// directories (SameHome); otherwise an error saying why. home may be relative, or a link to the home.
 func Own(home, exe string) (Owned, error) {
 	if why := SameHome(home, exe); why != "" {
 		return Owned{}, errors.New(why)
@@ -63,8 +63,8 @@ func openHome(dir string) (*homeFS, error) {
 	return &homeFS{dir: dir, root: r}, nil
 }
 
-// ownFS opens o's home for a write outside an activation (a refusal, the last check): its layout
-// checked through the root it writes through.
+// ownFS opens o's home for a write outside an activation (a refusal, the last check), checked as
+// lockHome checks it (checkOwned) through the root it writes through.
 func ownFS(o Owned) (*homeFS, error) {
 	if o.IsZero() {
 		return nil, errNotOwned
@@ -73,11 +73,20 @@ func ownFS(o Owned) (*homeFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := h.checkLayout(); err != nil {
+	if err := h.checkOwned(o); err != nil {
 		h.close()
 		return nil, err
 	}
 	return h, nil
+}
+
+// checkOwned is the one check before a home is changed: it is still the home o's binary is
+// installed in, and its directories are its own (checkLayout).
+func (h *homeFS) checkOwned(o Owned) error {
+	if InstalledHome(o.exe) != o.dir {
+		return fmt.Errorf("%s is no longer the home %s is installed in: nothing changed", o.dir, o.exe)
+	}
+	return h.checkLayout()
 }
 
 func (h *homeFS) close() { _ = h.root.Close() }
@@ -104,10 +113,10 @@ func tempOfDead(rel string) bool {
 	return err == nil && pid > 0 && !proc.ProcessAlive(pid)
 }
 
-// checkLayout fails unless bin, versions and packs are each the home's own directory, or absent
-// (CheckLayout, through the root).
+// checkLayout fails unless bin, versions, packs and pack-payloads are each the home's own
+// directory, or absent (CheckLayout, through the root).
 func (h *homeFS) checkLayout() error {
-	for _, d := range []string{"bin", "versions", "packs"} {
+	for _, d := range []string{"bin", "versions", "packs", payloadsDir} {
 		fi, err := h.root.Lstat(d)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -120,7 +129,7 @@ func (h *homeFS) checkLayout() error {
 			if t, err := h.root.Readlink(d); err == nil {
 				what = "a link to " + t
 			}
-			return fmt.Errorf("%s is %s: jk changes only a home whose bin, versions and packs are its own directories; make it one (or install again into a home of its own)", h.abs(d), what)
+			return fmt.Errorf("%s is %s: jk changes only a home whose bin, versions, packs and pack-payloads are its own directories; make it one (or install again into a home of its own)", h.abs(d), what)
 		}
 	}
 	return nil
@@ -147,6 +156,12 @@ func (h *homeFS) exists(rel string) bool {
 func (h *homeFS) isDir(rel string) bool {
 	fi, err := h.root.Stat(fromSlash(rel))
 	return err == nil && fi.IsDir()
+}
+
+// readDir lists rel in the home (nothing when it cannot be read).
+func (h *homeFS) readDir(rel string) []fs.DirEntry {
+	ents, _ := fs.ReadDir(h.root.FS(), path.Clean("./"+rel))
+	return ents
 }
 
 // glob is filepath.Glob of a pattern whose last element only has wildcards, in the home.
@@ -300,15 +315,8 @@ func (h *homeFS) copyTree(src, dst, base string, want map[string]string) error {
 // that its layout is its own: every later path of the activation is relative to the root it
 // returns.
 func lockHome(o Owned, w *Wait) (*homeFS, func(), error) {
-	if o.IsZero() {
-		return nil, nil, errNotOwned
-	}
-	h, err := openHome(o.dir)
+	h, err := ownFS(o)
 	if err != nil {
-		return nil, nil, err
-	}
-	if err := h.checkLayout(); err != nil {
-		h.close()
 		return nil, nil, err
 	}
 	unlock, err := h.lock(w)
@@ -317,11 +325,7 @@ func lockHome(o Owned, w *Wait) (*homeFS, func(), error) {
 		return nil, nil, err
 	}
 	done := func() { unlock(); h.close() }
-	if InstalledHome(o.exe) != o.dir {
-		done()
-		return nil, nil, fmt.Errorf("%s is no longer the home %s is installed in: nothing changed", o.dir, o.exe)
-	}
-	if err := h.checkLayout(); err != nil {
+	if err := h.checkOwned(o); err != nil { // again, now that nothing else changes it
 		done()
 		return nil, nil, err
 	}
@@ -349,6 +353,11 @@ func (h *homeFS) lock(w *Wait) (func(), error) {
 	}
 	start, said := time.Now(), false
 	for !ok {
+		if w.Limit > 0 && time.Since(start) >= w.Limit {
+			f.Close()
+			hd, _ := holder(h.dir)
+			return nil, &BusyError{Holder: hd}
+		}
 		if time.Since(start) >= lockWaitLimit {
 			f.Close()
 			hd, pid := holder(h.dir)

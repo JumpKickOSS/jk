@@ -43,3 +43,20 @@ func TestRenameHeldWaitsForAReader(t *testing.T) {
 		})
 	}
 }
+
+// renameHeld (a test's, of plain paths) renames src to dst, trying again for up to two seconds while another process holds
+// the file open ([heldOpen]).
+func renameHeld(src, dst string) error {
+	delay := 10 * time.Millisecond
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		err := os.Rename(src, dst)
+		if err == nil || !heldOpen(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(delay)
+		if delay < 160*time.Millisecond {
+			delay *= 2
+		}
+	}
+}

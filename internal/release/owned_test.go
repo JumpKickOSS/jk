@@ -102,3 +102,40 @@ func TestSweepDeadTemps(t *testing.T) {
 		t.Error("a live writer's temporary was removed")
 	}
 }
+
+// The notice is taken past a short hold of the lock (a daemon starting), and left for the next
+// invocation, unsaid and kept, when the holder keeps the lock past takeWait.
+func TestTakeNoticeWaitsForAShortHold(t *testing.T) {
+	defer func(w *Wait) { takeWait = w }(takeWait)
+	takeWait = &Wait{Limit: 1500 * time.Millisecond}
+	for _, tc := range []struct {
+		name string
+		hold time.Duration
+		took bool
+	}{
+		{"a short hold", 300 * time.Millisecond, true},
+		{"a hold past the wait", 3 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := twoVersions(t)
+			o := own(t, home)
+			if _, err := SwapStaged(o); err != nil {
+				t.Fatal(err)
+			}
+			_, unlock, err := lockHome(o, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			released := make(chan struct{})
+			go func() { time.Sleep(tc.hold); unlock(); close(released) }()
+			from, ok := TakeNotice(o, "1.0.1")
+			<-released
+			if ok != tc.took || (ok && from != "1.0.0") {
+				t.Errorf("TakeNotice: %q %v, want taken %v", from, ok, tc.took)
+			}
+			if _, again := TakeNotice(o, "1.0.1"); again == tc.took {
+				t.Errorf("a second take: %v", again)
+			}
+		})
+	}
+}

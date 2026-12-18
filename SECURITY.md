@@ -252,14 +252,17 @@ executable must be `<H>/bin/jk`, and `H` is the home updated, its site and keys 
 `H/config.toml` and the binary. When the real path of `JK_HOME` is not `H`, nothing is updated,
 staged or swapped (`jk self status` says why), and `jk self update`, `rollback` and `activate`
 refuse. Such a jk also recovers nothing in that home, reads no trial there and runs none of its
-binaries: one entry point (`release.Own`) decides, and only what it returns can change a home.
-Every activation refuses unless `bin`, `versions` and `packs` are real directories inside the real
-path of `H`, checked once the lock is held, and writes only through the home's real directory
-opened once, so a directory swapped for a link afterwards cannot redirect a write. Every placement,
-a recovery's included, verifies the version under the lock and checks each file as it copies it. A version is made current only when its files match its
-`INSTALLED` record, the record's archive digest is in the release's `SHA256SUMS` kept beside it, and
-that file's signature verifies with the binary's or the home's keys: a directory laid out by hand is
-never made current. Version names are one strict syntax everywhere, never a path.
+binaries: one entry point (`release.Own`) decides, and only what it returns can change what a home
+runs (`bin`, `packs`, `versions`) or have the updater delete or fetch there (`pack-payloads`). A
+build's own pack payloads are a cache: they are fetched into whatever home `JK_HOME` names. Every
+change refuses unless the home is still the binary's and `bin`, `versions`, `packs` and
+`pack-payloads` are real directories inside the real path of `H`, checked again once the lock is
+held, and writes only through the home's real directory opened once, so a directory swapped for a
+link afterwards cannot redirect a write. Every placement, a recovery's included, verifies the
+version under the lock and checks each file as it copies it. A version is made current only when
+its files match its `INSTALLED` record, the record's archive digest is in the release's
+`SHA256SUMS` kept beside it, and that file's signature verifies with the binary's or the home's
+keys: a directory laid out by hand is never made current. Version names are one strict syntax everywhere, never a path.
 
 **Not done:**
 - macOS notarization of the executables;

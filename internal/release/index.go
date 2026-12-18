@@ -280,45 +280,51 @@ func KeptIndex(home string) *Index {
 // the kept copy with an error saying why the served one was not taken. An index the site does not
 // serve (404) is no error: the kept copy (perhaps nil) stands.
 func FetchIndex(ctx context.Context, c Config) (*Index, error) {
+	ix, keep, err := fetchIndex(ctx, c)
+	keep()
+	return ix, err
+}
+
+// fetchIndex is FetchIndex with the keeping of the served index left to the caller (keep), so that
+// what the index makes it record is written first: a reader that sees the index kept sees that too.
+func fetchIndex(ctx context.Context, c Config) (ix *Index, keep func(), err error) {
+	keep = func() {}
+	ix, b, err := servedIndex(ctx, c)
+	if b != nil {
+		keep = func() { _ = writeFile(c.Home, "versions/"+keptIndex, b) }
+	}
+	return ix, keep, err
+}
+
+// servedIndex is FetchIndex's reading and verifying: the index, and the bytes to keep when it is
+// newer than the kept copy (nil when there is nothing to keep).
+func servedIndex(ctx context.Context, c Config) (*Index, []byte, error) {
 	c.fill()
 	kept := KeptIndex(c.Home.dir)
 	b, status, err := c.getStatus(ctx, IndexFile, 1<<20)
 	if status == http.StatusNotFound {
-		return kept, nil
+		return kept, nil, nil
 	}
 	if err != nil {
-		return kept, err
+		return kept, nil, err
 	}
 	sig, err := c.get(ctx, IndexSigFile, 4096)
 	if err != nil {
-		return kept, err
+		return kept, nil, err
 	}
 	if err := c.Keys.Verify(b, sig); err != nil {
-		return kept, fmt.Errorf("INDEX: %w", err)
+		return kept, nil, fmt.Errorf("INDEX: %w", err)
 	}
 	ix, err := ParseIndex(b)
 	if err != nil {
-		return kept, err
+		return kept, nil, err
 	}
 	if kept != nil && ix.Issued.Before(kept.Issued) {
-		return kept, fmt.Errorf("INDEX was issued %s, before the one this jk already saw (%s): a stale or replayed release index; keeping the one it has",
+		return kept, nil, fmt.Errorf("INDEX was issued %s, before the one this jk already saw (%s): a stale or replayed release index; keeping the one it has",
 			ix.Issued.UTC().Format(time.RFC3339), kept.Issued.UTC().Format(time.RFC3339))
 	}
 	if !c.Home.IsZero() && (kept == nil || ix.Issued.After(kept.Issued)) {
-		_ = writeFile(c.Home, "versions/"+keptIndex, b)
+		return ix, b, nil
 	}
-	return ix, nil
-}
-
-// writeAtomic writes b to p through a file beside it renamed into place.
-func writeAtomic(p string, b []byte) error {
-	tmp := p + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return ix, nil, nil
 }

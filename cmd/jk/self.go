@@ -366,21 +366,21 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	step, end := c.releaseProgress("jk-"+cfg.Version, "jk "+cfg.Version, false)
 	cfg.Progress = step
 	v, err := release.Install(ctx, cfg)
-	end(filepath.Join(c.jkHome(), "versions", v), err)
+	end(filepath.Join(own.Dir(), "versions", v), err)
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
 	}
 	// A person's update overrides the background one: what it staged went with the activation, and
 	// a version installed on purpose is no longer refused.
 	_ = release.Unrefuse(own, v)
-	c.updatePackPayloads(ctx, cfg.Base, con, d.Machine, c.boolSetting(inv, "verbose"))
+	c.updatePackPayloads(ctx, own, cfg.Base, con, d.Machine, c.boolSetting(inv, "verbose"))
 	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
 	// now (its jobs finish) and the next command starts the new one.
 	if r := c.stop(ctx, false, con, false); !r.ok {
 		con.Warn("Update", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
 	}
 	// The agents' files name this jk's texts and hook options: the new jk writes its own.
-	updated := filepath.Join(c.jkHome(), "bin", "jk")
+	updated := filepath.Join(own.Dir(), "bin", "jk")
 	if runtime.GOOS == "windows" {
 		updated += ".exe"
 	}
@@ -389,15 +389,15 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 		_ = output.NewPrinter(c.stdout).Emit("self-update", output.F("from", have), output.F("to", v))
 		return tui.ExitOK
 	}
-	msg := "jk " + v + " is installed in " + filepath.Join(c.jkHome(), "bin")
+	msg := "jk " + v + " is installed in " + filepath.Join(own.Dir(), "bin")
 	if have == v {
 		msg = "jk " + v + " is installed already; reinstalled its files"
 	} else if have != "" {
 		msg = "Updated jk " + have + " → " + v
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", msg))
-	if exe, err := os.Executable(); err == nil && filepath.Dir(exe) != filepath.Join(c.jkHome(), "bin") {
-		con.Hint("this jk runs from " + filepath.Dir(exe) + "; the update is in " + filepath.Join(c.jkHome(), "bin"))
+	if exe, err := os.Executable(); err == nil && filepath.Dir(exe) != filepath.Join(own.Dir(), "bin") {
+		con.Hint("this jk runs from " + filepath.Dir(exe) + "; the update is in " + filepath.Join(own.Dir(), "bin"))
 	}
 	c.reapplyAgents(ctx, con, updated, false)
 	return tui.ExitOK
@@ -463,8 +463,8 @@ func packageManaged(exe, home string) string {
 // new version's fetched now (a failure is a warning that the first build fetches it), and the
 // payloads of versions that are neither current nor the rollback target are removed (said under
 // verbose).
-func (c *client) updatePackPayloads(ctx context.Context, base string, con *tui.Console, machine, verbose bool) {
-	home := c.jkHome()
+func (c *client) updatePackPayloads(ctx context.Context, own release.Owned, base string, con *tui.Console, machine, verbose bool) {
+	home := own.Dir()
 	ents, _ := os.ReadDir(filepath.Join(home, "packs"))
 	for _, e := range ents {
 		stub := filepath.Join(home, "packs", e.Name())
@@ -480,14 +480,14 @@ func (c *client) updatePackPayloads(ctx context.Context, base string, con *tui.C
 			continue // never used here: fetched on first use, if ever
 		}
 		step, end := c.releaseProgress(p.Pack+"-"+p.Version, p.Pack+" pack "+p.Version, true)
-		dir, err := release.InstallPackPayload(ctx, release.PackFetch{Home: home, Stub: stub, Payload: p, Base: base, Progress: step})
+		dir, err := release.InstallOwnedPackPayload(ctx, own, release.PackFetch{Stub: stub, Payload: p, Base: base, Progress: step})
 		end(dir, err)
 		if err != nil {
 			con.Warn("Update", fmt.Sprintf("the %s pack %s was not fetched (%v); the first build fetches it", p.Pack, p.Version, err))
 		}
 	}
 	st := release.State(home)
-	for _, gone := range release.PrunePackPayloads(home, func(v string) bool { return v == st.Current || v == st.Previous }) {
+	for _, gone := range release.PrunePackPayloads(own, func(v string) bool { return v == st.Current || v == st.Previous }) {
 		if verbose && !machine {
 			con.Out(con.OutTheme().Dim("removed the pack payload " + gone))
 		}

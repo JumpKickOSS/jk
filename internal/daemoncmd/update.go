@@ -108,7 +108,7 @@ func newUpdates(home, version string, log *slog.Logger) (*updates, string) {
 		log.Info("no background update", "why", why)
 		return nil, why
 	}
-	release.TouchUsed(own.Dir(), version, time.Now())
+	release.TouchUsed(own, version, time.Now())
 	return &updates{home: own.Dir(), own: own, version: version, exe: exe, log: log, lookup: os.LookupEnv}, ""
 }
 
@@ -226,10 +226,7 @@ func (u *updates) check(ctx context.Context) error {
 	}
 	release.RecordCheck(u.own, t0, err)
 	if res.Warning != "" {
-		u.log.Warn("background update", "warning", res.Warning)
-		if werr := release.Warn(u.own, u.version, res.Warning); werr != nil {
-			u.log.Warn("background update warning", "err", werr.Error())
-		}
+		u.log.Warn("background update", "warning", res.Warning) // recorded for the person by the check
 	}
 	v := res.Staged
 	switch {

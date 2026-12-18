@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -268,7 +267,8 @@ func PassTrial(o Owned, v string) error {
 }
 
 // TakeRolledBack consumes the record that v was refused while from was restored: true for the one
-// caller that removed it (which says so), false for every other, and while the lock is busy.
+// caller that removed it (which says so), false for every other, and while the lock stays busy
+// (takeWait).
 func TakeRolledBack(o Owned, from string) (Trial, bool) {
 	return takeTrial(o, func(t Trial) bool { return t.Kind == "rolledback" && t.From == from })
 }
@@ -287,7 +287,7 @@ func takeTrial(o Owned, match func(Trial) bool) (Trial, bool) {
 	}
 	var took Trial
 	var ok bool
-	err := activate(o, func(now pointers) (pointers, bool, error) {
+	err := activateHow(o, func(now pointers) (pointers, bool, error) {
 		t, parsed := parseTrial(now[trialFile])
 		if !parsed || !match(t) {
 			return nil, false, nil
@@ -296,7 +296,7 @@ func takeTrial(o Owned, match func(Trial) bool) (Trial, bool) {
 		after := maps.Clone(now)
 		after[trialFile] = ""
 		return after, true, nil
-	})
+	}, how{wait: takeWait})
 	return took, ok && err == nil
 }
 
@@ -328,7 +328,7 @@ func TakeNotice(o Owned, v string) (from string, ok bool) {
 	if f := strings.Fields(readLine(home, noticeFile)); len(f) != 2 || f[0] != v {
 		return "", false
 	}
-	err := activate(o, func(now pointers) (pointers, bool, error) {
+	err := activateHow(o, func(now pointers) (pointers, bool, error) {
 		f := strings.Fields(now[noticeFile])
 		if len(f) != 2 || f[0] != v {
 			return nil, false, nil
@@ -337,7 +337,7 @@ func TakeNotice(o Owned, v string) (from string, ok bool) {
 		after := maps.Clone(now)
 		after[noticeFile] = ""
 		return after, true, nil
-	})
+	}, how{wait: takeWait})
 	return from, ok && err == nil
 }
 
@@ -452,13 +452,25 @@ func ProbeFailed(o Owned, from, to, fromWhy string) (string, error) {
 	return why, err
 }
 
-// TouchUsed records that a daemon of v started (the cleanup's "has run" and "unused for").
-func TouchUsed(home, v string, now time.Time) {
-	dir := filepath.Join(versionsDir(home), v)
-	if !dirExists(dir) {
+// TouchUsed records that a daemon of v started (the cleanup's "has run" and "unused for"), in the
+// home o owns, through its root: versions/<v> must be a directory of its own, never a link.
+func TouchUsed(o Owned, v string, now time.Time) {
+	h, err := ownFS(o)
+	if err != nil {
 		return
 	}
-	_ = writeAtomic(filepath.Join(dir, lastUsedFile), []byte(strconv.FormatInt(now.Unix(), 10)+"\n"))
+	defer h.close()
+	h.touchUsed(v, now)
+}
+
+func (h *homeFS) touchUsed(v string, now time.Time) {
+	if !ValidVersion(v) {
+		return
+	}
+	if fi, err := h.root.Lstat(fromSlash("versions/" + v)); err != nil || !fi.IsDir() {
+		return
+	}
+	_ = h.writeSynced("versions/"+v+"/"+lastUsedFile, []byte(strconv.FormatInt(now.Unix(), 10)+"\n"))
 }
 
 // LastUsed is when a daemon of v last started (zero: never recorded).
@@ -594,26 +606,17 @@ func Eligible(home, version, exe string, keys Keys) string {
 }
 
 // writable fails when home's bin, versions or packs cannot take a new file (a home installed
-// read-only): the update would fail at its first write.
+// read-only): the update would fail at its first write. It asks the system (canWrite) and creates
+// nothing.
 func writable(home string) error {
-	h, err := openHome(home)
-	if err != nil {
-		return err
-	}
-	defer h.close()
 	for _, d := range []string{"bin", "versions", "packs"} {
-		if !h.isDir(d) {
+		p := filepath.Join(home, d)
+		if !dirExists(p) {
 			continue
 		}
-		f, rel, err := h.createTemp(d, ".writable-")
-		if errors.Is(err, fs.ErrPermission) {
-			return fmt.Errorf("%s: permission denied", h.abs(d))
+		if err := canWrite(p); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
 		}
-		if err != nil {
-			return err
-		}
-		f.Close()
-		_ = h.remove(rel)
 	}
 	return nil
 }
@@ -683,16 +686,21 @@ func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 	c := u.Config
 	c.fill()
 	c.Version, c.Installed = "", ""
-	ix, ixErr := FetchIndex(ctx, c)
-	latest, err := Resolve(ctx, c)
-	if err != nil && ixErr == nil {
-		ixErr = err
-	}
+	ix, keep, ixErr := fetchIndex(ctx, c)
 	var res CheckResult
 	if s, w := ix.Successor(u.Running); w {
 		if why := Unfollowable(u.Running, s, ix); why != "" {
 			res.Warning = "jk " + u.Running + " is withdrawn, and " + why + ": it stays; run jk self update to choose a release"
 		}
+	}
+	// The warning is recorded before the index that says it is kept: one not recorded (the lock
+	// busy) is said by a later check, which finds the index still new.
+	if res.Warning == "" || c.Home.IsZero() || Warn(c.Home, u.Running, res.Warning) == nil {
+		keep()
+	}
+	latest, err := Resolve(ctx, c)
+	if err != nil && ixErr == nil {
+		ixErr = err
 	}
 	if latest != "" {
 		pruneRefused(c.Home, latest)
@@ -757,10 +765,10 @@ func payloadsFor(ctx context.Context, c Config, v string) {
 		if err != nil || p == nil {
 			continue
 		}
-		if used, _ := os.ReadDir(filepath.Join(c.Home.dir, "pack-payloads", p.Pack)); len(used) == 0 {
+		if used, _ := os.ReadDir(filepath.Join(c.Home.dir, payloadsDir, p.Pack)); len(used) == 0 {
 			continue
 		}
-		_, _ = InstallPackPayload(ctx, PackFetch{Home: c.Home.dir, Stub: stub, Payload: p, Base: c.Base})
+		_, _ = InstallOwnedPackPayload(ctx, c.Home, PackFetch{Stub: stub, Payload: p, Base: c.Base})
 	}
 }
 

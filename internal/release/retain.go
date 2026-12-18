@@ -176,7 +176,7 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 	var errs []string
 	for _, v := range Versions(home, o) {
 		if v.LastUsed.After(o.Now) && !dryRun {
-			TouchUsed(home, v.Version, o.Now)
+			h.touchUsed(v.Version, o.Now)
 		}
 		if v.Keep != "" {
 			continue
@@ -186,7 +186,7 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 				errs = append(errs, err.Error())
 				continue
 			}
-			PrunePackPayloads(home, func(pv string) bool { return pv != v.Version })
+			h.prunePayloads(func(pv string) bool { return pv != v.Version })
 		}
 		gone = append(gone, v)
 	}

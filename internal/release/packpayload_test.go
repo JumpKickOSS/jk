@@ -151,10 +151,10 @@ func TestPackPayloadFirstUse(t *testing.T) {
 		t.Error("the user's copy was removed")
 	}
 	// Pruning keeps what it is told to.
-	if gone := PrunePackPayloads(home, func(v string) bool { return v == "1.2.3" }); len(gone) != 0 {
+	if gone := PrunePackPayloads(own(t, home), func(v string) bool { return v == "1.2.3" }); len(gone) != 0 {
 		t.Errorf("pruned %v", gone)
 	}
-	if gone := PrunePackPayloads(home, func(string) bool { return false }); len(gone) != 1 {
+	if gone := PrunePackPayloads(own(t, home), func(string) bool { return false }); len(gone) != 1 {
 		t.Errorf("pruned %v", gone)
 	}
 }
