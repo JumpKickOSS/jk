@@ -175,6 +175,10 @@ func TestFormUpdateKeepsStdoutClean(t *testing.T) {
 			t.Errorf("stdout holds %q:\n%s", l, r.stdout)
 		}
 	}
+	// Agents get why jk was updated: a record of the form and the versions.
+	if !strings.Contains(r.stdout, `"type":"form-update","file":"jk-lock.toml","form":`+strconv.Itoa(release.Form+1)+`,"from":"2.0.0","to":"2.1.0"`) {
+		t.Errorf("-O jsonl carries no form-update record:\n%s", r.stdout)
+	}
 	if release.State(h.e.home).Current != "2.1.0" {
 		t.Fatalf("not updated: %+v", release.State(h.e.home))
 	}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +38,8 @@ type updateHome struct {
 	installVars []string
 	rel         *releaseSite
 	extraConfig string
+	// archives counts the release archives the site served since the install (selectHome's).
+	archives *atomic.Int32
 }
 
 func newUpdateHome(t *testing.T, v string) *updateHome {

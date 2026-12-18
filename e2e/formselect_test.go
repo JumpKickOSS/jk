@@ -117,9 +117,15 @@ func selectHome(t *testing.T, current string, o selectOptions) (*updateHome, *at
 	if err := dist.WriteIndex(site, ix, rel.priv); err != nil {
 		t.Fatal(err)
 	}
-	var asked atomic.Int32
+	var asked, archives atomic.Int32
 	files := http.FileServer(http.Dir(site))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1); files.ServeHTTP(w, r) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if strings.HasSuffix(r.URL.Path, ".tar.gz") || strings.HasSuffix(r.URL.Path, ".zip") {
+			archives.Add(1)
+		}
+		files.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	h := &updateHome{e: e, jk: filepath.Join(e.home, "bin", exe("jk")), site: site, rel: rel, url: srv.URL}
 	h.installVars = []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + rel.key}
@@ -138,6 +144,8 @@ func selectHome(t *testing.T, current string, o selectOptions) (*updateHome, *at
 		t.Fatalf("installed %+v, want %s", st, current)
 	}
 	asked.Store(0)
+	archives.Store(0)
+	h.archives = &archives
 	return h, &asked
 }
 
@@ -211,14 +219,17 @@ func TestCIRunsTheReleaseOfAnOlderForm(t *testing.T) {
 	if r.code != 0 || r.stderr != "" {
 		t.Fatalf("a CI build under -O jsonl: %s", r)
 	}
-	said := false
+	said, chose := false, false
 	for _, ev := range events(t, r.stdout) {
 		if ev["type"] == "diagnostic" && ev["message"] == notice {
 			said = true
 		}
+		if ev["type"] == "form-release" && ev["version"] == "2.0.2" && ev["installed"] == selectVersion && ev["fetched"] == false && ev["withdrawalChecked"] == true {
+			chose = true
+		}
 	}
-	if !said {
-		t.Errorf("-O jsonl carries no record of the notice:\n%s", r.stdout)
+	if !said || !chose {
+		t.Errorf("-O jsonl carries no record of the notice (%v) or of the release chosen (%v):\n%s", said, chose, r.stdout)
 	}
 	if st := status(t, git, dir); st != "" {
 		t.Fatalf("a CI build wrote tracked files:\n%s", st)
@@ -329,4 +340,64 @@ func TestCISelectionRefusesADefunctForm(t *testing.T) {
 	if st := status(t, git, dir); st != "" {
 		t.Fatalf("wrote tracked files:\n%s", st)
 	}
+}
+
+// TestCISelectionTwoAtOnce: two CI jobs on one home choosing the same release, not yet installed,
+// at once both pass; it is fetched once or twice, never under the activation lock, and verifies.
+func TestCISelectionTwoAtOnce(t *testing.T) {
+	git := gitOrSkip(t)
+	h, _ := selectHome(t, selectVersion, selectOptions{})
+	dirs := []string{selectProject(t, git, release.Form), selectProject(t, git, release.Form)}
+	results := make(chan result, len(dirs))
+	for _, d := range dirs {
+		go func() { results <- h.ci(d, nil, "build") }()
+	}
+	for range dirs {
+		if r := <-results; r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.2 runs this project") {
+			t.Errorf("a CI build beside another: %s", r)
+		}
+	}
+	if n := h.archives.Load(); n < 1 || n > 2 {
+		t.Errorf("the archive was fetched %d times, want once or twice", n)
+	}
+	if f, err := release.VerifiedForm(h.e.home, "2.0.2", nil); err != nil || f != release.Form {
+		t.Errorf("2.0.2 after two at once: form %d, %v", f, err)
+	}
+	for _, d := range dirs {
+		if st := status(t, git, d); st != "" {
+			t.Errorf("a CI build wrote tracked files:\n%s", st)
+		}
+	}
+	h.e.run(dirs[0], nil, h.jk, "daemon", "stop")
+}
+
+// TestCISelectionLeavesARunningBuild: a build in flight on the installed 2.2.0's daemon (a slow
+// test) finishes untouched when a CI client of 2.0.2 arrives for a project of form 1: main's rule,
+// the old daemon drains (its jobs finish) and the new version starts its own.
+func TestCISelectionLeavesARunningBuild(t *testing.T) {
+	git := gitOrSkip(t)
+	h, _ := selectHome(t, selectVersion, selectOptions{})
+	busy := fixture(t, "duo")
+	started := filepath.Join(t.TempDir(), "started")
+	write(t, filepath.Join(busy, "lib", "slow_test.go"), "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n"+
+		"func TestSlow(t *testing.T) {\n\t_ = os.WriteFile("+strconv.Quote(started)+", nil, 0o644)\n\ttime.Sleep(8 * time.Second)\n}\n")
+	slow := make(chan result, 1)
+	go func() { slow <- h.e.run(busy, nil, h.jk, "build") }()
+	deadline := time.Now().Add(90 * time.Second)
+	for !fileExists(started) {
+		if time.Now().After(deadline) {
+			t.Fatal("the slow test never ran")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	dir := selectProject(t, git, release.Form)
+	r := h.ci(dir, nil, "build")
+	s := <-slow
+	if s.code != 0 {
+		t.Fatalf("the build in flight under 2.2.0: %s", s)
+	}
+	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.2 runs this project") {
+		t.Fatalf("the CI build of form 1 beside it: %s", r)
+	}
+	h.e.run(dir, nil, h.jk, "daemon", "stop")
 }
