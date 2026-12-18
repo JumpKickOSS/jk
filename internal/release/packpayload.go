@@ -275,7 +275,7 @@ func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string)
 
 // lockIn takes the lock file rel under root, waiting for another holder (or ctx).
 func lockIn(ctx context.Context, root *os.Root, rel string) (func(), error) {
-	lf, err := root.OpenFile(rel, os.O_CREATE|os.O_RDWR, 0o600)
+	lf, err := openLockFile(root, rel, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -295,6 +295,25 @@ func lockIn(ctx context.Context, root *os.Root, rel string) (func(), error) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+}
+
+// openLockFile opens the lock file rel under root for reading and writing, creating it when it is
+// not there. It never opens with O_CREAT alone: macOS answers openat(dir, name, O_CREAT) with
+// ENOENT when another thread or process creates name in dir at the same moment (two installs of
+// one payload did, nearly every time, on macOS 27). An existing file is opened plainly; a missing
+// one is created exclusively, and the install that loses that race opens the winner's.
+func openLockFile(root *os.Root, rel string, perm os.FileMode) (*os.File, error) {
+	var err error
+	for range 8 {
+		var f *os.File
+		if f, err = root.OpenFile(rel, os.O_RDWR, 0); err == nil || !errors.Is(err, os.ErrNotExist) {
+			return f, err
+		}
+		if f, err = root.OpenFile(rel, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm); err == nil || !errors.Is(err, os.ErrExist) {
+			return f, err
+		}
+	}
+	return nil, err
 }
 
 // copyStub copies the stub's files into dir under root. A file the payload already put there must

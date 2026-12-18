@@ -339,7 +339,7 @@ func (h *homeFS) lock(w *Wait) (func(), error) {
 		return nil, err
 	}
 	rel := path.Join("versions", activationLockFile)
-	f, err := h.root.OpenFile(fromSlash(rel), os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := openLockFile(h.root, fromSlash(rel), 0o644)
 	if err != nil {
 		return nil, err
 	}
