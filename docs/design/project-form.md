@@ -55,7 +55,7 @@ writes whatever this says.
 | `jk toolchain pin` | one pin row | never the form (a new lock names none) | never the form |
 | `jk agents` | the wiring it is asked for | yes (explicit) | yes |
 | The client's check | nothing, ever: a repository with no `jk.toml` is never written by the form | never | never |
-| The client's check, newer form | nothing; fetches a release | never fetches: the error says why and how to proceed | updates jk and runs the command again |
+| The client's check, a form this jk does not read as it is | nothing; may fetch a release | runs the release that reads it, side by side, the home's current unchanged; fetches it only in CI, online (below) | newer: updates jk and runs the command again; older: the job's |
 | jkd's start | the home's user-level wiring, once per form (`agents.json`) | as not frozen (no tracked file) | re-applies, silently |
 
 Every lock write goes through `writeLockFile`, which never writes a lower form over a higher one
@@ -141,9 +141,9 @@ in the same run. No budget row moves (`go.tiny.*` runs in a zero-configuration r
 | What it finds | Not frozen | Frozen |
 |---|---|---|
 | A lock of this jk's form | nothing (the marker is not read) | nothing |
-| A form newer than this jk's | **older jk**: update and re-run (below) | no fetch: one error naming the cause and how to proceed |
+| A form newer than this jk's | **older jk**: update and re-run (below) | the release that reads it runs ("In CI the project chooses the jk") |
 | A lock of an older form from `ReadsSince` on, or of none | the next job writes it back at this form with the wiring beside it, one notice line | the job runs from it as it is, writes nothing, an info fact; `jk lock` writes |
-| A lock older than `ReadsSince` | the next job resolves it anew and writes it at this form, with the wiring | the job fails, naming `jk lock` (error 3); `jk lock` writes |
+| A lock older than `ReadsSince` | the next job resolves it anew and writes it at this form, with the wiring | the release that reads it runs, as above; a jk that cannot choose one (not installed in its home) leaves it to the job, which fails naming `jk lock` (error 3) |
 | No lock in a `jk.toml` workspace | the next job writes one (the form alone) and regenerates an older wiring beside it | nothing written; an info fact |
 | No lock, no `jk.toml`, a marker of an older form | nothing: no job writes there, and the check never writes | nothing |
 | A lock that does not parse | the job resolves without it, writes nothing, one warning | the same |
@@ -179,10 +179,120 @@ plain error naming the fix (`docs/manifest.md`).
 
 Frozen (above): a pipeline never breaks merely because a release appeared, and jk writes no
 project file by itself. A record this jk reads as it is (none, or a form from `ReadsSince` on)
-runs unchanged with an info fact (`-v`, `-O jsonl`, the details) naming the cause. Only a lock
-older than `ReadsSince`, which this jk would have to resolve anew, fails the job, naming `jk lock`
-(error 3). A newer form fails without fetching (error 4). `jk lock`, `jk update` and `jk agents`
-write all the same: that is what they are for. Choosing an older jk for CI by the form is JK-92YQ9.
+runs unchanged with an info fact (`-v`, `-O jsonl`, the details) naming the cause. A record it
+does not read as it is (a newer form, or a lock older than `ReadsSince`) runs the release that
+reads it, next section. `jk lock`, `jk update` and `jk agents` write all the same: that is what
+they are for (in CI, as the release the project's form chose).
+
+## In CI the project chooses the jk
+
+JK-92YQ9. The owner's rule: on a developer's machine jk is always the latest release and brings a
+project forward to its form; in CI, and with the off switch, jk never writes a tracked file and
+never breaks merely because a release appeared. So in CI the project chooses the jk, not the
+machine: a CI runs the newest release that reads the project's form as it is. Floating is CI's
+alone; a developer's machine never runs anything but its current version.
+
+### What runs where, by cell
+
+The installed jk writes form `F` and reads from `R` (`ReadsSince`); the lock is at form `L`
+(none, or no form line: read by every jk). "Frozen" is `CI` set or the off switch
+(`release.UpdatesOff`). Before this slice (main at 1ce45759), established by reading
+`cmd/jk/form.go`, `internal/pipeline/lock.go` and running the e2e cases:
+
+| Lock | Not frozen (unchanged) | CI, before | Off switch, before |
+|---|---|---|---|
+| `R ≤ L ≤ F`, or none | runs; a job writes `L < F` back at `F` (notice) | runs, writes nothing (info) | the same |
+| `L > F` (an older jk) | its daemon stages and swaps a release reaching `L`, the command runs again | the client's check: error 4 (`CI=true. Pin a jk …`), exit 2, nothing fetched | error 4, nothing fetched |
+| `L < R` (a newer jk) | the job resolves anew and writes at `F` (notice) | the check passes; every job fails with error 3 (`Run jk lock … on a developer's machine`), exit 2; a verb that runs no job (`jk code …`) runs | the job's error 3 |
+| an `AGENTS.md` marker `> F` with no lock of `F` | as `L > F` | as `L > F` | as `L > F` |
+
+With this slice the not-frozen column and the first row are unchanged; every frozen cell that
+failed runs the release that reads `L` instead:
+
+| Lock | CI | Off switch (with `CI` or not) |
+|---|---|---|
+| `L > F` or `L < R` | the newest release whose range holds `L` runs, fetched beside the current one if absent | an installed version that reads `L` runs; none: error 4 / error 3, naming the release that would |
+| `L` defunct in the index | `jk-lock.toml: form L is retired since DATE: run jk locally and commit the regenerated files`, exit 2 | the same, when the home's kept index says so |
+| no release reads `L` | error 2a (newer) or `… no release reads it (last checked …): run jk locally and commit the regenerated files` (older) | the same by the kept index |
+| offline (`JK_OFFLINE`) | as the off switch | — |
+
+### The choice (`release.SelectForForm`)
+
+1. **Who.** The client's check (`cmd/jk/form.go`, `formSelect`), before every command it checks,
+   when the record is one this jk does not read as it is and jk is frozen. A jk not installed in
+   its home (`release.Own`: a package manager's, a checkout's, `JK_HOME` naming another) cannot
+   choose: a newer form is error 4 as before, an older lock the job's error 3.
+2. **The index.** The home's kept copy (`<home>/versions/INDEX`) while the home's last check is
+   under `release.FormCheckEvery` (10 min) old; otherwise one fetch of `latest/INDEX` and its
+   signature, recorded as the home's check (the rate limit the older jk's update and the
+   background update share). A fetch that fails leaves the kept copy in force. Only in CI and
+   online: the off switch and offline never ask the site. Site and keys are the binary's and the
+   home's `config.toml`'s (`release.HomeRelease`), never `JK_RELEASES_URL` or `JK_RELEASE_KEYS`.
+3. **The pick** (`Index.Pick`). A form the index names defunct is the retired error, whatever is
+   installed. Otherwise the newest release whose `release` line's range (`reads-since` to `form`)
+   holds `L`; one the index withdraws is replaced by its successor when that is a release the
+   index names whose range holds `L`, and is skipped otherwise. Only `release` lines count: a
+   release published without the updater is never chosen.
+4. **The install.** A pick installed already runs when it verifies (`release.VerifyInstalled`:
+   its signed `SHA256SUMS`, the archive digest, every file of `bin` and `packs`) and its `FORM`
+   is the index's; that read is the whole cost of a later run (hashing the 83 MB binary took
+   55 ms here; the packs' stubs add little, their payloads are not under `packs`). Otherwise, in CI and online, it is fetched under the activation lock through the path
+   every activation takes (`fetch`: signed `SHA256SUMS`, archive digest, unpacked through the
+   home's `os.Root`, `INSTALLED`), its `FORM` checked against the index. `current`, `previous` and
+   `staged` never change: CI caches are shared between projects of different forms, so the choice
+   is per invocation, never a swap. The lock also keeps two pipelines on one home from unpacking
+   it twice.
+5. **The fallback.** When the pick cannot be had (no fetch allowed, its fetch failed, no index),
+   the newest installed version that verifies, is not withdrawn and reads `L` (by its `release`
+   line, else by its `FORM`, since a release reads its own form) runs. None: the frozen refusal
+   (errors 3 and 4), naming the pick when the index has one (`(jk 0.75.2 reads form 1)`), or a
+   failed fetch said as such.
+6. **The run.** `<home>/versions/<v>/bin/jk` with the same arguments (`jkx …` as `jk tool run
+   …`, since a version's `bin` holds `jk` alone), through the older jk's run again (`c.rerun`:
+   exec on Unix, so the exit code and Ctrl-C are the chosen jk's; on Windows a child the parent
+   waits for, an interrupt meanwhile the child's alone), with `JK_FORM_RERUN=<L>`: a chosen jk
+   that does not read `L` either fails (`… which was run for it in place of the installed jk,
+   reads …`) instead of choosing again. A chosen version is never the running one.
+
+**What a person sees.** One notice line on stderr, before the chosen jk starts, coded `core:form`
+(so `-q` keeps it): `jk 0.75.2 runs this project (form 1); installed 0.76.0`. It says "runs", not
+"ran": on Unix the chosen jk replaces the process, so the line can only come before. Under `-O
+jsonl` it is a `diagnostic` record on stdout and stderr stays empty; a download says once on stderr
+`jk-lock.toml is at form 1: fetching the jk that reads it` (a hint, not under `-O jsonl`).
+
+**The daemon.** The chosen jk is a client like any: it dials the home's daemon with its own
+version. Main's election, read in `internal/transport/dial.go`: one daemon per home; a connect
+whose version differs from the running daemon's (either way: there is no "newer wins") gets
+`version-skew`, asks that daemon to drain (its running jobs finish on their connections) and spawns
+its own. That rule is kept: the chosen version starts its own daemon from its own `bin`, with its
+own packs (`versions/<v>/packs` first, `daemoncmd.withReleasePacks`). No per-version daemons, no
+second socket. The cost: a pipeline that alternates projects of two forms on one home restarts the
+daemon at each switch (one daemon start). The chosen version's daemon is never `Eligible` (not the
+current version), so it never updates or cleans the home; `MarkInUse` keeps its version from the
+cleanup while it runs. A chosen release of a newer form re-applies the home's user-level agent
+wiring once (as any daemon of a newer form does): a write to the home, not to a tracked file.
+
+**Retention.** Each choice writes `<home>/versions/<v>/selected` (its time). The cleanup keeps a
+version selected within 14 days (`selected <date>` in `jk self status`, `selected` in its `-O
+jsonl` rows) ahead of the superseded and unused rules, since a newer release of its form may read
+a different range; a withdrawn or defunct one still goes. A selection counts as a run for the
+superseded rule. The daemon's cleanup does not run under `CI=true`; `jk cache clean` runs it there.
+
+**A pin.** No key is needed: the off switch is the pin. `JK_VERSION=<v>` for the installer plus
+`JK_AUTO_UPDATE=0` in the pipeline runs that version and fetches nothing; a project of a form it
+does not read runs another installed version that does, else fails naming the release that would.
+An exact pin for a CI whose cache holds several versions would need a key; nothing asks for it yet.
+
+**Security.** Unchanged from the update path: only the jk's own home (`release.Own`); site and keys
+only from the binary and that home's `config.toml`; a repository chooses a **form**, never a
+version, site or key (the lock's `form` line is an integer that selects among signed `release`
+lines). The binary run is one the index names and the signed `SHA256SUMS` vouches for, verified
+before each run. A CI cache that holds the home (and its `config.toml`) is trusted as the home's
+own `bin/jk` already is.
+
+**Not covered.** A member of a group root whose form differs from the group's (it fails with
+`NewerRefusal`, as before); Homebrew and Scoop installs (not in a home: they cannot choose,
+JK-PF6R9).
 
 ## Group roots
 
@@ -216,8 +326,12 @@ needs the network: a lock that parses is written back as it is, with the form li
 - **The home**: the first daemon rewrites the user-level wiring of `jk agents -g`, silently, and
   `agents.json` gains `"form": 1`. `~/.jk/agent-hook/` (0.73.0's) is left; delete it.
 
+- **A CI**: nothing to change or migrate. Until the rewritten files are committed the lock has no
+  form line, which every jk reads as it is; after, a CI whose installed jk does not read the
+  committed form runs the release that does (above).
+
 So a release note says: commit the rewritten `jk-lock.toml` and agent files after the first build;
-nothing needs `jk agents` or `jk lock` by hand.
+nothing needs `jk agents` or `jk lock` by hand, and nothing in a pipeline changes.
 
 ## The older jk
 
@@ -226,7 +340,8 @@ runs the same command line again as the version now current (`cmd/jk/form.go`, `
 
 1. A home whose current version is newer than this jk already (the background update swapped
    while it ran, or this is an older binary) runs that version at once (step 6).
-2. Frozen (the off switch, CI: `release.UpdatesOff`) or offline (`JK_OFFLINE`, `[config]
+2. Frozen (the off switch, CI: `release.UpdatesOff`) never gets here: the release that reads the
+   form runs instead ("In CI the project chooses the jk"). Offline (`JK_OFFLINE`, `[config]
    offline`), nothing is asked (error 4, with that cause's remedy). Only the home this binary is
    installed in (`release.Own`) and only a jk the background update may replace
    (`release.Eligible`: not a development build, a package manager's install or a checkout's
@@ -289,7 +404,8 @@ a newer lock (an MCP build under an older daemon) fails naming it; it never writ
 4. `jk-lock.toml is at form 3 and this jk (0.74.0) reads form 2 at most, and jk fetches no release
    by itself here: <cause>. <remedy>`, by cause: the off switch (`auto-update is off
    (<home>/config.toml). Install a jk that reads form 3 (jk self update does), or turn updates on,
-   and run the command again`), CI (`CI=true. Pin a jk that reads form 3 in the pipeline`),
+   and run the command again`), CI, from a jk that cannot choose a release (`CI=true. Install jk in the pipeline with its
+   installer, which then runs the release that reads form 3, or pin a jk that reads it`),
    offline (`… Run the command again online, or install a jk that reads form 3`), and a jk that may
    not update its home (`this jk is not the one installed in its home (…). Run the jk installed in
    the home, or install a jk that reads form 3, and run the command again`)

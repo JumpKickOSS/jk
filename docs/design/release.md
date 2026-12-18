@@ -542,8 +542,9 @@ every archive carries it as the file `FORM` at its root, so an installed version
 from `<home>/versions/<v>/FORM`. A version directory without one is not managed: everything but
 the protections of current, previous, running and staged ignores it, and `jk cache clean` removes
 it when none of those apply. The index names, per form, the newest release that reads it and
-whether the form is `live` or `defunct` since a date: what JK-92YQ9's selection by the project's
-form needs, and what the cleanup below reads. A `release` line names each release signed with the
+whether the form is `live` or `defunct` since a date: what a CI's choice of release by the
+project's form needs (`docs/design/project-form.md`, "In CI the project chooses the jk"), and what
+the cleanup below reads. A `release` line names each release signed with the
 updater, the form it writes, and the oldest form it reads as it is (`release.ReadsSince`): only
 such a release is ever a successor a client moves to.
 
@@ -790,7 +791,9 @@ since the installers read only `LATEST`.
 `JK_AUTO_UPDATE=0` or `auto-update = false` under `[config]` in `<home>/config.toml`: no check, no
 download, no swap. It is a setting of the machine: a `jk.toml` that sets it is refused at its line.
 `offline = true` (`JK_OFFLINE`) also stops the check. **`CI=true` counts as the switch off** for
-fetch, stage and swap, until a CI selects its release by the project's form (JK-92YQ9).
+fetch, stage and swap: a CI never moves the home's current version, and runs the release its
+project's form chooses instead, fetched beside it (`docs/design/project-form.md`, "In CI the
+project chooses the jk"). With the switch itself off, that choice fetches nothing.
 
 The switch is every client's fact too, not only the starter's. Each client states its own at hello
 (`HelloParams.UpdatesOff`: `JK_AUTO_UPDATE=0`, `CI=true`), and the daemon fetches, stages and swaps
@@ -805,8 +808,8 @@ environment would. A version staged before the switch was turned off is not swap
 
 The switch is about the machine, not the project: one home serves every project on it. On a
 developer's machine an update therefore crosses forms when a newer release writes a newer form;
-that is intended (the person moves their projects with it), and only a CI pins its release by the
-project's form (JK-92YQ9).
+that is intended (the person moves their projects with it), and only a CI runs a release by the
+project's form.
 
 `CI` counts as set for any value but empty, `0` and `false` (any case): `CI=1`, `CI=yes` and
 `CI=true` alike (`release.CISet`, the one reading of it).
@@ -829,22 +832,24 @@ all). It starts no daemon to ask.
 
 ### Installed versions: cleanup by use
 
-Each daemon start writes `<home>/versions/<v>/last-used` (its time). The retention
+Each daemon start writes `<home>/versions/<v>/last-used` (its time), and each time a CI runs `<v>`
+for a project's form, `<home>/versions/<v>/selected`. The retention
 (`release.Retain`, under the activation lock) deletes an installed version, with its packs'
 payloads under `<home>/pack-payloads/<pack>/<v>`, when:
-- a newer version of the same form has run (one has a `last-used`), or
+- a newer version of the same form has run (one has a `last-used` or a `selected`), or
 - it is unused for 14 days (no `last-used` in that time, or none and installed that long ago), or
 - the index withdraws it or names its form defunct;
 
 and never the running version (client's or daemon's), `current`, `previous` (the rollback target),
-`staged`, or a version the trial names. A version directory without `FORM` is not managed: only
+`staged`, or a version the trial names; nor, unless withdrawn or defunct, one selected within 14
+days. A version directory without `FORM` is not managed: only
 `jk cache clean` removes it, when none of those protections applies. Times are read with care: a
 time later than now (a `last-used` written while the clock ran ahead, or a clock now behind) deletes
 nothing by age, and a `last-used` from the future is set back to now, so it goes 14 days later
 unless it runs, rather than never. The daemon runs the retention at an idle boundary, under its job
 lock (never during a job), and not while `CI=true` holds the update off; `jk cache clean` runs it on
 demand. `jk self status` lists each installed version, its form (`-` when not managed) and why it
-is kept (`current`, `running`, `rollback target`, `staged`, `on trial`, `newest of form <n>`, `used
+is kept (`current`, `running`, `rollback target`, `staged`, `on trial`, `selected <date>`, `newest of form <n>`, `used
 <date>`, `installed <date>`, `not managed`) or why the next cleanup removes it; `jk cache clean`
 says each version it removed (`-O jsonl`: a `version-removed` record each).
 
