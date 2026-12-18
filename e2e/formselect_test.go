@@ -1,0 +1,332 @@
+package e2e
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/release/dist"
+	"jumpkick.build/jk/internal/workspace"
+)
+
+// In CI the project chooses the jk (docs/design/project-form.md): a jk installed in its home that
+// does not read the project's form as it is runs, side by side, the newest release that does, by
+// the signed release index; the home's current version stays, and no tracked file is written.
+
+// selectRelease is 2.2.0 of the shared release's packs, of the next form and reading only it (so
+// form-1 projects are no longer read as they are), built once per test binary.
+var (
+	selectReleaseOnce sync.Once
+	selectReleaseDir  string
+	selectReleaseErr  error
+)
+
+// selectVersion is the release of the next form the selection tests serve.
+const selectVersion = "2.2.0"
+
+// selectOptions shape the site of a selection test: the index's withdrawals and defunct forms.
+type selectOptions struct {
+	withdraw []release.Withdrawal
+	defunct  map[int]time.Time
+}
+
+// selectHome is a home the installer put current in (2.0.2, of this form, or 2.2.0, of the next
+// form reading only it), served by a site of 2.0.0, 2.0.1, 2.0.2 and 2.2.0 whose signed index names
+// each release's range; every request to the site is counted.
+func selectHome(t *testing.T, current string, o selectOptions) (*updateHome, *atomic.Int32) {
+	t.Helper()
+	tool := "sh"
+	if runtime.GOOS == "windows" {
+		tool = "powershell"
+	}
+	if _, err := exec.LookPath(tool); err != nil {
+		t.Skip("no " + tool)
+	}
+	e := newEnv(t)
+	rel := sharedRelease(t)
+	next := release.Form + 1
+	selectReleaseOnce.Do(func() {
+		root, err := repoRoot()
+		if err != nil {
+			selectReleaseErr = err
+			return
+		}
+		selectReleaseDir = filepath.Join(bin, "release", "select-site")
+		packs := filepath.Join(bin, "release", "packs")
+		if _, err := dist.Build(context.Background(), dist.Options{Root: root, Version: selectVersion, Out: selectReleaseDir,
+			Platforms: [][2]string{{runtime.GOOS, runtime.GOARCH}}, Packs: []string{filepath.Join(packs, "fake"), filepath.Join(packs, "fakep")},
+			AllowDirty: true, Epoch: time.Unix(1795000000, 0), Tags: []string{"jke2e"}, Overlay: formOverlay(t, next, next), Form: next}); err != nil {
+			selectReleaseErr = err
+			return
+		}
+		selectReleaseErr = dist.Sign(selectReleaseDir, selectVersion, rel.priv, false, time.Time{})
+	})
+	if selectReleaseErr != nil {
+		t.Fatalf("the release of the next form: %v", selectReleaseErr)
+	}
+	unpacked := t.TempDir()
+	if out, err := combinedLimited(exec.Command("tar", "-xf", filepath.Join(selectReleaseDir, selectVersion, release.ArchiveName(selectVersion, runtime.GOOS, runtime.GOARCH)), "-C", unpacked), time.Minute); err != nil {
+		t.Fatalf("unpacking %s: %v\n%s", selectVersion, err, out)
+	}
+	if got := builtForm(t, filepath.Join(unpacked, "bin", exe("jk"))); got != next {
+		t.Fatalf("%s, built of form %d, reads form %d: its overlay replaced nothing", selectVersion, next, got)
+	}
+	site := rel.site(t, releaseVersions...)
+	copyTree(t, filepath.Join(selectReleaseDir, selectVersion), filepath.Join(site, selectVersion))
+	if current == selectVersion {
+		if err := dist.Sign(site, selectVersion, rel.priv, true, time.Now().Add(-time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		rel.latest(t, site, current, 0)
+	}
+	now := time.Now()
+	var ix *release.Index
+	var err error
+	changes := []dist.IndexChange{}
+	for _, v := range releaseVersions {
+		changes = append(changes, dist.IndexChange{Version: v, Form: release.Form, ReadsSince: release.ReadsSince})
+	}
+	changes = append(changes, dist.IndexChange{Version: selectVersion, Form: next, ReadsSince: next})
+	if len(o.withdraw) > 0 || len(o.defunct) > 0 {
+		changes = append(changes, dist.IndexChange{Withdraw: o.withdraw, Defunct: o.defunct})
+	}
+	for i, ch := range changes {
+		prev := ""
+		if ix != nil {
+			prev = release.IndexDigest(ix.Bytes())
+		}
+		if ix, err = dist.UpdateIndex(ix, prev, ch, now.Add(time.Duration(i-len(changes)-1)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := dist.WriteIndex(site, ix, rel.priv); err != nil {
+		t.Fatal(err)
+	}
+	var asked atomic.Int32
+	files := http.FileServer(http.Dir(site))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1); files.ServeHTTP(w, r) }))
+	t.Cleanup(srv.Close)
+	h := &updateHome{e: e, jk: filepath.Join(e.home, "bin", exe("jk")), site: site, rel: rel, url: srv.URL}
+	h.installVars = []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + rel.key}
+	h.config(t, "")
+	root, _ := repoRoot()
+	var r result
+	if runtime.GOOS == "windows" {
+		r = e.run(t.TempDir(), h.installVars, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", filepath.Join(root, "install.ps1"))
+	} else {
+		r = e.run(t.TempDir(), h.installVars, "sh", filepath.Join(root, "install.sh"))
+	}
+	if r.code != 0 {
+		t.Fatalf("installer: %s", r)
+	}
+	if st := release.State(e.home); st.Current != current {
+		t.Fatalf("installed %+v, want %s", st, current)
+	}
+	asked.Store(0)
+	return h, &asked
+}
+
+// selectProject is the duo fixture with its lock at form, committed in a git repository.
+func selectProject(t *testing.T, git string, form int) string {
+	t.Helper()
+	dir := formProjectAt(t, form)
+	formGit(t, git, dir, "init", "-q")
+	formGit(t, git, dir, "add", "-A")
+	formGit(t, git, dir, "commit", "-q", "-m", "fixture")
+	return dir
+}
+
+// ci runs the home's jk in dir as a CI does.
+func (h *updateHome) ci(dir string, extra []string, args ...string) result {
+	return h.e.run(dir, append([]string{"CI=true"}, extra...), h.jk, args...)
+}
+
+// strangerSite is a release site of its own key that counts its requests: what JK_RELEASES_URL
+// and JK_RELEASE_KEYS name in a CI's environment, which the selection never reads.
+func strangerSite(t *testing.T) (vars []string, asked *atomic.Int32) {
+	t.Helper()
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	asked = &atomic.Int32{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1); http.NotFound(w, r) }))
+	t.Cleanup(srv.Close)
+	return []string{"JK_RELEASES_URL=" + srv.URL, "JK_RELEASE_KEYS=" + base64.StdEncoding.EncodeToString(pub)}, asked
+}
+
+// TestCIRunsTheReleaseOfAnOlderForm: 2.2.0 (the next form, reading only it) in a CI job of a form-1
+// project runs 2.0.2, the newest release that reads form 1, fetched beside it: the build passes,
+// one notice says which jk ran, the home stays on 2.2.0, and git status is clean. The next run
+// takes the installed 2.0.2 without a request; -O jsonl carries the notice as a record and keeps
+// stderr empty; JK_RELEASES_URL and JK_RELEASE_KEYS are never read; jk self status says why 2.0.2
+// is kept. Off CI, 2.2.0 runs the build itself and brings the lock to its form, as before.
+func TestCIRunsTheReleaseOfAnOlderForm(t *testing.T) {
+	git := gitOrSkip(t)
+	h, asked := selectHome(t, selectVersion, selectOptions{})
+	dir := selectProject(t, git, release.Form)
+	stranger, strangerAsked := strangerSite(t)
+	notice := "jk 2.0.2 runs this project (form " + strconv.Itoa(release.Form) + "); installed " + selectVersion
+
+	r := h.ci(dir, stranger, "build")
+	if r.code != 0 {
+		t.Fatalf("a CI build of form %d with jk %s: %s", release.Form, selectVersion, r)
+	}
+	if n := strings.Count(r.stderr, notice); n != 1 || strings.Contains(r.stdout, notice) {
+		t.Errorf("%q said %d times on stderr (want once), or on stdout: %s", notice, n, r)
+	}
+	if st := release.State(h.e.home); st.Current != selectVersion || st.Previous != "" || release.Staged(h.e.home) != "" {
+		t.Fatalf("the home moved: %+v, staged %q", st, release.Staged(h.e.home))
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Fatalf("the CI build wrote tracked files:\n%s", st)
+	}
+	if asked.Load() == 0 || strangerAsked.Load() != 0 {
+		t.Fatalf("the home's site was asked %d times, the environment's %d", asked.Load(), strangerAsked.Load())
+	}
+	chosen := filepath.Join(h.e.home, "versions", "2.0.2", "bin", exe("jk"))
+	if got := builtForm(t, chosen); got != release.Form {
+		t.Fatalf("the jk chosen for form %d reads form %d", release.Form, got)
+	}
+
+	// Again: the install and the kept index answer, nothing is asked.
+	n := asked.Load()
+	r = h.ci(dir, nil, "build")
+	if r.code != 0 || strings.Count(r.stderr, notice) != 1 || asked.Load() != n {
+		t.Fatalf("the second CI build (%d requests): %s", asked.Load()-n, r)
+	}
+	r = h.ci(dir, nil, "-O", "jsonl", "build")
+	if r.code != 0 || r.stderr != "" {
+		t.Fatalf("a CI build under -O jsonl: %s", r)
+	}
+	said := false
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] == "diagnostic" && ev["message"] == notice {
+			said = true
+		}
+	}
+	if !said {
+		t.Errorf("-O jsonl carries no record of the notice:\n%s", r.stdout)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Fatalf("a CI build wrote tracked files:\n%s", st)
+	}
+
+	// jk self status lists 2.0.2 with its form and why it stays once its daemon is gone ("running"
+	// while it lives).
+	if r := h.e.run(dir, nil, h.jk, "daemon", "stop"); r.code != 0 {
+		t.Fatalf("daemon stop: %s", r)
+	}
+	r = h.e.run(dir, nil, h.jk, "-O", "jsonl", "self", "status")
+	kept := ""
+	for _, ev := range events(t, r.stdout) {
+		if ev["type"] != "self" {
+			continue
+		}
+		vs, _ := ev["versions"].([]any)
+		for _, v := range vs {
+			if m, _ := v.(map[string]any); m["version"] == "2.0.2" {
+				kept, _ = m["keep"].(string)
+				if f, _ := m["form"].(float64); int(f) != release.Form {
+					t.Errorf("2.0.2 listed of form %v", m["form"])
+				}
+			}
+		}
+	}
+	if !strings.HasPrefix(kept, "selected ") {
+		t.Errorf("jk self status keeps 2.0.2 for %q, want \"selected <date>\":\n%s", kept, r.stdout)
+	}
+
+	// Off CI: 2.2.0 itself, which resolves the lock anew at its form (today's behaviour).
+	r = h.e.run(dir, nil, h.jk, "build")
+	if r.code != 0 || strings.Contains(r.stderr, "runs this project") {
+		t.Fatalf("a build off CI: %s", r)
+	}
+	if form, _, _ := workspace.ReadForm(filepath.Join(dir, workspace.LockName)); form != release.Form+1 {
+		t.Errorf("off CI the lock is at form %d, want %d", form, release.Form+1)
+	}
+	h.e.run(dir, nil, h.jk, "daemon", "stop")
+}
+
+// TestCIRunsTheReleaseOfANewerForm: 2.0.2 (this form) in a CI job of a project of the next form
+// runs 2.2.0 beside it; the home stays on 2.0.2 and nothing tracked is written.
+func TestCIRunsTheReleaseOfANewerForm(t *testing.T) {
+	git := gitOrSkip(t)
+	h, _ := selectHome(t, "2.0.2", selectOptions{})
+	next := release.Form + 1
+	dir := selectProject(t, git, next)
+	r := h.ci(dir, nil, "build")
+	notice := "jk " + selectVersion + " runs this project (form " + strconv.Itoa(next) + "); installed 2.0.2"
+	if r.code != 0 || strings.Count(r.stderr, notice) != 1 {
+		t.Fatalf("a CI build of form %d with jk 2.0.2: %s", next, r)
+	}
+	if st := release.State(h.e.home); st.Current != "2.0.2" || release.Staged(h.e.home) != "" {
+		t.Fatalf("the home moved: %+v", st)
+	}
+	if !fileExists(filepath.Join(h.e.home, "versions", selectVersion, "bin", exe("jk"))) {
+		t.Errorf("%s is not installed beside 2.0.2", selectVersion)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Fatalf("the CI build wrote tracked files:\n%s", st)
+	}
+	h.e.run(dir, nil, h.jk, "daemon", "stop")
+}
+
+// TestCISelectionFollowsAWithdrawal: a withdrawn release's successor of the same form runs in its
+// place, and with the off switch the installed one runs with no request.
+func TestCISelectionFollowsAWithdrawal(t *testing.T) {
+	git := gitOrSkip(t)
+	h, asked := selectHome(t, selectVersion, selectOptions{withdraw: []release.Withdrawal{{Version: "2.0.2", Successor: "2.0.1"}}})
+	dir := selectProject(t, git, release.Form)
+	r := h.ci(dir, nil, "build")
+	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 runs this project") {
+		t.Fatalf("2.0.2 withdrawn for 2.0.1: %s", r)
+	}
+	if fileExists(filepath.Join(h.e.home, "versions", "2.0.2")) {
+		t.Errorf("the withdrawn 2.0.2 was fetched")
+	}
+	n := asked.Load()
+	r = h.ci(dir, []string{"JK_AUTO_UPDATE=0"}, "build")
+	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 runs this project") || asked.Load() != n {
+		t.Fatalf("the off switch with 2.0.1 installed (%d requests): %s", asked.Load()-n, r)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Fatalf("a CI build wrote tracked files:\n%s", st)
+	}
+	h.e.run(dir, nil, h.jk, "daemon", "stop")
+}
+
+// TestCISelectionRefusesADefunctForm: a form the index names defunct is one plain error, exit 2,
+// and nothing is fetched.
+func TestCISelectionRefusesADefunctForm(t *testing.T) {
+	git := gitOrSkip(t)
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	h, _ := selectHome(t, selectVersion, selectOptions{defunct: map[int]time.Time{release.Form: day}})
+	dir := selectProject(t, git, release.Form)
+	r := h.ci(dir, nil, "build")
+	want := "form " + strconv.Itoa(release.Form) + " is retired since 2026-12-01: run jk locally and commit the regenerated files"
+	if r.code != 2 || !strings.Contains(r.stderr, want) || strings.Contains(r.stdout, "retired") {
+		t.Fatalf("a defunct form: %s", r)
+	}
+	ents, _ := os.ReadDir(filepath.Join(h.e.home, "versions"))
+	for _, e := range ents {
+		if e.IsDir() && release.ValidVersion(e.Name()) && e.Name() != selectVersion {
+			t.Errorf("%s was fetched for a defunct form", e.Name())
+		}
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Fatalf("wrote tracked files:\n%s", st)
+	}
+}
