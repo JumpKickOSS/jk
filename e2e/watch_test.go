@@ -99,7 +99,10 @@ func TestWatchBuild(t *testing.T) {
 	mine := readFile(t, lock)
 	write(t, lock, mine+"# mine\n")
 	waitFor("watching:", 5)
-	time.Sleep(2 * time.Second)
+	// The edit's build keeps the edit (a comment): jk wrote nothing the revert could be taken for.
+	if got := readFile(t, lock); got != mine+"# mine\n" {
+		t.Fatalf("the build rewrote a lock edited by a comment:\n%s", got)
+	}
 	write(t, lock, mine)
 	waitFor("watching:", 6)
 	if changed := changes(); len(changed) != 5 || !strings.HasSuffix(changed[4], "jk-lock.toml changed: running build") {

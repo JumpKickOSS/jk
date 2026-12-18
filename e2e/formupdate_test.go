@@ -186,44 +186,80 @@ func TestFormUpdateKeepsStdoutClean(t *testing.T) {
 	h.formRun(dir, "daemon", "stop")
 }
 
-// TestFormUpdateWaitsForRunningBuilds: a long build (a slow test) of another shell runs on the daemon when a
-// command meets the next form: the job finishes untouched on the old jk, then the swap, then the
-// command runs again; the wait is said once on stderr.
+// TestFormUpdateWaitsForRunningBuilds: a build of another shell is held running (its test waits
+// for a file the test writes) when a command meets the next form: the command says on stderr that
+// it waits, nothing is swapped while the build is held, and once released the build succeeds on
+// the old jk, then the swap, then the command runs again as the new jk.
 func TestFormUpdateWaitsForRunningBuilds(t *testing.T) {
 	h, _ := formUpdateHome(t, "2.1.0")
 	busy := fixture(t, "duo")
-	started := filepath.Join(t.TempDir(), "started")
-	write(t, filepath.Join(busy, "lib", "slow_test.go"), "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n"+
-		"func TestSlow(t *testing.T) {\n\t_ = os.WriteFile("+strconv.Quote(started)+", nil, 0o644)\n\ttime.Sleep(8 * time.Second)\n}\n")
-	type done struct {
-		r  result
-		at time.Time
-	}
-	slow := make(chan done, 1)
-	go func() {
-		r := h.formRun(busy, "build") // its tests run too: TestSlow among them
-		slow <- done{r, time.Now()}
-	}()
-	deadline := time.Now().Add(60 * time.Second)
-	for !fileExists(started) {
-		if time.Now().After(deadline) {
-			t.Fatal("the slow test job never ran")
+	gate := t.TempDir()
+	started, released := filepath.Join(gate, "started"), filepath.Join(gate, "released")
+	// The held step: the test (the fixture's, run by the build) says it runs, then waits for the
+	// release; a test that is never released fails after five minutes rather than hanging.
+	write(t, filepath.Join(busy, "lib", "held_test.go"), "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n"+
+		"func TestHeld(t *testing.T) {\n\tif err := os.WriteFile("+strconv.Quote(started)+", nil, 0o644); err != nil {\n\t\tt.Fatal(err)\n\t}\n"+
+		"\tfor end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {\n"+
+		"\t\tif _, err := os.Stat("+strconv.Quote(released)+"); err == nil {\n\t\t\treturn\n\t\t}\n\t}\n\tt.Fatal(\"never released\")\n}\n")
+	held := make(chan result, 1)
+	go func() { held <- h.formRun(busy, "build") }() // its tests run: TestHeld among them
+	letGo := func() {
+		if !fileExists(released) {
+			write(t, released, "")
 		}
-		time.Sleep(200 * time.Millisecond)
 	}
+	defer letGo()
+	waitUntil := func(what string, cond func() bool) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Minute); !cond(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				log, _ := os.ReadFile(transport.Paths(h.e.home).Log)
+				t.Fatalf("%s: not after 3 minutes; the daemon's log:\n%s", what, logTail(string(log), 40))
+			}
+			select {
+			case r := <-held:
+				t.Fatalf("%s: the held build ended: %s", what, r)
+			default:
+			}
+		}
+	}
+	waitUntil("the held test runs", func() bool { return fileExists(started) })
+	// The daemon has the build as a running job.
+	waitUntil("the daemon lists the held build", func() bool {
+		for _, ev := range events(t, h.formRun(busy, "-O", "jsonl", "daemon", "status").stdout) {
+			if jobs, ok := ev["jobs"].([]any); ok && ev["type"] == "daemon-status" && len(jobs) == 1 {
+				return true
+			}
+		}
+		return false
+	})
+
 	dir := formProjectAt(t, release.Form+1)
-	r := h.formRun(dir, "-u", "build")
-	end := time.Now()
-	s := <-slow
-	if s.r.code != 0 {
-		t.Fatalf("the job that ran during the update: %s", s.r)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cmd := h.e.command(ctx, dir, nil, h.jk, "-u", "build")
+	var mu sync.Mutex
+	var out strings.Builder
+	w := &lockedWriter{mu: &mu, b: &out}
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
 	}
-	if r.code != 0 || !strings.Contains(r.stderr, "waiting for 1 running build(s) to finish before jk updates") {
-		log, _ := os.ReadFile(transport.Paths(h.e.home).Log)
-		t.Fatalf("the command of the next form: %s\nthe daemon's log:\n%s", r, logTail(string(log), 40))
+	text := func() string { mu.Lock(); defer mu.Unlock(); return out.String() }
+	waitUntil("the command says it waits", func() bool {
+		return strings.Contains(text(), "waiting for 1 running build(s) to finish before jk updates")
+	})
+	if st := release.State(h.e.home); st.Current != "2.0.0" || release.Staged(h.e.home) != "2.1.0" {
+		t.Fatalf("while the build is held: %+v, staged %q; want 2.0.0 current and 2.1.0 staged", st, release.Staged(h.e.home))
 	}
-	if !s.at.Before(end) {
-		t.Errorf("the update ended before the job it waited for")
+
+	letGo()
+	if r := <-held; r.code != 0 {
+		t.Fatalf("the held build: %s", r)
+	}
+	err := cmd.Wait()
+	if err != nil || !strings.Contains(text(), "jk 2.1.0 (was 2.0.0)") || strings.Count(text(), "waiting for") != 1 {
+		t.Fatalf("the command of the next form: %v\n%s", err, text())
 	}
 	if release.State(h.e.home).Current != "2.1.0" {
 		t.Fatalf("not updated: %+v", release.State(h.e.home))
