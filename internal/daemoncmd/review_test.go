@@ -19,7 +19,7 @@ import (
 // R5: a last-check written while the clock was ahead (a VM resumed, a clock set by hand, a bad RTC
 // at boot) makes every later daemon wait until that time plus the interval: no check for as long as
 // the clock was wrong, and nothing rewrites the record.
-func TestReviewLastCheckFromTheFuture(t *testing.T) {
+func TestLastCheckFromTheFuture(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		record string
@@ -46,13 +46,13 @@ func TestReviewLastCheckFromTheFuture(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[release]\nsite = \""+srv.URL+"\"\ntrusted-keys = [\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"]\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			u := &updates{home: home, version: "1.0.0", log: slog.New(slog.NewTextHandler(io.Discard, nil)), lookup: os.LookupEnv}
+			u := &updates{home: home, version: "1.0.0", log: slog.New(slog.NewTextHandler(io.Discard, nil)), lookup: func(string) (string, bool) { return "", false }} // no CI, no switch: the machine running the test decides nothing
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			u.loop(ctx)
 			t.Logf("%s: %d requests to the site in 2 s", tc.name, hits.Load())
 			if hits.Load() == 0 {
-				t.Errorf("%s: no check in 2 s with JKD_UPDATE_EVERY=100ms", tc.name)
+				t.Errorf("%s: no check in 2 s at an interval of 100 ms", tc.name)
 			}
 		})
 	}
