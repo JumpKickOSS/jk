@@ -130,7 +130,7 @@ func commitAll(t *testing.T, git, dir, msg string) {
 // Where jk may not write (CI, JK_AUTO_UPDATE=0, auto-update = false in the home's config.toml) a
 // build writes nothing; on a developer's machine the first build writes the lock; a jk of the next
 // form brings a lock of this form to its own, in each output mode, with one notice (t1-t4).
-func TestFormReviewWrites(t *testing.T) {
+func TestFormFirstBuildWritesOnlyWhereAllowed(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	jk2 := formJK(t, release.Form+1, release.ReadsSince)
@@ -196,7 +196,7 @@ func TestFormReviewWrites(t *testing.T) {
 // for real) and says so; a re-run
 // mark of another form does not stop it; no verb changes the tree, and nothing is installed
 // (t6).
-func TestFormReviewNewerNeverFetchesFrozen(t *testing.T) {
+func TestFormNewerFetchesOnlyThroughTheHomesJk(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	jk2 := formJK(t, release.Form+1, release.ReadsSince)
@@ -218,13 +218,15 @@ func TestFormReviewNewerNeverFetchesFrozen(t *testing.T) {
 		extra []string
 		want  string
 	}{
-		{"dev", []string{unreachable}, "here: this jk is not the one installed in its home (not run from a home's bin"},
+		// Which of its true reasons (not run from a home's bin; installed in another home than the
+		// one named) depends on where the test's binary lives: the gate stages it in a bin.
+		{"dev", []string{unreachable}, "here: this jk is not the one installed in its home ("},
 		{"CI", []string{unreachable, "CI=true"}, "jk fetches no release by itself here: CI=true"},
 		{"off", []string{unreachable, "JK_AUTO_UPDATE=0"}, "auto-update is off (JK_AUTO_UPDATE)"},
 		{"another form's re-run mark", []string{unreachable, "JK_FORM_RERUN=1"}, "this jk is not the one installed in its home"},
 	} {
 		r := e.runEnv(dir, c.extra, "-u", "build")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
+		if r.code != 2 || !strings.Contains(r.stdout+r.stderr, c.want) {
 			t.Errorf("%s: want %q: %s", c.name, c.want, r)
 		}
 	}
@@ -253,7 +255,7 @@ func TestFormReviewNewerNeverFetchesFrozen(t *testing.T) {
 // with an info fact and no write, and a command whose purpose is the write (jk lock) writes; a jk
 // whose oldest read form is past the lock's refuses the build there, naming jk lock, and brings
 // the lock to its form (resolving it anew) where it may write (t7, rule C).
-func TestFormReviewFrozenOlder(t *testing.T) {
+func TestFormOlderLockWhereJkMayNotWrite(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	jk2 := formJK(t, release.Form+1, release.ReadsSince)
@@ -307,7 +309,7 @@ func TestFormReviewFrozenOlder(t *testing.T) {
 // section, and .mcp.json with the person's server kept; the deleted file stays deleted and no file
 // appears for another agent, until jk agents writes it. A read-only AGENTS.md is left alone, with
 // one warning naming it on each job (t8, t13).
-func TestFormReviewWiringOnlyJks(t *testing.T) {
+func TestFormRewritesOnlyJksWiring(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	jk2 := formJK(t, release.Form+1, release.ReadsSince)
@@ -429,7 +431,7 @@ func TestFormReviewWiringOnlyJks(t *testing.T) {
 // Odd form lines (t11): one past the first KiB, CRLF line ends, a quoted, zero, or non-numeric
 // value, a key named form inside a table: a jk of this form never writes a lower form over a
 // higher one, and never rewrites a lock it does not read.
-func TestFormReviewOddFormLines(t *testing.T) {
+func TestFormOddFormLines(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	dir := formRepo(t, git, "duo")
@@ -465,7 +467,7 @@ func TestFormReviewOddFormLines(t *testing.T) {
 
 // The IDE sync never writes the form (t15): under CI it writes no lock into a workspace that has
 // none, and leaves a lock without a form as it is.
-func TestFormReviewIdeWritesNoForm(t *testing.T) {
+func TestFormIdeSyncWritesNoForm(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	dir := formRepo(t, git, "duo")
@@ -490,7 +492,7 @@ func TestFormReviewIdeWritesNoForm(t *testing.T) {
 // gone): jk sync
 // changes nothing of the record, the next build brings the lock and the wiring to this form
 // together on one notice line, the one after it says nothing (t5, t16).
-func TestFormReviewSyncThenBuild(t *testing.T) {
+func TestFormSyncThenBuildMovesOnce(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	dir := formRepo(t, git, "duo")
@@ -531,7 +533,7 @@ func TestFormReviewSyncThenBuild(t *testing.T) {
 
 // Two jobs at once over a lock of an earlier jk: the lock and the wiring are brought to this form
 // once, and one notice line says so between them.
-func TestFormReviewTwoJobsAtOnce(t *testing.T) {
+func TestFormTwoJobsMoveTheLockOnce(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	dir := formRepo(t, git, "duo")
@@ -578,7 +580,7 @@ func TestFormReviewTwoJobsAtOnce(t *testing.T) {
 // The home's user-level wiring moves with the daemon's form (t9, t10): jk agents -g under a
 // private home, the record's form taken out; the first daemon of a newer form re-applies it and
 // stamps the record, writing only under that home.
-func TestFormReviewHome(t *testing.T) {
+func TestFormHomeWiringMovesWithTheDaemon(t *testing.T) {
 	e := newEnv(t)
 	jk2 := formJK(t, release.Form+1, release.ReadsSince)
 	dir := t.TempDir()
@@ -634,7 +636,7 @@ func conflicted(held string) string {
 // line inside the conflict, a build never rewrites it (not one of the next form, whether it reads
 // this form as it is or not), and each build warns, naming the first conflict line and jk lock;
 // under CI the error, if any, never calls it a lock of a form. jk lock replaces it.
-func TestFormReviewConflictedLock(t *testing.T) {
+func TestFormConflictedLockNamesNoForm(t *testing.T) {
 	git := gitOrSkip(t)
 	e := newEnv(t)
 	dir := formRepo(t, git, "duo")
@@ -683,7 +685,7 @@ func TestFormReviewConflictedLock(t *testing.T) {
 
 // A Java project's lock, with real sections, moves from this form to the next byte for byte apart
 // from its form line; one that does not parse is a warning and a build that resolves afresh.
-func TestFormReviewJavaLock(t *testing.T) {
+func TestFormJavaLockMovesByteForByte(t *testing.T) {
 	git := gitOrSkip(t)
 	e := javaEnv(t)
 	jk2 := formJK(t, release.Form+1, release.ReadsSince)
