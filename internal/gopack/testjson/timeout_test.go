@@ -195,3 +195,43 @@ func TestWatchCutsTheRunningTests(t *testing.T) {
 		})
 	}
 }
+
+// A cut that lost its race to the package's own end does not make it red: a cut after the final
+// event, or a SIGQUIT that came after the binary had exited (go reports the package passed). A
+// package the cut stopped mid-test fails as ever.
+func TestCutThatLostTheRaceIsNoCut(t *testing.T) {
+	const head = `{"Action":"start","Package":"p"}
+{"Action":"run","Package":"p","Test":"TestSlow"}
+{"Action":"pass","Package":"p","Test":"TestSlow","Elapsed":6.02}
+{"Action":"output","Package":"p","Output":"ok  \tp\t6.029s\n"}
+`
+	const cut = `{"Action":"jk-cut","Package":"p","BoundMs":7585}` + "\n"
+	for _, c := range []struct {
+		name, stream string
+		cut          bool
+		failed       int
+	}{
+		{"cut after the final event", head + `{"Action":"pass","Package":"p","Elapsed":6.03}` + "\n" + cut, false, 0},
+		{"cut before go's pass", head + cut + `{"Action":"pass","Package":"p","Elapsed":6.03}` + "\n", false, 0},
+		{"cut mid-test", `{"Action":"start","Package":"p"}
+{"Action":"run","Package":"p","Test":"TestSlow"}
+{"Action":"jk-cut","Package":"p","BoundMs":7585,"Running":{"TestSlow":7585}}
+{"Action":"output","Package":"p","Test":"TestSlow","Output":"SIGQUIT: quit\n"}
+{"Action":"fail","Package":"p","Elapsed":7.6}
+`, true, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := Parse(strings.NewReader(c.stream))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ct := findContainer(r, "p")
+			if ct == nil || ct.Cut != c.cut || ct.Failed != c.failed {
+				t.Errorf("container %+v, want cut %v failed %d", ct, c.cut, c.failed)
+			}
+			if tc := findCase(r, []string{"p"}, "TestSlow"); tc == nil || (tc.Cut != nil) != c.cut {
+				t.Errorf("case %+v", tc)
+			}
+		})
+	}
+}

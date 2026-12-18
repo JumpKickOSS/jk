@@ -28,6 +28,13 @@
 // first run's length is unknown; one cut then with no timing of its own gets 24, past go test's
 // own ten, so a long suite with no history is cut at most once where go test alone would not.
 //
+// A package's bound ends with its result: the go command's own line for it ("ok  \t<pkg>\t…" or
+// "FAIL\t<pkg>\t…", written once its test binary has exited) or its final event, which follows
+// after go has saved the result to its cache, a while on a loaded machine. A package whose binary
+// is already gone when the bound comes (exited, its result not yet read) is not cut: it has a
+// grace for its result to arrive, and only past that is it cut as before (go test then is waiting
+// on output a leaked child holds, or is stuck itself, and the whole run is ended).
+//
 // Past its bound the watch writes a testjson.CutAction event naming the package's running tests
 // and how long each has run, then stops the package's test binary, a child of go test named for
 // the package (<name>.test): on Unix with SIGQUIT, whose goroutine dump says where each test is
@@ -51,6 +58,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -202,6 +210,7 @@ type pkgRun struct {
 	cutAt   time.Time
 	pid     int
 	killed  bool
+	goneAt  time.Time // when the bound found the binary gone, its result not yet read
 }
 
 func newWatch(out io.Writer, times map[string]protocol.ContainerTimes, floor time.Duration, p procs) *watch {
@@ -218,6 +227,7 @@ type event struct {
 	Action  string
 	Package string
 	Test    string
+	Output  string
 }
 
 // line passes one line of the stream through and follows it.
@@ -244,6 +254,10 @@ func (w *watch) line(b []byte) {
 		switch ev.Action {
 		case "pass", "fail", "skip":
 			p.done = true
+		case "output":
+			if resultLine(ev.Package, ev.Output) {
+				p.done = true
+			}
 		}
 		return
 	}
@@ -287,6 +301,17 @@ func (w *watch) tick() {
 // cut says which of p's tests were running and stops its binary, or the whole run when the
 // binary cannot be told apart.
 func (w *watch) cut(name string, p *pkgRun, now time.Time) {
+	pids, err := w.procs.binaries(BinaryName(name) + w.exeExt)
+	if err == nil && len(pids) == 0 {
+		// The binary has exited and its result is on its way: in the pipe still, or behind go's
+		// write of its cache. It is cut only when no result comes within the grace.
+		if p.goneAt.IsZero() {
+			p.goneAt = now
+		}
+		if now.Sub(p.goneAt) < grace {
+			return
+		}
+	}
 	p.cutAt = now
 	running := map[string]int64{}
 	for t, at := range p.running {
@@ -299,7 +324,6 @@ func (w *watch) cut(name string, p *pkgRun, now time.Time) {
 	if b, err := json.Marshal(ev); err == nil {
 		_, _ = w.out.Write(append(b, '\n'))
 	}
-	pids, err := w.procs.binaries(BinaryName(name) + w.exeExt)
 	if err != nil || len(pids) != 1 {
 		w.ended = true
 		w.procs.endAll()
@@ -309,6 +333,12 @@ func (w *watch) cut(name string, p *pkgRun, now time.Time) {
 	if err := w.procs.quit(p.pid); err != nil || !w.dumps {
 		p.killed = true
 	}
+}
+
+// resultLine reports whether out is the go command's line of pkg's result, written after its
+// test binary exited: "ok  \t<pkg>\t0.012s" or "FAIL\t<pkg>\t0.012s".
+func resultLine(pkg, out string) bool {
+	return strings.HasPrefix(out, "ok  \t"+pkg+"\t") || strings.HasPrefix(out, "FAIL\t"+pkg+"\t")
 }
 
 // endedAll reports whether the watch ended the whole run.

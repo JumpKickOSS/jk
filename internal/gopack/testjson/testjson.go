@@ -146,7 +146,11 @@ func Parse(r io.Reader) (*Result, error) {
 		}
 		p := pkg(ev.Package)
 		if ev.Action == CutAction {
-			p.cutBy = &ev
+			// A cut after the package's final event lost the race to it: the package ended
+			// on its own.
+			if p.action == "" {
+				p.cutBy = &ev
+			}
 			continue
 		}
 		if ev.Test == "" {

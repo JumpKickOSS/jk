@@ -82,7 +82,13 @@ const goroutineLimit = 40
 
 // markCut marks p and its cut tests when p was stopped as hung: by jk's watch (a CutAction
 // event, then the binary's SIGQUIT dump, if any) or by go test -timeout (its panic).
+//
+// A package that passed was not stopped, whatever the watch wrote: its binary exited on its own
+// before the cut reached it.
 func markCut(p *pkgState) {
+	if p.action == "pass" || p.action == "skip" {
+		return
+	}
 	marker := timedOut
 	if p.cutBy != nil {
 		marker = quitDump

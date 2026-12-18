@@ -149,6 +149,66 @@ func TestWatchCutsAPackagePastItsBound(t *testing.T) {
 	}
 }
 
+func output(pkg, out string) []byte {
+	b, _ := json.Marshal(map[string]string{"Action": "output", "Package": pkg, "Output": out})
+	return append(b, '\n')
+}
+
+// A package's bound ends with its result. The go command writes its "ok" (or "FAIL") line once the
+// binary has exited and the package's final event only after it saved the result to its cache, a
+// while on a loaded machine: a bound that comes between the two does not cut. A bound that finds
+// the binary gone with no result read yet (exited, its lines still in the pipe) waits a grace for
+// them; one that finds the binary still running mid-test cuts it as ever. Every case, in a gate:
+// a 6 s test allowed 7.585 s, its ok line read at 6.03 s, its final event 1.6 s later.
+func TestWatchDoesNotCutAPackageThatReported(t *testing.T) {
+	const pkg = "example.com/hung/slow"
+	for _, c := range []struct {
+		name   string
+		pids   []int
+		before [][]byte // read before the bound
+		after  [][]byte // read after it, inside the grace
+		cut    bool     // a cut event and a stop
+		ended  bool     // the whole run ended
+	}{
+		{"its ok line, its final event behind go's cache", []int{42}, [][]byte{output(pkg, "PASS\n"), output(pkg, "ok  \t"+pkg+"\t6.029s\n")}, nil, false, false},
+		{"its FAIL line", []int{42}, [][]byte{output(pkg, "FAIL\t"+pkg+"\t6.029s\n")}, nil, false, false},
+		{"its final event", []int{42}, [][]byte{line("pass", pkg, "")}, nil, false, false},
+		{"the binary gone, its result still in the pipe", nil, nil, [][]byte{output(pkg, "ok  \t"+pkg+"\t6.029s\n"), line("pass", pkg, "")}, false, false},
+		{"the binary gone, no result past the grace", nil, nil, nil, true, true},
+		{"a test's own output naming ok is no result", []int{42}, [][]byte{output(pkg, "ok  \texample.com/hung/other\t1s\n")}, nil, true, false},
+		{"the binary running mid-test", []int{42}, nil, nil, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := &fakeProcs{pids: map[string][]int{"slow.test": c.pids}}
+			w, out, clk := newTestWatch(map[string]protocol.ContainerTimes{pkg: {WallsMs: []int64{1517}}}, p, true)
+			w.floor = 2 * time.Second
+			w.line(line("start", pkg, ""))
+			w.line(line("run", pkg, "TestSlow"))
+			clk.add(6020 * time.Millisecond)
+			w.line(line("pass", pkg, "TestSlow"))
+			for _, l := range c.before {
+				w.line(l)
+			}
+			clk.add(1600 * time.Millisecond) // past the 7.585 s bound
+			w.tick()
+			for _, l := range c.after {
+				w.line(l)
+			}
+			for range 3 {
+				clk.add(grace)
+				w.tick()
+			}
+			if got := len(cuts(t, out.String())) == 1; got != c.cut {
+				t.Errorf("cut %v, want %v: %s", got, c.cut, out)
+			}
+			stopped := len(p.quits) > 0 || p.ended
+			if stopped != c.cut || p.ended != c.ended || w.endedAll() != c.ended {
+				t.Errorf("quits %v kills %v ended %v, want cut %v ended %v", p.quits, p.kills, p.ended, c.cut, c.ended)
+			}
+		})
+	}
+}
+
 // Where SIGQUIT is not there, the binary is ended at once; when its binary cannot be told apart
 // (two of one name, or no process table) the whole run is ended.
 func TestWatchEndsWhatItCannotQuit(t *testing.T) {
