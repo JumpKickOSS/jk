@@ -756,6 +756,19 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**Released: 0.73.1 (2026-12-17).** Tag `v0.73.1` on `81740164`; full CI green on the commit (run
+50099233849; the macOS checks on their second attempt, the first cancelled with no runner), the
+release workflow's build rehearsed on it (50099239409) and `rehearse.sh` passed on it (the published
+0.73.0 updated to it, rolled back, updated again); the release run 50223469831, the site, the plugin
+SDK and the installers uploaded, the GitHub release marked latest, `verify-release` passed
+(50226840692). From clean homes the installer installed it and a Java project built on the pack
+fetched at first use on Linux, macOS arm64 and Windows, where `jk.exe`'s Authenticode signature is
+valid; on Linux a Go module built with no pack fetched. The tap and the bucket hold 0.73.1; neither
+was installed from. Not done: the scoreboard and jk-examples on the tip, an update from an
+installed 0.73.0 outside the rehearsal, the Sigstore bundles outside the workflow. Known in the
+release: `jk code rename --also comments` rewrites a configuration key that only contains the
+member's name, and a path to another file of a renamed type's name (as 0.73.0 does).
+
 **Released: 0.73.0 (2026-12-16).** Tag `v0.73.0` on `554cf09d`; full CI green on the commit (run
 49873009173; macOS e2e on its second attempt, the first cancelled with no runner; the self-host perf
 gate job has no runner and is skipped), the release workflow's build rehearsed on it (49873015884)

@@ -17,7 +17,7 @@ A Go module needs no `jk.toml`.
 
 ## State
 
-The current release is 0.73.0: install it with the installers, Homebrew or Scoop
+The current release is 0.73.1: install it with the installers, Homebrew or Scoop
 ([`docs/user/install.md`](docs/user/install.md)), or build from source (below). What works today:
 
 - Go: build and test through `go` with jkd's cache (`GOCACHEPROG`), exact graph facts from
@@ -35,7 +35,7 @@ The current release is 0.73.0: install it with the installers, Homebrew or Scoop
   safe delete proven by rebuilding, the agent verdict, the dashboard, agent-host wiring
   (`jk agents`).
 - CI (`.github/workflows/ci.yml`): the checks on Linux on every push; daily, the checks on macOS
-  and Windows, the end-to-end suite on all three, the Java pack's suites on Linux. 0.73.0 was green
+  and Windows, the end-to-end suite on all three, the Java pack's suites on Linux. 0.73.1 was green
   there, and installed from a clean home and built a new Java project on Linux, macOS arm64 and
   Windows (`docs/plan.md`, Status).
 

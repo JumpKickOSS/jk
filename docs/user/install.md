@@ -116,7 +116,7 @@ pwsh and powershell.
 - Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
 - The formula was tried with 0.72.0 on macOS arm64 (install, `brew test`); the manifest was last
   tried on Windows amd64 with an earlier release's files (`scoop install`); neither was installed
-  from at 0.73.0. Linux, Intel Macs,
+  from at 0.73.1. Linux, Intel Macs,
   Windows arm64 and upgrades through either have not been tried. The formula has no `livecheck`
   block.
 - The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
