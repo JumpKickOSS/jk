@@ -76,6 +76,11 @@ type Options struct {
 	// Tags are build tags for the binaries: the e2e tests' test releases only (jke2e,
 	// jkfailstart); a release is built with none.
 	Tags []string
+	// Overlay and Form make a test release of another project form: the binaries are built with
+	// go build -overlay Overlay (internal/release/form.go replaced), and FORM says Form. The e2e
+	// tests' test releases only; a release is built with neither (Form 0: release.Form).
+	Overlay string
+	Form    int
 }
 
 // Artifact is one file of a release version directory.
@@ -290,10 +295,13 @@ func CheckInstallerKeys(root string, keys []string) error {
 }
 
 // goBuild builds one command for one platform into out.
-func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs, tags []string, pkg, out string) error {
+func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs, tags []string, overlay, pkg, out string) error {
 	argv := []string{"build", "-trimpath", "-ldflags", LDFlags(version, keys, packs)}
 	if len(tags) > 0 {
 		argv = append(argv, "-tags", strings.Join(tags, ","))
+	}
+	if overlay != "" {
+		argv = append(argv, "-overlay", overlay)
 	}
 	cmd := exec.CommandContext(ctx, "go", append(argv, "-o", out, pkg)...)
 	cmd.Dir = dir
@@ -354,7 +362,11 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 	}
 	// The project form this release reads (release.Form), which the cleanup of installed versions
 	// and the release index go by.
-	rootEntries = append(rootEntries, release.Entry{Path: release.FormFile, Data: []byte(strconv.Itoa(release.Form) + "\n"), Mode: 0o644})
+	form := release.Form
+	if o.Form != 0 {
+		form = o.Form
+	}
+	rootEntries = append(rootEntries, release.Entry{Path: release.FormFile, Data: []byte(strconv.Itoa(form) + "\n"), Mode: 0o644})
 	type packIn struct {
 		name    string
 		dir     string
@@ -407,7 +419,7 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		for _, c := range release.Executables {
 			out := filepath.Join(work, goos+"-"+goarch, exe(goos, c))
 			o.logf("building %s for %s/%s", c, goos, goarch)
-			if err := goBuild(ctx, o.Root, goos, goarch, o.Version, o.Keys, names, o.Tags, "./cmd/"+c, out); err != nil {
+			if err := goBuild(ctx, o.Root, goos, goarch, o.Version, o.Keys, names, o.Tags, o.Overlay, "./cmd/"+c, out); err != nil {
 				return nil, err
 			}
 			b, err := os.ReadFile(out)

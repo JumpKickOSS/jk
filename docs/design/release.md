@@ -1360,6 +1360,14 @@ On the commit to be tagged, before step 8:
       machine name, account or path: `git grep -nE '<the fleet's host names>'` finds nothing.
 - [ ] **`SECURITY.md`** describes this release: supported versions (the release's minor line), the release key and what it
       signs (the archives, the pack archive, the SDK's file list), how to report.
+- [ ] **The project form.** Did this release change what jk writes into projects (`jk-lock.toml`'s
+      layout, a pack's lock section, jk's `AGENTS.md` section or a pack's `section.md`, a file `jk
+      agents` writes, the hook command)? Then `release.Form` is one more than the last release's
+      (`docs/design/project-form.md`), and `internal/release/testdata/form-digest.txt` says
+      `released` for it (`go test ./internal/release -run TestFormDigest -update-form-digest
+      -released`). If the layout of the lock or of the wiring changed, `release.ReadsSince` moves
+      to the new `Form` with it (older projects' files are then regenerated, not read as they
+      are); `TestFormDigest` fails until both have moved.
 - [ ] **The release notes** (`CHANGELOG.md`, `## <version>`, no longer "unreleased") say in one
       line what an existing home or project must delete or regenerate (`delete ~/.jk`, `run jk
       lock`), what is refused, the known gaps, and quote only committed figures.

@@ -62,6 +62,7 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -412,6 +413,10 @@ func Start(cfg Config) (*Front, error) {
 	set := tools.New(f.mcpBackends())
 	f.agents.set = set
 	cfg.Daemon.SetAgents(f.agents)
+	if rw, ok := cfg.Pipeline.(interface{ SetRewire(pipeline.Rewire) }); ok && cfg.Pipeline != nil {
+		rw.SetRewire(f.agents.rewire)
+	}
+	go f.agents.homeForm()
 	cfg.Daemon.Observe(f.observe)
 	if cfg.Settings.Disabled {
 		f.err = "disabled ([daemon] http = false, --no-http or JK_HTTP=0)"

@@ -1,16 +1,24 @@
 package pipeline
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
 )
 
 // A jk-lock.toml jkd cannot read (another tool's format, or another jk version's) is never
@@ -27,7 +35,7 @@ func TestLockStateLeavesForeignLockAlone(t *testing.T) {
 		errPart string
 	}{
 		{name: "missing", wrote: true},
-		{name: "foreign", content: foreign, errPart: "is not a lock jkd reads"},
+		{name: "foreign", content: foreign},
 		{name: "foreign replaced by jk lock", content: foreign, replace: true, wrote: true},
 	}
 	for _, c := range cases {
@@ -45,7 +53,7 @@ func TestLockStateLeavesForeignLockAlone(t *testing.T) {
 			} else {
 				ls.foreign = err
 			}
-			wrote, err := ls.write(plan)
+			wrote, err := ls.write(plan, false)
 			if wrote != c.wrote {
 				t.Fatalf("wrote %v, want %v (err %v)", wrote, c.wrote, err)
 			}
@@ -63,6 +71,58 @@ func TestLockStateLeavesForeignLockAlone(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A lock that does not parse names no form, whatever its text says: an unresolved merge's form
+// line is not read, no job writes it (stamping or not, frozen or not), and every job warns, naming
+// its first bad line and jk lock; jk lock replaces it.
+func TestLockStateBrokenLock(t *testing.T) {
+	next := strconv.Itoa(release.Form + 1)
+	conflict := "# jk-lock.toml: written by jk.\n<<<<<<< HEAD\nform = 1\n=======\nform = " + next + "\n>>>>>>> other\n"
+	for _, c := range []struct {
+		name, text, line string
+		at               int
+	}{
+		{"conflict markers", conflict, "<<<<<<< HEAD", 2},
+		{"a TOML error", "# h\nform = 1\n[inputs\n", "[inputs", 3},
+		{"a key this jk does not know at its form", "form = " + strconv.Itoa(release.Form) + "\nmystery = 1\n", "mystery = 1", 2},
+	} {
+		for _, frozen := range []string{"", "CI=true"} {
+			t.Run(c.name+"/"+frozen, func(t *testing.T) {
+				dir := t.TempDir()
+				file := filepath.Join(dir, workspace.LockName)
+				if err := os.WriteFile(file, []byte(c.text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, workspace.ManifestName), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				ls := &lockState{file: file, frozen: frozen, owned: true}
+				ls.readFile()
+				if ls.form != 0 || ls.foreign == nil || ls.needsForm() || ls.refusal("9.9.9") != nil {
+					t.Fatalf("form %d, foreign %v, needsForm %v, refusal %v", ls.form, ls.foreign, ls.needsForm(), ls.refusal("9.9.9"))
+				}
+				d := ls.brokenWarning()
+				if d == nil || d.Severity != protocol.SeverityWarning || !strings.Contains(d.Message, fmt.Sprintf("at line %d (%s)", c.at, c.line)) ||
+					!strings.Contains(d.Message, "resolve it or run jk lock") || strings.Contains(d.Message, "form 1") {
+					t.Fatalf("warning %+v", d)
+				}
+				plan := &pack.Plan{Locks: map[string]json.RawMessage{"java": json.RawMessage(`{"a":1}`)}}
+				p := &Pipeline{}
+				p.settleLock(context.Background(), dir, ls, plan, true, func(d protocol.Diagnostic) { t.Errorf("diagnostic %+v", d) }, func() { t.Errorf("wrote a lock") })
+				if got, _ := os.ReadFile(file); string(got) != c.text {
+					t.Fatalf("the lock was written:\n%s", got)
+				}
+				ls.replace = true
+				if ls.brokenWarning() != nil {
+					t.Errorf("jk lock warns of the lock it replaces")
+				}
+				if wrote, err := ls.write(plan, true); !wrote || err != nil {
+					t.Fatalf("jk lock: wrote %v, %v", wrote, err)
+				}
+			})
+		}
 	}
 }
 
@@ -127,7 +187,7 @@ func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
 			if c.stored != "" {
 				ls.lock = &workspace.Lock{Packs: map[string]json.RawMessage{"java": sec}, Inputs: map[string]string{"java": c.stored}}
 			}
-			wrote, err := ls.write(c.plan)
+			wrote, err := ls.write(c.plan, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,5 +246,165 @@ func TestSourcePins(t *testing.T) {
 				t.Fatalf("sourcePins = %v, %v; want %v, %v", got, moved, c.want, c.moved)
 			}
 		})
+	}
+}
+
+// The lock's form (docs/design/project-form.md), through settleLock, the one writer: a job brings a
+// lock that names an older form or none to this jk's form, and writes a first lock where the root
+// has a jk.toml, even when no pack locked anything; a lock of this form that nothing moved is left
+// alone; a newer form refuses the job before it plans, wherever its form line is. Where jk may not
+// write (CI, or updates off in the environment or the home's config.toml) a record it reads as it
+// is runs and nothing is written, with an info note naming the cause, unless the job is the write
+// itself (jk lock). The wiring beside the lock moves with it, or neither does.
+func TestLockStateForm(t *testing.T) {
+	cur := strconv.Itoa(release.Form)
+	this := "# h\nform = " + cur + "\n"
+	none := "# h\n"
+	newer := "# h\nform = " + strconv.Itoa(release.Form+1) + "\n[future]\nx = 1\n"
+	newerPast := "# h\n" + strings.Repeat("# padding padding padding padding padding padding padding\n", 30) + "form = " + strconv.Itoa(release.Form+1) + "\n"
+	foreign := "version = 1\n\n[[artifact]]\nname = \"a:b:jar:\"\n"
+	olderGuide := "# notes\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"
+	ci := map[string]string{"CI": "true"}
+	off := map[string]string{"JK_AUTO_UPDATE": "0"}
+	type formCase struct {
+		name     string
+		content  string // "" means no file
+		owned    bool   // the root has a jk.toml
+		env      map[string]string
+		config   string // the jk home's config.toml
+		explicit bool   // jk lock
+		guide    string // AGENTS.md
+		rewire   error  // what the wiring's regeneration fails with
+		wrote    bool   // the lock was written
+		stamped  bool   // at this jk's form
+		notice   string // the form notice names
+		refused  string
+		note     string
+		warning  string
+	}
+	cases := []formCase{
+		{name: "this form, nothing moved", content: this, owned: true},
+		{name: "no form is brought to this form", content: none, owned: true, wrote: true, stamped: true, notice: "rewrote jk-lock.toml for"},
+		{name: "no form without a jk.toml (a pack's lock)", content: none, wrote: true, stamped: true, notice: "rewrote jk-lock.toml for"},
+		{name: "no lock, jk.toml: a first lock", owned: true, wrote: true, stamped: true},
+		{name: "no lock, no jk.toml: nothing", owned: false},
+		{name: "newer form refuses", content: newer, owned: true, refused: "reads form " + cur + " at most"},
+		{name: "newer form past the head refuses", content: newerPast, owned: true, refused: "reads form " + cur + " at most"},
+		{name: "newer form refuses on CI too", content: newer, env: ci, refused: "at most"},
+		{name: "no form on CI: read as it is, nothing written", content: none, owned: true, env: ci, note: "names no form; jk reads it as it is and writes nothing by itself here: CI=true"},
+		{name: "no form with updates off", content: none, owned: true, env: off, note: "auto-update is off (JK_AUTO_UPDATE)"},
+		{name: "no form with updates off in config.toml", content: none, owned: true, config: "[config]\nauto-update = false\n", note: "auto-update is off ("},
+		{name: "the environment turns config.toml's off switch on", content: none, owned: true, env: map[string]string{"JK_AUTO_UPDATE": "1"}, config: "[config]\nauto-update = false\n", wrote: true, stamped: true, notice: "jk-lock.toml"},
+		{name: "jk lock writes on CI", content: none, owned: true, env: ci, explicit: true, wrote: true, stamped: true, notice: "jk-lock.toml"},
+		{name: "jk lock writes with updates off", owned: true, env: off, explicit: true, wrote: true, stamped: true},
+		{name: "no lock on CI: nothing written", owned: true, env: ci, note: "is missing, and jk writes none by itself here: CI=true"},
+		{name: "this form on CI is fine", content: this, owned: true, env: ci},
+		{name: "no lock and no jk.toml on CI is fine", env: ci},
+		{name: "foreign stays foreign", content: foreign, owned: true},
+		{name: "the wiring moves with the lock", content: none, owned: true, guide: olderGuide, wrote: true, stamped: true, notice: "rewrote jk-lock.toml, AGENTS.md for"},
+		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New("AGENTS.md cannot be written (permission denied)"),
+			warning: "AGENTS.md cannot be written (permission denied): the form stays"},
+		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: ci, note: "names no form"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, home := t.TempDir(), t.TempDir()
+			if c.config != "" {
+				writeFiles(t, home, map[string]string{"config.toml": c.config})
+			}
+			if c.guide != "" {
+				writeFiles(t, dir, map[string]string{agents.GuideFile: c.guide})
+			}
+			file := filepath.Join(dir, workspace.LockName)
+			if c.content != "" {
+				writeFiles(t, dir, map[string]string{workspace.LockName: c.content})
+			}
+			p := &Pipeline{cfg: Config{Version: "test"}}
+			var rewired []string
+			p.SetRewire(func(_ context.Context, root string) ([]string, error) {
+				rewired = append(rewired, root)
+				if c.rewire != nil {
+					return nil, c.rewire
+				}
+				return []string{agents.GuideFile}, nil
+			})
+			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
+			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen}
+			ls.readFile()
+			err := ls.refusal("test")
+			if c.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refused) {
+					t.Fatalf("refusal %v, want it to say %q", err, c.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if n := ls.absentNote(); c.note == "" && n != "" || !strings.Contains(n, c.note) {
+				t.Fatalf("note %q, want %q", n, c.note)
+			}
+			var diags []protocol.Diagnostic
+			first := false
+			wrote := p.settleLock(context.Background(), dir, ls, &pack.Plan{}, true, func(d protocol.Diagnostic) { diags = append(diags, d) }, func() { first = true })
+			if wrote != c.wrote {
+				t.Fatalf("wrote %v, want %v (%v)", wrote, c.wrote, diags)
+			}
+			var notices, warnings []string
+			for _, d := range diags {
+				switch d.Severity {
+				case protocol.SeverityNotice:
+					notices = append(notices, d.Message)
+				case protocol.SeverityWarning:
+					warnings = append(warnings, d.Message)
+				}
+			}
+			if c.notice == "" && len(notices) > 0 || c.notice != "" && (len(notices) != 1 || !strings.Contains(notices[0], c.notice)) {
+				t.Errorf("notices %q, want one saying %q", notices, c.notice)
+			}
+			if c.warning == "" && len(warnings) > 0 || c.warning != "" && (len(warnings) != 1 || !strings.Contains(warnings[0], c.warning)) {
+				t.Errorf("warnings %q, want one saying %q", warnings, c.warning)
+			}
+			if first != (c.wrote && c.content == "") {
+				t.Errorf("first-lock note %v", first)
+			}
+			if (len(rewired) > 0) != (c.guide != "" && (c.stamped || c.rewire != nil)) {
+				t.Errorf("rewired %v", rewired)
+			}
+			got, _ := os.ReadFile(file)
+			switch {
+			case c.stamped:
+				if form, _, _ := workspace.ReadForm(file); form != release.Form {
+					t.Fatalf("written at form %d:\n%s", form, got)
+				}
+			case c.content != "" && string(got) != c.content:
+				t.Fatalf("the lock changed:\n%s", got)
+			case c.content == "" && len(got) > 0:
+				t.Fatalf("a lock was written:\n%s", got)
+			}
+		})
+	}
+}
+
+// The one writer never puts a lower form over a higher one, whoever asks.
+func TestWriteLockFileKeepsAHigherForm(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, workspace.LockName)
+	higher := "# h\n" + strings.Repeat("# padding padding padding padding padding padding padding\n", 30) + "form = " + strconv.Itoa(release.Form+1) + "\n"
+	writeFiles(t, dir, map[string]string{workspace.LockName: higher})
+	if err := writeLockFile(file, &workspace.Lock{Form: release.Form}); err == nil || !strings.Contains(err.Error(), "left as it is") {
+		t.Fatalf("wrote over a higher form: %v", err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != higher {
+		t.Fatalf("the lock changed:\n%s", got)
+	}
+}
+
+// The warning of a wiring jk could not rewrite is read on every job until the person acts on it:
+// it fits a hint's width.
+func TestRewireFailedFitsAHint(t *testing.T) {
+	msg := rewireFailed(errors.New("AGENTS.md cannot be written (permission denied)"))
+	if !tui.HintFits(msg) {
+		t.Errorf("%q is wider than a hint", msg)
 	}
 }

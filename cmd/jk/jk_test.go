@@ -42,8 +42,9 @@ type fakeDaemon struct {
 	controls []string
 	// submit, when set, serves job/submit; else the build-stream transcript is replayed.
 	submit func(ctx context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error)
-	// setups records agents/setup calls.
-	setups []protocol.AgentsSetupParams
+	// setups records agents/setup calls; agentChanges is what each answers it changed.
+	setups       []protocol.AgentsSetupParams
+	agentChanges []protocol.AgentsFileChange
 	// progress is sent as daemon/progress notifications before agents/setup answers (a fetch
 	// made on a request's behalf).
 	progress []protocol.ProgressParams
@@ -153,7 +154,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		if p.Global {
 			root = p.Home
 		}
-		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}, Notes: f.agentNotes}, nil
+		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}, Notes: f.agentNotes, Changes: f.agentChanges}, nil
 	})
 	for _, m := range []string{"deps/tree", "deps/why"} {
 		mux.Register(m, rpc.Typed(func(_ context.Context, p protocol.DepsParams) (protocol.DepsResult, error) {

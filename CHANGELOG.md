@@ -24,6 +24,25 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   the home's current version one the update can roll back to. Only a jk installed in a home
   updates, recovers or rolls back that home; one whose `JK_HOME` names another leaves it alone.
   `jk self update --into-home` is gone: install into a home with the installer.
+- **A job that failed before any member ran says `Failed to build project`**, not `Failed to build
+  build`.
+- **A project records its form, and jk keeps it current.** `jk-lock.toml` opens with `form = 1`,
+  and jk's `AGENTS.md` marker with `form=1`: the shape of what jk writes into projects. A newer jk
+  rewrites a lock and agent wiring of an older form by itself at the next build, offline too, with
+  one notice line (`rewrote jk-lock.toml, AGENTS.md for form 1 (jk 0.74.0): commit them`); an older
+  jk meeting a newer form has the background update stage and swap in a release that reads it now
+  (its site, keys and rules: the home's own, never the environment's) and runs the command again. Only what is jk's is
+  rewritten (a file holding jk's entry): no file appears for an agent the project was not wired
+  for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` is never
+  written. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
+  build warns, naming its first bad line and `jk lock`. On CI (or with updates
+  off: `JK_AUTO_UPDATE=0` or `[config] auto-update = false`) jk writes no project file by itself
+  and fetches no release; a build runs from any lock this jk reads as it is, a lock older than that
+  fails naming `jk lock`, and `jk lock`, `jk update` and `jk agents` write as always. Every workspace with a `jk.toml` now
+  holds a lock (a Go-only or node one holds the form alone). `jk self update` no longer re-applies
+  agent wirings and `jk agents --reapply` is gone: the form does it in every project, for every way
+  jk was updated. After the first run, commit the rewritten `jk-lock.toml` and agent files; delete
+  `~/.jk/agent-hook` if 0.73.0 left it (`docs/design/project-form.md`).
 
 - **A shorter AGENTS.md section, and no MCP instructions.** `jk agents` writes three sentences: on
   a project of a few files read and edit as usual and run the tests once with the last edit;

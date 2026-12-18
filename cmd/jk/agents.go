@@ -32,7 +32,6 @@ func (c *client) agentCommands() []*args.Command {
 				args.Flag("Wire every agent jk knows, not only those detected", "-A", "--all"),
 				args.Flag("Take jk's entries back out", "-R", "--remove"),
 				args.Flag("Wire (or with -R unwire) the agents' user-level files in your home, for every project", "-g", "--global"),
-				args.Flag("Re-apply every wiring jk recorded (after an update of jk)", "--reapply").Hide(),
 			},
 			Run: c.cmdAgents,
 		},
@@ -128,9 +127,6 @@ func lookPath(name, path, pathext string) string {
 }
 
 func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
-	if inv.IsSet("reapply") {
-		return c.cmdAgentsReapply(ctx, inv)
-	}
 	remove, global := inv.IsSet("remove"), inv.IsSet("global")
 	home := ""
 	if global {
@@ -247,74 +243,4 @@ func (c *client) cmdAgentHook(_ context.Context, inv *args.Invocation) int {
 		fmt.Fprintln(c.stdout, reply)
 	}
 	return tui.ExitOK
-}
-
-// cmdAgentsReapply runs the setup again for every project and home the jk home's record says jk
-// wired, in the mode each was wired in, skipping those that are gone. jk self update runs it
-// with the new jk, so the files carry the new texts and hook commands.
-func (c *client) cmdAgentsReapply(ctx context.Context, inv *args.Invocation) int {
-	d := c.decide(inv, true)
-	con := c.console(d)
-	defer con.Close()
-	rec, err := agents.LoadRecord(filepath.Join(c.jkHome(), agents.RecordFile))
-	if err != nil {
-		return c.fail(con, "Agents", err.Error())
-	}
-	type target struct {
-		root   string
-		global bool
-		mode   agents.Mode
-	}
-	var targets []target
-	for _, t := range []struct {
-		m      map[string]agents.Wiring
-		global bool
-	}{{rec.Projects, false}, {rec.Global, true}} {
-		roots := make([]string, 0, len(t.m))
-		for r := range t.m {
-			roots = append(roots, r)
-		}
-		slices.Sort(roots)
-		for _, r := range roots {
-			if fi, err := os.Stat(r); err == nil && fi.IsDir() {
-				targets = append(targets, target{r, t.global, t.m[r].Mode})
-			}
-		}
-	}
-	if len(targets) == 0 {
-		if !d.Machine {
-			con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Agents", "no recorded wiring to re-apply"))
-		}
-		return tui.ExitOK
-	}
-	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
-	if err != nil {
-		return c.fail(con, "Agents", errText(err))
-	}
-	defer conn.Close()
-	present := c.present()
-	code := tui.ExitOK
-	var lines []string
-	for _, t := range targets {
-		p := protocol.AgentsSetupParams{Dir: t.root, Mode: string(t.mode), Present: present}
-		if t.global {
-			p.Global, p.Home = true, t.root
-		}
-		var r protocol.AgentsSetupResult
-		if err := conn.Call(ctx, "agents/setup", p, &r); err != nil {
-			code = tui.ExitFailure
-			lines = append(lines, fmt.Sprintf("  %s: %s", t.root, errText(err)))
-			continue
-		}
-		if d.Machine {
-			_ = output.NewPrinter(c.stdout).EmitObject("agents", r)
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("  %s: %d file(s) changed", r.Root, len(r.Changes)))
-	}
-	if !d.Machine {
-		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Agents", fmt.Sprintf("re-applied the wiring of %d place(s)", len(targets))))
-		con.Out(lines...)
-	}
-	return code
 }

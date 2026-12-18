@@ -138,6 +138,10 @@ func newClient() *client {
 	if c.trial = readSelfTrial(c.own); c.trial != nil {
 		c.trial.rerun = rerunAs
 	}
+	// The form's re-run guard is this process's alone: what it starts (the daemon, a job's
+	// processes, another jk) does not inherit it.
+	c.formRerun = os.Getenv(formRerunVar)
+	_ = os.Unsetenv(formRerunVar)
 	return c
 }
 

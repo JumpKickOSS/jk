@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/pipeline"
+	"jumpkick.build/jk/internal/release"
 )
 
 // packsOnly is a pipeline that knows the workspace's member packs and nothing a pack host says.
@@ -63,6 +66,7 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 	}{
 		{name: "one pack", file: marked, packs: []string{"alpha"}, want: []string{"## JumpKick", "alpha's line"}, not: []string{"beta's line"}, results: "updated unchanged"},
 		{name: "both packs", file: marked, packs: []string{"beta", "alpha"}, want: []string{"alpha's line", "beta's line"}, results: "updated unchanged"},
+		{name: "an older form's section is the lock's job's to regenerate", file: "# notes\n\n" + agents.BeginAt(0) + "\n" + agents.End + "\n", packs: []string{"alpha"}, not: []string{"## JumpKick"}, results: "unchanged unchanged"},
 		{name: "no markers", file: "# notes\n", packs: []string{"alpha"}, not: []string{"## JumpKick"}, results: "no section no section"},
 		{name: "a workspace that does not load", file: marked, packs: []string{"alpha"}, err: errors.New("bad jk.toml"), not: []string{"## JumpKick"}, results: "no workspace no workspace"},
 	} {
@@ -109,6 +113,98 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 				if strings.Contains(string(b), w) {
 					t.Errorf("AGENTS.md has %q:\n%s", w, b)
 				}
+			}
+		})
+	}
+}
+
+// A daemon of a newer form re-applies each user-level wiring the home's record lists, once, and
+// stamps the record; a record of its form, or of a newer one, is left alone.
+func TestHomeFormReappliesTheUserWiring(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		form    int
+		rewires bool
+	}{
+		{"older", 0, true},
+		{"this form", release.Form, false},
+		{"newer", release.Form + 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			jkHome, user := t.TempDir(), t.TempDir()
+			if err := os.MkdirAll(filepath.Join(user, ".codex"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			rec := agents.Record{Form: tc.form}
+			rec.Note(true, user, agents.Detect, nil)
+			if err := rec.Save(filepath.Join(jkHome, agents.RecordFile)); err != nil {
+				t.Fatal(err)
+			}
+			f := &Front{cfg: Config{Home: jkHome}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			f.agents = &agentsService{f: f}
+			f.agents.homeForm()
+			_, err := os.Stat(filepath.Join(user, ".codex", "config.toml"))
+			if (err == nil) != tc.rewires {
+				t.Fatalf("codex's user file: %v, want rewired %v", err, tc.rewires)
+			}
+			back, _ := agents.LoadRecord(filepath.Join(jkHome, agents.RecordFile))
+			if want := max(tc.form, release.Form); back.Form != want {
+				t.Errorf("record form %d, want %d", back.Form, want)
+			}
+		})
+	}
+}
+
+// The job that writes a lock at this form regenerates an older wiring beside it (rewire): only
+// what is jk's already (agents.Regenerate): the section, and the files of an agent one of whose
+// files holds jk's entry (a deleted one written again); a directory of another agent is no
+// consent; a root with no section of jk's is left alone.
+func TestRewireRegeneratesAnOlderWiring(t *testing.T) {
+	older := "# notes\n\n" + agents.BeginAt(0) + "\nold\n" + agents.End + "\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+		not   []string
+	}{
+		{name: "the section alone", files: map[string]string{agents.GuideFile: older}, want: []string{"AGENTS.md"}, not: []string{".mcp.json", "CLAUDE.md"}},
+		{name: "claude wired, its .mcp.json deleted, a .vscode directory",
+			files: map[string]string{agents.GuideFile: older, "CLAUDE.md": "@AGENTS.md\n", ".vscode/settings.json": "{}\n"},
+			want:  []string{"AGENTS.md"}, not: []string{".mcp.json", ".vscode/mcp.json"}},
+		{name: "claude wired by its .mcp.json, its settings deleted",
+			files: map[string]string{agents.GuideFile: older, ".mcp.json": `{"mcpServers": {"jk": {"command": "jk"}}}` + "\n"},
+			want:  []string{"AGENTS.md"}, not: []string{".claude/settings.json", "CLAUDE.md"}},
+		{name: "no wiring", files: map[string]string{agents.GuideFile: "# notes\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, jkHome := t.TempDir(), t.TempDir()
+			for f, text := range tc.files {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, f)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, f), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := &Front{cfg: Config{Home: jkHome, Pipeline: &packsOnly{root: root}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			f.agents = &agentsService{f: f}
+			f.agents.set = tools.New(f.mcpBackends())
+			files, err := f.agents.rewire(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tc.want {
+				if !slices.Contains(files, w) {
+					t.Errorf("rewrote %v, want %s among them", files, w)
+				}
+			}
+			for _, w := range tc.not {
+				if _, err := os.Stat(filepath.Join(root, w)); err == nil || slices.Contains(files, w) {
+					t.Errorf("wrote %s (%v)", w, files)
+				}
+			}
+			if len(tc.want) == 0 && len(files) > 0 {
+				t.Errorf("rewrote %v, want nothing", files)
 			}
 		})
 	}

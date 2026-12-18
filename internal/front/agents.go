@@ -2,7 +2,7 @@ package front
 
 import (
 	"context"
-	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,8 +10,10 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -182,6 +184,57 @@ func (a *agentsService) record() (agents.Record, error) {
 	return r, err
 }
 
+// homeForm moves the home's user-level wiring to this jk's form, once: a record of an older form
+// has each recorded home's wiring re-applied (jk agents -g, in its mode, the agents present being
+// those with a directory under that home) and is stamped. A record of a newer form is an older
+// jkd's to leave alone. Nothing is printed: no tracked file changes (docs/design/project-form.md).
+func (a *agentsService) homeForm() {
+	if a.f.cfg.Home == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	path := filepath.Join(a.f.cfg.Home, agents.RecordFile)
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	rec, err := a.record()
+	if err != nil || rec.Form >= release.Form {
+		return
+	}
+	for _, home := range slices.Sorted(maps.Keys(rec.Global)) {
+		w := rec.Global[home]
+		if fi, err := os.Stat(home); err != nil || !fi.IsDir() {
+			continue
+		}
+		r, err := agents.InstallGlobal(home, agents.GlobalOptions{Mode: w.Mode, Present: agents.PresentAt(home)})
+		if err != nil {
+			a.f.log.Warn("agents home form", "home", home, "err", err)
+			continue
+		}
+		rec.Note(true, home, w.Mode, r.Dirs)
+		a.f.log.Info("agents home form", "home", home, "changes", len(r.Changes))
+	}
+	rec.Form = release.Form
+	if err := a.saveRecord(rec); err != nil {
+		a.f.log.Warn("agents record", "err", err)
+	}
+}
+
+// rewire is pipeline.Rewire: root's wiring regenerated in this jk's form (agents.Regenerate), only
+// what is jk's already.
+func (a *agentsService) rewire(_ context.Context, dir string) ([]string, error) {
+	root, used := a.root(dir)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r, err := agents.Regenerate(root, a.caps(), a.workspacePacks(used))
+	var files []string
+	for _, c := range r.Changes {
+		files = append(files, c.File)
+	}
+	return files, err
+}
+
 func (a *agentsService) saveRecord(r agents.Record) error {
 	return r.Save(filepath.Join(a.f.cfg.Home, agents.RecordFile))
 }
@@ -205,7 +258,9 @@ func (a *agentsService) refresh(job int64, dir string) {
 	if !ok || a.f.cfg.Pipeline == nil {
 		return
 	}
+	a.mu.Lock() // one writer of a root's wiring at a time: a job's regeneration, jk agents
 	result, root := a.refreshGuide(mp, dir)
+	a.mu.Unlock()
 	a.f.log.Info(RefreshEnded, "job", job, "dir", dir, "root", root, "result", result)
 }
 
@@ -221,7 +276,7 @@ func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root s
 		return "no workspace", root
 	}
 	b, err := os.ReadFile(filepath.Join(root, agents.GuideFile))
-	if err != nil || !strings.Contains(string(b), agents.Begin) {
+	if err != nil || !strings.Contains(string(b), agents.BeginPrefix) {
 		return "no section", root
 	}
 	c, err := agents.RefreshGuide(root, agents.Section(a.caps(), a.workspacePacks(used)))

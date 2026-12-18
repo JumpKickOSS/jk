@@ -113,8 +113,12 @@ type client struct {
 	startProgram func(argv []string) int
 	// runHook stands in for running an installed hook command for jk doctor (tests); nil execs it.
 	runHook func(ctx context.Context, argv []string, stdin []byte) ([]byte, error)
-	// runUpdated stands in for running the jk an update installed (tests); nil execs it.
-	runUpdated func(ctx context.Context, exe string, argv []string) ([]byte, error)
+	// formUpdate stands in for making a jk that reads form current in the home (tests): the
+	// version made current; nil updates as the background update does (updateForForm).
+	formUpdate func(ctx context.Context, form int) (string, error)
+	// formRerun is JK_FORM_RERUN as this process started with it (newClient takes it out of the
+	// environment): the form an older jk updated to this one for.
+	formRerun string
 
 	// journal stands in for the daemon's journal reads (tests); nil dials the daemon.
 	journal journalAPI
@@ -250,6 +254,9 @@ func (c *client) run(ctx context.Context, argv []string) int {
 			fmt.Fprintln(c.stderr, "jk: refused: "+why)
 		}
 		return tui.ExitUsage
+	}
+	if code, done := c.formCheck(ctx, a, argv, globals); done {
+		return code
 	}
 	a.Unknown = func(ctx context.Context, name string, rest []string) (int, bool) {
 		if code, ok := c.aliasVerb(ctx, argv, name); ok {

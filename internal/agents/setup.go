@@ -3,8 +3,11 @@ package agents
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -122,7 +125,11 @@ type Result struct {
 	// removal takes out again when they are empty.
 	Dirs []string `json:"dirs,omitempty"`
 
-	root string // where step looks for the directories a write creates
+	root string  // where step looks for the directories a write creates
+	errs []error // the files left alone, each error naming its file (Regenerate fails on them)
+	// only, when set, is the files a step may write (Regenerate: those holding jk's entry); a
+	// step for any other is skipped.
+	only map[string]bool
 }
 
 func (r *Result) add(file string, c Change) {
@@ -133,6 +140,9 @@ func (r *Result) add(file string, c Change) {
 
 // step runs one file's change; a file jk cannot read as it expects is left alone with a note.
 func (r *Result) step(file string, f func() (Change, error)) {
+	if r.only != nil && !r.only[file] {
+		return
+	}
 	var missing []string
 	if r.root != "" {
 		missing = missingDirs(r.root, file)
@@ -145,6 +155,7 @@ func (r *Result) step(file string, f func() (Change, error)) {
 	}
 	if err != nil {
 		r.Notes = append(r.Notes, fmt.Sprintf("Left %s alone: %v", file, err))
+		r.errs = append(r.errs, fmt.Errorf("%s: %w", file, err))
 		return
 	}
 	r.add(file, c)
@@ -190,9 +201,98 @@ func Wanted(root string, mode Mode, present []string) []string {
 // Install writes jk's section of AGENTS.md, then each wanted agent's MCP registration, hook and
 // rules. A second run with nothing new changes no file.
 func Install(root string, o Options) (Result, error) {
-	r := Result{root: root}
+	return install(root, o, Wanted(root, o.Mode, o.Present), nil)
+}
+
+// Regenerate writes root's wiring again in this jk's form, touching only what is jk's already
+// (docs/design/project-form.md): jk's section of AGENTS.md, and each file of an agent the project
+// is wired for (WiredHosts) that holds jk's entry. A file that is not there, or holds nothing of
+// jk's, is not written: a deleted file stays deleted, and an agent the project has a directory or
+// a file for but no entry of jk's in is not wired. jk agents is the one way a file appears. A file
+// it would rewrite that cannot be written is an error naming it, and nothing is written.
+func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
+	if _, wired := ReadGuideForm(root); !wired {
+		return Result{}, nil // no section of jk's: nothing here is jk's to rewrite
+	}
+	hosts := WiredHosts(root)
+	only := map[string]bool{}
+	files := []string{GuideFile}
+	for _, h := range hosts {
+		for _, f := range hostFiles[h] {
+			if holdsJK(root, f) {
+				only[f] = true
+				files = append(files, f)
+			}
+		}
+	}
+	// Every file there is to rewrite must take a write, or none is written: a read-only checkout,
+	// or one read-only file in it.
+	for _, f := range files {
+		fh, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(f)), os.O_WRONLY, 0)
+		if err == nil {
+			fh.Close()
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			var pe *fs.PathError
+			if errors.As(err, &pe) {
+				err = pe.Err // the file is named: not its whole path again
+			}
+			return Result{}, fmt.Errorf("%s cannot be written (%w)", f, err)
+		}
+	}
+	r, err := install(root, Options{Caps: caps, Packs: packs}, hosts, only)
+	if err != nil {
+		return r, fmt.Errorf("%s: %w", GuideFile, err)
+	}
+	return r, errors.Join(r.errs...)
+}
+
+// hostFiles is, per agent, the project files jk writes for it (Install).
+var hostFiles = map[string][]string{
+	Claude: {claudeMD, mcpJSON, claudeSettings}, Cursor: {cursorMCP, cursorRulesF}, VSCode: {vscodeMCP},
+	Gemini: {geminiSettings}, OpenCode: {opencodeJSON, opencodeJSONC}, Agy: {agyRulesF},
+	Codex: {codexConfig, codexHooks}, Copilot: {copilotHooks}, Windsurf: {windsurfRulesF}, Zed: {zedSettings},
+	Cline: {clineRulesF}, Kilo: {kiloMCP, kiloRulesF}, Continue: {continueMCP, continueRulesF}, Kiro: {kiroMCP, kiroSteeringF},
+}
+
+// WiredHosts is the agents root is wired for: those with a project file holding jk's own entry
+// (holdsJK), in Hosts' order.
+func WiredHosts(root string) []string {
+	var out []string
+	for _, h := range Hosts {
+		if slices.ContainsFunc(hostFiles[h], func(f string) bool { return holdsJK(root, f) }) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// jkServerKey is jk's MCP server's key in a JSON file.
+var jkServerKey = regexp.MustCompile(`"` + Server + `"\s*:`)
+
+// holdsJK reports whether the project file rel holds jk's own entry: a file named for jk (a rule
+// file, a hook file, a server file jk owns), CLAUDE.md's import of AGENTS.md, a TOML table of jk's
+// server, a JSON key of jk's server, or jk's hook command.
+func holdsJK(root, rel string) bool {
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		return false
+	}
+	switch base := path.Base(rel); {
+	case rel == claudeMD:
+		return slices.ContainsFunc(strings.Split(string(b), "\n"), func(l string) bool { return strings.TrimSpace(l) == importLine })
+	case rel == codexConfig:
+		return strings.Contains(string(b), "[mcp_servers."+Server+"]")
+	case strings.TrimSuffix(base, path.Ext(base)) == Server:
+		return true
+	}
+	return jkServerKey.Match(b) || strings.Contains(string(b), HookPrefix)
+}
+
+// install writes jk's section of AGENTS.md, then each of hosts' files.
+func install(root string, o Options, hosts []string, only map[string]bool) (Result, error) {
+	r := Result{root: root, only: only}
 	r.Notes = append(r.Notes, TrustNote)
-	if slices.Contains(Wanted(root, o.Mode, o.Present), Claude) {
+	if slices.Contains(hosts, Claude) {
 		r.Notes = append(r.Notes, AllowNote)
 	}
 	c, err := SyncGuide(root, Section(o.Caps, o.Packs))
@@ -201,7 +301,7 @@ func Install(root string, o Options) (Result, error) {
 	}
 	r.add(GuideFile, c)
 	hook := HookCommand(o.Packs)
-	for _, h := range Wanted(root, o.Mode, o.Present) {
+	for _, h := range hosts {
 		r.Wired = append(r.Wired, h)
 		switch h {
 		case Claude:

@@ -107,6 +107,11 @@ type Pipeline struct {
 	// jkd may download from when nothing installed satisfies the host (hostboot.go).
 	hostBoot map[string]*pack.Descriptor
 
+	// rewire regenerates a root's agent wiring of an older form (SetRewire); nil: not yet, and
+	// rewireSet is closed when it is set (made by the first job that waits for it).
+	rewire    Rewire
+	rewireSet chan struct{}
+
 	mu         sync.Mutex
 	workspaces map[string]*wsEntry // by root
 	dirRoots   map[string]string   // job directory -> workspace root, checked by fingerprint

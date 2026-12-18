@@ -10,11 +10,14 @@ import (
 
 // RecordFile is the record, in the jk home, of where jk wired agents: each project root and
 // each home a setup wrote, its mode and the directories it created. A removal reads it to take
-// those directories out again, and an update of jk re-applies each wiring with the new texts.
+// those directories out again, and a daemon of a newer form re-applies each user-level wiring once
+// (its Form).
 const RecordFile = "agents.json"
 
 // Record is the record's content.
 type Record struct {
+	// Form is the form the user-level wirings were last written in (docs/design/project-form.md).
+	Form     int               `json:"form,omitempty"`
 	Projects map[string]Wiring `json:"projects,omitempty"`
 	Global   map[string]Wiring `json:"global,omitempty"`
 }
@@ -40,7 +43,7 @@ func LoadRecord(path string) (Record, error) {
 
 // Save writes the record to path (removing the file when the record is empty).
 func (r Record) Save(path string) error {
-	if len(r.Projects) == 0 && len(r.Global) == 0 {
+	if len(r.Projects) == 0 && len(r.Global) == 0 && r.Form == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

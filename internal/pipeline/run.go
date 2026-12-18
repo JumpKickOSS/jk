@@ -244,8 +244,19 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	r := newRun(p, job, w, emit)
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
-	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0)
+	frozen := p.formFrozen(job.Request.Env)
+	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0, frozen)
+	ls.explicit = verb == "lock" // jk lock, jk update: the write is the command's purpose
+	if err := ls.refusal(p.cfg.Version); err != nil {
+		return configFailure(emit, err), nil
+	}
+	if n := ls.absentNote(); n != "" {
+		emit(&protocol.Note{Text: n})
+	}
 	ls.replace = verb == "lock" // jk lock and jk update write over another version's lock
+	if d := ls.brokenWarning(); d != nil {
+		r.diagnostic("", "", *d)
+	}
 	if verb == "lock" {
 		relock(modes)
 	}
@@ -306,7 +317,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
 				return configFailure(emit, err2), nil
 			}
-			ls, locks, modes = readLockState(w, req.FreshenLock || len(req.Update) > 0)
+			ls, locks, modes = readLockState(w, req.FreshenLock || len(req.Update) > 0, frozen)
+			ls.explicit = verb == "lock"
 			ls.sources = srcs.pinned
 			ls.replace = verb == "lock"
 			if verb == "lock" {
@@ -380,13 +392,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
-	wroteLock := false
-	if wrote, err := ls.write(plan); err != nil {
-		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
-	} else if wrote {
-		wroteLock = true
-		emit(lockNote(verb, true))
-	}
+	wroteLock := p.settleLock(ctx, w.Root, ls, plan, true, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
+		func() { emit(lockNote(verb, true)) })
 	e.noteReports(plan)
 	e.noteDependsOn(plan)
 	if st := mgr.PlanCacheStats(); st.Entries > 0 {
@@ -586,6 +593,10 @@ func packMembers(w *workspace.Workspace, ids []string, emit func(protocol.JobEve
 // configFailure is a job refused for its project input: the error as a located diagnostic, exit 2.
 func configFailure(emit func(protocol.JobEvent), err error) protocol.JobOutcome {
 	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:config"}
+	var fe formRefusal
+	if errors.As(err, &fe) {
+		d.Code = FormCode
+	}
 	var we *workspace.Error
 	if errors.As(err, &we) {
 		d.Message = we.Msg

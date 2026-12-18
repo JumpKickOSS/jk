@@ -15,7 +15,7 @@ else kept in order. A file jk cannot read as strict JSON is left alone, with a n
 
 ## What is written
 
-Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick -->` and
+Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick form=1 -->` and
 `<!-- END:jumpkick -->`. Everything outside the markers is yours. A build refreshes the section
 where `AGENTS.md` has one. The section is three sentences, each tool with the shell's verb in
 parentheses (for an agent without the MCP server):
@@ -69,8 +69,13 @@ a test installs every host and removes them, then checks the tree is byte for by
 with the same content, re-indented to two spaces if it was not.
 
 **Checking and updating.** `jk doctor` runs each installed hook (Claude Code, Codex, Copilot CLI) on
-a sample call and reports ok, skip (not wired) or a failure. Each wiring is recorded in
-`<JK_HOME>/agents.json`; `jk self update` re-applies them with the new jk.
+a sample call and reports ok, skip (not wired) or a failure. jk's section of `AGENTS.md` opens
+with `<!-- BEGIN:jumpkick form=1 -->`, the form the wiring was written in: off CI, the first job of
+a newer jk in a project with a `jk.toml` (the one that writes `jk-lock.toml` at its form) rewrites
+the files `jk agents` wrote there that still hold jk's entry and says so in one notice line, so
+`jk agents` needs running again after an update only in a repository with no `jk.toml`, or to
+write a file someone deleted; an older jk updates itself first. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its form and
+rewritten once by the first daemon of a newer form (`docs/design/project-form.md`).
 
 ## The hook
 

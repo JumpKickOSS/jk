@@ -113,6 +113,10 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 	return sb.String()
 }
 
+// formCode is a form move's diagnostics' code (release.FormCode): its notice names the files the
+// agent commits, so the verdict carries it.
+const formCode = "core:form"
+
 // agentMaxNotRun caps the N lines: one per cause.
 const agentMaxNotRun = 3
 
@@ -417,7 +421,7 @@ func (v *agentView) reason() (reason string, decided int) {
 func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode &&
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode &&
 			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}
@@ -429,8 +433,12 @@ func (v *agentView) notices(reason string) []string {
 			// Operational, nothing to act on (why a test step ran, why its result was not
 			// kept): a note, as the other agent surfaces show notes, never a W.
 			mark := "W "
-			if d.Diagnostic.Severity == protocol.SeverityInfo {
+			switch {
+			case d.Diagnostic.Severity == protocol.SeverityInfo:
 				mark = "note: "
+			case d.Diagnostic.Code == formCode:
+				// What the run did to the project that the agent commits.
+				mark = "notice: "
 			}
 			out = append(out, mark+v.one(line))
 		}

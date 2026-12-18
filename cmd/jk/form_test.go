@@ -1,0 +1,227 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
+	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
+)
+
+// formProject is a project under a temporary directory with a lock of lockForm (-1: none) and an
+// AGENTS.md marked guideForm (-1: none), and a jk.toml when manifest; the working directory is a
+// directory two levels below (with a jk.toml), else the root itself (a project jk.toml does not
+// mark is checked where it is run).
+func formProject(t *testing.T, lockForm, guideForm int, manifest bool) (root, wd string) {
+	t.Helper()
+	root, wd = t.TempDir(), ""
+	if manifest {
+		wd = filepath.Join(root, "a", "b")
+		if err := os.MkdirAll(wd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeForm(t, filepath.Join(root, "jk.toml"), "")
+	} else {
+		wd = root
+	}
+	if lockForm >= 0 {
+		text := "# lock\n"
+		if lockForm > 0 {
+			text += "form = " + strconv.Itoa(lockForm) + "\n"
+		}
+		writeForm(t, filepath.Join(root, workspace.LockName), text)
+	}
+	if guideForm >= 0 {
+		text := "# AGENTS.md\n\n" + agents.BeginAt(guideForm) + "\nx\n" + agents.End + "\n"
+		if guideForm == 0 {
+			text = "# AGENTS.md\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"
+		}
+		writeForm(t, filepath.Join(root, agents.GuideFile), text)
+	}
+	return root, wd
+}
+
+func writeForm(t testing.TB, file, text string) {
+	t.Helper()
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The form check before every command (docs/design/project-form.md).
+func TestFormCheck(t *testing.T) {
+	cur, next := release.Form, release.Form+1
+	changes := []protocol.AgentsFileChange{{File: "AGENTS.md", Change: "updated"}, {File: ".mcp.json", Change: "updated"}}
+	for _, tc := range []struct {
+		name            string
+		lock, guide     int
+		manifest        bool // a jk.toml at the root, the command run two levels below
+		config          string
+		rerunOf         string // JK_FORM_RERUN as the process started with it
+		noUpdate        bool   // the check must not fetch
+		argv            []string
+		env             map[string]string
+		update          error // the fake update's error (nil: it installs)
+		latest          bool  // the fake update finds this jk the latest
+		wantCode        int
+		wantRerun       bool
+		wantOut, wantNo string // in stdout+stderr
+	}{
+		{name: "this form: nothing", lock: cur, guide: cur, manifest: true, argv: []string{"config"}},
+		{name: "no record: nothing", lock: -1, guide: -1, manifest: true, argv: []string{"config"}},
+		{name: "a newer lock updates and runs again", lock: next, guide: -1, manifest: true, argv: []string{"config"}, wantRerun: true},
+		{name: "a newer marker updates and runs again", lock: -1, guide: next, manifest: true, argv: []string{"-u", "config"}, wantRerun: true},
+		{name: "a newer marker past an older lock", lock: 0, guide: next, manifest: true, argv: []string{"config"}, wantRerun: true},
+		{name: "a lock of this form vouches for the marker", lock: cur, guide: next, manifest: true, argv: []string{"config"}},
+		{name: "a failed update is one plain error", lock: next, guide: -1, manifest: true, argv: []string{"config"}, update: errors.New("offline"), wantCode: tui.ExitConfig,
+			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and this jk (" + version + ") reads form " + strconv.Itoa(cur) + " at most; updating jk failed: offline"},
+		{name: "the latest does not read it", lock: next, guide: -1, manifest: true, argv: []string{"config"}, latest: true, wantCode: tui.ExitConfig,
+			wantOut: "the latest jk this machine can fetch (9.9.9) reads form " + strconv.Itoa(cur) + " at most"},
+		{name: "a rerun child never updates again", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next), wantCode: tui.ExitConfig, noUpdate: true,
+			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and jk " + version + ", which an older jk updated to and ran again for it, reads form " + strconv.Itoa(cur) + " at most"},
+		{name: "another form's rerun mark does not block", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next + 1), wantRerun: true},
+		{name: "on CI a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"CI": "true"}, wantCode: tui.ExitConfig, noUpdate: true,
+			wantOut: "jk fetches no release by itself here: CI=true. Pin a jk that reads form " + strconv.Itoa(next) + " in the pipeline", wantNo: "turn updates on"},
+		{name: "with updates off a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"JK_AUTO_UPDATE": "0"}, wantCode: tui.ExitConfig, noUpdate: true,
+			wantOut: "auto-update is off (JK_AUTO_UPDATE). Install a jk that reads form " + strconv.Itoa(next) + " (jk self update does), or turn updates on", wantNo: "CI"},
+		{name: "with updates off in config.toml a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, config: "[config]\nauto-update = false\n", wantCode: tui.ExitConfig, noUpdate: true,
+			wantOut: "auto-update is off ("},
+		{name: "no jk.toml: an older wiring is never written by the check", lock: -1, guide: 0, argv: []string{"config"}},
+		{name: "beside a jk.toml the wiring is the job's", lock: -1, guide: 0, manifest: true, argv: []string{"config"}},
+		{name: "beside an older lock the wiring is the job's", lock: 0, guide: 0, argv: []string{"config"}},
+		{name: "an older lock is the next job's", lock: 0, guide: -1, manifest: true, argv: []string{"config"}},
+		{name: "exempt: version", lock: next, guide: next, manifest: true, argv: []string{"version"}},
+		{name: "exempt: self", lock: next, guide: -1, manifest: true, argv: []string{"self", "status"}},
+		{name: "exempt: help", lock: next, guide: -1, manifest: true, argv: []string{"--help"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, wd := formProject(t, tc.lock, tc.guide, tc.manifest)
+			h := newHarness(t, tc.env)
+			if tc.config != "" {
+				writeForm(t, filepath.Join(h.c.jkHome(), "config.toml"), tc.config)
+			}
+			h.c.getwd = func() (string, error) { return wd, nil }
+			h.d.agentChanges = changes
+			h.c.formRerun = tc.rerunOf
+			updated := false
+			h.c.formUpdate = func(_ context.Context, form int) (string, error) {
+				updated = true
+				if form != next {
+					t.Errorf("the update was asked for form %d, want %d", form, next)
+				}
+				if tc.latest {
+					return "9.9.9", errLatest
+				}
+				return "9.9.9", tc.update
+			}
+			var rerun string
+			h.c.rerun = func(exe string, _ []string) error {
+				rerun = exe
+				if got := os.Getenv(formRerunVar); got != strconv.Itoa(next) {
+					t.Errorf("the run again has %s=%q, want %d", formRerunVar, got, next)
+				}
+				return errors.New("not here")
+			}
+			code := h.run(tc.argv...)
+			if tc.wantCode != 0 && code != tc.wantCode {
+				t.Fatalf("exit %d, want %d: %s%s", code, tc.wantCode, h.out.String(), h.err.String())
+			}
+			if (rerun != "") != tc.wantRerun || tc.wantRerun && filepath.Base(filepath.Dir(rerun)) != "bin" {
+				t.Errorf("rerun %q, want %v", rerun, tc.wantRerun)
+			}
+			if tc.wantRerun && !strings.Contains(h.out.String()+h.err.String(), "jk 9.9.9 is current, and running it failed: not here") {
+				t.Errorf("a run again that failed is not said:\n%s%s", h.out.String(), h.err.String())
+			}
+			if v, ok := os.LookupEnv(formRerunVar); ok {
+				t.Errorf("%s=%s is left in this process's environment", formRerunVar, v)
+			}
+			if updated && tc.noUpdate {
+				t.Errorf("the check fetched a release")
+			}
+			if len(h.d.setups) > 0 {
+				t.Fatalf("the check wrote the wiring: %+v", h.d.setups)
+			}
+			all := h.out.String() + h.err.String()
+			if tc.wantNo != "" && strings.Contains(all, tc.wantNo) {
+				t.Errorf("output holds %q:\n%s", tc.wantNo, all)
+			}
+			if tc.wantOut != "" && !strings.Contains(all, tc.wantOut) {
+				t.Errorf("output lacks %q:\n%s", tc.wantOut, all)
+			}
+			if strings.Contains(all, "rewrote") {
+				t.Errorf("a notice without a regeneration:\n%s", all)
+			}
+			if tc.wantCode == tui.ExitConfig && (!strings.Contains(all, release.FormCode) && !strings.Contains(all, "Core:form") || strings.Contains(all, "Form >")) {
+				t.Errorf("the refusal is not the job's diagnostic (%s):\n%s", release.FormCode, all)
+			}
+		})
+	}
+}
+
+// Where the record is read: the root of the nearest jk.toml, or the next jk.toml up when that one
+// holds no lock (a member's), bounded by the ceilings; with no jk.toml, the start directory alone.
+// The marker is read only past a lock of another form than this jk's.
+func TestFormRecordAt(t *testing.T) {
+	root, wd := formProject(t, cur(), 0, true)
+	member := filepath.Join(root, "a")
+	writeForm(t, filepath.Join(member, "jk.toml"), "")
+	r := formRecordAt(wd, filepath.Join(member, "jk.toml"), "")
+	if r.root != root || !r.hasLock || r.lock != release.Form || r.guideRead {
+		t.Errorf("from a member: %+v", r)
+	}
+	if r := formRecordAt(wd, filepath.Join(member, "jk.toml"), root); r.root != member || r.hasLock || !r.guideRead || r.wired {
+		t.Errorf("the ceiling stops the step up: %+v", r)
+	}
+	if r := formRecordAt(wd, "", ""); r.root != wd || r.hasLock || r.wired {
+		t.Errorf("no jk.toml reads the start directory alone: %+v", r)
+	}
+	writeForm(t, filepath.Join(root, workspace.LockName), "# lock\n")
+	if r := formRecordAt(wd, filepath.Join(root, "jk.toml"), ""); !r.guideRead || !r.wired || r.guide != 0 || r.lock != 0 {
+		t.Errorf("past an older lock the marker is read: %+v", r)
+	}
+}
+
+func cur() int { return release.Form }
+
+// The check's cost per invocation, from a working directory six levels below the project's root
+// and from the root: the settings search for jk.toml (which the verb's output decision would do
+// anyway, timed apart as "search") and the read of the lock's head; the marker is not read past
+// a lock of this form.
+func BenchmarkFormCheck(b *testing.B) {
+	root := b.TempDir()
+	deep := filepath.Join(root, "a", "b", "c", "d", "e", "f")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		b.Fatal(err)
+	}
+	writeForm(b, filepath.Join(root, "jk.toml"), "")
+	writeForm(b, filepath.Join(root, workspace.LockName), "# h\nform = 1\n\n[inputs]\n"+strings.Repeat("x = \"y\"\n", 200))
+	if _, err := agents.SyncGuide(root, agents.Section(agents.Caps{Rename: true}, nil)); err != nil {
+		b.Fatal(err)
+	}
+	for _, at := range []struct{ name, dir string }{{"deep", deep}, {"root", root}} {
+		b.Run(at.name+"/search+record", func(b *testing.B) {
+			for b.Loop() {
+				if r := formRecordAt(at.dir, clientcfg.FindProject(at.dir, ""), ""); r.root != root || r.guideRead {
+					b.Fatal(r)
+				}
+			}
+		})
+		project := clientcfg.FindProject(at.dir, "")
+		b.Run(at.name+"/record", func(b *testing.B) {
+			for b.Loop() {
+				if r := formRecordAt(at.dir, project, ""); r.root != root || r.guideRead {
+					b.Fatal(r)
+				}
+			}
+		})
+	}
+}

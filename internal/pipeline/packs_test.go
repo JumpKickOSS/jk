@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -306,36 +307,56 @@ func TestLockState(t *testing.T) {
 		return w
 	}
 	w := load()
-	ls, locks, modes := readLockState(w, false)
+	ls, locks, modes := readLockState(w, false, "")
 	if modes["go"] != protocol.ResolveLock || len(locks) != 0 {
 		t.Fatalf("no lock: modes %v locks %v", modes, locks)
 	}
 	planned := map[string]pack.PlannedMember{".": {}}
 	plan := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{"members":{".":"rows"}}`)}, Members: planned}
-	if wrote, err := ls.write(plan); err != nil || !wrote {
+	if wrote, err := ls.write(plan, true); err != nil || !wrote {
 		t.Fatalf("first write: %v %v", wrote, err)
 	}
-	ls, locks, modes = readLockState(load(), false)
+	ls, locks, modes = readLockState(load(), false, "")
 	if modes["go"] != protocol.ResolveFrozen || string(locks["go"]) == "" {
 		t.Fatalf("fresh lock: modes %v locks %s", modes, locks["go"])
 	}
 	same := &pack.Plan{Locks: map[string]json.RawMessage{"go": json.RawMessage(`{ "members" : { ".": "rows" } }`)}, Members: planned}
-	if wrote, err := ls.write(same); err != nil || wrote {
+	if wrote, err := ls.write(same, ls.needsForm()); err != nil || wrote {
 		t.Errorf("an unchanged section was rewritten: %v %v", wrote, err)
+	}
+	// A lock that names no form (a jk before forms) and parses is in this form's layout: it is read
+	// frozen, nothing resolves, and the job writes it back at this form with its sections as they
+	// were (an offline machine builds at its first command).
+	file := filepath.Join(root, workspace.LockName)
+	formed := readFile(t, file)
+	unformed := strings.Replace(formed, "form = "+strconv.Itoa(release.Form)+"\n", "", 1)
+	if unformed == formed {
+		t.Fatalf("the lock names no form:\n%s", formed)
+	}
+	writeFiles(t, root, map[string]string{workspace.LockName: unformed})
+	ls, locks, modes = readLockState(load(), false, "")
+	if modes["go"] != protocol.ResolveFrozen || string(locks["go"]) == "" {
+		t.Fatalf("a lock without a form: modes %v locks %s", modes, locks["go"])
+	}
+	if wrote, err := ls.write(same, ls.needsForm()); err != nil || !wrote {
+		t.Fatalf("a lock without a form was not stamped: %v %v", wrote, err)
+	}
+	if got := readFile(t, file); got != formed {
+		t.Errorf("stamped lock:\n%s\nwant:\n%s", got, formed)
 	}
 	// jk lock never takes a fresh lock as the truth: a row a build demands may be missing from it
 	// (JK-XQ25N), so it resolves in lock mode, keeping what the lock holds.
-	_, locks, modes = readLockState(load(), false)
+	_, locks, modes = readLockState(load(), false, "")
 	relock(modes)
 	if modes["go"] != protocol.ResolveLock || string(locks["go"]) == "" {
 		t.Errorf("jk lock over a fresh lock: modes %v locks %s", modes, locks["go"])
 	}
-	_, _, modes = readLockState(load(), true)
+	_, _, modes = readLockState(load(), true, "")
 	if relock(modes); modes["go"] != protocol.ResolveUpdate {
 		t.Errorf("freshen: %v", modes)
 	}
 	writeFiles(t, root, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26\n"})
-	if _, _, modes = readLockState(load(), false); modes["go"] != protocol.ResolveLock {
+	if _, _, modes = readLockState(load(), false, ""); modes["go"] != protocol.ResolveLock {
 		t.Errorf("moved inputs: %v", modes)
 	}
 }

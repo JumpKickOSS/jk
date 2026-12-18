@@ -361,6 +361,14 @@ member inherits from the root (`version`, `[java] group` and `version`, the root
 `[format]`). Nothing translates a manifest after it is written, and nothing reads an earlier
 format.
 
+## The lock's form
+
+`jk-lock.toml` opens with `form = <N>`, the shape of what the jk that wrote it writes into
+projects. Every root with a `jk.toml` holds a lock (a Go-only or node workspace's holds the form
+alone), and so does any root where a pack locked something. A newer jk regenerates a lock of an
+older form at its next job (a lock that parses is written back as it is, with the form line); an older jk meeting a newer form updates itself first; on CI neither
+writes. The record, the check and the errors: `docs/design/project-form.md`.
+
 ## The Java pack's edge
 
 The pack host reuses the Java engine's model (`JkBuildParser`, `TomlScan` and everything above

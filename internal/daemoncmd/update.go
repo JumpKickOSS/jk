@@ -34,33 +34,21 @@ const (
 )
 
 // autoUpdate says whether the background update is on for home, and when it is off, why: the
-// machine's off switch (JK_AUTO_UPDATE, [config] auto-update in the home's config.toml), CI set
-// (release.CISet; until a CI selects its release by form, JK-92YQ9), or no network (JK_OFFLINE, [config]
+// machine's off switch or CI set (release.UpdatesOff), or no network (JK_OFFLINE, [config]
 // offline). ci reports that CI is what turns it off, which holds the cleanup too.
 func autoUpdate(home string, lookup func(string) (string, bool)) (on bool, why string, ci bool) {
+	if why, ci := release.UpdatesOff(home, lookup); why != "" {
+		return false, why, ci
+	}
 	cfg, err := workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(home, "config.toml"), Env: lookup})
 	if err != nil {
 		return false, err.Error(), false
 	}
-	if !cfg.Bool("auto-update") {
-		s, _ := cfg.Lookup("auto-update")
-		return false, "auto-update is off (" + settingSource(s) + ")", false
-	}
-	if v, ci := release.CISet(func(k string) string { v, _ := lookup(k); return v }); ci {
-		return false, "CI=" + v, true
-	}
 	if cfg.Bool("offline") {
 		s, _ := cfg.Lookup("offline")
-		return false, "offline (" + settingSource(s) + ")", false
+		return false, "offline (" + release.SettingSource(s) + ")", false
 	}
 	return true, "", false
-}
-
-func settingSource(s workspace.Setting) string {
-	if s.Source != "" {
-		return s.Source
-	}
-	return string(s.Layer)
 }
 
 // updates runs the background update of a daemon of version from exe serving home: nil when this

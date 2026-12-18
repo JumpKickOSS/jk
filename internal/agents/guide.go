@@ -5,15 +5,60 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"jumpkick.build/jk/internal/release"
 )
 
 // The markers around jk's section of AGENTS.md: everything between them is jk's to rewrite, and
-// everything outside is the project's.
+// everything outside is the project's. The begin marker names the form the section and the files jk
+// agents wrote beside it were written in (docs/design/project-form.md): `<!-- BEGIN:jumpkick
+// form=1 -->`. BeginPrefix finds a begin marker of any form; one without a form is of none (0).
 const (
-	Begin = "<!-- BEGIN:jumpkick -->"
-	End   = "<!-- END:jumpkick -->"
+	BeginPrefix = "<!-- BEGIN:jumpkick"
+	End         = "<!-- END:jumpkick -->"
 )
+
+// Begin is the begin marker this jk writes.
+var Begin = BeginAt(release.Form)
+
+// BeginAt is the begin marker of form.
+func BeginAt(form int) string { return BeginPrefix + " form=" + strconv.Itoa(form) + " -->" }
+
+// GuideForm is the form the begin marker in text names: wired reports a marker, form is 0 when it
+// names none. The marker is BeginPrefix, then attributes, to the first "-->" on its line.
+func GuideForm(text string) (form int, wired bool) {
+	i := strings.Index(text, BeginPrefix)
+	if i < 0 {
+		return 0, false
+	}
+	rest := text[i+len(BeginPrefix):]
+	if j := strings.IndexAny(rest, "\r\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	attrs, _, ok := strings.Cut(rest, "-->")
+	if !ok || attrs != "" && attrs[0] != ' ' {
+		return 0, false
+	}
+	for _, f := range strings.Fields(attrs) {
+		if v, ok := strings.CutPrefix(f, "form="); ok {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				return n, true
+			}
+		}
+	}
+	return 0, true
+}
+
+// ReadGuideForm is GuideForm of root's AGENTS.md; a file that does not read is not wired.
+func ReadGuideForm(root string) (form int, wired bool) {
+	b, err := os.ReadFile(filepath.Join(root, GuideFile))
+	if err != nil {
+		return 0, false
+	}
+	return GuideForm(string(b))
+}
 
 // GuideFile is the guide every agent reads (CLAUDE.md and Gemini import it).
 const GuideFile = "AGENTS.md"
@@ -54,14 +99,14 @@ func withEOL(text, nl string) string {
 // span is where jk's block is in text: from its Begin line to after its End line. ok is false
 // when there is none; an error when the markers are unpaired or twice.
 func span(text string) (from, to int, ok bool, err error) {
-	b, e := strings.Count(text, Begin), strings.Count(text, End)
+	b, e := strings.Count(text, BeginPrefix), strings.Count(text, End)
 	switch {
 	case b == 0 && e == 0:
 		return 0, 0, false, nil
 	case b != 1 || e != 1:
-		return 0, 0, false, fmt.Errorf("%s holds %d %s and %d %s markers: fix them by hand", GuideFile, b, Begin, e, End)
+		return 0, 0, false, fmt.Errorf("%s holds %d %s and %d %s markers: fix them by hand", GuideFile, b, BeginPrefix+" -->", e, End)
 	}
-	from = strings.Index(text, Begin)
+	from = strings.Index(text, BeginPrefix)
 	end := strings.Index(text, End)
 	if end < from {
 		return 0, 0, false, fmt.Errorf("%s has %s before %s: fix it by hand", GuideFile, End, Begin)
@@ -125,14 +170,19 @@ func HasGuide(root string) bool {
 	return ok && err == nil
 }
 
-// RefreshGuide rewrites jk's section only where AGENTS.md already has one (what a build does);
-// unpaired markers are left alone.
+// RefreshGuide rewrites jk's section only where AGENTS.md already has one of this jk's form (what
+// a build does); unpaired markers are left alone, and so is a section of another form: an older
+// one is regenerated with every file jk agents wrote beside it (by the job that writes the lock at
+// this form, or the client's form check where there is no lock), never restamped alone, and a newer one is not this jk's to write.
 func RefreshGuide(root, section string) (Change, error) {
 	data, err := os.ReadFile(filepath.Join(root, GuideFile))
 	if err != nil {
 		return Unchanged, nil
 	}
 	if _, _, ok, err := span(string(data)); !ok || err != nil {
+		return Unchanged, nil
+	}
+	if form, _ := GuideForm(string(data)); form != release.Form {
 		return Unchanged, nil
 	}
 	return SyncGuide(root, section)

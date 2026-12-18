@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/workspace"
@@ -431,6 +432,14 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	}
 	defer e.run.Unlock()
 	file := filepath.Join(loc.Root, workspace.LockName)
+	// A pin rewrites one row and never the form (only a job brings a project to this jk's form,
+	// with the wiring beside it: settleLock): a new lock names none, an existing one keeps its
+	// form, and the next job writes the form line.
+	if form, _, _ := workspace.ReadForm(file); form > release.Form {
+		return res, rpc.Errorf(rpc.CodeInvalidRequest, "%s", release.NewerRefusal(workspace.LockName, form, p.cfg.Version))
+	} else if form > 0 && form < release.ReadsSince {
+		return res, rpc.Errorf(rpc.CodeInvalidRequest, "%s is at form %d, older than any this jk reads as it is: run jk lock, then pin", workspace.LockName, form)
+	}
 	l, err := readLockCached(file)
 	switch {
 	case err != nil && isNotExist(err):
@@ -453,7 +462,7 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	if in.Remove {
 		l.Toolchains = keep
 		if res.Changed {
-			if err := workspace.WriteLock(file, l); err != nil {
+			if err := writeLockFile(file, l); err != nil {
 				return res, err
 			}
 			res.Notes = append(res.Notes, "removed the "+in.Kind+" pin from "+workspace.LockName)
@@ -490,7 +499,7 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	}
 	slices.SortFunc(row.Downloads, func(a, b workspace.ToolchainDownload) int { return strings.Compare(a.Platform, b.Platform) })
 	l.Toolchains = append(keep, row)
-	if err := workspace.WriteLock(file, l); err != nil {
+	if err := writeLockFile(file, l); err != nil {
 		return res, err
 	}
 	res.Changed = true

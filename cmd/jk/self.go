@@ -6,7 +6,6 @@ import (
 	"jumpkick.build/jk/protocol"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -379,13 +378,7 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if r := c.stop(ctx, false, con, false); !r.ok {
 		con.Warn("Update", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
 	}
-	// The agents' files name this jk's texts and hook options: the new jk writes its own.
-	updated := filepath.Join(own.Dir(), "bin", "jk")
-	if runtime.GOOS == "windows" {
-		updated += ".exe"
-	}
 	if d.Machine {
-		c.reapplyAgents(ctx, con, updated, true)
 		_ = output.NewPrinter(c.stdout).Emit("self-update", output.F("from", have), output.F("to", v))
 		return tui.ExitOK
 	}
@@ -399,7 +392,6 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if exe, err := os.Executable(); err == nil && filepath.Dir(exe) != filepath.Join(own.Dir(), "bin") {
 		con.Hint("this jk runs from " + filepath.Dir(exe) + "; the update is in " + filepath.Join(own.Dir(), "bin"))
 	}
-	c.reapplyAgents(ctx, con, updated, false)
 	return tui.ExitOK
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -33,6 +35,10 @@ type lockState struct {
 	// a build never overwrites it, so the packs resolve in lock mode each time and nothing is
 	// stored, until the user asks for a lock.
 	foreign error
+	// badLine and badText are the first line of a foreign lock its parse names (an unresolved
+	// merge's first conflict marker), 0 and "" when none.
+	badLine int
+	badText string
 	// replace is a job that asked for the lock itself (jk lock, jk update): it writes a new lock
 	// over a foreign one, as the foreign one's error tells the user to do.
 	replace bool
@@ -42,16 +48,89 @@ type lockState struct {
 	// sources are the git repositories' pins this job included projects at (sourceFetch), nil
 	// when it included none: write records them over the lock's of the same names.
 	sources []workspace.SourcePin
+	// form is the form the lock names (0: none, the record missing, or no file): the parsed
+	// lock's where it parses, else its TOML document's (readFile); none from a file that does not parse. exists says there is a file;
+	// owned that the root has a jk.toml, so it holds a lock whether a pack locks anything or not;
+	// stale that the file is of a form older than any this jk reads as it is (release.ReadsSince),
+	// so it is not parsed: regenerating it is resolving anew. frozen is why this job may not write
+	// the project's files by itself (release.UpdatesOff, "" when it may), and explicit that the job is
+	// the write itself (jk lock, jk update), which writes all the same
+	// (docs/design/project-form.md).
+	form                 int
+	exists, owned, stale bool
+	frozen               string
+	explicit             bool
 }
 
-func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string]json.RawMessage, map[string]string) {
-	ls := &lockState{file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs(), packMembers: map[string][]string{}}
+// newer reports whether the lock is of a form newer than this jk's: nothing reads or writes it.
+func (ls *lockState) newer() bool { return ls.form > release.Form }
+
+// needsForm reports whether the project's record is not at this jk's form: a lock of an older form
+// or of none (one that parses or a stale one), or no lock where the root's jk.toml asks for one. A
+// foreign lock (one that does not parse) is not this: a build leaves it alone; jk lock replaces it
+// with one at this form.
+func (ls *lockState) needsForm() bool {
+	if ls.foreign != nil {
+		return ls.replace // jk lock writes a new lock over it, at this form
+	}
+	if ls.newer() {
+		return false
+	}
+	return ls.exists && ls.form < release.Form || !ls.exists && ls.owned
+}
+
+// mayWrite reports whether this job may bring the project to this jk's form.
+func (ls *lockState) mayWrite() bool { return ls.frozen == "" || ls.explicit }
+
+// absentNote is the info line of a job that may not write (frozen) and runs from a record not at
+// this jk's form as it is, or "".
+func (ls *lockState) absentNote() string {
+	if !ls.needsForm() || ls.mayWrite() || ls.stale {
+		return ""
+	}
+	switch {
+	case !ls.exists:
+		return workspace.LockName + " is missing, and jk writes none by itself here: " + ls.frozen
+	case ls.form == 0:
+		return workspace.LockName + " names no form; jk reads it as it is and writes nothing by itself here: " + ls.frozen
+	}
+	return fmt.Sprintf("%s is at form %d; jk reads it as it is and writes nothing by itself here: %s", workspace.LockName, ls.form, ls.frozen)
+}
+
+// refusal is the error that stops the job before it plans, or nil: a lock of a newer form (an
+// older jkd than the project's), or, where the job may not write, a stale lock, which it would
+// have to regenerate. A pipeline never breaks only because a release appeared: a record it reads
+// as it is (a missing one, or an older form from release.ReadsSince on) does not refuse.
+func (ls *lockState) refusal(version string) error {
+	if ls.newer() {
+		return formRefusal(release.NewerRefusal(workspace.LockName, ls.form, version))
+	}
+	if ls.stale && !ls.mayWrite() {
+		return formRefusal(release.FrozenRefusal(workspace.LockName, ls.form, ls.frozen, version))
+	}
+	return nil
+}
+
+// formRefusal is a job's refusal over the project's form: its diagnostic is coded FormCode, as
+// the client's check's is.
+type formRefusal string
+
+func (e formRefusal) Error() string { return string(e) }
+
+// readLockState reads the workspace's lock for a job; frozen is why it may not write the project's
+// files by itself (Pipeline.formFrozen; "" when it may).
+func readLockState(w *workspace.Workspace, freshen bool, frozen string) (*lockState, map[string]json.RawMessage, map[string]string) {
+	ls := &lockState{file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs(), packMembers: map[string][]string{},
+		frozen: frozen}
 	for _, id := range w.IDs() {
 		for _, p := range w.Member(id).Packs {
 			ls.packMembers[p] = append(ls.packMembers[p], id)
 		}
 	}
 	ls.readFile()
+	if _, err := os.Stat(filepath.Join(w.Root, workspace.ManifestName)); err == nil {
+		ls.owned = true
+	}
 	locks := map[string]json.RawMessage{}
 	modes := map[string]string{}
 	for pk, in := range ls.inputs {
@@ -62,6 +141,9 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 		case freshen:
 			modes[pk] = protocol.ResolveUpdate
 		case ls.lock != nil && len(ls.lock.Packs[pk]) > 0 && ls.lock.Inputs[pk] == in:
+			// A lock of an older form from release.ReadsSince on, or of none, is in this form's
+			// layout: it is read as any lock is, and regenerating it is writing it back at this
+			// form, which needs no resolve and no network. A stale one is not read (ls.lock nil).
 			modes[pk] = protocol.ResolveFrozen
 		default:
 			modes[pk] = protocol.ResolveLock
@@ -71,6 +153,19 @@ func readLockState(w *workspace.Workspace, freshen bool) (*lockState, map[string
 		}
 	}
 	return ls, locks, modes
+}
+
+// formFrozen is why a job whose client environment is env may not write the project's files by
+// itself, "" when it may: the one reading of the off switch and CI (release.UpdatesOff) over env,
+// then jkd's environment, and the jk home's config.toml.
+func (p *Pipeline) formFrozen(env map[string]string) string {
+	why, _ := release.UpdatesOff(p.cfg.Home, func(k string) (string, bool) {
+		if v, ok := env[k]; ok {
+			return v, true
+		}
+		return p.cfg.LookupEnv(k)
+	})
+	return why
 }
 
 // relock turns every frozen mode into lock mode: the job asked for the lock itself (jk lock), so no
@@ -87,24 +182,75 @@ func relock(modes map[string]string) {
 	}
 }
 
-// readFile reads the lock file into ls: this jk's lock, or the foreign file's error.
+// readFile reads the lock file into ls. The form is trusted only from a lock that parses: this
+// jk's lock (ParseLock), whose form is its own, else a TOML document whose form key names a form
+// this jk does not read as it is (a newer one, or one older than release.ReadsSince, regenerated
+// by resolving anew). Any other file that does not parse (an unresolved merge's conflict markers,
+// a TOML error, a key this jk does not know at a form it reads) names no form: it is foreign, a
+// build never writes it, and every job warns of it (brokenWarning) until it is resolved or jk lock
+// replaces it.
 func (ls *lockState) readFile() {
-	if l, err := readLockCached(ls.file); err == nil {
+	l, err := readLockCached(ls.file)
+	ls.exists = l != nil || err != nil
+	if err == nil {
+		if l != nil {
+			ls.form = l.Form
+		}
+		if ls.newer() {
+			return
+		}
+		if ls.form > 0 && ls.form < release.ReadsSince {
+			ls.stale = true
+			return
+		}
 		ls.lock = l
-	} else {
-		ls.foreign = err
+		return
 	}
+	if data, rerr := os.ReadFile(ls.file); rerr == nil {
+		if form, derr := workspace.DocumentForm(ls.file, data); derr == nil && (form > release.Form || form > 0 && form < release.ReadsSince) {
+			ls.form, ls.stale = form, form < release.ReadsSince
+			return
+		}
+		ls.badLine, ls.badText = workspace.LockProblem(data, err)
+	}
+	ls.foreign = err
+}
+
+// brokenWarning is the warning of a job over a lock that does not parse (foreign), or nil: a
+// person must act on it, so every job says so until it is fixed.
+func (ls *lockState) brokenWarning() *protocol.Diagnostic {
+	if ls.foreign == nil || ls.replace {
+		return nil
+	}
+	at := ""
+	if ls.badLine > 0 {
+		at = fmt.Sprintf(" at line %d", ls.badLine)
+		if ls.badText != "" {
+			at += " (" + ls.badText + ")"
+		}
+	}
+	d := &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:lock",
+		Message: fmt.Sprintf("%s does not parse%s, so this build resolved without it and wrote nothing: resolve it or run jk lock", workspace.LockName, at)}
+	if ls.badLine > 0 {
+		d.Location = &protocol.Location{File: ls.file, Line: ls.badLine}
+	}
+	return d
 }
 
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
-// or was produced from other inputs. A lock nobody changed is not rewritten.
-func (ls *lockState) write(plan *pack.Plan) (bool, error) {
+// or was produced from other inputs, and with stamp the form line of this jk: only settleLock
+// stamps, with the wiring beside it. Without it the lock keeps the form it named. A lock nobody
+// changed is not rewritten.
+func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
+	if ls.newer() {
+		return false, nil
+	}
 	srcs, srcsMoved := ls.sourcePins(plan)
-	if len(plan.Locks) == 0 && !srcsMoved {
+	if len(plan.Locks) == 0 && !srcsMoved && !stamp {
 		return false, nil
 	}
 	if ls.foreign != nil && !ls.replace {
-		return false, fmt.Errorf("%s is not a lock jkd reads (%v); it is left as it is", workspace.LockName, ls.foreign)
+		return false, nil // left as it is; the job's warning said so (brokenWarning)
 	}
 	l := ls.lock
 	if ls.foreign != nil {
@@ -113,7 +259,10 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 	if l == nil {
 		l = &workspace.Lock{}
 	}
-	changed := false
+	changed := stamp || ls.stale
+	if stamp {
+		l.Form = release.Form
+	}
 	if srcsMoved {
 		l.Sources, changed = srcs, true
 	}
@@ -145,7 +294,19 @@ func (ls *lockState) write(plan *pack.Plan) (bool, error) {
 	if !changed && ls.foreign == nil {
 		return false, nil
 	}
-	return true, workspace.WriteLock(ls.file, l)
+	if ls.stale && !stamp {
+		return false, fmt.Errorf("%s is at form %d, older than any this jk reads as it is, and is not written here", workspace.LockName, ls.form)
+	}
+	return true, writeLockFile(ls.file, l)
+}
+
+// writeLockFile is the one writer of a lock file: never a lower form over a higher one, whoever
+// asks (a job, the IDE sync, jk toolchain pin), the file read again just before.
+func writeLockFile(file string, l *workspace.Lock) error {
+	if held, _, err := workspace.ReadForm(file); err == nil && held > l.Form && held > 0 {
+		return fmt.Errorf("%s is at form %d and this jk writes form %d at most: it is left as it is", workspace.LockName, held, release.Form)
+	}
+	return workspace.WriteLock(file, l)
 }
 
 // sourcePins is the [[source]] rows the lock is to hold after the job, and whether they differ

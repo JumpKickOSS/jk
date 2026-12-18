@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"regexp"
@@ -25,6 +26,9 @@ import (
 // gives the same bytes, keys sorted, one table per row, so two branches that each add a row merge
 // line by line.
 type Lock struct {
+	// Form is the project's form (docs/design/project-form.md): the shape of what the jk that wrote
+	// the lock writes into projects; 0 when the file names none.
+	Form int
 	// Inputs is the digest of the manifest inputs each part was produced from, by pack id, and
 	// "core" for the toolchain requests (see Workspace.LockInputs).
 	Inputs map[string]string
@@ -115,6 +119,122 @@ var (
 	digestRE    = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z0-9]+:[0-9a-f]{16,}$`) })
 )
 
+// FormKey is the lock's first key: the project's form (docs/design/project-form.md).
+const FormKey = "form"
+
+// formHead is how much of a lock ReadForm reads: the header and the keys above the first table.
+const formHead = 1024
+
+// ReadForm reads a lock's form without parsing the lock: the check every invocation makes
+// (docs/design/project-form.md). It scans the lines before the first table for `form = <N>`, in
+// the head of file (formHead bytes) when that settles it, else in the whole file (a head of comments
+// longer than formHead). form is 0 when there is none, or its value is no whole number from 1 (a
+// lock that parses has none then: ParseLock refuses such a value); exists is false when there is no
+// file.
+func ReadForm(file string) (form int, exists bool, err error) {
+	f, err := os.Open(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	defer f.Close()
+	var buf [formHead]byte
+	n, err := io.ReadFull(f, buf[:])
+	whole := err != nil // the file ended inside the head
+	if whole && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return 0, true, err
+	}
+	if form, decided := FormOf(buf[:n], whole); decided || whole {
+		return form, true, nil
+	}
+	rest, err := io.ReadAll(f)
+	if err != nil {
+		return 0, true, err
+	}
+	form, _ = FormOf(append(buf[:n:n], rest...), true)
+	return form, true, nil
+}
+
+// FormOf is the form a lock's text names (ReadForm), 0 when it names none; decided reports that
+// the text settles it (the form line, or the first table, was reached). complete says text is the
+// whole file: else a last line without its newline is not read, as the rest of it is unseen.
+func FormOf(text []byte, complete bool) (form int, decided bool) {
+	for len(text) > 0 {
+		line := text
+		if i := bytes.IndexByte(text, '\n'); i >= 0 {
+			line, text = text[:i], text[i+1:]
+		} else if !complete {
+			return 0, false
+		} else {
+			text = nil
+		}
+		if conflictMarker(line) {
+			return 0, true // a merge's conflict: the lock names no form until it is resolved
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) > 0 && line[0] == '[' {
+			return 0, true
+		}
+		k, v, ok := bytes.Cut(line, []byte("="))
+		if !ok || string(bytes.TrimSpace(k)) != FormKey {
+			continue
+		}
+		n, err := strconv.Atoi(string(bytes.TrimSpace(v)))
+		if err != nil || n < 1 {
+			return 0, true
+		}
+		return n, true
+	}
+	return 0, complete
+}
+
+// conflictMarker reports whether line opens or closes a merge's conflict (git's markers).
+func conflictMarker(line []byte) bool {
+	line = bytes.TrimRight(line, "\r")
+	for _, m := range []string{"<<<<<<<", ">>>>>>>", "|||||||"} {
+		if bytes.HasPrefix(line, []byte(m)) && (len(line) == len(m) || line[len(m)] == ' ') {
+			return true
+		}
+	}
+	return false
+}
+
+// LockProblem is why a lock that does not parse does not: the parse error, and the first line it
+// names (the line of the first conflict marker of an unresolved merge, else the parse error's), 0
+// when none.
+func LockProblem(data []byte, err error) (line int, text string) {
+	for i, l := range bytes.Split(data, []byte("\n")) {
+		if conflictMarker(l) {
+			return i + 1, string(bytes.TrimSpace(l))
+		}
+	}
+	var we *Error
+	if errors.As(err, &we) && we.Pos.Line > 0 {
+		if ls := bytes.Split(data, []byte("\n")); we.Pos.Line <= len(ls) {
+			return we.Pos.Line, string(bytes.TrimSpace(ls[we.Pos.Line-1]))
+		}
+		return we.Pos.Line, ""
+	}
+	return 0, ""
+}
+
+// DocumentForm is the form a lock names as a TOML document, its top-level form key (0 when it
+// names none, or not as a whole number from 1), for a lock ParseLock refuses (a newer or an older
+// layout); err is its syntax error when it is not TOML (an unresolved merge's conflict markers),
+// and then it names no form: a form is trusted only from a lock that parses.
+func DocumentForm(file string, data []byte) (int, error) {
+	doc, err := parseDocument(file, data)
+	if err != nil {
+		return 0, err
+	}
+	if n, ok := doc.root[FormKey].(int64); ok && n >= 1 {
+		return int(n), nil
+	}
+	return 0, nil
+}
+
 // ReadLock reads the lock at file; a missing file is (nil, nil).
 func ReadLock(file string) (*Lock, error) {
 	data, err := os.ReadFile(file)
@@ -138,6 +258,12 @@ func ParseLock(file string, data []byte) (*Lock, error) {
 	for _, key := range doc.orderedKeys(nil, doc.root) {
 		v := doc.root[key]
 		switch key {
+		case FormKey:
+			n, ok := v.(int64)
+			if !ok || n < 1 {
+				return nil, errorf(doc.at(key), "`form` must be a whole number from 1")
+			}
+			l.Form = int(n)
 		case "inputs":
 			t, ok := v.(map[string]any)
 			if !ok {
@@ -192,7 +318,7 @@ func ParseLock(file string, data []byte) (*Lock, error) {
 				l.Sources = append(l.Sources, p)
 			}
 		default:
-			return nil, errorf(doc.at(key), "unknown top-level key `%s` in %s (expected inputs, toolchain, source, pack); it was written by another version of jk: run jk lock", key, LockName)
+			return nil, errorf(doc.at(key), "unknown top-level key `%s` in %s (expected form, inputs, toolchain, source, pack); it was written by another version of jk: run jk lock", key, LockName)
 		}
 	}
 	return l, nil
@@ -347,6 +473,9 @@ func parsePin(doc *document, e any, i int) (ToolchainPin, error) {
 func (l *Lock) Encode() ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(lockHeader)
+	if l.Form > 0 {
+		fmt.Fprintf(&b, "%s = %d\n", FormKey, l.Form)
+	}
 	if len(l.Inputs) > 0 {
 		b.WriteString("\n[inputs]\n")
 		for _, k := range sortedKeys(l.Inputs) {

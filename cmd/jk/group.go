@@ -159,7 +159,7 @@ func (c *client) forMember(r *memberRun, cancel context.CancelFunc) *client {
 		exit:       func(int) { cancel() },
 		detectNerd: c.nerd, homeDir: c.homeDir, services: c.services, journal: c.journal,
 		elevated: c.elevated, otherDaemon: c.otherDaemon, daemonAlive: c.daemonAlive,
-		runHook: c.runHook, runUpdated: c.runUpdated, startProgram: c.startProgram,
+		runHook: c.runHook, startProgram: c.startProgram,
 	}
 }
 
@@ -246,13 +246,18 @@ func (c *client) runGroup(ctx context.Context, inv *args.Invocation, verb, root 
 			defer cancel()
 			defer running.Delete(r)
 			mc.startHub()
+			inv := base.WithValue("dir", m.Dir)
+			if code, done := mc.memberForm(mctx, inv); done {
+				r.code = code
+				return
+			}
 			run := mc.memberVerb(verb)
 			if run == nil {
 				r.code = tui.ExitFailure
 				_, _ = fmt.Fprintf(mc.stderr, "jk: no verb %s\n", verb)
 				return
 			}
-			r.code = run(mctx, base.WithValue("dir", m.Dir))
+			r.code = run(mctx, inv)
 		}()
 	}
 	region := term.NewRegion(c.stdout, term.ParkInRow, d.Out.Live && !d.Machine).WithSize(c.termSize())

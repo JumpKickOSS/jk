@@ -36,8 +36,10 @@
 //
 // Every directory a setup creates is recorded ([Result.Dirs], then [Record] in the jk home), so a
 // removal takes it out again when it is empty: install then remove leaves the tree as it was.
-// jk doctor runs each installed hook with a sample call ([NewProbe]); jk self update re-applies
-// each recorded wiring with the new jk.
+// jk doctor runs each installed hook with a sample call ([NewProbe]). The begin marker names the
+// form the wiring was written in ([Begin], [GuideForm]): a newer jk regenerates an older wiring
+// (cmd/jk form.go), and the home's user-level wiring by the form in [Record]
+// (docs/design/project-form.md).
 //
 // Codex's config.toml is merged by its lines (only jk's table goes in or out; comments and order
 // stay). Every JSON file is merged: jk's keys only, the rest kept in order, rewritten only when that

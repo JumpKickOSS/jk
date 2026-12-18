@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/agents"
-	"jumpkick.build/jk/internal/cli/output"
 )
 
 func TestAgentHookHosts(t *testing.T) {
@@ -59,55 +58,6 @@ func TestAgentsGlobalAndPresent(t *testing.T) {
 	h = newHarness(t, map[string]string{})
 	if code := h.run("agents", "--global"); code == 0 || len(h.d.setups) != 0 {
 		t.Errorf("--global without HOME: exit %d, setups %v", code, h.d.setups)
-	}
-}
-
-// After an update the new jk re-applies each recorded wiring that still exists, in its mode.
-func TestAgentsReapply(t *testing.T) {
-	h := newHarness(t, map[string]string{})
-	proj, home := t.TempDir(), t.TempDir()
-	var rec agents.Record
-	rec.Note(false, proj, agents.All, []string{".codex"})
-	rec.Note(false, filepath.Join(proj, "gone"), agents.Detect, nil)
-	rec.Note(true, home, agents.Detect, nil)
-	if err := rec.Save(filepath.Join(h.c.jkHome(), agents.RecordFile)); err != nil {
-		t.Fatal(err)
-	}
-	if code := h.run("agents", "--reapply"); code != 0 {
-		t.Fatalf("exit %d: %s%s", code, h.out.String(), h.err.String())
-	}
-	if len(h.d.setups) != 2 {
-		t.Fatalf("setups %+v", h.d.setups)
-	}
-	if s := h.d.setups[0]; s.Dir != proj || s.Mode != "all" || s.Global || s.Remove {
-		t.Errorf("project %+v", s)
-	}
-	if s := h.d.setups[1]; !s.Global || s.Home != home || s.Mode != "detect" {
-		t.Errorf("home %+v", s)
-	}
-	if !strings.Contains(h.out.String(), "re-applied the wiring of 2 place(s)") {
-		t.Errorf("out %s", h.out.String())
-	}
-
-	// jk self update hands the re-application to the jk it installed.
-	var ran []string
-	h.c.runUpdated = func(_ context.Context, exe string, argv []string) ([]byte, error) {
-		ran = append([]string{exe}, argv...)
-		return []byte("re-applied\n"), nil
-	}
-	con := h.c.console(output.Decision{})
-	h.c.reapplyAgents(context.Background(), con, "/new/jk", false)
-	con.Close()
-	if !slices.Equal(ran, []string{"/new/jk", "agents", "--reapply", "--no-ansi"}) {
-		t.Errorf("ran %v", ran)
-	}
-	// Nothing recorded, nothing runs.
-	ran = nil
-	h2 := newHarness(t, nil)
-	h2.c.runUpdated = h.c.runUpdated
-	h2.c.reapplyAgents(context.Background(), h2.c.console(output.Decision{}), "/new/jk", false)
-	if ran != nil {
-		t.Errorf("ran %v with no record", ran)
 	}
 }
 

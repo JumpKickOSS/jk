@@ -233,7 +233,9 @@ func (r *Run) settleOutcome(t Theme, verb string, byUser bool) settlement {
 	if len(failed) == 0 && o.Error != nil {
 		return settlement{FailedTo(t, r.Title, o.Error.Message), codeExit(rpc.Code(o.Error.Code))}
 	}
-	subject := verb
+	// The failure names what failed: a member, a count of them, else the project (a job that
+	// failed before any member ran), never the verb again ("Failed to build build").
+	subject := "project"
 	switch {
 	case len(failed) == 1:
 		subject = r.memberName(failed[0])

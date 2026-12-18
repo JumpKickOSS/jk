@@ -57,7 +57,10 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 		return out, nil
 	}
 	b := &binder{p: p, offline: offline, requests: requests, on: func(string) {}}
-	ls, locks, modes := readLockState(w, false)
+	ls, locks, modes := readLockState(w, false, "")
+	if err := ls.refusal(p.cfg.Version); err != nil {
+		return nil, err
+	}
 	if ls.lock != nil {
 		b.pins = ls.lock.Toolchains
 	}
@@ -96,11 +99,9 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 	for _, d := range plan.Diagnostics {
 		out.diags = append(out.diags, d.Diagnostic)
 	}
-	if wrote, err := ls.write(plan); err != nil {
-		out.diags = append(out.diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
-	} else {
-		out.wrote = wrote
-	}
+	// The IDE sync writes the sections it resolved, never the form: no person's command asked
+	// for the project's files, and nothing says whether it runs where jk may write them.
+	out.wrote = p.settleLock(ctx, w.Root, ls, plan, false, func(d protocol.Diagnostic) { out.diags = append(out.diags, d) }, func() {})
 	p.layDown(ctx, plan, offline, out)
 	return out, nil
 }
@@ -132,7 +133,7 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 			}
 			w = w2
 			if req.Locks != nil {
-				_, req.Locks, req.ResolveModes = readLockState(w, false)
+				_, req.Locks, req.ResolveModes = readLockState(w, false, "")
 			}
 		}
 		members, _, err2 := packMembers(w, withIncluded(w, w.Graph().Closure(append(ids, pe.Missing...))), func(protocol.JobEvent) {})
@@ -336,7 +337,7 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 		}
 		params.Lock = s.plan.Locks[pk]
 		if len(params.Lock) == 0 {
-			_, locks, _ := readLockState(s.w, false)
+			_, locks, _ := readLockState(s.w, false, "")
 			params.Lock = locks[pk]
 		}
 		params.Toolchains = nil

@@ -20,6 +20,7 @@ import (
 
 func sampleLock() *Lock {
 	return &Lock{
+		Form:   1,
 		Inputs: map[string]string{"java": "sha256:" + strings.Repeat("a", 64), "core": "sha256:" + strings.Repeat("b", 64)},
 		Toolchains: []ToolchainPin{
 			{Kind: "node", Toolchain: "toolchain:node:24.21.0", Version: "24.21.0", Request: "24", Members: []string{"web"}},
@@ -43,6 +44,7 @@ func TestLockRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `# jk-lock.toml: written by jk. Edit jk.toml and run jk lock instead of editing this file.
+form = 1
 
 [inputs]
 core = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -195,12 +197,14 @@ func TestLockRefusals(t *testing.T) {
 	parse := []struct {
 		name, src, want string
 	}{
-		{"unknown top", "jdk = \"x\"\n", "jk-lock.toml:1:1: unknown top-level key `jdk` in jk-lock.toml (expected inputs, toolchain, source, pack); it was written by another version of jk: run jk lock"},
+		{"unknown top", "jdk = \"x\"\n", "jk-lock.toml:1:1: unknown top-level key `jdk` in jk-lock.toml (expected form, inputs, toolchain, source, pack); it was written by another version of jk: run jk lock"},
 		{"pin without token", "[[toolchain]]\nkind = \"jdk\"\n", "jk-lock.toml:1:3: [[toolchain]] is missing required key `toolchain`"},
 		{"pin unknown key", "[[toolchain]]\nkind = \"jdk\"\ntoolchain = \"toolchain:jdk:x\"\nhome = \"/opt\"\n", "jk-lock.toml:4:1: [[toolchain]] unknown key `home` — expected one of: kind, toolchain, vendor, version, request, exact, members, download"},
 		{"bad digest", "[inputs]\njava = \"md5\"\n", "jk-lock.toml:2:1: inputs.java must be a digest (sha256:<hex>)"},
 		{"download needs digest", "[[toolchain]]\nkind = \"go\"\ntoolchain = \"toolchain:go:1.25\"\n[[toolchain.download]]\nplatform = \"linux/amd64\"\nurl = \"u\"\n", "jk-lock.toml:4:13: [[toolchain.download]] needs platform, url and digest"},
 		{"exact not a boolean", "[[toolchain]]\nkind = \"go\"\ntoolchain = \"toolchain:go:1.25\"\nexact = \"yes\"\n", "jk-lock.toml:4:1: [[toolchain]] exact must be a boolean"},
+		{"form not a number", "form = \"1\"\n", "jk-lock.toml:1:1: `form` must be a whole number from 1"},
+		{"form zero", "form = 0\n", "jk-lock.toml:1:1: `form` must be a whole number from 1"},
 		{"pack not a table", "pack = 1\n", "jk-lock.toml:1:1: `pack` must be a table of pack sections: [pack.<id>]"},
 		{"source unknown key", "[[source]]\nname = \"lib\"\nbranch = \"main\"\n", "jk-lock.toml:3:1: [[source]] unknown key `branch` — expected one of: name, git, ref, path, commit, tree"},
 		{"source without commit", "[[source]]\nname = \"lib\"\ngit = \"u\"\nref = \"tag:v1\"\ntree = \"t\"\n", "jk-lock.toml:1:3: [[source]] is missing required key `commit`"},
@@ -450,5 +454,82 @@ func TestParseLockIsLinear(t *testing.T) {
 	t.Logf("%d bytes: %v; %d bytes: %v", len(small), ts, len(large), tl)
 	if tl > 9*ts {
 		t.Fatalf("four times the lock took %.1f times as long (linear is about 4, the old quadratic index 16)", float64(tl)/float64(ts))
+	}
+}
+
+func TestReadForm(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		name, text string
+		form       int
+		exists     bool
+	}{
+		{"missing", "", 0, false},
+		{"this jk's", lockHeader + "form = 1\n\n[inputs]\n", 1, true},
+		{"spaces and a later form", "# c\n\n  form   =   7  \n", 7, true},
+		{"none before the first table", lockHeader + "\n[inputs]\nform = 3\n", 0, true},
+		{"none at all (a lock before forms)", lockHeader + "\n[pack.java]\n", 0, true},
+		{"another tool's keys first", "version = 1\ngenerated-by = \"jk 0.60.0\"\nform = 2\n", 2, true},
+		{"not a number", "form = \"2\"\n", 0, true},
+		{"empty", "", 0, true},
+		{"no line end", "form = 4", 4, true},
+		{"CRLF", "# h\r\nform = 2\r\n", 2, true},
+		{"inside a merge's conflict", "# h\n<<<<<<< HEAD\nform = 2\n=======\nform = 3\n>>>>>>> other\n", 0, true},
+		{"a conflict past the form line", "# h\nform = 2\n<<<<<<< HEAD\n", 2, true},
+		{"past the head (comments longer than it)", "# h\n" + strings.Repeat("# padding padding padding padding padding padding\n", 40) + "form = 2\n", 2, true},
+		{"a line cut by the head's end is read whole", strings.Repeat("#", formHead-8) + "\nform = 12\n", 12, true},
+	} {
+		file := filepath.Join(dir, strings.ReplaceAll(c.name, " ", "-")+".toml")
+		if c.exists {
+			if err := os.WriteFile(file, []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		form, exists, err := ReadForm(file)
+		if err != nil || form != c.form || exists != c.exists {
+			t.Errorf("%s: ReadForm = %d, %v, %v; want %d, %v", c.name, form, exists, err, c.form, c.exists)
+		}
+	}
+	// The encoded lock's form is what ReadForm reads, and what ParseLock reads.
+	l := &Lock{Form: 5}
+	data, err := l.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := ParseLock(LockName, data)
+	if f, _ := FormOf(data, true); err != nil || back.Form != 5 || f != 5 {
+		t.Fatalf("round trip of form 5: %+v %v, FormOf %d:\n%s", back, err, f, data)
+	}
+}
+
+// A lock that does not parse is read for no form; the first line of its problem is the first
+// conflict marker, else the parse error's line. DocumentForm reads a TOML document's form key.
+func TestLockProblemAndDocumentForm(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		line       int
+		bad        string
+		form       int
+		parses     bool
+	}{
+		{"conflict", "# h\nform = 1\n<<<<<<< HEAD\n[inputs]\n=======\n>>>>>>> b\n", 3, "<<<<<<< HEAD", 0, false},
+		{"TOML error", "form = 1\n[inputs\n", 2, "[inputs", 0, false},
+		{"a newer layout", "form = 9\n[brand-new]\nx = 1\n", 3, "x = 1", 9, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ParseLock("jk-lock.toml", []byte(c.text))
+			if err == nil {
+				t.Fatal("parsed")
+			}
+			form, derr := DocumentForm("jk-lock.toml", []byte(c.text))
+			if form != c.form || (derr == nil) != c.parses {
+				t.Errorf("DocumentForm %d, %v", form, derr)
+			}
+			if !c.parses {
+				if line, text := LockProblem([]byte(c.text), err); line != c.line || text != c.bad {
+					t.Errorf("LockProblem %d %q, want %d %q", line, text, c.line, c.bad)
+				}
+			}
+		})
 	}
 }

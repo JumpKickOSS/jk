@@ -1,6 +1,8 @@
 package agents
 
 import (
+	"jumpkick.build/jk/internal/release"
+
 	"encoding/json"
 	"fmt"
 	"os"
@@ -406,5 +408,137 @@ func TestClaudePermissionsAreNarrow(t *testing.T) {
 	}
 	if got := read(t, root, claudeSettings); got != "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(jk *)\",\n      \"Bash(npm test)\"\n    ],\n    \"ask\": [\n      \"Bash(rm *)\"\n    ]\n  }\n}\n" {
 		t.Errorf("after remove:\n%s", got)
+	}
+}
+
+// The begin marker names the wiring's form; one without a form is of none, and any form's marker is
+// jk's section: SyncGuide rewrites it to this jk's, and RefreshGuide (a build's) only a section
+// already of this jk's form.
+func TestGuideForm(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		form  int
+		wired bool
+	}{
+		{"# x\n\n" + Begin + "\n" + End + "\n", release.Form, true},
+		{"<!-- BEGIN:jumpkick -->\n" + End, 0, true},
+		{"<!-- BEGIN:jumpkick form=7 -->\r\n" + End, 7, true},
+		{"<!-- BEGIN:jumpkick form=x -->", 0, true},
+		{"<!-- BEGIN:jumpkickers -->", 0, false},
+		{"<!-- BEGIN:jumpkick form=3", 0, false},
+		{"# no marker\n", 0, false},
+	} {
+		if form, wired := GuideForm(c.text); form != c.form || wired != c.wired {
+			t.Errorf("GuideForm(%q) = %d, %v; want %d, %v", c.text, form, wired, c.form, c.wired)
+		}
+	}
+	root := t.TempDir()
+	old := "# x\n\n<!-- BEGIN:jumpkick -->\nold\n" + End + "\n\nmine\n"
+	if err := os.WriteFile(filepath.Join(root, GuideFile), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := RefreshGuide(root, "new\n"); err != nil || c != Unchanged {
+		t.Fatalf("RefreshGuide of an older form: %v %v", c, err)
+	}
+	if c, err := SyncGuide(root, "new\n"); err != nil || c != Updated {
+		t.Fatalf("SyncGuide of an older form: %v %v", c, err)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, GuideFile))
+	if want := "# x\n\n" + Begin + "\nnew\n" + End + "\n\nmine\n"; string(b) != want {
+		t.Fatalf("got\n%s\nwant\n%s", b, want)
+	}
+	if form, _ := ReadGuideForm(root); form != release.Form {
+		t.Fatalf("form %d after SyncGuide", form)
+	}
+	if c, err := RefreshGuide(root, "newer\n"); err != nil || c != Updated {
+		t.Fatalf("RefreshGuide of this form: %v %v", c, err)
+	}
+}
+
+// Regenerate rewrites only what is jk's already (docs/design/project-form.md): the section, and
+// every file of an agent one of whose files holds jk's entry, a deleted one written again, a
+// person's own entries kept; a directory or a file of another agent with nothing of jk's in it is
+// no consent; a file that cannot be written leaves every file as it was.
+func TestRegenerate(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Install(root, Options{Mode: None, Caps: Caps{Rename: true}}); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, text string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guide, _ := os.ReadFile(filepath.Join(root, GuideFile))
+	write(GuideFile, strings.Replace(string(guide), Begin, BeginPrefix+" -->", 1)+"my own note\n")
+	write(claudeMD, "@AGENTS.md\n")
+	write(mcpJSON, `{"mcpServers": {"other": {"command": "x"}}}`+"\n") // jk's entry deleted, a person's kept
+	if err := os.Remove(filepath.Join(root, claudeSettings)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	write(".vscode/settings.json", "{}\n")
+	write(".cursor/rules/mine.mdc", "mine\n")
+	if got := WiredHosts(root); !slices.Equal(got, []string{Claude}) {
+		t.Fatalf("WiredHosts = %v, want claude alone", got)
+	}
+	r, err := Regenerate(root, Caps{Rename: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, c := range r.Changes {
+		files = append(files, c.File)
+	}
+	if !slices.Equal(files, []string{GuideFile, claudeMD}) && !slices.Equal(files, []string{GuideFile}) {
+		t.Errorf("changes %v, want AGENTS.md (and CLAUDE.md) alone", files)
+	}
+	// What holds nothing of jk's is not jk's to write: a file whose entry a person took out, a
+	// deleted file, another agent's directory. jk agents writes them.
+	for _, not := range []string{vscodeMCP, cursorMCP, cursorRulesF, claudeSettings} {
+		if exists(root, not) {
+			t.Errorf("%s was created", not)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(root, mcpJSON))
+	if string(b) != `{"mcpServers": {"other": {"command": "x"}}}`+"\n" {
+		t.Errorf(".mcp.json was written:\n%s", b)
+	}
+	b, _ = os.ReadFile(filepath.Join(root, GuideFile))
+	if form, _ := GuideForm(string(b)); form != release.Form || !strings.Contains(string(b), "my own note") {
+		t.Errorf("AGENTS.md:\n%s", b)
+	}
+
+	// A read-only AGENTS.md: an error naming it, nothing written.
+	write(GuideFile, strings.Replace(string(b), Begin, BeginPrefix+" -->", 1))
+	if err := os.Remove(filepath.Join(root, mcpJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, GuideFile), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(filepath.Join(root, GuideFile), 0o644)
+	if fh, err := os.OpenFile(filepath.Join(root, GuideFile), os.O_WRONLY, 0); err == nil {
+		fh.Close()
+		t.Skip("this user writes read-only files (an administrator)")
+	}
+	if _, err := Regenerate(root, Caps{Rename: true}, nil); err == nil || !strings.Contains(err.Error(), GuideFile) {
+		t.Fatalf("read-only AGENTS.md: %v", err)
+	}
+	if exists(root, mcpJSON) {
+		t.Errorf(".mcp.json was written beside a read-only AGENTS.md")
+	}
+
+	// No section of jk's: nothing is jk's to rewrite.
+	bare := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bare, GuideFile), []byte("# mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Regenerate(bare, Caps{}, nil); err != nil || len(r.Changes) > 0 {
+		t.Fatalf("a bare AGENTS.md: %+v %v", r.Changes, err)
 	}
 }
