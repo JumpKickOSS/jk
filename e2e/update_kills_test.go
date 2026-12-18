@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,14 +50,23 @@ func coherentAfterKill(t *testing.T, h *updateHome, dir string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0"), h.jk, "--version")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Sprintf("jk --version: %v (%q)", err, out)
 	}
 	got := strings.TrimPrefix(strings.TrimSpace(string(out)), "jk ")
 	st := release.State(h.e.home)
+	// What a failure names: the last holder of the activation lock, and whether it is held now.
+	holder, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "activation.holder"))
+	held := "held"
+	if un, ok, err := cas.TryLockFile(filepath.Join(h.e.home, "versions", "activation.lock")); err == nil && ok {
+		un()
+		held = "free"
+	}
 	if st.Current != got {
-		return fmt.Sprintf("bin says %s, current says %s", got, st.Current)
+		return fmt.Sprintf("bin says %s, current says %s (last holder %q, the lock %s; %q)", got, st.Current, strings.TrimSpace(string(holder)), held, stderr.String())
 	}
 	a, _ := os.ReadFile(filepath.Join(h.e.home, "bin", "jk"))
 	b, _ := os.ReadFile(filepath.Join(h.e.home, "versions", got, "bin", "jk"))
@@ -66,7 +74,7 @@ func coherentAfterKill(t *testing.T, h *updateHome, dir string) string {
 		return "bin/jk differs from versions/" + got + "/bin/jk"
 	}
 	if fileExists(filepath.Join(h.e.home, "versions", "activating")) {
-		return "record left after a jk ran"
+		return fmt.Sprintf("record left after a jk ran (last holder %q, the lock %s; %q)", strings.TrimSpace(string(holder)), held, stderr.String())
 	}
 	if l, err := os.Readlink(filepath.Join(h.e.home, "bin", "jkx")); err != nil || l != "jk" {
 		return fmt.Sprintf("jkx: %v %q", err, l)
@@ -92,16 +100,13 @@ func leftTemporaries(h *updateHome) []string {
 // killGroup kills cmd's whole process group and waits until none of it is left: a jk the shell
 // started may still be dying (and holding the activation lock) when the shell has been reaped, and
 // the next jk would then rightly run as the binary it is without recovering.
-// gone waits until pid is no process, or a zombie (whose locks its exit released), up to limit.
+// gone waits until pid is no process at all, up to limit. A zombie is not enough: a killed
+// process's leader turns zombie while its other threads still exit, and its open files (the
+// activation lock among them) are released only when the last one has.
 func gone(pid int, limit time.Duration) bool {
 	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if syscall.Kill(pid, 0) == syscall.ESRCH {
 			return true
-		}
-		if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
-			if i := bytes.LastIndexByte(b, ')'); i > 0 && i+2 < len(b) && b[i+2] == 'Z' {
-				return true
-			}
 		}
 	}
 	return false
