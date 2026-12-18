@@ -88,7 +88,7 @@ func TestUpdateIndex(t *testing.T) {
 }
 
 // VerifyPointers checks LATEST and, when served, the index: signed by a trusted key, not issued in
-// the future, and not withdrawing LATEST's version.
+// the future, naming LATEST's version by a release line, and not withdrawing it.
 func TestVerifyPointers(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
@@ -123,7 +123,8 @@ func TestVerifyPointers(t *testing.T) {
 		hasIndex    bool
 	}{
 		{"no index", "", priv, "", false},
-		{"an index", "issued 100\nform 1 0.74.1 live\n", priv, "", true},
+		{"an index", "issued 100\nform 1 0.74.1 live\nrelease 0.74.1 1 1\n", priv, "", true},
+		{"no release line for LATEST", "issued 100\nform 1 0.74.0 live\nrelease 0.74.0 1 1\n", priv, "no release line", false},
 		{"withdraws LATEST", "issued 100\nwithdrawn 0.74.1 0.74.2\n", priv, "withdraws", false},
 		{"another key", "issued 100\n", other, "trusted", false},
 		{"from the future", future, priv, "future", false},

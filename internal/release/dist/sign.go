@@ -187,7 +187,9 @@ func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys,
 }
 
 // VerifyPointers checks what moves on a site: LATEST's signature and issue time, and the release
-// index's when the site serves one (nil when it does not), which must not withdraw LATEST's version.
+// index's when the site serves one (nil when it does not), which must name LATEST's version by a
+// release line (a jk refuses an index that does not name its own release, and the installers
+// install LATEST's) and must not withdraw it.
 func VerifyPointers(ctx context.Context, get Fetcher, keys release.Keys) (release.Latest, *release.Index, error) {
 	var pl release.Latest
 	if len(keys) == 0 {
@@ -221,6 +223,9 @@ func VerifyPointers(ctx context.Context, get Fetcher, keys release.Keys) (releas
 	}
 	if s, w := ix.Successor(pl.Version); w {
 		return pl, nil, fmt.Errorf("latest/LATEST names %s, which %s withdraws (for %s)", pl.Version, release.IndexFile, s)
+	}
+	if !slices.ContainsFunc(ix.Releases, func(r release.Release) bool { return r.Version == pl.Version }) {
+		return pl, nil, fmt.Errorf("latest/LATEST names %s, for which %s has no release line: the jk it installs would refuse that index", pl.Version, release.IndexFile)
 	}
 	return pl, ix, nil
 }
