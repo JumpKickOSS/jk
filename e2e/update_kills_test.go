@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,6 +92,21 @@ func leftTemporaries(h *updateHome) []string {
 // killGroup kills cmd's whole process group and waits until none of it is left: a jk the shell
 // started may still be dying (and holding the activation lock) when the shell has been reaped, and
 // the next jk would then rightly run as the binary it is without recovering.
+// gone waits until pid is no process, or a zombie (whose locks its exit released), up to limit.
+func gone(pid int, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			return true
+		}
+		if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+			if i := bytes.LastIndexByte(b, ')'); i > 0 && i+2 < len(b) && b[i+2] == 'Z' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func killGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = cmd.Wait()
@@ -546,9 +562,11 @@ func TestKillDaemonSwap(t *testing.T) {
 		time.Sleep(time.Duration(rand.Int64N(int64(1500 * time.Millisecond))))
 		if pid > 0 {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
-		for k := 0; k < 50 && pid > 0 && syscall.Kill(pid, 0) == nil; k++ {
-			time.Sleep(20 * time.Millisecond)
+			// Gone, not only signalled: a daemon still dying holds the activation lock, and the next
+			// jk rightly leaves the record to a later one.
+			if !gone(pid, time.Minute) {
+				t.Fatalf("round %d: the daemon %d outlived SIGKILL by a minute", i, pid)
+			}
 		}
 		if p := coherentAfterKill(t, h, dir); p != "" {
 			problems[p]++
