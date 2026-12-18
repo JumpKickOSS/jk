@@ -27,3 +27,8 @@ func catchBrokenPipe() (stop func()) {
 	signal.Notify(ch, syscall.SIGPIPE)
 	return func() { signal.Stop(ch) }
 }
+
+// rerunAs replaces this process with exe given argv (argv[0] kept), its environment as it is.
+func rerunAs(exe string, argv []string) error {
+	return syscall.Exec(exe, argv, os.Environ())
+}

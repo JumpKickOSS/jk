@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -215,8 +216,21 @@ func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {
 	if !ok {
 		return code
 	}
+	// The home's installed versions go by the same retention: by use (release.Retain).
+	// Only in the home this jk is installed in (release.Own).
+	var gone []release.InstalledVersion
+	var rerr error
+	if !c.own.IsZero() {
+		gone, rerr = release.Retain(c.own, release.RetainOptions{Running: []string{version}, Unmanaged: true}, inv.IsSet("dry-run"))
+	}
 	if d.Machine {
 		_ = output.NewPrinter(c.stdout).EmitObject("cache-clean", r)
+		for _, v := range gone {
+			_ = output.NewPrinter(c.stdout).Emit("version-removed", output.F("version", v.Version), output.F("why", v.Gone), output.F("dryRun", inv.IsSet("dry-run")))
+		}
+		if rerr != nil {
+			con.Warn("Cache", rerr.Error())
+		}
 		return tui.ExitOK
 	}
 	t := con.OutTheme()
@@ -225,6 +239,16 @@ func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {
 		msg = fmt.Sprintf("Dry run: would reclaim %s", tui.Size(r.Freed))
 	}
 	con.Out(tui.Chip(t, tui.IconCheck, tui.OK, "Cache", msg))
+	for _, v := range gone {
+		verb := "Removed"
+		if inv.IsSet("dry-run") {
+			verb = "Would remove"
+		}
+		con.Out(t.Dim(fmt.Sprintf("%s jk %s (%s)", verb, v.Version, v.Gone)))
+	}
+	if rerr != nil {
+		con.Warn("Cache", rerr.Error())
+	}
 	con.Hint(r.Notes...)
 	return tui.ExitOK
 }

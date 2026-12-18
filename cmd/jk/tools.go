@@ -645,6 +645,8 @@ func (c *client) cmdMcp(ctx context.Context, inv *args.Invocation) int {
 	if in == nil {
 		in = os.Stdin
 	}
+	// From here the relay has read from its agent: a stale jk can no longer run itself again.
+	c.relaying = true
 	err = mcpbridge.Run(ctx, mcpbridge.Config{
 		In: in, Out: c.stdout, Err: c.stderr, Project: project, Env: envMap(c.environ()), Tools: inv.Values("tools"),
 		Discover: func(ctx context.Context) (mcpbridge.Endpoint, error) { return c.mcpEndpoint(ctx) },

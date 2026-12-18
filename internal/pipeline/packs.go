@@ -104,7 +104,7 @@ func (p *Pipeline) absentPack(id string) string {
 		}
 	}
 	if slices.Contains(release.ShippedPacks(), id) {
-		return fmt.Sprintf("the %s pack is not installed (%s has no %s); `jk self update %s` installs this jk's release, its packs with it",
+		return fmt.Sprintf("the %s pack is not installed (%s has no %s); `jk self update %s` installs this jk's release, its packs with it (the installer, for a jk outside a home)",
 			id, p.cfg.Home, filepath.Join("packs", id), p.cfg.Version)
 	}
 	return ""

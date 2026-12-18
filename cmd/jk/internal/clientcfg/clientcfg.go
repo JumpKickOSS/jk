@@ -49,7 +49,10 @@ type Key struct {
 	Default string
 	// Root keys live at the top of the user file, not in [config], and no project sets them.
 	Root bool
-	Help string
+	// Machine keys are in the user file's [config] only: a project's is not taken (the daemon
+	// refuses it at its line).
+	Machine bool
+	Help    string
 }
 
 // Keys are every setting the client reads, in the order `jk config` lists them.
@@ -67,6 +70,7 @@ var Keys = []Key{
 	{Name: "force", Env: []string{"JK_FORCE"}, Flag: "force", Default: "false", Help: "Redo work and re-fetch deps"},
 	{Name: "toolchain-download", Env: []string{"JK_TOOLCHAIN_DOWNLOAD"}, Default: "true", Help: "Download a toolchain a harness's host needs on first use"},
 	{Name: "dir", Flag: "dir", Default: "", Help: "Default for -C/--dir"},
+	{Name: "auto-update", Env: []string{"JK_AUTO_UPDATE"}, Default: "true", Machine: true, Help: "Update jk in the background (false for CI and offline machines)"},
 	{Name: "nerd-font", Env: []string{"JK_NERD_FONT", "NERD_FONT"}, Choices: []string{"auto", "on", "off", "wedge", "pill"}, Default: "auto", Root: true, Help: "Nerd Font glyphs"},
 }
 
@@ -194,7 +198,7 @@ func (f *Files) read(path string, origin Origin) bool {
 	}
 	for name, raw := range doc.Config {
 		k, ok := KeyNamed(name)
-		if !ok || k.Root {
+		if !ok || k.Root || k.Machine && origin != OriginUser {
 			f.Unknown = append(f.Unknown, path+": config."+name)
 			continue
 		}

@@ -38,6 +38,7 @@ import (
 	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/transport"
 )
@@ -102,7 +103,41 @@ func newClient() *client {
 		stops:      stopSignals,
 		pipes:      catchBrokenPipe,
 	}
-	c.dial = c.progressDial(dialDaemon)
+	c.dial = c.homeDial(c.trialDial(c.progressDial(dialDaemon)))
+	c.rerun = rerunAs
+	if os.Getenv(staleReexecEnv) != "" {
+		// Run again as the home's current version (homeDial): never again, and nothing it starts
+		// inherits the mark.
+		c.reexeced = true
+		_ = os.Unsetenv(staleReexecEnv)
+	}
+	// An activation a kill or a failure left half done is finished or undone before anything else
+	// (only tried: while another holds the lock, this jk runs as the binary it is). The jk that
+	// finished one runs again as the version now current, which says why it is what it is.
+	// A person's own activation (jk self update, rollback, activate) supersedes such a record under
+	// the lock instead: what it asks for wins.
+	// All of it only in the home this jk is installed in (release.Own): a jk whose JK_HOME names
+	// another home acts on nothing of that home's versions, and runs as the binary it is.
+	if exe, err := executable(); err != nil {
+		c.ownWhy = err.Error()
+	} else if c.own, err = release.Own(c.jkHome(), exe); err != nil {
+		c.ownWhy = err.Error()
+	}
+	if !explicitActivation(os.Args[1:]) {
+		if r, err := release.Recover(c.own); err == nil {
+			c.recovered = r.Warning
+			if r.Done && c.stale() {
+				term.Shutdown()
+				_ = os.Setenv(staleReexecEnv, version)
+				_ = c.rerun(homeExe(c.own), os.Args)
+			}
+		} else {
+			c.recovered = err.Error()
+		}
+	}
+	if c.trial = readSelfTrial(c.own); c.trial != nil {
+		c.trial.rerun = rerunAs
+	}
 	return c
 }
 
@@ -128,4 +163,20 @@ func stopSignals() (<-chan os.Signal, func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, sig)
 	return ch, func() { signal.Stop(ch) }
+}
+
+// explicitActivation says argv is a verb that makes a version current by the person's word: jk
+// self update, self rollback or self activate (the installers'). Their own activation supersedes a
+// record an interrupted one left, so the client's start does not finish that record first.
+func explicitActivation(argv []string) bool {
+	var words []string
+	for _, a := range argv {
+		if !strings.HasPrefix(a, "-") {
+			words = append(words, a)
+		}
+		if len(words) == 2 {
+			break
+		}
+	}
+	return len(words) == 2 && words[0] == "self" && (words[1] == "update" || words[1] == "rollback" || words[1] == "activate")
 }

@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"jumpkick.build/jk/protocol"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
@@ -18,37 +20,128 @@ import (
 // release or a version, roll back to the one before, say which is installed.
 
 func (c *client) selfCommand() *args.Command {
-	status := &args.Command{Name: "status", Help: "Which version is installed, and the one rollback returns to", OutputFormats: machineFormats, Run: c.cmdSelfStatus}
+	status := &args.Command{Name: "status", Help: "Which version is installed, the rollback target, the background update and every installed version", OutputFormats: machineFormats, Run: c.cmdSelfStatus}
 	return &args.Command{
 		Name: "self", Help: "Update jk itself, or roll it back (update, rollback, status)",
 		Subcommands: []*args.Command{
 			{Name: "update", Aliases: []string{"upgrade"}, Help: "Install the latest release (or a version), verified, and restart the daemon",
 				OutputFormats: machineFormats,
 				Params:        []args.Param{{Name: "version", Help: "The version (default: the latest)", Arity: args.ZeroOrOne}},
-				Options: []args.Opt{args.Flag("Only say whether a newer release exists", "-c", "--check"),
-					args.Flag("Install the release into the home's bin even when this jk belongs to a package manager", "--into-home")},
-				Run: c.cmdSelfUpdate},
-			{Name: "rollback", Help: "Make the version before the last update current again", OutputFormats: machineFormats, Run: c.cmdSelfRollback},
+				Options:       []args.Opt{args.Flag("Only say whether a newer release exists", "-c", "--check")},
+				Run:           c.cmdSelfUpdate},
+			{Name: "rollback", Help: "Make the version before the last update current again (the background update skips the one left)", OutputFormats: machineFormats, Run: c.cmdSelfRollback},
 			status,
+			{Name: "activate", Hidden: true, Help: "Make an unpacked version current (the installers' last step)",
+				Params: []args.Param{{Name: "version", Help: "The version under <home>/versions", Arity: args.One}},
+				Run:    c.cmdSelfActivate},
 		},
 		Default: status,
 	}
 }
 
-func (c *client) releaseConfig() (release.Config, error) {
+// releaseConfig is what a person's jk self update fetches from and trusts: the home's site and
+// keys (release.HomeRelease), with JK_RELEASES_URL and JK_RELEASE_KEYS over them (a person typed
+// the command). note names a site or a key that is not the default, for one line.
+func (c *client) releaseConfig() (cfg release.Config, note string, err error) {
 	env := c.envLookup()
-	keys, err := release.TrustedKeys(c.jkHome(), env)
+	home := c.jkHome()
+	keys, err := release.TrustedKeys(home, env)
 	if err != nil {
-		return release.Config{}, err
+		return release.Config{}, "", err
 	}
-	return release.Config{Home: c.owned(), Base: env("JK_RELEASES_URL"), Keys: keys, Installed: c.installedVersion()}, nil
+	site, homeKeys, err := release.HomeRelease(home)
+	if err != nil {
+		return release.Config{}, "", err
+	}
+	var said []string
+	if u := env("JK_RELEASES_URL"); u != "" {
+		site = u
+		said = append(said, "from "+u+" (JK_RELEASES_URL)")
+	} else if site != release.DefaultBase {
+		said = append(said, "from "+site+" ([release] site)")
+	}
+	if k := keysNote(keys, homeKeys); k != "" {
+		said = append(said, k)
+	}
+	return release.Config{Home: c.own, Base: site, Keys: keys, Installed: c.installedVersion(), Wait: c.lockWait(nil)}, strings.Join(said, ", "), nil
 }
 
-// owned is the home this jk may change: the one it is installed in, or none.
-func (c *client) owned() release.Owned {
-	exe, _ := os.Executable()
-	o, _ := release.Own(c.jkHome(), exe)
-	return o
+// keysNote names the release keys in force that are not built in ("" none): those of
+// JK_RELEASE_KEYS beside the home's, and the home's [release] trusted-keys.
+func keysNote(keys, homeKeys release.Keys) string {
+	var said []string
+	if extra := len(keys) - len(homeKeys); extra > 0 {
+		said = append(said, fmt.Sprintf("trusting %d key(s) of JK_RELEASE_KEYS", extra))
+	}
+	if built, _ := release.ParseKeys(release.BuiltinKeys); len(homeKeys) > len(built) {
+		said = append(said, fmt.Sprintf("trusting %d key(s) of [release] trusted-keys", len(homeKeys)-len(built)))
+	}
+	return strings.Join(said, ", ")
+}
+
+// trustedKeys are the keys a person's verb verifies an installed version with (the built-in, the
+// home's and JK_RELEASE_KEYS), saying through con, as a warning, which of them are not built in:
+// a person must know whose signature made a version current.
+func (c *client) trustedKeys(con *tui.Console, verb string) (release.Keys, error) {
+	keys, err := release.TrustedKeys(c.jkHome(), c.envLookup())
+	if err != nil {
+		return nil, err
+	}
+	_, homeKeys, err := release.HomeRelease(c.jkHome())
+	if err != nil {
+		return nil, err
+	}
+	if n := keysNote(keys, homeKeys); n != "" && con != nil {
+		con.Warn(verb, n)
+	}
+	return keys, nil
+}
+
+// lockWait is how a person's verb waits for the home's activation lock: the line saying who holds
+// it, after two seconds, on stderr through con (none when nil, set later by the caller).
+func (c *client) lockWait(con *tui.Console) *release.Wait {
+	w := &release.Wait{}
+	if con != nil {
+		w.Say = func(s string) { con.ErrHint(s) }
+	}
+	return w
+}
+
+// cmdSelfActivate makes version current from its unpacked directory: the installers' last step,
+// so an install takes the activation lock and its record as every activation does, and wins over
+// a record an interrupted one left.
+func (c *client) cmdSelfActivate(_ context.Context, inv *args.Invocation) int {
+	d := c.decide(inv, true)
+	con := c.console(d)
+	defer con.Close()
+	v := strings.TrimPrefix(inv.Positionals()[0], "v")
+	if !release.ValidVersion(v) {
+		return c.fail(con, "Install", fmt.Sprintf("%q is not a release version", v))
+	}
+	own, err := c.ownHome()
+	if err != nil {
+		return c.fail(con, "Install", err.Error())
+	}
+	// The installer verified the release with the keys it was given; the person ran it.
+	keys, err := c.trustedKeys(con, "Install")
+	if err != nil {
+		return c.fail(con, "Install", err.Error())
+	}
+	if err := release.Activate(own, v, c.lockWait(con), keys); err != nil {
+		return c.fail(con, "Install", err.Error())
+	}
+	_ = release.Unrefuse(own, v)
+	return tui.ExitOK
+}
+
+// ownHome is the home this jk may change (release.Own, decided once at start): the home its
+// binary is installed in, when the home named (JK_HOME) is that one. Otherwise an error: a person's
+// update, rollback or activation changes only the home the running binary belongs to.
+func (c *client) ownHome() (release.Owned, error) {
+	if c.own.IsZero() {
+		return release.Owned{}, fmt.Errorf("%s: run the jk installed in that home, or unset JK_HOME (the installer installs into a home)", c.ownWhy)
+	}
+	return c.own, nil
 }
 
 func (c *client) installedVersion() string {
@@ -58,15 +151,63 @@ func (c *client) installedVersion() string {
 	return version
 }
 
-func (c *client) cmdSelfStatus(_ context.Context, inv *args.Invocation) int {
+func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
-	st := release.State(c.jkHome())
+	home := c.jkHome()
+	if _, note, err := c.releaseConfig(); err == nil && note != "" {
+		con.Warn("Status", note)
+	}
+	// What it shows is coherent: a record an interrupted activation left is finished first.
+	if r, err := release.RecoverWaiting(c.own, c.lockWait(con)); err != nil {
+		return c.fail(con, "Status", err.Error())
+	} else if r.Warning != "" {
+		con.Warn("Update", r.Warning)
+	}
+	st := release.State(home)
+	// The rollback target is shown only when jk self rollback would accept it (its files intact and
+	// tied to a signed release).
+	rollTo, rollWhy := st.Previous, ""
+	if rollTo != "" {
+		keys, _ := release.TrustedKeys(home, c.envLookup())
+		if err := release.VerifyInstalled(home, rollTo, keys); err != nil {
+			rollTo, rollWhy = "", err.Error()
+		}
+	}
 	exe, _ := os.Executable()
+	auto := c.autoUpdateInForce(inv, exe)
+	held := c.daemonUpdates(ctx)
+	check := release.LastCheck(home, time.Now())
+	refusals := release.Refusals(home)
+	vs := release.Versions(home, release.RetainOptions{Running: []string{version}})
 	if d.Machine {
-		_ = output.NewPrinter(c.stdout).Emit("self", output.F("version", version), output.F("current", st.Current),
-			output.F("previous", st.Previous), output.F("executable", exe), output.F("home", c.jkHome()))
+		type row struct {
+			Version  string `json:"version"`
+			Form     int    `json:"form,omitempty"`
+			LastUsed int64  `json:"lastUsed,omitempty"`
+			Keep     string `json:"keep,omitempty"`
+			Gone     string `json:"removedBy,omitempty"`
+		}
+		rows := []row{}
+		for _, v := range vs {
+			r := row{Version: v.Version, Form: v.Form, Keep: v.Keep, Gone: v.Gone}
+			if !v.Managed {
+				r.Form = 0
+			}
+			if !v.LastUsed.IsZero() {
+				r.LastUsed = v.LastUsed.UnixMilli()
+			}
+			rows = append(rows, r)
+		}
+		var last any
+		if !check.At.IsZero() {
+			last = map[string]any{"at": check.At.UnixMilli(), "ok": check.OK, "why": check.Why}
+		}
+		_ = output.NewPrinter(c.stdout).Emit("self", output.F("version", version), output.F("form", release.Form), output.F("current", st.Current),
+			output.F("previous", st.Previous), output.F("rollback", rollTo), output.F("rollbackRefused", rollWhy), output.F("staged", release.Staged(home)), output.F("autoUpdate", auto), output.F("daemonUpdates", held),
+			output.F("lastCheck", last), output.F("refused", refusalRows(refusals)), output.F("versions", rows),
+			output.F("executable", exe), output.F("home", home))
 		return tui.ExitOK
 	}
 	t := con.OutTheme()
@@ -74,22 +215,112 @@ func (c *client) cmdSelfStatus(_ context.Context, inv *args.Invocation) int {
 	if cur == "" {
 		cur = "none (this jk was not installed by the installer)"
 	}
-	prev := st.Previous
-	if prev == "" {
+	prev := rollTo
+	switch {
+	case rollWhy != "":
+		prev = "none (jk " + st.Previous + " would be refused: " + rollWhy + ")"
+	case prev == "":
 		prev = "none"
 	}
-	con.Out(tui.DetailRow(t, "Running", version+" at "+exe), tui.DetailRow(t, "Installed", cur), tui.DetailRow(t, "Rollback to", prev),
-		tui.DetailRow(t, "Home", c.jkHome()))
+	lines := []string{tui.DetailRow(t, "Running", version+" at "+exe), tui.DetailRow(t, "Installed", cur), tui.DetailRow(t, "Rollback to", prev)}
+	if s := release.Staged(home); s != "" {
+		lines = append(lines, tui.DetailRow(t, "Staged", s+" (swapped in when no job runs)"))
+	}
+	lines = append(lines, tui.DetailRow(t, "Auto-update", auto))
+	// The daemon's word, unless it is the same as this jk's (one line says why).
+	if held != "" && strings.TrimPrefix(held, "off for this daemon ") != strings.TrimPrefix(auto, "off for this jk ") {
+		lines = append(lines, tui.DetailRow(t, "Daemon", "auto-update "+held))
+	}
+	if !check.At.IsZero() {
+		what := "up to date or staged"
+		if !check.OK {
+			what = "failed: " + check.Why
+		}
+		lines = append(lines, tui.DetailRow(t, "Last check", check.At.Local().Format("2006-01-02 15:04")+", "+what))
+	}
+	for _, r := range refusals {
+		lines = append(lines, tui.DetailRow(t, "Refused", r.Version+" since "+r.At.Local().Format("2006-01-02 15:04")+": "+r.Why))
+	}
+	lines = append(lines, tui.DetailRow(t, "Home", home))
+	if len(vs) > 0 {
+		lines = append(lines, "", "Installed versions:")
+	}
+	for _, v := range vs {
+		form := "-"
+		if v.Managed {
+			form = fmt.Sprintf("form %d", v.Form)
+		}
+		why := v.Keep
+		if why == "" {
+			why = t.Dim("removed at the next cleanup: " + v.Gone)
+		}
+		lines = append(lines, fmt.Sprintf("  %-10s %-7s %s", v.Version, form, why))
+	}
+	con.Out(lines...)
 	return tui.ExitOK
+}
+
+// autoUpdateInForce says whether the background update is on for this jk, and when it is off, what
+// turns it off: the machine's switch (JK_AUTO_UPDATE, [config] auto-update), CI=true, no network,
+// or this jk not being one the update manages.
+func (c *client) autoUpdateInForce(inv *args.Invocation, exe string) string {
+	home := c.jkHome()
+	env := c.envLookup()
+	if !c.boolSetting(inv, "auto-update") {
+		if v := env("JK_AUTO_UPDATE"); v != "" {
+			return "off (JK_AUTO_UPDATE=" + v + ")"
+		}
+		return "off ([config] auto-update in " + filepath.Join(home, "config.toml") + ")"
+	}
+	if why := updatesOffBy(env); why != "" {
+		return "off (" + why + ")"
+	}
+	if c.boolSetting(inv, "offline") {
+		return "off (offline)"
+	}
+	_, keys, _ := release.HomeRelease(home)
+	if why := release.Eligible(home, version, exe, keys); why != "" {
+		return "off for this jk (" + why + ")"
+	}
+	return "on"
+}
+
+// daemonUpdates is the background update as the running daemon holds it (protocol.StatusResult's
+// Updates: its own setting, its starter's, or a connected client's or running job's), "" when no
+// daemon runs. It starts none.
+func (c *client) daemonUpdates(ctx context.Context) string {
+	d, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
+	if err != nil {
+		return ""
+	}
+	defer d.Close()
+	var s protocol.StatusResult
+	if d.Call(ctx, "daemon/status", protocol.StatusParams{}, &s) != nil {
+		return ""
+	}
+	return s.Updates
+}
+
+// refusalRows are the refused versions as -O jsonl carries them.
+func refusalRows(rs []release.Refusal) []map[string]any {
+	out := []map[string]any{}
+	for _, r := range rs {
+		out = append(out, map[string]any{"version": r.Version, "at": r.At.UnixMilli(), "why": r.Why})
+	}
+	return out
 }
 
 func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
-	cfg, err := c.releaseConfig()
+	cfg, note, err := c.releaseConfig()
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
+	}
+	cfg.Wait = c.lockWait(con)
+	if note != "" {
+		con.Warn("Update", note)
 	}
 	if pos := inv.Positionals(); len(pos) == 1 {
 		cfg.Version = strings.TrimPrefix(pos[0], "v")
@@ -111,11 +342,18 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", msg))
 		return tui.ExitOK
 	}
-	if exe, err := os.Executable(); err == nil && !inv.IsSet("into-home") {
+	if cfg.Version != "" && !release.ValidVersion(cfg.Version) {
+		return c.fail(con, "Update", fmt.Sprintf("%q is not a release version", cfg.Version))
+	}
+	if exe, err := os.Executable(); err == nil && release.InstalledHome(exe) == "" {
 		if owner := packageManaged(exe, c.jkHome()); owner != "" {
 			return c.fail(con, "Update", "this jk belongs to a package manager's install ("+owner+"); update it with the package manager "+
-				"(brew upgrade jk, scoop update jk), or --into-home to install the release into "+filepath.Join(c.jkHome(), "bin")+" beside it")
+				"(brew upgrade jk, scoop update jk), or install into a home of its own with the installer")
 		}
+	}
+	own, err := c.ownHome()
+	if err != nil {
+		return c.fail(con, "Update", err.Error())
 	}
 	if cfg.Version == "" {
 		v, err := release.Resolve(ctx, cfg)
@@ -132,6 +370,9 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
 	}
+	// A person's update overrides the background one: what it staged went with the activation, and
+	// a version installed on purpose is no longer refused.
+	_ = release.Unrefuse(own, v)
 	c.updatePackPayloads(ctx, cfg.Base, con, d.Machine, c.boolSetting(inv, "verbose"))
 	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
 	// now (its jobs finish) and the next command starts the new one.
@@ -166,14 +407,23 @@ func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int 
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
-	have := c.installedVersion()
-	keys, err := release.TrustedKeys(c.jkHome(), c.envLookup())
+	own, err := c.ownHome()
 	if err != nil {
 		return c.fail(con, "Rollback", err.Error())
 	}
-	v, err := release.Rollback(c.owned(), nil, keys)
+	have := c.installedVersion()
+	keys, err := c.trustedKeys(con, "Rollback")
 	if err != nil {
 		return c.fail(con, "Rollback", err.Error())
+	}
+	v, err := release.Rollback(own, c.lockWait(con), keys)
+	if err != nil {
+		return c.fail(con, "Rollback", err.Error())
+	}
+	// Left on purpose: the background update does not bring it back (the next release, or jk self
+	// update <version>, does).
+	if have != v {
+		_ = release.Refuse(own, have, "jk self rollback left it", time.Now())
 	}
 	if r := c.stop(ctx, false, con, false); !r.ok {
 		con.Warn("Rollback", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")

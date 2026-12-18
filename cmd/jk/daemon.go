@@ -38,6 +38,10 @@ type DialRequest struct {
 	Spawn bool
 	// Handler serves the daemon's calls (env/ask) and notifications (job/event).
 	Handler rpc.Handler
+	// UpdatesOff is the client's off switch for the background update, said at hello.
+	UpdatesOff string
+	// Exe is the jk a spawned daemon runs from ("" this executable).
+	Exe string
 }
 
 // Dialer connects to the daemon and says hello.

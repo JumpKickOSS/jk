@@ -23,7 +23,14 @@ func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResu
 	if r.Spawn && !osfile.IsElevated() {
 		units, _ = service.ForHost()
 	}
+	var spawnArgs []string
+	if r.UpdatesOff != "" {
+		// A daemon this client starts holds its off switch for its life, not only while it is
+		// connected (a CI's daemon between two of its commands).
+		spawnArgs = []string{"--updates-off", r.UpdatesOff}
+	}
 	conn, hello, err := transport.Dial(ctx, transport.DialOptions{
+		SpawnArgs:    spawnArgs,
 		Home:         home,
 		Start:        startUnit(units, home),
 		Purpose:      r.Purpose,
@@ -32,6 +39,8 @@ func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResu
 		Version:      version,
 		Client:       &protocol.ClientInfo{Name: "jk", PID: os.Getpid()},
 		Capabilities: &protocol.ClientCapabilities{EnvAsk: true},
+		UpdatesOff:   r.UpdatesOff,
+		Exe:          r.Exe,
 	})
 	if err != nil {
 		if errors.Is(err, transport.ErrNoDaemon) {

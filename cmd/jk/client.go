@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"jumpkick.build/jk/internal/release"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +29,27 @@ import (
 // for each piece.
 type client struct {
 	stdout, stderr io.Writer
+	// trial is what <home>/versions/trial says to this invocation (selftrial.go); nil but for the
+	// first invocations after a background update.
+	trial     *selfTrial
+	trialSaid sync.Once
+	// rerun runs this command again with another executable (rerunAs); nil in a test's client.
+	rerun func(exe string, argv []string) error
+	// relaying is set while jk mcp relays: a stale jk then connects without draining (homeDial).
+	relaying bool
+	// reexeced is set in a jk run again as the home's current version; staleChecked and isStale
+	// remember stale's answer.
+	reexeced, staleChecked, isStale bool
+	// recovered is the warning of a record Recover could only remove, said once by sayTrial.
+	recovered string
+	// own is the home this jk may change or act on (release.Own, decided once at start): the home
+	// its binary is installed in, when JK_HOME names it. Zero otherwise (ownWhy says why): then this
+	// jk recovers nothing, reads no trial, runs no home's binary and changes no home.
+	own    release.Owned
+	ownWhy string
+	// updatedNote is the update notice an agent's run said into lines a verdict may replace: the
+	// verdict carries it (once).
+	updatedNote string
 	// lockUpdate is the packages jk update moves (empty: every one); nil for every other verb.
 	lockUpdate []string
 	// stdin is what jk mcp relays from; os.Stdin when nil.
@@ -184,6 +206,16 @@ func (c *client) app() *args.App {
 		d := c.decideWith(globals, false, clientcfg.Files{}, false)
 		a.OutPaint = tui.HelpPainter(tui.ThemeFor(d.Out, d.Nerd))
 		a.ErrPaint = tui.HelpPainter(tui.ThemeFor(d.Err, d.Nerd))
+		// A record an interrupted activation left was cleared at the start: said here, so --help
+		// and --version, which open no console, say it too (once: the verb's console does not).
+		if c.recovered != "" {
+			con := tui.NewConsole(c.stdout, c.stderr, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+			if d.Machine {
+				con.Machine(output.NewPrinter(c.stdout))
+			}
+			con.Warn("Update", c.recovered)
+			c.recovered = ""
+		}
 		// A reader of JSON lines gets a usage error as the error record every verb's failure is
 		// (tui.Console.Fail), on stdout, and no screen on stderr.
 		if flag, _ := globals.Value(args.OutputOption); output.MachineRequested(flag, c.env) {
@@ -277,6 +309,7 @@ func (c *client) consoleOn(d output.Decision, out, errw io.Writer) *tui.Console 
 		con.Quiet()
 	}
 	c.progressFor(d, con)
+	c.sayTrial(con, d, out)
 	return con
 }
 

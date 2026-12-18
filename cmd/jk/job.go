@@ -500,7 +500,13 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 				held.drop()
 				out := c.console(d)
 				out.Script() // the verdict's bytes, as the MCP build tool answers them
-				out.Out(strings.Split(strings.TrimSuffix(text, "\n"), "\n")...)
+				lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+				if c.updatedNote != "" {
+					// The held lines said that jk was updated: the verdict says it in their place.
+					lines = append(lines, c.updatedNote)
+					c.updatedNote = ""
+				}
+				out.Out(lines...)
 				out.Close()
 			}
 		}

@@ -125,7 +125,7 @@ func (c *client) cmdPackInstall(ctx context.Context, inv *args.Invocation) int {
 	if found == nil {
 		msg := fmt.Sprintf("no pack %q on disk (in %v)", id, c.packDirs())
 		if slices.Contains(release.ShippedPacks(), id) {
-			msg += fmt.Sprintf("; `jk self update %s` installs this jk's release, its packs with it", version)
+			msg += fmt.Sprintf("; `jk self update %s` installs this jk's release, its packs with it (the installer, for a jk outside a home)", version)
 		}
 		return c.fail(con, "Pack", msg)
 	}

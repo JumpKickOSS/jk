@@ -745,7 +745,7 @@ func TestAbsentPack(t *testing.T) {
 	p := &Pipeline{cfg: Config{Home: home, Version: "9.9.9", Packs: []string{dirs}},
 		disk: []pack.Descriptor{{Pack: "java"}}}
 	for _, c := range []struct{ id, want string }{
-		{"sql", "the sql pack is not installed (" + home + " has no " + filepath.Join("packs", "sql") + "); `jk self update 9.9.9` installs this jk's release, its packs with it"},
+		{"sql", "the sql pack is not installed (" + home + " has no " + filepath.Join("packs", "sql") + "); `jk self update 9.9.9` installs this jk's release, its packs with it (the installer, for a jk outside a home)"},
 		{"late", "the late pack in " + filepath.Join(dirs, "late") + " came after this daemon started; `jk daemon restart` loads it"},
 		{"java", ""}, // loaded (without a describe file, which its own warning says)
 		{"shiny", ""},
