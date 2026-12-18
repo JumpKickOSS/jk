@@ -3399,7 +3399,7 @@ Done, each run here:
 - **How packs ship and are found.** The Java pack ships inside each archive (about 125 MiB each).
   jkd finds the packs beside its own `bin/`, which is how a Homebrew or Scoop layout is served
   (`TestReleaseShipsJavaPack`: installed, then `jk test` with no `JK_PACKS`, then a package
-  manager's layout). `jk self update` refuses a package-managed jk (`--into-home`).
+  manager's layout). `jk self update` refuses a package-managed jk and names the installer.
 - **CI** (`.github/workflows`, actions pinned by commit, `actionlint` clean):
   - checks and e2e on three OSes;
   - Java pack, slow, network and self-host jobs;
