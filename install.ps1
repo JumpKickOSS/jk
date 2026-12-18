@@ -30,13 +30,16 @@ function Install-Jk {
     $base = if ($env:JK_RELEASES_URL) { $env:JK_RELEASES_URL.TrimEnd('/') } else { 'https://jumpkick.build/releases' }
     $keys = @(("$($env:JK_RELEASE_KEYS),$BuiltinKeys" -split '[,\s]+') | Where-Object { $_ })
     if ($keys.Count -eq 0) { throw 'jk install: no release key is trusted: set JK_RELEASE_KEYS' }
+    $hostOs = if ($onWindows) { 'windows' } elseif ($IsMacOS) { 'darwin' } else { 'linux' }
+    $cpu = try { [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { $env:PROCESSOR_ARCHITECTURE }
+    $hostArch = switch -regex ($cpu) { '^(X64|AMD64)$' { 'amd64' } '^(Arm64|ARM64)$' { 'arm64' } default { '' } }
     if ($env:JK_INSTALL_PLATFORM) {
         $os, $arch = $env:JK_INSTALL_PLATFORM -split '/', 2
         if (-not $arch) { throw "jk install: JK_INSTALL_PLATFORM=$($env:JK_INSTALL_PLATFORM): want <os>/<arch>" }
+        if ($env:JK_INSTALL_WITH) { throw "jk install: JK_INSTALL_WITH installs packs with the installed jk, which runs on its own platform: run jk pack install there" }
     } else {
-        $os = if ($onWindows) { 'windows' } elseif ($IsMacOS) { 'darwin' } else { 'linux' }
-        $cpu = try { [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { $env:PROCESSOR_ARCHITECTURE }
-        $arch = switch -regex ($cpu) { '^(X64|AMD64)$' { 'amd64' } '^(Arm64|ARM64)$' { 'arm64' } default { throw "jk install: no build for $cpu" } }
+        if (-not $hostArch) { throw "jk install: no build for $cpu" }
+        $os, $arch = $hostOs, $hostArch
     }
     $ext = if ($os -eq 'windows') { '.zip' } else { '.tar.gz' }
     $exe = if ($os -eq 'windows') { '.exe' } else { '' }
@@ -196,69 +199,57 @@ function Install-Jk {
             if ($LASTEXITCODE -ne 0) { throw "jk install: tar could not unpack $name" }
         }
         if (-not (Test-Path (Join-Path (Join-Path $part 'bin') "jk$exe"))) { throw "jk install: $name holds no bin/jk$exe" }
-        if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-        Move-Item $part $dest
-        # Copies, the running ones renamed aside: a jk in use keeps its file (Windows allows the
-        # rename of a running executable, not its replacement).
-        foreach ($f in Get-ChildItem (Join-Path $dest 'bin')) {
-            $target = Join-Path $bin $f.Name
-            Copy-Item $f.FullName "$target.new" -Force
-            if (-not $onWindows) { & chmod 755 "$target.new" }
-            if (Test-Path $target) { Move-Item -Force $target "$target.old" }
-            Move-Item -Force "$target.new" $target
-        }
-        $jkBin = Join-Path $bin "jk$exe"
-        $jkxBin = Join-Path $bin "jkx$exe"
-        if (Test-Path $jkBin) {
-            if (Test-Path "$jkxBin.new") { Remove-Item -Force "$jkxBin.new" }
-            $linked = $false
-            if (-not $onWindows) {
-                try {
-                    & ln -s "jk$exe" "$jkxBin.new" 2>$null
-                    if ($LASTEXITCODE -eq 0) { $linked = $true }
-                } catch {}
-                if (-not $linked) {
-                    try {
-                        & ln $jkBin "$jkxBin.new" 2>$null
-                        if ($LASTEXITCODE -eq 0) { $linked = $true }
-                    } catch {}
-                }
-            } else {
-                try {
-                    $null = New-Item -ItemType HardLink -Path "$jkxBin.new" -Target $jkBin -ErrorAction Stop
-                    $linked = $true
-                } catch {}
-            }
-            if (-not $linked) {
-                Copy-Item $jkBin "$jkxBin.new" -Force
-                if (-not $onWindows) { & chmod 755 "$jkxBin.new" }
-            }
-            if (-not $onWindows) {
-                & mv -f "$jkxBin.new" $jkxBin
-            } else {
-                if (Test-Path $jkxBin) { Move-Item -Force $jkxBin "$jkxBin.old" }
-                Move-Item -Force "$jkxBin.new" $jkxBin
+        # What was unpacked, for jk to check before it makes this version current again (a rollback).
+        # The files by path in byte order, as install.sh's LC_ALL=C sort lists them.
+        $record = @("archive $name $want")
+        $partFull = (Get-Item $part).FullName.TrimEnd('\', '/')
+        $rels = [Collections.Generic.List[string]]::new()
+        foreach ($sub in 'bin', 'packs') {
+            $root = Join-Path $partFull $sub
+            if (-not (Test-Path $root)) { continue }
+            # Hidden files too (-Force), links never: install.sh's find -type f, and jk's own walk.
+            foreach ($f in Get-ChildItem -Recurse -File -Force $root | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }) {
+                $rels.Add($f.FullName.Substring($partFull.Length + 1).Replace('\', '/'))
             }
         }
-        if (Test-Path (Join-Path $dest 'packs')) {
-            $packs = Join-Path $home_ 'packs'
-            if (Test-Path "$packs.new") { Remove-Item -Recurse -Force "$packs.new" }
-            Copy-Item -Recurse (Join-Path $dest 'packs') "$packs.new"
-            if (Test-Path $packs) { Remove-Item -Recurse -Force $packs }
-            Move-Item "$packs.new" $packs
+        $rels.Sort([StringComparer]::Ordinal)
+        foreach ($rel in $rels) {
+            $record += "$((Get-FileHash -Algorithm SHA256 (Join-Path $partFull $rel)).Hash.ToLowerInvariant())  $rel"
         }
-        $currentFile = Join-Path $versions 'current'
-        if (Test-Path $currentFile) {
-            $cur = (Get-Content -Raw $currentFile).Trim()
-            if ($cur -and $cur -ne $version) { Set-Content -NoNewline -Path (Join-Path $versions 'previous') -Value "$cur`n" }
+        [System.IO.File]::WriteAllText((Join-Path $part 'INSTALLED'), (($record -join "`n") + "`n"))
+        # The signed SHA256SUMS beside the record: jk checks the record against it, and it against a
+        # release key, before it makes this version current (now or at a rollback).
+        Copy-Item (Join-Path $tmp 'SHA256SUMS'), (Join-Path $tmp 'SHA256SUMS.sig') $part
+        # One unpacked before from the same archive, its files unchanged, is kept (a daemon of that
+        # version reads its packs there); anything else goes aside and the new one in.
+        $same = (Test-Path (Join-Path $dest 'INSTALLED')) -and
+            ([IO.File]::ReadAllText((Join-Path $dest 'INSTALLED')) -ceq [IO.File]::ReadAllText((Join-Path $part 'INSTALLED')))
+        if ($same) {
+            Remove-Item -Recurse -Force $part
+        } else {
+            $aside = "$dest.old-$PID"
+            if (Test-Path $dest) { Move-Item $dest $aside }
+            Move-Item $part $dest
+            if (Test-Path $aside) { Remove-Item -Recurse -Force $aside -ErrorAction SilentlyContinue }
         }
-        Set-Content -NoNewline -Path $currentFile -Value "$version`n"
         if ($issued -and $issued -gt $seen) { Set-Content -NoNewline -Path (Join-Path $versions 'latest-issued') -Value "$issued`n" }
+        if ("$os/$arch" -ne "$hostOs/$hostArch") {
+            # Another platform's build cannot run here to make itself current: that machine's jk does.
+            Write-Host "jk install: unpacked jk $version ($os/$arch) into $dest; on that machine, $(Join-Path (Join-Path $dest 'bin') "jk$exe") self activate $version makes it current"
+            return
+        }
+        # The unpacked jk makes itself current as every activation of the home does: under the
+        # home's lock, recorded first, so a kill at any point leaves a home the next jk finishes; a
+        # record an interrupted activation left is superseded by this install. Started directly:
+        # Windows PowerShell 5.1 turns a native command's stderr into an error record.
+        $saved = $env:JK_HOME
+        $env:JK_HOME = $home_
+        try { & (Join-Path (Join-Path $dest 'bin') "jk$exe") self activate $version } finally { $env:JK_HOME = $saved }
+        if ($LASTEXITCODE -ne 0) { throw "jk install: jk $version could not make itself current" }
         Write-Host "jk install: installed jk $version"
         # The packs asked for now rather than on first use: each pack's archive, checked against
         # the signed SHA256SUMS here and against the digest its stub pins by jk pack install.
         foreach ($p in @(("$($env:JK_INSTALL_WITH)" -split '[,\s]+') | Where-Object { $_ })) {
-            if ($env:JK_INSTALL_PLATFORM) { throw "jk install: JK_INSTALL_WITH installs packs with the installed jk, which runs on its own platform: run jk pack install $p there" }
             $pa = "jk-pack-$p-$version.tar.gz"
             $pwant = $null
             foreach ($line in Get-Content (Join-Path $tmp 'SHA256SUMS')) {
