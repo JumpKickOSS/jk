@@ -396,7 +396,7 @@ func TestBackgroundUpdateWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline = time.Now().Add(30 * time.Second)
-	for !release.KeptIndex(h.e.home).Issued.Equal(other.Issued) && time.Now().Before(deadline) {
+	for kept := release.KeptIndex(h.e.home); (kept == nil || !kept.Issued.Equal(other.Issued)) && time.Now().Before(deadline); kept = release.KeptIndex(h.e.home) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	time.Sleep(500 * time.Millisecond)

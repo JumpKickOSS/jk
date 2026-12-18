@@ -1,6 +1,7 @@
 package release
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,12 +45,28 @@ const (
 	IndexSigFile = "latest/INDEX.sig"
 )
 
-// keptIndex is the newest verified index, in <home>/versions, and keptIndexSig its signature as
-// served: the kept copy is verified again at every read.
-const (
-	keptIndex    = "INDEX"
-	keptIndexSig = "INDEX.sig"
-)
+// keptIndex is the newest verified index, in <home>/versions, kept in one file with the signature
+// it was served with ("sig <n>\n", the n bytes of INDEX.sig, then INDEX's bytes) and written whole
+// by a rename: a reader never meets one index beside another's signature. It is verified again at
+// every read.
+const keptIndex = "INDEX"
+
+// keptBytes is the kept file of index b signed by sig.
+func keptBytes(b, sig []byte) []byte {
+	k := append([]byte("sig "+strconv.Itoa(len(sig))+"\n"), sig...)
+	return append(k, b...)
+}
+
+// splitKept is the index and signature of a kept file (ok false: not of that shape).
+func splitKept(k []byte) (b, sig []byte, ok bool) {
+	head, rest, found := bytes.Cut(k, []byte("\n"))
+	num, isSig := bytes.CutPrefix(head, []byte("sig "))
+	n, err := strconv.Atoi(string(num))
+	if !found || !isSig || err != nil || n < 0 || n > len(rest) {
+		return nil, nil, false
+	}
+	return rest[n:], rest[:n], true
+}
 
 // FormLine is one form of the index.
 type FormLine struct {
@@ -270,12 +287,12 @@ func KeptIndex(home string) *Index {
 	if home == "" {
 		return nil
 	}
-	b, err := os.ReadFile(filepath.Join(versionsDir(home), keptIndex))
+	k, err := os.ReadFile(filepath.Join(versionsDir(home), keptIndex))
 	if err != nil {
 		return nil
 	}
-	sig, err := os.ReadFile(filepath.Join(versionsDir(home), keptIndexSig))
-	if err != nil {
+	b, sig, ok := splitKept(k)
+	if !ok {
 		return nil
 	}
 	_, keys, err := HomeRelease(home)
@@ -305,13 +322,7 @@ func fetchIndex(ctx context.Context, c Config) (ix *Index, keep func(), err erro
 	keep = func() {}
 	ix, b, sig, err := servedIndex(ctx, c)
 	if b != nil {
-		keep = func() {
-			// The signature first: a reader between the two finds a pair that does not verify, and
-			// ignores it, never an index under another's signature that it takes.
-			if writeFile(c.Home, "versions/"+keptIndexSig, sig) == nil {
-				_ = writeFile(c.Home, "versions/"+keptIndex, b)
-			}
-		}
+		keep = func() { _ = writeFile(c.Home, "versions/"+keptIndex, keptBytes(b, sig)) }
 	}
 	return ix, keep, err
 }

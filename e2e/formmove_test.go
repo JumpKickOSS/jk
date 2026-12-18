@@ -271,7 +271,8 @@ func TestFormNewerFetchesOnlyThroughTheHomesJk(t *testing.T) {
 		{"dev", []string{unreachable}, "here: this jk is not the one installed in its home ("},
 		{"CI", []string{unreachable, "CI=true"}, "jk fetches no release by itself here: CI=true"},
 		{"off", []string{unreachable, "JK_AUTO_UPDATE=0"}, "auto-update is off (JK_AUTO_UPDATE)"},
-		{"another form's re-run mark", []string{unreachable, "JK_FORM_RERUN=1"}, "this jk is not the one installed in its home"},
+		// A re-run jk never chooses again, whatever form its mark names.
+		{"another form's re-run mark", []string{unreachable, "JK_FORM_RERUN=1"}, "which another jk ran for form 1"},
 	} {
 		r := e.runEnv(dir, c.extra, "-u", "build")
 		if r.code != 2 || !strings.Contains(r.stdout+r.stderr, c.want) {

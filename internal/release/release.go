@@ -494,29 +494,39 @@ func fetch(ctx context.Context, c Config, v string) error {
 		return err
 	}
 	// One placed meanwhile from this very archive, intact (another process fetching the same
-	// version at once: two CI jobs on one home), stays: it may already run.
-	if n, d := installedArchive(c.Home.dir, v); n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil {
-		_ = h.removeAll(tmp)
-		return nil
+	// version at once: two CI jobs on one home), stays: it may already run, and its fetcher may be
+	// verifying it. Only one that is not intact (unpacked from another archive, or changed since)
+	// goes aside: it may be the rollback target, never the running version (fetch is never asked
+	// for that one). A rename that loses to another fetcher's finds that one intact.
+	intact := func() bool {
+		n, d := installedArchive(c.Home.dir, v)
+		return n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil
 	}
-	// One already there (unpacked from another archive, or changed since) goes aside first: it
-	// may be the rollback target, never the running version (fetch is never asked for that one).
-	old := ""
-	if h.exists(dest) {
-		old = dest + ".old-" + tempSuffix()
-		if err := h.renameHeld(dest, old); err != nil {
+	for attempt := 0; ; attempt++ {
+		old := ""
+		if h.exists(dest) {
+			if intact() {
+				_ = h.removeAll(tmp)
+				return nil
+			}
+			old = dest + ".old-" + tempSuffix()
+			if err := h.renameHeld(dest, old); err != nil && h.exists(dest) {
+				_ = h.removeAll(tmp)
+				return err
+			}
+		}
+		err := h.renameHeld(tmp, dest)
+		if old != "" {
+			_ = h.removeAll(old)
+		}
+		if err == nil {
+			return nil
+		}
+		if !h.exists(dest) || attempt == 1 {
 			_ = h.removeAll(tmp)
 			return err
 		}
 	}
-	if err := h.renameHeld(tmp, dest); err != nil {
-		_ = h.removeAll(tmp)
-		return err
-	}
-	if old != "" {
-		_ = h.removeAll(old)
-	}
-	return nil
 }
 
 // maxUnpacked bounds what one release archive may unpack to, all entries together: a release is a

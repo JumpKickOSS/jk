@@ -222,9 +222,9 @@ failed runs the release that reads `L` instead:
    when the record is one this jk does not read as it is and jk is frozen. A jk not installed in
    its home (`release.Own`: a package manager's, a checkout's, `JK_HOME` naming another) cannot
    choose: a newer form is error 4 as before, an older lock the job's error 3.
-2. **The index.** The home's kept copy (`<home>/versions/INDEX`, with its signature
-   `INDEX.sig`, verified against the home's keys at every read: an unverifiable copy is ignored
-   and fetched again) while the home's last check is under `release.FormCheckEvery` (10 min) old;
+2. **The index.** The home's kept copy (`<home>/versions/INDEX`, one file holding the index and the
+   signature it was served with, written whole, verified against the home's keys at every read:
+   an unverifiable copy is ignored and fetched again) while the home's last check is under `release.FormCheckEvery` (10 min) old;
    otherwise one fetch of `latest/INDEX` and its signature, recorded as the home's check (the rate
    limit the older jk's update and the background update share). A served index is refused, and
    the kept copy stays in force, when it does not verify, was issued before the kept copy, or names

@@ -165,3 +165,29 @@ func TestFetchIndex(t *testing.T) {
 		t.Error("a kept copy that does not parse was read")
 	}
 }
+
+func TestSplitKept(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		k       string
+		b, sig  string
+		wantErr bool
+	}{
+		{"index and signature", "sig 3\nabcissued 1\n", "issued 1\n", "abc", false},
+		{"empty signature", "sig 0\nissued 1\n", "issued 1\n", "", false},
+		{"signature longer than the file", "sig 9\nabc", "", "", true},
+		{"no header", "issued 1\n", "", "", true},
+		{"negative length", "sig -1\nabc", "", "", true},
+		{"no newline", "sig 3", "", "", true},
+	} {
+		b, sig, ok := splitKept([]byte(c.k))
+		if ok == c.wantErr || (ok && (string(b) != c.b || string(sig) != c.sig)) {
+			t.Errorf("%s: got %q %q %v", c.name, b, sig, ok)
+		}
+		if ok {
+			if again := keptBytes(b, sig); string(again) != c.k {
+				t.Errorf("%s: keptBytes gives %q", c.name, again)
+			}
+		}
+	}
+}
