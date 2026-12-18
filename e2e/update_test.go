@@ -225,15 +225,11 @@ func TestBackgroundUpdate(t *testing.T) {
 	if r := h.run(t, dir, nil, "--version"); strings.TrimSpace(r.stdout) != "jk 2.0.1" {
 		t.Fatalf("the next invocation: %s", r)
 	}
-	r := h.run(t, dir, nil, "build", "-S")
-	if r.code != 0 || strings.Count(r.stderr, "jk 2.0.1 (was 2.0.0)") != 1 {
-		t.Fatalf("the first build of 2.0.1 should say once that jk was updated: %s", r)
+	if said := saidOnce(t, h, dir, "jk 2.0.1 (was 2.0.0)"); said != "" {
+		t.Fatalf("the builds of 2.0.1 should say once that jk was updated: %s", said)
 	}
 	if _, ok := release.ReadTrial(h.e.home); ok {
 		t.Error("the trial did not end with the first dial")
-	}
-	if r := h.run(t, dir, nil, "build", "-S"); r.code != 0 || strings.Contains(r.stderr+r.stdout, "was 2.0.0") {
-		t.Errorf("the notice is said once: %s", r)
 	}
 	if r := h.run(t, dir, nil, "--version", "-v"); !strings.Contains(r.stdout, "daemon  2.0.1") {
 		t.Errorf("the daemon is not 2.0.1's: %s", r)
@@ -242,9 +238,8 @@ func TestBackgroundUpdate(t *testing.T) {
 	// The next release: the notice under -O jsonl is a record.
 	h.rel.latest(t, h.site, "2.0.2", 0)
 	h.waitCurrent(t, "2.0.2")
-	r = h.run(t, dir, nil, "build", "-S", "-O", "jsonl")
-	if r.code != 0 || !strings.Contains(r.stdout, `"self-updated"`) || !strings.Contains(r.stdout, `"from":"2.0.1"`) || !strings.Contains(r.stdout, `"to":"2.0.2"`) {
-		t.Fatalf("-O jsonl after the update to 2.0.2 should carry a self-updated record: %s", r)
+	if said := saidOnce(t, h, dir, `"type":"self-updated","from":"2.0.1","to":"2.0.2"`, "build", "-S", "-O", "jsonl"); said != "" {
+		t.Fatalf("-O jsonl after the update to 2.0.2 should carry one self-updated record: %s", said)
 	}
 	if st := release.State(h.e.home); st.Previous != "2.0.1" {
 		t.Errorf("the rollback target after the update: %+v", st)
@@ -256,7 +251,7 @@ func TestBackgroundUpdate(t *testing.T) {
 	if err := os.Remove(filepath.Join(h.e.home, "versions", "2.0.1", "SHA256SUMS.sig")); err != nil {
 		t.Fatal(err)
 	}
-	r = h.run(t, dir, nil, "self", "status", "-O", "jsonl")
+	r := h.run(t, dir, nil, "self", "status", "-O", "jsonl")
 	if !strings.Contains(r.stdout, `"rollback":""`) || !strings.Contains(r.stdout, `"rollbackRefused":"`) {
 		t.Errorf("self status offers a rollback that would be refused: %s", r)
 	}
@@ -310,26 +305,29 @@ func TestBackgroundUpdateRollback(t *testing.T) {
 	}
 }
 
-// saidOnce runs builds until one says line (at most five: an invocation that finds the activation
-// lock busy leaves the line for the next), then two more, which must not; "" when it was so, else
-// what the builds said.
-func saidOnce(t *testing.T, h *updateHome, dir, line string) string {
+// saidOnce runs jk args (build -S when none) until a run says line (at most five: an invocation
+// that finds the activation lock busy leaves it for the next), then two more, which must not; ""
+// when it was so, else what the runs said.
+func saidOnce(t *testing.T, h *updateHome, dir, line string, args ...string) string {
 	t.Helper()
+	if len(args) == 0 {
+		args = []string{"build", "-S"}
+	}
 	said := ""
-	build := func() bool {
-		r := h.run(t, dir, nil, "build", "-S")
+	run := func() bool {
+		r := h.run(t, dir, nil, args...)
 		if r.code != 0 {
-			t.Fatalf("build: %s", r)
+			t.Fatalf("jk %s: %s", strings.Join(args, " "), r)
 		}
-		said += r.stderr
-		return strings.Contains(r.stderr, line)
+		said += r.stdout + r.stderr
+		return strings.Contains(r.stdout+r.stderr, line)
 	}
 	found := false
 	for i := 0; i < 5 && !found; i++ {
-		found = build()
+		found = run()
 	}
 	for range 2 {
-		build()
+		run()
 	}
 	if !found || strings.Count(said, line) != 1 {
 		return strconv.Quote(said)
