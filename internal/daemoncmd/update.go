@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/workspace"
+	"jumpkick.build/jk/protocol"
 )
 
 // The daemon's background update of an installer's home (docs/design/release.md, "Updates without
@@ -264,6 +265,48 @@ func (u *updates) atIdle() bool {
 		u.retain()
 	}
 	return false
+}
+
+// updateNow answers daemon/update: a client met a project of form p.Form, newer than its own. The
+// same rules as the background update's (the off switch, CI, a client's switch: switchOff; the
+// home's site and keys), a release that reaches the form staged (release.StageForForm, which asks
+// the site at most once per release.FormCheckEvery), and the swap at an idle boundary
+// (RunAtIdle, atIdle): never while a job runs, the next one held off while it happens. The client
+// asks again while the answer is waiting.
+func (u *updates) updateNow(ctx context.Context, p protocol.UpdateParams) protocol.UpdateResult {
+	if why, _ := u.switchOff(); why != "" {
+		return protocol.UpdateResult{State: "off", Why: why}
+	}
+	base, keys, err := release.HomeRelease(u.home)
+	if err != nil {
+		return protocol.UpdateResult{State: "failed", Why: err.Error()}
+	}
+	now := time.Now()
+	st, err := release.StageForForm(ctx, &release.Updater{Config: release.Config{Home: u.own, Base: base, Keys: keys}, Running: u.version}, p.Form, now)
+	switch {
+	case err != nil:
+		return protocol.UpdateResult{State: "failed", Why: err.Error()}
+	case st.Refused != nil:
+		return protocol.UpdateResult{State: "refused", Version: st.Refused.Version, At: st.Refused.At.UnixMilli(), Why: st.Refused.Why}
+	case st.Staged == "":
+		r := protocol.UpdateResult{State: "none", Why: st.CheckFailed}
+		if !st.Checked.IsZero() {
+			r.At = st.Checked.UnixMilli()
+		}
+		return r
+	}
+	d := u.daemon.Load()
+	if d == nil {
+		return protocol.UpdateResult{State: "waiting", Version: st.Staged}
+	}
+	ran := d.RunAtIdle()
+	if cur := release.State(u.home).Current; cur == st.Staged {
+		u.log.Info("updated for a project's form", "form", p.Form, "version", cur)
+		return protocol.UpdateResult{State: "swapped", Version: cur}
+	} else if ran {
+		return protocol.UpdateResult{State: "failed", Why: fmt.Sprintf("jk %s was staged, and the swap left jk %s current (the daemon's log says why)", st.Staged, cur)}
+	}
+	return protocol.UpdateResult{State: "waiting", Version: st.Staged, Jobs: len(d.LiveJobs())}
 }
 
 // retain is the cleanup of the home's installed versions (release.Retain).

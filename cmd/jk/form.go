@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/agents"
@@ -27,8 +28,10 @@ import (
 
 // formExempt are the verbs the check skips: jk's own install and daemon, what answers without a
 // project (version, help, completion), the check's own report (doctor), and the hook an agent runs
-// on every tool call, which must stay fast and never fail.
-var formExempt = []string{"self", "version", "help", "completion", "daemon", "doctor", "agent-hook"}
+// on every tool call, which must stay fast and never fail. jk mcp never updates mid-session: a job
+// it runs in a project of a newer form answers its tool with the one error (NewerRefusal), and the
+// agent's client starts it again, as the jk now current.
+var formExempt = []string{"self", "version", "help", "completion", "daemon", "doctor", "agent-hook", "mcp"}
 
 // formRerunVar is set, to the form it met, on the jk an older jk updated to and ran again: a child
 // that still does not read that form fails rather than updating again. The child takes it out of
@@ -149,98 +152,149 @@ func (c *client) formFail(inv *args.Invocation, msg string) int {
 	return tui.ExitConfig
 }
 
-// errLatest is the update's answer when no release that reads the form is to be had.
-var errLatest = errors.New("no release reads the form")
+// formWaitMax bounds the wait for the running jobs before the swap; formPoll is how often the
+// daemon is asked again meanwhile, and formWaitSay when the wait is said.
+var (
+	formWaitMax = 10 * time.Minute
+	formPoll    = 500 * time.Millisecond
+	formWaitSay = 2 * time.Second
+)
 
-// formNewer answers a project of a form newer than this jk's: jk updates itself as the background
-// update does (updateForForm) and runs the command again as the version now current, which says
-// once that jk was updated and proves it reaches its daemon (the trial); one plain error when it
-// cannot.
+// formNewer answers a project of a form newer than this jk's: jk asks its daemon to update it as
+// the background update does (updateForForm) and runs the command again as the version now
+// current, which says once that jk was updated and proves it reaches its daemon (the trial); one
+// plain error, true to its cause, when it cannot. Nothing of it reaches stdout.
 func (c *client) formNewer(ctx context.Context, globals *args.Invocation, file string, form int) int {
 	fail := func(msg string) int { return c.formFail(globals, msg) }
 	if c.formRerun == strconv.Itoa(form) {
 		return fail(release.RerunStillOlder(file, form, version))
 	}
-	if why, _ := release.UpdatesOff(c.jkHome(), c.env); why != "" {
+	// The home's current version is newer than this jk already (the background update swapped
+	// while it ran, or this is an older binary): that one runs the command.
+	if !c.own.IsZero() {
+		if cur := release.State(c.own.Dir()).Current; cur != "" && release.CompareVersions(cur, version) > 0 {
+			return c.formRunAgain(globals, file, form, cur)
+		}
+	}
+	if why := c.formNoUpdate(globals); why != "" {
 		return fail(release.NewerFrozen(file, form, version, why))
 	}
 	update := c.formUpdate
 	if update == nil {
-		update = func(ctx context.Context, form int) (string, error) { return c.updateForForm(ctx, globals, file, form) }
+		update = func(ctx context.Context, form int) (protocol.UpdateResult, error) {
+			return c.updateForForm(ctx, globals, file, form)
+		}
 	}
-	latest, err := update(ctx, form)
-	switch {
-	case errors.Is(err, errLatest):
-		return fail(release.NoNewerRelease(file, form, latest))
-	case err != nil:
+	r, err := update(ctx, form)
+	if err != nil {
 		return fail(release.UpdateFailed(file, form, version, err))
 	}
-	if c.rerun == nil {
-		return fail(release.UpdateFailed(file, form, version, fmt.Errorf("jk %s is current: run the command again", latest)))
+	now := time.Now()
+	switch r.State {
+	case "swapped":
+		return c.formRunAgain(globals, file, form, r.Version)
+	case "none":
+		var at time.Time
+		if r.At != 0 {
+			at = time.UnixMilli(r.At)
+		}
+		return fail(release.NoReleaseYet(file, form, version, at, r.Why, now))
+	case "refused":
+		return fail(release.RefusedRelease(file, form, version, release.Refusal{Version: r.Version, At: time.UnixMilli(r.At), Why: r.Why}, now))
+	case "off":
+		return fail(release.NewerFrozen(file, form, version, r.Why))
 	}
-	// The guard rides in the environment of the run again alone: that jk takes it out of its own
-	// as it starts (newClient).
-	_ = os.Setenv(formRerunVar, strconv.Itoa(form))
-	term.Shutdown()
-	err = c.rerun(homeExe(c.own), os.Args)
-	_ = os.Unsetenv(formRerunVar)
-	return fail(release.UpdateFailed(file, form, version, fmt.Errorf("jk %s is current, and running it failed: %v", latest, err)))
+	return fail(release.UpdateFailed(file, form, version, errors.New(r.Why)))
 }
 
-// updateForForm makes the newest release current in the home this jk is installed in, as the
-// background update does and under the same rules (docs/design/project-form.md): only that home
-// (release.Own), only a jk the background update may replace (release.Eligible), from the site and
-// keys of the binary and the home's config alone (release.HomeRelease; never the environment),
-// online. The update's check stages the release (or finds it staged already), the daemon of this
-// version stops (its jobs finish), and the staged version is swapped in with its trial, under the
-// activation lock. A release that does not read form is left staged for the background update and
-// answered with errLatest; so is no newer release at all.
-func (c *client) updateForForm(ctx context.Context, inv *args.Invocation, file string, form int) (string, error) {
-	own, err := c.ownHome()
-	if err != nil {
-		return "", err
+// formNoUpdate is why this jk does not update itself for a project's form, "" when it may: the off
+// switch or CI (release.UpdatesOff, the background update's reading), or offline.
+func (c *client) formNoUpdate(inv *args.Invocation) string {
+	if why, _ := release.UpdatesOff(c.jkHome(), c.env); why != "" {
+		return why
 	}
 	if c.boolSetting(inv, "offline") {
-		return "", errors.New("jk is offline (JK_OFFLINE, or [config] offline)")
+		return "offline (JK_OFFLINE, or [config] offline)"
+	}
+	return ""
+}
+
+// formNotMine is why this jk may not update the home it runs for, "" when it may: it is not the jk
+// installed there (release.Own), or not one the background update may replace (release.Eligible).
+func (c *client) formNotMine() string {
+	if c.own.IsZero() {
+		return "this jk is not the one installed in its home (" + c.ownWhy + ")"
 	}
 	exe, err := executable()
 	if err != nil {
-		return "", err
+		return err.Error()
 	}
-	site, keys, err := release.HomeRelease(own.Dir())
+	_, keys, err := release.HomeRelease(c.own.Dir())
 	if err != nil {
-		return "", err
+		return err.Error()
 	}
-	if why := release.Eligible(own.Dir(), version, exe, keys); why != "" {
-		return "", errors.New("this jk does not update itself: " + why)
+	if why := release.Eligible(c.own.Dir(), version, exe, keys); why != "" {
+		return "this jk does not update itself (" + why + ")"
 	}
-	con := c.console(c.decide(inv, true))
-	defer con.Close()
-	con.Hint(fmt.Sprintf("%s is at form %d: updating jk", file, form))
-	u := release.Updater{Config: release.Config{Home: own, Base: site, Keys: keys, Wait: c.lockWait(con)}, Running: version}
-	res, err := u.Check(ctx)
-	if res.Warning != "" {
-		con.Warn("Update", res.Warning)
+	return ""
+}
+
+// formRunAgain runs the command again as jk v, the home's current version, with the re-run's
+// guard in its environment alone (it takes it out of its own as it starts: newClient).
+func (c *client) formRunAgain(inv *args.Invocation, file string, form int, v string) int {
+	if c.rerun == nil {
+		return c.formFail(inv, release.UpdateFailed(file, form, version, fmt.Errorf("jk %s is current: run the command again", v)))
 	}
-	if res.Staged == "" {
-		if err != nil {
-			return "", err
+	_ = os.Setenv(formRerunVar, strconv.Itoa(form))
+	term.Shutdown()
+	err := c.rerun(homeExe(c.own), os.Args)
+	_ = os.Unsetenv(formRerunVar)
+	return c.formFail(inv, release.UpdateFailed(file, form, version, fmt.Errorf("jk %s is current, and running it failed: %v", v, err)))
+}
+
+// updateForForm asks this jk's daemon (started when none runs) to update jk for form
+// (daemon/update): the daemon stages a release that reaches the form as its background update
+// does, and swaps it in at an idle boundary, never while a job runs; the client never stops a
+// daemon to update. While other shells' jobs run it waits, saying so on stderr after
+// formWaitSay, for at most formWaitMax; Ctrl-C ends the wait, not the jobs. Nothing reaches
+// stdout: under -O jsonl it says nothing (the run again's self-updated record carries the fact).
+func (c *client) updateForForm(ctx context.Context, inv *args.Invocation, file string, form int) (protocol.UpdateResult, error) {
+	if why := c.formNotMine(); why != "" {
+		return protocol.UpdateResult{State: "off", Why: why}, nil
+	}
+	dec := c.decide(inv, true)
+	var con *tui.Console
+	if !dec.Machine {
+		con = c.console(dec)
+		defer con.Close()
+		con.ErrHint(fmt.Sprintf("%s is at form %d: updating jk", file, form))
+	}
+	d, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
+	if err != nil {
+		return protocol.UpdateResult{}, err
+	}
+	defer d.Close()
+	start, said := time.Now(), false
+	for {
+		var r protocol.UpdateResult
+		if err := d.Call(ctx, "daemon/update", protocol.UpdateParams{Form: form}, &r); err != nil {
+			return r, err
 		}
-		return version, errLatest
+		if r.State != "waiting" {
+			return r, nil
+		}
+		waited := time.Since(start)
+		if waited >= formWaitMax {
+			return r, fmt.Errorf("%d build(s) still run after %s, and jk %s is swapped in only when none does: run the command again once they finish", r.Jobs, formWaitMax, r.Version)
+		}
+		if !said && waited >= formWaitSay && con != nil {
+			con.ErrHint(fmt.Sprintf("waiting for %d running build(s) to finish before jk updates", r.Jobs))
+			said = true
+		}
+		select {
+		case <-ctx.Done():
+			return r, ctx.Err()
+		case <-time.After(formPoll):
+		}
 	}
-	if !release.KeptIndex(own.Dir()).Reads(res.Staged, form) {
-		return res.Staged, errLatest
-	}
-	// The daemon is this version's: it goes now (its jobs finish), and the new jk starts its own.
-	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Warn("Update", "the daemon did not stop: "+r.msg)
-	}
-	if _, err := release.SwapStaged(own); err != nil {
-		return "", err
-	}
-	// The daemon that staged it may have swapped it in first: what counts is what is current.
-	if cur := release.State(own.Dir()).Current; cur != res.Staged {
-		return "", fmt.Errorf("jk %s was staged, and jk %s is current", res.Staged, cur)
-	}
-	return res.Staged, nil
 }

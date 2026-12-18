@@ -30,8 +30,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   and jk's `AGENTS.md` marker with `form=1`: the shape of what jk writes into projects. A newer jk
   rewrites a lock and agent wiring of an older form by itself at the next build, offline too, with
   one notice line (`rewrote jk-lock.toml, AGENTS.md for form 1 (jk 0.74.0): commit them`); an older
-  jk meeting a newer form has the background update stage and swap in a release that reads it now
-  (its site, keys and rules: the home's own, never the environment's) and runs the command again. Only what is jk's is
+  jk meeting a newer form asks its daemon to update now (`daemon/update`): the background update's
+  site, keys and rules, a release of that form or newer, swapped in once no job runs (the wait is
+  said on stderr), then the command runs again; the site is asked at most once per ten minutes.
+  `jk mcp` never updates mid-session. Only what is jk's is
   rewritten (a file holding jk's entry): no file appears for an agent the project was not wired
   for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` is never
   written. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every

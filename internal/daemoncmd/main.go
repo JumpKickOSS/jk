@@ -185,13 +185,14 @@ func run(args []string, version string, stderr io.Writer) int {
 			var noUpdate string
 			up, noUpdate = newUpdates(h, version, log)
 			var atIdle func() bool
+			var updateNow func(context.Context, protocol.UpdateParams) protocol.UpdateResult
 			if up != nil {
 				up.startedOff = *updatesOff
 				up.start()
-				atIdle = up.atIdle
+				atIdle, updateNow = up.atIdle, up.updateNow
 			}
 			return daemon.Services{
-				AtIdle: atIdle,
+				AtIdle: atIdle, UpdateNow: updateNow, UpdateOff: noUpdate,
 				Runner: pl, Project: pl, Deps: pl, Ops: pl, Projects: pl, Ide: pl, Journal: pl, Secrets: pl.Secrets, StatusExtra: func(r *protocol.StatusResult) {
 					pl.Status(r)
 					if up != nil {

@@ -113,9 +113,9 @@ type client struct {
 	startProgram func(argv []string) int
 	// runHook stands in for running an installed hook command for jk doctor (tests); nil execs it.
 	runHook func(ctx context.Context, argv []string, stdin []byte) ([]byte, error)
-	// formUpdate stands in for making a jk that reads form current in the home (tests): the
-	// version made current; nil updates as the background update does (updateForForm).
-	formUpdate func(ctx context.Context, form int) (string, error)
+	// formUpdate stands in for the daemon's update for a project of form (tests); nil asks the
+	// daemon (updateForForm).
+	formUpdate func(ctx context.Context, form int) (protocol.UpdateResult, error)
 	// formRerun is JK_FORM_RERUN as this process started with it (newClient takes it out of the
 	// environment): the form an older jk updated to this one for.
 	formRerun string

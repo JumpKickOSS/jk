@@ -73,7 +73,10 @@ type Services struct {
 	Maintain func(ctx context.Context)
 	// AtIdle runs while no job runs and none can start (Config.AtIdle).
 	AtIdle func() bool
-	Close  func()
+	// UpdateNow and UpdateOff answer daemon/update (Config.UpdateNow).
+	UpdateNow func(ctx context.Context, p protocol.UpdateParams) protocol.UpdateResult
+	UpdateOff string
+	Close     func()
 }
 
 // Front is a surface the daemon serves beside its socket (internal/front: HTTP and MCP).
@@ -126,6 +129,8 @@ func Main(ctx context.Context, o Options) (err error) {
 
 	var maintain func(context.Context)
 	var atIdle func() bool
+	var updateNow func(context.Context, protocol.UpdateParams) protocol.UpdateResult
+	var updateOff string
 	if o.Services != nil {
 		sv, err := o.Services(log)
 		if err != nil {
@@ -138,6 +143,7 @@ func Main(ctx context.Context, o Options) (err error) {
 		o.Secrets = sv.Secrets
 		maintain = sv.Maintain
 		atIdle = sv.AtIdle
+		updateNow, updateOff = sv.UpdateNow, sv.UpdateOff
 		o.Holds = sv.Holds
 		if sv.Close != nil {
 			defer sv.Close()
@@ -167,6 +173,7 @@ func Main(ctx context.Context, o Options) (err error) {
 			return held
 		},
 		IdleTimeout: o.IdleTimeout, Maintain: maintain, MaintainAfter: o.MaintainAfter, AtIdle: atIdle,
+		UpdateNow: updateNow, UpdateOff: updateOff,
 		Logger: log, LogPath: paths.Log,
 	})
 	if err != nil {

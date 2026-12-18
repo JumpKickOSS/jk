@@ -98,6 +98,12 @@ type Config struct {
 	// start. True asks the daemon to stop (drain) when no client holds a session; one that does is
 	// taken over by its next client of another version.
 	AtIdle func() bool
+	// UpdateNow answers daemon/update: a client's ask that jk be updated now for a project of a
+	// newer form, swapped in through RunAtIdle as the background update's is. Nil: this daemon
+	// does not update jk (UpdateOff says why).
+	UpdateNow func(ctx context.Context, p protocol.UpdateParams) protocol.UpdateResult
+	// UpdateOff is why this daemon does not update jk, when UpdateNow is nil.
+	UpdateOff string
 	// Retain is how many settled jobs are kept for late attachers; zero means 64.
 	Retain int
 	// RetainBytes bounds the events the settled jobs kept hold together (the newest is always

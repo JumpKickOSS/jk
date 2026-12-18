@@ -54,6 +54,12 @@
         "client.daemon_status.result": {
           "$ref": "#/components/messages/client.daemon_status.result"
         },
+        "client.daemon_update.params": {
+          "$ref": "#/components/messages/client.daemon_update.params"
+        },
+        "client.daemon_update.result": {
+          "$ref": "#/components/messages/client.daemon_update.result"
+        },
         "client.deps_edit.params": {
           "$ref": "#/components/messages/client.deps_edit.params"
         },
@@ -762,6 +768,29 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/client-session.schema.json#/$defs/StatusResult"
+          }
+        }
+      },
+      "client.daemon_update.params": {
+        "name": "daemon/update",
+        "title": "daemon/update params",
+        "summary": "Update jk now for a project of a newer form: stage a release that writes it, swap it in when no job runs.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/UpdateParams"
+          }
+        }
+      },
+      "client.daemon_update.result": {
+        "name": "daemon/update",
+        "title": "daemon/update result",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/client-session.schema.json#/$defs/UpdateResult"
           }
         }
       },
@@ -2911,6 +2940,32 @@
         "messages": [
           {
             "$ref": "#/channels/client/messages/client.daemon_status.result"
+          },
+          {
+            "$ref": "#/channels/client/messages/error"
+          }
+        ]
+      }
+    },
+    "client.daemon_update.receive": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/client"
+      },
+      "title": "daemon/update (request, client → jkd)",
+      "summary": "Update jk now for a project of a newer form: stage a release that writes it, swap it in when no job runs.",
+      "messages": [
+        {
+          "$ref": "#/channels/client/messages/client.daemon_update.params"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/client"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/client/messages/client.daemon_update.result"
           },
           {
             "$ref": "#/channels/client/messages/error"

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://jumpkick.build/protocol/client-session.schema.json",
   "title": "Client contract: session",
-  "description": "The connection's own requests: hello (first, once), ping (either direction), daemon/status, daemon/shutdown. Authentication on loopback TCP happens below this contract, in the transport.",
+  "description": "The connection's own requests: hello (first, once), ping (either direction), daemon/status, daemon/shutdown, daemon/update. Authentication on loopback TCP happens below this contract, in the transport.",
   "$defs": {
     "HelloParams": {
       "description": "hello (client → jkd, request, first on every connection).",
@@ -637,6 +637,54 @@
       },
       "required": [
         "mode"
+      ],
+      "additionalProperties": false
+    },
+    "UpdateParams": {
+      "description": "daemon/update (client → jkd, request). Update jk now for a project of a form newer than the client's: stage a release that writes the form or a newer one, and swap it in when no job runs. Asked again until the answer is not waiting.",
+      "type": "object",
+      "properties": {
+        "form": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "form"
+      ],
+      "additionalProperties": false
+    },
+    "UpdateResult": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "swapped",
+            "waiting",
+            "none",
+            "refused",
+            "off",
+            "failed"
+          ],
+          "description": "swapped: version is current now. waiting: version is staged and jobs run. none: no release writes the form (at: the last check; why: its failure). refused: version, which would, is refused or set aside here since at. off: this daemon does not update jk. failed: why."
+        },
+        "version": {
+          "type": "string"
+        },
+        "jobs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/EpochMillis"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
       ],
       "additionalProperties": false
     },

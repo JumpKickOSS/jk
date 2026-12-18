@@ -218,54 +218,78 @@ nothing needs `jk agents` or `jk lock` by hand.
 
 ## The older jk
 
-A form newer than this jk's: jk updates itself the way the background update does, through its
-entry points, and runs the same command line again as the version now current
-(`cmd/jk/form.go`, `updateForForm`):
+A form newer than this jk's: jk has its daemon update it the way the background update does, and
+runs the same command line again as the version now current (`cmd/jk/form.go`, `formNewer`):
 
-1. Only the home this binary is installed in (`release.Own`; `JK_HOME` naming another home is
-   error 1), and only a jk the background update may replace (`release.Eligible`: not a
-   development build, a package manager's install or a checkout's binary, with a trusted key, the
-   version the home's installer made current).
-2. Only from the site and keys built into the binary and set in the home's `config.toml`
-   (`release.HomeRelease`): `JK_RELEASES_URL` and `JK_RELEASE_KEYS`, which a person's `jk self
-   update` honours, are never read here. Offline (`JK_OFFLINE`, `[config] offline`) fetches
-   nothing (error 1).
-3. The background update's check (`release.Updater.Check`) stages the newest release, or finds
-   the one the daemon staged already. One that does not read form N by the signed index
-   (`Index.Reads`: the release's `ReadsSince` to `Form`) is left staged for the background update,
-   and the command fails (error 2).
-4. The daemon of this version stops (its jobs finish), and `release.SwapStaged` makes the staged
-   version current under the activation lock, with its trial and notice, exactly as the daemon's
-   swap at an idle boundary.
-5. The command runs again as `<home>/bin/jk` (`homeExe`; exec on Unix, a child on Windows). That
-   jk says once `jk 2.1.0 (was 2.0.0)` and proves it reaches its daemon (the trial), or hands the
-   proof back to the version before (the rollback), as after any background swap.
+1. A home whose current version is newer than this jk already (the background update swapped
+   while it ran, or this is an older binary) runs that version at once (step 6).
+2. Frozen (the off switch, CI: `release.UpdatesOff`) or offline (`JK_OFFLINE`, `[config]
+   offline`), nothing is asked (error 4, with that cause's remedy). Only the home this binary is
+   installed in (`release.Own`) and only a jk the background update may replace
+   (`release.Eligible`: not a development build, a package manager's install or a checkout's
+   binary, with a trusted key, the version the home's installer made current) go on; another is
+   error 4 too.
+3. The client asks its daemon (started when none runs) with `daemon/update`; it never stops a
+   daemon to update. The daemon applies the background update's own switch (its environment, its
+   starter's, any connected client's) and stages a release that reaches the form
+   (`release.StageForForm`): a release whose form, by the signed index, is N or newer (it reads
+   the project as it is, or brings it forward with the usual notice: upgrade only), from the site
+   and keys of the binary and the home's `config.toml` alone (`release.HomeRelease`; never
+   `JK_RELEASES_URL` or `JK_RELEASE_KEYS`).
+4. Before any request: a release staged already that reaches the form is taken; one that reaches
+   it but is refused or set aside here (a failed trial) is error 2b, naming why, since when, and
+   `jk self update <v>`, which installs it all the same. The site is then asked at most once per
+   ten minutes per home (`release.FormCheckEvery`; the check is recorded as the background
+   update's is): within that, the last check answers (error 2a), so a lock naming form 999 costs
+   one request per ten minutes, not four per command.
+5. The swap is the background update's: at an idle boundary (`RunAtIdle`, `atIdle`,
+   `release.SwapStaged` under the activation lock, with its trial and notice), never while a job
+   runs, the next job held off while it happens. While other shells' jobs run the client asks
+   again every half second, says once on stderr after two seconds `waiting for 2 running build(s)
+   to finish before jk updates`, and gives up after ten minutes (error 1, naming the count and
+   "run the command again"); Ctrl-C ends the wait and leaves the jobs alone. A failed step never
+   falls through to a swap.
+6. The command runs again as `<home>/bin/jk` (`homeExe`; exec on Unix; on Windows a child the
+   parent waits for, an interrupt meanwhile the child's alone). That jk says once `jk 2.1.0 (was
+   2.0.0)` and proves it reaches its daemon (the trial), or hands the proof back to the version
+   before (the rollback), as after any background swap; its client drains the old daemon (whose
+   jobs finish) and starts its own, as any client of a new version does.
 
 So the two fit as one: the background update stages and swaps when it finds a newer release on
-its own schedule; a project of a newer form only asks it to do so now and waits, and either may
-have done the staging. Frozen, nothing is fetched (error 4), as the background update fetches
-nothing. The run again gets `JK_FORM_RERUN=<N>` and takes it out of its own environment as it
-starts, so nothing it starts inherits it; one that still does not read form N fails (error 2)
-instead of updating again; any other value of the variable stops nothing. A job that meets a newer
-lock (an MCP build under an older daemon) fails naming it; it never writes.
+its own schedule; a project of a newer form asks the same daemon to do so now, under the same
+rules, and waits; either may have done the staging. Nothing of it reaches stdout: a person sees
+one line on stderr (`jk-lock.toml is at form 2: updating jk`, a hint `-q` drops), and under `-O
+jsonl` it says nothing of its own (the new jk's `self-updated` record carries the fact). The run
+again gets `JK_FORM_RERUN=<N>` and takes it out of its own environment as it starts, so nothing it
+starts inherits it; one that still does not read form N fails (error 2c) instead of updating
+again; any other value of the variable stops nothing. `jk mcp` never updates mid-session: it skips
+the check, and a job it runs in a project of a newer form answers its tool with the one error (the
+job's `NewerRefusal`); the agent's client starts it again as the jk then current. A job that meets
+a newer lock (an MCP build under an older daemon) fails naming it; it never writes.
 
 ## The errors
 
 1. `jk-lock.toml is at form 3 and this jk (0.74.0) reads form 2 at most; updating jk failed: <why>.
    Install a newer jk and run the command again`
-2. `jk-lock.toml is at form 3 and the latest jk this machine can fetch (0.74.1) reads form 2 at
-   most: …; use that jk`, or, in the jk an older one updated to and ran again: `… and jk 0.74.1,
-   which an older jk updated to and ran again for it, reads form 2 at most: install a jk that reads
-   form 3 and run the command again`
+2. (a) `jk-lock.toml is at form 3 and this jk (0.74.0) reads form 2 at most, and no release
+   writes form 3 yet (last checked 12 min ago): the jk that wrote it is newer than any released;
+   use that jk` (or `the last check, 12 min ago, failed: <why>`); (b) `… reads form 2 at most; jk
+   0.75.0, which writes it, is refused on this machine since 3 h ago (<why>): jk self update
+   0.75.0 installs it all the same`; (c) in the jk an older one updated to and ran again: `… and
+   jk 0.74.1, which an older jk updated to and ran again for it, reads form 2 at most: install a jk
+   that reads form 3 and run the command again`
 3. `jk-lock.toml is at form 1, older than any this jk (0.80.0) reads as it is (form 2 on), and jk
    writes no project file by itself here: CI=true. Run jk lock with jk 0.80.0 on a developer's
    machine and commit what it rewrites`; with updates off: `… auto-update is off
    (JK_AUTO_UPDATE). Run jk lock with jk 0.80.0 (it writes here too), or turn updates on, and
    commit what it rewrites`
 4. `jk-lock.toml is at form 3 and this jk (0.74.0) reads form 2 at most, and jk fetches no release
-   by itself here: auto-update is off (<home>/config.toml). Install a jk that reads form 3 (jk
-   self update does), or turn updates on, and run the command again`; on CI: `… CI=true. Pin a jk
-   that reads form 3 in the pipeline`
+   by itself here: <cause>. <remedy>`, by cause: the off switch (`auto-update is off
+   (<home>/config.toml). Install a jk that reads form 3 (jk self update does), or turn updates on,
+   and run the command again`), CI (`CI=true. Pin a jk that reads form 3 in the pipeline`),
+   offline (`… Run the command again online, or install a jk that reads form 3`), and a jk that may
+   not update its home (`this jk is not the one installed in its home (…). Run the jk installed in
+   the home, or install a jk that reads form 3, and run the command again`)
 
 Each is one error diagnostic coded `core:form` and exit 2 (`error: …` plainly), from the client's
 check and from a job alike. CI counts as set for any value of `CI` but empty, `0` or `false`

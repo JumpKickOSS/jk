@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/agents"
@@ -70,8 +71,8 @@ func TestFormCheck(t *testing.T) {
 		noUpdate        bool   // the check must not fetch
 		argv            []string
 		env             map[string]string
-		update          error // the fake update's error (nil: it installs)
-		latest          bool  // the fake update finds this jk the latest
+		update          error                  // the fake update's error
+		answer          *protocol.UpdateResult // the daemon's answer (nil: swapped to 9.9.9)
 		wantCode        int
 		wantRerun       bool
 		wantOut, wantNo string // in stdout+stderr
@@ -84,8 +85,16 @@ func TestFormCheck(t *testing.T) {
 		{name: "a lock of this form vouches for the marker", lock: cur, guide: next, manifest: true, argv: []string{"config"}},
 		{name: "a failed update is one plain error", lock: next, guide: -1, manifest: true, argv: []string{"config"}, update: errors.New("offline"), wantCode: tui.ExitConfig,
 			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and this jk (" + version + ") reads form " + strconv.Itoa(cur) + " at most; updating jk failed: offline"},
-		{name: "the latest does not read it", lock: next, guide: -1, manifest: true, argv: []string{"config"}, latest: true, wantCode: tui.ExitConfig,
-			wantOut: "the latest jk this machine can fetch (9.9.9) reads form " + strconv.Itoa(cur) + " at most"},
+		{name: "no release writes it yet", lock: next, guide: -1, manifest: true, argv: []string{"config"}, answer: &protocol.UpdateResult{State: "none", At: time.Now().Add(-12 * time.Minute).UnixMilli()}, wantCode: tui.ExitConfig,
+			wantOut: "no release writes form " + strconv.Itoa(next) + " yet (last checked 12 min ago)", wantNo: "9.9.9"},
+		{name: "no release, the last check failed", lock: next, guide: -1, manifest: true, argv: []string{"config"}, answer: &protocol.UpdateResult{State: "none", At: time.Now().UnixMilli(), Why: "connection refused"}, wantCode: tui.ExitConfig,
+			wantOut: "(the last check, just now, failed: connection refused)"},
+		{name: "the release that writes it is refused here", lock: next, guide: -1, manifest: true, argv: []string{"config"}, answer: &protocol.UpdateResult{State: "refused", Version: "9.9.9", At: time.Now().Add(-3 * time.Hour).UnixMilli(), Why: "jk --version failed"}, wantCode: tui.ExitConfig,
+			wantOut: "jk 9.9.9, which writes it, is refused on this machine since 3 h ago (jk --version failed): jk self update 9.9.9 installs it all the same"},
+		{name: "the daemon does not update", lock: next, guide: -1, manifest: true, argv: []string{"config"}, answer: &protocol.UpdateResult{State: "off", Why: "this jk is not the one installed in its home (not run from a home's bin)"}, wantCode: tui.ExitConfig,
+			wantOut: "here: this jk is not the one installed in its home (not run from a home's bin). Run the jk installed in the home, or install a jk that reads form " + strconv.Itoa(next)},
+		{name: "offline fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"JK_OFFLINE": "1"}, wantCode: tui.ExitConfig, noUpdate: true,
+			wantOut: "here: offline (JK_OFFLINE, or [config] offline). Run the command again online"},
 		{name: "a rerun child never updates again", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next), wantCode: tui.ExitConfig, noUpdate: true,
 			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and jk " + version + ", which an older jk updated to and ran again for it, reads form " + strconv.Itoa(cur) + " at most"},
 		{name: "another form's rerun mark does not block", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next + 1), wantRerun: true},
@@ -113,15 +122,15 @@ func TestFormCheck(t *testing.T) {
 			h.d.agentChanges = changes
 			h.c.formRerun = tc.rerunOf
 			updated := false
-			h.c.formUpdate = func(_ context.Context, form int) (string, error) {
+			h.c.formUpdate = func(_ context.Context, form int) (protocol.UpdateResult, error) {
 				updated = true
 				if form != next {
 					t.Errorf("the update was asked for form %d, want %d", form, next)
 				}
-				if tc.latest {
-					return "9.9.9", errLatest
+				if tc.answer != nil {
+					return *tc.answer, nil
 				}
-				return "9.9.9", tc.update
+				return protocol.UpdateResult{State: "swapped", Version: "9.9.9"}, tc.update
 			}
 			var rerun string
 			h.c.rerun = func(exe string, _ []string) error {

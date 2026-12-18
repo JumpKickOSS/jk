@@ -149,6 +149,19 @@ func (s *session) Handle(ctx context.Context, req *rpc.Request) (any, error) {
 			return nil, err
 		}
 		return s.shutdown(ctx, p)
+	case "daemon/update":
+		var p protocol.UpdateParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if d.cfg.UpdateNow == nil {
+			why := d.cfg.UpdateOff
+			if why == "" {
+				why = "this jkd does not update jk"
+			}
+			return protocol.UpdateResult{State: "off", Why: why}, nil
+		}
+		return d.cfg.UpdateNow(ctx, p), nil
 	case "job/submit":
 		var p protocol.SubmitParams
 		if err := req.Decode(&p); err != nil {

@@ -110,7 +110,7 @@ func TestFormGoWorkspace(t *testing.T) {
 	write(t, lock, newer)
 	r = e.jk(dir, "-u", "build")
 	want := "jk-lock.toml is at form " + strconv.Itoa(release.Form+1) + " and this jk ("
-	if r.code == 0 || !strings.Contains(r.stderr, want) || !strings.Contains(r.stderr, "updating jk failed") {
+	if r.code == 0 || !strings.Contains(r.stderr, want) || !strings.Contains(r.stderr, "this jk is not the one installed in its home") {
 		t.Fatalf("build of a newer form: %s", r)
 	}
 	if b, _ := os.ReadFile(lock); string(b) != newer {

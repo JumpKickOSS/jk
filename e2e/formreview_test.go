@@ -218,10 +218,10 @@ func TestFormReviewNewerNeverFetchesFrozen(t *testing.T) {
 		extra []string
 		want  string
 	}{
-		{"dev", []string{unreachable}, "updating jk failed: not run from a home's bin"},
+		{"dev", []string{unreachable}, "here: this jk is not the one installed in its home (not run from a home's bin"},
 		{"CI", []string{unreachable, "CI=true"}, "jk fetches no release by itself here: CI=true"},
 		{"off", []string{unreachable, "JK_AUTO_UPDATE=0"}, "auto-update is off (JK_AUTO_UPDATE)"},
-		{"another form's re-run mark", []string{unreachable, "JK_FORM_RERUN=1"}, "updating jk failed"},
+		{"another form's re-run mark", []string{unreachable, "JK_FORM_RERUN=1"}, "this jk is not the one installed in its home"},
 	} {
 		r := e.runEnv(dir, c.extra, "-u", "build")
 		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {

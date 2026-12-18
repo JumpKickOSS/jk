@@ -104,7 +104,13 @@ func newClient() *client {
 		pipes:      catchBrokenPipe,
 	}
 	c.dial = c.homeDial(c.trialDial(c.progressDial(dialDaemon)))
-	c.rerun = rerunAs
+	// A run again on Windows is a child: the parent waits for it and exits with its code, and an
+	// interrupt meanwhile is the child's (it shares the console) and never ends the parent first.
+	c.rerun = func(exe string, argv []string) error {
+		restore := c.handleSignals(func(os.Signal) {})
+		defer restore()
+		return rerunAs(exe, argv)
+	}
 	if os.Getenv(staleReexecEnv) != "" {
 		// Run again as the home's current version (homeDial): never again, and nothing it starts
 		// inherits the mark.
@@ -136,7 +142,7 @@ func newClient() *client {
 		}
 	}
 	if c.trial = readSelfTrial(c.own); c.trial != nil {
-		c.trial.rerun = rerunAs
+		c.trial.rerun = c.rerun
 	}
 	// The form's re-run guard is this process's alone: what it starts (the daemon, a job's
 	// processes, another jk) does not inherit it.

@@ -296,6 +296,28 @@ type ShutdownResult struct {
 	Jobs     int  `json:"jobs"`
 }
 
+// UpdateParams: daemon/update, a client's ask that the daemon update jk now for a project of a
+// form newer than its own (docs/design/project-form.md, "The older jk"). The client asks again
+// until the answer is not "waiting".
+type UpdateParams struct {
+	// Form is the project's form: a release that writes it or a newer one is taken.
+	Form int `json:"form"`
+}
+
+// UpdateResult answers daemon/update.
+type UpdateResult struct {
+	// State is "swapped" (Version is current now: run it), "waiting" (Version is staged, and Jobs
+	// jobs run: it is swapped in when none does), "none" (no release writes the form: At is the
+	// last check, Why its failure), "refused" (Version, the release that would, is refused or set
+	// aside on this machine since At, for Why), "off" (this daemon does not update jk: Why) or
+	// "failed" (Why).
+	State   string `json:"state"`
+	Version string `json:"version,omitempty"`
+	Jobs    int    `json:"jobs,omitempty"`
+	At      int64  `json:"at,omitempty"`
+	Why     string `json:"why,omitempty"`
+}
+
 // ---- jobs ----
 
 // SubmitParams: job/submit. Unless Detach, the call stays open until the job settles and every

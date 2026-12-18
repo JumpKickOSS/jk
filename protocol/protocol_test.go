@@ -401,7 +401,8 @@ func init() {
 		(*StatusResult)(nil), "StatusResult", (*DaemonIdentity)(nil), "DaemonIdentity", (*JobSummary)(nil), "JobSummary",
 		(*DaemonMemory)(nil), "DaemonMemory", (*HostVitals)(nil), "HostVitals", (*LogState)(nil), "LogState",
 		(*Endpoint)(nil), "Endpoint", (*PackHostState)(nil), "PackHostState", (*WorkerCounts)(nil), "WorkerCounts",
-		(*BackgroundWork)(nil), "BackgroundWork", (*GraphsMemory)(nil), "GraphsMemory", (*GraphMemory)(nil), "GraphMemory", (*ShutdownParams)(nil), "ShutdownParams", (*ShutdownResult)(nil), "ShutdownResult")
+		(*BackgroundWork)(nil), "BackgroundWork", (*GraphsMemory)(nil), "GraphsMemory", (*GraphMemory)(nil), "GraphMemory", (*ShutdownParams)(nil), "ShutdownParams", (*ShutdownResult)(nil), "ShutdownResult",
+		(*UpdateParams)(nil), "UpdateParams", (*UpdateResult)(nil), "UpdateResult")
 	register(sJob, (*SubmitParams)(nil), "SubmitParams", (*BuildRequest)(nil), "BuildRequest",
 		(*TestSelection)(nil), "TestSelection", (*PublishRequest)(nil), "PublishRequest",
 		(*AuditRequest)(nil), "AuditRequest", (*GuardRequest)(nil), "GuardRequest", (*FormatRequest)(nil), "FormatRequest", (*AssembleRequest)(nil), "AssembleRequest", (*ImageRequest)(nil), "ImageRequest", (*JobOutcome)(nil), "JobOutcome", (*RunCommand)(nil), "RunCommand", (*Rerun)(nil), "Rerun", (*AttachParams)(nil), "AttachParams",
