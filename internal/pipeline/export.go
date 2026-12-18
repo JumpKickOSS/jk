@@ -37,7 +37,7 @@ func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) 
 	if len(asked) == 1 && loc.Start != w.Root {
 		dir = w.Member(asked[0]).Dir
 	}
-	_, locks, modes := readLockState(w, false, "")
+	_, locks, modes := readLockState(p.cfg.Home, w, false, "")
 	plan, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
 		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}})
 	var pe *pack.PlanError

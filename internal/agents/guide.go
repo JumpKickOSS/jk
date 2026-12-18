@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -235,31 +237,31 @@ func writeFile(path, text string) error {
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if note := beforeWrite.Load(); note != nil {
+		if err := (*note)(path, []byte(text)); err != nil {
+			return err
+		}
+	}
+	// Staged under the store's staging names, which no watch of the tree ever reports
+	// (fswatch.Skipped): the write is one rename, and its temp is no change.
+	if err := cas.WriteFileAtomic(path, []byte(text), mode); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
+	return os.Chmod(path, mode) // the umask may have narrowed it
+}
+
+// beforeWrite, when set (SetBeforeWrite), is told of every project file this package is about to
+// write, with its bytes.
+var beforeWrite atomic.Pointer[func(path string, data []byte) error]
+
+// SetBeforeWrite has f told of every project file the package writes, before it is written: jkd
+// notes them as its own (ownwrite), so a watch of the tree is not woken by them. nil stops it.
+func SetBeforeWrite(f func(path string, data []byte) error) {
+	if f == nil {
+		beforeWrite.Store(nil)
+		return
 	}
-	if _, err := tmp.WriteString(text); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	beforeWrite.Store(&f)
 }
 
 // resolve is where a write to path lands: path itself, or the file a symlink at path names (the

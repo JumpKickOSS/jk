@@ -19,17 +19,20 @@ func write(t *testing.T, p, s string) {
 	}
 }
 
-// The poller sees an edit, a new file and a removal, and ignores the output tree, the lock, dot
-// directories and the directories it was told to skip.
+// The poller sees an edit, a new file and a removal, and ignores the output tree, a writer's
+// staging temp, a file jk wrote itself (Own), dot directories and the directories it was told to
+// skip.
 func TestPoller(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir+"/a.go", "a")
 	write(t, dir+"/gone.go", "g")
 	w := NewPoller(dir, 5*time.Millisecond, "web")
+	w.Own = func(p string) bool { return filepath.Base(p) == "jk-lock.toml" }
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	write(t, dir+"/target/x.bin", "x")
 	write(t, dir+"/jk-lock.toml", "x")
+	write(t, dir+"/.put-w-1-a-1.tmp", "x")
 	write(t, dir+"/.idea/w.xml", "x")
 	write(t, dir+"/web/src/main.ts", "x")
 	write(t, dir+"/b.go~", "x")
@@ -96,5 +99,27 @@ func TestSettle(t *testing.T) {
 	}
 	if got := Describe([]string{"a", "b", "c"}); got != "a and 2 more" {
 		t.Fatal(got)
+	}
+}
+
+// A file Own does not claim wakes the poller: a person's edit of the lock is a change.
+func TestPollerOwnClaimsOnlyJksWrites(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir+"/jk-lock.toml", "form = 1\n")
+	w := NewPoller(dir, 5*time.Millisecond)
+	mine := "form = 1\n# jk's\n"
+	w.Own = func(p string) bool { b, _ := os.ReadFile(p); return string(b) == mine }
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	write(t, dir+"/jk-lock.toml", mine)
+	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	if got, err := w.Wait(short); err == nil {
+		t.Fatalf("jk's own write woke the poller: %v", got)
+	}
+	stop()
+	write(t, dir+"/jk-lock.toml", "form = 1\n# a person's edit, longer\n")
+	got, err := w.Wait(ctx)
+	if err != nil || !slices.Equal(got, []string{"jk-lock.toml"}) {
+		t.Fatalf("a person's edit: %v, %v", got, err)
 	}
 }

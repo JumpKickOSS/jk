@@ -587,6 +587,10 @@ func stagingName(dir, tag string) string {
 		strconv.FormatUint(stagingSeq.Add(1), 36)+".tmp")
 }
 
+// IsStaging reports whether a file name is a writer's staging temp (WriteFileAtomic's, a blob's):
+// never a file of its own, only a write in flight.
+func IsStaging(name string) bool { return isStaging(name) }
+
 func isStaging(name string) bool {
 	return len(name) > len(stagingPrefix) && name[:len(stagingPrefix)] == stagingPrefix
 }

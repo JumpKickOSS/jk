@@ -39,6 +39,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/callform"
 	"log/slog"
 	"net"
@@ -61,6 +62,7 @@ import (
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
@@ -413,6 +415,11 @@ func Start(cfg Config) (*Front, error) {
 	set := tools.New(f.mcpBackends())
 	f.agents.set = set
 	cfg.Daemon.SetAgents(f.agents)
+	// Every project file jk writes for agents is noted as jk's own first: a watch of the tree
+	// (jk watch, jk dev) is not woken by it, while a person's edit of the same file still wakes it.
+	if home := cfg.Home; home != "" {
+		agents.SetBeforeWrite(func(path string, data []byte) error { return ownwrite.Note(home, path, data) })
+	}
 	if rw, ok := cfg.Pipeline.(interface{ SetRewire(pipeline.Rewire) }); ok && cfg.Pipeline != nil {
 		rw.SetRewire(f.agents.rewire)
 	}

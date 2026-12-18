@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/devloop"
 	"jumpkick.build/jk/internal/fswatch"
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -84,7 +85,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 			saidOthers.Do(func() { otherPacks(w, out.Run.Member, emit) })
 			return devloop.BuildResult{Program: out.Run, Fingerprint: fingerprint(keys, out.Run)}
 		},
-		Watch: fswatch.NewPoller(w.Root, 0),
+		Watch: p.ownPoller(w.Root),
 		Respec: func() (devloop.Spec, error) {
 			e, _, err := p.workspace(job.Dir)
 			if err != nil {
@@ -234,4 +235,13 @@ func fingerprint(keys []string, run *protocol.RunCommand) string {
 	}
 	h.Write([]byte(strings.Join(run.Argv, "\x00")))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ownPoller watches root, a change that is jk's own write (the lock, the agent wiring; ownwrite)
+// waking nothing.
+func (p *Pipeline) ownPoller(root string) *fswatch.Poller {
+	w := fswatch.NewPoller(root, 0)
+	home := p.cfg.Home
+	w.Own = func(path string) bool { return ownwrite.Mine(home, path) }
+	return w
 }

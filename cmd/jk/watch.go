@@ -10,6 +10,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/fswatch"
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -190,7 +191,10 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 		prog = nil
 	}
 	defer stopProgram()
-	l := &watchLoop{w: fswatch.NewPoller(root, fswatch.DefaultInterval), debounce: debounce, note: note, stop: stop, verb: verb,
+	poller := fswatch.NewPoller(root, fswatch.DefaultInterval)
+	home := c.jkHome()
+	poller.Own = func(path string) bool { return ownwrite.Mine(home, path) } // jkd's own writes: the lock, the wiring
+	l := &watchLoop{w: poller, debounce: debounce, note: note, stop: stop, verb: verb,
 		run: func(ctx context.Context) (int, bool) {
 			stopProgram()
 			restore := c.handleSignals(func(os.Signal) { stopOnce() })

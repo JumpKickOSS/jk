@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/workspace"
@@ -29,6 +31,7 @@ import (
 // request to freshen the lock resolves in update mode. jk lock never resolves frozen (relock).
 type lockState struct {
 	file   string
+	home   string          // the jk home, where a write is noted (writeLockFile)
 	lock   *workspace.Lock // as read; nil when there is none or it does not parse
 	inputs map[string]string
 	// foreign is a lock file that exists and is not jkd's (another tool's, or another version's):
@@ -119,8 +122,8 @@ func (e formRefusal) Error() string { return string(e) }
 
 // readLockState reads the workspace's lock for a job; frozen is why it may not write the project's
 // files by itself (Pipeline.formFrozen; "" when it may).
-func readLockState(w *workspace.Workspace, freshen bool, frozen string) (*lockState, map[string]json.RawMessage, map[string]string) {
-	ls := &lockState{file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs(), packMembers: map[string][]string{},
+func readLockState(home string, w *workspace.Workspace, freshen bool, frozen string) (*lockState, map[string]json.RawMessage, map[string]string) {
+	ls := &lockState{home: home, file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs(), packMembers: map[string][]string{},
 		frozen: frozen}
 	for _, id := range w.IDs() {
 		for _, p := range w.Member(id).Packs {
@@ -297,16 +300,26 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 	if ls.stale && !stamp {
 		return false, fmt.Errorf("%s is at form %d, older than any this jk reads as it is, and is not written here", workspace.LockName, ls.form)
 	}
-	return true, writeLockFile(ls.file, l)
+	return true, writeLockFile(ls.home, ls.file, l)
 }
 
 // writeLockFile is the one writer of a lock file: never a lower form over a higher one, whoever
 // asks (a job, the IDE sync, jk toolchain pin), the file read again just before.
-func writeLockFile(file string, l *workspace.Lock) error {
+//
+// The write is noted under the jk home first (ownwrite): a watch of the tree knows it for jk's own
+// and is not woken by it, while a person's edit of the lock still wakes it.
+func writeLockFile(home, file string, l *workspace.Lock) error {
 	if held, _, err := workspace.ReadForm(file); err == nil && held > l.Form && held > 0 {
 		return fmt.Errorf("%s is at form %d and this jk writes form %d at most: it is left as it is", workspace.LockName, held, release.Form)
 	}
-	return workspace.WriteLock(file, l)
+	data, err := l.Encode()
+	if err != nil {
+		return err
+	}
+	if err := ownwrite.Note(home, file, data); err != nil {
+		return err
+	}
+	return cas.WriteFileDurable(file, data, 0o644)
 }
 
 // sourcePins is the [[source]] rows the lock is to hold after the job, and whether they differ

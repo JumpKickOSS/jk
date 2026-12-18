@@ -245,7 +245,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
 	frozen := p.formFrozen(job.Request.Env)
-	ls, locks, modes := readLockState(w, req.FreshenLock || len(req.Update) > 0, frozen)
+	ls, locks, modes := readLockState(p.cfg.Home, w, req.FreshenLock || len(req.Update) > 0, frozen)
 	ls.explicit = verb == "lock" // jk lock, jk update: the write is the command's purpose
 	if err := ls.refusal(p.cfg.Version); err != nil {
 		return configFailure(emit, err), nil
@@ -317,7 +317,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
 				return configFailure(emit, err2), nil
 			}
-			ls, locks, modes = readLockState(w, req.FreshenLock || len(req.Update) > 0, frozen)
+			ls, locks, modes = readLockState(p.cfg.Home, w, req.FreshenLock || len(req.Update) > 0, frozen)
 			ls.explicit = verb == "lock"
 			ls.sources = srcs.pinned
 			ls.replace = verb == "lock"

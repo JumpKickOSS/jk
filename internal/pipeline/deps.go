@@ -30,14 +30,14 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 	if err != nil {
 		return out, err
 	}
-	_, locks, modes := readLockState(w, false, "")
+	_, locks, modes := readLockState(p.cfg.Home, w, false, "")
 	req := pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
 		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}}
 	// A git repository a member builds from is fetched at the lock's pin (or its reference's
 	// commit now, with none); nothing is written.
 	fetch := func(ctx context.Context, incs []protocol.Include) ([]protocol.Include, error) {
 		var lock *workspace.Lock
-		if ls, _, _ := readLockState(w, false, ""); ls.lock != nil {
+		if ls, _, _ := readLockState(p.cfg.Home, w, false, ""); ls.lock != nil {
 			lock = ls.lock
 		}
 		f := &sourceFetch{lock: lock, offline: in.Offline, note: func(string) {}}

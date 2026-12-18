@@ -462,7 +462,7 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	if in.Remove {
 		l.Toolchains = keep
 		if res.Changed {
-			if err := writeLockFile(file, l); err != nil {
+			if err := writeLockFile(p.cfg.Home, file, l); err != nil {
 				return res, err
 			}
 			res.Notes = append(res.Notes, "removed the "+in.Kind+" pin from "+workspace.LockName)
@@ -499,7 +499,7 @@ func (p *Pipeline) toolchainPin(ctx context.Context, in protocol.ToolchainsParam
 	}
 	slices.SortFunc(row.Downloads, func(a, b workspace.ToolchainDownload) int { return strings.Compare(a.Platform, b.Platform) })
 	l.Toolchains = append(keep, row)
-	if err := writeLockFile(file, l); err != nil {
+	if err := writeLockFile(p.cfg.Home, file, l); err != nil {
 		return res, err
 	}
 	res.Changed = true

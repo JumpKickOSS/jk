@@ -94,6 +94,16 @@ jk's in it for a form to describe, and no newer jk's file for an older jk to mee
 for agents, the marker is its record. Writing a lock there instead would break the promise that
 zero-configuration Go and node repositories stay untouched, for no reader.
 
+**`jk-lock.toml` is watched** (`jk watch`, `jk dev`): a person's edit of it starts a build, as an
+edit of any input does; jk's own writes of it and of the wiring do not. Each such write is noted
+under the jk home before it is made (`internal/ownwrite`: the file's digest), and the poller drops
+a change whose bytes are jk's last noted write (`fswatch.Poller.Own`); the store's staging temps
+(`.put-…`), through which the lock and the agent files are written, are never watched
+(`cas.IsStaging`). So the rewrite a form move or a resolve makes inside the watch loop wakes no
+second build. The one edit taken for jk's own is one that leaves exactly the bytes jk last wrote
+(an undo of a person's change after jk rewrote the file): it builds nothing, as nothing changed
+since jk's write.
+
 ## The check
 
 `cmd/jk/form.go`, before every command (exempt: `self`, `version`, `help`, `completion`, `daemon`,

@@ -57,7 +57,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, offline, bind bool) (*s
 		return out, nil
 	}
 	b := &binder{p: p, offline: offline, requests: requests, on: func(string) {}}
-	ls, locks, modes := readLockState(w, false, "")
+	ls, locks, modes := readLockState(p.cfg.Home, w, false, "")
 	if err := ls.refusal(p.cfg.Version); err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func planWidening(ctx context.Context, mgr *pack.Manager, w *workspace.Workspace
 			}
 			w = w2
 			if req.Locks != nil {
-				_, req.Locks, req.ResolveModes = readLockState(w, false, "")
+				_, req.Locks, req.ResolveModes = readLockState("", w, false, "")
 			}
 		}
 		members, _, err2 := packMembers(w, withIncluded(w, w.Graph().Closure(append(ids, pe.Missing...))), func(protocol.JobEvent) {})
@@ -337,7 +337,7 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 		}
 		params.Lock = s.plan.Locks[pk]
 		if len(params.Lock) == 0 {
-			_, locks, _ := readLockState(s.w, false, "")
+			_, locks, _ := readLockState("", s.w, false, "")
 			params.Lock = locks[pk]
 		}
 		params.Toolchains = nil

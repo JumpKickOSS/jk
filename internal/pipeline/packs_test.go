@@ -307,7 +307,7 @@ func TestLockState(t *testing.T) {
 		return w
 	}
 	w := load()
-	ls, locks, modes := readLockState(w, false, "")
+	ls, locks, modes := readLockState("", w, false, "")
 	if modes["go"] != protocol.ResolveLock || len(locks) != 0 {
 		t.Fatalf("no lock: modes %v locks %v", modes, locks)
 	}
@@ -316,7 +316,7 @@ func TestLockState(t *testing.T) {
 	if wrote, err := ls.write(plan, true); err != nil || !wrote {
 		t.Fatalf("first write: %v %v", wrote, err)
 	}
-	ls, locks, modes = readLockState(load(), false, "")
+	ls, locks, modes = readLockState("", load(), false, "")
 	if modes["go"] != protocol.ResolveFrozen || string(locks["go"]) == "" {
 		t.Fatalf("fresh lock: modes %v locks %s", modes, locks["go"])
 	}
@@ -334,7 +334,7 @@ func TestLockState(t *testing.T) {
 		t.Fatalf("the lock names no form:\n%s", formed)
 	}
 	writeFiles(t, root, map[string]string{workspace.LockName: unformed})
-	ls, locks, modes = readLockState(load(), false, "")
+	ls, locks, modes = readLockState("", load(), false, "")
 	if modes["go"] != protocol.ResolveFrozen || string(locks["go"]) == "" {
 		t.Fatalf("a lock without a form: modes %v locks %s", modes, locks["go"])
 	}
@@ -346,17 +346,17 @@ func TestLockState(t *testing.T) {
 	}
 	// jk lock never takes a fresh lock as the truth: a row a build demands may be missing from it
 	// (JK-XQ25N), so it resolves in lock mode, keeping what the lock holds.
-	_, locks, modes = readLockState(load(), false, "")
+	_, locks, modes = readLockState("", load(), false, "")
 	relock(modes)
 	if modes["go"] != protocol.ResolveLock || string(locks["go"]) == "" {
 		t.Errorf("jk lock over a fresh lock: modes %v locks %s", modes, locks["go"])
 	}
-	_, _, modes = readLockState(load(), true, "")
+	_, _, modes = readLockState("", load(), true, "")
 	if relock(modes); modes["go"] != protocol.ResolveUpdate {
 		t.Errorf("freshen: %v", modes)
 	}
 	writeFiles(t, root, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26\n"})
-	if _, _, modes = readLockState(load(), false, ""); modes["go"] != protocol.ResolveLock {
+	if _, _, modes = readLockState("", load(), false, ""); modes["go"] != protocol.ResolveLock {
 		t.Errorf("moved inputs: %v", modes)
 	}
 }

@@ -1,7 +1,8 @@
 // Package fswatch reports changes under a directory tree by polling file stamps (size and
 // modification time): no file-event dependency, the same on every OS and on network volumes. It
-// skips output trees, version control, dot directories, the lock (jkd writes it) and editors'
-// backup files. jk watch (in the client) and jk dev (in jkd) share it.
+// skips output trees, version control, dot directories, writers' staging temps (cas.IsStaging) and
+// editors' backup files; a file jk wrote itself (the lock, the agent wiring) is no change when the
+// poller's Own says so, while a person's edit of the same file is. jk watch (in the client) and jk dev (in jkd) share it.
 package fswatch
 
 import (
@@ -12,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // DefaultInterval is the poll period of a tree that scans fast; a slower scan stretches it so
@@ -41,6 +44,9 @@ type Poller struct {
 	// Skip, when set, also leaves out these slash-separated directories relative to the root (and
 	// everything under them).
 	Skip []string
+	// Own, when set, reports whether a changed file (its absolute path) holds what jk itself wrote
+	// there (ownwrite.Mine): such a change wakes nothing.
+	Own  func(path string) bool
 	last map[string]stamp
 	cost time.Duration
 }
@@ -63,7 +69,7 @@ func Skipped(rel string, d fs.DirEntry) bool {
 	if d.IsDir() {
 		return rel != "." && (strings.HasPrefix(name, ".") || slices.Contains(SkipDirs, name))
 	}
-	return name == "jk-lock.toml" || strings.HasSuffix(name, "~") || strings.HasSuffix(name, ".swp") ||
+	return cas.IsStaging(name) || strings.HasSuffix(name, "~") || strings.HasSuffix(name, ".swp") ||
 		strings.HasPrefix(name, ".#") || (strings.HasPrefix(name, "#") && strings.HasSuffix(name, "#"))
 }
 
@@ -123,6 +129,12 @@ func (w *Poller) Wait(ctx context.Context) ([]string, error) {
 			}
 		}
 		w.last = now
+		if w.Own != nil {
+			changed = slices.DeleteFunc(changed, func(p string) bool {
+				_, there := now[p]
+				return there && w.Own(filepath.Join(w.root, filepath.FromSlash(p)))
+			})
+		}
 		if len(changed) > 0 {
 			slices.Sort(changed)
 			return changed, nil

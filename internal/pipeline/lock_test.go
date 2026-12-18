@@ -392,7 +392,7 @@ func TestWriteLockFileKeepsAHigherForm(t *testing.T) {
 	file := filepath.Join(dir, workspace.LockName)
 	higher := "# h\n" + strings.Repeat("# padding padding padding padding padding padding padding\n", 30) + "form = " + strconv.Itoa(release.Form+1) + "\n"
 	writeFiles(t, dir, map[string]string{workspace.LockName: higher})
-	if err := writeLockFile(file, &workspace.Lock{Form: release.Form}); err == nil || !strings.Contains(err.Error(), "left as it is") {
+	if err := writeLockFile("", file, &workspace.Lock{Form: release.Form}); err == nil || !strings.Contains(err.Error(), "left as it is") {
 		t.Fatalf("wrote over a higher form: %v", err)
 	}
 	if got, _ := os.ReadFile(file); string(got) != higher {

@@ -66,20 +66,32 @@ func TestWatchBuild(t *testing.T) {
 	if !strings.Contains(text(), "and 1 more changed: running build") {
 		t.Fatalf("the change is not named:\n%s", text())
 	}
-	// The lock and the output tree do not trigger a build: written just before an edit (within
-	// one debounce), a watched one would be named with it or run a build of its own.
-	write(t, filepath.Join(dir, "jk-lock.toml"), "# x\n")
+	// The output tree does not trigger a build, nor does what jk wrote itself (the first build
+	// wrote jk-lock.toml, staged under a temp of its own, and the burst above ran one build):
+	// written just before an edit (within one debounce), a watched one would be named with it or
+	// run a build of its own.
 	write(t, filepath.Join(dir, "target", "junk"), "x")
 	write(t, lib, strings.Replace(src, "returns a greeting.", "returns a greeting (2).", 1))
 	waitFor("watching:", 3)
-	var changed []string
-	for _, l := range strings.Split(text(), "\n") {
-		if strings.Contains(l, "changed: running build") {
-			changed = append(changed, l)
+	changes := func() []string {
+		var changed []string
+		for _, l := range strings.Split(text(), "\n") {
+			if strings.Contains(l, "changed: running build") {
+				changed = append(changed, l)
+			}
 		}
+		return changed
 	}
-	if len(changed) != 2 || !strings.HasSuffix(changed[1], filepath.Join("lib", "lib.go")+" changed: running build") {
+	if changed := changes(); len(changed) != 2 || !strings.HasSuffix(changed[1], filepath.Join("lib", "lib.go")+" changed: running build") {
 		t.Fatalf("an ignored file was seen (the edit's build, want named \"lib/lib.go changed\" alone):\n%s", text())
+	}
+	// A person's edit of the lock is a change: it runs a build, whose own rewrite of the lock runs
+	// none.
+	write(t, filepath.Join(dir, "jk-lock.toml"), "# x\n")
+	waitFor("watching:", 4)
+	time.Sleep(2 * time.Second) // a build the rewrite started would have begun by now
+	if changed := changes(); len(changed) != 3 || !strings.HasSuffix(changed[2], "jk-lock.toml changed: running build") {
+		t.Fatalf("the lock's edit (want one build, named \"jk-lock.toml changed\", and none for jk's rewrite):\n%s", text())
 	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
