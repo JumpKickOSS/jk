@@ -13,6 +13,17 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   the last manager to shut down closed them, so when the only workspace's manager was replaced
   (its output tree moved) every later build of any workspace failed each worker step with that
   error until jkd restarted. Nothing to delete.
+- **jk updates itself in the background.** The daemon checks the signed release index, fetches,
+  verifies and stages a newer release, and swaps it in when no job runs; the next invocation says
+  `jk <new> (was <old>)` once, and a release that cannot reach its daemon (twice, where the old one
+  can) is rolled back and skipped. Off with `JK_AUTO_UPDATE=0`, `auto-update = false` under
+  `[config]`, offline, or `CI` set. Every change to what is current runs under one lock and one
+  journal, the installers' included (`jk self activate`); the background update fetches only from
+  the built-in site and keys and the home's `[release]` config, never the environment. A version
+  without the installers' signed record is never made current: run the installer once to make
+  the home's current version one the update can roll back to. Only a jk installed in a home
+  updates, recovers or rolls back that home; one whose `JK_HOME` names another leaves it alone.
+  `jk self update --into-home` is gone: install into a home with the installer.
 
 - **A shorter AGENTS.md section, and no MCP instructions.** `jk agents` writes three sentences: on
   a project of a few files read and edit as usual and run the tests once with the last edit;
