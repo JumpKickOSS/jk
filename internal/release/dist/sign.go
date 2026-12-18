@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -108,6 +109,9 @@ func SiteFetcher(base string, client *http.Client) Fetcher {
 			return nil, err
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%s: %s: %w", rel, resp.Status, fs.ErrNotExist)
+		}
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("%s: %s", rel, resp.Status)
 		}
@@ -120,6 +124,8 @@ type Checked struct {
 	Version  string
 	Latest   bool // the version was LATEST's
 	Archives []string
+	// Index is the site's release index, checked beside LATEST (nil: none served).
+	Index *release.Index
 }
 
 // Verify checks a published release the way every client does, and more: LATEST's signature
@@ -131,25 +137,11 @@ func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys,
 		return c, errors.New("no release key to verify against")
 	}
 	if version == "" {
-		l, err := get(ctx, "latest/LATEST")
+		l, ix, err := VerifyPointers(ctx, get, keys)
 		if err != nil {
 			return c, err
 		}
-		sig, err := get(ctx, "latest/LATEST.sig")
-		if err != nil {
-			return c, err
-		}
-		if err := keys.Verify(l, sig); err != nil {
-			return c, fmt.Errorf("latest/LATEST: %w", err)
-		}
-		pl, err := release.ParseLatest(l)
-		if err != nil {
-			return c, err
-		}
-		if pl.Issued.After(time.Now().Add(time.Hour)) {
-			return c, fmt.Errorf("latest/LATEST is issued in the future (%s)", pl.Issued.UTC().Format(time.RFC3339))
-		}
-		version, c.Latest = pl.Version, true
+		version, c.Latest, c.Index = l.Version, true, ix
 	}
 	c.Version = version
 	sums, err := get(ctx, version+"/SHA256SUMS")
@@ -192,6 +184,45 @@ func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys,
 		}
 	}
 	return c, nil
+}
+
+// VerifyPointers checks what moves on a site: LATEST's signature and issue time, and the release
+// index's when the site serves one (nil when it does not), which must not withdraw LATEST's version.
+func VerifyPointers(ctx context.Context, get Fetcher, keys release.Keys) (release.Latest, *release.Index, error) {
+	var pl release.Latest
+	if len(keys) == 0 {
+		return pl, nil, errors.New("no release key to verify against")
+	}
+	l, err := get(ctx, "latest/LATEST")
+	if err != nil {
+		return pl, nil, err
+	}
+	sig, err := get(ctx, "latest/LATEST.sig")
+	if err != nil {
+		return pl, nil, err
+	}
+	if err := keys.Verify(l, sig); err != nil {
+		return pl, nil, fmt.Errorf("latest/LATEST: %w", err)
+	}
+	if pl, err = release.ParseLatest(l); err != nil {
+		return pl, nil, err
+	}
+	if pl.Issued.After(time.Now().Add(time.Hour)) {
+		return pl, nil, fmt.Errorf("latest/LATEST is issued in the future (%s)", pl.Issued.UTC().Format(time.RFC3339))
+	}
+	ix, _, err := ReadIndex(ctx, get, keys)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return pl, nil, nil
+	case err != nil:
+		return pl, nil, err
+	case ix.Issued.After(time.Now().Add(time.Hour)):
+		return pl, nil, fmt.Errorf("%s is issued in the future (%s)", release.IndexFile, ix.Issued.UTC().Format(time.RFC3339))
+	}
+	if s, w := ix.Successor(pl.Version); w {
+		return pl, nil, fmt.Errorf("latest/LATEST names %s, which %s withdraws (for %s)", pl.Version, release.IndexFile, s)
+	}
+	return pl, ix, nil
 }
 
 // checkPayloadPins reads the packs' payload.json files in a platform archive and fails unless each

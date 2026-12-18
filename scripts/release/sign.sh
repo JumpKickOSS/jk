@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Signs release VERSION in SITE. The ed25519 signatures the clients check are mandatory:
-# SHA256SUMS.sig, and with --latest latest/LATEST and LATEST.sig, from the key in
+# SHA256SUMS.sig, and with --latest latest/LATEST and LATEST.sig and the release index
+# (latest/INDEX and INDEX.sig: the index $JK_RELEASES_URL serves, its line of this release's form
+# moved to VERSION; JK_RELEASE_NEW_INDEX=1 starts the first one, refused when the site serves one),
+# from the key in
 # $JK_RELEASE_SIGNING_KEY (base64 seed; a secret of the release environment) or in the file
 # $JK_RELEASE_SIGNING_KEY_FILE names (jk-dist keygen -out). Neither is ever printed. The key must
 # be one the installers build in (install.sh's BUILTIN_KEYS), or nothing a client trusts would
@@ -36,6 +39,19 @@ case ",${trusted// /,}," in
     exit 1
     ;;
 esac
+
+if [ "${#latest[@]}" -gt 0 ]; then
+  from="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
+  from="${from%/}"
+  if [ "${JK_RELEASE_NEW_INDEX:-}" = 1 ]; then
+    if curl -fsSL -o /dev/null "$from/latest/INDEX" 2>/dev/null; then
+      echo "sign.sh: JK_RELEASE_NEW_INDEX=1 but $from serves a release index already: it is changed, never started again" >&2
+      exit 1
+    fi
+    from=none
+  fi
+  go run ./internal/release/cmd/jk-dist index -site "$site" -from "$from" -version "$version" "${key[@]}" | sed 's/^/sign.sh: /'
+fi
 
 if ! command -v cosign >/dev/null 2>&1; then
   if [ "${CI:-}" = true ]; then

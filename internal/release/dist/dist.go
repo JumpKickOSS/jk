@@ -37,6 +37,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +73,9 @@ type Options struct {
 	// (the SDK's jk-repo-<v>.sha256, which signs the Maven repository's files with the release).
 	Extra []string
 	Log   func(format string, args ...any)
+	// Tags are build tags for the binaries: the e2e tests' test releases only (jke2e,
+	// jkfailstart); a release is built with none.
+	Tags []string
 }
 
 // Artifact is one file of a release version directory.
@@ -286,8 +290,12 @@ func CheckInstallerKeys(root string, keys []string) error {
 }
 
 // goBuild builds one command for one platform into out.
-func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs []string, pkg, out string) error {
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", LDFlags(version, keys, packs), "-o", out, pkg)
+func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs, tags []string, pkg, out string) error {
+	argv := []string{"build", "-trimpath", "-ldflags", LDFlags(version, keys, packs)}
+	if len(tags) > 0 {
+		argv = append(argv, "-tags", strings.Join(tags, ","))
+	}
+	cmd := exec.CommandContext(ctx, "go", append(argv, "-o", out, pkg)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=", "GOAMD64=v1", "GOARM64=v8.0")
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -344,6 +352,9 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		}
 		rootEntries = append(rootEntries, release.Entry{Path: f, Data: b, Mode: 0o644})
 	}
+	// The project form this release reads (release.Form), which the cleanup of installed versions
+	// and the release index go by.
+	rootEntries = append(rootEntries, release.Entry{Path: release.FormFile, Data: []byte(strconv.Itoa(release.Form) + "\n"), Mode: 0o644})
 	type packIn struct {
 		name    string
 		dir     string
@@ -396,7 +407,7 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		for _, c := range release.Executables {
 			out := filepath.Join(work, goos+"-"+goarch, exe(goos, c))
 			o.logf("building %s for %s/%s", c, goos, goarch)
-			if err := goBuild(ctx, o.Root, goos, goarch, o.Version, o.Keys, names, "./cmd/"+c, out); err != nil {
+			if err := goBuild(ctx, o.Root, goos, goarch, o.Version, o.Keys, names, o.Tags, "./cmd/"+c, out); err != nil {
 				return nil, err
 			}
 			b, err := os.ReadFile(out)

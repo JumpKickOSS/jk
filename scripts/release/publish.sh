@@ -32,6 +32,7 @@ for f in SHA256SUMS SHA256SUMS.sig jk.rb jk.json; do
 done
 [ -s "$site/latest/LATEST.sig" ] || { echo "publish.sh: $site/latest is not signed" >&2; exit 1; }
 grep -qx "version $version" "$site/latest/LATEST" || { echo "publish.sh: $site/latest/LATEST does not name $version" >&2; exit 1; }
+[ -s "$site/latest/INDEX.sig" ] || { echo "publish.sh: $site/latest has no signed INDEX (sign.sh --latest writes it)" >&2; exit 1; }
 
 work="$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/jk-publish.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -61,7 +62,7 @@ fi
 
 files=()
 for f in "$vdir"/*; do files+=("$f"); done
-files+=("$site/latest/LATEST" "$site/latest/LATEST.sig")
+files+=("$site/latest/LATEST" "$site/latest/LATEST.sig" "$site/latest/INDEX" "$site/latest/INDEX.sig")
 draft=()
 [ "$state" = pending ] && draft=(--draft)
 pre=()

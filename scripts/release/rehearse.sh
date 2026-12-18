@@ -15,9 +15,12 @@
 #   jumpkick.build from; the tap and bucket files checked against the signed SHA256SUMS; install.sh
 #   and install.ps1 from clean homes; a Go project built (no pack fetched), a Java project built
 #   (the pack fetched on first use), a third-party plugin compiled against the published SDK and
-#   run; `jk self update` of home A from the previous release to the candidate (fetched, verified,
+#   run; the release index signed by sign.sh and served beside LATEST (a first one when the site
+#   serves none), signed again from the served one, the older refused by upload-site.sh, a
+#   half-finished index upload repaired only from the kept copy, two index uploads at once (one
+#   refused by the precondition), and a withdrawal onto an unserved successor refused; `jk self update` of home A from the previous release to the candidate (fetched, verified,
 #   swapped in), a Java project then made, locked, built, tested and guarded by the candidate,
-#   rollback (the previous release runs again), update; a home that never used Java updated without
+#   rollback refused (the previous release's installer recorded nothing it unpacked); a home that never used Java updated without
 #   fetching a pack; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
 #   tampered archive, a LATEST signed by another key, a tampered pack archive, a first use with the
 #   site unreachable.
@@ -99,6 +102,7 @@ GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env G
 export GOCACHE GOMODCACHE GOPATH
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
 export TMPDIR=$S/tmp GOTMPDIR=$S/tmp JK_FORGE_CLI=0
+export JK_RELEASE_SCRATCH=$S/release-scratch # upload-site.sh keeps its copy of the served index here
 export HOME=$S/user XDG_CONFIG_HOME=$S/user/.config
 unset JK_HOME JK_STORE_DIR JK_PACKS JK_M2_LOCAL JK_RELEASE_KEYS JK_OFFICIAL_REPO_URL JK_VERSION
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '\.jk/bin' | paste -sd:)" # never the owner's jk
@@ -357,7 +361,10 @@ cp -r "$S/site" "$S/site-otherkey"
 refused "signing with another key" "not a key the installers build in" -- env JK_RELEASE_SIGNING_KEY_FILE="$S/keys/other.key" scripts/release/sign.sh "$V" "$S/site-otherkey" --latest
 rm -rf "$S/site-otherkey"
 sleep 1 # LATEST's issued second must be later than the replay's
-JK_RELEASE_SIGNING_KEY_FILE="$S/keys/release.key" scripts/release/sign.sh "$V" "$S/site" --latest
+newindex=() # the release index: the served one changed, or a first one when the site serves none
+curl -fsS -o /dev/null "$BASE/latest/INDEX" 2>/dev/null || newindex=(JK_RELEASE_NEW_INDEX=1)
+env "${newindex[@]}" JK_RELEASE_SIGNING_KEY_FILE="$S/keys/release.key" scripts/release/sign.sh "$V" "$S/site" --latest
+grep -qx "form [0-9]* $V live" "$S/site/latest/INDEX" || fail "the release index does not name $V: $(cat "$S/site/latest/INDEX")"
 JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$S/site"
 ok "every file SHA256SUMS lists matches, and every stub's payload.json pins $PACK as SHA256SUMS lists it"
 
@@ -371,6 +378,85 @@ JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh "$V" "$S/ghrelease
 JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh "$V" "$S/ghrelease" | tail -1
 JK_RELEASE_KEYS=$pub JK_SITE_DEST="$S/www/repo" JK_REPO_URL="$REPO" scripts/release/upload-repo.sh "$V" "$S/repo"
 JK_VERIFY_COSIGN=0 JK_VERIFY_ATTESTATION=0 JK_RELEASE_KEYS=$pub scripts/release/verify.sh
+JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -pointers
+
+step "the release index, a second time: built from the served one, never over a newer one"
+# The site serves the index the first signing started: a second signing builds on it (no
+# JK_RELEASE_NEW_INDEX), and starting another is refused.
+cp -r "$S/site" "$S/site2" # signed again in a copy: the release's own files stay as published
+refused "a second first index" "serves a release index already" -- env JK_RELEASE_NEW_INDEX=1 JK_RELEASE_SIGNING_KEY_FILE="$S/keys/release.key" JK_RELEASES_URL="$BASE" scripts/release/sign.sh "$V" "$S/site2" --latest
+mkdir -p "$S/index-old/latest"
+cp "$S/www/releases/latest/INDEX" "$S/www/releases/latest/INDEX.sig" "$S/index-old/latest/"
+sleep 1 # a new index is issued a second after the served one
+JK_RELEASE_SIGNING_KEY_FILE="$S/keys/release.key" JK_RELEASES_URL="$BASE" scripts/release/sign.sh "$V" "$S/site2" --latest
+grep -qx "release $V [0-9]* [0-9]*" "$S/site2/latest/INDEX" || fail "the second index does not name $V as a release: $(cat "$S/site2/latest/INDEX")"
+cmp -s "$S/site2/latest/INDEX" "$S/index-old/latest/INDEX" && fail "the second signing did not issue a new index"
+mkdir -p "$S/index-new/latest"
+cp "$S/site2/latest/INDEX" "$S/site2/latest/INDEX.sig" "$S/index-new/latest/"
+rm -rf "$S/site2"
+JK_RELEASE_KEYS=$pub JK_RELEASES_URL="$BASE" JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh --index "$S/index-new" | tail -1
+refused "an index older than the served one (upload-site.sh --index)" "stale index" -- env JK_RELEASE_KEYS="$pub" JK_RELEASES_URL="$BASE" JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh --index "$S/index-old"
+cmp -s "$S/www/releases/latest/INDEX" "$S/index-new/latest/INDEX" || fail "the site does not serve the newer index"
+refused "a withdrawal onto a release that is not served" "served and signed" -- env JK_RELEASE_SIGNING_KEY_FILE="$S/keys/release.key" JK_RELEASES_URL="$BASE" scripts/release/index.sh "$S/index-bad" --withdraw "$V=9.9.9"
+ok "the second index builds on the served one, and the first, older, is never served again"
+
+step "the release index: a half-finished upload repaired from the kept copy; two uploads at once"
+cmp -s "$JK_RELEASE_SCRATCH/served/INDEX" "$S/index-new/latest/INDEX" || fail "upload-site.sh kept no copy of the index it served"
+idx() { # DIR FROM: an index signed from FROM (a site or none), naming $V again
+  go run ./internal/release/cmd/jk-dist index -site "$1" -from "$2" -version "$V" -key-file "$S/keys/release.key" -keys "$pub" >/dev/null
+}
+upidx() { env JK_RELEASE_KEYS="$pub" JK_RELEASES_URL="$BASE" JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh --index "$@"; }
+sitew() { # SRC DEST: a write to the site's store by someone else, its generation bumped
+  local g="$S/www/releases/.generation/$2"
+  mkdir -p "$(dirname "$g")"
+  cp "$1" "$S/www/releases/$2"
+  echo $(($(cat "$g" 2>/dev/null || echo 1) + 1)) >"$g"
+}
+sleep 1
+idx "$S/idx-x" "$BASE"
+idx "$S/idx-y" none # a first index: made from nothing the site served
+# Cut short: X's INDEX.sig served, its INDEX not.
+sitew "$S/idx-x/latest/INDEX.sig" latest/INDEX.sig
+refused "an index over a served pair that does not verify" "--repair" -- upidx "$S/idx-x"
+refused "a repair with an index not made from the kept copy" "another index" -- upidx "$S/idx-y" --repair "$JK_RELEASE_SCRATCH/served/INDEX"
+upidx "$S/idx-x" --repair "$JK_RELEASE_SCRATCH/served/INDEX" | tail -1
+cmp -s "$S/www/releases/latest/INDEX" "$S/idx-x/latest/INDEX" || fail "the repair did not serve X"
+cmp -s "$JK_RELEASE_SCRATCH/served/INDEX" "$S/idx-x/latest/INDEX" || fail "the repair kept no copy of X"
+refused "a repair of a site whose pair verifies" "nothing to repair" -- upidx "$S/idx-x" --repair "$JK_RELEASE_SCRATCH/served/INDEX"
+ok "a half-finished upload is refused by name and repaired only from the kept copy"
+# Two operators sign from X; the second uploads between the first's check and its copy.
+sleep 1
+idx "$S/idx-z" "$BASE"
+sleep 1 # W differs from Z (issued a second later)
+idx "$S/idx-w" "$BASE"
+refused "an upload whose served index changed after its check" "changed since the check read it" -- env JK_UPLOAD_TEST_BETWEEN="env -u JK_UPLOAD_TEST_BETWEEN JK_RELEASE_KEYS=$pub JK_RELEASES_URL=$BASE JK_SITE_DEST=$S/www/releases scripts/release/upload-site.sh --index $S/idx-w >/dev/null" JK_RELEASE_KEYS="$pub" JK_RELEASES_URL="$BASE" JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh --index "$S/idx-z"
+cmp -s "$S/www/releases/latest/INDEX" "$S/idx-w/latest/INDEX" || fail "the second operator's index is not the one served"
+JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -pointers >/dev/null || fail "the site's pointers do not verify after the race"
+refused "the first operator's index, made from X, over W" "another index\\|stale index" -- upidx "$S/idx-z"
+ok "of two uploads at once one lands; the other is refused by the precondition, then as made from another index"
+# The store counts generations: the same bytes written again between the check and the copy still
+# fail the precondition.
+sleep 1
+idx "$S/idx-v" "$BASE"
+cp "$S/www/releases/latest/INDEX" "$S/served-same-INDEX"
+refused "an upload whose served index was rewritten with the same bytes after its check" "changed since the check read it" -- env JK_UPLOAD_TEST_BETWEEN="cp $S/served-same-INDEX $S/www/releases/latest/INDEX && g=$S/www/releases/.generation/latest/INDEX && echo \$((\$(cat \$g) + 1)) >\$g" JK_RELEASE_KEYS="$pub" JK_RELEASES_URL="$BASE" JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh --index "$S/idx-v"
+ok "a rewrite of the same bytes moves the generation, and the precondition holds"
+# An operator stopped between INDEX and LATEST: the same directory uploaded again finishes it.
+sleep 1
+mkdir -p "$S/idx-l/$V" # a new LATEST naming $V, signed now, beside an index made from the served one
+for f in SHA256SUMS SHA256SUMS.sig; do curl -fsSL -o "$S/idx-l/$V/$f" "$BASE/$V/$f"; done
+go run ./internal/release/cmd/jk-dist sign -site "$S/idx-l" -version "$V" -latest -key-file "$S/keys/release.key" >/dev/null
+rm -rf "${S:?}/idx-l/$V"
+idx "$S/idx-l" "$BASE"
+refused "an upload stopped after its index" "stopped after the index" -- env JK_UPLOAD_TEST_STOP_AFTER_INDEX=1 JK_RELEASE_KEYS="$pub" JK_RELEASES_URL="$BASE" JK_SITE_DEST="$S/www/releases" scripts/release/upload-site.sh --index "$S/idx-l"
+cmp -s "$S/www/releases/latest/INDEX" "$S/idx-l/latest/INDEX" || fail "the stopped upload did not serve its INDEX"
+cmp -s "$S/www/releases/latest/LATEST" "$S/idx-l/latest/LATEST" && fail "the stopped upload moved LATEST"
+upidx "$S/idx-l" | tail -1
+cmp -s "$S/www/releases/latest/LATEST" "$S/idx-l/latest/LATEST" || fail "the upload run again did not move LATEST"
+JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -pointers >/dev/null || fail "the site's pointers do not verify after the upload run again"
+ok "an upload stopped between INDEX and LATEST is finished by running it again"
+rm -rf "$S/idx-v" "$S/idx-l" "$S/served-same-INDEX"
+rm -rf "$S/idx-x" "$S/idx-y" "$S/idx-z" "$S/idx-w"
 cp "$S/repo/cc/jumpkick/jk-plugin-sdk/$V/jk-plugin-sdk-$V.jar" "$S/work/sdk.jar"
 printf x >>"$S/repo/cc/jumpkick/jk-plugin-sdk/$V/jk-plugin-sdk-$V.jar"
 refused "a repository file that is not the signed one (upload-repo.sh)" "does not match jk-repo-$V.sha256" -- env JK_RELEASE_KEYS="$pub" JK_SITE_DEST="$S/www/repo" JK_REPO_URL="$REPO" scripts/release/upload-repo.sh "$V" "$S/repo"
@@ -479,9 +565,9 @@ HOME=$S/homes/c-user JK_HOME=$C JK_INSTALL_WITH=java pwsh -NoProfile -NonInterac
 [ -f "$C/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "home C has the Java pack, installed with jk (JK_INSTALL_WITH=java)"
 jkx_is_jk "$C" "install.ps1"
 HOME=$S/homes/d-user JK_HOME=$D JK_INSTALL_PLATFORM=windows/amd64 pwsh -NoProfile -NonInteractive -File "$S/www/install.ps1"
-[ -e "$D/bin/jk.exe" ] || fail "home D has no jk.exe"
-tail -c 16 "$D/bin/jk.exe" | grep -q FAKE-PKCS7-BLOB && ok "home D's jk.exe is the swapped (signed) one"
-jkx_is_jk "$D" "install.ps1 (windows/amd64)"
+[ -e "$D/versions/$V/bin/jk.exe" ] || fail "home D has no unpacked jk.exe"
+[ -e "$D/versions/$V/INSTALLED" ] || fail "home D's unpacked version has no INSTALLED record"
+tail -c 16 "$D/versions/$V/bin/jk.exe" | grep -q FAKE-PKCS7-BLOB && ok "home D's unpacked jk.exe is the swapped (signed) one (made current by itself on Windows)"
 E=$S/homes/e
 curl -fsSL "http://127.0.0.1:$URLPORT/install.sh" | HOME=$S/homes/e-user JK_HOME=$E sh -s -- --with-java
 [ -f "$E/pack-payloads/java/$V/lib/jk-pack-host.jar" ] && ok "install.sh --with-java installed the Java pack"
@@ -509,14 +595,10 @@ else
 fi
 java_project "updated from $P"
 run self status
-run self rollback
-[ "$(run --version)" = "jk $P" ] || fail "home A did not roll back to $P"
-ok "home A rolled back to $P"
-jkx_is_jk "$A" "jk self rollback to $P"
-run self update
-[ "$(run --version)" = "jk $V" ] || fail "home A not on $V again"
-ok "home A on $V again"
-jkx_is_jk "$A" "jk self update to $V again"
+# $P's installer wrote no record of what it unpacked: $V never makes such a version current again.
+refused "$V's jk self rollback to $P, which $P's installer left without an INSTALLED record" "no record of what was installed" -- run self rollback
+[ "$(run --version)" = "jk $V" ] || fail "home A left $V after a refused rollback"
+ok "home A stays on $V: $P has no INSTALLED record to roll back to"
 env HOME="$A0-user" JK_HOME="$A0" "${PREV_ENV[@]}" "$A0/bin/jk" self update
 [ "$(JK_HOME=$A0 "$A0/bin/jk" --version)" = "jk $V" ] || fail "home A0 did not update to $V"
 [ -e "$A0/pack-payloads" ] && fail "the update fetched a pack home A0 never used"

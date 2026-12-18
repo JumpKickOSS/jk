@@ -2,7 +2,8 @@
 //
 //	jk-dist build     -version V -out SITE [-pack DIR]... [-platform OS/ARCH]... [-keys K1,K2] [-allow-dirty]
 //	jk-dist sign      -site SITE -version V [-latest] [-key-env NAME | -key-file FILE]
-//	jk-dist verify    -site URL|DIR [-version V] [-keys K1,K2] [-platform OS/ARCH]...
+//	jk-dist index     -site SITE -from URL|DIR|none [-version V] [-withdraw V=S]... [-defunct N=YYYY-MM-DD]... [-key-env NAME | -key-file FILE]
+//	jk-dist verify    -site URL|DIR [-version V | -pointers [-served URL|DIR]] [-keys K1,K2] [-platform OS/ARCH]...
 //	jk-dist manifests -site SITE -version V [-base URL] -out DIR
 //	jk-dist notices   [-check] [-out FILE]
 //	jk-dist keygen    -out FILE [-pub FILE]
@@ -29,6 +30,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,7 +61,7 @@ func platforms(l list) ([][2]string, error) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|verify|manifests|notices|keygen|windows-exes|swap-signed|sdk [flags]")
+		fmt.Fprintln(os.Stderr, "usage: jk-dist build|sign|index|verify|manifests|notices|keygen|windows-exes|swap-signed|sdk [flags]")
 		os.Exit(2)
 	}
 	ctx := context.Background()
@@ -69,6 +71,8 @@ func main() {
 		err = cmdBuild(ctx, os.Args[2:])
 	case "sign":
 		err = cmdSign(os.Args[2:])
+	case "index":
+		err = cmdIndex(ctx, os.Args[2:])
 	case "verify":
 		err = cmdVerify(ctx, os.Args[2:])
 	case "manifests":
@@ -164,17 +168,108 @@ func cmdSign(args []string) error {
 	return nil
 }
 
+// cmdIndex writes and signs SITE/latest/INDEX: the index -from serves (verified against the
+// signing key and JK_RELEASE_KEYS; none: a first, empty one) with the changes the flags name. A
+// withdrawal and a tombstone are only ever these flags, given by the release operator.
+func cmdIndex(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("index", flag.ExitOnError)
+	site := fs.String("site", "", "the site directory the index is written into (latest/INDEX, latest/INDEX.sig)")
+	from := fs.String("from", "", "the served site whose index is changed (a URL or a directory), or none for a first index")
+	version := fs.String("version", "", "a release just published: the line of the form this jk-dist's release reads names it")
+	keys := fs.String("keys", os.Getenv("JK_RELEASE_KEYS"), "public keys besides the signing key's that the served index may be signed with")
+	keyEnv := fs.String("key-env", "JK_RELEASE_SIGNING_KEY", "the environment variable holding the key")
+	keyFile := fs.String("key-file", "", "a file holding the key, instead of the environment")
+	var withdraw, defunct list
+	fs.Var(&withdraw, "withdraw", "V=S: release V is withdrawn, its users move to S (repeatable)")
+	fs.Var(&defunct, "defunct", "N=YYYY-MM-DD: form N is defunct since that day (repeatable)")
+	_ = fs.Parse(args)
+	if *site == "" || *from == "" {
+		return errors.New("index needs -site and -from (none for a first index)")
+	}
+	ch := dist.IndexChange{Version: *version, Form: release.Form, ReadsSince: release.ReadsSince, Defunct: map[int]time.Time{}}
+	for _, w := range withdraw {
+		v, s, ok := strings.Cut(w, "=")
+		if !ok || v == "" || s == "" {
+			return fmt.Errorf("-withdraw %q: want VERSION=SUCCESSOR", w)
+		}
+		ch.Withdraw = append(ch.Withdraw, release.Withdrawal{Version: strings.TrimPrefix(v, "v"), Successor: strings.TrimPrefix(s, "v")})
+	}
+	for _, d := range defunct {
+		n, day, ok := strings.Cut(d, "=")
+		num, err := strconv.Atoi(n)
+		t, derr := time.Parse(time.DateOnly, day)
+		if !ok || err != nil || derr != nil {
+			return fmt.Errorf("-defunct %q: want FORM=YYYY-MM-DD", d)
+		}
+		ch.Defunct[num] = t
+	}
+	k, err := signingKey(*keyEnv, *keyFile)
+	if err != nil {
+		return err
+	}
+	trusted, err := release.ParseKeys(*keys)
+	if err != nil {
+		return err
+	}
+	trusted = append(trusted, k.Public().(ed25519.PublicKey))
+	var prev *release.Index
+	var prevDigest string
+	if *from != "none" {
+		if prev, prevDigest, err = dist.ReadIndex(ctx, dist.SiteFetcher(*from, nil), trusted); err != nil {
+			return fmt.Errorf("the index %s serves: %w (none starts the first one)", *from, err)
+		}
+	}
+	for _, w := range ch.Withdraw {
+		if *from == "none" {
+			return fmt.Errorf("-withdraw %s=%s: a first index withdraws nothing", w.Version, w.Successor)
+		}
+		if err := dist.CheckPublished(ctx, dist.SiteFetcher(*from, nil), trusted, w.Successor); err != nil {
+			return fmt.Errorf("-withdraw %s=%s: the successor must be served and signed: %w", w.Version, w.Successor, err)
+		}
+	}
+	ix, err := dist.UpdateIndex(prev, prevDigest, ch, time.Now())
+	if err != nil {
+		return err
+	}
+	if err := dist.WriteIndex(*site, ix, k); err != nil {
+		return err
+	}
+	fmt.Printf("signed the release index with %s:\n%s", dist.PublicKey(k), ix.Bytes())
+	return nil
+}
+
 func cmdVerify(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	site := fs.String("site", release.DefaultBase, "the site, a URL or a directory")
 	version := fs.String("version", "", "the version to check (default LATEST's)")
 	keys := fs.String("keys", os.Getenv("JK_RELEASE_KEYS"), "trusted public keys, base64, comma separated")
+	pointers := fs.Bool("pointers", false, "check only LATEST and the release index (their signatures, and that the index does not withdraw LATEST's version)")
+	served := fs.String("served", "", "with -pointers: the site serving now (a URL or a directory), whose index this one must be made from (its previous line) and newer than, or be")
+	repair := fs.String("repair-from", "", "with -served: the kept copy of the last served INDEX that verified (INDEX.sig beside it), which this index must be made from, when the served pair does not verify (a half-finished upload)")
 	var plats list
 	fs.Var(&plats, "platform", "OS/ARCH that must have an archive (repeatable; default every release platform)")
 	_ = fs.Parse(args)
 	ks, err := release.ParseKeys(*keys)
 	if err != nil {
 		return err
+	}
+	if *pointers {
+		l, ix, err := dist.VerifyPointers(ctx, dist.SiteFetcher(*site, nil), ks)
+		if err != nil {
+			return err
+		}
+		if ix == nil {
+			return fmt.Errorf("%s serves no release index", *site)
+		}
+		if *served != "" {
+			if err := followsServed(ctx, *served, *repair, ks, ix); err != nil {
+				return fmt.Errorf("%s: %w", *site, err)
+			}
+		} else if *repair != "" {
+			return errors.New("-repair-from needs -served")
+		}
+		fmt.Printf("verified LATEST (%s) and INDEX (issued %s), both signed\n", l.Version, ix.Issued.UTC().Format(time.RFC3339))
+		return nil
 	}
 	ps, err := platforms(plats)
 	if err != nil {
@@ -187,6 +282,9 @@ func cmdVerify(ctx context.Context, args []string) error {
 	what := c.Version
 	if c.Latest {
 		what += " (LATEST)"
+	}
+	if c.Index != nil {
+		what += ", INDEX signed"
 	}
 	fmt.Printf("verified %s: SHA256SUMS signed, %d archives match\n", what, len(c.Archives))
 	return nil
@@ -391,4 +489,29 @@ func cmdSDK(ctx context.Context, args []string) error {
 	}
 	fmt.Printf("staged %d files of the plugin SDK %s in %s; %s lists them\n", len(files), *version, *out, *manifest)
 	return nil
+}
+
+// followsServed is dist.FollowsServed, or with repair (the kept copy of the last served index
+// that verified) dist.FollowsKept, which is accepted only while the served pair does not verify.
+func followsServed(ctx context.Context, served, repair string, ks release.Keys, ix *release.Index) error {
+	err := dist.FollowsServed(ctx, dist.SiteFetcher(served, nil), ks, ix)
+	switch {
+	case repair == "" && errors.Is(err, dist.ErrServedUnverified):
+		return fmt.Errorf("%w; repair it with upload-site.sh --index DIR --repair <scratch>/served/INDEX (the kept copy of the last served index that verified)", err)
+	case repair == "":
+		return err
+	case err == nil:
+		return errors.New("-repair-from: the served INDEX and INDEX.sig verify: there is nothing to repair")
+	case !errors.Is(err, dist.ErrServedUnverified):
+		return err
+	}
+	kept, rerr := os.ReadFile(repair)
+	if rerr != nil {
+		return fmt.Errorf("-repair-from: %w", rerr)
+	}
+	keptSig, rerr := os.ReadFile(repair + ".sig")
+	if rerr != nil {
+		return fmt.Errorf("-repair-from: the kept index's signature: %w", rerr)
+	}
+	return dist.FollowsKept(kept, keptSig, ks, ix)
 }
