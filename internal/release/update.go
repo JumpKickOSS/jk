@@ -324,6 +324,9 @@ func Warn(o Owned, v, text string) error {
 // TakeNotice consumes the notice of the swap to v, under the lock: the one caller that removed it
 // says that jk was updated, and from which version.
 func TakeNotice(o Owned, v string) (from string, ok bool) {
+	if o.IsZero() {
+		return "", false
+	}
 	home := o.dir
 	if f := strings.Fields(readLine(home, noticeFile)); len(f) != 2 || f[0] != v {
 		return "", false

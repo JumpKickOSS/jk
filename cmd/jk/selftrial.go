@@ -57,31 +57,30 @@ func readSelfTrial(own release.Owned) *selfTrial {
 // the warning that the version tried was refused, or a warning the daemon left.
 func (c *client) sayTrial(con *tui.Console, d output.Decision, out interface{ Write([]byte) (int, error) }) {
 	st := c.trial
-	if st == nil && c.recovered == "" {
+	if st == nil && c.recovered == "" && c.own.IsZero() {
 		return
 	}
 	c.trialSaid.Do(func() {
 		if c.recovered != "" {
 			con.Warn("Update", c.recovered)
 		}
+		// The notice stands on its own: an invocation that found the lock busy left it, and the
+		// trial it came with may be over by the next.
+		if from, ok := release.TakeNotice(c.own, version); ok {
+			if d.Machine {
+				_ = output.NewPrinter(out).Emit("self-updated", output.F("from", from), output.F("to", version))
+			} else {
+				note := fmt.Sprintf("jk %s (was %s)", version, from)
+				if d.Agent {
+					c.updatedNote = note // the verdict carries it when it replaces these lines
+				}
+				con.Err(con.ErrTheme().Dim(note))
+			}
+		}
 		if st == nil {
 			return
 		}
 		switch st.Kind {
-		case "trial":
-			from, ok := release.TakeNotice(st.own, version)
-			if !ok {
-				return
-			}
-			if d.Machine {
-				_ = output.NewPrinter(out).Emit("self-updated", output.F("from", from), output.F("to", version))
-				return
-			}
-			note := fmt.Sprintf("jk %s (was %s)", version, from)
-			if d.Agent {
-				c.updatedNote = note // the verdict carries it when it replaces these lines
-			}
-			con.Err(con.ErrTheme().Dim(note))
 		case "rolledback":
 			if _, ok := release.TakeRolledBack(st.own, version); ok {
 				con.Warn("Update", fmt.Sprintf("jk %s could not reach its daemon (%s) where jk %s can; back on %s, and %s is skipped until a newer release or jk self update %s",

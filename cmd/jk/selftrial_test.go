@@ -218,27 +218,43 @@ func TestProbeDial(t *testing.T) {
 // The first console of the new version says, once, that jk was updated: a dim line on stderr, or a
 // self-updated record under -O jsonl.
 func TestTrialNotice(t *testing.T) {
-	for _, machine := range []bool{false, true} {
-		home := trialHome(t)
-		var out, errb bytes.Buffer
-		c := &client{trial: readSelfTrial(ownT(t, home))}
-		d := output.Decision{Machine: machine}
-		for range 2 {
-			con := tui.NewConsole(&out, &errb, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
-			if machine {
-				con.Machine(output.NewPrinter(&out))
+	for _, tc := range []struct {
+		name    string
+		machine bool
+		passed  bool // the trial passed before the notice was said (an invocation found the lock busy)
+	}{
+		{"human", false, false},
+		{"machine", true, false},
+		{"human, the trial over", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := trialHome(t)
+			o := ownT(t, home)
+			if tc.passed {
+				if err := release.PassTrial(o, version); err != nil {
+					t.Fatal(err)
+				}
 			}
-			c.sayTrial(con, d, &out)
-			c.trialSaid = sync.Once{} // a second invocation: the file was taken
-		}
-		got := out.String() + errb.String()
-		want := "jk " + version + " (was 0.9.0)"
-		if machine {
-			want = `"type":"self-updated","from":"0.9.0","to":"` + version + `"`
-		}
-		if strings.Count(got, want) != 1 {
-			t.Errorf("machine %v: %q, want %q once", machine, got, want)
-		}
+			var out, errb bytes.Buffer
+			c := &client{own: o, trial: readSelfTrial(o)}
+			d := output.Decision{Machine: tc.machine}
+			for range 2 {
+				con := tui.NewConsole(&out, &errb, tui.ThemeFor(d.Out, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+				if tc.machine {
+					con.Machine(output.NewPrinter(&out))
+				}
+				c.sayTrial(con, d, &out)
+				c.trialSaid = sync.Once{} // a second invocation: the file was taken
+			}
+			got := out.String() + errb.String()
+			want := "jk " + version + " (was 0.9.0)"
+			if tc.machine {
+				want = `"type":"self-updated","from":"0.9.0","to":"` + version + `"`
+			}
+			if strings.Count(got, want) != 1 {
+				t.Errorf("%q, want %q once", got, want)
+			}
+		})
 	}
 }
 
