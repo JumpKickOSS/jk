@@ -627,6 +627,29 @@ func TestDaemonExe(t *testing.T) {
 	}
 }
 
+// A daemon spawned from jkx (a hard link on Windows, which no link resolution turns into jk) is
+// spawned from jk beside it: run as jkx, the executable is jk tool run.
+func TestBesideJkx(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"jk", "jkx", "jk.exe", "jkx.exe"} {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lone := t.TempDir()
+	for _, tc := range []struct{ in, want string }{
+		{filepath.Join(dir, "jk"), filepath.Join(dir, "jk")},
+		{filepath.Join(dir, "jkx"), filepath.Join(dir, "jk")},
+		{filepath.Join(dir, "jkx.exe"), filepath.Join(dir, "jk.exe")},
+		{filepath.Join(dir, "jk.exe"), filepath.Join(dir, "jk.exe")},
+		{filepath.Join(lone, "jkx"), filepath.Join(lone, "jkx")},
+	} {
+		if got := besideJkx(tc.in); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestResolveTransport(t *testing.T) {
 	tests := []struct{ explicit, env, want string }{
 		{"tcp", "", transportTCP},

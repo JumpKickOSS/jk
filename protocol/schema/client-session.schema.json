@@ -26,6 +26,11 @@
         },
         "capabilities": {
           "$ref": "#/$defs/ClientCapabilities"
+        },
+        "updatesOff": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Set when the client's environment turns the background update off: the setting that does (JK_AUTO_UPDATE=0, CI=true). While a client that said so is connected, the daemon fetches, stages and swaps nothing; CI=true also holds its cleanup of installed versions."
         }
       },
       "required": [
@@ -171,6 +176,10 @@
     "StatusResult": {
       "type": "object",
       "properties": {
+        "updates": {
+          "type": "string",
+          "description": "The background update as the daemon holds it: on, or off (why): its own setting, the setting of the client that started it, or that of a client that is connected or whose job runs."
+        },
         "version": {
           "type": "string"
         },

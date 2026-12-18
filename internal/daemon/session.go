@@ -36,6 +36,8 @@ type session struct {
 	client  *protocol.ClientInfo
 	caps    protocol.ClientCapabilities
 	owned   []*Job
+	// updatesOff is the client's off switch for the background update (HelloParams.UpdatesOff).
+	updatesOff string
 }
 
 func (d *Daemon) openSession(c net.Conn) {
@@ -232,6 +234,7 @@ func (s *session) hello(p protocol.HelloParams) (any, error) {
 	s.mu.Lock()
 	s.purpose = p.Purpose
 	s.client = p.Client
+	s.updatesOff = p.UpdatesOff
 	if p.Capabilities != nil {
 		s.caps = *p.Capabilities
 	}

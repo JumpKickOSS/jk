@@ -59,13 +59,22 @@ type Job struct {
 	runnable    chan struct{} // closed while not suspended
 	control     func(suspend bool) error
 	subs        map[*stream]struct{}
+	// updatesOff is the submitting client's off switch for the background update: it holds the
+	// update off until the job ends, connected or not.
+	updatesOff string
 }
 
 func newJob(d *Daemon, id int64, p protocol.SubmitParams, owner *session, now time.Time) *Job {
 	runnable := make(chan struct{})
 	close(runnable)
+	off := ""
+	if owner != nil {
+		owner.mu.Lock()
+		off = owner.updatesOff
+		owner.mu.Unlock()
+	}
 	return &Job{
-		ID: id, Origin: p.Origin, Verb: p.Verb, Dir: p.Dir, Request: p,
+		ID: id, Origin: p.Origin, Verb: p.Verb, Dir: p.Dir, Request: p, updatesOff: off,
 		d: d, owner: owner, start: now,
 		changed: make(chan struct{}), done: make(chan struct{}), runnable: runnable, stalledAt: -1,
 		subs: map[*stream]struct{}{},

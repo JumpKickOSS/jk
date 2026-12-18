@@ -93,6 +93,11 @@ type Config struct {
 	Maintain func(ctx context.Context)
 	// MaintainAfter is the quiet that makes an idle boundary; zero means 10 seconds.
 	MaintainAfter time.Duration
+	// AtIdle, when set, runs at an idle boundary (the quiet after the last job, the idle timeout
+	// before the daemon stops, and whenever RunAtIdle is called) while no job runs and none can
+	// start. True asks the daemon to stop (drain) when no client holds a session; one that does is
+	// taken over by its next client of another version.
+	AtIdle func() bool
 	// Retain is how many settled jobs are kept for late attachers; zero means 64.
 	Retain int
 	// RetainBytes bounds the events the settled jobs kept hold together (the newest is always
@@ -144,6 +149,9 @@ type Daemon struct {
 	maintWG     sync.WaitGroup
 
 	active atomic.Int64 // requests in flight, all sessions
+
+	// admit is held for reading while a job registers and for writing while AtIdle runs.
+	admit sync.RWMutex
 
 	stopOnce  sync.Once
 	stopping  chan struct{} // closed when a stop began
@@ -397,6 +405,7 @@ func (d *Daemon) armIdleLocked() {
 				return
 			}
 		}
+		d.RunAtIdle()
 		d.log.Info("idle timeout; stopping", "idle", d.cfg.IdleTimeout.String())
 		d.Shutdown(ModeDrain, 0)
 	})
@@ -469,6 +478,7 @@ func (d *Daemon) armMaintainLocked() {
 		go func() {
 			defer d.maintWG.Done()
 			defer cancel()
+			d.RunAtIdle()
 			d.cfg.Maintain(ctx)
 			d.mu.Lock()
 			if ctx.Err() != nil && !mustFinish {
@@ -485,6 +495,64 @@ func (d *Daemon) armMaintainLocked() {
 		}()
 	})
 	d.maintTimer = t
+}
+
+// UpdatesHeldBy is what holds the background update off among the clients: the setting one of
+// them said at hello (HelloParams.UpdatesOff), while it is connected or a job it submitted runs;
+// CI=true first; "" when none does.
+func (d *Daemon) UpdatesHeldBy() string {
+	d.mu.Lock()
+	ss := make([]*session, 0, len(d.sessions))
+	for s := range d.sessions {
+		ss = append(ss, s)
+	}
+	d.mu.Unlock()
+	var offs []string
+	for _, s := range ss {
+		s.mu.Lock()
+		offs = append(offs, s.updatesOff)
+		s.mu.Unlock()
+	}
+	for _, j := range d.liveJobList() {
+		offs = append(offs, j.updatesOff)
+	}
+	held := ""
+	for _, off := range offs {
+		switch {
+		case strings.HasPrefix(off, "CI="):
+			return off
+		case held == "":
+			held = off
+		}
+	}
+	return held
+}
+
+// RunAtIdle runs Config.AtIdle now when no job runs, holding the next job off while it runs, and
+// stops the daemon when it asks and no client holds a session. It reports whether AtIdle ran.
+func (d *Daemon) RunAtIdle() bool {
+	if d.cfg.AtIdle == nil || d.Draining() {
+		return false
+	}
+	d.admit.Lock()
+	d.mu.Lock()
+	idle := d.liveJobs == 0
+	d.mu.Unlock()
+	stop := false
+	if idle {
+		stop = d.cfg.AtIdle()
+	}
+	d.admit.Unlock()
+	if stop {
+		d.mu.Lock()
+		sessions := len(d.sessions)
+		d.mu.Unlock()
+		if sessions == 0 {
+			d.log.Info("stopping at an idle boundary, as asked")
+			d.Shutdown(ModeDrain, 0)
+		}
+	}
+	return idle
 }
 
 // stopMaintain cancels the countdown and a running pass, and waits for it.
@@ -518,6 +586,9 @@ func (d *Daemon) submit(s *session, p protocol.SubmitParams, follower *rpc.Conn)
 	if p.Verb == "" {
 		return nil, nil, rpc.Errorf(rpc.CodeInvalidParams, "job/submit: no verb")
 	}
+	// A job registers under the admission lock: RunAtIdle's work never overlaps one.
+	d.admit.RLock()
+	defer d.admit.RUnlock()
 	if d.Draining() {
 		return nil, nil, rpc.Errorf(rpc.CodeShuttingDown, "jkd is stopping and takes no new jobs")
 	}

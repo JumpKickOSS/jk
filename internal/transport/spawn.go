@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/minenv"
@@ -35,7 +36,22 @@ func DaemonExe(explicit string) (string, error) {
 	if r, err := filepath.EvalSymlinks(self); err == nil {
 		self = r
 	}
-	return self, nil
+	return besideJkx(self), nil
+}
+
+// besideJkx is jk beside exe when exe is jkx (Windows' hard link, or a copy, which no link
+// resolves): run as jkx the executable is jk tool run and never a daemon.
+func besideJkx(exe string) string {
+	base := filepath.Base(exe)
+	ext := filepath.Ext(base)
+	if !strings.EqualFold(strings.TrimSuffix(base, ext), "jkx") {
+		return exe
+	}
+	jk := filepath.Join(filepath.Dir(exe), "jk"+ext)
+	if _, err := os.Stat(jk); err != nil {
+		return exe
+	}
+	return jk
 }
 
 // DaemonArgs are the arguments of DaemonExe that run the daemon for the home: `jk daemon run`, in

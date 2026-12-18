@@ -18,6 +18,10 @@ type HelloParams struct {
 	Purpose      string              `json:"purpose"` // "connect" or "probe"
 	Client       *ClientInfo         `json:"client,omitempty"`
 	Capabilities *ClientCapabilities `json:"capabilities,omitempty"`
+	// UpdatesOff is the setting of the client's environment that turns the background update off
+	// ("JK_AUTO_UPDATE=0", "CI=true"); "" when none does. While a client that set it is connected,
+	// the daemon fetches, stages and swaps nothing.
+	UpdatesOff string `json:"updatesOff,omitempty"`
 }
 
 // Hello purposes.
@@ -93,6 +97,9 @@ type StatusParams struct{}
 
 // StatusResult answers daemon/status.
 type StatusResult struct {
+	// Updates is the background update as the daemon holds it: "on", or "off (why)" (its own
+	// setting, its starter's, or a client's that is connected or whose job runs).
+	Updates        string          `json:"updates,omitempty"`
 	Version        string          `json:"version"`
 	PID            int             `json:"pid"`
 	StartedAt      int64           `json:"startedAt"`

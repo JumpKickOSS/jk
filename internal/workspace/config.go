@@ -55,6 +55,9 @@ type Key struct {
 	// Default is the value when no layer sets it, as text ("" for unset strings).
 	Default string
 	Doc     string
+	// Machine keys are settings of the machine, not of a project: read from the user file and the
+	// environment only, and refused at their line in a manifest.
+	Machine bool
 }
 
 // CoreKeys is the [config] table's keys, with the names, variables and defaults Java's [config]
@@ -78,6 +81,8 @@ var CoreKeys = []Key{
 	{Name: "toolchain-download", Kind: KindBool, Env: []EnvSource{{Name: "JK_TOOLCHAIN_DOWNLOAD"}}, Default: "true",
 		Doc: "download a toolchain a harness's host needs on first use (false: say what to install)"},
 	{Name: "dir", Kind: KindPath, Doc: "default -C directory"},
+	{Name: "auto-update", Kind: KindBool, Env: []EnvSource{{Name: "JK_AUTO_UPDATE"}}, Default: "true", Machine: true,
+		Doc: "update jk in the background (false: only jk self update; for CI and offline machines)"},
 }
 
 // ParseBool reads jk's one truth set, trimmed and case-insensitive: 1 true yes on, 0 false no
@@ -163,6 +168,9 @@ func LoadConfig(opts ConfigOptions) (*Config, error) {
 				}
 				c.Problems = append(c.Problems, fmt.Sprintf("config.%s: unknown key in %s, ignored", e.Key, file))
 				continue
+			}
+			if k.Machine && layer != LayerUser {
+				return &Error{Pos: e.Pos, Msg: fmt.Sprintf("[config] %s is a setting of the machine, not of a project: set it in the jk home's config.toml or with %s", e.Key, k.Env[0].Name)}
 			}
 			v, ok := k.canon(fileText(e.Value))
 			if !ok {

@@ -71,7 +71,9 @@ type Services struct {
 	Holds func() []string
 	// Maintain runs housekeeping at an idle boundary (Config.Maintain).
 	Maintain func(ctx context.Context)
-	Close    func()
+	// AtIdle runs while no job runs and none can start (Config.AtIdle).
+	AtIdle func() bool
+	Close  func()
 }
 
 // Front is a surface the daemon serves beside its socket (internal/front: HTTP and MCP).
@@ -123,6 +125,7 @@ func Main(ctx context.Context, o Options) (err error) {
 	}()
 
 	var maintain func(context.Context)
+	var atIdle func() bool
 	if o.Services != nil {
 		sv, err := o.Services(log)
 		if err != nil {
@@ -134,6 +137,7 @@ func Main(ctx context.Context, o Options) (err error) {
 		o.Projects, o.Ide = sv.Projects, sv.Ide
 		o.Secrets = sv.Secrets
 		maintain = sv.Maintain
+		atIdle = sv.AtIdle
 		o.Holds = sv.Holds
 		if sv.Close != nil {
 			defer sv.Close()
@@ -162,7 +166,7 @@ func Main(ctx context.Context, o Options) (err error) {
 			}
 			return held
 		},
-		IdleTimeout: o.IdleTimeout, Maintain: maintain, MaintainAfter: o.MaintainAfter,
+		IdleTimeout: o.IdleTimeout, Maintain: maintain, MaintainAfter: o.MaintainAfter, AtIdle: atIdle,
 		Logger: log, LogPath: paths.Log,
 	})
 	if err != nil {

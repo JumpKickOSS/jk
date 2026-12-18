@@ -104,6 +104,15 @@ func TestConfigErrors(t *testing.T) {
 	if c, _ := LoadConfig(ConfigOptions{Env: envOf(map[string]string{"JK_COLOR": "ALWAYS", "NO_COLOR": "1"})}); c.String("color") != "always" {
 		t.Fatalf("JK_COLOR beats NO_COLOR: %q", c.String("color"))
 	}
+	// A setting of the machine is refused in a manifest, read from the user file.
+	ws = parse(t, "name = \"ws\"\n[config]\nauto-update = false\n")
+	if _, err := LoadConfig(ConfigOptions{Workspace: ws}); err == nil || !strings.Contains(err.Error(), "jk.toml:3:1: [config] auto-update is a setting of the machine") {
+		t.Fatalf("a machine key in a manifest: %v", err)
+	}
+	writeTree(t, dir, map[string]string{"config.toml": "[config]\nauto-update = false\n"})
+	if c, err := LoadConfig(ConfigOptions{UserFile: filepath.Join(dir, "config.toml")}); err != nil || c.Bool("auto-update") {
+		t.Fatalf("a machine key in the user file: %v", err)
+	}
 }
 
 func TestParseBool(t *testing.T) {

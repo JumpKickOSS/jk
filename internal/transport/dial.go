@@ -34,6 +34,7 @@ type DialOptions struct {
 	// Optional.
 	Client       *protocol.ClientInfo         // sent in hello
 	Capabilities *protocol.ClientCapabilities // sent in hello
+	UpdatesOff   string                       // sent in hello (protocol.HelloParams.UpdatesOff)
 	Exe          string                       // the jk to spawn the daemon with; else this executable (DaemonExe)
 	SpawnArgs    []string                     // extra arguments for a spawned daemon, after DaemonArgs
 	Transport    string                       // "unix" or "tcp"; else $JK_DAEMON_TRANSPORT, else the platform's
@@ -153,7 +154,7 @@ func connectHello(ctx context.Context, o DialOptions, p DaemonPaths, kind string
 		return nil, nil, err
 	}
 	conn := rpc.NewConn(nc, nc, rpc.Options{Handler: clientHandler(o.Handler), Closer: nc})
-	params := protocol.HelloParams{Version: o.Version, Purpose: o.Purpose, Client: o.Client, Capabilities: o.Capabilities}
+	params := protocol.HelloParams{Version: o.Version, Purpose: o.Purpose, Client: o.Client, Capabilities: o.Capabilities, UpdatesOff: o.UpdatesOff}
 	hctx, cancel := context.WithTimeout(ctx, o.HelloTimeout)
 	defer cancel()
 	var hr protocol.HelloResult
