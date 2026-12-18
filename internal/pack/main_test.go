@@ -86,6 +86,18 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	}
 	w.cfg = cfg
 	w.m = New(cfg)
+	// Cleanups run last first: the manager shuts down, then the shared pools, then no host or
+	// worker started for w may be left, then t's directories go.
+	t.Cleanup(func() {
+		if pids := toyProcesses(w.log); len(pids) > 0 {
+			t.Errorf("toy hosts or workers left running after the test's shutdown: pids %v", pids)
+		}
+	})
+	if shared := cfg.Pools; shared != nil {
+		// Shared pools are their creator's to shut down, as the daemon's are (Pipeline.Close),
+		// before any workspace's directories go: a worker may run from them.
+		t.Cleanup(shared.Shutdown)
+	}
 	// The manager w holds when t ends: a restart (keep_test.go) replaced the first, and the
 	// replacement's host runs from t's directories (Windows cannot remove them under it).
 	shutDownAtEnd(t, func() *Manager { return w.m })
