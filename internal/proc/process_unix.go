@@ -31,10 +31,10 @@ func (s *sysProc) kill() { s.signal(syscall.SIGKILL) }
 
 func (s *sysProc) signal(sig syscall.Signal) {
 	pid := int(s.pid.Load())
-	if pid <= 0 {
+	if pid <= 1 {
 		return
 	}
-	_ = syscall.Kill(-pid, sig)
+	_ = signalGroup(pid, sig)
 	_ = syscall.Kill(pid, sig)
 }
 

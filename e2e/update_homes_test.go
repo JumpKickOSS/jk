@@ -260,22 +260,24 @@ func TestKillInstallersActivate(t *testing.T) {
 			t.Fatalf("%v %s", err, out)
 		}
 	}
+	// findActivate is the pid of the installer's jk self activate once it holds the activation
+	// lock: the holder file names it, and it is in the installer's group. Read from the file, not
+	// /proc, so that it runs alike on every Unix.
+	holderFile := filepath.Join(h.e.home, "versions", "activation.holder")
 	findActivate := func(pgid int) int {
-		ents, _ := os.ReadDir("/proc")
-		for _, e := range ents {
-			pid, err := strconv.Atoi(e.Name())
-			if err != nil {
-				continue
-			}
-			if g, _ := syscall.Getpgid(pid); g != pgid {
-				continue
-			}
-			b, _ := os.ReadFile("/proc/" + e.Name() + "/cmdline")
-			if strings.Contains(string(b), "self\x00activate") {
-				return pid
-			}
+		b, err := os.ReadFile(holderFile)
+		f := strings.SplitN(strings.TrimSpace(string(b)), " ", 3)
+		if err != nil || len(f) < 3 || !strings.Contains(f[2], "self activate") {
+			return 0
 		}
-		return 0
+		pid, err := strconv.Atoi(f[0])
+		if err != nil || pid <= 1 || pid == os.Getpid() {
+			return 0
+		}
+		if g, err := syscall.Getpgid(pid); err != nil || g != pgid {
+			return 0
+		}
+		return pid
 	}
 	problems := map[string]int{}
 	caught := 0
@@ -292,9 +294,9 @@ func TestKillInstallersActivate(t *testing.T) {
 			caught++
 			time.Sleep(time.Duration(rand.IntN(60000)) * time.Microsecond)
 			if i%2 == 0 {
-				// The child alone, while the installer runs; the
+				// The child alone, while it is still in the installer's group (so the pid is still its); the
 				// script goes on (and dies).
-				if !g.exited() {
+				if pg, err := syscall.Getpgid(pid); err == nil && pg == g.pgid && !g.exited() {
 					_ = syscall.Kill(pid, syscall.SIGKILL)
 				}
 				if !g.wait(time.Minute) {

@@ -3,7 +3,6 @@
 package proc
 
 import (
-	"errors"
 	"syscall"
 )
 
@@ -16,10 +15,10 @@ func Pause(pid int) error { return signalTree(pid, syscall.SIGSTOP) }
 func Continue(pid int) error { return signalTree(pid, syscall.SIGCONT) }
 
 func signalTree(pid int, sig syscall.Signal) error {
-	if pid <= 0 {
-		return errors.New("proc: no pid")
+	if pid <= 1 {
+		return errNoPID
 	}
-	gerr := syscall.Kill(-pid, sig)
+	gerr := signalGroup(pid, sig)
 	perr := syscall.Kill(pid, sig)
 	if gerr != nil && perr != nil {
 		return perr

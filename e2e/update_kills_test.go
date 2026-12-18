@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/transport"
 )
@@ -83,7 +84,9 @@ type group struct {
 	done chan struct{}
 }
 
-// startGroup starts cmd as the leader of a new process group.
+// startGroup starts cmd as the leader of a new process group, and fails the test unless the group
+// is its own: never the test binary's, and never 0 or 1, which kill(2) reads as the caller's group
+// or every process.
 func startGroup(t *testing.T, cmd *exec.Cmd) *group {
 	t.Helper()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -92,8 +95,25 @@ func startGroup(t *testing.T, cmd *exec.Cmd) *group {
 	}
 	g := &group{cmd: cmd, pgid: cmd.Process.Pid, done: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(g.done) }()
+	if pg, err := syscall.Getpgid(g.pgid); err == nil && pg != g.pgid {
+		killGroupNow(g.pgid, syscall.SIGKILL) // refused unless it is a group of its own
+		t.Fatalf("%v: process %d is in group %d, not one of its own", cmd.Args, g.pgid, pg)
+	}
 	return g
 }
+
+// signalGroup sends sig to process group pgid, unless pgid could name a group this test did not
+// start: 0 or 1 (to kill(2), -0 is the caller's own group and -1 every process it may signal), or
+// the test binary's own group (which on a runner holds go test, and on macOS its shell's job).
+func signalGroup(pgid int, sig syscall.Signal) error {
+	if pgid <= 1 || pgid == syscall.Getpgrp() || pgid == os.Getpid() || pgid == os.Getppid() {
+		return fmt.Errorf("refusing to signal process group %d (this process %d, its group %d, its parent %d)", pgid, os.Getpid(), syscall.Getpgrp(), os.Getppid())
+	}
+	return syscall.Kill(-pgid, sig)
+}
+
+// killGroupNow is signalGroup without an answer: for a cleanup.
+func killGroupNow(pgid int, sig syscall.Signal) { _ = signalGroup(pgid, sig) }
 
 // signal sends sig to the whole group, while its leader has not been reaped: once it has, its pid
 // (and so the group's id) may be another process's.
@@ -101,7 +121,7 @@ func (g *group) signal(sig syscall.Signal) {
 	select {
 	case <-g.done:
 	default:
-		_ = syscall.Kill(-g.pgid, sig)
+		killGroupNow(g.pgid, sig)
 	}
 }
 
@@ -123,6 +143,32 @@ func (g *group) wait(limit time.Duration) bool {
 	case <-time.After(limit):
 		return false
 	}
+}
+
+// TestSignalGroupOnlyItsOwn: the kill campaigns' group signal refuses every id that could name a
+// group the test did not start (0, 1, a negative, this binary's group, pid and parent), and
+// reaches a group startGroup made. Each refusal is tried with signal 0, so a guard that let one
+// through would be seen here rather than kill the run.
+func TestSignalGroupOnlyItsOwn(t *testing.T) {
+	t.Parallel()
+	for _, pgid := range []int{0, 1, -1, -7, syscall.Getpgrp(), os.Getpid(), os.Getppid()} {
+		if err := signalGroup(pgid, 0); err == nil || !strings.Contains(err.Error(), "refusing") {
+			t.Errorf("group %d: %v, want a refusal", pgid, err)
+		}
+	}
+	g := startGroup(t, exec.Command("sleep", "60"))
+	if g.pgid == syscall.Getpgrp() {
+		t.Fatalf("startGroup made no group of its own: %d", g.pgid)
+	}
+	if err := signalGroup(g.pgid, 0); err != nil {
+		t.Errorf("its own group %d: %v", g.pgid, err)
+	}
+	g.kill(t)
+	if !g.exited() {
+		t.Error("the group's leader outlived its kill")
+	}
+	// Once the leader is reaped its pid may be anyone's: signal stays quiet.
+	g.signal(syscall.SIGKILL)
 }
 
 // coherentAfterKill runs jk --version (which recovers) and checks that bin, the pointers and the record
@@ -666,10 +712,13 @@ func TestKillDaemonSwap(t *testing.T) {
 			problems["start: "+r.stderr]++
 			return
 		}
-		pid := transport.ReadPID(transport.Paths(h.e.home))
+		p := transport.Paths(h.e.home)
+		pid := transport.ReadPID(p)
+		// The daemon as it is now (its start instant): the kill below reaches it only while that
+		// process still runs and serves this home, never a process that took its pid since.
+		o := proc.OwnerOf(pid)
 		time.Sleep(time.Duration(rand.Int64N(int64(1500 * time.Millisecond))))
-		if pid > 0 {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+		if pid > 0 && pid != os.Getpid() && servesHome(pid, p.Home) && proc.StopOwner(o) {
 			// Gone, not only signalled: a daemon still dying holds the activation lock, and the next
 			// jk rightly leaves the record to a later one.
 			if !gone(pid, time.Minute) {

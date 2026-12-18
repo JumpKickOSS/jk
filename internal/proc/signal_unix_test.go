@@ -4,6 +4,7 @@ package proc
 
 import (
 	"os/exec"
+	"syscall"
 	"testing"
 )
 
@@ -30,4 +31,35 @@ func TestSignalNameIsTheSameOnEveryUnix(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A group signal never reaches this process: 0, 1, a negative id and this process's own group are
+// refused (tried with signal 0, so a guard that let one through fails here instead of killing the
+// run), and killTree, Pause and Continue of them send nothing.
+func TestGroupSignalsRefuseTheirOwnGroup(t *testing.T) {
+	for _, pgid := range []int{0, 1, -1, -9, syscall.Getpgrp()} {
+		if err := signalGroup(pgid, 0); err == nil {
+			t.Errorf("signalGroup(%d) was sent", pgid)
+		}
+	}
+	for _, pid := range []int{0, 1, -1} {
+		if err := killTree(pid); err == nil {
+			t.Errorf("killTree(%d) was sent", pid)
+		}
+		if err := Pause(pid); err == nil {
+			t.Errorf("Pause(%d) was sent", pid)
+		}
+	}
+	cmd := exec.Command("sleep", "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := signalGroup(cmd.Process.Pid, 0); err != nil {
+		t.Errorf("a group of its own: %v", err)
+	}
+	if err := killTree(cmd.Process.Pid); err != nil {
+		t.Errorf("killTree of a group of its own: %v", err)
+	}
+	_ = cmd.Wait()
 }

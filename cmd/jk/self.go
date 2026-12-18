@@ -389,7 +389,9 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 		msg = "Updated jk " + have + " → " + v
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", msg))
-	if exe, err := os.Executable(); err == nil && filepath.Dir(exe) != filepath.Join(own.Dir(), "bin") {
+	// Compared as directories: os.Executable may spell the home through a link (macOS's /var is
+	// /private/var) or a short name where Dir is its real path.
+	if exe, err := os.Executable(); err == nil && !release.SameDir(filepath.Dir(exe), filepath.Join(own.Dir(), "bin")) {
 		con.Hint("this jk runs from " + filepath.Dir(exe) + "; the update is in " + filepath.Join(own.Dir(), "bin"))
 	}
 	return tui.ExitOK
