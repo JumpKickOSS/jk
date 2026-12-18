@@ -575,7 +575,8 @@ func clip(b []byte) string {
 
 // installedRecord is <home>/versions/<v>/INSTALLED: written when the version is unpacked from an
 // archive checked against the signed SHA256SUMS ("archive <name> <sha256>"), then one
-// "<sha256>  <path>" line per file of its bin and packs. Beside it the release's SHA256SUMS and
+// "<sha256>  <path>" line per file of its bin and packs and its FORM, by path in byte order: jk
+// and both installers write the same bytes for one tree. Beside it the release's SHA256SUMS and
 // its signature, as fetched, tie the record to a release key (VerifyInstalled).
 const (
 	installedRecord = "INSTALLED"
@@ -599,12 +600,15 @@ func writeInstalledIn(root *os.Root, dir, archive, digest string, sums, sig []by
 	h := &homeFS{dir: root.Name(), root: root}
 	var b strings.Builder
 	fmt.Fprintf(&b, "archive %s %s\n", archive, digest)
+	// The files by path in byte order, all together: install.sh (LC_ALL=C sort) and install.ps1
+	// (an ordinal sort) write the same bytes, and an installer keeps a copy jk fetched only when
+	// its record is byte for byte the one it would write (TestInstalledRecordSameEverywhere).
+	var files []string
 	for _, sub := range []string{"bin", "packs"} {
 		top := path.Join(dir, sub)
 		if !h.isDir(top) {
 			continue
 		}
-		var files []string
 		err := fs.WalkDir(root.FS(), top, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -617,23 +621,19 @@ func writeInstalledIn(root *os.Root, dir, archive, digest string, sums, sig []by
 		if err != nil {
 			return err
 		}
-		slices.Sort(files)
-		for _, f := range files {
-			sum, err := h.digest(path.Join(dir, f))
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(&b, "%s  %s\n", sum, f)
-		}
 	}
 	// FORM too: the form a version reads is an input of the CI's choice (SelectForForm), held to
 	// the record as its binary is.
 	if fi, err := root.Lstat(fromSlash(path.Join(dir, FormFile))); err == nil && fi.Mode().IsRegular() {
-		sum, err := h.digest(path.Join(dir, FormFile))
+		files = append(files, FormFile)
+	}
+	slices.Sort(files)
+	for _, f := range files {
+		sum, err := h.digest(path.Join(dir, f))
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(&b, "%s  %s\n", sum, FormFile)
+		fmt.Fprintf(&b, "%s  %s\n", sum, f)
 	}
 	for _, f := range []struct {
 		name string
@@ -728,6 +728,12 @@ func (h *homeFS) verify(v string, extra Keys) (map[string]string, error) {
 		}
 		want[p] = sum
 	}
+	// A record lacking a line the current format requires is not one of an intact version: every
+	// release ships its FORM, and a record without it (an earlier jk's) is refused, never read as
+	// form 0. fetch then replaces the copy (a cache of a signed archive).
+	if _, ok := want[FormFile]; !ok {
+		return nil, fmt.Errorf("jk %s: %s lists no %s: %s", v, h.abs(dir+"/"+installedRecord), FormFile, again)
+	}
 	for _, sub := range []string{"bin", "packs"} {
 		if !h.isDir(dir + "/" + sub) {
 			continue
@@ -758,8 +764,8 @@ func (h *homeFS) verify(v string, extra Keys) (map[string]string, error) {
 }
 
 // VerifiedForm is the form installed version v reads, by its FORM file as INSTALLED records it,
-// once v verifies (VerifyInstalled): an error when it does not, or when the record lists no FORM
-// (the file is then no fact this jk takes).
+// once v verifies (VerifyInstalled, which refuses a record that lists no FORM): an error when it
+// does not.
 func VerifiedForm(home, v string, extra Keys) (int, error) {
 	real, err := RealHome(home)
 	if err != nil {
@@ -774,10 +780,7 @@ func VerifiedForm(home, v string, extra Keys) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	sum, ok := want[FormFile]
-	if !ok {
-		return 0, fmt.Errorf("jk %s: %s lists no %s", v, installedRecord, FormFile)
-	}
+	sum := want[FormFile] // verify refuses a record without it
 	b, err := h.readFile("versions/" + v + "/" + FormFile)
 	if err != nil {
 		return 0, err

@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,9 +88,15 @@ func (e *NoReaderError) Error() string { return fmt.Sprintf("no release reads fo
 type FetchOffError struct {
 	Form       int
 	Would, Why string
+	// Broken is why the copy of Would in the home does not verify ("" none there): it names the
+	// directory and the remedy.
+	Broken string
 }
 
 func (e *FetchOffError) Error() string {
+	if e.Broken != "" {
+		return fmt.Sprintf("jk %s reads form %d, and its copy here does not verify (%s), and it is not fetched again: %s", e.Would, e.Form, e.Broken, e.Why)
+	}
 	if e.Would != "" {
 		return fmt.Sprintf("jk %s reads form %d and is not installed: %s", e.Would, e.Form, e.Why)
 	}
@@ -175,8 +182,13 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		// The index says this jk reads n, and this jk says it does not: neither is run again.
 		picked = false
 	}
+	broken := "" // why the pick's copy here does not verify
 	ready := func(v string) bool {
 		f, err := VerifiedForm(home, v, c.Keys)
+		broken = ""
+		if err != nil && dirExists(filepath.Join(versionsDir(home), v)) {
+			broken = err.Error()
+		}
 		return err == nil && f == releaseForm(ix, v)
 	}
 	if picked && ready(pick) {
@@ -194,10 +206,13 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 			retainSelected(c.Home, []string{o.Running, pick}, ix, o.Now)
 			return sel, nil
 		}
-		if err == nil {
+		if err == nil && broken != "" {
+			err = errors.New(broken)
+		} else if err == nil {
 			f, _ := VerifiedForm(home, pick, c.Keys)
 			err = fmt.Errorf("its archive is of form %d, and the release index says form %d", f, releaseForm(ix, pick))
 		}
+		broken = "" // what failed is the fetch, said below
 		noFetch = fmt.Sprintf("fetching jk %s failed: %v", pick, err)
 	}
 	if v := installedReader(home, ix, n, o.Running, c.Keys); v != "" {
@@ -207,7 +222,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		// The index this home has (or the site, which serves none) names no reader.
 		return Selection{}, &NoReaderError{Form: n, Checked: last.At, CheckFailed: last.Why}
 	}
-	return Selection{}, &FetchOffError{Form: n, Would: pick, Why: noFetch}
+	return Selection{}, &FetchOffError{Form: n, Would: pick, Why: noFetch, Broken: broken}
 }
 
 // retainSelected removes the versions a CI selected that the cleanup no longer keeps

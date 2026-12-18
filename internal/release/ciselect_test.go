@@ -265,6 +265,53 @@ func TestSelectForFormChecksTheArchive(t *testing.T) {
 	}
 }
 
+// A copy whose INSTALLED lacks a line the current record requires (no FORM: an earlier jk's
+// record) is not intact: a fetch replaces it, and with no fetch the refusal names its directory
+// and the remedy, never "form 0".
+func TestSelectForFormRecordWithoutForm(t *testing.T) {
+	rs := []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}, {Version: "1.1.0", Form: 2, ReadsSince: 2}}
+	s := newSelectSite(t, rs...)
+	s.index(t, rs, "")
+	home := t.TempDir()
+	installed(t, home, "1.1.0")
+	ctx := context.Background()
+	o := SelectOptions{Config: Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}}, Running: "1.1.0", Fetch: true, Now: time.Now()}
+	if sel, err := SelectForForm(ctx, 1, o); err != nil || sel.Version != "1.0.0" || !sel.Fetched {
+		t.Fatalf("form 1: %+v, %v", sel, err)
+	}
+	record := filepath.Join(home, "versions", "1.0.0", installedRecord)
+	dropForm := func() {
+		t.Helper()
+		var kept []string
+		for _, l := range strings.SplitAfter(string(mustRead(t, record)), "\n") {
+			if !strings.HasSuffix(l, "  "+FormFile+"\n") {
+				kept = append(kept, l)
+			}
+		}
+		if err := os.WriteFile(record, []byte(strings.Join(kept, "")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dropForm()
+	if err := VerifyInstalled(home, "1.0.0", Keys{s.pub}); err == nil || !strings.Contains(err.Error(), "lists no FORM") {
+		t.Fatalf("a record without FORM verified: %v", err)
+	}
+	if sel, err := SelectForForm(ctx, 1, o); err != nil || sel.Version != "1.0.0" || !sel.Fetched {
+		t.Fatalf("a record without FORM is not replaced: %+v, %v", sel, err)
+	}
+	if !strings.Contains(string(mustRead(t, record)), "  "+FormFile+"\n") {
+		t.Fatalf("the replaced record lists no FORM:\n%s", mustRead(t, record))
+	}
+	dropForm()
+	o.Fetch, o.NoFetch = false, "offline (JK_OFFLINE, or [config] offline)"
+	var fo *FetchOffError
+	_, err := SelectForForm(ctx, 1, o)
+	if !errors.As(err, &fo) || fo.Would != "1.0.0" || !strings.Contains(err.Error(), filepath.Join(home, "versions", "1.0.0")) ||
+		!strings.Contains(err.Error(), "install it again") || strings.Contains(err.Error(), "form 0") {
+		t.Fatalf("offline, a record without FORM: %v", err)
+	}
+}
+
 func mustRead(t *testing.T, p string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(p)

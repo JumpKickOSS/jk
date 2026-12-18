@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,7 +30,13 @@ func own(t testing.TB, home string) Owned {
 
 // SealInstalled is WriteInstalled for a version a test lays out by hand: its SHA256SUMS lists
 // archive with digest, signed by priv, whose public half the test's home must trust (TrustKey).
+// Every release ships a FORM: one is written (this jk's form) when the test laid out none.
 func SealInstalled(dir, archive, digest string, priv ed25519.PrivateKey) error {
+	if _, err := os.Lstat(filepath.Join(dir, FormFile)); os.IsNotExist(err) {
+		if err := os.WriteFile(filepath.Join(dir, FormFile), []byte(strconv.Itoa(Form)+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
 	sums := []byte(digest + "  " + archive + "\n")
 	return WriteInstalled(dir, archive, digest, sums, Sign(priv, sums))
 }

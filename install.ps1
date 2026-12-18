@@ -18,6 +18,30 @@
 
 $BuiltinKeys = 'SLhL+yeSmwEhZepcDRlzya3sit/601IlmIub0KTfni4='  # the key 0.70.0 and later are signed with
 
+# Write-InstalledRecord writes the INSTALLED record of the tree unpacked in $Part from archive $Name
+# of digest $Want: the files by path in ordinal (byte) order, the same bytes jk and install.sh's
+# LC_ALL=C sort write (internal/release's TestInstalledRecordSameEverywhere runs this function alone).
+function Write-InstalledRecord($Part, $Name, $Want) {
+    $record = @("archive $Name $Want")
+    $partFull = (Get-Item $Part).FullName.TrimEnd('\', '/')
+    $rels = [Collections.Generic.List[string]]::new()
+    foreach ($sub in 'bin', 'packs') {
+        $root = Join-Path $partFull $sub
+        if (-not (Test-Path $root)) { continue }
+        # Hidden files too (-Force), links never: install.sh's find -type f, and jk's own walk.
+        foreach ($f in Get-ChildItem -Recurse -File -Force $root | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }) {
+            $rels.Add($f.FullName.Substring($partFull.Length + 1).Replace('\', '/'))
+        }
+    }
+    # FORM too: the form the version reads, held to the record as its binary is.
+    if (Test-Path -PathType Leaf (Join-Path $partFull 'FORM')) { $rels.Add('FORM') }
+    $rels.Sort([StringComparer]::Ordinal)
+    foreach ($rel in $rels) {
+        $record += "$((Get-FileHash -Algorithm SHA256 (Join-Path $partFull $rel)).Hash.ToLowerInvariant())  $rel"
+    }
+    [System.IO.File]::WriteAllText((Join-Path $Part 'INSTALLED'), (($record -join "`n") + "`n"))
+}
+
 function Install-Jk {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is many times slower with the bar
@@ -200,25 +224,7 @@ function Install-Jk {
         }
         if (-not (Test-Path (Join-Path (Join-Path $part 'bin') "jk$exe"))) { throw "jk install: $name holds no bin/jk$exe" }
         # What was unpacked, for jk to check before it makes this version current again (a rollback).
-        # The files by path in byte order, as install.sh's LC_ALL=C sort lists them.
-        $record = @("archive $name $want")
-        $partFull = (Get-Item $part).FullName.TrimEnd('\', '/')
-        $rels = [Collections.Generic.List[string]]::new()
-        foreach ($sub in 'bin', 'packs') {
-            $root = Join-Path $partFull $sub
-            if (-not (Test-Path $root)) { continue }
-            # Hidden files too (-Force), links never: install.sh's find -type f, and jk's own walk.
-            foreach ($f in Get-ChildItem -Recurse -File -Force $root | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }) {
-                $rels.Add($f.FullName.Substring($partFull.Length + 1).Replace('\', '/'))
-            }
-        }
-        # FORM too: the form the version reads, held to the record as its binary is.
-        if (Test-Path -PathType Leaf (Join-Path $partFull 'FORM')) { $rels.Add('FORM') }
-        $rels.Sort([StringComparer]::Ordinal)
-        foreach ($rel in $rels) {
-            $record += "$((Get-FileHash -Algorithm SHA256 (Join-Path $partFull $rel)).Hash.ToLowerInvariant())  $rel"
-        }
-        [System.IO.File]::WriteAllText((Join-Path $part 'INSTALLED'), (($record -join "`n") + "`n"))
+        Write-InstalledRecord $part $name $want
         # The signed SHA256SUMS beside the record: jk checks the record against it, and it against a
         # release key, before it makes this version current (now or at a rollback).
         Copy-Item (Join-Path $tmp 'SHA256SUMS'), (Join-Path $tmp 'SHA256SUMS.sig') $part

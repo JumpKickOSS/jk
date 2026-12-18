@@ -28,6 +28,16 @@
 # later are signed with. JK_RELEASE_KEYS adds to them.
 BUILTIN_KEYS="SLhL+yeSmwEhZepcDRlzya3sit/601IlmIub0KTfni4="
 
+# installed_record prints the INSTALLED record of the tree unpacked in $1 from archive $2 of digest
+# $3: the files by path in byte order (LC_ALL=C), the same bytes jk and install.ps1 write
+# (internal/release's TestInstalledRecordSameEverywhere runs this function alone).
+installed_record() {
+  printf 'archive %s %s\n' "$2" "$3"
+  (cd "$1" && find bin packs FORM -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
+    printf '%s  %s\n' "$(sha256 "$f")" "$f"
+  done)
+}
+
 main() {
   set -eu
   with="${JK_INSTALL_WITH:-}"
@@ -185,12 +195,7 @@ main() {
   tar -xzf "$tmp/$name" -C "$dest.part"
   [ -x "$dest.part/bin/jk" ] || die "$name holds no bin/jk"
   # What was unpacked, for jk to check before it makes this version current again (a rollback).
-  {
-    printf 'archive %s %s\n' "$name" "$want"
-    (cd "$dest.part" && find bin packs FORM -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
-      printf '%s  %s\n' "$(sha256 "$f")" "$f"
-    done)
-  } >"$dest.part/INSTALLED"
+  installed_record "$dest.part" "$name" "$want" >"$dest.part/INSTALLED"
   # The signed SHA256SUMS beside the record: jk checks the record against it, and it against a
   # release key, before it makes this version current (now or at a rollback).
   cp "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" "$dest.part/"
