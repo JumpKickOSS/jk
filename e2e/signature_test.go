@@ -298,7 +298,7 @@ func TestGoSignature(t *testing.T) {
 		if guide := src(t, dir, "AGENTS.md"); strings.Contains(guide, "signature") {
 			t.Errorf("AGENTS.md names signature, which the tool list and the code skill page carry:\n%s", guide)
 		}
-		c := e.mcp(dir)
+		c := e.mcpFor(t, dir) // the subtest's: the relay, working in dir, ends before dir is removed
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 		c.notify("notifications/initialized")
 		if list, _ := json.Marshal(c.call("tools/list", map[string]any{})); !strings.Contains(string(list), `"name":"signature"`) {
