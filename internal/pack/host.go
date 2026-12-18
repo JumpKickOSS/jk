@@ -80,11 +80,15 @@ type hostProc struct {
 	// The ledger asks each lease once, so one dropped here was never asked again and the room
 	// waited for the idle bound (ticket JK-ZTP8N).
 	yieldOnStart bool
-	inflight     int
-	lastUsed     time.Time
-	starts       int
-	lastGone     string
-	known        *protocol.Descriptor // the last descriptor the host gave
+	// stopping is closed when the stop of a process asked to yield while busy (release), run on
+	// a goroutine of its own, has ended: stop waits for it, so a shutdown never returns with that
+	// process still exiting.
+	stopping chan struct{}
+	inflight int
+	lastUsed time.Time
+	starts   int
+	lastGone string
+	known    *protocol.Descriptor // the last descriptor the host gave
 	// descKey is what known holds for (descriptorKey): the plan cache's file keeps known under
 	// it, and a later daemon takes it from there only for a process of the same key.
 	descKey string
@@ -365,9 +369,14 @@ func (p *hostProc) stop(ctx context.Context) {
 	p.mu.Lock()
 	c := p.ep
 	p.ep = nil
+	stopping := p.stopping
 	p.mu.Unlock()
 	if c != nil {
 		p.stopConn(ctx, c)
+	}
+	if stopping != nil {
+		// Bounded: stopConn ends the process at its grace.
+		<-stopping
 	}
 }
 
@@ -785,9 +794,17 @@ func (p *hostProc) release() {
 	}
 	p.ep = nil
 	m := p.m
+	prev, done := p.stopping, make(chan struct{})
+	p.stopping = done
 	p.mu.Unlock()
 	m.logf("%s asked to exit while busy is idle: shutting down", p.label())
-	go p.stopConn(context.Background(), c)
+	go func() {
+		defer close(done)
+		p.stopConn(context.Background(), c)
+		if prev != nil {
+			<-prev // an earlier process's stop still under way ends before this one says it has
+		}
+	}()
 }
 
 // reap settles a host that ended on its own: its lease goes back, and how it ended is kept.

@@ -41,6 +41,7 @@
 //	                   real plan's): another keys them otherwise
 //	JK_TOY_RESOLVE_ERROR a member whose resolve fails (an error diagnostic, after the wait)
 //	JK_TOY_DESCRIBE_GATE a file the host's pack/describe waits for (10 s at most) before it answers
+//	JK_TOY_SHUTDOWN_GATE a file the host's pack/shutdown waits for (10 s at most) before it answers
 //	JK_TOY_NO_FACTS    1: a compile of a member with graph facts writes none (its output is optional)
 //	JK_TOY_STACK_ARG   an argument the toyc worker's launch adds after its own -toy.stack=1m
 //	                   (as a person's added argument would: -toy.stack=2m)
@@ -419,14 +420,12 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 	members := map[string]memberCfg{}
 	return packsdk.ServeHost(ctx, rwc, packsdk.Host{
 		Describe: func(_ context.Context, _ protocol.DescribeParams) (protocol.Descriptor, error) {
-			if gate := os.Getenv("JK_TOY_DESCRIBE_GATE"); gate != "" {
-				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-					if _, err := os.Stat(gate); err == nil {
-						break
-					}
-				}
-			}
+			awaitGate(os.Getenv("JK_TOY_DESCRIBE_GATE"))
 			return Descriptor(o), nil
+		},
+		Shutdown: func(context.Context) error {
+			awaitGate(os.Getenv("JK_TOY_SHUTDOWN_GATE"))
+			return nil
 		},
 		// A one-entry catalog of a kind "toyrt", for the tests of a kind whose catalog is the pack's.
 		Catalog: func(_ context.Context, p protocol.CatalogParams) (protocol.CatalogResult, error) {
@@ -1370,4 +1369,16 @@ func execCopy(args []string) error {
 		logExec(Options{Pack: env("JK_TOY_PACK", "toy"), Log: o}, "exec "+filepath.Base(out))
 	}
 	return os.WriteFile(out, b, 0o644)
+}
+
+// awaitGate waits for the file gate to exist, 10 s at most; "" waits for nothing.
+func awaitGate(gate string) {
+	if gate == "" {
+		return
+	}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(gate); err == nil {
+			return
+		}
+	}
 }

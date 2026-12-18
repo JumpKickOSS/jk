@@ -226,3 +226,58 @@ func TestYieldAskedOfAStartingHostTakesEffectWhenItGoesIdle(t *testing.T) {
 		})
 	}
 }
+
+// A host asked to yield while busy stops on its own once idle; the manager's Shutdown that comes
+// while that stop is under way returns only when the process is gone. Before, the stop ran on a
+// goroutine nobody waited for, and Shutdown found no process to stop and returned with the host
+// still answering pack/shutdown (a test's directory then could not be removed on Windows, and
+// jkd's Close could return with a child alive). The host here never answers pack/shutdown, so the
+// stop ends at its grace with a kill.
+func TestShutdownWaitsForAHostStoppingAfterItsYield(t *testing.T) {
+	dir := t.TempDir()
+	gate := filepath.Join(dir, "describe")
+	w := newWS(t, nil, withEnv("JK_TOY_DESCRIBE_GATE="+gate, "JK_TOY_SHUTDOWN_GATE="+filepath.Join(dir, "never")))
+	w.register("toy", 600_000)
+	m := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	host, err := w.m.Host("toy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := host.ReadMember(context.Background(), protocol.MemberReadParams{Member: m.ID, Dir: m.Dir, Tables: m.Tables})
+		read <- err
+	}()
+	var p *hostProc
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if p = host.current(); p != nil {
+			p.mu.Lock()
+			starting := p.starting != nil
+			p.mu.Unlock()
+			if starting {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the host never started")
+		}
+	}
+	hostResident{p}.Yield()
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	if host.Status().Running {
+		t.Fatal("the host asked to yield still runs after its request ended")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := w.m.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if pids := toyProcesses(w.log); len(pids) > 0 {
+		t.Fatalf("Shutdown returned with the yielded host still running: pids %v", pids)
+	}
+}
