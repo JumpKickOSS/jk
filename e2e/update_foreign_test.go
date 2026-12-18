@@ -2,8 +2,7 @@
 
 package e2e
 
-// The fourth independent review of the background update (JK-EFKH0): a jk whose JK_HOME names a
-// home it is not installed in acts on nothing of that home's versions; a full disk while staging
+// A jk whose JK_HOME names a home it is not installed in acts on nothing of that home's versions; a full disk while staging
 // and while activating; a home installed read-only.
 
 import (
@@ -21,13 +20,14 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/release/releasetest"
 )
 
 // A home B the installer's jk does not belong to, holding a probe for the running version, a
 // record of an interrupted change to a version planted there (signed by a key only B's config
 // trusts) and a planted bin/jk: the installer's jk run with JK_HOME=B neither recovers, nor reads
 // the trial, nor activates, nor runs anything of B's.
-func TestR4ForeignHomeActsOnNothing(t *testing.T) {
+func TestForeignHomeActsOnNothing(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	b := filepath.Join(filepath.Dir(h.e.home), "other")
@@ -43,7 +43,7 @@ func TestR4ForeignHomeActsOnNothing(t *testing.T) {
 		}
 	}
 	pub, priv, _ := ed25519.GenerateKey(crand.Reader)
-	if err := release.SealInstalled(planted, "jk-9.9.9.tar.gz", strings.Repeat("0", 64), priv); err != nil {
+	if err := releasetest.SealInstalled(planted, "jk-9.9.9.tar.gz", strings.Repeat("0", 64), priv); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(b, "config.toml"), "[release]\ntrusted-keys = [\""+base64.StdEncoding.EncodeToString(pub)+"\"]\n")
@@ -109,7 +109,7 @@ func (h *updateHome) diskFull(t *testing.T, dir string, kib int, args ...string)
 
 // A full disk while a release is staged (unpacked) and while it is made current: the command
 // fails plainly, the home stays on the version it was on, coherent, and the next jk runs.
-func TestR4DiskFull(t *testing.T) {
+func TestDiskFullWhileStagingAndActivating(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("ulimit -f in 512-byte blocks: Linux's sh")
 	}
@@ -159,7 +159,7 @@ func TestR4DiskFull(t *testing.T) {
 
 // A home installed read-only (its bin, versions and packs): every verb runs, nothing is updated,
 // and self status says why in one line.
-func TestR4ReadOnlyHome(t *testing.T) {
+func TestReadOnlyHomeIsNotUpdated(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes a read-only directory")
 	}

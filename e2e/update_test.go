@@ -391,7 +391,9 @@ func TestBackgroundUpdateWithdrawal(t *testing.T) {
 	h.waitCurrent(t, "2.0.1")
 	r := h.run(t, dir, nil, "build", "-S")
 	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 (was 2.0.2)") {
-		t.Fatalf("after the withdrawal: %s", r)
+		notice, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "notice"))
+		trial, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "trial"))
+		t.Fatalf("after the withdrawal: %s\nnotice %q, trial %q", r, notice, trial)
 	}
 	// LATEST still names the withdrawn 2.0.2: it is no target.
 	time.Sleep(1500 * time.Millisecond)

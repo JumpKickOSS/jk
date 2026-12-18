@@ -2,10 +2,10 @@
 
 package e2e
 
-// The third independent review of the background update (JK-EFKH0): a home named by the
-// environment over the installer's bin, a traversal in jk self activate, a stopped holder of the
-// lock, kills of the installer's activate child, installers over every state, a probe that fails
-// for the machine, and the notice in every mode. R2_ROUNDS sets the kill rounds.
+// Homes and the background update: a home named by the environment over the installer's bin, a
+// traversal in jk self activate, a stopped holder of the lock, kills of the installer's activate
+// child, installers over every state, a home without the installers' records, a probe that fails
+// for the machine, and the notice in every mode.
 
 import (
 	"bytes"
@@ -31,13 +31,14 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/release/dist"
+	"jumpkick.build/jk/internal/release/releasetest"
 )
 
-// R3-1: a second home, controlled by the environment (JK_HOME), whose bin is a symlink to the
+// a second home, controlled by the environment (JK_HOME), whose bin is a symlink to the
 // installer's home's bin, whose current names the running version and whose config.toml names
 // another site and key. Does the background update write the other key's release into the real
 // home's bin?
-func TestR3SymlinkedBinHome(t *testing.T) {
+func TestHomeLinkedToAnothersBin(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	pub, priv, _ := ed25519.GenerateKey(crand.Reader)
@@ -103,9 +104,9 @@ func TestR3SymlinkedBinHome(t *testing.T) {
 	}
 }
 
-// R3-1b: jk self activate with a version that climbs out of versions/, or a directory laid out
+// jk self activate with a version that climbs out of versions/, or a directory laid out
 // by hand with its INSTALLED written by hand.
-func TestR3ActivateTraversal(t *testing.T) {
+func TestActivateRefusesTraversalAndHandLaidVersions(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	out := filepath.Join(filepath.Dir(h.e.home), "outside")
@@ -117,7 +118,7 @@ func TestR3ActivateTraversal(t *testing.T) {
 	}
 	// Its record and sums written by hand, signed by a key no home trusts.
 	_, stranger, _ := ed25519.GenerateKey(crand.Reader)
-	if err := release.SealInstalled(out, "nothing.tar.gz", strings.Repeat("0", 64), stranger); err != nil {
+	if err := releasetest.SealInstalled(out, "nothing.tar.gz", strings.Repeat("0", 64), stranger); err != nil {
 		t.Fatal(err)
 	}
 	rel, _ := filepath.Rel(filepath.Join(h.e.home, "versions"), out)
@@ -144,9 +145,9 @@ func TestR3ActivateTraversal(t *testing.T) {
 	}
 }
 
-// R3-2: SIGSTOP a jk self update in the middle of its activation; what ordinary verbs, a build,
+// SIGSTOP a jk self update in the middle of its activation; what ordinary verbs, a build,
 // a waiting person's verb and the daemon do.
-func TestR3StoppedHolder(t *testing.T) {
+func TestStoppedLockHolder(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	for _, v := range []string{"2.0.1", "2.0.0"} {
@@ -161,7 +162,7 @@ func TestR3StoppedHolder(t *testing.T) {
 		if attempt == 40 {
 			t.Fatal("never caught the activation in the act")
 		}
-		cmd = r2cmd(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1")
+		cmd = killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1")
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -221,13 +222,13 @@ func TestR3StoppedHolder(t *testing.T) {
 	_ = h.run(t, dir, nil, "daemon", "stop")
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
 	_ = cmd.Wait()
-	if p := r2coherent(t, h, dir); p != "" {
+	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Errorf("after SIGCONT: %s", p)
 	}
 }
 
-// R3-2b: the lock held while the holder file names a live, unrelated process.
-func TestR3HolderNamesStranger(t *testing.T) {
+// the lock held while the holder file names a live, unrelated process.
+func TestLockHolderNamesAnUnrelatedProcess(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"); r.code != 0 {
@@ -248,8 +249,8 @@ func TestR3HolderNamesStranger(t *testing.T) {
 	t.Logf("self rollback: code %d\nstderr %s", rb.code, rb.stderr)
 }
 
-// R3-3: kills of install.sh's jk self activate child specifically.
-func TestR3KillInstallerActivate(t *testing.T) {
+// kills of install.sh's jk self activate child specifically.
+func TestKillInstallersActivate(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	root, _ := repoRoot()
@@ -283,7 +284,7 @@ func TestR3KillInstallerActivate(t *testing.T) {
 	}
 	problems := map[string]int{}
 	caught := 0
-	rounds := r2rounds(60)
+	rounds := killRounds(60)
 	for i := 0; i < rounds; i++ {
 		cur := release.State(h.e.home).Current
 		tgt := vs[(slices.Index(vs, cur)+1)%3]
@@ -302,19 +303,19 @@ func TestR3KillInstallerActivate(t *testing.T) {
 				_ = syscall.Kill(pid, syscall.SIGKILL) // the child alone; the script goes on (and dies)
 				_ = cmd.Wait()
 			} else {
-				r2kill(cmd)
+				killGroup(cmd)
 			}
 		} else {
-			r2kill(cmd)
+			killGroup(cmd)
 		}
-		if p := r2coherent(t, h, dir); p != "" {
+		if p := coherentAfterKill(t, h, dir); p != "" {
 			problems[p]++
 			t.Logf("round %d (to %s from %s): %s", i, tgt, cur, p)
 			if out, err := inst(cur).CombinedOutput(); err != nil {
 				t.Fatalf("repair: %v %s", err, out)
 			}
 		}
-		if l := r2leftovers(h); len(l) > 0 {
+		if l := leftTemporaries(h); len(l) > 0 {
 			problems["leftovers"]++
 			t.Logf("round %d leftovers after a jk ran: %v", i, l)
 		}
@@ -325,8 +326,8 @@ func TestR3KillInstallerActivate(t *testing.T) {
 	}
 }
 
-// R3-3b: two installers at once, and installs over states.
-func TestR3InstallerStates(t *testing.T) {
+// two installers at once, and installs over states.
+func TestInstallersOverEveryState(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	root, _ := repoRoot()
@@ -341,7 +342,7 @@ func TestR3InstallerStates(t *testing.T) {
 			wg.Go(func() { res[i] = inst(v) })
 		}
 		wg.Wait()
-		if p := r2coherent(t, h, dir); p != "" {
+		if p := coherentAfterKill(t, h, dir); p != "" {
 			t.Errorf("two installers round %d: %s (codes %d %d: %s | %s)", round, p, res[0].code, res[1].code, res[0].stderr, res[1].stderr)
 		}
 	}
@@ -354,7 +355,7 @@ func TestR3InstallerStates(t *testing.T) {
 	refused, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "refused"))
 	t.Logf("install 2.0.1 over refused+trial+staged+off: code %d; current %+v; staged %q; trial present %v; refused now %q; stderr %s",
 		r.code, release.State(h.e.home), release.Staged(h.e.home), fileExists(filepath.Join(h.e.home, "versions", "trial")), refused, r.stderr)
-	if p := r2coherent(t, h, dir); p != "" {
+	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Error(p)
 	}
 	// a daemon running a job while the installer runs
@@ -366,7 +367,7 @@ func TestR3InstallerStates(t *testing.T) {
 	t.Logf("install over a running daemon: code %d %s", r.code, r.stderr)
 	b := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "build", "-S", "--no-ansi")
 	t.Logf("build after: code %d %s", b.code, b.stderr)
-	if p := r2coherent(t, h, dir); p != "" {
+	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Error(p)
 	}
 	// a cross-platform unpack must not touch current
@@ -376,114 +377,55 @@ func TestR3InstallerStates(t *testing.T) {
 	t.Logf("cross install: code %d %s; current before %+v after %+v", r.code, strings.TrimSpace(r.stderr), cur, release.State(h.e.home))
 }
 
-// R3-6: the off switch over a long daemon life with jobs (R3_LONG=1: ten minutes).
-func TestR3OffSwitchLong(t *testing.T) {
-	if os.Getenv("R3_LONG") == "" {
-		t.Skip("R3_LONG")
-	}
+// A home as an installer that wrote no records left it: its current version has no INSTALLED
+// record and no signed SHA256SUMS beside it. Every verb runs; the background update still moves it
+// to a verified release (the trial's way back is the version before, which cannot be verified, so
+// no rollback to it is offered); a version without its records is never made current again, and
+// the remedy is the installer.
+func TestHomeWithoutInstalledRecords(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
-	var mu sync.Mutex
-	var reqs []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		reqs = append(reqs, r.URL.Path)
-		mu.Unlock()
-		http.FileServer(http.Dir(h.site)).ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	h.setSite(t, srv.URL)
-	h.rel.latest(t, h.site, "2.0.1", 0)
-	for _, off := range [][]string{{"CI=true"}, {"JK_AUTO_UPDATE=0"}} {
-		mu.Lock()
-		reqs = nil
-		mu.Unlock()
-		end := time.Now().Add(5 * time.Minute)
-		n := 0
-		for time.Now().Before(end) {
-			if r := h.run(t, dir, off, "build", "--no-ansi"); r.code != 0 {
-				t.Fatalf("%v: %s", off, r)
-			}
-			n++
-			time.Sleep(10 * time.Second)
-		}
-		_ = h.run(t, dir, nil, "daemon", "stop")
-		mu.Lock()
-		t.Logf("%v: %d builds over 5 min; requests %v; current %+v", off, n, reqs, release.State(h.e.home))
-		if len(reqs) > 0 {
-			t.Errorf("%v: requests %v", off, reqs)
-		}
-		mu.Unlock()
-	}
-}
-
-// R3-8: a home as 0.73.1 left it: R3_OLD_JK is v0.73.1's jk built with -X main.version=1.9.0.
-func TestR3FromOldHome(t *testing.T) {
-	old := os.Getenv("R3_OLD_JK")
-	if old == "" {
-		t.Skip("R3_OLD_JK")
-	}
-	h := newUpdateHome(t, "2.0.0") // only for the site and an env; the home is rebuilt below
-	dir := fixture(t, "duo")
-	_ = h.run(t, dir, nil, "daemon", "stop")
-	if err := os.RemoveAll(h.e.home); err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []string{"bin", "versions/1.9.0/bin"} {
-		if err := os.MkdirAll(filepath.Join(h.e.home, d), 0o755); err != nil {
+	for _, f := range []string{"INSTALLED", "SHA256SUMS", "SHA256SUMS.sig"} {
+		if err := os.Remove(filepath.Join(h.e.home, "versions", "2.0.0", f)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	b, err := os.ReadFile(old)
-	if err != nil {
-		t.Fatal(err)
+	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--version"); strings.TrimSpace(r.stdout) != "jk 2.0.0" {
+		t.Fatalf("--version: %s", r)
 	}
-	for _, p := range []string{"bin/jk", "versions/1.9.0/bin/jk"} {
-		if err := os.WriteFile(filepath.Join(h.e.home, p), b, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "build", "-S"); r.code != 0 {
+		t.Fatalf("build: %s", r)
 	}
-	_ = os.Symlink("jk", filepath.Join(h.e.home, "bin", "jkx"))
-	write(t, filepath.Join(h.e.home, "versions", "current"), "1.9.0\n")
-	h.rel.latest(t, h.site, "2.0.0", 0)
-	// its own jk self update, as a person runs it (the old jk reads the environment)
-	r := h.run(t, dir, []string{"JK_RELEASES_URL=" + h.url, "JK_RELEASE_KEYS=" + h.rel.key}, "--no-ansi", "self", "update")
-	t.Logf("old jk self update: code %d\nstdout %s\nstderr %s", r.code, r.stdout, r.stderr)
-	ents, _ := os.ReadDir(filepath.Join(h.e.home, "versions"))
-	var names []string
-	for _, e := range ents {
-		names = append(names, e.Name())
-	}
-	t.Logf("versions/: %v; current %+v; 2.0.0 INSTALLED present %v", names, release.State(h.e.home), fileExists(filepath.Join(h.e.home, "versions", "2.0.0", "INSTALLED")))
-	v := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--version")
-	t.Logf("jk --version: %q %q", strings.TrimSpace(v.stdout), strings.TrimSpace(v.stderr))
-	// the first background update: the home's config names the site as the built-in one would
-	h.config(t, "")
+	_ = h.run(t, dir, nil, "daemon", "stop") // its starter turned the update off
 	h.rel.latest(t, h.site, "2.0.1", 0)
-	bld := h.run(t, dir, nil, "build", "-S")
-	t.Logf("build: code %d %s", bld.code, bld.stderr)
-	ok := true
-	for deadline := time.Now().Add(60 * time.Second); release.State(h.e.home).Current != "2.0.1"; time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			ok = false
-			break
-		}
+	if r := h.run(t, dir, nil, "build", "-S"); r.code != 0 {
+		t.Fatalf("build: %s", r)
 	}
-	log, _ := os.ReadFile(filepath.Join(h.e.home, "daemon", "jkd.log"))
-	t.Logf("background update reached 2.0.1: %v; current %+v; log:\n%s", ok, release.State(h.e.home), logTail(string(log), 20))
-	n := h.run(t, dir, nil, "--no-ansi", "build", "-S")
-	t.Logf("first invocation after: code %d stderr %q", n.code, n.stderr)
-	rb := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--no-ansi", "self", "rollback")
-	t.Logf("self rollback: code %d stderr %q; current %+v", rb.code, rb.stderr, release.State(h.e.home))
-	st := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--no-ansi", "self", "status")
-	t.Logf("self status: %s %s", st.stdout, st.stderr)
+	h.waitCurrent(t, "2.0.1")
+	_ = h.run(t, dir, nil, "build", "-S")
 	_ = h.run(t, dir, nil, "daemon", "stop")
+	const remedy = "jk 2.0.0 has no record of what was installed"
+	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--no-ansi", "self", "rollback"); r.code == 0 ||
+		!strings.Contains(r.stderr, remedy) || !strings.Contains(r.stderr, "install it again with the installer") {
+		t.Errorf("rollback to a version without its records: %s", r)
+	}
+	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--no-ansi", "self", "status"); r.code != 0 ||
+		!strings.Contains(r.stdout, "Rollback to: none (jk 2.0.0 would be refused: "+remedy) {
+		t.Errorf("self status: %s", r)
+	}
+	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--no-ansi", "self", "activate", "2.0.0"); r.code == 0 || !strings.Contains(r.stderr, remedy) {
+		t.Errorf("self activate of a version without its records: %s", r)
+	}
+	if st := release.State(h.e.home); st.Current != "2.0.1" {
+		t.Errorf("the home moved: %+v", st)
+	}
+	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--version"); strings.TrimSpace(r.stdout) != "jk 2.0.1" {
+		t.Errorf("--version: %s", r)
+	}
 }
 
-// R3-4: a bad release (its daemon never starts) swapped in; the one invocation that runs its
-// trial meets a machine-side failure for the old version's probe too (here a transport setting
 // for that one command). What is current afterwards, and what does every later command do?
-func TestR3ProbeFailKeepsBad(t *testing.T) {
+func TestProbeFailureKeepsBadRelease(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	h.rel.latest(t, h.site, badRelease, 0)
@@ -522,8 +464,8 @@ func TestR3ProbeFailKeepsBad(t *testing.T) {
 	}
 }
 
-// R3-7: the notice on a terminal (a pty), and -O jsonl's streams.
-func TestR3NoticeModes(t *testing.T) {
+// the notice on a terminal (a pty), and -O jsonl's streams.
+func TestUpdateNoticeOnATerminalAndInJSONL(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"); r.code != 0 {

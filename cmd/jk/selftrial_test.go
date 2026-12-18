@@ -16,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/release/releasetest"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
 )
@@ -36,10 +37,10 @@ func trialHome(t *testing.T) string {
 		if err := os.WriteFile(filepath.Join(dir, bin), []byte(v), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := release.SealInstalled(filepath.Dir(dir), "jk-"+v+".tar.gz", strings.Repeat("0", 64), testReleaseKey); err != nil {
+		if err := releasetest.SealInstalled(filepath.Dir(dir), "jk-"+v+".tar.gz", strings.Repeat("0", 64), testReleaseKey); err != nil {
 			t.Fatal(err)
 		}
-		if err := release.TrustKey(filepath.Dir(filepath.Dir(filepath.Dir(dir))), testReleaseKey.Public().(ed25519.PublicKey)); err != nil {
+		if err := releasetest.TrustKey(filepath.Dir(filepath.Dir(filepath.Dir(dir))), testReleaseKey.Public().(ed25519.PublicKey)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -138,10 +139,10 @@ func TestProbeDial(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dir, filepath.Base(homeExe(ownT(t, home)))), []byte(v), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := release.SealInstalled(filepath.Dir(dir), "jk-"+v+".tar.gz", strings.Repeat("0", 64), testReleaseKey); err != nil {
+				if err := releasetest.SealInstalled(filepath.Dir(dir), "jk-"+v+".tar.gz", strings.Repeat("0", 64), testReleaseKey); err != nil {
 					t.Fatal(err)
 				}
-				if err := release.TrustKey(filepath.Dir(filepath.Dir(filepath.Dir(dir))), testReleaseKey.Public().(ed25519.PublicKey)); err != nil {
+				if err := releasetest.TrustKey(filepath.Dir(filepath.Dir(filepath.Dir(dir))), testReleaseKey.Public().(ed25519.PublicKey)); err != nil {
 					t.Fatal(err)
 				}
 			}

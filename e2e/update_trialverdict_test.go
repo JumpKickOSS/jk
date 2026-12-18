@@ -1,6 +1,6 @@
 package e2e
 
-// Reproductions from the independent review of the background update.
+// The trial's verdict when the machine, not the release, fails.
 
 import (
 	"slices"
@@ -16,7 +16,7 @@ import (
 // refuse a good release: the version before fails the same way, so nothing is refused; the version
 // before the trial stays current and the new one waits a day (jk self update forces it). Also:
 // -O jsonl leaves nothing on stderr on that path.
-func TestReviewRollbackFalsePositive(t *testing.T) {
+func TestTrialMachineFailureRefusesNothing(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	h.rel.latest(t, h.site, "2.0.1", 0)

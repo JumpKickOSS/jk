@@ -2,11 +2,11 @@
 
 package e2e
 
-// The second independent review of the background update (JK-EFKH0): kills at random points of
-// every activation (jk self update and rollback, the installer, the daemon's swap), concurrent
-// activations, a stuck holder of the activation lock, records a newer or a broken jk left, the off
-// switch with the site's access log, and what a person and an agent see after a swap. R2_ROUNDS
-// sets the kill rounds (default 50; 200 for the installer).
+// The background update under kills at random points of every activation (jk self update and
+// rollback, the installer, the daemon's swap), concurrent activations, a stuck holder of the
+// activation lock, records a broken jk left, the off switch with the site's access log, and what a
+// person and an agent see after a swap. The kill campaigns run their default rounds, and
+// longRounds times as many under the slow tag (killRounds).
 
 import (
 	"bytes"
@@ -34,18 +34,18 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
-// r2cmd is the test home's jk as a process group of its own (killed whole), its environment the
+// killableJK is the test home's jk as a process group of its own (killed whole), its environment the
 // harness's, checked.
-func r2cmd(t *testing.T, h *updateHome, dir string, extra []string, args ...string) *exec.Cmd {
+func killableJK(t *testing.T, h *updateHome, dir string, extra []string, args ...string) *exec.Cmd {
 	t.Helper()
 	cmd := h.e.command(context.Background(), dir, append(slices.Clone(h.vars), extra...), h.jk, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }
 
-// r2coherent runs jk --version (which recovers) and checks that bin, the pointers and the record
+// coherentAfterKill runs jk --version (which recovers) and checks that bin, the pointers and the record
 // agree: "" when they do.
-func r2coherent(t *testing.T, h *updateHome, dir string) string {
+func coherentAfterKill(t *testing.T, h *updateHome, dir string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -73,8 +73,8 @@ func r2coherent(t *testing.T, h *updateHome, dir string) string {
 	return ""
 }
 
-// r2leftovers are the temporaries an activation makes, left by a kill.
-func r2leftovers(h *updateHome) []string {
+// leftTemporaries are the temporaries an activation makes, left by a kill.
+func leftTemporaries(h *updateHome) []string {
 	var out []string
 	for _, g := range []string{"bin/.*", "bin/*.old*", "packs.new-*", "packs.old-*", "versions/.*"} {
 		m, _ := filepath.Glob(filepath.Join(h.e.home, g))
@@ -88,10 +88,10 @@ func r2leftovers(h *updateHome) []string {
 	return out
 }
 
-// r2kill kills cmd's whole process group and waits until none of it is left: a jk the shell
+// killGroup kills cmd's whole process group and waits until none of it is left: a jk the shell
 // started may still be dying (and holding the activation lock) when the shell has been reaped, and
 // the next jk would then rightly run as the binary it is without recovering.
-func r2kill(cmd *exec.Cmd) {
+func killGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	_ = cmd.Wait()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
@@ -101,19 +101,13 @@ func r2kill(cmd *exec.Cmd) {
 	}
 }
 
-func r2rounds(def int) int {
-	if s := os.Getenv("R2_ROUNDS"); s != "" {
-		var n int
-		_, _ = fmt.Sscan(s, &n)
-		return n
-	}
-	return def
-}
+// killRounds is a kill campaign's rounds: def, and longRounds times as many under the slow tag.
+func killRounds(def int) int { return def * longRounds }
 
-// TestR2KillActivations: kill -9 of jk self update and jk self rollback at random points; each
+// TestKillActivations: kill -9 of jk self update and jk self rollback at random points; each
 // record left is finished by the next jk (eight racing), which then runs as the version current,
 // and leaves no temporary behind.
-func TestR2KillActivations(t *testing.T) {
+func TestKillActivations(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	for _, v := range []string{"2.0.1", "2.0.2", "2.0.0"} {
@@ -130,27 +124,27 @@ func TestR2KillActivations(t *testing.T) {
 	problems := map[string]int{}
 	records := 0
 	for _, kind := range []string{"update", "rollback"} {
-		for i := 0; i < r2rounds(50); i++ {
+		for i := 0; i < killRounds(50); i++ {
 			cur := release.State(h.e.home).Current
 			args := []string{"self", "rollback"}
 			if kind == "update" {
 				args = []string{"self", "update", vs[(slices.Index(vs, cur)+1+i%2)%3]}
 			}
-			cmd := r2cmd(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, args...)
+			cmd := killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, args...)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(time.Duration(rand.Int64N(int64(full))))
-			r2kill(cmd)
+			killGroup(cmd)
 			if fileExists(filepath.Join(h.e.home, "versions", "activating")) {
 				records++
 				var wg sync.WaitGroup
 				for range 8 {
-					wg.Go(func() { _ = r2cmd(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "--version").Run() })
+					wg.Go(func() { _ = killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "--version").Run() })
 				}
 				wg.Wait()
 			}
-			if p := r2coherent(t, h, dir); p != "" {
+			if p := coherentAfterKill(t, h, dir); p != "" {
 				problems[kind+": "+p]++
 				t.Logf("%s round %d: %s", kind, i, p)
 				continue
@@ -165,14 +159,14 @@ func TestR2KillActivations(t *testing.T) {
 	if len(problems) > 0 {
 		t.Errorf("problems: %v", problems)
 	}
-	if l := r2leftovers(h); len(l) > 0 {
+	if l := leftTemporaries(h); len(l) > 0 {
 		t.Errorf("temporaries left: %v", l)
 	}
 }
 
-// TestR2KillInstaller: kill -9 of install.sh at random points over a home a jk manages never
+// TestKillInstaller: kill -9 of install.sh at random points over a home a jk manages never
 // leaves it incoherent (no bin/jk, or a binary another version than current).
-func TestR2KillInstaller(t *testing.T) {
+func TestKillInstaller(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	root, _ := repoRoot()
@@ -188,7 +182,7 @@ func TestR2KillInstaller(t *testing.T) {
 	full := time.Since(t0)
 	problems := map[string]int{}
 	vs := []string{"2.0.0", "2.0.1", "2.0.2"}
-	for i := 0; i < r2rounds(200); i++ {
+	for i := 0; i < killRounds(200); i++ {
 		cur := release.State(h.e.home).Current
 		tgt := vs[(slices.Index(vs, cur)+1)%3]
 		cmd := inst(tgt)
@@ -196,8 +190,8 @@ func TestR2KillInstaller(t *testing.T) {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Duration(rand.Int64N(int64(full))))
-		r2kill(cmd)
-		if p := r2coherent(t, h, dir); p != "" {
+		killGroup(cmd)
+		if p := coherentAfterKill(t, h, dir); p != "" {
 			problems[p]++
 			t.Logf("round %d (to %s from %s): %s", i, tgt, cur, p)
 			if out, err := inst(cur).CombinedOutput(); err != nil {
@@ -210,9 +204,9 @@ func TestR2KillInstaller(t *testing.T) {
 	}
 }
 
-// TestR2RecordThenInstaller: a record a killed jk self update 2.0.1 left, then the person's
+// TestRecordThenInstaller: a record a killed jk self update 2.0.1 left, then the person's
 // install.sh of 2.0.2: the install wins, and no jk after it moves the home back.
-func TestR2RecordThenInstaller(t *testing.T) {
+func TestRecordThenInstaller(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	root, _ := repoRoot()
@@ -232,14 +226,14 @@ func TestR2RecordThenInstaller(t *testing.T) {
 	if !strings.Contains(r.stdout, "2.0.2") || release.State(h.e.home).Current != "2.0.2" {
 		t.Errorf("the person's install of 2.0.2 was undone by a stale record: jk says %q, current %s", strings.TrimSpace(r.stdout), release.State(h.e.home).Current)
 	}
-	if p := r2coherent(t, h, dir); p != "" {
+	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Error(p)
 	}
 }
 
-// TestR2ConcurrentActivations: two, three and eight activations of mixed kinds at once leave the
+// TestConcurrentActivations: two, three and eight activations of mixed kinds at once leave the
 // home coherent.
-func TestR2ConcurrentActivations(t *testing.T) {
+func TestConcurrentActivations(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	for _, v := range []string{"2.0.1", "2.0.2", "2.0.0"} {
@@ -255,7 +249,7 @@ func TestR2ConcurrentActivations(t *testing.T) {
 			var fails atomic.Int32
 			for i := 0; i < n; i++ {
 				wg.Go(func() {
-					cmd := r2cmd(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, kinds[(i+round)%len(kinds)]...)
+					cmd := killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, kinds[(i+round)%len(kinds)]...)
 					if out, err := cmd.CombinedOutput(); err != nil {
 						fails.Add(1)
 						t.Logf("n=%d round %d: %s", n, round, strings.TrimSpace(string(out)))
@@ -263,7 +257,7 @@ func TestR2ConcurrentActivations(t *testing.T) {
 				})
 			}
 			wg.Wait()
-			if p := r2coherent(t, h, dir); p != "" {
+			if p := coherentAfterKill(t, h, dir); p != "" {
 				problems[fmt.Sprintf("n=%d: %s", n, p)]++
 			}
 		}
@@ -273,11 +267,11 @@ func TestR2ConcurrentActivations(t *testing.T) {
 	}
 }
 
-// TestR2LockAndRecord: a holder of the activation lock never hangs an ordinary invocation or a
+// TestLockAndRecord: a holder of the activation lock never hangs an ordinary invocation or a
 // build (the daemon only tries it); a person's verb waits for it, saying so; records a broken jk
 // left are cleared with a warning, one a newer jk left is left alone, and an explicit update
 // supersedes it.
-func TestR2LockAndRecord(t *testing.T) {
+func TestLockAndRecord(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"); r.code != 0 {
@@ -325,7 +319,7 @@ func TestR2LockAndRecord(t *testing.T) {
 		t.Errorf("lock held, record: build: %s", r)
 	}
 	unlock()
-	if p := r2coherent(t, h, dir); p != "" {
+	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Errorf("after the lock was freed: %s", p)
 	}
 
@@ -383,16 +377,16 @@ func TestR2LockAndRecord(t *testing.T) {
 		if up := timed([]string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"); up.code != 0 {
 			t.Errorf("record %s: self update 2.0.1: %s", name, up)
 		}
-		if p := r2coherent(t, h, dir); p != "" {
+		if p := coherentAfterKill(t, h, dir); p != "" {
 			t.Errorf("record %s: %s", name, p)
 		}
 		_ = os.Remove(filepath.Join(h.e.home, "versions", "activating"))
 	}
 }
 
-// TestR2OffSwitch: with the switch off (each of its forms) the daemon asks the site nothing, and
+// TestOffSwitchAsksTheSiteNothing: with the switch off (each of its forms) the daemon asks the site nothing, and
 // one turned off in the config while the daemon runs is obeyed at the next check.
-func TestR2OffSwitch(t *testing.T) {
+func TestOffSwitchAsksTheSiteNothing(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	var mu sync.Mutex
@@ -454,11 +448,11 @@ func TestR2OffSwitch(t *testing.T) {
 	_ = transport.ReadPID(transport.Paths(h.e.home))
 }
 
-// TestR2SiteFromHomeOnly: the background update fetches only from the site and keys the binary was
+// TestUpdateSiteFromHomeOnly: the background update fetches only from the site and keys the binary was
 // built with and the home's config.toml; an environment that names another site and key (a shell,
 // a project's .envrc, an agent) moves it nowhere. jk self update, which a person runs, reads them
 // and says so in one line.
-func TestR2SiteFromHomeOnly(t *testing.T) {
+func TestUpdateSiteFromHomeOnly(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	var mu sync.Mutex
@@ -491,9 +485,9 @@ func TestR2SiteFromHomeOnly(t *testing.T) {
 	}
 }
 
-// TestR2Notice: the first invocation after a swap says jk was updated once, in every mode: an
+// TestUpdateNoticeOnceInEveryMode: the first invocation after a swap says jk was updated once, in every mode: an
 // agent's (whose held lines a verdict replaces) included.
-func TestR2Notice(t *testing.T) {
+func TestUpdateNoticeOnceInEveryMode(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"); r.code != 0 {
@@ -526,10 +520,10 @@ func TestR2Notice(t *testing.T) {
 	}
 }
 
-// TestR2KillSwap: kill -9 of the daemon at random points while it checks, stages and swaps: the
+// TestKillDaemonSwap: kill -9 of the daemon at random points while it checks, stages and swaps: the
 // next jk finds the home coherent (it finishes a record and runs as the version current), and a
 // build works.
-func TestR2KillSwap(t *testing.T) {
+func TestKillDaemonSwap(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
 	for _, v := range []string{"2.0.1", "2.0.2", "2.0.0"} {
@@ -539,7 +533,7 @@ func TestR2KillSwap(t *testing.T) {
 	}
 	h.rel.latest(t, h.site, "2.0.2", 0)
 	problems := map[string]int{}
-	for i := 0; i < r2rounds(50); i++ {
+	for i := 0; i < killRounds(50); i++ {
 		if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.0"); r.code != 0 {
 			problems["reset: "+r.stderr]++
 			continue
@@ -556,7 +550,7 @@ func TestR2KillSwap(t *testing.T) {
 		for k := 0; k < 50 && pid > 0 && syscall.Kill(pid, 0) == nil; k++ {
 			time.Sleep(20 * time.Millisecond)
 		}
-		if p := r2coherent(t, h, dir); p != "" {
+		if p := coherentAfterKill(t, h, dir); p != "" {
 			problems[p]++
 			t.Logf("round %d: %s", i, p)
 		}
