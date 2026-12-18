@@ -238,9 +238,7 @@ func seedAll(t *testing.T, s javatest.Stores) javatest.Stores {
 		if err := os.MkdirAll(c[1], 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if out, err := exec.Command("cp", "-a", "--reflink=auto", c[0]+"/.", c[1]+"/").CombinedOutput(); err != nil {
-			t.Fatalf("seeding %s: %v %s", c[1], err, out)
-		}
+		seedTree(t, c[0], c[1])
 	}
 	return s
 }

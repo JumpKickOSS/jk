@@ -540,6 +540,21 @@ func unpackFrom(data archiveReader, size int64, name, dir string) error {
 	return unpackIn(data, size, name, r, ".")
 }
 
+// UnpackFile extracts the release archive at file (a .tar.gz or a .zip, by its name) into dir
+// (made), as an install unpacks it, without verifying it: the caller vouches for the archive.
+func UnpackFile(file, dir string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return unpackFrom(f, fi.Size(), filepath.Base(file), dir)
+}
+
 // unpackIn is unpack into dir under root, every file written through it.
 func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir string) error {
 	if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {

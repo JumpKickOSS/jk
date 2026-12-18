@@ -111,7 +111,8 @@ func grMaterialise(t *testing.T, src, dst string) {
 		t.Fatal(err)
 	}
 	archive := exec.Command("git", "-C", src, "archive", "HEAD")
-	tar := exec.Command("tar", "-x", "-C", dst)
+	tar := exec.Command("tar", "-x") // in dst, not -C dst: GNU tar reads C:\… as a remote host
+	tar.Dir = dst
 	pipe, _ := archive.StdoutPipe()
 	tar.Stdin = pipe
 	if err := tar.Start(); err != nil {

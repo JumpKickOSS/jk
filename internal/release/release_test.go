@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -201,6 +202,49 @@ func TestUnpackIsBounded(t *testing.T) {
 		if err := unpack(data, archive, t.TempDir()); err != nil {
 			t.Errorf("%s: an archive within the bound: %v", archive, err)
 		}
+	}
+}
+
+// UnpackFile unpacks an archive on disk by its name's kind, executables kept executable, and
+// refuses an entry that escapes as unpack does.
+func TestUnpackFile(t *testing.T) {
+	for _, tt := range []struct {
+		archive, entry, err string
+	}{
+		{"jk-1.0.0-linux-amd64.tar.gz", "bin/jk", ""},
+		{"jk-1.0.0-windows-amd64.zip", "bin/jk.exe", ""},
+		{"jk-1.0.0-linux-amd64.tar.gz", "../evil", "escapes"},
+		{"jk-1.0.0-windows-amd64.zip", "C:evil", "escapes"},
+	} {
+		data, err := pack(tt.archive, []Entry{{Path: tt.entry, Data: []byte("x"), Mode: 0o755}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), tt.archive)
+		if err := os.WriteFile(file, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(t.TempDir(), "out")
+		err = UnpackFile(file, dir)
+		if tt.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.err) {
+				t.Errorf("%s %s: %v, want %q", tt.archive, tt.entry, err, tt.err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tt.archive, err)
+		}
+		fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(tt.entry)))
+		if err != nil {
+			t.Fatalf("%s: %v", tt.archive, err)
+		}
+		if runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
+			t.Errorf("%s: %s unpacked %v, not executable", tt.archive, tt.entry, fi.Mode())
+		}
+	}
+	if err := UnpackFile(filepath.Join(t.TempDir(), "missing.tar.gz"), t.TempDir()); err == nil {
+		t.Error("a missing archive unpacked")
 	}
 }
 

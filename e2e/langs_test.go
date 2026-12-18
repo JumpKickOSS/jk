@@ -32,21 +32,29 @@ func langEnv(t *testing.T) *env {
 			if err := os.MkdirAll(c[1], 0o755); err != nil {
 				t.Fatal(err)
 			}
-			switch runtime.GOOS {
-			case "linux": // GNU cp: reflinks where the file system can
-				if out, err := exec.Command("cp", "-a", "--reflink=auto", c[0]+"/.", c[1]+"/").CombinedOutput(); err != nil {
-					t.Fatalf("seeding %s: %v %s", c[1], err, out)
-				}
-			case "darwin": // BSD cp: -c clones on APFS
-				if out, err := exec.Command("cp", "-c", "-R", c[0]+"/.", c[1]+"/").CombinedOutput(); err != nil {
-					t.Fatalf("seeding %s: %v %s", c[1], err, out)
-				}
-			default:
-				copyTree(t, c[0], c[1])
-			}
+			seedTree(t, c[0], c[1])
 		}
 		return s
 	})
+}
+
+// seedTree copies the tree from into to (made), reflinked where the file system can: GNU cp on
+// Linux, BSD cp's clones on macOS, and Go's copy elsewhere (Windows: Git's GNU tools may be first on
+// PATH there, or none at all).
+func seedTree(t *testing.T, from, to string) {
+	t.Helper()
+	switch runtime.GOOS {
+	case "linux":
+		if out, err := exec.Command("cp", "-a", "--reflink=auto", from+"/.", to+"/").CombinedOutput(); err != nil {
+			t.Fatalf("seeding %s: %v %s", to, err, out)
+		}
+	case "darwin":
+		if out, err := exec.Command("cp", "-c", "-R", from+"/.", to+"/").CombinedOutput(); err != nil {
+			t.Fatalf("seeding %s: %v %s", to, err, out)
+		}
+	default:
+		copyTree(t, from, to)
+	}
 }
 
 // errorsOf are the messages of a run's error diagnostics.
