@@ -2,5 +2,5 @@
 
 package e2e
 
-// longRounds multiplies the kill campaigns' default rounds (killRounds): once without the slow tag.
+// longRounds multiplies the kill campaigns' default rounds (campaign): once without the slow tag.
 const longRounds = 1

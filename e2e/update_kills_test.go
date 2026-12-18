@@ -6,7 +6,7 @@ package e2e
 // rollback, the installer, the daemon's swap), concurrent activations, a stuck holder of the
 // activation lock, records a broken jk left, the off switch with the site's access log, and what a
 // person and an agent see after a swap. The kill campaigns run their default rounds, and
-// longRounds times as many under the slow tag (killRounds).
+// longRounds times as many under the slow tag, each within a time budget (campaign).
 
 import (
 	"bytes"
@@ -34,13 +34,95 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
-// killableJK is the test home's jk as a process group of its own (killed whole), its environment the
-// harness's, checked.
+// killableJK is the test home's jk, to be started as a process group of its own (startGroup), its
+// environment the harness's, checked.
+// Run to its end it gets five minutes, then is killed.
 func killableJK(t *testing.T, h *updateHome, dir string, extra []string, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := h.e.command(context.Background(), dir, append(slices.Clone(h.vars), extra...), h.jk, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	t.Cleanup(cancel)
+	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), extra...), h.jk, args...)
+	cmd.WaitDelay = 5 * time.Second
 	return cmd
+}
+
+// combinedWithin is cmd.CombinedOutput for a command made without a context: killed after limit,
+// the error then saying how long it ran, with what it said so far.
+func combinedWithin(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
+	var b bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &b, &b
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	timer := time.AfterFunc(limit, func() { _ = cmd.Process.Kill() })
+	err := cmd.Wait()
+	if !timer.Stop() {
+		err = fmt.Errorf("%v still ran after %v, and was killed: %w", cmd.Args, limit, err)
+	}
+	return b.Bytes(), err
+}
+
+// installer is install.sh of version v over the test home, from the fixture site. Run to the end
+// (not killed) it gets five minutes, then is killed with what it said.
+func installer(t *testing.T, h *updateHome, dir, v string) *exec.Cmd {
+	t.Helper()
+	root, _ := repoRoot()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	t.Cleanup(cancel)
+	cmd := h.e.command(ctx, dir, append(slices.Clone(h.installVars), "JK_VERSION="+v), "sh", filepath.Join(root, "install.sh"))
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
+// group is a command started as a process group of its own, which it leads, and waited for in the
+// background: done is closed once it has exited (and been reaped).
+type group struct {
+	cmd  *exec.Cmd
+	pgid int
+	done chan struct{}
+}
+
+// startGroup starts cmd as the leader of a new process group.
+func startGroup(t *testing.T, cmd *exec.Cmd) *group {
+	t.Helper()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	g := &group{cmd: cmd, pgid: cmd.Process.Pid, done: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(g.done) }()
+	return g
+}
+
+// signal sends sig to the whole group, while its leader has not been reaped: once it has, its pid
+// (and so the group's id) may be another process's.
+func (g *group) signal(sig syscall.Signal) {
+	select {
+	case <-g.done:
+	default:
+		_ = syscall.Kill(-g.pgid, sig)
+	}
+}
+
+// exited reports whether the group's leader has exited.
+func (g *group) exited() bool {
+	select {
+	case <-g.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// wait waits up to limit for the leader to exit: false when it has not.
+func (g *group) wait(limit time.Duration) bool {
+	select {
+	case <-g.done:
+		return true
+	case <-time.After(limit):
+		return false
+	}
 }
 
 // coherentAfterKill runs jk --version (which recovers) and checks that bin, the pointers and the record
@@ -52,9 +134,11 @@ func coherentAfterKill(t *testing.T, h *updateHome, dir string) string {
 	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0"), h.jk, "--version")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	// A child that keeps the output open does not hold Output past the timeout.
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
-		return fmt.Sprintf("jk --version: %v (%q)", err, out)
+		return fmt.Sprintf("jk --version: %v (%q; %q)", err, out, stderr.String())
 	}
 	got := strings.TrimPrefix(strings.TrimSpace(string(out)), "jk ")
 	st := release.State(h.e.home)
@@ -97,9 +181,6 @@ func leftTemporaries(h *updateHome) []string {
 	return out
 }
 
-// killGroup kills cmd's whole process group and waits until none of it is left: a jk the shell
-// started may still be dying (and holding the activation lock) when the shell has been reaped, and
-// the next jk would then rightly run as the binary it is without recovering.
 // gone waits until pid is no process at all, up to limit. A zombie is not enough: a killed
 // process's leader turns zombie while its other threads still exit, and its open files (the
 // activation lock among them) are released only when the last one has.
@@ -112,18 +193,45 @@ func gone(pid int, limit time.Duration) bool {
 	return false
 }
 
-func killGroup(cmd *exec.Cmd) {
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	_ = cmd.Wait()
+// kill kills the whole group and waits until none of it is left: a jk the shell started may still
+// be dying (and holding the activation lock) when the shell has been reaped, and the next jk would
+// then rightly run as the binary it is without recovering. The test fails, naming the group, when
+// the leader is not reaped within a minute; members left after ten seconds are logged.
+func (g *group) kill(t *testing.T) {
+	t.Helper()
+	g.signal(syscall.SIGKILL)
+	if !g.wait(time.Minute) {
+		t.Fatalf("%v (group %d) outlived SIGKILL by a minute", g.cmd.Args, g.pgid)
+	}
+	// The leader is reaped; the id stays the group's while any member lives, so the probe below
+	// (signal 0) can reach no one else.
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		if err := syscall.Kill(-cmd.Process.Pid, 0); err == syscall.ESRCH {
+		if err := syscall.Kill(-g.pgid, 0); err == syscall.ESRCH {
 			return
 		}
 	}
+	t.Logf("%v (group %d): members still running ten seconds after SIGKILL", g.cmd.Args, g.pgid)
 }
 
-// killRounds is a kill campaign's rounds: def, and longRounds times as many under the slow tag.
-func killRounds(def int) int { return def * longRounds }
+// campaign runs round(i) for a kill campaign's rounds, def (longRounds times as many under the
+// slow tag), or until budget has passed, whichever comes first; it returns the rounds run. The
+// budget is the same under the slow tag: a runner's four CPUs, shared with the parallel suite, ran
+// the slow tag's 180 rounds of TestKillInstallersActivate in 26 minutes and its 600 of
+// TestKillInstaller in more than the package's 40-minute timeout left, holding a slot the rest of
+// the suite waited 37 minutes for. A fast machine runs every round; a loaded one fewer, and says so.
+func campaign(t *testing.T, def int, budget time.Duration, round func(i int)) int {
+	t.Helper()
+	n := def * longRounds
+	t0 := time.Now()
+	i := 0
+	for ; i < n && (i == 0 || time.Since(t0) < budget); i++ {
+		round(i)
+	}
+	if i < n {
+		t.Logf("%d of %d rounds within the budget of %v", i, n, budget)
+	}
+	return i
+}
 
 // TestKillActivations: kill -9 of jk self update and jk self rollback at random points; each
 // record left is finished by the next jk (eight racing), which then runs as the version current,
@@ -145,36 +253,39 @@ func TestKillActivations(t *testing.T) {
 	problems := map[string]int{}
 	records := 0
 	for _, kind := range []string{"update", "rollback"} {
-		for i := 0; i < killRounds(50); i++ {
+		campaign(t, 50, time.Minute, func(i int) {
 			cur := release.State(h.e.home).Current
 			args := []string{"self", "rollback"}
 			if kind == "update" {
 				args = []string{"self", "update", vs[(slices.Index(vs, cur)+1+i%2)%3]}
 			}
-			cmd := killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, args...)
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
+			g := startGroup(t, killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, args...))
 			time.Sleep(time.Duration(rand.Int64N(int64(full))))
-			killGroup(cmd)
+			g.kill(t)
 			if fileExists(filepath.Join(h.e.home, "versions", "activating")) {
 				records++
 				var wg sync.WaitGroup
 				for range 8 {
-					wg.Go(func() { _ = killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "--version").Run() })
+					wg.Go(func() {
+						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+						defer cancel()
+						cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0"), h.jk, "--version")
+						cmd.WaitDelay = 5 * time.Second
+						_ = cmd.Run()
+					})
 				}
 				wg.Wait()
 			}
 			if p := coherentAfterKill(t, h, dir); p != "" {
 				problems[kind+": "+p]++
 				t.Logf("%s round %d: %s", kind, i, p)
-				continue
+				return
 			}
 			next := vs[(slices.Index(vs, release.State(h.e.home).Current)+1)%3]
 			if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", next); r.code != 0 {
 				problems[kind+": cannot update after kill: "+r.stderr]++
 			}
-		}
+		})
 	}
 	t.Logf("records left by kills: %d", records)
 	if len(problems) > 0 {
@@ -190,11 +301,8 @@ func TestKillActivations(t *testing.T) {
 func TestKillInstaller(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
-	root, _ := repoRoot()
 	inst := func(v string) *exec.Cmd {
-		cmd := h.e.command(context.Background(), dir, append(slices.Clone(h.installVars), "JK_VERSION="+v), "sh", filepath.Join(root, "install.sh"))
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		return cmd
+		return installer(t, h, dir, v)
 	}
 	t0 := time.Now()
 	if out, err := inst("2.0.1").CombinedOutput(); err != nil {
@@ -203,15 +311,12 @@ func TestKillInstaller(t *testing.T) {
 	full := time.Since(t0)
 	problems := map[string]int{}
 	vs := []string{"2.0.0", "2.0.1", "2.0.2"}
-	for i := 0; i < killRounds(200); i++ {
+	campaign(t, 200, 2*time.Minute, func(i int) {
 		cur := release.State(h.e.home).Current
 		tgt := vs[(slices.Index(vs, cur)+1)%3]
-		cmd := inst(tgt)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
+		g := startGroup(t, inst(tgt))
 		time.Sleep(time.Duration(rand.Int64N(int64(full))))
-		killGroup(cmd)
+		g.kill(t)
 		if p := coherentAfterKill(t, h, dir); p != "" {
 			problems[p]++
 			t.Logf("round %d (to %s from %s): %s", i, tgt, cur, p)
@@ -219,7 +324,7 @@ func TestKillInstaller(t *testing.T) {
 				t.Fatalf("repair: %v %s", err, out)
 			}
 		}
-	}
+	})
 	if len(problems) > 0 {
 		t.Errorf("installer kills: %v", problems)
 	}
@@ -230,7 +335,6 @@ func TestKillInstaller(t *testing.T) {
 func TestRecordThenInstaller(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
-	root, _ := repoRoot()
 	for _, v := range []string{"2.0.1", "2.0.0"} {
 		if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", v); r.code != 0 {
 			t.Fatal(r)
@@ -239,8 +343,7 @@ func TestRecordThenInstaller(t *testing.T) {
 	j := "before staged \nbefore notice \nbefore previous 2.0.1\nbefore current 2.0.0\nbefore trial \n" +
 		"after staged \nafter notice \nafter previous 2.0.0\nafter current 2.0.1\nafter trial \n"
 	write(t, filepath.Join(h.e.home, "versions", "activating"), j)
-	cmd := h.e.command(context.Background(), dir, append(slices.Clone(h.installVars), "JK_VERSION=2.0.2"), "sh", filepath.Join(root, "install.sh"))
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := installer(t, h, dir, "2.0.2").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
 	r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--version")
@@ -554,14 +657,14 @@ func TestKillDaemonSwap(t *testing.T) {
 	}
 	h.rel.latest(t, h.site, "2.0.2", 0)
 	problems := map[string]int{}
-	for i := 0; i < killRounds(50); i++ {
+	campaign(t, 50, 2*time.Minute, func(i int) {
 		if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.0"); r.code != 0 {
 			problems["reset: "+r.stderr]++
-			continue
+			return
 		}
 		if r := h.run(t, dir, nil, "daemon", "start"); r.code != 0 {
 			problems["start: "+r.stderr]++
-			continue
+			return
 		}
 		pid := transport.ReadPID(transport.Paths(h.e.home))
 		time.Sleep(time.Duration(rand.Int64N(int64(1500 * time.Millisecond))))
@@ -581,7 +684,7 @@ func TestKillDaemonSwap(t *testing.T) {
 			problems["build after kill: "+strings.TrimSpace(r.stderr)]++
 		}
 		_ = h.run(t, dir, nil, "daemon", "stop")
-	}
+	})
 	if len(problems) > 0 {
 		t.Errorf("%v", problems)
 	}

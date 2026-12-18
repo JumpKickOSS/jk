@@ -76,7 +76,7 @@ func TestHomeLinkedToAnothersBin(t *testing.T) {
 		cmd := exec.Command(h.jk, args...)
 		cmd.Dir = dir
 		cmd.Env = append(env, "JK_HOME="+evil)
-		out, err := cmd.CombinedOutput()
+		out, err := combinedWithin(cmd, 5*time.Minute)
 		return string(out), err
 	}
 	out, err := evilRun("build", "-S")
@@ -158,39 +158,36 @@ func TestStoppedLockHolder(t *testing.T) {
 	}
 	_ = h.run(t, dir, nil, "daemon", "stop")
 	rec := filepath.Join(h.e.home, "versions", "activating")
-	var cmd *exec.Cmd
+	var g *group
 	for attempt := 0; ; attempt++ {
 		if attempt == 40 {
 			t.Fatal("never caught the activation in the act")
 		}
-		cmd = killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1")
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
+		g = startGroup(t, killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"))
 		caught := false
-		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !g.exited(); time.Sleep(time.Millisecond) {
 			if _, err := os.Stat(rec); err == nil {
 				// a random extra delay inside the activation
 				time.Sleep(time.Duration(rand.IntN(40)) * time.Millisecond)
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGSTOP)
+				g.signal(syscall.SIGSTOP)
 				caught = fileExists(rec)
-				break
-			}
-			if cmd.ProcessState != nil {
 				break
 			}
 		}
 		if caught {
 			break
 		}
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
-		_ = cmd.Wait()
+		g.signal(syscall.SIGCONT)
+		if !g.wait(time.Minute) {
+			t.Fatalf("attempt %d: jk self update 2.0.1 (group %d) did not end within a minute", attempt, g.pgid)
+		}
 		// put it back to 2.0.0 for the next attempt
 		if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.0"); r.code != 0 {
 			t.Fatal(r)
 		}
 	}
-	defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT); _ = cmd.Wait() }()
+	cmd := g.cmd
+	defer func() { g.signal(syscall.SIGCONT); g.wait(time.Minute) }()
 	recb, _ := os.ReadFile(rec)
 	a, _ := os.ReadFile(h.jk)
 	b0, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "2.0.0", "bin", "jk"))
@@ -221,8 +218,10 @@ func TestStoppedLockHolder(t *testing.T) {
 		t.Errorf("the remedy does not name the holder's pid %d", cmd.Process.Pid)
 	}
 	_ = h.run(t, dir, nil, "daemon", "stop")
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
-	_ = cmd.Wait()
+	g.signal(syscall.SIGCONT)
+	if !g.wait(time.Minute) {
+		t.Fatalf("jk self update 2.0.1 (group %d) did not end within a minute of SIGCONT", g.pgid)
+	}
 	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Errorf("after SIGCONT: %s", p)
 	}
@@ -254,12 +253,7 @@ func TestLockHolderNamesAnUnrelatedProcess(t *testing.T) {
 func TestKillInstallersActivate(t *testing.T) {
 	h := newUpdateHome(t, "2.0.0")
 	dir := fixture(t, "duo")
-	root, _ := repoRoot()
-	inst := func(v string) *exec.Cmd {
-		cmd := h.e.command(context.Background(), dir, append(slices.Clone(h.installVars), "JK_VERSION="+v), "sh", filepath.Join(root, "install.sh"))
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		return cmd
-	}
+	inst := func(v string) *exec.Cmd { return installer(t, h, dir, v) }
 	vs := []string{"2.0.0", "2.0.1", "2.0.2"}
 	for _, v := range vs[1:] {
 		if out, err := inst(v).CombinedOutput(); err != nil {
@@ -285,29 +279,32 @@ func TestKillInstallersActivate(t *testing.T) {
 	}
 	problems := map[string]int{}
 	caught := 0
-	rounds := killRounds(60)
-	for i := 0; i < rounds; i++ {
+	rounds := campaign(t, 60, 2*time.Minute, func(i int) {
 		cur := release.State(h.e.home).Current
 		tgt := vs[(slices.Index(vs, cur)+1)%3]
-		cmd := inst(tgt)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
+		g := startGroup(t, inst(tgt))
 		pid := 0
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && pid == 0; {
-			pid = findActivate(cmd.Process.Pid)
+		// Until the activation is found, or the installer has ended without one this test saw.
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && pid == 0 && !g.exited(); time.Sleep(time.Millisecond) {
+			pid = findActivate(g.pgid)
 		}
 		if pid != 0 {
 			caught++
 			time.Sleep(time.Duration(rand.IntN(60000)) * time.Microsecond)
 			if i%2 == 0 {
-				_ = syscall.Kill(pid, syscall.SIGKILL) // the child alone; the script goes on (and dies)
-				_ = cmd.Wait()
+				// The child alone, while the installer runs; the
+				// script goes on (and dies).
+				if !g.exited() {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+				if !g.wait(time.Minute) {
+					t.Fatalf("round %d: the installer (group %d) did not end within a minute of its activate child's kill", i, g.pgid)
+				}
 			} else {
-				killGroup(cmd)
+				g.kill(t)
 			}
 		} else {
-			killGroup(cmd)
+			g.kill(t)
 		}
 		if p := coherentAfterKill(t, h, dir); p != "" {
 			problems[p]++
@@ -320,7 +317,7 @@ func TestKillInstallersActivate(t *testing.T) {
 			problems["leftovers"]++
 			t.Logf("round %d leftovers after a jk ran: %v", i, l)
 		}
-	}
+	})
 	t.Logf("caught the activate child in %d of %d rounds", caught, rounds)
 	if len(problems) > 0 {
 		t.Errorf("activate-child kills: %v", problems)
@@ -477,8 +474,11 @@ func TestUpdateNoticeOnATerminalAndInJSONL(t *testing.T) {
 		write(t, filepath.Join(h.e.home, "versions", "trial"), "trial 2.0.1 2.0.0\n")
 	}
 	arm()
-	cmd := h.e.command(context.Background(), dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0", "JK_AGENT=0", "TERM=xterm-256color", "NO_COLOR="),
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0", "JK_AGENT=0", "TERM=xterm-256color", "NO_COLOR="),
 		"python3", "-I", "-c", "import pty,sys; pty.spawn(sys.argv[1:])", h.jk, "build", "-S")
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
 	t.Logf("ANSI (pty): err %v\n%q", err, out)
 	arm()
