@@ -98,7 +98,8 @@ index_check() {
     curl -fsS -o "$work/served-INDEX" "$base/latest/INDEX" 2>/dev/null && cmp -s "$work/served-INDEX" "$stage/latest/INDEX" && served_index=1
     curl -fsS -o "$work/served-INDEX.sig" "$base/latest/INDEX.sig" 2>/dev/null && cmp -s "$work/served-INDEX.sig" "$stage/latest/INDEX.sig" && served_sig=1
   }
-  if [ "$served_index" = 1 ]; then
+  # A repair is of a pair that does not verify: with --repair, the served check says so.
+  if [ "$served_index" = 1 ] && [ "${#repairflag[@]}" = 0 ]; then
     echo "upload-site.sh: the site serves this INDEX already (an upload cut short): going on from there"
     distcmd verify -site "$stage" -pointers
     return
