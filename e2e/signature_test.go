@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -286,14 +287,25 @@ func TestGoSignature(t *testing.T) {
 		return string(b)
 	}
 
-	t.Run("a Go workspace's AGENTS.md section names it, with its call", func(t *testing.T) {
+	// The section names no signature (JK-SW4M0: three sentences); an agent learns of it from the
+	// tool list, where a Go workspace lists it, and the code skill page, with its call.
+	t.Run("a Go workspace lists it and its skill page gives its call; the AGENTS.md section does not name it", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
 			t.Fatalf("jk agents --all: %s", r)
 		}
-		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`signature(address=\"T.m,U.m\", params=[") {
-			t.Errorf("AGENTS.md lacks the signature line:\n%s", guide)
+		if guide := src(t, dir, "AGENTS.md"); strings.Contains(guide, "signature") {
+			t.Errorf("AGENTS.md names signature, which the tool list and the code skill page carry:\n%s", guide)
+		}
+		c := e.mcp(dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		if list, _ := json.Marshal(c.call("tools/list", map[string]any{})); !strings.Contains(string(list), `"name":"signature"`) {
+			t.Errorf("the default tools/list of a Go workspace lacks signature:\n%s", list)
+		}
+		if r := e.jk(dir, "skill", "code"); r.code != 0 || !strings.Contains(r.stdout, "`signature(address=X, params=[…])`") || !strings.Contains(r.stdout, "`jk code signature X p…`") {
+			t.Errorf("jk skill code lacks signature's call: %s", r)
 		}
 	})
 
