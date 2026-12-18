@@ -133,7 +133,7 @@ func TestUpdatesOff(t *testing.T) {
 				return
 			}
 			remedy := FrozenRefusal("jk-lock.toml", 0, why, "1.0.0") + NewerFrozen("jk-lock.toml", 9, "1.0.0", why)
-			if onCI := strings.Contains(remedy, "Pin a jk") && strings.Contains(remedy, "developer's machine"); onCI != ci {
+			if onCI := strings.Contains(remedy, "with its installer") && strings.Contains(remedy, "developer's machine"); onCI != ci {
 				t.Errorf("the remedies do not follow the cause (%q):\n%s", why, remedy)
 			}
 			if strings.Contains(remedy, "turn updates on") == ci {

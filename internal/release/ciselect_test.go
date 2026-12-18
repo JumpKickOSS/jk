@@ -1,0 +1,319 @@
+package release
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Which release a CI runs for a project's form: the newest whose range holds it, a withdrawn one
+// replaced by its successor when that reads the form, skipped otherwise.
+func TestIndexPick(t *testing.T) {
+	ix, err := ParseIndex([]byte("issued 1\nform 1 0.75.2 live\nform 2 0.76.1 live\nform 3 0.78.0 live\n" +
+		"release 0.75.0 1 1\nrelease 0.75.1 1 1\nrelease 0.75.2 1 1\nrelease 0.76.0 2 1\nrelease 0.76.1 2 2\nrelease 0.77.0 3 3\nrelease 0.78.0 3 3\n" +
+		"withdrawn 0.75.2 0.75.0\nwithdrawn 0.78.0 0.77.0\n" +
+		"mirror https://example.invalid/jk\n")) // a kind a newer jk-dist writes: skipped
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The index of an older day, that names neither this jk's release nor anything after 0.75.1.
+	old, err := ParseIndex([]byte("issued 1\nform 1 0.75.1 live\nrelease 0.75.0 1 1\nrelease 0.75.1 1 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	everyWithdrawn, err := ParseIndex([]byte("issued 1\nform 1 0.75.1 live\nform 2 0.76.0 live\nrelease 0.75.0 1 1\nrelease 0.75.1 1 1\nrelease 0.76.0 2 2\nwithdrawn 0.75.0 0.76.0\nwithdrawn 0.75.1 0.76.0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		ix   *Index
+		form int
+		want string
+	}{
+		{"a range reaching back: the newer form's release that reads form 1 wins", ix, 1, "0.76.0"},
+		{"form 2: the newest whose range holds it", ix, 2, "0.76.1"},
+		{"form 3: its newest withdrawn, the successor", ix, 3, "0.77.0"},
+		{"a form no release reads", ix, 4, ""},
+		{"form 0 is read by none that starts at 1", ix, 0, ""},
+		{"an older index names what it knew", old, 1, "0.75.1"},
+		{"every reader withdrawn, the successors of another range", everyWithdrawn, 1, ""},
+		{"no index", nil, 1, ""},
+		{"an empty index", &Index{}, 1, ""},
+	} {
+		got, ok := tc.ix.Pick(tc.form)
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("%s: Pick(%d) = %q, %v; want %q", tc.name, tc.form, got, ok, tc.want)
+		}
+	}
+	// 0.75.2 is withdrawn for 0.75.0, which reads form 1 too: picked when nothing newer reads it.
+	noTwo, err := ParseIndex([]byte("issued 1\nform 1 0.75.2 live\nrelease 0.75.0 1 1\nrelease 0.75.1 1 1\nrelease 0.75.2 1 1\nwithdrawn 0.75.2 0.75.0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := noTwo.Pick(1); got != "0.75.0" {
+		t.Errorf("a withdrawn newest: Pick = %q, want its successor 0.75.0", got)
+	}
+	// A malformed line of a known kind refuses the whole index: nothing is picked from it.
+	if _, err := ParseIndex([]byte("issued 1\nrelease 0.75.0 1 2\n")); err == nil {
+		t.Error("a release line reading past its own form parsed")
+	}
+}
+
+// selectSite is a release site of versions, each of the form given and reading from readsSince,
+// served with a request counter, its index signed by priv.
+type selectSite struct {
+	dir   string
+	priv  ed25519.PrivateKey
+	pub   ed25519.PublicKey
+	srv   *httptest.Server
+	asked atomic.Int32
+	at    time.Time
+}
+
+func newSelectSite(t *testing.T, rs ...Release) *selectSite {
+	t.Helper()
+	s := &selectSite{dir: t.TempDir(), at: time.Now().Add(-time.Hour).Truncate(time.Second)}
+	s.pub, s.priv, _ = ed25519.GenerateKey(rand.Reader)
+	for i, r := range rs {
+		es := []Entry{{Path: "bin/" + exeName("jk"), Data: []byte("jk " + r.Version), Mode: 0o755}, {Path: FormFile, Data: []byte(strconv.Itoa(r.Form) + "\n"), Mode: 0o644}}
+		if err := Layout(s.dir, r.Version, s.priv, map[string][]Entry{ArchiveName(r.Version, runtime.GOOS, runtime.GOARCH): es}, false, time.Unix(int64(1000+i), 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := http.FileServer(http.Dir(s.dir))
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.asked.Add(1); files.ServeHTTP(w, r) }))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// index serves an index of rs (and forms' lines from them) with extra lines, issued after the last.
+func (s *selectSite) index(t *testing.T, rs []Release, extra string) {
+	t.Helper()
+	s.at = s.at.Add(time.Minute)
+	ix := &Index{Issued: s.at, Releases: rs}
+	for _, r := range rs {
+		if i := len(ix.Forms) - 1; i >= 0 && ix.Forms[i].Form == r.Form {
+			ix.Forms[i].Newest = r.Version
+		} else {
+			ix.Forms = append(ix.Forms, FormLine{Form: r.Form, Newest: r.Version})
+		}
+	}
+	b := ix.Bytes()
+	if extra != "" {
+		parsed, err := ParseIndex(append(b, extra...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = parsed.Bytes()
+	}
+	for name, data := range map[string][]byte{IndexFile: b, IndexSigFile: Sign(s.priv, b)} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(s.dir, filepath.FromSlash(name))), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(s.dir, filepath.FromSlash(name)), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// SelectForForm: the pick fetched side by side and run from its install after; the kept index
+// answers within FormCheckEvery with no request; a withdrawal moves the pick to its successor; a
+// defunct form is retired; with no fetch allowed an installed reader runs, else the refusal names
+// the release that would; a changed install is fetched again; the home's current never moves.
+func TestSelectForForm(t *testing.T) {
+	rs := []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}, {Version: "1.0.1", Form: 1, ReadsSince: 1}, {Version: "1.1.0", Form: 2, ReadsSince: 2}}
+	s := newSelectSite(t, rs...)
+	s.index(t, rs, "")
+	home := t.TempDir()
+	installed(t, home, "1.1.0") // current: form 2, reads from 2
+	o := SelectOptions{Config: Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}}, Running: "1.1.0", Fetch: true}
+	ctx := context.Background()
+	now := time.Now()
+	at := func(d time.Duration) SelectOptions { x := o; x.Now = now.Add(d); return x }
+
+	sel, err := SelectForForm(ctx, 1, at(0))
+	if err != nil || sel.Version != "1.0.1" || !sel.Fetched || sel.Exe != filepath.Join(home, "versions", "1.0.1", "bin", exeName("jk")) {
+		t.Fatalf("form 1: %+v, %v", sel, err)
+	}
+	if b, _ := os.ReadFile(sel.Exe); string(b) != "jk 1.0.1" {
+		t.Fatalf("the pick's jk: %q", b)
+	}
+	if st := State(home); st.Current != "1.1.0" || Staged(home) != "" {
+		t.Fatalf("a selection moved the home: %+v, staged %q", st, Staged(home))
+	}
+	if got := LastSelected(home, "1.0.1"); got.Unix() != now.Unix() {
+		t.Errorf("1.0.1 marked selected at %v, want %v", got, now)
+	}
+	n := s.asked.Load()
+
+	// Again within FormCheckEvery: the kept index and the install answer, no request.
+	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery/2)); err != nil || sel.Version != "1.0.1" || sel.Fetched || s.asked.Load() != n {
+		t.Fatalf("form 1 again (%d requests): %+v, %v", s.asked.Load()-n, sel, err)
+	}
+	// Past it: the index is asked again (INDEX and its signature), the archive is not.
+	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery+time.Second)); err != nil || sel.Version != "1.0.1" || sel.Fetched || s.asked.Load() != n+2 {
+		t.Fatalf("form 1 past %s (%d requests): %+v, %v", FormCheckEvery, s.asked.Load()-n, sel, err)
+	}
+
+	// A changed install is not run: fetched again.
+	if err := os.WriteFile(sel.Exe, []byte("tampered"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery+2*time.Second)); err != nil || !sel.Fetched {
+		t.Fatalf("a changed install: %+v, %v", sel, err)
+	}
+	if b, _ := os.ReadFile(sel.Exe); string(b) != "jk 1.0.1" {
+		t.Errorf("a changed install was run: %q", b)
+	}
+
+	// A form no release reads: by the fresh index, with when it was checked.
+	var nr *NoReaderError
+	if _, err := SelectForForm(ctx, 3, at(FormCheckEvery+3*time.Second)); !errors.As(err, &nr) || nr.Form != 3 || nr.Checked.IsZero() {
+		t.Fatalf("form 3: %v", err)
+	}
+
+	// Withdrawn for its successor of the same form: the successor, fetched beside it.
+	s.index(t, rs, "withdrawn 1.0.1 1.0.0\n")
+	sel, err = SelectForForm(ctx, 1, at(3*FormCheckEvery))
+	if err != nil || sel.Version != "1.0.0" || !sel.Fetched {
+		t.Fatalf("1.0.1 withdrawn: %+v, %v", sel, err)
+	}
+
+	// No fetch allowed (the off switch): the installed reader runs; none, the refusal names the pick.
+	off := at(3*FormCheckEvery + time.Second)
+	off.Fetch, off.NoFetch = false, "auto-update is off (JK_AUTO_UPDATE)"
+	n = s.asked.Load()
+	if sel, err := SelectForForm(ctx, 1, off); err != nil || sel.Version != "1.0.0" || s.asked.Load() != n {
+		t.Fatalf("off: %+v, %v", sel, err)
+	}
+	if err := os.RemoveAll(filepath.Join(home, "versions", "1.0.0")); err != nil {
+		t.Fatal(err)
+	}
+	var fo *FetchOffError
+	if _, err := SelectForForm(ctx, 1, off); !errors.As(err, &fo) || fo.Would != "1.0.0" || !strings.Contains(fo.Why, "auto-update is off") || s.asked.Load() != n {
+		t.Fatalf("off, the pick not installed: %v", err)
+	}
+
+	// A defunct form is retired, whatever is installed.
+	s.index(t, rs, "")
+	ix, _ := ParseIndex(mustRead(t, filepath.Join(s.dir, "latest", "INDEX")))
+	ix.Forms[0].Defunct = time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	ix.Issued = ix.Issued.Add(time.Minute)
+	b := ix.Bytes()
+	_ = os.WriteFile(filepath.Join(s.dir, "latest", "INDEX"), b, 0o644)
+	_ = os.WriteFile(filepath.Join(s.dir, "latest", "INDEX.sig"), Sign(s.priv, b), 0o644)
+	var re *RetiredError
+	if _, err := SelectForForm(ctx, 1, at(5*FormCheckEvery)); !errors.As(err, &re) || re.Form != 1 ||
+		err.Error() != "form 1 is retired since 2027-01-02: run jk locally and commit the regenerated files" {
+		t.Fatalf("a defunct form: %v", err)
+	}
+	if st := State(home); st.Current != "1.1.0" || st.Previous != "" || Staged(home) != "" {
+		t.Errorf("the home moved: %+v, staged %q", st, Staged(home))
+	}
+
+	// A home this jk does not own: nothing.
+	if _, err := SelectForForm(ctx, 1, SelectOptions{Fetch: true}); err == nil {
+		t.Error("a selection for no home")
+	}
+}
+
+// The site's word and the archive's must agree: a pick whose archive is of another form than its
+// release line is not run; with no index at all and no fetch allowed, an installed version of the
+// form runs by its FORM alone.
+func TestSelectForFormChecksTheArchive(t *testing.T) {
+	s := newSelectSite(t, Release{Version: "1.0.0", Form: 1, ReadsSince: 1}, Release{Version: "1.1.0", Form: 2, ReadsSince: 2})
+	s.index(t, []Release{{Version: "1.0.0", Form: 3, ReadsSince: 3}, {Version: "1.1.0", Form: 2, ReadsSince: 2}}, "") // 1.0.0 claimed of form 3
+	home := t.TempDir()
+	installed(t, home, "1.1.0")
+	o := SelectOptions{Config: Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}}, Running: "1.1.0", Fetch: true, Now: time.Now()}
+	var fo *FetchOffError
+	if _, err := SelectForForm(context.Background(), 3, o); !errors.As(err, &fo) || !strings.Contains(fo.Why, "its archive is of form 1, and the release index says form 3") {
+		t.Fatalf("an archive of another form: %v", err)
+	}
+
+	// No index, no fetch: 1.0.0 (fetched above, of FORM 1) reads form 1.
+	_ = os.Remove(filepath.Join(home, "versions", keptIndex))
+	o.Fetch, o.NoFetch = false, "offline (JK_OFFLINE, or [config] offline)"
+	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" {
+		t.Fatalf("by FORM alone: %+v, %v", sel, err)
+	}
+	if _, err := SelectForForm(context.Background(), 2, o); !errors.As(err, &fo) || fo.Would != "" {
+		t.Fatalf("form 2, only the running jk reads it: %v", err)
+	}
+}
+
+func mustRead(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// A version a CI ran for a project's form stays 14 days, superseded or not; after that the usual
+// rules hold. Withdrawn still goes.
+func TestRetainKeepsSelected(t *testing.T) {
+	now := time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)
+	home := t.TempDir()
+	for _, x := range []struct {
+		v        string
+		form     int
+		selected time.Duration // ago; 0 never
+		used     time.Duration
+	}{
+		{"0.80.0", 2, 3 * 24 * time.Hour, 0},  // selected 3 days ago, superseded by 0.81.0 which ran
+		{"0.80.1", 2, 20 * 24 * time.Hour, 0}, // selected 20 days ago: superseded
+		{"0.80.2", 2, time.Hour, 0},           // selected, withdrawn
+		{"0.81.0", 2, 0, time.Hour},           // current
+		{"0.79.0", 1, 0, 30 * 24 * time.Hour}, // superseded by 0.79.1, which was selected (it counts as run)
+		{"0.79.1", 1, 2 * time.Hour, 0},       // selected
+	} {
+		dir := filepath.Join(home, "versions", x.v)
+		if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, FormFile), []byte(strconv.Itoa(x.form)+"\n"), 0o644)
+		if x.used != 0 {
+			TouchUsed(own(t, home), x.v, now.Add(-x.used))
+		}
+		if x.selected != 0 {
+			selected(own(t, home), x.v, false, now.Add(-x.selected))
+		}
+	}
+	_ = os.WriteFile(filepath.Join(home, "versions", "current"), []byte("0.81.0\n"), 0o644)
+	ix, _ := ParseIndex([]byte("issued 1\nwithdrawn 0.80.2 0.81.0\n"))
+	want := map[string]string{
+		"0.80.0": "selected 2027-01-29",
+		"0.80.1": "-superseded by 0.80.2",
+		"0.80.2": "-withdrawn for 0.81.0",
+		"0.81.0": "current",
+		"0.79.0": "-superseded by 0.79.1",
+		"0.79.1": "selected 2027-02-01",
+	}
+	for _, v := range Versions(home, RetainOptions{Now: now, Index: ix}) {
+		got := v.Keep
+		if got == "" {
+			got = "-" + v.Gone
+		}
+		w := want[v.Version]
+		if strings.HasPrefix(w, "selected ") {
+			w = "selected " + now.Add(-map[string]time.Duration{"0.80.0": 3 * 24 * time.Hour, "0.79.1": 2 * time.Hour}[v.Version]).Local().Format(time.DateOnly)
+		}
+		if !strings.HasPrefix(got, w) {
+			t.Errorf("%s: %q, want %q", v.Version, got, w)
+		}
+	}
+}

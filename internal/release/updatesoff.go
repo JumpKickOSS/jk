@@ -12,7 +12,8 @@ const ciWhy = "CI="
 
 // UpdatesOff is why jk may not update itself, "" when it may: the machine's off switch
 // (JK_AUTO_UPDATE, [config] auto-update in home's config.toml: "auto-update is off (<where>)"),
-// else CI set (CISet: "CI=<value>", ci true; until a CI selects its release by form, JK-92YQ9). A
+// else CI set (CISet: "CI=<value>", ci true: a CI runs the release its project's form chooses,
+// SelectForForm, and never moves the home's current version). A
 // config.toml that does not load is its error. The one reading of the switch: the background
 // update's (docs/design/release.md, "Updates without asking"), and the project form's, where it
 // also means jk writes no project file by itself (docs/design/project-form.md).

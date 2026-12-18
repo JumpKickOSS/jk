@@ -26,10 +26,12 @@ type InstalledVersion struct {
 	Form    int
 	Managed bool
 	// LastUsed is when a daemon of it last started (zero: never recorded); Installed when it was
-	// unpacked.
-	LastUsed, Installed time.Time
-	// Keep says why it stays ("running", "current", "rollback target", "staged", "newest of form
-	// <n>", "used <date>"); "" when the cleanup deletes it, for Gone's reason.
+	// unpacked; Selected when a client last ran it for a project's form (SelectForForm; zero:
+	// never).
+	LastUsed, Installed, Selected time.Time
+	// Keep says why it stays ("running", "current", "rollback target", "staged", "selected
+	// <date>", "newest of form <n>", "used <date>"); "" when the cleanup deletes it, for Gone's
+	// reason.
 	Keep, Gone string
 }
 
@@ -50,8 +52,9 @@ type RetainOptions struct {
 // Versions lists the installed versions under home, oldest first, with what the cleanup makes of
 // each (docs/design/release.md, "Installed versions: cleanup by use"): never the running ones,
 // current, the rollback target, the staged one or one the trial names; otherwise deleted when the
-// index withdraws it or names its form defunct, when a newer version of its form has run, or when
-// it went unused for UnusedFor. A time later than now (a clock that ran ahead when it was written,
+// index withdraws it or names its form defunct; otherwise kept when a client ran it for a project's
+// form within UnusedFor (selected); otherwise deleted when a newer version of its form has run (or
+// was selected), or when it went unused for UnusedFor. A time later than now (a clock that ran ahead when it was written,
 // or one behind now) deletes nothing by age.
 func Versions(home string, o RetainOptions) []InstalledVersion {
 	if o.Now.IsZero() {
@@ -67,7 +70,7 @@ func Versions(home string, o RetainOptions) []InstalledVersion {
 			continue // the pointers, the index, a half-unpacked .part- directory
 		}
 		dir := filepath.Join(versionsDir(home), e.Name())
-		iv := InstalledVersion{Version: e.Name(), LastUsed: LastUsed(home, e.Name())}
+		iv := InstalledVersion{Version: e.Name(), LastUsed: LastUsed(home, e.Name()), Selected: LastSelected(home, e.Name())}
 		if fi, err := os.Stat(filepath.Join(dir, "bin")); err == nil {
 			iv.Installed = fi.ModTime()
 		} else if fi, err := e.Info(); err == nil {
@@ -120,8 +123,15 @@ func Versions(home string, o RetainOptions) []InstalledVersion {
 			v.Gone = fmt.Sprintf("form %d is defunct", v.Form)
 			continue
 		}
+		// A version a CI ran for a project's form within UnusedFor stays: a newer one of its form
+		// may not read that project's form (another ReadsSince), and the CI's cache holds the
+		// home between its runs.
+		if !v.Selected.IsZero() && !v.Selected.After(o.Now) && o.Now.Sub(v.Selected) <= UnusedFor {
+			v.Keep = "selected " + day(v.Selected)
+			continue
+		}
 		if j := slices.IndexFunc(vs[i+1:], func(w InstalledVersion) bool {
-			return w.Managed && w.Form == v.Form && !w.LastUsed.IsZero()
+			return w.Managed && w.Form == v.Form && (!w.LastUsed.IsZero() || !w.Selected.IsZero())
 		}); j >= 0 {
 			v.Gone = "superseded by " + vs[i+1+j].Version + ", which has run"
 			continue

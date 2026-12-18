@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -36,7 +37,8 @@ func NewerFrozen(file string, form int, version, why string) string {
 	var remedy string
 	switch {
 	case strings.HasPrefix(why, ciWhy):
-		remedy = fmt.Sprintf("Pin a jk that reads form %d in the pipeline", form)
+		// Reached only by a jk that cannot choose a release here (not installed in its home).
+		remedy = fmt.Sprintf("Install jk in the pipeline with its installer, which then runs the release that reads form %d, or pin a jk that reads it", form)
 	case strings.HasPrefix(why, "auto-update is off"):
 		remedy = fmt.Sprintf("Install a jk that reads form %d (jk self update does), or turn updates on, and run the command again", form)
 	case strings.HasPrefix(why, "offline"):
@@ -175,4 +177,67 @@ func StageForForm(ctx context.Context, u *Updater, form int, now time.Time) (For
 		st.CheckFailed = err.Error()
 	}
 	return st, nil
+}
+
+// SelectedNotice is the one line a client says when it runs another release for the project's form
+// (SelectForForm): which ran, for which form, and the home's installed one.
+func SelectedNotice(v string, form int, installed string) string {
+	return fmt.Sprintf("jk %s runs this project (form %d); installed %s", v, form, installed)
+}
+
+// SelectedUnread is the error of a jk (version) another jk ran for form in file in its place
+// (SelectForForm), which does not read it either: the release index and the release disagree.
+func SelectedUnread(file string, form int, version string) string {
+	return fmt.Sprintf("%s is at form %d and jk %s, which was run for it in place of the installed jk, reads %s: install a jk that reads form %d and run the command again",
+		file, form, version, readsRange(), form)
+}
+
+// SelectedRunFailed is the error of a client (version) that chose jk v for form in file and could
+// not run it (why).
+func SelectedRunFailed(file string, form int, version, v string, why error) string {
+	return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s; running jk %s, which reads it, failed: %v", file, form, version, readsRange(), v, why)
+}
+
+// readsRange is the forms this jk reads as they are, as a person says it.
+func readsRange() string {
+	if ReadsSince == Form {
+		return fmt.Sprintf("form %d alone", Form)
+	}
+	return fmt.Sprintf("forms %d to %d", ReadsSince, Form)
+}
+
+// SelectRefusal is the error of a client (version) that may not write the project's files and met
+// form in file, which it does not read as it is, when no release could run in its place (err, from
+// SelectForForm): a retired form, no release that reads it, none installed where nothing is fetched
+// (the refusals of a frozen job, naming the release that would), or the choice's own failure.
+func SelectRefusal(file string, form int, version string, err error, now time.Time) string {
+	newer := form > Form
+	var re *RetiredError
+	var nr *NoReaderError
+	var fo *FetchOffError
+	switch {
+	case errors.As(err, &re):
+		return file + ": " + re.Error()
+	case errors.As(err, &nr) && newer:
+		return NoReleaseYet(file, form, version, nr.Checked, nr.CheckFailed, now)
+	case errors.As(err, &nr):
+		last := "never checked"
+		if !nr.Checked.IsZero() {
+			last = "last checked " + ago(now.Sub(nr.Checked))
+		}
+		return fmt.Sprintf("%s is at form %d, older than any this jk (%s) reads as it is (form %d on), and no release reads it (%s): run jk locally and commit the regenerated files",
+			file, form, version, ReadsSince, last)
+	case errors.As(err, &fo) && strings.HasPrefix(fo.Why, "fetching"):
+		return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s; %s. Run the command again online", file, form, version, readsRange(), fo.Why)
+	case errors.As(err, &fo):
+		msg := FrozenRefusal(file, form, fo.Why, version)
+		if newer {
+			msg = NewerFrozen(file, form, version, fo.Why)
+		}
+		if fo.Would != "" {
+			msg += fmt.Sprintf(" (jk %s reads form %d)", fo.Would, form)
+		}
+		return msg
+	}
+	return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s; choosing the jk that reads it failed: %v", file, form, version, readsRange(), err)
 }
