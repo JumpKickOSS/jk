@@ -9,11 +9,22 @@ import (
 )
 
 // withReleasePacks puts this executable's release packs before homePacks in dirs, when it has
-// any and they are not homePacks itself (an install.sh install copies them there).
-func withReleasePacks(dirs []string, homePacks string) []string {
+// any and they are not homePacks itself (an install.sh install copies them there). The home's
+// installed jk reads its own version's packs instead of homePacks: those stay what they were when
+// it started, while homePacks become the next version's at a swap.
+func withReleasePacks(dirs []string, home, version string) []string {
+	homePacks := filepath.Join(home, "packs")
 	exe, err := os.Executable()
 	if err != nil {
 		return dirs
+	}
+	if own := release.OwnPacks(home, version, exe); own != "" {
+		out := slices.Clone(dirs)
+		if i := slices.Index(out, homePacks); i >= 0 {
+			out[i] = own
+			return out
+		}
+		return append(out, own)
 	}
 	return insertReleasePacks(dirs, homePacks, release.PacksBeside(exe))
 }

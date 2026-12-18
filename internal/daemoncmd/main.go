@@ -33,6 +33,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"jumpkick.build/jk/protocol"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -106,6 +107,7 @@ func run(args []string, version string, stderr io.Writer) int {
 	noHTTP := fs.Bool("no-http", false, "serve no HTTP: no REST API, dashboard or MCP over HTTP")
 	httpAddr := fs.String("http-addr", "", "serve HTTP on this loopback host:port (default: the last port, else any)")
 	packs := fs.String("packs", "", "directories holding language packs (a path list), searched before $JK_PACKS and <home>/packs")
+	updatesOff := fs.String("updates-off", "", "the setting of the client that started this daemon which turns the background update off (CI=true, JK_AUTO_UPDATE=0): held for the daemon's life")
 	memLimit := fs.String("memory-limit", "auto", "the daemon's soft memory limit: auto (a sixteenth of the host's memory, 768 MiB..2 GiB), off, or a size such as 1.5GiB; GOMEMLIMIT wins")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -116,6 +118,10 @@ func run(args []string, version string, stderr io.Writer) int {
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "jkd: unexpected argument %q\n", fs.Arg(0))
 		return 2
+	}
+	if refuseStart {
+		fmt.Fprintln(stderr, "jkd: built to refuse to start (a test release)")
+		return 1
 	}
 	if *packs != "" {
 		var abs []string
@@ -145,6 +151,7 @@ func run(args []string, version string, stderr io.Writer) int {
 	}
 	graphBase := graphMemoryBase(limit, proc.ReadHostMemory().Total)
 	var pl *pipeline.Pipeline
+	var up *updates
 	err = daemon.Main(context.Background(), daemon.Options{
 		Home: h, Version: version, BuildID: buildID(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
 		Services: func(log *slog.Logger) (daemon.Services, error) {
@@ -162,7 +169,7 @@ func run(args []string, version string, stderr io.Writer) int {
 			} else {
 				log.Info("soft memory limit", "from", limitWhy)
 			}
-			dirs := withReleasePacks(pipeline.PackDirs(h, os.Getenv), filepath.Join(h, "packs"))
+			dirs := withReleasePacks(pipeline.PackDirs(h, os.Getenv), h, version)
 			if *packs != "" {
 				dirs = append(filepath.SplitList(*packs), dirs...)
 			}
@@ -175,8 +182,24 @@ func run(args []string, version string, stderr io.Writer) int {
 			if err != nil {
 				return daemon.Services{}, err
 			}
+			var noUpdate string
+			up, noUpdate = newUpdates(h, version, log)
+			var atIdle func() bool
+			if up != nil {
+				up.startedOff = *updatesOff
+				up.start()
+				atIdle = up.atIdle
+			}
 			return daemon.Services{
-				Runner: pl, Project: pl, Deps: pl, Ops: pl, Projects: pl, Ide: pl, Journal: pl, Secrets: pl.Secrets, StatusExtra: pl.Status, Holds: pl.Holds, Packs: pl.Packs(),
+				AtIdle: atIdle,
+				Runner: pl, Project: pl, Deps: pl, Ops: pl, Projects: pl, Ide: pl, Journal: pl, Secrets: pl.Secrets, StatusExtra: func(r *protocol.StatusResult) {
+					pl.Status(r)
+					if up != nil {
+						r.Updates = up.inForce()
+					} else {
+						r.Updates = "off for this daemon (" + noUpdate + ")"
+					}
+				}, Holds: pl.Holds, Packs: pl.Packs(),
 				History: &daemon.JournalHistory{J: pl.Journal(), Root: pl.Root, Policy: pl.QuarantinePolicy},
 				Maintain: func(ctx context.Context) {
 					rep, err := pl.Maintain(ctx, false)
@@ -196,6 +219,9 @@ func run(args []string, version string, stderr io.Writer) int {
 					returnFreed(ctx, log)
 				},
 				Close: func() {
+					if up != nil {
+						up.stop()
+					}
 					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 					defer cancel()
 					_ = pl.Close(ctx)
@@ -204,6 +230,9 @@ func run(args []string, version string, stderr io.Writer) int {
 			}, nil
 		},
 		Front: func(d *daemon.Daemon, log *slog.Logger) (daemon.Front, error) {
+			if up != nil {
+				up.daemon.Store(d)
+			}
 			st, problem := front.ReadSettings(h, os.Getenv)
 			if problem != nil {
 				log.Warn("daemon settings", "err", problem)
