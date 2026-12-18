@@ -41,7 +41,9 @@ func Own(home, exe string) (Owned, error) {
 	return Owned{dir: InstalledHome(exe), exe: exe}, nil
 }
 
-// Dir is the home's real path.
+// Dir is the home's real path. Every message about an owned home names its files under it,
+// whatever spelling the home was given (relative, through a link, or by Windows' 8.3 short name,
+// as a runner's TEMP is): one path for one directory, the one an activation writes.
 func (o Owned) Dir() string { return o.dir }
 
 // IsZero reports whether o is no home (Own failed, or was not asked).

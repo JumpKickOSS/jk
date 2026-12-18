@@ -70,10 +70,12 @@ want() { case " ${lanes[*]} " in *" $1 "*) return 0 ;; esac; return 1; }
 # Java tree (not copied) or start JVMs. internal/graphsvc is here for its clock: a test that
 # ordered two events by their times passed everywhere but on a Windows runner.
 units=(cmd/jk cmd/jk/internal/nerdfont internal/action internal/cas internal/creds internal/daemon
-  internal/devloop internal/front internal/fstamp internal/fswatch internal/graph internal/graphsvc
+  internal/devloop internal/front internal/fstamp internal/fswatch internal/gitsrc
+  internal/gopack/testwatch internal/graph internal/graph/extract/syntactic internal/graphsvc
   internal/httpapi
-  internal/journal internal/mcp internal/osfile internal/pack internal/proc internal/service
-  internal/term internal/toolchain internal/transport internal/trust internal/workspace
+  internal/journal internal/mcp internal/osfile internal/pack internal/proc internal/release
+  internal/service internal/term internal/toolchain internal/transport internal/treekey
+  internal/trust internal/workspace
   packs/gradle packs/java/javatest packs/jvmtool packs/maven packs/node packs/sql
   packs/sql/catalog packs/sql/pgwasm packsdk packsdk/junit)
 # The end-to-end tests: every one, but the Java tests skip there (no assembled pack is copied) and

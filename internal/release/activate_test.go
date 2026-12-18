@@ -258,9 +258,16 @@ func TestRecoverRecords(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(home, "versions", intentFile), []byte(tc.body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		r, err := Recover(own(t, home))
+		o := own(t, home)
+		// The package names a home by its real path (Owned.Dir), whatever spelling it was given: on
+		// Windows t.TempDir() may be an 8.3 short name (a runner's TEMP is C:\Users\RUNNER~1\…).
+		record := filepath.Join(o.Dir(), "versions", intentFile)
+		if !SameDir(o.Dir(), home) {
+			t.Fatalf("%s: Own made %s of %s", tc.name, o.Dir(), home)
+		}
+		r, err := Recover(o)
 		if tc.name == "neither installed" {
-			if err == nil || !strings.Contains(err.Error(), tc.warn) || !strings.Contains(err.Error(), filepath.Join(home, "versions", intentFile)) {
+			if err == nil || !strings.Contains(err.Error(), tc.warn) || !strings.Contains(err.Error(), record) {
 				t.Errorf("%s: %v", tc.name, err)
 			}
 			r, err = Recovery{Warning: err.Error()}, nil
@@ -269,7 +276,7 @@ func TestRecoverRecords(t *testing.T) {
 		if err != nil || (statErr == nil) != tc.left || tc.warn == "" && r.Warning != "" || tc.warn != "" && !strings.Contains(r.Warning, tc.warn) {
 			t.Errorf("%s: %+v, %v; record left %v", tc.name, r, err, statErr == nil)
 		}
-		if tc.warn != "" && !strings.Contains(r.Warning, filepath.Join(home, "versions", intentFile)) {
+		if tc.warn != "" && !strings.Contains(r.Warning, record) {
 			t.Errorf("%s: the warning does not name the record: %q", tc.name, r.Warning)
 		}
 		if got := State(home).Current; got != tc.current {
