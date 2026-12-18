@@ -401,9 +401,19 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/node-seed
+      # The kill campaigns (TestKill*: three times the rounds under -tags slow, each within a time
+      # budget) run alone after the suite: beside it they held both general slots of the 4-CPU
+      # runner for 2 min each, starving the timing-held tests (TestCodeGraphOnRepository's exact
+      # passes) and running a third of their rounds.
       - name: End-to-end suite with the slow tests
         shell: bash
-        run: scripts/ci/e2e.sh --slow -v
+        run: scripts/ci/e2e.sh --slow -v -skip '^TestKill'
+      - name: Kill campaigns, one at a time
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/jk-kills"
+          TMPDIR="$RUNNER_TEMP/jk-kills" JK_E2E_PARALLEL=1 go test -tags slow ./e2e -run '^TestKill' -count=1 -v -timeout 30m
 
   # The unit packages in full (scripts/ci/units.sh: no -short, no race detector), which no push
   # runs: the whole-tree graph tests, the syntactic tier's recall on this repository, the long
