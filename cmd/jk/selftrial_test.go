@@ -101,7 +101,7 @@ func TestTrialDial(t *testing.T) {
 			if tr, _ := release.ReadTrial(home); tr.Kind != tc.kind {
 				t.Errorf("trial %+v; want kind %q", tr, tc.kind)
 			}
-			if (reran != "") != tc.reran || tc.reran && filepath.Dir(reran) != filepath.Join(home, "bin") {
+			if (reran != "") != tc.reran || tc.reran && !release.SameDir(filepath.Dir(reran), filepath.Join(home, "bin")) {
 				t.Errorf("reran %q", reran)
 			}
 			if len(release.Refused(home)) != 0 {

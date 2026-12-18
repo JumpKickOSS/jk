@@ -240,13 +240,10 @@ func (c *client) stale() bool {
 	if err != nil {
 		return false
 	}
-	real := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return p
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
 	}
-	c.isStale = filepath.Dir(real(exe)) == filepath.Join(c.own.Dir(), "bin")
+	c.isStale = release.SameDir(filepath.Dir(exe), filepath.Join(c.own.Dir(), "bin"))
 	return c.isStale
 }
 

@@ -83,7 +83,7 @@ func ownFS(o Owned) (*homeFS, error) {
 // checkOwned is the one check before a home is changed: it is still the home o's binary is
 // installed in, and its directories are its own (checkLayout).
 func (h *homeFS) checkOwned(o Owned) error {
-	if InstalledHome(o.exe) != o.dir {
+	if !SameDir(InstalledHome(o.exe), o.dir) {
 		return fmt.Errorf("%s is no longer the home %s is installed in: nothing changed", o.dir, o.exe)
 	}
 	return h.checkLayout()

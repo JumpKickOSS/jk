@@ -636,13 +636,27 @@ func SameHome(home, exe string) string {
 	if err != nil {
 		return err.Error()
 	}
-	if rh != h {
+	if !SameDir(rh, h) {
 		return fmt.Sprintf("the home named (%s) is not the one this jk is installed in (%s)", home, h)
 	}
 	if err := CheckLayout(h); err != nil {
 		return err.Error()
 	}
 	return ""
+}
+
+// SameDir reports whether a and b name one directory: compared as files, not as strings, since one
+// directory has more than one spelling (on Windows its 8.3 short name and long name, any case).
+func SameDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	fa, err := os.Stat(a)
+	if err != nil || !fa.IsDir() {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 // InstalledHome is the home exe is installed in, links resolved: H when exe is <H>/bin/jk (jkx,

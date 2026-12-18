@@ -227,3 +227,38 @@ func TestCorruptPointers(t *testing.T) {
 		t.Error("a record naming a path is not broken")
 	}
 }
+
+// One directory has more than one spelling (a link to it, ".." through a sibling, on Windows its
+// 8.3 short name or another case): SameDir compares the directories, not the strings.
+func TestSameDir(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{a, b} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(root, "f")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	hasLink := os.Symlink(a, link) == nil
+	for _, tc := range []struct {
+		name, x, y string
+		same       bool
+	}{
+		{"one string", a, a, true},
+		{"through a sibling", a, filepath.Join(b, "..", "a"), true},
+		{"a link to it", a, link, hasLink},
+		{"another directory", a, b, false},
+		{"missing", a, filepath.Join(root, "missing"), false},
+		{"a file twice", file, file + string(filepath.Separator) + ".", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SameDir(tc.x, tc.y); got != tc.same {
+				t.Errorf("SameDir(%q, %q) = %v, want %v", tc.x, tc.y, got, tc.same)
+			}
+		})
+	}
+}

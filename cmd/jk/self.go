@@ -452,7 +452,7 @@ func packageManaged(exe, home string) string {
 	if real, err := filepath.EvalSymlinks(home); err == nil {
 		home = real
 	}
-	if dir == home || strings.HasPrefix(dir, filepath.Join(home, "versions")+string(filepath.Separator)) {
+	if release.SameDir(dir, home) || release.SameDir(filepath.Dir(dir), filepath.Join(home, "versions")) || strings.HasPrefix(dir, filepath.Join(home, "versions")+string(filepath.Separator)) {
 		return "" // the installer's own layout
 	}
 	return dir
