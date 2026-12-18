@@ -275,7 +275,25 @@ func (h *homeFS) sweep() {
 			_ = h.remove(m)
 		}
 	}
+	// A version unpacked beside its place, or moved aside, by a fetch or an installer that stopped
+	// before it renamed: no lock covers those (two CI jobs fetch at once), so one goes only once it
+	// is a day old, past any fetch still writing it.
+	for _, g := range staleAsideGlobs {
+		for _, m := range h.glob(g) {
+			if fi, err := h.root.Lstat(fromSlash(m)); err == nil && staleAside(fi.ModTime(), time.Now()) {
+				_ = h.removeAll(m)
+			}
+		}
+	}
 }
+
+// staleAsideGlobs are the unpacked or moved-aside versions of a fetch (versions/<v>.part-<n>,
+// versions/<v>.old-<n>) or an installer (versions/<v>.part, versions/<v>.old-<pid>), relative to
+// the home.
+var staleAsideGlobs = []string{"versions/*.part-*", "versions/*.part", "versions/*.old-*"}
+
+// staleAside reports whether an aside last changed at mod is old enough at now to go: a day.
+func staleAside(mod, now time.Time) bool { return now.Sub(mod) > 24*time.Hour }
 
 // sweepGlobs are the leftovers of a stopped activation the sweep removes, relative to the home.
 func sweepGlobs() []string {

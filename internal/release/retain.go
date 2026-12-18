@@ -217,7 +217,7 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 
 // retainWork reports, without the lock, whether Retain would change anything in home: a record or
 // a stopped activation's leftovers, an in-use mark of a dead process, a temporary of a dead writer,
-// or a version that would go. Retain decides again under the lock.
+// a fetch's or an installer's aside a day old, or a version that would go. Retain decides again under the lock.
 func retainWork(home string, o RetainOptions) bool {
 	if _, err := os.Lstat(filepath.Join(versionsDir(home), intentFile)); err == nil {
 		return true
@@ -230,6 +230,15 @@ func retainWork(home string, o RetainOptions) bool {
 	if m, _ := filepath.Glob(filepath.Join(versionsDir(home), ".*.tmp-*")); slices.ContainsFunc(m, tempOfDead) {
 		return true
 	}
+	for _, g := range staleAsideGlobs {
+		m, _ := filepath.Glob(filepath.Join(home, filepath.FromSlash(g)))
+		if slices.ContainsFunc(m, func(p string) bool {
+			fi, err := os.Lstat(p)
+			return err == nil && staleAside(fi.ModTime(), time.Now())
+		}) {
+			return true
+		}
+	}
 	ents, _ := os.ReadDir(filepath.Join(versionsDir(home), inUseDir))
 	for _, e := range ents {
 		if pid, err := strconv.Atoi(e.Name()); err != nil || pid <= 0 || !proc.ProcessAlive(pid) {
@@ -239,8 +248,10 @@ func retainWork(home string, o RetainOptions) bool {
 	return slices.ContainsFunc(Versions(home, o), func(v InstalledVersion) bool { return v.Keep == "" && (!o.SelectedOnly || !v.Selected.IsZero()) })
 }
 
-// inUseDir holds a file per running daemon of the home, named by its pid and holding its version:
-// what the cleanup never deletes while that process lives (it reads its packs there).
+// inUseDir holds a file per running daemon of the home, and per client running a release chosen for
+// a project's form (SelectForForm), named by its pid and holding its version: what the cleanup
+// never deletes while that process lives (it reads its packs there, or runs from it), whatever
+// else (withdrawn, defunct) would remove it; the next cleanup after the process ends may.
 const inUseDir = "in-use"
 
 // MarkInUse records that this process runs version from home until the returned func is called

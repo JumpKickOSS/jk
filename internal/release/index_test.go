@@ -191,3 +191,33 @@ func TestSplitKept(t *testing.T) {
 		}
 	}
 }
+
+// Two checks at once: the one that read the site first (an older index) keeps its copy last. It
+// reads the kept copy again before writing and leaves the newer one in place.
+func TestKeepNeverOverANewerIndex(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	home := t.TempDir()
+	if err := TrustKey(home, pub); err != nil {
+		t.Fatal(err)
+	}
+	keepOf := func(issued int) func() {
+		t.Helper()
+		body := []byte("issued " + strconv.Itoa(issued) + "\nform 1 0.74.0 live\n")
+		mux := http.NewServeMux()
+		mux.HandleFunc("/latest/INDEX", func(w http.ResponseWriter, _ *http.Request) { w.Write(body) })
+		mux.HandleFunc("/latest/INDEX.sig", func(w http.ResponseWriter, _ *http.Request) { w.Write(Sign(priv, body)) })
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+		_, keep, err := fetchIndex(context.Background(), Config{Home: own(t, home), Base: srv.URL, Keys: Keys{pub}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keep
+	}
+	older, newer := keepOf(5), keepOf(7) // both read before either keeps
+	newer()
+	older()
+	if k := KeptIndex(home); k == nil || k.Issued.Unix() != 7 {
+		t.Fatalf("an index issued earlier replaced the kept one: %+v", k)
+	}
+}

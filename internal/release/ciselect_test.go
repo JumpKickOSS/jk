@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -158,13 +159,28 @@ func TestSelectForForm(t *testing.T) {
 	}
 	n := s.asked.Load()
 
-	// Again within FormCheckEvery: the kept index and the install answer, no request.
-	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery/2)); err != nil || sel.Version != "1.0.1" || sel.Fetched || s.asked.Load() != n {
-		t.Fatalf("form 1 again (%d requests): %+v, %v", s.asked.Load()-n, sel, err)
+	if !sel.CheckedNow || !sel.LastChecked.IsZero() {
+		t.Errorf("a choice that fetched the index says it checked now: %+v", sel)
 	}
-	// Past it: the index is asked again (INDEX and its signature), the archive is not.
-	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery+time.Second)); err != nil || sel.Version != "1.0.1" || sel.Fetched || s.asked.Load() != n+2 {
+
+	// Again within FormCheckEvery: the kept index and the install answer, no request; withdrawals
+	// as of the kept copy's write.
+	kept := filepath.Join(home, "versions", keptIndex)
+	old := time.Now().Add(-3 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(kept, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery/2)); err != nil || sel.Version != "1.0.1" || sel.Fetched || s.asked.Load() != n ||
+		sel.CheckedNow || !sel.LastChecked.Equal(old) {
+		t.Fatalf("form 1 again (%d requests): %+v, %v; want withdrawals last checked %v", s.asked.Load()-n, sel, err, old)
+	}
+	// Past it: the index is asked again (INDEX and its signature), the archive is not; the same
+	// index, kept again, says the check is now.
+	if sel, err := SelectForForm(ctx, 1, at(FormCheckEvery+time.Second)); err != nil || sel.Version != "1.0.1" || sel.Fetched || s.asked.Load() != n+2 || !sel.CheckedNow {
 		t.Fatalf("form 1 past %s (%d requests): %+v, %v", FormCheckEvery, s.asked.Load()-n, sel, err)
+	}
+	if got := WithdrawalsChecked(home); !got.After(old) {
+		t.Errorf("the same index fetched again did not renew the check: %v", got)
 	}
 
 	// A changed install is not run: fetched again.
@@ -246,7 +262,7 @@ func TestSelectForFormChecksTheArchive(t *testing.T) {
 	// No index, no fetch: 1.0.0 (fetched above, of FORM 1) reads form 1.
 	_ = os.Remove(filepath.Join(home, "versions", keptIndex))
 	o.Fetch, o.NoFetch = false, "offline (JK_OFFLINE, or [config] offline)"
-	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" || !sel.Unchecked {
+	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" || sel.CheckedNow || !sel.LastChecked.IsZero() {
 		t.Fatalf("by its recorded FORM alone, unchecked: %+v, %v", sel, err)
 	}
 	// FORM changed since it was installed: no fact this jk takes.
@@ -312,6 +328,42 @@ func TestSelectForFormRecordWithoutForm(t *testing.T) {
 	}
 }
 
+// The choosing process marks its pick in use before any cleanup and before it runs: no cleanup
+// removes it while that process lives, withdrawn or not; once the mark is gone, the next does.
+func TestSelectedIsInUse(t *testing.T) {
+	rs := []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}, {Version: "1.1.0", Form: 2, ReadsSince: 2}}
+	s := newSelectSite(t, rs...)
+	s.index(t, rs, "")
+	home := t.TempDir()
+	installed(t, home, "1.1.0")
+	now := time.Now()
+	o := SelectOptions{Config: Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}}, Running: "1.1.0", Fetch: true, Now: now}
+	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" {
+		t.Fatalf("form 1: %+v, %v", sel, err)
+	}
+	if got := InUse(home); !slices.Contains(got, "1.0.0") {
+		t.Fatalf("the pick is not marked in use: %v", got)
+	}
+	// Withdrawn: still kept while in use.
+	ix, err := ParseIndex([]byte("issued 1\nform 1 1.0.0 live\nform 2 1.1.0 live\nrelease 1.0.0 1 1\nrelease 1.1.0 2 2\nwithdrawn 1.0.0 1.1.0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro := RetainOptions{Now: now, Running: []string{"1.1.0"}, Index: ix}
+	if gone, err := Retain(own(t, home), ro, false); err != nil || len(gone) != 0 {
+		t.Fatalf("a cleanup removed %v while in use: %v", gone, err)
+	}
+	if !dirExists(filepath.Join(home, "versions", "1.0.0")) {
+		t.Fatal("1.0.0 is gone while in use")
+	}
+	if err := os.Remove(filepath.Join(home, "versions", inUseDir, strconv.Itoa(os.Getpid()))); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := Retain(own(t, home), ro, false); err != nil || len(gone) != 1 || gone[0].Version != "1.0.0" {
+		t.Fatalf("once the mark is gone, the cleanup removes it: %v, %v", gone, err)
+	}
+}
+
 func mustRead(t *testing.T, p string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(p)
@@ -348,7 +400,7 @@ func TestRetainKeepsSelected(t *testing.T) {
 			TouchUsed(own(t, home), x.v, now.Add(-x.used))
 		}
 		if x.selected != 0 {
-			selected(own(t, home), x.v, false, false, now.Add(-x.selected))
+			markSelected(own(t, home), x.v, now.Add(-x.selected))
 		}
 	}
 	_ = os.WriteFile(filepath.Join(home, "versions", "current"), []byte("0.81.0\n"), 0o644)
@@ -455,7 +507,7 @@ func TestRetainSelectedOnly(t *testing.T) {
 		old := now.Add(-40 * 24 * time.Hour)
 		_ = os.Chtimes(filepath.Join(dir, "bin"), old, old)
 		if x.selected != 0 {
-			selected(own(t, home), x.v, false, false, now.Add(-x.selected))
+			markSelected(own(t, home), x.v, now.Add(-x.selected))
 		}
 	}
 	_ = os.WriteFile(filepath.Join(home, "versions", "current"), []byte("0.81.0\n"), 0o644)

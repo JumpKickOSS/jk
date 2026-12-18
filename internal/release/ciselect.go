@@ -109,9 +109,12 @@ type Selection struct {
 	Version, Exe string
 	// Fetched says it was downloaded for this run (false: installed already).
 	Fetched bool
-	// Unchecked says no verified release index was at hand: Version is an installed release whose
-	// withdrawal could not be checked.
-	Unchecked bool
+	// CheckedNow says this choice fetched and verified the release index: Version's withdrawal is
+	// as of now. False (within FormCheckEvery of the last check, offline, the off switch, the site
+	// unreachable): LastChecked is when withdrawals were last checked on this home (zero: never,
+	// no verified index here), and the person is told so.
+	CheckedNow  bool
+	LastChecked time.Time
 }
 
 // SelectOptions are what SelectForForm goes by besides the form.
@@ -139,7 +142,7 @@ type SelectOptions struct {
 // it) and checked the same way. Current, previous and staged never change. When the pick cannot be
 // had, an installed release the index names that reads n, is not withdrawn and verifies runs
 // instead; with no verified index at all, only an installed version that verifies and whose
-// recorded form is n (Unchecked: its withdrawal is unknown). A version with no release line in a
+// recorded form is n (LastChecked zero: its withdrawal is unknown). A version with no release line in a
 // present index is never chosen. After a fetch the versions selected and no longer kept go
 // (RetainOptions.SelectedOnly), when the lock is free.
 func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, error) {
@@ -155,6 +158,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 	}
 	ix := KeptIndex(home)
 	last := LastCheck(home, o.Now)
+	checkedNow := false
 	noFetch := "" // why the pick is not fetched
 	if !o.Fetch {
 		noFetch = o.NoFetch
@@ -173,6 +177,16 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		if got != nil {
 			ix = got
 		}
+		checkedNow = err == nil && got != nil
+	}
+	// The selection, marked, with when its withdrawal was known.
+	selected := func(v string, fetched bool) Selection {
+		sel := selected(c.Home, v, fetched, o.Now)
+		sel.CheckedNow = checkedNow
+		if !checkedNow {
+			sel.LastChecked = WithdrawalsChecked(home)
+		}
+		return sel
 	}
 	if f, ok := ix.FormOf(n); ok && !f.Defunct.IsZero() {
 		return Selection{}, &RetiredError{Form: n, Since: f.Defunct}
@@ -192,7 +206,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		return err == nil && f == releaseForm(ix, v)
 	}
 	if picked && ready(pick) {
-		return selected(c.Home, pick, false, false, o.Now), nil
+		return selected(pick, false), nil
 	}
 	if picked && o.Fetch && noFetch == "" {
 		err := fetch(ctx, c, pick)
@@ -202,7 +216,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		// Another pipeline on this home may have placed it first: what counts is that it is there
 		// and verifies.
 		if ready(pick) {
-			sel := selected(c.Home, pick, true, false, o.Now)
+			sel := selected(pick, true)
 			retainSelected(c.Home, []string{o.Running, pick}, ix, o.Now)
 			return sel, nil
 		}
@@ -216,7 +230,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		noFetch = fmt.Sprintf("fetching jk %s failed: %v", pick, err)
 	}
 	if v := installedReader(home, ix, n, o.Running, c.Keys); v != "" {
-		return selected(c.Home, v, false, ix == nil, o.Now), nil
+		return selected(v, false), nil
 	}
 	if !picked && (ix != nil || noFetch == "") {
 		// The index this home has (or the site, which serves none) names no reader.
@@ -274,15 +288,30 @@ func installedReader(home string, ix *Index, n int, running string, keys Keys) s
 	return ""
 }
 
-// selected marks v selected now and is the Selection that runs it.
-func selected(o Owned, v string, fetched, unchecked bool, now time.Time) Selection {
-	if h, err := ownFS(o); err == nil {
-		if fi, err := h.root.Lstat(fromSlash("versions/" + v)); err == nil && fi.IsDir() {
-			_ = h.writeSynced("versions/"+v+"/"+selectedFile, []byte(strconv.FormatInt(now.Unix(), 10)+"\n"))
-		}
-		h.close()
+// selected marks v selected now, and in use by this process (MarkInUse, the mark a daemon
+// writes), and is the Selection that runs it. The in-use mark comes before any cleanup this choice
+// runs and before the run: no cleanup, this one or another process's, removes v while this process
+// lives, and the run is this process (an exec on Unix keeps the pid; on Windows this process waits
+// for its child). It is never cleared here: it ages as a daemon's does, going with the process.
+func selected(o Owned, v string, fetched bool, now time.Time) Selection {
+	if markSelected(o, v, now) {
+		MarkInUse(o, v)
 	}
-	return Selection{Version: v, Exe: filepath.Join(versionsDir(o.dir), v, "bin", exeName("jk")), Fetched: fetched, Unchecked: unchecked}
+	return Selection{Version: v, Exe: filepath.Join(versionsDir(o.dir), v, "bin", exeName("jk")), Fetched: fetched}
+}
+
+// markSelected records that v was selected at now (false: v is not installed, or the record
+// failed).
+func markSelected(o Owned, v string, now time.Time) bool {
+	h, err := ownFS(o)
+	if err != nil {
+		return false
+	}
+	defer h.close()
+	if fi, err := h.root.Lstat(fromSlash("versions/" + v)); err != nil || !fi.IsDir() {
+		return false
+	}
+	return h.writeSynced("versions/"+v+"/"+selectedFile, []byte(strconv.FormatInt(now.Unix(), 10)+"\n")) == nil
 }
 
 // LastSelected is when a client last ran v for a project's form (zero: never, or a time it cannot

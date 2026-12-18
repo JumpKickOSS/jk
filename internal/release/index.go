@@ -284,26 +284,45 @@ func (ix *Index) Defunct(n int) bool {
 // (a home's files are not trusted by being there), or when it does not parse; the next check
 // fetches it again.
 func KeptIndex(home string) *Index {
+	ix, _ := keptIndexAt(home)
+	return ix
+}
+
+// WithdrawalsChecked is when this home last fetched and verified the release index (the kept
+// copy is written at every one), zero when it keeps none that verifies: the time up to which the
+// withdrawals it knows are the site's.
+func WithdrawalsChecked(home string) time.Time {
+	_, at := keptIndexAt(home)
+	return at
+}
+
+// keptIndexAt is KeptIndex and when the copy was written.
+func keptIndexAt(home string) (*Index, time.Time) {
 	if home == "" {
-		return nil
+		return nil, time.Time{}
 	}
-	k, err := os.ReadFile(filepath.Join(versionsDir(home), keptIndex))
+	p := filepath.Join(versionsDir(home), keptIndex)
+	fi, err := os.Stat(p)
 	if err != nil {
-		return nil
+		return nil, time.Time{}
+	}
+	k, err := os.ReadFile(p)
+	if err != nil {
+		return nil, time.Time{}
 	}
 	b, sig, ok := splitKept(k)
 	if !ok {
-		return nil
+		return nil, time.Time{}
 	}
 	_, keys, err := HomeRelease(home)
 	if err != nil || keys.Verify(b, sig) != nil {
-		return nil
+		return nil, time.Time{}
 	}
 	ix, err := ParseIndex(b)
 	if err != nil {
-		return nil
+		return nil, time.Time{}
 	}
-	return ix
+	return ix, fi.ModTime()
 }
 
 // FetchIndex reads the site's index, verifies its signature, and returns the newest the home
@@ -322,7 +341,19 @@ func fetchIndex(ctx context.Context, c Config) (ix *Index, keep func(), err erro
 	keep = func() {}
 	ix, b, sig, err := servedIndex(ctx, c)
 	if b != nil {
-		keep = func() { _ = writeFile(c.Home, "versions/"+keptIndex, keptBytes(b, sig)) }
+		keep = func() {
+			// Never over a copy issued later, which another process may have kept since this one
+			// read it: read again just before the write. What remains is the window between this
+			// read and the rename (the temporary file's write and sync), in which another may keep
+			// a newer copy that this one then replaces. Harmless: both copies verified, an index
+			// replaces an older one only when issued after it, so the next check (at most
+			// FormCheckEvery later) keeps the site's newest again, and the older copy said nothing
+			// a site did not sign.
+			if k := KeptIndex(c.Home.dir); k != nil && ix.Issued.Before(k.Issued) {
+				return
+			}
+			_ = writeFile(c.Home, "versions/"+keptIndex, keptBytes(b, sig))
+		}
 	}
 	return ix, keep, err
 }
@@ -368,7 +399,9 @@ func servedIndex(ctx context.Context, c Config) (*Index, []byte, []byte, error) 
 		return kept, nil, nil, fmt.Errorf("INDEX (issued %s) names no release %s, the jk running: an index older than this release, stale or replayed; keeping the one it has",
 			ix.Issued.UTC().Format(time.RFC3339), c.Running)
 	}
-	if !c.Home.IsZero() && (kept == nil || ix.Issued.After(kept.Issued)) {
+	// Kept again when issued the same second too: the kept copy's write time is when the home last
+	// verified the site's withdrawals (WithdrawalsChecked).
+	if !c.Home.IsZero() {
 		return ix, b, sig, nil
 	}
 	return ix, nil, nil, nil

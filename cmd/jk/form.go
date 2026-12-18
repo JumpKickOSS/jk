@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
@@ -198,12 +199,18 @@ func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file stri
 	dec := c.decide(inv, true)
 	con := c.console(dec)
 	con.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: release.FormCode,
-		Message: release.SelectedNotice(sel.Version, form, installed, sel.Unchecked)}, c.boolSetting(inv, "verbose"))
+		Message: release.SelectedNotice(sel, form, installed)}, c.boolSetting(inv, "verbose"))
 	con.Close()
 	if dec.Machine {
-		// Agents get the whole fact: which release ran, and whether it was downloaded for this run.
+		// Agents get the whole fact: which release ran, whether it was downloaded for this run, and
+		// how fresh the withdrawals it went by are (checkedNow; else when last checked, "" never).
+		last := ""
+		if !sel.CheckedNow && !sel.LastChecked.IsZero() {
+			last = sel.LastChecked.UTC().Format(time.RFC3339)
+		}
 		_ = output.NewPrinter(c.stdout).Emit("form-release", output.F("file", file), output.F("form", form), output.F("version", sel.Version),
-			output.F("installed", installed), output.F("fetched", sel.Fetched), output.F("withdrawalChecked", !sel.Unchecked))
+			output.F("installed", installed), output.F("fetched", sel.Fetched), output.F("withdrawalsCheckedNow", sel.CheckedNow),
+			output.F("withdrawalsLastChecked", last))
 	}
 	if c.rerun == nil {
 		return fail(release.SelectedRunFailed(file, form, version, sel.Version, fmt.Errorf("it is ready at %s: run it", sel.Exe)))
@@ -235,7 +242,7 @@ func (c *client) chooseForForm(ctx context.Context, inv *args.Invocation, file s
 		defer con.Close()
 	}
 	said := false
-	cfg := release.Config{Home: c.own, Base: site, Keys: keys, Wait: c.lockWait(con), Progress: func(s release.Step) {
+	cfg := release.Config{Home: c.own, Base: site, Keys: keys, Progress: func(s release.Step) {
 		if s.Phase == "download" && !said && con != nil {
 			said = true
 			con.ErrHint(fmt.Sprintf("%s is at form %d: fetching the jk that reads it", file, form))
@@ -253,7 +260,7 @@ func (c *client) memberForm(ctx context.Context, inv *args.Invocation) (int, boo
 	r := c.formRecord(inv)
 	if file, form := r.newer(); file != "" {
 		if why, _ := release.UpdatesOff(c.jkHome(), c.env); why != "" {
-			return c.formFail(inv, release.MemberRefusalFrozen(file, form, version)), true
+			return c.formFail(inv, release.MemberRefusalFrozen(file, form, version, c.memberPath(inv))), true
 		}
 		return c.formFail(inv, release.NewerRefusal(file, form, version)), true
 	}
@@ -262,6 +269,18 @@ func (c *client) memberForm(ctx context.Context, inv *args.Invocation) (int, boo
 
 // formRecord is formRecordAt for inv's start directory, over the project file the client's
 // settings search found (configFor, which the verb's output decision reads anyway, so the climb
+// memberPath is the member inv runs in as the person passes it to -C from where they stand: relative
+// to the working directory when inside it, else its absolute path.
+func (c *client) memberPath(inv *args.Invocation) string {
+	dir := c.startDir(inv)
+	if wd, err := c.getwd(); err == nil {
+		if rel, err := filepath.Rel(wd, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return rel
+		}
+	}
+	return dir
+}
+
 // is done once per invocation). --config-file and --no-config do not change where the project is.
 func (c *client) formRecord(inv *args.Invocation) formRecord {
 	start := c.startDir(inv)

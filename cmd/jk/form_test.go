@@ -193,14 +193,14 @@ func TestFormSelect(t *testing.T) {
 		wantNoFetch string
 		wantChoose  bool
 		wantRerun   bool
-		wantOut     string // in stderr (stdout under -O jsonl)
-		guide       int    // the AGENTS.md marker's form (0: none)
-		unchecked   bool   // the choice could not check withdrawals
+		wantOut     string    // in stderr (stdout under -O jsonl)
+		guide       int       // the AGENTS.md marker's form (0: none)
+		last        time.Time // when withdrawals were last checked, for a choice that did not check (no fetch)
 	}{
 		{name: "CI fetches and runs the chosen release", env: map[string]string{"CI": "true"}, wantChoose: true, wantFetch: true, wantRerun: true,
 			wantOut: "jk 9.8.7 runs this project (form " + strconv.Itoa(next) + "); installed " + version},
 		{name: "-O jsonl: which release ran and that it was fetched", env: map[string]string{"CI": "1"}, jsonl: true, wantChoose: true, wantFetch: true, wantRerun: true,
-			wantOut: `"type":"form-release","file":"jk-lock.toml","form":` + strconv.Itoa(next) + `,"version":"9.8.7","installed":"` + version + `","fetched":true,"withdrawalChecked":true`},
+			wantOut: `"type":"form-release","file":"jk-lock.toml","form":` + strconv.Itoa(next) + `,"version":"9.8.7","installed":"` + version + `","fetched":true,"withdrawalsCheckedNow":true,"withdrawalsLastChecked":""`},
 		{name: "-O jsonl: the notice is a diagnostic record too", env: map[string]string{"CI": "1"}, jsonl: true, wantChoose: true, wantFetch: true, wantRerun: true,
 			wantOut: `"message":"jk 9.8.7 runs this project (form ` + strconv.Itoa(next) + `); installed ` + version + `"`},
 		{name: "CI offline fetches nothing", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true},
@@ -218,8 +218,13 @@ func TestFormSelect(t *testing.T) {
 			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next) + ", reads"},
 		{name: "a chosen jk that meets a marker of another form: one error naming both", env: map[string]string{"CI": "true"}, rerunOf: strconv.Itoa(next), guide: next + 1,
 			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + " and AGENTS.md at form " + strconv.Itoa(next+1) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next)},
-		{name: "offline with no index: the notice says withdrawal was not checked", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true, unchecked: true,
-			wantOut: "(no release index here: whether it was withdrawn is not checked)"},
+		{name: "offline with no index: the notice says withdrawals were never checked", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true,
+			wantOut: "installed " + version + "; withdrawals last checked never"},
+		{name: "offline: the notice says when withdrawals were last checked", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true,
+			last: time.Date(2026, 12, 18, 14, 2, 0, 0, time.Local), wantOut: "installed " + version + "; withdrawals last checked 2026-12-18 14:02"},
+		{name: "-O jsonl, offline: the record says when withdrawals were last checked", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, jsonl: true, wantChoose: true, wantNoFetch: "offline", wantRerun: true,
+			last:    time.Date(2026, 12, 18, 14, 2, 0, 0, time.UTC),
+			wantOut: `"fetched":false,"withdrawalsCheckedNow":false,"withdrawalsLastChecked":"2026-12-18T14:02:00Z"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			guide := -1
@@ -240,7 +245,7 @@ func TestFormSelect(t *testing.T) {
 				if form != next || fetch != tc.wantFetch || !strings.Contains(noFetch, tc.wantNoFetch) || fetch && noFetch != "" {
 					t.Errorf("chose for form %d, fetch %v (%q); want %d, %v (%q)", form, fetch, noFetch, next, tc.wantFetch, tc.wantNoFetch)
 				}
-				return release.Selection{Version: "9.8.7", Exe: filepath.Join(t.TempDir(), "versions", "9.8.7", "bin", "jk"), Fetched: fetch, Unchecked: tc.unchecked}, tc.choose
+				return release.Selection{Version: "9.8.7", Exe: filepath.Join(t.TempDir(), "versions", "9.8.7", "bin", "jk"), Fetched: fetch, CheckedNow: fetch, LastChecked: tc.last}, tc.choose
 			}
 			var rerun string
 			h.c.rerun = func(exe string, _ []string) error {

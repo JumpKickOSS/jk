@@ -190,9 +190,9 @@ func TestFormGroupRoot(t *testing.T) {
 	write(t, filepath.Join(root, "jk.toml"), "[workspaces]\nmembers = [\"alpha\", \"bravo\", \"charlie\"]\n")
 
 	// On CI: the members whose locks name no form build as they are and nothing is written; the
-	// newer one fails, fetching nothing.
+	// newer one fails, fetching nothing, its error naming the member as -C takes it from here.
 	r := e.runEnv(root, []string{"CI=true"}, "-u", "build")
-	if r.code == 0 || strings.Contains(r.stdout+r.stderr, "rewrote") || !strings.Contains(r.stdout+r.stderr, "charlie") {
+	if r.code == 0 || strings.Contains(r.stdout+r.stderr, "rewrote") || !strings.Contains(r.stdout+r.stderr, "run the command in the member itself (jk -C charlie ...)") {
 		t.Fatalf("a group root on CI: %s", r)
 	}
 	for _, f := range []string{alpha, bravo} {

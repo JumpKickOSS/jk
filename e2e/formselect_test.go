@@ -209,10 +209,11 @@ func TestCIRunsTheReleaseOfAnOlderForm(t *testing.T) {
 		t.Fatalf("the jk chosen for form %d reads form %d", release.Form, got)
 	}
 
-	// Again: the install and the kept index answer, nothing is asked.
+	// Again: the install and the kept index answer, nothing is asked; the notice says when the
+	// withdrawals it went by were checked.
 	n := asked.Load()
 	r = h.ci(dir, nil, "build")
-	if r.code != 0 || strings.Count(r.stderr, notice) != 1 || asked.Load() != n {
+	if r.code != 0 || strings.Count(r.stderr, notice+"; withdrawals last checked 2") != 1 || asked.Load() != n {
 		t.Fatalf("the second CI build (%d requests): %s", asked.Load()-n, r)
 	}
 	r = h.ci(dir, nil, "-O", "jsonl", "build")
@@ -221,10 +222,11 @@ func TestCIRunsTheReleaseOfAnOlderForm(t *testing.T) {
 	}
 	said, chose := false, false
 	for _, ev := range events(t, r.stdout) {
-		if ev["type"] == "diagnostic" && ev["message"] == notice {
+		if m, _ := ev["message"].(string); ev["type"] == "diagnostic" && strings.HasPrefix(m, notice+"; withdrawals last checked 2") {
 			said = true
 		}
-		if ev["type"] == "form-release" && ev["version"] == "2.0.2" && ev["installed"] == selectVersion && ev["fetched"] == false && ev["withdrawalChecked"] == true {
+		if last, _ := ev["withdrawalsLastChecked"].(string); ev["type"] == "form-release" && ev["version"] == "2.0.2" && ev["installed"] == selectVersion &&
+			ev["fetched"] == false && ev["withdrawalsCheckedNow"] == false && last != "" {
 			chose = true
 		}
 	}
@@ -308,10 +310,29 @@ func TestCISelectionFollowsAWithdrawal(t *testing.T) {
 	if fileExists(filepath.Join(h.e.home, "versions", "2.0.2")) {
 		t.Errorf("the withdrawn 2.0.2 was fetched")
 	}
+	// No check in this run (the off switch; a repository's own [config] offline): the notice says
+	// when the withdrawals it went by were checked.
 	n := asked.Load()
 	r = h.ci(dir, []string{"JK_AUTO_UPDATE=0"}, "build")
-	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 runs this project") || asked.Load() != n {
+	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 runs this project") || !strings.Contains(r.stderr, "; withdrawals last checked 2") || asked.Load() != n {
 		t.Fatalf("the off switch with 2.0.1 installed (%d requests): %s", asked.Load()-n, r)
+	}
+	manifest := filepath.Join(dir, "jk.toml")
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, append(b, "\n[config]\noffline = true\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	formGit(t, git, dir, "commit", "-q", "-am", "offline")
+	// Past the rate limit: only the repository's offline keeps the index from being asked.
+	if err := os.Remove(filepath.Join(h.e.home, "versions", "last-check")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	r = h.ci(dir, nil, "build")
+	if r.code != 0 || !strings.Contains(r.stderr, "jk 2.0.1 runs this project") || !strings.Contains(r.stderr, "; withdrawals last checked 2") || asked.Load() != n {
+		t.Fatalf("a repository's [config] offline (%d requests): %s", asked.Load()-n, r)
 	}
 	if st := status(t, git, dir); st != "" {
 		t.Fatalf("a CI build wrote tracked files:\n%s", st)

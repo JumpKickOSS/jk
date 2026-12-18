@@ -259,7 +259,9 @@ it can make a CI run the newest release of any form not yet marked defunct in th
 Nothing time-based bounds that on the client; marking a form defunct is a deliberate signed step,
 taken by policy two weeks after the form is superseded, and withdrawing a release is the control
 for a flawed one (a withdrawn release is never chosen). A repository can also force jk not to
-fetch, through its own offline setting. Caching a jk home in CI caches its trust (the keys and
+fetch, through its own offline setting: jk then goes by the withdrawals the home last verified, so a
+repository can keep CI on what the home last knew (a release withdrawn since still runs), and each
+such run says when withdrawals were last checked. Caching a jk home in CI caches its trust (the keys and
 site in `config.toml`, `versions/`, the kept index): cache the whole home, `bin` included, or none
 of it.
 

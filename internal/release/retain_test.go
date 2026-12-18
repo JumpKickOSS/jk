@@ -148,3 +148,38 @@ func TestInUse(t *testing.T) {
 		t.Error("a path was marked in use")
 	}
 }
+
+// A fetch's or an installer's aside (unpacked beside its place, or moved aside) a day old goes at
+// the next cleanup; a younger one may still be written, and stays.
+func TestRetainSweepsStaleAsides(t *testing.T) {
+	home := t.TempDir()
+	installed(t, home, "1.0.0")
+	old := time.Now().Add(-25 * time.Hour)
+	for _, c := range []struct {
+		name string
+		old  bool
+	}{
+		{"1.2.0.part-123", true}, {"1.2.0.part-456", false}, {"1.2.0.old-9", true}, {"1.3.0.part", true}, {"1.3.0.old-77", false},
+	} {
+		p := filepath.Join(home, "versions", c.name)
+		if err := os.MkdirAll(filepath.Join(p, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if c.old {
+			if err := os.Chtimes(p, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := Retain(own(t, home), RetainOptions{Now: time.Now()}, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		kept bool
+	}{{"1.2.0.part-123", false}, {"1.2.0.part-456", true}, {"1.2.0.old-9", false}, {"1.3.0.part", false}, {"1.3.0.old-77", true}, {"1.0.0", true}} {
+		if got := dirExists(filepath.Join(home, "versions", c.name)); got != c.kept {
+			t.Errorf("%s kept %v, want %v", c.name, got, c.kept)
+		}
+	}
+}

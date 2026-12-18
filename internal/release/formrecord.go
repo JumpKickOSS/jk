@@ -172,15 +172,25 @@ func StageForForm(ctx context.Context, u *Updater, form int, now time.Time) (For
 	return st, nil
 }
 
-// SelectedNotice is the one line a client says when it runs another release for the project's form
-// (SelectForForm): which ran, for which form, and the home's installed one.
-// unchecked says no release index was at hand to check v against a withdrawal (offline).
-func SelectedNotice(v string, form int, installed string, unchecked bool) string {
-	msg := fmt.Sprintf("jk %s runs this project (form %d); installed %s", v, form, installed)
-	if unchecked {
-		msg += " (no release index here: whether it was withdrawn is not checked)"
+// SelectedNotice is the one line a client says when it runs another release (sel) for the
+// project's form, the home's current version being installed. A choice that did not verify the
+// release index itself says when the home last did ("never": no verified index here), so a person
+// sees how old the withdrawals it went by are.
+func SelectedNotice(sel Selection, form int, installed string) string {
+	msg := fmt.Sprintf("jk %s runs this project (form %d); installed %s", sel.Version, form, installed)
+	if !sel.CheckedNow {
+		msg += "; withdrawals last checked " + WithdrawalsCheckedText(sel.LastChecked)
 	}
 	return msg
+}
+
+// WithdrawalsCheckedText is when withdrawals were last checked as a person reads it: local time to
+// the minute, or "never".
+func WithdrawalsCheckedText(at time.Time) string {
+	if at.IsZero() {
+		return "never"
+	}
+	return at.Local().Format("2006-01-02 15:04")
 }
 
 // SelectedRunFailed is the error of a client (version) that chose jk v for form in file and could
@@ -244,7 +254,7 @@ func RerunUnread(records []string, rerun, version string) string {
 
 // MemberRefusalFrozen is the error of a group root's member of a form this jk (version) does not
 // read, where jk may not write (CI, the off switch): the member's own run chooses its release.
-func MemberRefusalFrozen(file string, form int, version string) string {
-	return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s: run the command in the member itself (jk -C <member> ...), where jk runs the release that reads it",
-		file, form, version, readsRange())
+func MemberRefusalFrozen(file string, form int, version, member string) string {
+	return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s: run the command in the member itself (jk -C %s ...), where jk runs the release that reads it",
+		file, form, version, readsRange(), member)
 }
