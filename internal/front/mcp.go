@@ -68,7 +68,8 @@ func (f *Front) mcpBackends() tools.Backends {
 			testKinds = func() []string { return sk.StageKinds("test") }
 		}
 		b.Signatures = f.signaturesAt
-		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, Logger: f.log, NoBuild: f.graphs.tests.noBuild})
+		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, Logger: f.log, NoBuild: f.graphs.tests.noBuild,
+			TestDeadline: f.cfg.Settings.Agent.CheckLimit})
 	}
 	return b
 }

@@ -37,6 +37,17 @@ rename lines appear only where jkd serves rename. A harness adds its lines; the 
 `[java]`, dependencies are `group:artifact`, and never to add `pom.xml` or Gradle files
 (`packs/java/agents/section.md`).
 
+`check` (on `rename` and `signature`) runs the tests that reach the change, not the whole suite:
+the test containers the code graph links to the renamed or re-parameterised declaration within two
+hops (a test that uses it, or uses a declaration whose body the change edited) and every test
+source the change edited. The compile stays whole. The answer says what ran: `12 tests in 3
+containers that use StringUtils.isEmpty passed in 7.9 s (build #12); the rest of the suite did not
+run: build() runs it.` When the graph links no test to it, the edited members' tests run whole and
+the answer says why. The tests have 90 s inside the call (`[agent] check-limit` in
+`<home>/config.toml`); past it they are cancelled and the answer's first line is `Tests did NOT
+finish: …`, with how many had passed and the call that runs them. The rename is kept either way:
+the compile proved it.
+
 Per agent:
 
 | Agent | Files |

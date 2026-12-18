@@ -196,6 +196,10 @@ type AgentPolicy struct {
 	// Import lets MCP's import tool run (import = true): it evaluates the project's own build.
 	// Off by default: the tool tells the agent to ask the person to run jk import.
 	Import bool
+	// CheckLimit is how long a refactoring's tests (rename's and signature's check) may run
+	// inside its call (check-limit, a duration; 0: refactor.DefaultTestDeadline): an agent's
+	// client that waits longer for a tool's answer may raise it.
+	CheckLimit time.Duration
 }
 
 // outwardVerbs are the job kinds whose effects reach beyond this machine's build outputs: an
@@ -233,6 +237,7 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 				ConfirmOutward *bool    `toml:"confirm-outward"`
 				HTTPVerbs      []string `toml:"http-verbs"`
 				Import         *bool    `toml:"import"`
+				CheckLimit     string   `toml:"check-limit"`
 			} `toml:"agent"`
 		}
 		if err := toml.Unmarshal(b, &doc); err != nil {
@@ -243,6 +248,13 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 			s.Agent.Unconfirmed = a.ConfirmOutward != nil && !*a.ConfirmOutward
 			s.Agent.JobVerbs = a.HTTPVerbs
 			s.Agent.Import = a.Import != nil && *a.Import
+			if a.CheckLimit != "" {
+				if d, err := time.ParseDuration(strings.TrimSpace(a.CheckLimit)); err != nil || d <= 0 {
+					problem = errors.Join(problem, fmt.Errorf("config.toml: [agent] check-limit = %q: want a duration such as 90s; ignored", a.CheckLimit))
+				} else {
+					s.Agent.CheckLimit = d
+				}
+			}
 			for _, r := range a.Roots {
 				abs, err := mcp.ResolveUserDir(r)
 				if err != nil {

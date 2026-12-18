@@ -132,6 +132,9 @@ Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci
 - `import` is refused, preview too: an import runs the project's own build (a Gradle build's
   scripts) to read its model, and nobody was asked. The answer tells the agent to ask you to run
   `jk import` yourself. `[agent] import = true` in `<home>/config.toml` lets agents import.
+- A refactoring's `check` tests run for at most 90 s inside the call, then are cancelled and the
+  answer says they did not finish. `[agent] check-limit = "3m"` gives them longer, for a host that
+  waits that long for a tool's answer.
 
 ## What is missing
 

@@ -20,6 +20,7 @@ type scriptedJobs struct {
 	script []testRun
 	runs   []tools.Run
 	failed map[int64][]string
+	specs  []tools.JobSpec // what each job was asked
 }
 
 // testRun is a scripted test job: its status, the tests it failed, and how many tests it ran.
@@ -37,6 +38,7 @@ func (j *scriptedJobs) Submit(_ context.Context, spec tools.JobSpec) (int64, err
 	r := tools.Run{BuildNumber: int64(len(j.runs) + 7), Status: tr.status, Kind: spec.Kind,
 		Tests: &tools.TestTotals{Total: tr.total, Passed: tr.total - len(tr.failed), Failed: len(tr.failed)}}
 	j.runs = append(j.runs, r)
+	j.specs = append(j.specs, spec)
 	if j.failed == nil {
 		j.failed = map[int64][]string{}
 	}
@@ -103,7 +105,7 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 		{"proven first time: one proof, the candidates left", cands, false, []proof{ok}, nil, 1, planned1,
 			[]string{"Checked by JumpKick: build #9 passed", "Not done"}, []string{"by name only ("}, false},
 		{"proven first time with its tests passing", cands, true, []proof{ok}, []testRun{pass}, 1, planned1,
-			[]string{"Tests of the workspace: 3 passed (build #7)."}, []string{"by name only ("}, false},
+			[]string{"Tests of the workspace: 3 passed in 0.0 s (build #7)."}, []string{"by name only ("}, false},
 		{"no test ran: said so, not as 0 passed", cands, true, []proof{ok}, []testRun{none}, 1, planned1,
 			[]string{"No tests of the workspace ran (build #7)."}, []string{"0 passed"}, false},
 		{"the build fails without the candidates and passes with them", cands, false, []proof{built, ok}, nil, 2, both,
@@ -111,7 +113,7 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 		{"the build passes only with the candidates, whose tests fail: kept, with the verdict", cands, true, []proof{built, ok}, []testRun{red}, 2, both,
 			[]string{"Edited by name only (1)", "The tests of the workspace failed (the rename is kept", "F TestLoad"}, nil, false},
 		{"the tests fail without the candidates and pass with them", cands, true, []proof{ok, ok}, []testRun{red, pass}, 2, both,
-			[]string{"Edited by name only (1), as without them the tests of the workspace failed (build #7):", "Tests of the workspace: 3 passed (build #8)."}, []string{"Not done"}, false},
+			[]string{"Edited by name only (1), as without them the tests of the workspace failed (build #7):", "Tests of the workspace: 3 passed in 0.0 s (build #8)."}, []string{"Not done"}, false},
 		{"the candidates fix some failing tests: kept with them, and what still fails", cands, true, []proof{ok, ok}, []testRun{red, lessRed}, 2, both,
 			[]string{"Edited by name only (1), as without them the tests of the workspace failed (build #7):", "The tests of the workspace failed (the rename is kept", "run the tests again."},
 			[]string{"same call", "Not done"}, false},
@@ -220,11 +222,11 @@ func TestAttemptRunsTestsOnlyWhereTheProofIsShort(t *testing.T) {
 		{"a change of parameters: compile only, said to change behaviour", "signature", nil, false, 0,
 			[]string{"Tests not run: a change of parameters may change behaviour; build() runs them."}, nil},
 		{"asked: the tests run, no reason given", "rename", nil, true, 1,
-			[]string{"Tests of the workspace: 3 passed (build #7)."}, []string{"not run", "tests ran"}},
+			[]string{"Tests of the workspace: 3 passed in 0.0 s (build #7)."}, []string{"not run", "tests ran"}},
 		{"uses matched by name only: the tests run, and why", "rename", cands, false, 1,
-			[]string{"The tests ran, as uses matched by name only remain, which the compile does not prove. Tests of the workspace: 3 passed (build #7)."}, []string{"not run"}},
+			[]string{"The tests ran, as uses matched by name only remain, which the compile does not prove. Tests of the workspace: 3 passed in 0.0 s (build #7)."}, []string{"not run"}},
 		{"uses matched by name only, asked: no reason given", "rename", cands, true, 1,
-			[]string{" Tests of the workspace: 3 passed (build #7)."}, []string{"not run", "tests ran"}},
+			[]string{" Tests of the workspace: 3 passed in 0.0 s (build #7)."}, []string{"not run", "tests ran"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()

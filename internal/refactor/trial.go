@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 )
@@ -95,6 +96,11 @@ type trial struct {
 	literals bool
 	// move: the change moves a declaration or a file to another place (its answer says "a move").
 	move bool
+	// graph and seeds choose the tests a proven attempt runs (selectTests): the graph before the
+	// change and the declarations it renames or re-parameterises. Without seeds the edited
+	// members' tests run whole.
+	graph *graph.Graph
+	seeds []string
 	// prove proves the tree as written: edits are the planned ones with taken (candidates edited
 	// too) among them.
 	prove func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error)
@@ -114,6 +120,11 @@ type tested struct {
 	nFailed int       // how many tests failed, when it counts them
 	note    string    // the sentence when no verdict came (did not run, cancelled)
 	cut     bool      // they ran past the deadline and were cancelled
+	// lead is the answer's first line when the tests did not finish (cut): that nothing was
+	// verified by them, and the call that runs them.
+	lead    string
+	sel     testSel // the tests chosen
+	subject string  // what changed, as asked (the address)
 }
 
 // written is one attempt on disk: its undo record, its proof and its tests.
@@ -131,6 +142,8 @@ type outcome struct {
 	first   string      // why the planned edits alone fell short, when taken
 	checked string
 	tests   string // the tests' sentence or verdict (with its leading space or newline), or why none ran
+	// lead is the answer's first line when the tests did not finish ("" else).
+	lead    string
 	dropped string // the candidates tried and not kept, and why ("" when none were)
 	// edited is the edited files as the answer lists them (editedLines): their changed lines as
 	// they now read when they are few, else each file's line numbers.
@@ -268,6 +281,7 @@ func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped st
 		out.tests = testsNotRun(t.r.Op, t.move, callform.Of(ctx))
 	default:
 		out.tests = e.testsSaid(ctx, w.tests)
+		out.lead = w.tests.lead
 	}
 	switch {
 	case t.r.Check || !t.tests():
@@ -282,20 +296,42 @@ func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped st
 // stringsTested says why tests ran after strings were edited.
 const stringsTested = " The tests ran, as strings were edited, which the compile does not prove."
 
-// testsSaid is what the edited members' tests said, as the answer says it after its proof (a
-// leading space, or a newline before a failed run's verdict).
+// testsSaid is what the chosen tests said, as the answer says it after its proof (a leading
+// space, or a newline before a failed run's verdict): how many passed in how many containers that
+// use what changed, and in how long, with the call that runs the rest; or which members' tests ran
+// whole, and why.
 func (e *Engine) testsSaid(ctx context.Context, ts tested) string {
 	switch {
 	case ts.note != "":
 		return ts.note
 	case ts.passed && ts.run.Tests != nil && ts.run.Tests.Total > 0:
-		return fmt.Sprintf(" Tests of %s: %d passed (build #%d).", ts.label, ts.run.Tests.Passed, ts.run.BuildNumber)
+		took := secs(ts.run.DurationMs)
+		switch {
+		case ts.sel.containers != nil:
+			n, m := ts.run.Tests.Passed, len(ts.sel.containers)
+			return fmt.Sprintf(" %d test%s in %d container%s that %s %s passed in %s (build #%d); the rest of the suite did not run: %s runs it.",
+				n, plural(n), m, plural(m), use(m), ts.subject, took, ts.run.BuildNumber, callform.Of(ctx).AllTests())
+		case ts.sel.whole != "":
+			return fmt.Sprintf(" Every test of %s ran, as %s: %d passed in %s (build #%d).", ts.label, ts.sel.whole, ts.run.Tests.Passed, took, ts.run.BuildNumber)
+		}
+		return fmt.Sprintf(" Tests of %s: %d passed in %s (build #%d).", ts.label, ts.run.Tests.Passed, took, ts.run.BuildNumber)
 	case ts.passed:
 		return fmt.Sprintf(" No tests of %s ran (build #%d).", ts.label, ts.run.BuildNumber)
 	}
 	return fmt.Sprintf("\nThe tests of %s failed (the rename is kept: its proof holds, and a test may fail for a reason the rename did not cause):\n%s",
 		ts.label, e.verdictIn(ctx, ts.run))
 }
+
+// use is the verb after n containers.
+func use(n int) string {
+	if n == 1 {
+		return "uses"
+	}
+	return "use"
+}
+
+// secs is a run's wall as the answer says it ("7.9 s").
+func secs(ms int64) string { return fmt.Sprintf("%.1f s", float64(ms)/1000) }
 
 // testsNotRun is the clause a kept refactoring's proof line ends with when no test ran: that the
 // proof is whole (a rename or a move changes no behaviour the compiler does not see), or that it
@@ -322,15 +358,33 @@ func (e *Engine) testDeadline() time.Duration {
 	return DefaultTestDeadline
 }
 
-// testEdited runs the tests of the members whose files the rename edited, for at most the test
-// deadline: past it the run is cancelled and its answer says so, with the call that runs them.
+// testEdited runs the tests that reach the change (selectTests: the containers that use what it
+// changed, or the edited members' tests whole when the graph links none), for at most the test
+// deadline: past it the run is cancelled, and the answer's first line says the tests did not
+// finish, with the call that runs them. A selection whose containers ran no test case falls back
+// to the members' tests whole.
 func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tested, error) {
-	ms := members(t.members, touched)
-	label := strings.Join(ms, ", ")
+	sel := selectTests(t.graph, t.members, t.seeds, touched)
+	ts, err := e.runTests(ctx, t, sel)
+	if err == nil && sel.containers != nil && ts.ran && !ts.passed && ts.nFailed == 0 && (ts.run.Tests == nil || ts.run.Tests.Total == 0) {
+		e.log.Info("refactor: the chosen containers ran no test, running the members' tests", "address", t.r.Address, "containers", sel.containers)
+		ts, err = e.runTests(ctx, t, testSel{members: members(t.members, touched), whole: "the containers that use it ran no test"})
+	}
+	return ts, err
+}
+
+// runTests runs sel's tests for at most the test deadline.
+func (e *Engine) runTests(ctx context.Context, t trial, sel testSel) (tested, error) {
+	subject := t.r.Address
+	label := strings.Join(sel.members, ", ")
 	if label == "" || label == "." {
 		label = "the workspace"
 	}
-	spec := tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: ms, Session: t.r.Session, Goal: t.r.Goal, Env: t.r.Env}
+	if sel.containers != nil {
+		label = fmt.Sprintf("the %d test container%s that %s %s", len(sel.containers), plural(len(sel.containers)), use(len(sel.containers)), subject)
+	}
+	base := tested{label: label, sel: sel, subject: subject}
+	spec := tools.JobSpec{Kind: "test", Dir: t.r.Dir, Members: sel.members, Tests: sel.containers, Session: t.r.Session, Goal: t.r.Goal, Env: t.r.Env}
 	id, err := e.cfg.Jobs.Submit(ctx, spec)
 	var test tools.Run
 	if err == nil {
@@ -347,8 +401,10 @@ func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tes
 				return tested{}, err
 			}
 			run, _, _ := e.cfg.Journal.FindJob(ctx, id)
-			return tested{label: label, run: run, cut: true, note: fmt.Sprintf(" The tests of %s ran past %s and were cancelled (build #%d): they prove nothing either way. To run them: %s.",
-				label, deadline.Round(time.Second), run.BuildNumber, callform.Of(ctx).AllTests())}, nil
+			base.run, base.cut = run, true
+			base.lead = cutLead(callform.Of(ctx), base, deadline)
+			base.note = fmt.Sprintf(" The tests did not finish (build #%d): see the first line.", run.BuildNumber)
+			return base, nil
 		}
 		if err == nil {
 			var ok bool
@@ -363,11 +419,15 @@ func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tes
 		if ctx.Err() != nil {
 			return tested{}, err
 		}
-		return tested{label: label, note: fmt.Sprintf(" The tests of %s did not run: %v.", label, err)}, nil
+		base.note = fmt.Sprintf(" The tests of %s did not run: %v.", label, err)
+		return base, nil
 	case test.Cancelled():
-		return tested{label: label, run: test, note: fmt.Sprintf(" The tests of %s were cancelled before they finished (build #%d).", label, test.BuildNumber)}, nil
+		base.run = test
+		base.note = fmt.Sprintf(" The tests of %s were cancelled before they finished (build #%d).", label, test.BuildNumber)
+		return base, nil
 	}
-	ts := tested{ran: true, passed: test.Success(), run: test, label: label}
+	ts := base
+	ts.ran, ts.passed, ts.run = true, test.Success(), test
 	if !ts.passed {
 		if test.Tests != nil {
 			ts.nFailed = test.Tests.Failed
@@ -377,6 +437,32 @@ func (e *Engine) testEdited(ctx context.Context, t trial, touched []string) (tes
 		}
 	}
 	return ts, nil
+}
+
+// cutLead is the first line of an answer whose tests ran past the deadline: that they did not
+// finish, so they verify nothing, how far they got, and the one call that runs them.
+func cutLead(form callform.Form, ts tested, deadline time.Duration) string {
+	got := "no test had finished"
+	if c := ts.run.Tests; c != nil && c.Passed+c.Failed > 0 {
+		failed := "none failed"
+		if c.Failed > 0 {
+			failed = fmt.Sprintf("%d failed", c.Failed)
+		}
+		got = fmt.Sprintf("%d passed, %s so far", c.Passed, failed)
+	}
+	what, call := "the tests of "+ts.label, form.AllTests()
+	switch {
+	case ts.sel.containers != nil:
+		what, call = ts.label, form.Tests(ts.sel.containers)
+	case ts.sel.whole != "":
+		what = fmt.Sprintf("every test of %s (as %s)", ts.label, ts.sel.whole)
+	}
+	limit := deadline.String()
+	if deadline >= time.Second {
+		limit = fmt.Sprintf("%.0f s", deadline.Seconds())
+	}
+	return fmt.Sprintf("Tests did NOT finish: %s ran past %s and were cancelled (build #%d; %s), so they verify nothing. To run them: %s.",
+		what, limit, ts.run.BuildNumber, got, call)
 }
 
 // failedTests is a journal that names a failed run's failed tests (or, where no test failed,
@@ -452,6 +538,9 @@ func (o outcome) takenLines() []string {
 // left to apply, else done (each saying, after it, what was not searched).
 func (o outcome) render(body []string, left []Candidate, start time.Time, notDone, done string) string {
 	var b strings.Builder
+	if o.lead != "" {
+		b.WriteString(o.lead + "\n")
+	}
 	for _, l := range body {
 		b.WriteString(l + "\n")
 	}

@@ -31,6 +31,8 @@ func TestReadSettings(t *testing.T) {
 		{name: "the agent table", file: "[agent]\nconfine = false\nconfirm-outward = false\nhttp-verbs = [\"build\", \"install\"]\nroots = [\"/w/shared\"]\n",
 			want: Settings{Agent: AgentPolicy{Unconfined: true, Unconfirmed: true, JobVerbs: []string{"build", "install"}, Roots: []string{abs("/w/shared")}}}},
 		{name: "the agent table's defaults", file: "[agent]\nconfine = true\n", want: Settings{}},
+		{name: "a refactoring's test limit", file: "[agent]\ncheck-limit = \"3m\"\n", want: Settings{Agent: AgentPolicy{CheckLimit: 3 * time.Minute}}},
+		{name: "a bad test limit is reported and ignored", file: "[agent]\ncheck-limit = \"soon\"\n", bad: true, want: Settings{}},
 		{name: "graph settings in the file", file: "[daemon]\ngraph-memory = \"512MiB\"\ngraph-ttl = \"5m\"\ngraph-max-loaded = 3\n",
 			want: Settings{Graph: GraphSettings{MemoryBytes: 512 << 20, TTL: 5 * time.Minute, MaxLoaded: 3, MaxSet: true}}},
 		{name: "graph memory as a share, bytes as a number", file: "[daemon]\ngraph-memory = \"25%\"\n",

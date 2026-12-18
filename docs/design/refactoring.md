@@ -27,9 +27,14 @@ from the design below:
   compiler does not see, so no test runs, and the answer ends its proof line with "Tests not run: a
   rename needs only the proof above; build() runs them." (`testsNotRun`, the one rule for rename,
   file and type moves, anchors and the MCP move). While uses matched by name only remain (the trial's
-  candidates, a symbol's comments excepted), the edited members' tests run under the 90 s deadline and choose
-  between the attempts (below), and the answer says why they ran; `check` runs them whatever
-  remains. They are not part of the proof (a test may be red for a reason the rename did not
+  candidates, a symbol's comments excepted), the tests that reach the change run under the 90 s
+  deadline and choose between the attempts (below), and the answer says why they ran; `check` runs
+  them whatever remains. The tests that reach it (JK-11ZX1, `selectTests`) are the test containers
+  the graph links to the renamed or re-parameterised declarations within two hops (a test that uses
+  one, or uses a declaration whose body the change edited) and every test source it edited, passed
+  as a selection; with none linked, the edited members' tests run whole and the answer says why.
+  Past the deadline the answer's first line says the tests did not finish, with the call that runs
+  them. They are not part of the proof (a test may be red for a reason the rename did not
   cause): a rename whose tests fail is kept, with their verdict. There is no guard run. Measured
   before: a rename of `StringUtils.isEmpty` on commons-lang took 92 s, of which 81 s were its 95,939
   tests, for what the 10 s compile had proven.

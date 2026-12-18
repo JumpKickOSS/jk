@@ -320,7 +320,8 @@ func TestTestsPastTheDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !jobs.cancelled || !ts.cut || ts.ran || !strings.Contains(ts.note, "and were cancelled (build #9)") || !strings.Contains(ts.note, "To run them: build().") {
+	if !jobs.cancelled || !ts.cut || ts.ran || !strings.HasPrefix(ts.lead, "Tests did NOT finish: the tests of the workspace ran past 50ms and were cancelled (build #9; no test had finished)") ||
+		!strings.HasSuffix(ts.lead, "To run them: build().") || !strings.Contains(ts.note, "did not finish (build #9)") {
 		t.Errorf("tested = %+v, cancelled %v", ts, jobs.cancelled)
 	}
 	if d := time.Since(start); d > 5*time.Second {

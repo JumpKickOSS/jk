@@ -6,6 +6,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A rename's or signature change's `check` runs the tests that use what it changed**, not the
+  whole suite: the test containers the code graph links to it, or the members' tests when it links
+  none (said). It answers `N tests in M containers that use X passed in T s`; tests cut at the
+  limit (`[agent] check-limit`, 90 s) lead the answer with `Tests did NOT finish` and their call.
 - **A Go package that passed is never cut as hung.** Its bound ends at go's `ok`/`FAIL` line, a
   binary already gone gets a grace for its result, and a cut that loses the race to a pass is void.
 - **A build after a workspace's pack manager was replaced no longer fails with "worker pool is

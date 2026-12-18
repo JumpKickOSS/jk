@@ -77,7 +77,12 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 	// text is the program's choice, applied only when asked.
 	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), listedApart)
 	literals := slices.ContainsFunc(chosen, func(c Candidate) bool { return c.Where == inString })
+	var seeds []string
+	for _, rn := range p.Renames {
+		seeds = append(seeds, rn.Old)
+	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode, literals: literals,
+		graph: v.Graph, seeds: seeds,
 		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
 			touched := touchedPaths(edits, p.Moves)
 			scope := sc
@@ -633,7 +638,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	}
 	e.keep(u)
 	checked := "no build: no compiler reads the name"
-	tests := ""
+	tests, lead := "", ""
 	if !pend.Anchor {
 		run, err := e.build(ctx, r, nil)
 		if err != nil || !run.Success() {
@@ -653,6 +658,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 				return "", err
 			}
 			tests = stringsTested + e.testsSaid(ctx, ts)
+			lead = ts.lead
 		}
 	}
 	u.forget()
@@ -680,6 +686,9 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 	}
 	if prose := slices.DeleteFunc(slices.Clone(pend.Candidates), func(c Candidate) bool { return !isProse(c) }); len(prose) > 0 {
 		out += " " + proseLine(prose, false, callform.Of(ctx))
+	}
+	if lead != "" {
+		out = lead + "\n" + out
 	}
 	return out + tests, nil
 }

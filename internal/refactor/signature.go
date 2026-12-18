@@ -200,7 +200,11 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	if err != nil {
 		return "", err
 	}
-	out, err := e.attempt(ctx, trial{r: r, root: v.Root, members: v.Members, edits: p.edits,
+	var seeds []string
+	for _, n := range p.family {
+		seeds = append(seeds, n.ID)
+	}
+	out, err := e.attempt(ctx, trial{r: r, root: v.Root, members: v.Members, edits: p.edits, graph: v.Graph, seeds: seeds,
 		prove: func(ctx context.Context, edits map[string][]Edit, _ []Candidate) (proof, error) {
 			touched := touchedPaths(edits, nil)
 			scope := sc
