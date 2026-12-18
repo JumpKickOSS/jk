@@ -271,3 +271,82 @@ func TestJavaRenameListsAString(t *testing.T) {
 		t.Errorf("GreeterTest.java after also=strings:\n%s", b)
 	}
 }
+
+// proseKeyReadme is a README naming owner.member at line 6 and holding a configuration key with
+// member as one dotted segment at line 10: the shape of the agent bench's ladder renames
+// (Inventory.reserve beside inventory.reserve.max).
+func proseKeyReadme(owner, member string) string {
+	return "# shop\n\nA small fixture.\n\nEvery flow calls it first:\n`" + owner + "." + member + "` records it.\n\nSettings:\n\n`" +
+		strings.ToLower(owner[:1]) + owner[1:] + "." + member + ".max` caps one line.\n"
+}
+
+// checkProseKey holds the README after a rename with also=comments: line 6 renamed, line 10 (the
+// key) as written.
+func checkProseKey(t *testing.T, readme, owner, member, to string) {
+	t.Helper()
+	lines := strings.Split(readme, "\n")
+	key := strings.ToLower(owner[:1]) + owner[1:] + "." + member + ".max"
+	if len(lines) < 10 || !strings.Contains(lines[5], owner+"."+to) || !strings.Contains(lines[9], key) {
+		t.Errorf("README.md after also=comments (line 6 renamed, line 10's key %s as written):\n%s", key, readme)
+	}
+}
+
+// A mention in prose names the member: README.md's Ledger.post is one, the configuration key
+// ledger.post.max beside it is not, so it is neither counted as left as written, nor a candidate in
+// the -O jsonl record, nor edited by also=comments.
+func TestJavaRenameLeavesAConfigurationKey(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javatemplate")
+	write(t, filepath.Join(dir, "README.md"), proseKeyReadme("Ledger", "post")+
+		"\nThe ledger is src/main/java/com/acme/ledger/Ledger.java.\nAn old copy was src/main/java/com/acme/old/Ledger.java.\n")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	_, recs := jsonlRecords(t, e, dir, 0, "code", "rename", "Ledger.post", "record")
+	rec := oneRecord(t, recs, "code-rename")
+	text, _ := rec["text"].(string)
+	t.Logf("rename Ledger.post (%d bytes):\n%s", len(text), text)
+	if !strings.Contains(text, "Left as written: 3 mentions in comments or docs (c1-c3: README.md:6, src/main/java/com/acme/ledger/Journal.java:11, src/main/java/com/acme/ledger/Payroll.java:15); --also comments renames them.") {
+		t.Fatalf("rename: %s\n%s", text, e.jkdLogTail())
+	}
+	var got []string
+	for _, c := range rec["candidates"].([]any) {
+		m, _ := c.(map[string]any)
+		got = append(got, fmt.Sprintf("%v %v %v:%v", m["id"], m["where"], m["path"], m["line"]))
+	}
+	if want := []string{"c1 comment README.md:6", "c2 comment src/main/java/com/acme/ledger/Journal.java:11", "c3 comment src/main/java/com/acme/ledger/Payroll.java:15"}; !slices.Equal(got, want) {
+		t.Errorf("the record's candidates %v, want %v", got, want)
+	}
+	if r := e.jk(dir, "code", "rename", "Ledger.post", "record", "--also", "comments"); r.code != 0 || !strings.Contains(r.stdout, "Applied c1,c2,c3") {
+		t.Fatalf("also=comments: %s", r)
+	}
+	checkProseKey(t, read(t, filepath.Join(dir, "README.md")), "Ledger", "post", "record")
+
+	// The type's rename moves its file: the README's path to that file is a mention, rewritten to
+	// the new path; the path to another file named Ledger.java is none.
+	_, recs = jsonlRecords(t, e, dir, 0, "code", "rename", "Ledger", "Book")
+	rec = oneRecord(t, recs, "code-rename")
+	text, _ = rec["text"].(string)
+	t.Logf("rename Ledger (%d bytes):\n%s", len(text), text)
+	if !strings.Contains(text, "Moved src/main/java/com/acme/ledger/Ledger.java to src/main/java/com/acme/ledger/Book.java.") {
+		t.Fatalf("rename Ledger: %s\n%s", text, e.jkdLogTail())
+	}
+	got = nil
+	for _, c := range rec["candidates"].([]any) {
+		m, _ := c.(map[string]any)
+		if m["path"] == "README.md" {
+			got = append(got, fmt.Sprintf("%v:%v:%v", m["where"], m["line"], m["col"]))
+		}
+	}
+	if want := []string{"comment:6:2", "comment:12:45"}; !slices.Equal(got, want) {
+		t.Errorf("README.md's candidates %v, want %v", got, want)
+	}
+	if r := e.jk(dir, "code", "rename", "Ledger", "Book", "--also", "comments"); r.code != 0 || !strings.Contains(r.stdout, "Applied c") {
+		t.Fatalf("also=comments: %s\n%s", r, e.jkdLogTail())
+	}
+	b := read(t, filepath.Join(dir, "README.md"))
+	if !strings.Contains(b, "The ledger is src/main/java/com/acme/ledger/Book.java.") || !strings.Contains(b, "src/main/java/com/acme/old/Ledger.java") ||
+		!strings.Contains(b, "`Book.record`") || !strings.Contains(b, "`ledger.post.max`") {
+		t.Errorf("README.md after the type's rename with also=comments:\n%s", b)
+	}
+}

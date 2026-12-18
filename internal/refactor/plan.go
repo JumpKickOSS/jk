@@ -372,7 +372,6 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	if err := p.importClash(g); err != nil {
 		return nil, err
 	}
-	p.mentions(g, fs, root, rules)
 	// A type whose file is named after it takes the file with it.
 	if isTypeKind(kind) && r != nil && slices.Contains(r.FileNamedAfter, string(graph.KindType)) {
 		n := nodes[0]
@@ -387,6 +386,8 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			p.Moves = append(p.Moves, Move{From: n.File, To: dst})
 		}
 	}
+	// After the moves: a path naming a file the rename moves is a mention (mentions).
+	p.mentions(g, fs, root, rules)
 	return p, nil
 }
 

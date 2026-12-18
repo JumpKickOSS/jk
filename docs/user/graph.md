@@ -130,7 +130,12 @@ run while candidates remain); one
 read off a value named for the member's type (`account` for `Account.owner`) it edits with the
 planned edits, saying so. A comment or document writing the name as a use (`Ledger.post`,
 `ledger.post`, `{@link Account#getOwner}`, `[Statement.Total]`; a function's call `Reserve(…)` or
-`shop.Reserve`; a type's name as a word) is information, not work left: the answer gives those
+`shop.Reserve`; a type's name as a word) is information, not work left. A mention is the name on
+its own or qualified (`Type.name`, `Type#name`, `Type::name`, after its package's path), never one
+segment of a longer dotted, dashed, slashed or underscored token (the key `inventory.reserve.max`,
+`reserve-timeout`, `docs/Inventory/x`, `RESERVE_MAX`), which is neither counted nor listed, in
+prose or in strings, unless it is a path to the file the rename moves (a Java type's
+`src/main/java/shop/Inventory.java`), which `also=comments` rewrites to the new path. The answer gives those
 mentions one line, `Left as written: 2 mentions in comments or docs (c3-c4: README.md:12,
 docs/x.md:3); also="comments" renames them.` (their count, ids and first three places), never
 takes one on a test's evidence, and says the rename is done when nothing in code is left;

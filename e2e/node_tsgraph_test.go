@@ -242,6 +242,25 @@ func TestNodeTSRename(t *testing.T) {
 		has(t, dir, "src/label.ts", []string{"`Square.size() is side * side`", `"area"`}, nil)
 	})
 
+	t.Run("a method named in a README beside a configuration key holding its name: the key is no mention", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := tsGraphProject(t, seed, "prosekey")
+		writeFile(t, filepath.Join(dir, "README.md"), proseKeyReadme("Square", "area"))
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		r := e.jk(dir, "code", "rename", "Square.area", "size")
+		t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
+		if r.code != 0 || !strings.Contains(r.stdout, "Left as written: 1 mention in a comment or doc (c1: README.md:6); --also comments renames it.") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		r = e.jk(dir, "code", "rename", "Square.area", "size", "--also", "comments")
+		if r.code != 0 || !strings.Contains(r.stdout, "Applied c1") {
+			t.Fatalf("also=comments: %s\n%s", r, e.jkdLogTail())
+		}
+		checkProseKey(t, src(t, dir, "README.md"), "Square", "area", "size")
+	})
+
 	t.Run("a module moved: its importers' specifiers, as written, in one call, proven by the host; then its directory over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "moved")

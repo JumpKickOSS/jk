@@ -14,6 +14,18 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   bench (r74b) the old section's lines and the instructions' loop each cost an agent a turn on
   small projects, and the new text cost nothing on 500-file ones. Run `jk agents` again in each
   wired project.
+Nothing to delete.
+
+- **A rename's mentions in prose are names, not segments of a longer token** (`jk code rename`,
+  MCP `rename`): a mention is the name on its own or qualified (`Inventory.reserve`,
+  `Inventory#reserve`, `Inventory::reserve`, `com.shop.Inventory`); one dotted, dashed, slashed or
+  underscored segment of a longer token is none, so `also="comments"` leaves the configuration key
+  `inventory.reserve.max` in a README as written, the "Left as written" line no longer counts it,
+  and a string literal holding it is not listed in strings. A path to the file the rename moves
+  (a Java type's `src/main/java/shop/Inventory.java`) stays a mention and is rewritten to the new
+  path; a path to another file holding the name is not. 0.73.0 and 0.73.1 have the bug this fixes:
+  they renamed the key with the mention beside it, and any path holding a type's name as a
+  segment, another file's included.
 
 ## 0.73.1
 

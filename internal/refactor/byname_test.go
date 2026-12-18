@@ -144,11 +144,106 @@ func TestProseUses(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var got []string
-			for _, s := range proseUses([]byte(c.body), c.word, c.owner, c.own, c.doc, c.called, []string{"/**", "*", "//"}) {
+			for _, s := range proseUses([]byte(c.body), c.word, c.owner, c.own, c.doc, c.called, []string{"/**", "*", "//"}, nil) {
 				got = append(got, fmt.Sprintf("%d:%d", s.Start.Line, s.Start.Col))
 			}
 			if !slices.Equal(got, c.want) {
 				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// A mention names the declaration: qualified by its type (or a function's package), which may
+// follow its own package's path, or a type's name as a word; never one segment of a longer dotted,
+// dashed, slashed or underscored token (a configuration key, a path, a constant), in a document or
+// in a string alike. A method, a field and a type each.
+func TestMentionIsNoSegment(t *testing.T) {
+	const method, field, typ = "reserve", "limit", "Inventory"
+	cases := []struct {
+		word, owner, text string
+		want              bool
+	}{
+		{method, typ, "Inventory.reserve", true},
+		{method, typ, "Inventory.reserve()", true},
+		{method, typ, "Inventory#reserve(int)", true},
+		{method, typ, "Inventory::reserve", true},
+		{method, typ, "calls `Inventory.reserve` first.", true},
+		{method, typ, "ends with Inventory.reserve.", true},
+		{method, typ, "inventory.reserve", true},
+		{method, typ, "com.shop.Inventory.reserve", true},
+		{method, typ, "com.shop.Inventory#reserve", true},
+		{method, typ, "`inventory.reserve.max` caps a line", false},
+		{method, typ, "Inventory.reserve.max", false},
+		{method, typ, "app.inventory.reserve", false},
+		{method, typ, "Inventory.reserve-timeout", false},
+		{method, typ, "path/Inventory.reserve/x", false},
+		{method, typ, "Inventory.reserved", false},
+		{method, typ, "Inventory::reserve::max", false},
+		{method, typ, "INVENTORY.RESERVE_MAX", false},
+		{method, typ, "Inventory.reserve_max", false},
+		{field, typ, "Inventory.limit", true},
+		{field, typ, "Inventory#limit", true},
+		{field, typ, "inventory.limit.max", false},
+		{field, typ, "app-inventory.limit", false},
+		{field, typ, "Inventory.limits", false},
+		{typ, "", "an Inventory holds stock", true},
+		{typ, "", "`Inventory`", true},
+		{typ, "", "com.shop.Inventory", true},
+		{typ, "", "Inventory.reserve", true},
+		{typ, "", "Inventory::reserve", true},
+		{typ, "", "an InventoryItem", false},
+		{typ, "", "Inventory-service", false},
+		{typ, "", "docs/Inventory/x.md", false},
+		{typ, "", "the Inventory_MAX", false},
+		{typ, "", "shop-Inventory", false},
+	}
+	for _, c := range cases {
+		t.Run(c.word+" in "+c.text, func(t *testing.T) {
+			prose := proseUses([]byte(c.text+"\n"), c.word, c.owner, false, true, false, nil, nil)
+			if got := len(prose) == 1; got != c.want {
+				t.Errorf("in a document: %d mentions, want %v", len(prose), c.want)
+			}
+			strs := stringUses([]byte(`"`+c.text+`"`), c.word, c.owner, c.owner == "", false, nil)
+			got := slices.ContainsFunc(strs, func(u stringUse) bool { return u.qualified || u.bare || c.owner == "" })
+			if got != c.want {
+				t.Errorf("in a string: %v, want %v", strs, c.want)
+			}
+		})
+	}
+}
+
+// A path to the file the rename itself moves (a type's, named after it) is a mention of the type:
+// its whole path or a tail holding the file's base name, with or without the extension, so
+// renaming the name in it writes the file's new path. A path to another file that holds the name
+// is none, and so is the same path when the rename moves no file.
+func TestMentionPathOfMovedFile(t *testing.T) {
+	moved := []string{"src/main/java/shop/Inventory.java"}
+	cases := []struct {
+		text  string
+		moved []string
+		want  bool
+	}{
+		{"src/main/java/shop/Inventory.java", moved, true},
+		{"see `src/main/java/shop/Inventory.java`.", moved, true},
+		{"in shop/Inventory.java.", moved, true},
+		{"./src/main/java/shop/Inventory.java", moved, true},
+		{"src/main/java/shop/Inventory", moved, true},
+		{"src/main/java/other/Inventory.java", moved, false},
+		{"lib/Inventory.java", moved, false},
+		{"docs/Inventory/x.md", moved, false},
+		{"src/main/java/shop/Inventory.java/x", moved, false},
+		{"src/main/java/shop/InventoryTest.java", moved, false},
+		{"src/main/java/shop/Inventory.java", nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.text, func(t *testing.T) {
+			prose := proseUses([]byte(c.text+"\n"), "Inventory", "", false, true, false, nil, c.moved)
+			if got := len(prose) == 1; got != c.want {
+				t.Errorf("in a document: %v, want %v", prose, c.want)
+			}
+			if got := len(stringUses([]byte(`"`+c.text+`"`), "Inventory", "", true, false, c.moved)) == 1; got != c.want {
+				t.Errorf("in a string: %v, want %v", got, c.want)
 			}
 		})
 	}
@@ -202,7 +297,7 @@ func TestStringUses(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var got []string
-			for _, u := range stringUses([]byte(c.body), c.word, c.qual, c.isType, c.own) {
+			for _, u := range stringUses([]byte(c.body), c.word, c.qual, c.isType, c.own, nil) {
 				s := fmt.Sprint(u.at)
 				if u.qualified {
 					s += ":q"

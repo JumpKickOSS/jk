@@ -61,7 +61,14 @@ from the design below:
   `qualifiedBy`), a function's call (`name(…)`) or its package's qualifier (`shop.Reserve`), a
   type's name as a word; a member's name alone never is (it is too often an English word), nor the
   name inside a longer word, nor another name's member (`Journal.post` when `Ledger.post` is
-  renamed). A string's call (`"Reserve(%d) = %v"`) is also a member's use. In a file that declares
+  renamed). A string's call (`"Reserve(%d) = %v"`) is also a member's use. One segment of a longer
+  dotted, dashed, slashed or underscored token is no use (`segment`: the key
+  `inventory.reserve.max`, `reserve-timeout`, `docs/Inventory/x`), except a path to a file the
+  rename itself moves, decided from the plan's moves, not the name (`movedPath`: its whole path or
+  a tail holding its base name, with or without the extension), whose rename writes the file's new
+  path. A path to another file holding the name is untouched, so a README naming
+  `src/main/java/shop/Inventory.java` follows the type's rename and one naming another directory's
+  `Inventory.java` stays as written. In a file that declares
   or uses another declaration of the name, an unqualified spelling is listed only inside a
   declaration whose compiler references use the renamed one and not the other (the test of
   `Inventory.Reserve`, not the one of `DockSchedule.Reserve`). Where a string is comes from the
