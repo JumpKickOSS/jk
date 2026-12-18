@@ -305,7 +305,15 @@ func goBuild(ctx context.Context, dir, goos, goarch, version string, keys, packs
 	}
 	cmd := exec.CommandContext(ctx, "go", append(argv, "-o", out, pkg)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=", "GOAMD64=v1", "GOARM64=v8.0")
+	// PWD names dir as this process spells it: given an environment, os/exec leaves the parent's
+	// PWD, and go then takes its working directory from getcwd, the real path. An overlay's paths
+	// (spelled as the caller spells dir) then name no file go reads where dir is reached through a
+	// link (macOS's /var is /private/var), and the build silently ignores them.
+	pwd := dir
+	if abs, err := filepath.Abs(dir); err == nil {
+		pwd = abs
+	}
+	cmd.Env = append(os.Environ(), "PWD="+pwd, "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=", "GOAMD64=v1", "GOARM64=v8.0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go build %s for %s/%s: %v\n%s", pkg, goos, goarch, err, b)
 	}

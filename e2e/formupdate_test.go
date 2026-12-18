@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -56,6 +57,14 @@ func formUpdateHome(t *testing.T, latest string) (*updateHome, *atomic.Int32) {
 	})
 	if formReleaseErr != nil {
 		t.Fatalf("the form release: %v", formReleaseErr)
+	}
+	// The release's jk must read the form it was built for: unpacked and asked.
+	unpacked := t.TempDir()
+	if out, err := combinedLimited(exec.Command("tar", "-xf", filepath.Join(formReleaseDir, "2.1.0", release.ArchiveName("2.1.0", runtime.GOOS, runtime.GOARCH)), "-C", unpacked), time.Minute); err != nil {
+		t.Fatalf("unpacking the form release: %v\n%s", err, out)
+	}
+	if got := builtForm(t, filepath.Join(unpacked, "bin", exe("jk"))); got != next {
+		t.Fatalf("the form release 2.1.0, built of form %d, reads form %d: its overlay replaced nothing", next, got)
 	}
 	copyTree(t, filepath.Join(formReleaseDir, "2.1.0"), filepath.Join(h.site, "2.1.0"))
 	now := time.Now()

@@ -51,8 +51,56 @@ func formJK(t *testing.T, form, readsSince int) string {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building a jk of form %s: %v\n%s", key, err, b)
 	}
+	if got := builtForm(t, out); got != form {
+		t.Fatalf("the jk built of form %d reads form %d: the overlay %s replaced nothing", form, got, overlay)
+	}
 	formBins[key] = out
 	return out
+}
+
+// builtForm is the project form the jk at path was built with, as jk self status -O jsonl says it,
+// run in a home and user directory of its own (a test release runs only inside the test's
+// temporary directory). A fixture built of another form that says this one is a test that proves
+// nothing; each is held to it right after it is built.
+func builtForm(t *testing.T, path string) int {
+	t.Helper()
+	tmp := t.TempDir()
+	user := filepath.Join(tmp, "user")
+	if err := os.MkdirAll(user, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(path, "self", "status", "-O", "jsonl")
+	cmd.Dir = tmp
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "JK_E2E_TMP=" + tmp, "JK_HOME=" + filepath.Join(tmp, "jkhome"),
+		"HOME=" + user, "USERPROFILE=" + user, "JK_FORGE_CLI=0", "JK_AUTO_UPDATE=0", "NO_COLOR=1"}
+	if v := os.Getenv("SYSTEMROOT"); v != "" {
+		cmd.Env = append(cmd.Env, "SYSTEMROOT="+v)
+	}
+	out, err := combinedLimited(cmd, time.Minute)
+	if err != nil {
+		t.Fatalf("%s self status: %v\n%s", path, err, out)
+	}
+	for _, ev := range events(t, string(out)) {
+		if ev["type"] == "self" {
+			if f, ok := ev["form"].(float64); ok {
+				return int(f)
+			}
+		}
+	}
+	t.Fatalf("%s self status says no form:\n%s", path, out)
+	return 0
+}
+
+// combinedLimited is cmd.CombinedOutput, killed after limit.
+func combinedLimited(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
+	timer := time.AfterFunc(limit, func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+	})
+	defer timer.Stop()
+	cmd.WaitDelay = 5 * time.Second
+	return cmd.CombinedOutput()
 }
 
 // formOverlay is a go build -overlay file replacing internal/release/form.go with one of form and
