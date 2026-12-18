@@ -101,9 +101,16 @@ func (m *Manager) keepHeader() (keepHeader, bool) {
 		Env: hex.EncodeToString(hs[:]), Root: m.cfg.WorkspaceRoot, Out: m.cfg.OutputRoot}, true
 }
 
-// keepName is the file name of a workspace's kept file.
-func keepName(root, out string) string {
-	hs := sha256.Sum256([]byte(root + "\x00" + out))
+// keepName is the file name of a workspace's kept file for jk version: two versions sharing a home
+// (a CI running the release a project's form chose beside the installed one) keep a file each,
+// rather than each ignoring and overwriting the other's (the header refuses another version's). A
+// version's file left behind ages out of the cache directory (pipeline's pruneKept). root and out
+// "" name the shared digest file.
+func keepName(version, root, out string) string {
+	hs := sha256.Sum256([]byte(version + "\x00" + root + "\x00" + out))
+	if root == "" && out == "" {
+		return "shared-" + hex.EncodeToString(hs[:8])
+	}
 	return hex.EncodeToString(hs[:16])
 }
 
@@ -273,7 +280,7 @@ func (m *Manager) keepPlans() {
 	if !ok {
 		return
 	}
-	m.memo.keep = &memoKeep{path: filepath.Join(m.cfg.PlanCacheDir, keepName(h.Root, h.Out)), header: h,
+	m.memo.keep = &memoKeep{path: filepath.Join(m.cfg.PlanCacheDir, keepName(h.Version, h.Root, h.Out)), header: h,
 		live: m.liveDescs, after: time.AfterFunc, delay: keepDelay}
 }
 

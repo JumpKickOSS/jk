@@ -169,8 +169,9 @@ keeps the wiring `jk agents` wrote until `jk agents` runs again. In agent mode (
 carries the line (`notice: …`), since the agent is who commits the files; `-O jsonl`, the details
 and `jk-results.md` keep it as a diagnostic.
 
-**Caches** need nothing: every cache jk keeps lives in the home and is keyed by the version and
-inputs that made it; `target/` holds build outputs that actions rebuild.
+**Caches** need nothing: every cache jk keeps lives in the home and is keyed by the inputs that
+made it, a format it does not read is ignored and rebuilt ("Two versions on one home" below), and
+`target/` holds build outputs that actions rebuild.
 
 **What a person wrote** (a `jk.toml` key renamed in a release) is never rewritten: it stays the
 plain error naming the fix (`docs/manifest.md`).
@@ -258,8 +259,10 @@ failed runs the release that reads `L` instead:
    `L`, not withdrawn, that verifies with its recorded form the index's. With no verified index at
    all nothing can be known withdrawn or even released, so only an installed version that verifies
    (it was put there by the installer or a choice, with its signed `SHA256SUMS`) and whose recorded
-   form is `L` runs, and the notice says so: `(no release index here: whether it was withdrawn is
-   not checked)`. None: the frozen refusal (errors 3 and 4), naming the pick when the index has one
+   form is `L` runs. Whenever a choice ran without verifying the index itself in this invocation
+   (within the rate limit, offline, the off switch, the site unreachable), the notice says when the
+   home last did: `; withdrawals last checked 2026-12-18 14:02` (local time, the kept copy's write,
+   renewed at every verified fetch), or `never` when no verified index is kept. None: the frozen refusal (errors 3 and 4), naming the pick when the index has one
    (`(jk 0.75.2 reads form 1)`), or a failed fetch said as such.
 6. **The run.** `<home>/versions/<v>/bin/jk` with the same arguments (`jkx …` as `jk tool run
    …`, since a version's `bin` holds `jk` alone), through the older jk's run again (`c.rerun`:
@@ -275,8 +278,9 @@ failed runs the release that reads `L` instead:
 "ran": on Unix the chosen jk replaces the process, so the line can only come before. A download
 says once on stderr `jk-lock.toml is at form 1: fetching the jk that reads it` (a hint). Under `-O
 jsonl` stderr stays empty and stdout holds the notice as a `diagnostic` record and a
-`form-release` record: `file`, `form`, `version`, `installed`, `fetched` (downloaded for this run)
-and `withdrawalChecked`. The older jk's update says the same to agents in a `form-update` record
+`form-release` record: `file`, `form`, `version`, `installed`, `fetched` (downloaded for this run),
+`withdrawalsCheckedNow` (this run verified the index) and `withdrawalsLastChecked` (RFC 3339, when it
+did not; empty: never). The older jk's update says the same to agents in a `form-update` record
 (`file`, `form`, `from`, `to`) before its run again, whose `self-updated` record follows.
 
 **The daemon.** The chosen jk is a client like any: it dials the home's daemon with its own
@@ -293,6 +297,27 @@ never `Eligible` (not the current version), so it never updates or cleans the ho
 keeps its version from the cleanup while it runs. A chosen release of a newer form re-applies the
 home's user-level agent wiring once (as any daemon of a newer form does): a write to the home, not
 to a tracked file.
+
+**Two versions on one home.** What each store does when a jk meets what a newer or older jk wrote
+there (read at `ae5716d7`). Refuse and rebuild: action records (`internal/action/record.go`
+`Format`; the key now names the record format, so versions of different formats never meet each
+other's keys, and versions of one format share hits by the pack's own key version, not jk's);
+graph fragments and snapshots (magic and layout checked, keys carry the extractor version,
+anything that fails to decode is extracted again); the daemon (version skew drains it, above).
+Ignore and rebuild: the plan cache and digest memo (header names the build and version; the file
+name now does too, `pack.keepName`, so two versions keep one each instead of overwriting each
+other at every switch); the catalog cache; a toolchain install whose marker it does not read (now
+taken out of the way and installed again, `toolchain.store.place`; before, the rename onto it
+failed the install). Ignore: the CAS (content-addressed, read by digest); `config.toml` (an unknown
+key is reported and skipped; no jk writes it); own-writes and `children/` (unknown lines skipped).
+Additive by rule, read leniently: the journal (`journal/model.go`). Lossy but harmless:
+`memory.json` (each version writes back only the fields it knows; the other's samples are lost
+and its leases fall back to the default). Neither version ever misreads the other's data into a
+wrong answer. Open (tickets): the CAS prune keeps only the roots the pruning version knows, so a
+blob root a newer jk adds goes after the grace period when an older jk prunes (a miss, not a
+corruption, while every reader treats a missing blob as one); a journal record whose field
+changed type fails `jk results N` for that run (the format is additive by rule, so none does);
+`memory.json` loses the other version's samples (above).
 
 **Retention.** Each choice writes `<home>/versions/<v>/selected` (its time). The cleanup keeps a
 version selected within 14 days (`selected <date>` in `jk self status`, `selected` in its `-O
@@ -320,8 +345,10 @@ never a version, site or key. What a repository can do with that, stated plainly
   takes two weeks after the form is superseded. A security withdrawal ignores that window, and
   withdrawal (with a successor) is the control for a flawed release: a withdrawn release is never
   chosen.
-- It can force the no-fetch path through its own offline setting; jk then runs only what is
-  installed, or refuses.
+- It can force the no-fetch path through its own offline setting (`[config] offline`, honoured):
+  jk then runs only what is installed, or refuses, and goes by the withdrawals the home last
+  verified. A repository can thereby keep CI on what the home last knew: a release withdrawn since
+  that check still runs there. The notice says so each time (`withdrawals last checked <when>`).
 - The binary run is one a signed `release` line names and the signed `SHA256SUMS` vouches for,
   verified (with its recorded form) before each run; the kept index is verified at each read.
 
@@ -332,9 +359,10 @@ or none of it; never restore part of a home over another.
 
 **Not covered.** Homebrew and Scoop installs (not in a home: they cannot choose, JK-PF6R9). A
 group root's member of a form this jk does not read is not chosen for inside the group's run: in
-CI and with the off switch it fails with `… run the command in the member itself (jk -C <member>
-...), where jk runs the release that reads it`, which is true there (the member's own run makes
-the choice); elsewhere with the error it had.
+CI and with the off switch it fails with `… run the command in the member itself (jk -C charlie
+...), where jk runs the release that reads it`, naming the member as `-C` takes it from where the
+person stands (relative to the working directory inside it, else absolute), which is true there
+(the member's own run makes the choice); elsewhere with the error it had.
 
 ## Group roots
 
@@ -366,7 +394,10 @@ needs the network: a lock that parses is written back as it is, with the form li
   agent is newly wired. Commands that run no job (`jk status`, `jk code …`) in a project with a
   lock leave both to the next job.
 - **The home**: the first daemon rewrites the user-level wiring of `jk agents -g`, silently, and
-  `agents.json` gains `"form": 1`. `~/.jk/agent-hook/` (0.73.0's) is left; delete it.
+  `agents.json` gains `"form": 1`. `~/.jk/agent-hook/` (0.73.0's) is left; delete it. A version
+  under `versions/` an earlier jk or installer unpacked records no `FORM` in `INSTALLED` and no
+  longer verifies (a rollback to it, or choosing it, is refused with its directory): run the
+  installer again, or delete `~/.jk`. The action cache starts cold once.
 
 - **A CI**: nothing to change or migrate. Until the rewritten files are committed the lock has no
   form line, which every jk reads as it is; after, a CI whose installed jk does not read the

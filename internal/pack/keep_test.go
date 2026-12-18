@@ -69,7 +69,7 @@ func TestRestartedManagerIsShutDownAtTheEnd(t *testing.T) {
 }
 
 func (w *ws) planFile() string {
-	return filepath.Join(w.cfg.PlanCacheDir, keepName(w.cfg.WorkspaceRoot, w.m.cfg.OutputRoot))
+	return filepath.Join(w.cfg.PlanCacheDir, keepName(w.m.cfg.JkdVersion, w.cfg.WorkspaceRoot, w.m.cfg.OutputRoot))
 }
 
 const keptDecl = `{"files":[{"path":"jk.toml"},{"path":"jk-lock.toml","base":"workspace"}]}`
@@ -352,7 +352,7 @@ func TestDigestMemoKeptAcrossDaemons(t *testing.T) {
 			}
 		}, true, false, false, false},
 		{"the digest file is damaged", func(t *testing.T, w *ws, _ string) {
-			p := filepath.Join(w.cfg.DigestDir, keepName(w.cfg.WorkspaceRoot, w.m.cfg.OutputRoot))
+			p := filepath.Join(w.cfg.DigestDir, keepName(w.m.cfg.JkdVersion, w.cfg.WorkspaceRoot, w.m.cfg.OutputRoot))
 			b, err := os.ReadFile(p)
 			if err != nil {
 				t.Fatal(err)
@@ -561,5 +561,26 @@ func TestDigestFileChunks(t *testing.T) {
 	}
 	if got, want := remembered.Load(), int64(keepChunk*3+10); got != want {
 		t.Fatalf("remembered %d, want %d", got, want)
+	}
+}
+
+// Two jk versions sharing a home keep a plan cache and digest files each: no name is shared
+// between versions, nor between a workspace's file and the shared one.
+func TestKeepNamePerVersion(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		a, b [3]string
+	}{
+		{"another version, one workspace", [3]string{"0.74.0", "/w", "/o"}, [3]string{"0.75.0", "/w", "/o"}},
+		{"another version, shared", [3]string{"0.74.0", "", ""}, [3]string{"0.75.0", "", ""}},
+		{"one version, another workspace", [3]string{"0.74.0", "/w", "/o"}, [3]string{"0.74.0", "/v", "/o"}},
+		{"one version, workspace and shared", [3]string{"0.74.0", "/w", "/o"}, [3]string{"0.74.0", "", ""}},
+	} {
+		if keepName(c.a[0], c.a[1], c.a[2]) == keepName(c.b[0], c.b[1], c.b[2]) {
+			t.Errorf("%s: one name", c.name)
+		}
+	}
+	if keepName("0.74.0", "/w", "/o") != keepName("0.74.0", "/w", "/o") {
+		t.Error("a name moved between calls")
 	}
 }

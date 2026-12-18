@@ -234,7 +234,8 @@ func (st *store) newStage(kind, id string) (string, error) {
 
 // place renames a finished tree into its install name. When the name is taken by a complete
 // install (another process won), that install stands and the tree is discarded; an empty directory
-// in the way is removed first.
+// in the way is removed first, and a tree whose marker this jk does not read (another jk's format,
+// or damaged: no install to it) is taken out of the way as an install is removed.
 func (st *store) place(tree, kind, id string) error {
 	if _, err := st.mkdir(kind); err != nil {
 		return err
@@ -242,6 +243,12 @@ func (st *store) place(tree, kind, id string) error {
 	target := st.dir(kind, id)
 	if fi, err := os.Lstat(target); err == nil && fi.IsDir() {
 		_ = os.Remove(target) // only succeeds when empty
+	}
+	if _, err := os.Lstat(target); err == nil && st.marker(kind, id) == nil {
+		if err := st.remove(kind, id); err != nil {
+			removeTree(tree)
+			return fmt.Errorf("toolchain: install %s: a tree this jk does not read is in the way: %w", target, err)
+		}
 	}
 	// The marker makes the tree believed after the rename: its bytes must be durable first.
 	if err := st.sync(tree); err != nil {

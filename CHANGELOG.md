@@ -13,7 +13,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **In CI the project chooses the jk.** With `CI` set, a project whose form the installed jk does
   not read as it is runs the newest release that does, from the signed release index, fetched
   beside the installed one (which stays current), with one line saying which; a retired form fails
-  with `run jk locally and commit the regenerated files`. Nothing to migrate.
+  with `run jk locally and commit the regenerated files`. A version an earlier jk or installer put
+  in the home records no `FORM` and no longer verifies: run the installer again (or delete
+  `~/.jk`). The action cache starts cold once (its keys now name the record format).
 - **A Go package that passed is never cut as hung.** Its bound ends at go's `ok`/`FAIL` line, a
   binary already gone gets a grace for its result, and a cut that loses the race to a pass is void.
 - **A build after a workspace's pack manager was replaced no longer fails with "worker pool is

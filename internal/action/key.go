@@ -146,7 +146,7 @@ const EnvUnset = "unset"
 //
 // Canonical material, in this order, one escaped token per line:
 //
-//	jk-action-key 1
+//	jk-action-key 1 record <Format>    the record format, so a jk of another never meets these keys
 //	task=<task>                         when set
 //	kind=<kind>
 //	producer=<producer>
@@ -335,7 +335,10 @@ func (b *KeyBuilder) Build() (Spec, error) {
 	s.Wall = -1
 	s.Inputs = map[string]string{}
 	s.Env = map[string]string{}
-	lines := []string{"jk-action-key 1"}
+	// The record format keys too: two jk versions of different formats sharing one home (a CI
+	// running the release a project's form chose beside the installed one) each find only records
+	// they read, instead of discarding the other's and rebuilding in turn.
+	lines := []string{"jk-action-key 1 record " + strconv.Itoa(Format)}
 	add := func(name, value string) { lines = append(lines, name+"="+value) }
 	if s.Task != "" {
 		add("task", escape(s.Task))

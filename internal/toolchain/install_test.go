@@ -586,3 +586,29 @@ func TestPlainHTTPNeedsSomethingToVouch(t *testing.T) {
 		t.Fatalf("the entry's own sha256 vouches: %v", err)
 	}
 }
+
+// An install whose marker this jk does not read (another jk's format sharing the home, or a
+// damaged one) is no install: the next install takes its place instead of failing on it.
+func TestInstallOverAMarkerItDoesNotRead(t *testing.T) {
+	for _, marker := range []string{`{"kind": 7}`, "not json", `{"kind":"tool","identity":"9.9.9"}`} {
+		srv := newServer(t)
+		data := toolArchive(t, "1.0.0")
+		url := srv.put("/tool-1.0.0.tar.gz", data)
+		s, _ := newSvc(t, linuxAMD, nil)
+		old := filepath.Join(s.Root(), "tool", "1.0.0")
+		if err := os.MkdirAll(filepath.Join(old, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(old, markerName), []byte(marker), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e := Entry{Version: "1.0.0", Platform: linuxAMD, URL: url, SHA256: sha(data), Archive: ArchiveTarGz, StripComponents: 1}
+		inst, err := s.Install(context.Background(), "tool", e, InstallOptions{})
+		if err != nil {
+			t.Fatalf("marker %q: %v", marker, err)
+		}
+		if got := readAll(t, filepath.Join(inst.Home, "bin", "tool")); got != "tool 1.0.0" {
+			t.Fatalf("marker %q: %s", marker, got)
+		}
+	}
+}

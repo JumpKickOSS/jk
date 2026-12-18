@@ -106,8 +106,8 @@ func (m *Manager) keepDigests() {
 	shared := h
 	shared.Root, shared.Out = "", ""
 	m.digestShards = []*digestShard{
-		shardFor(filepath.Join(m.cfg.DigestDir, keepName(h.Root, h.Out)), h),
-		shardFor(filepath.Join(m.cfg.DigestDir, "shared"), shared),
+		shardFor(filepath.Join(m.cfg.DigestDir, keepName(h.Version, h.Root, h.Out)), h),
+		shardFor(filepath.Join(m.cfg.DigestDir, keepName(h.Version, "", "")), shared),
 	}
 }
 

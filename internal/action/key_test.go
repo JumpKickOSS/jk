@@ -1,6 +1,7 @@
 package action
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,7 +90,7 @@ func TestKeyIsDeterministicAndOrderFreeForSets(t *testing.T) {
 func TestKeyGolden(t *testing.T) {
 	s := mustBuild(t, baseKey().Toolchain(jdk25).Input("source", "a.txt", cas.Sum([]byte("a"))).Args("-x"))
 	want := strings.Join([]string{
-		"jk-action-key 1",
+		"jk-action-key 1 record " + strconv.Itoa(Format),
 		"task=package-jar@0123456789ab",
 		"kind=package%3Ajar",
 		"producer=jk/1+abc",
@@ -100,7 +101,7 @@ func TestKeyGolden(t *testing.T) {
 	if got := strings.Join(s.Material, "\n"); got != want {
 		t.Fatalf("material:\n%s\nwant:\n%s", got, want)
 	}
-	const wantKey = "77f0bc9e6fbce085b3646faffe6c7f12a2d8fe1e281f0eff29af9b0ee8949b20"
+	const wantKey = "9ef6a32bcf31682c51204635f040149c9608d01eb8a89a1360eaf616ebe64e9e"
 	if s.Key.String() != wantKey {
 		t.Fatalf("golden key moved: %s", s.Key)
 	}
