@@ -1,0 +1,721 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/workspace"
+)
+
+// The project form's reproductions (docs/design/project-form.md): each case drives real binaries
+// of more than one form. formJK builds jk with release.Form and release.ReadsSince replaced (a
+// go build -overlay of internal/release/form.go) and its own version, so the older and newer
+// cases run for real.
+
+var (
+	formBinsMu sync.Mutex
+	formBins   = map[string]string{}
+)
+
+// formJK is a jk of form and readsSince, built once per test binary beside the tested one.
+func formJK(t *testing.T, form, readsSince int) string {
+	t.Helper()
+	key := fmt.Sprintf("%d-%d", form, readsSince)
+	overlay := formOverlay(t, form, readsSince)
+	formBinsMu.Lock()
+	defer formBinsMu.Unlock()
+	if b, ok := formBins[key]; ok {
+		return b
+	}
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(filepath.Dir(overlay), exe("jk"))
+	cmd := exec.Command("go", "build", "-overlay", overlay, "-ldflags", "-X main.version=0.0.0-form"+key, "-o", out, "./cmd/jk")
+	cmd.Dir = root
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building a jk of form %s: %v\n%s", key, err, b)
+	}
+	formBins[key] = out
+	return out
+}
+
+// formOverlay is a go build -overlay file replacing internal/release/form.go with one of form and
+// readsSince (written once per test binary, beside the binaries).
+func formOverlay(t *testing.T, form, readsSince int) string {
+	t.Helper()
+	key := fmt.Sprintf("%d-%d", form, readsSince)
+	dir := filepath.Join(bin, "form-"+key)
+	overlay := filepath.Join(dir, "overlay.json")
+	formBinsMu.Lock()
+	defer formBinsMu.Unlock()
+	if fileExists(overlay) {
+		return overlay
+	}
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(filepath.Join(root, "internal", "release", "form.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := regexp.MustCompile(`(?m)^const Form = \d+$`).ReplaceAllString(string(src), "const Form = "+strconv.Itoa(form))
+	text = regexp.MustCompile(`(?m)^const ReadsSince = \d+$`).ReplaceAllString(text, "const ReadsSince = "+strconv.Itoa(readsSince))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	replaced := filepath.Join(dir, "form.go")
+	if err := os.WriteFile(replaced, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]map[string]string{"Replace": {filepath.Join(root, "internal", "release", "form.go"): replaced}})
+	if err := os.WriteFile(overlay, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return overlay
+}
+
+// with runs the jk at exe in dir with extra variables.
+func (e *env) with(exe, dir string, extra []string, args ...string) result {
+	e.t.Helper()
+	return e.run(dir, extra, exe, args...)
+}
+
+// formRepo is a fixture in a committed git repository.
+func formRepo(t *testing.T, git, name string) string {
+	t.Helper()
+	dir := fixture(t, name)
+	formGit(t, git, dir, "init", "-q")
+	formGit(t, git, dir, "add", "-A")
+	formGit(t, git, dir, "commit", "-q", "-m", "fixture")
+	return dir
+}
+
+func gitOrSkip(t *testing.T) string {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git on PATH")
+	}
+	return git
+}
+
+func status(t *testing.T, git, dir string) string {
+	t.Helper()
+	return formGit(t, git, dir, "status", "--porcelain", "--untracked-files=all")
+}
+
+func commitAll(t *testing.T, git, dir, msg string) {
+	t.Helper()
+	formGit(t, git, dir, "add", "-A")
+	formGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", msg)
+}
+
+// Where jk may not write (CI, JK_AUTO_UPDATE=0, auto-update = false in the home's config.toml) a
+// build writes nothing; on a developer's machine the first build writes the lock; a jk of the next
+// form brings a lock of this form to its own, in each output mode, with one notice (t1-t4).
+func TestFormReviewWrites(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := formRepo(t, git, "duo")
+	cfg := filepath.Join(e.home, "config.toml")
+	for _, c := range []struct {
+		name   string
+		extra  []string
+		config string
+	}{{"CI", []string{"CI=true"}, ""}, {"JK_AUTO_UPDATE=0", []string{"JK_AUTO_UPDATE=0"}, ""}, {"config", nil, "[config]\nauto-update = false\n"}} {
+		if c.config != "" {
+			write(t, cfg, c.config)
+		}
+		if r := e.runEnv(dir, c.extra, "-u", "build"); r.code != 0 {
+			t.Fatalf("%s: build: %s", c.name, r)
+		}
+		if st := status(t, git, dir); st != "" {
+			t.Fatalf("%s: the build wrote:\n%s", c.name, st)
+		}
+		os.Remove(cfg)
+	}
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	if form, _, _ := workspace.ReadForm(filepath.Join(dir, workspace.LockName)); form != release.Form {
+		t.Fatalf("first lock at form %d", form)
+	}
+	commitAll(t, git, dir, "lock")
+	notice := "rewrote jk-lock.toml for form " + strconv.Itoa(release.Form+1)
+	for _, mode := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"plain", []string{"--no-ansi", "build"}, "notice: "},
+		{"quiet", []string{"-q", "build"}, "notice: "},
+		{"color", []string{"--color", "always", "build"}, ""},
+		{"jsonl", []string{"-O", "jsonl", "build"}, `"code":"core:form"`},
+		{"agent", []string{"-a", "build"}, "notice: "},
+	} {
+		r := e.with(jk2, dir, nil, mode.args...)
+		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, notice) != 1 || !strings.Contains(out, mode.want) {
+			t.Errorf("%s: want one %q (with %q): %s", mode.name, notice, mode.want, r)
+		}
+		if form, _, _ := workspace.ReadForm(filepath.Join(dir, workspace.LockName)); form != release.Form+1 {
+			t.Errorf("%s: the lock is at form %d", mode.name, form)
+		}
+		if mode.name == "jsonl" && r.stderr != "" {
+			t.Errorf("-O jsonl wrote to stderr: %s", r.stderr)
+		}
+		formGit(t, git, dir, "checkout", "-q", "--", workspace.LockName)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "target", "jk-results.md")); err == nil && !strings.Contains(string(b), "rewrote") {
+		t.Logf("jk-results.md does not name the form move:\n%s", b)
+	}
+	e.jk(dir, "daemon", "stop")
+	e.with(jk2, dir, nil, "daemon", "stop")
+}
+
+// An older jk meeting a newer form: where jk may not write or fetch it fetches nothing and says
+// why; elsewhere it tries to update (here it cannot: this jk is not installed in the home, and the
+// site the environment names is never asked, TestFormUpdatesThroughTheBackgroundUpdate updates
+// for real) and says so; a re-run
+// mark of another form does not stop it; no verb changes the tree, and nothing is installed
+// (t6).
+func TestFormReviewNewerNeverFetchesFrozen(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := formRepo(t, git, "duo")
+	if r := e.with(jk2, dir, nil, "-u", "build"); r.code != 0 {
+		t.Fatalf("jk2 build: %s", r)
+	}
+	e.with(jk2, dir, nil, "daemon", "stop")
+	commitAll(t, git, dir, "form 2")
+	var asked atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		http.NotFound(w, nil)
+	}))
+	defer site.Close()
+	unreachable := "JK_RELEASES_URL=" + site.URL
+	for _, c := range []struct {
+		name  string
+		extra []string
+		want  string
+	}{
+		{"dev", []string{unreachable}, "updating jk failed: not run from a home's bin"},
+		{"CI", []string{unreachable, "CI=true"}, "jk fetches no release by itself here: CI=true"},
+		{"off", []string{unreachable, "JK_AUTO_UPDATE=0"}, "auto-update is off (JK_AUTO_UPDATE)"},
+		{"another form's re-run mark", []string{unreachable, "JK_FORM_RERUN=1"}, "updating jk failed"},
+	} {
+		r := e.runEnv(dir, c.extra, "-u", "build")
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, c.want) {
+			t.Errorf("%s: want %q: %s", c.name, c.want, r)
+		}
+	}
+	for _, v := range [][]string{{"status"}, {"history"}, {"config", "list"}, {"env"}, {"results"}, {"lock"}, {"toolchain", "list"}} {
+		r := e.runEnv(dir, []string{unreachable, "CI=true"}, append([]string{"-u"}, v...)...)
+		if r.code == 0 && v[0] == "lock" {
+			t.Errorf("jk %v on a newer form succeeded: %s", v, r)
+		}
+	}
+	r := e.runEnv(dir, []string{unreachable, "CI=true"}, "-O", "jsonl", "build")
+	if r.code == 0 || r.stderr != "" || !strings.Contains(r.stdout, `"severity":"error"`) || !strings.Contains(r.stdout, `"code":"core:form"`) {
+		t.Errorf("-O jsonl: %s", r)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Errorf("the tree changed:\n%s", st)
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the site JK_RELEASES_URL names was asked %d times: a form's update reads only the home's", n)
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "bin")); err == nil {
+		t.Errorf("a release was installed into the home")
+	}
+}
+
+// Where jk may not write, a jk of the next form runs a build from a lock of this form as it is,
+// with an info fact and no write, and a command whose purpose is the write (jk lock) writes; a jk
+// whose oldest read form is past the lock's refuses the build there, naming jk lock, and brings
+// the lock to its form (resolving it anew) where it may write (t7, rule C).
+func TestFormReviewFrozenOlder(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := formRepo(t, git, "duo")
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	e.jk(dir, "daemon", "stop")
+	commitAll(t, git, dir, "form 1")
+	lock := filepath.Join(dir, workspace.LockName)
+	for _, c := range []struct {
+		name  string
+		extra []string
+		cause string
+	}{{"CI", []string{"CI=true"}, "CI=true"}, {"off", []string{"JK_AUTO_UPDATE=0"}, "auto-update is off (JK_AUTO_UPDATE)"}} {
+		r := e.with(jk2, dir, c.extra, "-u", "-O", "jsonl", "build")
+		if r.code != 0 || !strings.Contains(r.stdout, "is at form "+strconv.Itoa(release.Form)+"; jk reads it as it is and writes nothing by itself here: "+c.cause) {
+			t.Errorf("%s: build: %s", c.name, r)
+		}
+		if st := status(t, git, dir); st != "" {
+			t.Errorf("%s: the build wrote:\n%s", c.name, st)
+		}
+		r = e.with(jk2, dir, c.extra, "-u", "lock")
+		if form, _, _ := workspace.ReadForm(lock); r.code != 0 || form != release.Form+1 {
+			t.Errorf("%s: jk lock (form %d): %s", c.name, form, r)
+		}
+		formGit(t, git, dir, "checkout", "-q", "--", workspace.LockName)
+	}
+	e.with(jk2, dir, nil, "daemon", "stop")
+
+	jk2s := formJK(t, release.Form+1, release.Form+1)
+	r := e.with(jk2s, dir, []string{"CI=true"}, "-u", "build")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "older than any this jk") || !strings.Contains(r.stdout+r.stderr, "Run jk lock") ||
+		!strings.Contains(r.stdout+r.stderr, "here: CI=true") {
+		t.Errorf("a stale lock on CI: %s", r)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Errorf("a refused build wrote:\n%s", st)
+	}
+	r = e.with(jk2s, dir, nil, "-u", "build")
+	if form, _, _ := workspace.ReadForm(lock); r.code != 0 || form != release.Form+1 || !strings.Contains(r.stdout+r.stderr, "rewrote jk-lock.toml for form") {
+		t.Errorf("a stale lock off CI (form %d): %s", form, r)
+	}
+	e.with(jk2s, dir, nil, "daemon", "stop")
+}
+
+// A wired repository with no jk.toml (go.mod alone), wired for Claude Code only, an earlier
+// form's marker, a person's own edits, a deleted settings file and a .vscode directory a teammate
+// added: no command writes into it, not this jk's and not the next form's, frozen or not (item 7).
+// Given a jk.toml, the job that writes the lock regenerates only what holds jk's entry: the
+// section, and .mcp.json with the person's server kept; the deleted file stays deleted and no file
+// appears for another agent, until jk agents writes it. A read-only AGENTS.md is left alone, with
+// one warning naming it on each job (t8, t13).
+func TestFormReviewWiringOnlyJks(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	jk := filepath.Join(bin, exe("jk"))
+	dir := fixture(t, "tiny")
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil { // the project uses Claude Code
+		t.Fatal(err)
+	}
+	formGit(t, git, dir, "init", "-q")
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	for _, f := range []string{".mcp.json", ".claude/settings.json"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Fatalf("Claude Code was not wired: %v", err)
+		}
+	}
+	e.jk(dir, "daemon", "stop")
+	commitAll(t, git, dir, "wired")
+	guide := filepath.Join(dir, agents.GuideFile)
+	b, _ := os.ReadFile(guide)
+	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1)+"my own note outside\n")
+	mcp, _ := os.ReadFile(filepath.Join(dir, ".mcp.json"))
+	write(t, filepath.Join(dir, ".mcp.json"), strings.Replace(string(mcp), `"mcpServers": {`, `"mcpServers": {"other": {"command": "x"},`, 1))
+	write(t, filepath.Join(dir, ".vscode", "settings.json"), "{}\n")
+	if err := os.Remove(filepath.Join(dir, ".claude", "settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, git, dir, "older form and a person's edits")
+
+	for _, c := range []struct {
+		name   string
+		exe    string
+		extra  []string
+		config string
+		args   []string
+	}{
+		{"status", jk, nil, "", []string{"-u", "status"}},
+		{"build", jk, nil, "", []string{"-u", "build"}},
+		{"-O jsonl build", jk, nil, "", []string{"-u", "-O", "jsonl", "build"}},
+		{"the next form's build", jk2, nil, "", []string{"-u", "build"}},
+		{"CI", jk, []string{"CI=true"}, "", []string{"-u", "build"}},
+		{"off", jk, []string{"JK_AUTO_UPDATE=0"}, "", []string{"-u", "status"}},
+		{"config", jk, nil, "[config]\nauto-update = false\n", []string{"-u", "status"}},
+	} {
+		if c.config != "" {
+			write(t, filepath.Join(e.home, "config.toml"), c.config)
+		}
+		r := e.with(c.exe, dir, c.extra, c.args...)
+		os.Remove(filepath.Join(e.home, "config.toml"))
+		if st := status(t, git, dir); st != "" || strings.Contains(r.stdout+r.stderr, "rewrote") {
+			t.Errorf("%s: wrote into a repository with no jk.toml:\n%s%s", c.name, st, r)
+		}
+	}
+	e.with(jk2, dir, nil, "daemon", "stop")
+	e.timeout = 20 * time.Second
+	e.runEnv(dir, nil, "mcp")
+	e.timeout = 0
+	if st := status(t, git, dir); st != "" {
+		t.Errorf("jk mcp changed the tree:\n%s", st)
+	}
+
+	write(t, filepath.Join(dir, "jk.toml"), "")
+	commitAll(t, git, dir, "a jk.toml")
+	// A read-only AGENTS.md: one warning naming it on each job, nothing written.
+	if err := os.Chmod(guide, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if fh, err := os.OpenFile(guide, os.O_WRONLY, 0); err == nil {
+		fh.Close() // root ignores the mode
+	} else {
+		for range 2 {
+			r := e.jk(dir, "-u", "--no-ansi", "build")
+			if out := r.stdout + r.stderr; strings.Count(out, "AGENTS.md cannot be written") != 1 || !strings.Contains(out, "warning: ") {
+				t.Errorf("read-only AGENTS.md: %s", r)
+			}
+			if st := status(t, git, dir); st != "" {
+				t.Errorf("a read-only AGENTS.md: the tree changed:\n%s", st)
+			}
+		}
+	}
+	if err := os.Chmod(guide, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	r := e.jk(dir, "-u", "-O", "jsonl", "build")
+	if !strings.Contains(r.stdout, `"code":"core:form"`) || r.stderr != "" {
+		t.Errorf("-O jsonl build: %s", r)
+	}
+	st := status(t, git, dir)
+	for _, want := range []string{"AGENTS.md", "jk-lock.toml"} {
+		if !strings.Contains(st, want) {
+			t.Errorf("%s was not written:\n%s", want, st)
+		}
+	}
+	for _, not := range []string{".claude", ".vscode", ".cursor", ".gemini", ".mcp.json"} {
+		if strings.Contains(st, not) {
+			t.Errorf("%s was written:\n%s", not, st)
+		}
+	}
+	b, _ = os.ReadFile(guide)
+	if form, _ := agents.GuideForm(string(b)); form != release.Form || !strings.Contains(string(b), "my own note outside") {
+		t.Errorf("AGENTS.md:\n%s", b)
+	}
+	if mcp, _ := os.ReadFile(filepath.Join(dir, ".mcp.json")); !strings.Contains(string(mcp), `"other"`) {
+		t.Errorf(".mcp.json lost the person's server:\n%s", mcp)
+	}
+	if r := e.jk(dir, "-u", "build"); strings.Contains(r.stdout+r.stderr, "rewrote") {
+		t.Errorf("a second command rewrote again: %s", r)
+	}
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "settings.json")); err != nil {
+		t.Errorf("jk agents did not write the deleted file again: %v", err)
+	}
+}
+
+// Odd form lines (t11): one past the first KiB, CRLF line ends, a quoted, zero, or non-numeric
+// value, a key named form inside a table: a jk of this form never writes a lower form over a
+// higher one, and never rewrites a lock it does not read.
+func TestFormReviewOddFormLines(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	dir := formRepo(t, git, "duo")
+	lock := filepath.Join(dir, workspace.LockName)
+	pad := strings.Repeat("# padding line xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", 25)
+	next := strconv.Itoa(release.Form + 1)
+	for _, c := range []struct {
+		name, text string
+		refused    bool
+	}{
+		{"past the first KiB", "# h\n" + pad + "form = " + next + "\n", true},
+		{"CRLF, newer", "# h\r\nform = " + next + "\r\n", true},
+		{"CRLF, this form", "# h\r\nform = " + strconv.Itoa(release.Form) + "\r\n", false},
+		{"quoted", "# h\nform = \"" + next + "\"\n", false},
+		{"zero", "# h\nform = 0\n", false},
+		{"garbage", "# h\nform = abc\n", false},
+		{"in a table", "# h\n\n[inputs]\nform = " + next + "\n", false},
+	} {
+		write(t, lock, c.text)
+		commitAll(t, git, dir, c.name)
+		r := e.jk(dir, "-u", "build")
+		if c.refused && r.code == 0 {
+			t.Errorf("%s: a newer form built: %s", c.name, r)
+		}
+		if got, _ := os.ReadFile(lock); string(got) != c.text {
+			if form, _, _ := workspace.ReadForm(lock); c.refused || form < release.Form+1 && strings.Contains(c.text, "form = "+next) {
+				t.Errorf("%s: the lock was rewritten:\n%s", c.name, got)
+			}
+		}
+		formGit(t, git, dir, "checkout", "-q", "--", ".")
+	}
+}
+
+// The IDE sync never writes the form (t15): under CI it writes no lock into a workspace that has
+// none, and leaves a lock without a form as it is.
+func TestFormReviewIdeWritesNoForm(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	dir := formRepo(t, git, "duo")
+	lock := filepath.Join(dir, workspace.LockName)
+	for _, extra := range [][]string{{"CI=true"}, {"JK_AUTO_UPDATE=0"}, nil} {
+		e.runEnv(dir, extra, "-u", "sync")
+		if _, err := os.Stat(lock); err == nil {
+			b, _ := os.ReadFile(lock)
+			t.Errorf("%v: jk sync wrote a lock:\n%s", extra, b)
+			os.Remove(lock)
+		}
+	}
+	write(t, lock, "# x\n")
+	e.runEnv(dir, []string{"CI=true"}, "-u", "sync")
+	e.runEnv(dir, nil, "-u", "sync")
+	if b, _ := os.ReadFile(lock); string(b) != "# x\n" {
+		t.Errorf("jk sync stamped the lock:\n%s", b)
+	}
+}
+
+// A 0.73-like project (no form line, an AGENTS.md marker without one, .mcp.json gone, which stays
+// gone): jk sync
+// changes nothing of the record, the next build brings the lock and the wiring to this form
+// together on one notice line, the one after it says nothing (t5, t16).
+func TestFormReviewSyncThenBuild(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	dir := formRepo(t, git, "duo")
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	refreshesSettled(t, e)
+	lock, guide := filepath.Join(dir, workspace.LockName), filepath.Join(dir, agents.GuideFile)
+	held, _ := os.ReadFile(lock)
+	write(t, lock, strings.Replace(string(held), "form = "+strconv.Itoa(release.Form)+"\n", "", 1))
+	b, _ := os.ReadFile(guide)
+	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1))
+	if err := os.Remove(filepath.Join(dir, ".mcp.json")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, git, dir, "as 0.73 left it")
+	e.jk(dir, "-u", "sync")
+	if st := status(t, git, dir); st != "" {
+		t.Errorf("jk sync changed the record:\n%s", st)
+	}
+	r := e.runEnv(dir, []string{"JK_OFFLINE=1"}, "-u", "build")
+	if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "notice: ") != 1 || !strings.Contains(out, "rewrote jk-lock.toml, AGENTS.md for form") {
+		t.Fatalf("build: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".mcp.json")); err == nil {
+		t.Errorf("a deleted .mcp.json was written again")
+	}
+	if got, _ := os.ReadFile(lock); string(got) != string(held) {
+		t.Errorf("the lock:\n%s\nwant:\n%s", got, held)
+	}
+	if r := e.jk(dir, "-u", "build"); strings.Contains(r.stdout+r.stderr, "rewrote") {
+		t.Errorf("a second build rewrote: %s", r)
+	}
+}
+
+// Two jobs at once over a lock of an earlier jk: the lock and the wiring are brought to this form
+// once, and one notice line says so between them.
+func TestFormReviewTwoJobsAtOnce(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	dir := formRepo(t, git, "duo")
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	refreshesSettled(t, e)
+	lock, guide := filepath.Join(dir, workspace.LockName), filepath.Join(dir, agents.GuideFile)
+	held, _ := os.ReadFile(lock)
+	write(t, lock, strings.Replace(string(held), "form = "+strconv.Itoa(release.Form)+"\n", "", 1))
+	b, _ := os.ReadFile(guide)
+	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1))
+	var wg sync.WaitGroup
+	rs := make([]result, 2)
+	for i, v := range []string{"build", "test"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rs[i] = e.jk(dir, "-u", v)
+		}()
+	}
+	wg.Wait()
+	n := 0
+	for _, r := range rs {
+		if r.code != 0 {
+			t.Fatalf("a job failed: %s", r)
+		}
+		n += strings.Count(r.stdout+r.stderr, "rewrote jk-lock.toml")
+	}
+	if n != 1 {
+		t.Errorf("%d notices, want 1: %s\n%s", n, rs[0], rs[1])
+	}
+	if got, _ := os.ReadFile(lock); string(got) != string(held) {
+		t.Errorf("the lock:\n%s", got)
+	}
+	if b, _ := os.ReadFile(guide); !strings.Contains(string(b), agents.Begin) {
+		t.Errorf("the wiring was not rewritten:\n%s", b)
+	}
+}
+
+// The home's user-level wiring moves with the daemon's form (t9, t10): jk agents -g under a
+// private home, the record's form taken out; the first daemon of a newer form re-applies it and
+// stamps the record, writing only under that home.
+func TestFormReviewHome(t *testing.T) {
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := t.TempDir()
+	if r := e.jk(dir, "-u", "agents", "-g"); r.code != 0 {
+		t.Fatalf("jk agents -g: %s", r)
+	}
+	e.jk(dir, "daemon", "stop")
+	rec := filepath.Join(e.home, agents.RecordFile)
+	var m map[string]any
+	b, _ := os.ReadFile(rec)
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%s: %v", rec, err)
+	}
+	delete(m, "form")
+	b, _ = json.Marshal(m)
+	write(t, rec, string(b))
+	e.with(jk2, dir, nil, "daemon", "start")
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if back, err := agents.LoadRecord(rec); err == nil && back.Form == release.Form+1 {
+			break
+		}
+	}
+	back, err := agents.LoadRecord(rec)
+	e.with(jk2, dir, nil, "daemon", "stop")
+	if err != nil || back.Form != release.Form+1 {
+		t.Errorf("the record's form %d (%v), want %d", back.Form, err, release.Form+1)
+	}
+}
+
+// refreshesSettled waits until the AGENTS.md refresh jkd runs after each build job has ended for
+// every job so far (its count in jkd's log holds still for half a second): an edit a test makes
+// to AGENTS.md after a build must not race the refresh of that build.
+func refreshesSettled(t *testing.T, e *env) {
+	t.Helper()
+	n, still := -1, time.Now()
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got := len(refreshesEnded(t, e)); got != n {
+			n, still = got, time.Now()
+		} else if time.Since(still) > 500*time.Millisecond {
+			return
+		}
+	}
+}
+
+// conflicted is a lock an unresolved merge left, whose sides name this form and the next.
+func conflicted(held string) string {
+	head, rest, _ := strings.Cut(held, "\n")
+	return head + "\n<<<<<<< HEAD\nform = " + strconv.Itoa(release.Form) + "\n=======\nform = " + strconv.Itoa(release.Form+1) +
+		"\n>>>>>>> other\n" + strings.Replace(rest, "form = "+strconv.Itoa(release.Form)+"\n", "", 1)
+}
+
+// A lock an unresolved merge left names no form (review 3, items 1 and 2): no jk reads the form
+// line inside the conflict, a build never rewrites it (not one of the next form, whether it reads
+// this form as it is or not), and each build warns, naming the first conflict line and jk lock;
+// under CI the error, if any, never calls it a lock of a form. jk lock replaces it.
+func TestFormReviewConflictedLock(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	dir := formRepo(t, git, "duo")
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	lock := filepath.Join(dir, workspace.LockName)
+	held, _ := os.ReadFile(lock)
+	text := conflicted(string(held))
+	write(t, lock, text)
+	commitAll(t, git, dir, "an unresolved merge")
+	e.jk(dir, "daemon", "stop")
+	for _, b := range []struct {
+		name string
+		exe  string
+	}{
+		{"this jk", filepath.Join(bin, exe("jk"))},
+		{"the next form, reading this one", formJK(t, release.Form+1, release.ReadsSince)},
+		{"the next form, reading only its own", formJK(t, release.Form+1, release.Form+1)},
+	} {
+		for _, extra := range [][]string{nil, {"CI=true"}} {
+			for _, mode := range [][]string{{"--no-ansi"}, {"-O", "jsonl"}} {
+				r := e.with(b.exe, dir, extra, append(append([]string{"-u"}, mode...), "build")...)
+				out := r.stdout + r.stderr
+				if r.code != 0 || strings.Count(out, "does not parse at line 2 (<<<<<<< HEAD)") != 1 || !strings.Contains(out, "resolve it or run jk lock") ||
+					strings.Contains(out, "rewrote") || strings.Contains(out, "is at form") {
+					t.Errorf("%s %v %v: %s", b.name, extra, mode, r)
+				}
+				if mode[0] == "-O" && (r.stderr != "" || !strings.Contains(r.stdout, `"severity":"warning"`)) {
+					t.Errorf("%s %v: -O jsonl: %s", b.name, extra, r)
+				}
+				if st := status(t, git, dir); st != "" {
+					t.Fatalf("%s %v: the conflicted lock was written:\n%s", b.name, extra, st)
+				}
+			}
+		}
+		e.with(b.exe, dir, nil, "daemon", "stop")
+	}
+	if r := e.jk(dir, "-u", "lock"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "does not parse") {
+		t.Fatalf("jk lock: %s", r)
+	}
+	if got, _ := os.ReadFile(lock); string(got) != string(held) {
+		t.Errorf("jk lock wrote:\n%s\nwant:\n%s", got, held)
+	}
+}
+
+// A Java project's lock, with real sections, moves from this form to the next byte for byte apart
+// from its form line; one that does not parse is a warning and a build that resolves afresh.
+func TestFormReviewJavaLock(t *testing.T) {
+	git := gitOrSkip(t)
+	e := javaEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := fixture(t, "javaapp")
+	formGit(t, git, dir, "init", "-q")
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	lock := filepath.Join(dir, workspace.LockName)
+	held, _ := os.ReadFile(lock)
+	if !strings.Contains(string(held), "[pack.java.members]") {
+		t.Fatalf("the lock holds no Java section:\n%s", held)
+	}
+	commitAll(t, git, dir, "form 1")
+	e.stopDaemon()
+	if r := e.with(jk2, dir, nil, "-u", "build"); r.code != 0 {
+		t.Fatalf("the next form's build: %s", r)
+	}
+	got, _ := os.ReadFile(lock)
+	cur, next := "form = "+strconv.Itoa(release.Form)+"\n", "form = "+strconv.Itoa(release.Form+1)+"\n"
+	if string(got) != strings.Replace(string(held), cur, next, 1) {
+		t.Errorf("the lock at the next form differs beyond its form line:\n%s\nwas:\n%s", got, held)
+	}
+	e.with(jk2, dir, nil, "daemon", "stop")
+
+	write(t, lock, conflicted(string(held)))
+	commitAll(t, git, dir, "an unresolved merge")
+	r := e.jk(dir, "-u", "--no-ansi", "build")
+	if r.code != 0 || !strings.Contains(r.stdout+r.stderr, "does not parse at line 2") {
+		t.Errorf("a Java build over a conflicted lock: %s", r)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Errorf("the conflicted lock was written:\n%s", st)
+	}
+}

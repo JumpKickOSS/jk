@@ -267,7 +267,7 @@ func runBenchTask(t *testing.T, arm benchArm, fixtureDir, name string, tk benchT
 	// Preflight: jk's section, and an MCP server whose tools/list offers usages.
 	t1 := time.Now()
 	guide, _ := os.ReadFile(filepath.Join(sandbox, "AGENTS.md"))
-	if !strings.Contains(string(guide), "<!-- BEGIN:jumpkick -->") {
+	if !strings.Contains(string(guide), "<!-- BEGIN:jumpkick") {
 		return cell("preflight", "AGENTS.md has no jk section", prepare, time.Since(t1))
 	}
 	c := arm.mcp(sandbox)

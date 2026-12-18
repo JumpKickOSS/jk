@@ -486,7 +486,7 @@ def prepare_jk(task: dict, sandbox: Path, run_dir: Path, arm: str) -> dict:
             "prep_build_exit": build_exit}
 
 
-JK_SECTION = re.compile(r"<!-- BEGIN:jumpkick -->.*?<!-- END:jumpkick -->\n?", re.S)
+JK_SECTION = re.compile(r"<!-- BEGIN:jumpkick[^\n]*-->.*?<!-- END:jumpkick -->\n?", re.S)
 
 
 def wire(sandbox: Path, run_dir: Path, arm: str, env: dict) -> None:

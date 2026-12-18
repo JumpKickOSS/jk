@@ -75,7 +75,7 @@ func TestAgentsWiring(t *testing.T) {
 		t.Fatalf("jk agents --all: %s", r)
 	}
 	guide, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
-	for _, want := range []string{"<!-- BEGIN:jumpkick -->", "- Dependencies: MCP `call(tool=\"deps\", args={action, packages})` (add, remove, pin)", "Never add `pom.xml`", "`[java]`"} {
+	for _, want := range []string{"<!-- BEGIN:jumpkick form=", "- Dependencies: MCP `call(tool=\"deps\", args={action, packages})` (add, remove, pin)", "Never add `pom.xml`", "`[java]`"} {
 		if !strings.Contains(string(guide), want) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, guide)
 		}
