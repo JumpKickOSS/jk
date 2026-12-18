@@ -16,6 +16,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
 )
@@ -121,6 +122,8 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, stamp string) (
 		for _, f := range p.maint.also {
 			f(ctx)
 		}
+		// The records of jk's own writes no watch consumed (internal/ownwrite).
+		ownwrite.Prune(p.cfg.Home, start)
 	}
 	pol.Live = []func(context.Context, func(cas.Digest)) error{
 		func(ctx context.Context, retain func(cas.Digest)) error {

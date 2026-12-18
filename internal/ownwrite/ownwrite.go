@@ -1,15 +1,21 @@
 // Package ownwrite records the project files jk writes by itself (the lock, the agent wiring), so
 // that a watch (jk watch, jk dev) can tell jk's own write from a person's edit: a file whose bytes
 // are what jk last wrote to it is jk's, and wakes nothing; any other bytes are an edit. The record
-// is one small file per path under the jk home, written before the file itself, so a watch that
-// sees the new file finds its record already there. Client and daemon share it through the home.
+// is one small file per path under the jk home (the digest, then the path), written before the
+// file itself, so a watch that sees the new file finds its record already there; the watch
+// consumes it (Mine), and the cache retention prunes what no watch did (Prune). Client and daemon
+// share it through the home.
 package ownwrite
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/cas"
 )
@@ -36,19 +42,64 @@ func Note(home, file string, data []byte) error {
 	if home == "" {
 		return nil
 	}
-	return cas.WriteFileAtomic(record(home, file), []byte(digest(data)), 0o600)
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		abs = file
+	}
+	return cas.WriteFileAtomic(record(home, file), []byte(digest(data)+"\n"+filepath.Clean(abs)+"\n"), 0o600)
 }
 
-// Mine reports whether file holds the bytes jk last noted for it: a write of jk's own. A file
-// with no record, a missing file, or other bytes is not.
+// Mine reports whether file holds the bytes jk last noted for it: a write of jk's own, which
+// excuses one change. The record is consumed either way: once a watch has seen the file, a later
+// change is a person's, even one back to the bytes jk wrote (an edit reverted). A missing file
+// drops its record.
 func Mine(home, file string) bool {
 	if home == "" {
 		return false
 	}
-	want, err := os.ReadFile(record(home, file))
+	rec := record(home, file)
+	b, err := os.ReadFile(rec)
 	if err != nil {
 		return false
 	}
+	_ = os.Remove(rec)
+	want, _, _ := strings.Cut(string(b), "\n")
 	data, err := os.ReadFile(file)
-	return err == nil && digest(data) == string(want)
+	return err == nil && digest(data) == want
+}
+
+// MaxAge is how long a record no watch consumed is kept: the home's cache retention (Prune) takes
+// it after that, and at once when its file is gone.
+const MaxAge = 14 * 24 * time.Hour
+
+// Prune removes the records under home older than MaxAge at now, and those whose file is gone.
+func Prune(home string, now time.Time) {
+	dir := filepath.Join(home, Dir)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		p := filepath.Join(dir, e.Name())
+		fi, err := e.Info()
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if now.Sub(fi.ModTime()) > MaxAge {
+			_ = os.Remove(p)
+			continue
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		_, file, _ := strings.Cut(string(b), "\n")
+		if file = strings.TrimSpace(file); file == "" {
+			_ = os.Remove(p)
+			continue
+		}
+		if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(p)
+		}
+	}
 }

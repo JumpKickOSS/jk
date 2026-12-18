@@ -100,9 +100,12 @@ under the jk home before it is made (`internal/ownwrite`: the file's digest), an
 a change whose bytes are jk's last noted write (`fswatch.Poller.Own`); the store's staging temps
 (`.put-…`), through which the lock and the agent files are written, are never watched
 (`cas.IsStaging`). So the rewrite a form move or a resolve makes inside the watch loop wakes no
-second build. The one edit taken for jk's own is one that leaves exactly the bytes jk last wrote
-(an undo of a person's change after jk rewrote the file): it builds nothing, as nothing changed
-since jk's write.
+second build. A record excuses one change and is consumed by it: once a watch has seen the file,
+any later change is a person's, an edit reverted to jk's bytes included (it builds, so the last
+build never ran on the reverted-from text). A record no watch consumed is pruned by the home's
+cache retention (`ownwrite.Prune`, from `Pipeline.Maintain`): at once when its file is gone, and
+after 14 days (`ownwrite.MaxAge`). Two watches of one project at once (`jk watch` and `jk dev`)
+share the record, so the second to see jk's write builds once.
 
 ## The check
 

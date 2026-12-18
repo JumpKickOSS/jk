@@ -93,6 +93,18 @@ func TestWatchBuild(t *testing.T) {
 	if changed := changes(); len(changed) != 3 || !strings.HasSuffix(changed[2], "jk-lock.toml changed: running build") {
 		t.Fatalf("the lock's edit (want one build, named \"jk-lock.toml changed\", and none for jk's rewrite):\n%s", text())
 	}
+	// jk's bytes excuse one change: an edit, then the edit reverted to the bytes jk wrote, runs a
+	// build each (the last build ran on the edit).
+	lock := filepath.Join(dir, "jk-lock.toml")
+	mine := readFile(t, lock)
+	write(t, lock, mine+"# mine\n")
+	waitFor("watching:", 5)
+	time.Sleep(2 * time.Second)
+	write(t, lock, mine)
+	waitFor("watching:", 6)
+	if changed := changes(); len(changed) != 5 || !strings.HasSuffix(changed[4], "jk-lock.toml changed: running build") {
+		t.Fatalf("an edit of the lock reverted to jk's bytes (want a build for each):\n%s", text())
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
 	}
