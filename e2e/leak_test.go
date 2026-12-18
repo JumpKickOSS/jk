@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ func TestLeakHelper(t *testing.T) {
 	if r := e.jk(e.user, "daemon", "start"); r.code != 0 {
 		t.Fatalf("jk daemon start: %s", r)
 	}
+	write(t, out+".dir", filepath.Dir(t.TempDir())) // this test's own directory, which dies with it
 	write(t, out+".tmp", e.home)
 	if err := os.Rename(out+".tmp", out); err != nil {
 		t.Fatal(err)
@@ -94,6 +96,13 @@ func TestDaemonReapedWhenTestBinaryDies(t *testing.T) {
 			// this test's to remove, after the daemon (deferred below) stopped writing to it.
 			if top := filepath.Dir(home); scratchHome(home) && filepath.Dir(top) == filepath.Clean(os.TempDir()) {
 				defer os.RemoveAll(top)
+			}
+			// So does the helper's own test directory, directly under the temporary one.
+			if b, err := os.ReadFile(homeFile + ".dir"); err == nil {
+				if dir := filepath.Clean(string(b)); filepath.Dir(dir) == filepath.Clean(os.TempDir()) &&
+					strings.HasPrefix(filepath.Base(dir), "TestLeakHelper") {
+					defer os.RemoveAll(dir)
+				}
 			}
 			daemon := proc.OwnerOf(transport.ReadPID(transport.Paths(home)))
 			if !daemon.Alive() {
