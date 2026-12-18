@@ -32,6 +32,7 @@ import (
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/release/dist"
 	"jumpkick.build/jk/internal/release/releasetest"
+	"jumpkick.build/jk/internal/transport"
 )
 
 // a second home, controlled by the environment (JK_HOME), whose bin is a symlink to the
@@ -96,7 +97,7 @@ func TestHomeLinkedToAnothersBin(t *testing.T) {
 	t.Logf("real home bin/jk changed: %v; equals the other key's 2.0.1: %v; real home current: %+v", changed, bytes.Equal(now, evilBin) && len(evilBin) > 0, release.State(h.e.home))
 	v := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "--version")
 	t.Logf("real home's jk --version: %q %q", strings.TrimSpace(v.stdout), strings.TrimSpace(v.stderr))
-	log, _ := os.ReadFile(filepath.Join(evil, "daemon", "jkd.log"))
+	log, _ := os.ReadFile(transport.Paths(evil).Log)
 	t.Logf("evil home daemon log tail:\n%s", logTail(string(log), 15))
 	_, _ = evilRun("daemon", "stop")
 	if changed {

@@ -133,7 +133,7 @@ func (h *updateHome) waitCurrent(t *testing.T, v string) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	log, _ := os.ReadFile(filepath.Join(h.e.home, "daemon", "jkd.log"))
+	log, _ := os.ReadFile(transport.Paths(h.e.home).Log)
 	t.Fatalf("the home is on %+v (staged %q), not %s; last check %+v; the daemon's log:\n%s", release.State(h.e.home), release.Staged(h.e.home), v,
 		release.LastCheck(h.e.home, time.Now()), logTail(string(log), 40))
 }
@@ -174,7 +174,7 @@ func TestBackgroundUpdate(t *testing.T) {
 	if dirExists(filepath.Join(h.e.home, "versions", "2.0.1")) {
 		t.Fatal("[config] auto-update = false fetched an update")
 	}
-	if log, _ := os.ReadFile(filepath.Join(h.e.home, "daemon", "jkd.log")); !strings.Contains(string(log), "auto-update is off") {
+	if log, _ := os.ReadFile(transport.Paths(h.e.home).Log); !strings.Contains(string(log), "auto-update is off") {
 		t.Errorf("the daemon's log does not say why it does not update:\n%s", logTail(string(log), 20))
 	}
 	h.config(t, "")
