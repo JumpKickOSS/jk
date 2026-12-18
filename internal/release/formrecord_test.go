@@ -3,7 +3,6 @@ package release
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,7 +46,8 @@ func TestIndexReaches(t *testing.T) {
 // answers for FormCheckEvery without a request; a refused release that reaches the form is
 // answered before any request; and a release of an older form is not taken.
 func TestStageForForm(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	priv := testReleaseKey // the home trusts it (installed): its kept index verifies
+	pub := priv.Public().(ed25519.PublicKey)
 	site := fakeRelease(t, priv, "1.0.0", "1.0.1")
 	ix := &Index{Issued: time.Now().Add(-time.Minute).Truncate(time.Second), Forms: []FormLine{{Form: 1, Newest: "1.0.0"}, {Form: 2, Newest: "1.0.1"}},
 		Releases: []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}, {Version: "1.0.1", Form: 2, ReadsSince: 1}}}

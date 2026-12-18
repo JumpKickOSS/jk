@@ -702,7 +702,7 @@ type CheckResult struct {
 func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 	c := u.Config
 	c.fill()
-	c.Version, c.Installed = "", ""
+	c.Version, c.Installed, c.Running = "", "", u.Running
 	ix, keep, ixErr := fetchIndex(ctx, c)
 	var res CheckResult
 	if s, w := ix.Successor(u.Running); w {

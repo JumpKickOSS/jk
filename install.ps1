@@ -212,6 +212,8 @@ function Install-Jk {
                 $rels.Add($f.FullName.Substring($partFull.Length + 1).Replace('\', '/'))
             }
         }
+        # FORM too: the form the version reads, held to the record as its binary is.
+        if (Test-Path -PathType Leaf (Join-Path $partFull 'FORM')) { $rels.Add('FORM') }
         $rels.Sort([StringComparer]::Ordinal)
         foreach ($rel in $rels) {
             $record += "$((Get-FileHash -Algorithm SHA256 (Join-Path $partFull $rel)).Hash.ToLowerInvariant())  $rel"

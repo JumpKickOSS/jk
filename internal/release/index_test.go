@@ -114,6 +114,9 @@ func TestFetchIndex(t *testing.T) {
 		return []byte("issued " + strconv.Itoa(issued) + "\nform 1 0.74." + strconv.Itoa(issued) + " live\n" + extra)
 	}
 	home := t.TempDir()
+	if err := TrustKey(home, pub); err != nil { // the kept copy is verified against the home's keys
+		t.Fatal(err)
+	}
 	fetch := func(srv *httptest.Server) (*Index, error) {
 		defer srv.Close()
 		return FetchIndex(context.Background(), Config{Home: own(t, home), Base: srv.URL, Keys: Keys{pub}})

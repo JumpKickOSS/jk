@@ -96,8 +96,9 @@ func TestFormCheck(t *testing.T) {
 		{name: "offline fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"JK_OFFLINE": "1"}, wantCode: tui.ExitConfig, noUpdate: true,
 			wantOut: "here: offline (JK_OFFLINE, or [config] offline). Run the command again online"},
 		{name: "a rerun child never updates again", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next), wantCode: tui.ExitConfig, noUpdate: true,
-			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and jk " + version + ", which an older jk updated to and ran again for it, reads form " + strconv.Itoa(cur) + " at most"},
-		{name: "another form's rerun mark does not block", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next + 1), wantRerun: true},
+			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next) + ", reads form " + strconv.Itoa(cur)},
+		{name: "a rerun child of another form never updates either", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next + 1), wantCode: tui.ExitConfig, noUpdate: true,
+			wantOut: "which another jk ran for form " + strconv.Itoa(next+1)},
 		{name: "on CI a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"CI": "true"}, wantCode: tui.ExitConfig, noUpdate: true,
 			wantOut: "jk fetches no release by itself here: CI=true. Install jk in the pipeline with its installer, which then runs the release that reads form " + strconv.Itoa(next), wantNo: "turn updates on"},
 		{name: "with updates off a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"JK_AUTO_UPDATE": "0"}, wantCode: tui.ExitConfig, noUpdate: true,
@@ -193,10 +194,14 @@ func TestFormSelect(t *testing.T) {
 		wantChoose  bool
 		wantRerun   bool
 		wantOut     string // in stderr (stdout under -O jsonl)
+		guide       int    // the AGENTS.md marker's form (0: none)
+		unchecked   bool   // the choice could not check withdrawals
 	}{
 		{name: "CI fetches and runs the chosen release", env: map[string]string{"CI": "true"}, wantChoose: true, wantFetch: true, wantRerun: true,
 			wantOut: "jk 9.8.7 runs this project (form " + strconv.Itoa(next) + "); installed " + version},
-		{name: "-O jsonl: the notice is a record on stdout", env: map[string]string{"CI": "1"}, jsonl: true, wantChoose: true, wantFetch: true, wantRerun: true,
+		{name: "-O jsonl: which release ran and that it was fetched", env: map[string]string{"CI": "1"}, jsonl: true, wantChoose: true, wantFetch: true, wantRerun: true,
+			wantOut: `"type":"form-release","file":"jk-lock.toml","form":` + strconv.Itoa(next) + `,"version":"9.8.7","installed":"` + version + `","fetched":true,"withdrawalChecked":true`},
+		{name: "-O jsonl: the notice is a diagnostic record too", env: map[string]string{"CI": "1"}, jsonl: true, wantChoose: true, wantFetch: true, wantRerun: true,
 			wantOut: `"message":"jk 9.8.7 runs this project (form ` + strconv.Itoa(next) + `); installed ` + version + `"`},
 		{name: "CI offline fetches nothing", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true},
 		{name: "the off switch fetches nothing, on CI too", env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, wantChoose: true, wantNoFetch: "auto-update is off (JK_AUTO_UPDATE)", wantRerun: true},
@@ -210,10 +215,18 @@ func TestFormSelect(t *testing.T) {
 			choose:  &release.NoReaderError{Form: next, Checked: time.Now()},
 			wantOut: "no release writes form " + strconv.Itoa(next) + " yet (last checked just now)"},
 		{name: "the chosen jk does not read it either", env: map[string]string{"CI": "true"}, rerunOf: strconv.Itoa(next),
-			wantOut: "jk-lock.toml is at form " + strconv.Itoa(next) + " and jk " + version + ", which was run for it in place of the installed jk, reads"},
+			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next) + ", reads"},
+		{name: "a chosen jk that meets a marker of another form: one error naming both", env: map[string]string{"CI": "true"}, rerunOf: strconv.Itoa(next), guide: next + 1,
+			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + " and AGENTS.md at form " + strconv.Itoa(next+1) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next)},
+		{name: "offline with no index: the notice says withdrawal was not checked", env: map[string]string{"CI": "true", "JK_OFFLINE": "1"}, wantChoose: true, wantNoFetch: "offline", wantRerun: true, unchecked: true,
+			wantOut: "(no release index here: whether it was withdrawn is not checked)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, wd := formProject(t, next, -1, true)
+			guide := -1
+			if tc.guide > 0 {
+				guide = tc.guide
+			}
+			_, wd := formProject(t, next, guide, true)
 			h := newHarness(t, tc.env)
 			h.c.getwd = func() (string, error) { return wd, nil }
 			h.c.formRerun = tc.rerunOf
@@ -227,7 +240,7 @@ func TestFormSelect(t *testing.T) {
 				if form != next || fetch != tc.wantFetch || !strings.Contains(noFetch, tc.wantNoFetch) || fetch && noFetch != "" {
 					t.Errorf("chose for form %d, fetch %v (%q); want %d, %v (%q)", form, fetch, noFetch, next, tc.wantFetch, tc.wantNoFetch)
 				}
-				return release.Selection{Version: "9.8.7", Exe: filepath.Join(t.TempDir(), "versions", "9.8.7", "bin", "jk")}, tc.choose
+				return release.Selection{Version: "9.8.7", Exe: filepath.Join(t.TempDir(), "versions", "9.8.7", "bin", "jk"), Fetched: fetch, Unchecked: tc.unchecked}, tc.choose
 			}
 			var rerun string
 			h.c.rerun = func(exe string, _ []string) error {

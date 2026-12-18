@@ -92,13 +92,6 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%d days ago", int(d/(24*time.Hour)))
 }
 
-// RerunStillOlder is the error of a jk (version) an older jk updated to and ran again for form in
-// file, which does not read it either.
-func RerunStillOlder(file string, form int, version string) string {
-	return fmt.Sprintf("%s is at form %d and jk %s, which an older jk updated to and ran again for it, reads form %d at most: install a jk that reads form %d and run the command again",
-		file, form, version, Form, form)
-}
-
 // FormCode is the diagnostic code of a form move's notice, its warnings and its refusals.
 const FormCode = "core:form"
 
@@ -181,15 +174,13 @@ func StageForForm(ctx context.Context, u *Updater, form int, now time.Time) (For
 
 // SelectedNotice is the one line a client says when it runs another release for the project's form
 // (SelectForForm): which ran, for which form, and the home's installed one.
-func SelectedNotice(v string, form int, installed string) string {
-	return fmt.Sprintf("jk %s runs this project (form %d); installed %s", v, form, installed)
-}
-
-// SelectedUnread is the error of a jk (version) another jk ran for form in file in its place
-// (SelectForForm), which does not read it either: the release index and the release disagree.
-func SelectedUnread(file string, form int, version string) string {
-	return fmt.Sprintf("%s is at form %d and jk %s, which was run for it in place of the installed jk, reads %s: install a jk that reads form %d and run the command again",
-		file, form, version, readsRange(), form)
+// unchecked says no release index was at hand to check v against a withdrawal (offline).
+func SelectedNotice(v string, form int, installed string, unchecked bool) string {
+	msg := fmt.Sprintf("jk %s runs this project (form %d); installed %s", v, form, installed)
+	if unchecked {
+		msg += " (no release index here: whether it was withdrawn is not checked)"
+	}
+	return msg
 }
 
 // SelectedRunFailed is the error of a client (version) that chose jk v for form in file and could
@@ -240,4 +231,20 @@ func SelectRefusal(file string, form int, version string, err error, now time.Ti
 		return msg
 	}
 	return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s; choosing the jk that reads it failed: %v", file, form, version, readsRange(), err)
+}
+
+// RerunUnread is the error of a jk (version) another jk ran again for a project's form (rerun:
+// JK_FORM_RERUN), updated to or chosen, that does not read every record of the project as it is
+// either (records: each file with its form, "jk-lock.toml at form 3"): it never updates or chooses
+// again, so the run ends here, on every platform, with no nested run.
+func RerunUnread(records []string, rerun, version string) string {
+	return fmt.Sprintf("%s; jk %s, which another jk ran for form %s, reads %s: run jk locally and commit the regenerated files, or install a jk that reads them",
+		strings.Join(records, " and "), version, rerun, readsRange())
+}
+
+// MemberRefusalFrozen is the error of a group root's member of a form this jk (version) does not
+// read, where jk may not write (CI, the off switch): the member's own run chooses its release.
+func MemberRefusalFrozen(file string, form int, version string) string {
+	return fmt.Sprintf("%s is at form %d and this jk (%s) reads %s: run the command in the member itself (jk -C <member> ...), where jk runs the release that reads it",
+		file, form, version, readsRange())
 }

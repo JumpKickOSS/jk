@@ -47,6 +47,10 @@ type RetainOptions struct {
 	// Wait waits for the activation lock (jk cache clean); nil only tries it, and a busy lock
 	// removes nothing (the daemon).
 	Wait *Wait
+	// SelectedOnly removes only versions a CI selected (a selected mark) that the cleanup no
+	// longer keeps: what a CI's choice runs after it fetched (retainSelected), where the daemon's
+	// cleanup does not run.
+	SelectedOnly bool
 }
 
 // Versions lists the installed versions under home, oldest first, with what the cleanup makes of
@@ -193,7 +197,7 @@ func Retain(own Owned, o RetainOptions, dryRun bool) ([]InstalledVersion, error)
 		if v.LastUsed.After(o.Now) && !dryRun {
 			h.touchUsed(v.Version, o.Now)
 		}
-		if v.Keep != "" {
+		if v.Keep != "" || o.SelectedOnly && v.Selected.IsZero() {
 			continue
 		}
 		if !dryRun {
@@ -232,7 +236,7 @@ func retainWork(home string, o RetainOptions) bool {
 			return true
 		}
 	}
-	return slices.ContainsFunc(Versions(home, o), func(v InstalledVersion) bool { return v.Keep == "" })
+	return slices.ContainsFunc(Versions(home, o), func(v InstalledVersion) bool { return v.Keep == "" && (!o.SelectedOnly || !v.Selected.IsZero()) })
 }
 
 // inUseDir holds a file per running daemon of the home, named by its pid and holding its version:

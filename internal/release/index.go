@@ -44,8 +44,12 @@ const (
 	IndexSigFile = "latest/INDEX.sig"
 )
 
-// keptIndex is the newest verified index, in <home>/versions.
-const keptIndex = "INDEX"
+// keptIndex is the newest verified index, in <home>/versions, and keptIndexSig its signature as
+// served: the kept copy is verified again at every read.
+const (
+	keptIndex    = "INDEX"
+	keptIndexSig = "INDEX.sig"
+)
 
 // FormLine is one form of the index.
 type FormLine struct {
@@ -258,14 +262,24 @@ func (ix *Index) Defunct(n int) bool {
 	return ok && !f.Defunct.IsZero()
 }
 
-// KeptIndex is the newest index home verified (nil when none, or when the kept copy does not
-// parse: it is rebuilt by the next check).
+// KeptIndex is the newest index home verified, verified again against the home's keys
+// (HomeRelease) at every read: nil when none, when the kept copy or its signature does not verify
+// (a home's files are not trusted by being there), or when it does not parse; the next check
+// fetches it again.
 func KeptIndex(home string) *Index {
 	if home == "" {
 		return nil
 	}
 	b, err := os.ReadFile(filepath.Join(versionsDir(home), keptIndex))
 	if err != nil {
+		return nil
+	}
+	sig, err := os.ReadFile(filepath.Join(versionsDir(home), keptIndexSig))
+	if err != nil {
+		return nil
+	}
+	_, keys, err := HomeRelease(home)
+	if err != nil || keys.Verify(b, sig) != nil {
 		return nil
 	}
 	ix, err := ParseIndex(b)
@@ -289,42 +303,62 @@ func FetchIndex(ctx context.Context, c Config) (*Index, error) {
 // what the index makes it record is written first: a reader that sees the index kept sees that too.
 func fetchIndex(ctx context.Context, c Config) (ix *Index, keep func(), err error) {
 	keep = func() {}
-	ix, b, err := servedIndex(ctx, c)
+	ix, b, sig, err := servedIndex(ctx, c)
 	if b != nil {
-		keep = func() { _ = writeFile(c.Home, "versions/"+keptIndex, b) }
+		keep = func() {
+			// The signature first: a reader between the two finds a pair that does not verify, and
+			// ignores it, never an index under another's signature that it takes.
+			if writeFile(c.Home, "versions/"+keptIndexSig, sig) == nil {
+				_ = writeFile(c.Home, "versions/"+keptIndex, b)
+			}
+		}
 	}
 	return ix, keep, err
 }
 
-// servedIndex is FetchIndex's reading and verifying: the index, and the bytes to keep when it is
-// newer than the kept copy (nil when there is nothing to keep).
-func servedIndex(ctx context.Context, c Config) (*Index, []byte, error) {
+// floorFor reports whether a jk of version v holds a served index to naming its own release: every
+// release but a development build (a "-dev" version, or none) is published with the updater, so
+// an index that does not list it was signed before it: a stale or replayed one.
+func floorFor(v string) bool {
+	return ValidVersion(v) && !strings.HasSuffix(v, "-dev")
+}
+
+// servedIndex is FetchIndex's reading and verifying: the index, and the bytes and signature to
+// keep when it is newer than the kept copy (nil when there is nothing to keep). A served index is
+// refused (the kept copy stands) when it does not verify, was issued before the kept copy, or does
+// not name the running jk's own release (c.Running, floorFor): an index older than this jk cannot
+// list it, so a fresh home has its floor at the release it runs.
+func servedIndex(ctx context.Context, c Config) (*Index, []byte, []byte, error) {
 	c.fill()
 	kept := KeptIndex(c.Home.dir)
 	b, status, err := c.getStatus(ctx, IndexFile, 1<<20)
 	if status == http.StatusNotFound {
-		return kept, nil, nil
+		return kept, nil, nil, nil
 	}
 	if err != nil {
-		return kept, nil, err
+		return kept, nil, nil, err
 	}
 	sig, err := c.get(ctx, IndexSigFile, 4096)
 	if err != nil {
-		return kept, nil, err
+		return kept, nil, nil, err
 	}
 	if err := c.Keys.Verify(b, sig); err != nil {
-		return kept, nil, fmt.Errorf("INDEX: %w", err)
+		return kept, nil, nil, fmt.Errorf("INDEX: %w", err)
 	}
 	ix, err := ParseIndex(b)
 	if err != nil {
-		return kept, nil, err
+		return kept, nil, nil, err
 	}
 	if kept != nil && ix.Issued.Before(kept.Issued) {
-		return kept, nil, fmt.Errorf("INDEX was issued %s, before the one this jk already saw (%s): a stale or replayed release index; keeping the one it has",
+		return kept, nil, nil, fmt.Errorf("INDEX was issued %s, before the one this jk already saw (%s): a stale or replayed release index; keeping the one it has",
 			ix.Issued.UTC().Format(time.RFC3339), kept.Issued.UTC().Format(time.RFC3339))
 	}
-	if !c.Home.IsZero() && (kept == nil || ix.Issued.After(kept.Issued)) {
-		return ix, b, nil
+	if floorFor(c.Running) && !slices.ContainsFunc(ix.Releases, func(r Release) bool { return r.Version == c.Running }) {
+		return kept, nil, nil, fmt.Errorf("INDEX (issued %s) names no release %s, the jk running: an index older than this release, stale or replayed; keeping the one it has",
+			ix.Issued.UTC().Format(time.RFC3339), c.Running)
 	}
-	return ix, nil, nil
+	if !c.Home.IsZero() && (kept == nil || ix.Issued.After(kept.Issued)) {
+		return ix, b, sig, nil
+	}
+	return ix, nil, nil, nil
 }

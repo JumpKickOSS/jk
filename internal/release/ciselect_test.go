@@ -3,7 +3,6 @@ package release
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -85,7 +84,8 @@ type selectSite struct {
 func newSelectSite(t *testing.T, rs ...Release) *selectSite {
 	t.Helper()
 	s := &selectSite{dir: t.TempDir(), at: time.Now().Add(-time.Hour).Truncate(time.Second)}
-	s.pub, s.priv, _ = ed25519.GenerateKey(rand.Reader)
+	s.priv = testReleaseKey // the test homes trust it (installed): their kept index verifies
+	s.pub = s.priv.Public().(ed25519.PublicKey)
 	for i, r := range rs {
 		es := []Entry{{Path: "bin/" + exeName("jk"), Data: []byte("jk " + r.Version), Mode: 0o755}, {Path: FormFile, Data: []byte(strconv.Itoa(r.Form) + "\n"), Mode: 0o644}}
 		if err := Layout(s.dir, r.Version, s.priv, map[string][]Entry{ArchiveName(r.Version, runtime.GOOS, runtime.GOARCH): es}, false, time.Unix(int64(1000+i), 0)); err != nil {
@@ -246,8 +246,19 @@ func TestSelectForFormChecksTheArchive(t *testing.T) {
 	// No index, no fetch: 1.0.0 (fetched above, of FORM 1) reads form 1.
 	_ = os.Remove(filepath.Join(home, "versions", keptIndex))
 	o.Fetch, o.NoFetch = false, "offline (JK_OFFLINE, or [config] offline)"
-	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" {
-		t.Fatalf("by FORM alone: %+v, %v", sel, err)
+	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" || !sel.Unchecked {
+		t.Fatalf("by its recorded FORM alone, unchecked: %+v, %v", sel, err)
+	}
+	// FORM changed since it was installed: no fact this jk takes.
+	formFile := filepath.Join(home, "versions", "1.0.0", FormFile)
+	if err := os.WriteFile(formFile, []byte("2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SelectForForm(context.Background(), 2, o); !errors.As(err, &fo) {
+		t.Fatalf("a FORM edited to 2 was believed: %v", err)
+	}
+	if err := os.WriteFile(formFile, []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := SelectForForm(context.Background(), 2, o); !errors.As(err, &fo) || fo.Would != "" {
 		t.Fatalf("form 2, only the running jk reads it: %v", err)
@@ -290,7 +301,7 @@ func TestRetainKeepsSelected(t *testing.T) {
 			TouchUsed(own(t, home), x.v, now.Add(-x.used))
 		}
 		if x.selected != 0 {
-			selected(own(t, home), x.v, false, now.Add(-x.selected))
+			selected(own(t, home), x.v, false, false, now.Add(-x.selected))
 		}
 	}
 	_ = os.WriteFile(filepath.Join(home, "versions", "current"), []byte("0.81.0\n"), 0o644)
@@ -314,6 +325,143 @@ func TestRetainKeepsSelected(t *testing.T) {
 		}
 		if !strings.HasPrefix(got, w) {
 			t.Errorf("%s: %q, want %q", v.Version, got, w)
+		}
+	}
+}
+
+// With an index at hand, an installed version it names no release line for is never chosen, even
+// one whose recorded form is the project's.
+func TestSelectForFormNeedsAReleaseLine(t *testing.T) {
+	s := newSelectSite(t, Release{Version: "1.0.0", Form: 1, ReadsSince: 1}, Release{Version: "1.1.0", Form: 2, ReadsSince: 2})
+	s.index(t, []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}, {Version: "1.1.0", Form: 2, ReadsSince: 2}}, "")
+	home := t.TempDir()
+	installed(t, home, "1.1.0")
+	o := SelectOptions{Config: Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}}, Running: "1.1.0", Fetch: true, Now: time.Now()}
+	if sel, err := SelectForForm(context.Background(), 1, o); err != nil || sel.Version != "1.0.0" {
+		t.Fatalf("form 1: %+v, %v", sel, err)
+	}
+	// The site now names only 1.1.0 (and a newer index): 1.0.0, installed, is no release of it.
+	s.index(t, []Release{{Version: "1.1.0", Form: 2, ReadsSince: 2}}, "")
+	o.Now = o.Now.Add(2 * FormCheckEvery)
+	var nr *NoReaderError
+	if sel, err := SelectForForm(context.Background(), 1, o); !errors.As(err, &nr) {
+		t.Fatalf("an installed version the index does not name was chosen: %+v, %v", sel, err)
+	}
+}
+
+// Two pipelines on one home choosing the same release at once both get it, fetched once or
+// twice, and it verifies; nothing waits for the activation lock.
+func TestSelectForFormAtOnce(t *testing.T) {
+	rs := []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}, {Version: "1.1.0", Form: 2, ReadsSince: 2}}
+	s := newSelectSite(t, rs...)
+	s.index(t, rs, "")
+	home := t.TempDir()
+	installed(t, home, "1.1.0")
+	o := SelectOptions{Config: Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}}, Running: "1.1.0", Fetch: true, Now: time.Now()}
+	// The lock held by another (an activation): the choice still goes through.
+	h, unlock, err := lockHome(own(t, home), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = h
+	defer unlock()
+	errs := make(chan error, 4)
+	for range 4 {
+		go func() {
+			sel, err := SelectForForm(context.Background(), 1, o)
+			if err == nil && sel.Version != "1.0.0" {
+				err = errors.New("chose " + sel.Version)
+			}
+			errs <- err
+		}()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Errorf("a choice at once: %v", err)
+		}
+	}
+	if _, err := VerifiedForm(home, "1.0.0", Keys{s.pub}); err != nil {
+		t.Errorf("1.0.0 after four at once: %v", err)
+	}
+}
+
+// After a choice that fetched, the versions selected and no longer kept go (and only those), when
+// the lock is free; a busy lock removes nothing.
+func TestRetainSelectedOnly(t *testing.T) {
+	now := time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)
+	home := t.TempDir()
+	for _, x := range []struct {
+		v        string
+		form     int
+		selected time.Duration
+	}{
+		{"0.80.0", 1, 20 * 24 * time.Hour}, // selected 20 days ago: goes
+		{"0.80.1", 1, 2 * 24 * time.Hour},  // selected 2 days ago: stays
+		{"0.80.2", 1, 0},                   // never selected, unused long: not the CI's to remove
+		{"0.81.0", 2, 30 * 24 * time.Hour}, // current, selected long ago: stays
+	} {
+		dir := filepath.Join(home, "versions", x.v)
+		if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, FormFile), []byte(strconv.Itoa(x.form)+"\n"), 0o644)
+		old := now.Add(-40 * 24 * time.Hour)
+		_ = os.Chtimes(filepath.Join(dir, "bin"), old, old)
+		if x.selected != 0 {
+			selected(own(t, home), x.v, false, false, now.Add(-x.selected))
+		}
+	}
+	_ = os.WriteFile(filepath.Join(home, "versions", "current"), []byte("0.81.0\n"), 0o644)
+	h, unlock, err := lockHome(own(t, home), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = h
+	retainSelected(own(t, home), nil, &Index{}, now)
+	unlock()
+	if !dirExists(filepath.Join(home, "versions", "0.80.0")) {
+		t.Fatal("removed under a lock another holds")
+	}
+	retainSelected(own(t, home), nil, &Index{}, now)
+	for v, want := range map[string]bool{"0.80.0": false, "0.80.1": true, "0.80.2": true, "0.81.0": true} {
+		if got := dirExists(filepath.Join(home, "versions", v)); got != want {
+			t.Errorf("%s there: %v, want %v", v, got, want)
+		}
+	}
+}
+
+// The kept index is verified at every read; a served index that does not name the running jk's own
+// release is refused (but for a development build).
+func TestKeptIndexVerifiedAndFloor(t *testing.T) {
+	rs := []Release{{Version: "1.0.0", Form: 1, ReadsSince: 1}}
+	s := newSelectSite(t, rs...)
+	s.index(t, rs, "")
+	home := t.TempDir()
+	if err := TrustKey(home, s.pub); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{Home: own(t, home), Base: s.srv.URL, Keys: Keys{s.pub}, Running: "1.0.0"}
+	if _, err := FetchIndex(context.Background(), c); err != nil || KeptIndex(home) == nil {
+		t.Fatalf("naming 1.0.0: %v, kept %v", err, KeptIndex(home))
+	}
+	kept := filepath.Join(home, "versions", keptIndex)
+	b := mustRead(t, kept)
+	if err := os.WriteFile(kept, append(b, "withdrawn 1.0.0 1.0.1\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if KeptIndex(home) != nil {
+		t.Fatal("a kept index changed after it was verified was taken")
+	}
+	_ = os.WriteFile(kept, b, 0o644)
+	for _, tc := range []struct {
+		running string
+		refused bool
+	}{{"1.0.0", false}, {"1.2.0", true}, {"1.2.0-dev", false}, {"", false}} {
+		c.Running = tc.running
+		s.index(t, rs, "")
+		_, err := FetchIndex(context.Background(), c)
+		if (err != nil) != tc.refused || tc.refused && !strings.Contains(err.Error(), "names no release 1.2.0") {
+			t.Errorf("running %q: %v, want refused %v", tc.running, err, tc.refused)
 		}
 	}
 }

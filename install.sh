@@ -187,7 +187,7 @@ main() {
   # What was unpacked, for jk to check before it makes this version current again (a rollback).
   {
     printf 'archive %s %s\n' "$name" "$want"
-    (cd "$dest.part" && find bin packs -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
+    (cd "$dest.part" && find bin packs FORM -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
       printf '%s  %s\n' "$(sha256 "$f")" "$f"
     done)
   } >"$dest.part/INSTALLED"

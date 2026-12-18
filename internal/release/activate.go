@@ -626,6 +626,15 @@ func writeInstalledIn(root *os.Root, dir, archive, digest string, sums, sig []by
 			fmt.Fprintf(&b, "%s  %s\n", sum, f)
 		}
 	}
+	// FORM too: the form a version reads is an input of the CI's choice (SelectForForm), held to
+	// the record as its binary is.
+	if fi, err := root.Lstat(fromSlash(path.Join(dir, FormFile))); err == nil && fi.Mode().IsRegular() {
+		sum, err := h.digest(path.Join(dir, FormFile))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s  %s\n", sum, FormFile)
+	}
 	for _, f := range []struct {
 		name string
 		b    []byte
@@ -746,6 +755,42 @@ func (h *homeFS) verify(v string, extra Keys) (map[string]string, error) {
 		}
 	}
 	return want, nil
+}
+
+// VerifiedForm is the form installed version v reads, by its FORM file as INSTALLED records it,
+// once v verifies (VerifyInstalled): an error when it does not, or when the record lists no FORM
+// (the file is then no fact this jk takes).
+func VerifiedForm(home, v string, extra Keys) (int, error) {
+	real, err := RealHome(home)
+	if err != nil {
+		return 0, err
+	}
+	h, err := openHome(real)
+	if err != nil {
+		return 0, err
+	}
+	defer h.close()
+	want, err := h.verify(v, extra)
+	if err != nil {
+		return 0, err
+	}
+	sum, ok := want[FormFile]
+	if !ok {
+		return 0, fmt.Errorf("jk %s: %s lists no %s", v, installedRecord, FormFile)
+	}
+	b, err := h.readFile("versions/" + v + "/" + FormFile)
+	if err != nil {
+		return 0, err
+	}
+	got := sha256.Sum256(b)
+	if hex.EncodeToString(got[:]) != sum {
+		return 0, fmt.Errorf("jk %s: %s changed since it was installed", v, FormFile)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("jk %s: %s holds %q, not a form", v, FormFile, b)
+	}
+	return n, nil
 }
 
 // holds reports whether rel is a file of its own (no link) with the digest sum and src's

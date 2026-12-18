@@ -102,14 +102,18 @@ type Selection struct {
 	Version, Exe string
 	// Fetched says it was downloaded for this run (false: installed already).
 	Fetched bool
+	// Unchecked says no verified release index was at hand: Version is an installed release whose
+	// withdrawal could not be checked.
+	Unchecked bool
 }
 
 // SelectOptions are what SelectForForm goes by besides the form.
 type SelectOptions struct {
 	// Config is the home (owned: Own), and its site and keys (HomeRelease: never the
-	// environment). Wait waits for the activation lock while a version is fetched.
+	// environment).
 	Config Config
-	// Running is this jk's version, never chosen (it does not read the form).
+	// Running is this jk's version, never chosen (it does not read the form), and the floor of
+	// the index it takes (servedIndex).
 	Running string
 	// Fetch allows asking the site (CI, online); NoFetch says why not when it is false.
 	Fetch   bool
@@ -119,18 +123,22 @@ type SelectOptions struct {
 
 // SelectForForm chooses and makes ready the release that runs a command in a project of form n for
 // a jk that does not read n (docs/design/project-form.md, "In CI the project chooses the jk"). The
-// index is the home's kept copy while the home's last check is under FormCheckEvery old, else the
-// site's, fetched once and recorded as a check (a failed fetch leaves the kept copy in force). A
-// form the index names defunct is a RetiredError. The pick (Index.Pick) runs from its install
-// when that verifies (VerifyInstalled), else, where o.Fetch allows, it is fetched under the
-// activation lock through the path every activation takes (signed SHA256SUMS, archive digest,
-// unpacked through the home's root, INSTALLED), and its FORM checked against the index; current,
-// previous and staged never change. When the pick cannot be had (no fetch allowed, the fetch
-// failed, no index), the newest installed version that verifies, is not withdrawn and reads n (by
-// the index's range, else by its FORM) runs instead. Every version chosen is marked selected.
+// index is the home's kept copy (verified at every read: KeptIndex) while the home's last check is
+// under FormCheckEvery old, else the site's, fetched once and recorded as a check (a failed or
+// refused fetch leaves the kept copy in force). A form the index names defunct is a RetiredError.
+// The pick (Index.Pick) runs from its install when that verifies and its recorded form is the
+// index's (VerifiedForm); else, where o.Fetch allows, it is fetched as the background update
+// fetches (no lock: unpacked beside its place and renamed in, so two pipelines at once both get
+// it) and checked the same way. Current, previous and staged never change. When the pick cannot be
+// had, an installed release the index names that reads n, is not withdrawn and verifies runs
+// instead; with no verified index at all, only an installed version that verifies and whose
+// recorded form is n (Unchecked: its withdrawal is unknown). A version with no release line in a
+// present index is never chosen. After a fetch the versions selected and no longer kept go
+// (RetainOptions.SelectedOnly), when the lock is free.
 func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, error) {
 	c := o.Config
 	c.fill()
+	c.Running = o.Running
 	home := c.Home.dir
 	if c.Home.IsZero() {
 		return Selection{}, errNotOwned
@@ -144,7 +152,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 	if !o.Fetch {
 		noFetch = o.NoFetch
 	}
-	if o.Fetch && (last.At.IsZero() || o.Now.Sub(last.At) >= FormCheckEvery) {
+	if o.Fetch && (ix == nil || last.At.IsZero() || o.Now.Sub(last.At) >= FormCheckEvery) {
 		got, err := FetchIndex(ctx, c)
 		if ctx.Err() != nil {
 			return Selection{}, ctx.Err()
@@ -167,27 +175,46 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		// The index says this jk reads n, and this jk says it does not: neither is run again.
 		picked = false
 	}
-	if picked && VerifyInstalled(home, pick, c.Keys) == nil && installedForm(home, pick) == releaseForm(ix, pick) {
-		return selected(c.Home, pick, false, o.Now), nil
+	ready := func(v string) bool {
+		f, err := VerifiedForm(home, v, c.Keys)
+		return err == nil && f == releaseForm(ix, v)
+	}
+	if picked && ready(pick) {
+		return selected(c.Home, pick, false, false, o.Now), nil
 	}
 	if picked && o.Fetch && noFetch == "" {
-		err := fetchSelected(ctx, c, ix, pick)
-		if err == nil {
-			return selected(c.Home, pick, true, o.Now), nil
-		}
+		err := fetch(ctx, c, pick)
 		if ctx.Err() != nil {
 			return Selection{}, ctx.Err()
+		}
+		// Another pipeline on this home may have placed it first: what counts is that it is there
+		// and verifies.
+		if ready(pick) {
+			sel := selected(c.Home, pick, true, false, o.Now)
+			retainSelected(c.Home, []string{o.Running, pick}, ix, o.Now)
+			return sel, nil
+		}
+		if err == nil {
+			f, _ := VerifiedForm(home, pick, c.Keys)
+			err = fmt.Errorf("its archive is of form %d, and the release index says form %d", f, releaseForm(ix, pick))
 		}
 		noFetch = fmt.Sprintf("fetching jk %s failed: %v", pick, err)
 	}
 	if v := installedReader(home, ix, n, o.Running, c.Keys); v != "" {
-		return selected(c.Home, v, false, o.Now), nil
+		return selected(c.Home, v, false, ix == nil, o.Now), nil
 	}
 	if !picked && (ix != nil || noFetch == "") {
 		// The index this home has (or the site, which serves none) names no reader.
 		return Selection{}, &NoReaderError{Form: n, Checked: last.At, CheckFailed: last.Why}
 	}
 	return Selection{}, &FetchOffError{Form: n, Would: pick, Why: noFetch}
+}
+
+// retainSelected removes the versions a CI selected that the cleanup no longer keeps
+// (RetainOptions.SelectedOnly): a home on a persistent runner holds at most the versions selected
+// within UnusedFor besides what the cleanup keeps. Never waits for the lock: busy, it does nothing.
+func retainSelected(o Owned, running []string, ix *Index, now time.Time) {
+	_, _ = Retain(o, RetainOptions{Now: now, Running: running, Index: ix, SelectedOnly: true}, false)
 }
 
 // releaseForm is the form the index says v writes (-1 when it names no release line for v).
@@ -201,39 +228,10 @@ func releaseForm(ix *Index, v string) int {
 	return -1
 }
 
-// installedForm is the form <home>/versions/<v>/FORM names (-2 when it names none).
-func installedForm(home, v string) int {
-	b, err := os.ReadFile(filepath.Join(versionsDir(home), v, FormFile))
-	if err != nil {
-		return -2
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || n <= 0 {
-		return -2
-	}
-	return n
-}
-
-// fetchSelected fetches v into the home under the activation lock (two pipelines on one home
-// unpack it once; the cleanup cannot remove it half way) and checks the form it was built for
-// against the index's word. A version already there is kept when it verifies (fetch).
-func fetchSelected(ctx context.Context, c Config, ix *Index, v string) error {
-	_, unlock, err := lockHome(c.Home, c.Wait)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if err := fetch(ctx, c, v); err != nil {
-		return err
-	}
-	if got, want := installedForm(c.Home.dir, v), releaseForm(ix, v); got != want {
-		return fmt.Errorf("its archive is of form %d, and the release index says form %d", got, want)
-	}
-	return VerifyInstalled(c.Home.dir, v, c.Keys)
-}
-
-// installedReader is the newest installed version, other than running, that reads form n (by the
-// index's release line, else by its FORM), is not withdrawn and verifies; "" when none.
+// installedReader is the newest installed version, other than running, that may run for form n:
+// with an index, one it names by a release line whose range holds n, not withdrawn, verified with
+// its recorded form the index's; with none, one that verifies and whose recorded form is n. ""
+// when none.
 func installedReader(home string, ix *Index, n int, running string, keys Keys) string {
 	ents, _ := os.ReadDir(versionsDir(home))
 	var vs []string
@@ -244,16 +242,17 @@ func installedReader(home string, ix *Index, n int, running string, keys Keys) s
 	}
 	slices.SortFunc(vs, func(a, b string) int { return CompareVersions(b, a) })
 	for _, v := range vs {
-		if _, w := ix.Successor(v); w {
-			continue
+		want := n
+		if ix != nil {
+			if _, w := ix.Successor(v); w {
+				continue
+			}
+			if reads, known := ix.reads(v, n); !reads || !known {
+				continue
+			}
+			want = releaseForm(ix, v)
 		}
-		reads, known := ix.reads(v, n)
-		if !known {
-			reads = installedForm(home, v) == n
-		} else if installedForm(home, v) != releaseForm(ix, v) {
-			reads = false // the index and the archive disagree: neither is believed
-		}
-		if reads && VerifyInstalled(home, v, keys) == nil {
+		if f, err := VerifiedForm(home, v, keys); err == nil && f == want {
 			return v
 		}
 	}
@@ -261,14 +260,14 @@ func installedReader(home string, ix *Index, n int, running string, keys Keys) s
 }
 
 // selected marks v selected now and is the Selection that runs it.
-func selected(o Owned, v string, fetched bool, now time.Time) Selection {
+func selected(o Owned, v string, fetched, unchecked bool, now time.Time) Selection {
 	if h, err := ownFS(o); err == nil {
 		if fi, err := h.root.Lstat(fromSlash("versions/" + v)); err == nil && fi.IsDir() {
 			_ = h.writeSynced("versions/"+v+"/"+selectedFile, []byte(strconv.FormatInt(now.Unix(), 10)+"\n"))
 		}
 		h.close()
 	}
-	return Selection{Version: v, Exe: filepath.Join(versionsDir(o.dir), v, "bin", exeName("jk")), Fetched: fetched}
+	return Selection{Version: v, Exe: filepath.Join(versionsDir(o.dir), v, "bin", exeName("jk")), Fetched: fetched, Unchecked: unchecked}
 }
 
 // LastSelected is when a client last ran v for a project's form (zero: never, or a time it cannot

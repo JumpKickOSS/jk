@@ -155,6 +155,9 @@ type Config struct {
 	Installed string
 	// Wait is how Install waits for the activation lock (nil: tried).
 	Wait *Wait
+	// Running is the version of the jk asking: a release index that does not name it is refused
+	// (servedIndex), but for a development build.
+	Running string
 }
 
 // Step is one step of an install (a release, a pack's payload): "download" (Done of Total bytes,
@@ -489,6 +492,12 @@ func fetch(ctx context.Context, c Config, v string) error {
 	if err := writeInstalledIn(h.root, tmp, name, want, sums, sig); err != nil {
 		_ = h.removeAll(tmp)
 		return err
+	}
+	// One placed meanwhile from this very archive, intact (another process fetching the same
+	// version at once: two CI jobs on one home), stays: it may already run.
+	if n, d := installedArchive(c.Home.dir, v); n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil {
+		_ = h.removeAll(tmp)
+		return nil
 	}
 	// One already there (unpacked from another archive, or changed since) goes aside first: it
 	// may be the rollback target, never the running version (fetch is never asked for that one).

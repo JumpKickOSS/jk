@@ -13,6 +13,7 @@ import (
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -95,6 +96,19 @@ func (r formRecord) newer() (string, int) {
 	return "", 0
 }
 
+// records are the files read with their forms, as an error names them ("jk-lock.toml at form
+// 3"): the lock when there is one, and the AGENTS.md marker when it was read and is wired.
+func (r formRecord) records() []string {
+	var out []string
+	if r.hasLock {
+		out = append(out, fmt.Sprintf("%s at form %d", workspace.LockName, r.lock))
+	}
+	if r.guideRead && r.wired {
+		out = append(out, fmt.Sprintf("%s at form %d", agents.GuideFile, r.guide))
+	}
+	return out
+}
+
 // unread is the file of a form this jk does not read as it is and that form, or "": a newer one,
 // or a lock older than release.ReadsSince (which a job would have to resolve anew). A lock with no
 // form line is read as it is.
@@ -128,6 +142,10 @@ func (c *client) formCheck(ctx context.Context, a *args.App, argv []string, glob
 	if file == "" {
 		return 0, false
 	}
+	// A jk another ran again for the project's form never updates or chooses again: one error.
+	if c.formRerun != "" {
+		return c.formFail(globals, release.RerunUnread(r.records(), c.formRerun, version)), true
+	}
 	// Where jk may not write the project's files (CI, the off switch) the project chooses the jk:
 	// the release that reads its form runs the command, the home's current version stays.
 	if why, ci := release.UpdatesOff(c.jkHome(), c.env); why != "" {
@@ -148,9 +166,6 @@ func (c *client) formCheck(ctx context.Context, a *args.App, argv []string, glob
 // choose (not installed in its home), is the job's to refuse, as before.
 func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file string, form int, why string, ci bool) (int, bool) {
 	fail := func(msg string) (int, bool) { return c.formFail(inv, msg), true }
-	if c.formRerun == strconv.Itoa(form) {
-		return fail(release.SelectedUnread(file, form, version))
-	}
 	choose := c.formChoose
 	if choose == nil {
 		if c.own.IsZero() {
@@ -180,10 +195,16 @@ func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file stri
 			installed = cur
 		}
 	}
-	con := c.console(c.decide(inv, true))
+	dec := c.decide(inv, true)
+	con := c.console(dec)
 	con.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: release.FormCode,
-		Message: release.SelectedNotice(sel.Version, form, installed)}, c.boolSetting(inv, "verbose"))
+		Message: release.SelectedNotice(sel.Version, form, installed, sel.Unchecked)}, c.boolSetting(inv, "verbose"))
 	con.Close()
+	if dec.Machine {
+		// Agents get the whole fact: which release ran, and whether it was downloaded for this run.
+		_ = output.NewPrinter(c.stdout).Emit("form-release", output.F("file", file), output.F("form", form), output.F("version", sel.Version),
+			output.F("installed", installed), output.F("fetched", sel.Fetched), output.F("withdrawalChecked", !sel.Unchecked))
+	}
 	if c.rerun == nil {
 		return fail(release.SelectedRunFailed(file, form, version, sel.Version, fmt.Errorf("it is ready at %s: run it", sel.Exe)))
 	}
@@ -231,6 +252,9 @@ func (c *client) chooseForForm(ctx context.Context, inv *args.Invocation, file s
 func (c *client) memberForm(ctx context.Context, inv *args.Invocation) (int, bool) {
 	r := c.formRecord(inv)
 	if file, form := r.newer(); file != "" {
+		if why, _ := release.UpdatesOff(c.jkHome(), c.env); why != "" {
+			return c.formFail(inv, release.MemberRefusalFrozen(file, form, version)), true
+		}
 		return c.formFail(inv, release.NewerRefusal(file, form, version)), true
 	}
 	return 0, false
@@ -274,9 +298,6 @@ var (
 // plain error, true to its cause, when it cannot. Nothing of it reaches stdout.
 func (c *client) formNewer(ctx context.Context, globals *args.Invocation, file string, form int) int {
 	fail := func(msg string) int { return c.formFail(globals, msg) }
-	if c.formRerun == strconv.Itoa(form) {
-		return fail(release.RerunStillOlder(file, form, version))
-	}
 	// The home's current version is newer than this jk already (the background update swapped
 	// while it ran, or this is an older binary): that one runs the command.
 	if !c.own.IsZero() {
@@ -300,6 +321,10 @@ func (c *client) formNewer(ctx context.Context, globals *args.Invocation, file s
 	now := time.Now()
 	switch r.State {
 	case "swapped":
+		if c.decide(globals, true).Machine {
+			// Agents get the fact the run again's self-updated record does not say: why.
+			_ = output.NewPrinter(c.stdout).Emit("form-update", output.F("file", file), output.F("form", form), output.F("from", version), output.F("to", r.Version))
+		}
 		return c.formRunAgain(globals, file, form, r.Version)
 	case "none":
 		var at time.Time
