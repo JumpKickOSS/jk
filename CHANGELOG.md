@@ -10,6 +10,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   whole suite: the test containers the code graph links to it, or the members' tests when it links
   none (said). It answers `N tests in M containers that use X passed in T s`; tests cut at the
   limit (`[agent] check-limit`, 90 s) lead the answer with `Tests did NOT finish` and their call.
+- **In CI the project chooses the jk.** With `CI` set, a project whose form the installed jk does
+  not read as it is runs the newest release that does, from the signed release index, fetched
+  beside the installed one (which stays current), with one line saying which; a retired form fails
+  with `run jk locally and commit the regenerated files`. Nothing to migrate.
 - **A Go package that passed is never cut as hung.** Its bound ends at go's `ok`/`FAIL` line, a
   binary already gone gets a grace for its result, and a cut that loses the race to a pass is void.
 - **A build after a workspace's pack manager was replaced no longer fails with "worker pool is

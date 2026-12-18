@@ -47,6 +47,17 @@ against the same `SHA256SUMS`. Without it, jk fetches them into `$JK_HOME/pack-p
 time a Java project needs them; `jk pack install java` fetches them at any time (for a CI image, or
 a machine about to go offline).
 
+## In CI
+
+Install with the installer in the pipeline (cache `$JK_HOME` between runs if you like). With `CI`
+set, jk never writes a tracked file and never moves the installed version: when the project's
+`jk-lock.toml` is of a form the installed jk does not read as it is, jk runs the newest release
+that does, fetched beside it from the same signed site, and says so in one line (`jk 0.75.2 runs
+this project (form 1); installed 0.76.0`). The project's committed form chooses the jk, so a new
+release never breaks a pipeline; a form retired for more than two weeks fails with `run jk locally
+and commit the regenerated files`. To pin a version, install it with `JK_VERSION` and set
+`JK_AUTO_UPDATE=0`: nothing is fetched then.
+
 ## Homebrew
 
 macOS and Linux, from the tap `JumpKickOSS/homebrew-tap`:
