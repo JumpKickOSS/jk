@@ -515,13 +515,10 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 		return nil, ErrShutDown
 	}
 	m.mu.Unlock()
-	m.pools.mu.Lock()
-	pool := m.pools.pools[key]
+	pool := m.pools.pool(key, linger, m.cfg.Clock)
 	if pool == nil {
-		pool = proc.NewPool[*worker](proc.PoolConfig{Linger: linger, Clock: m.cfg.Clock})
-		m.pools.pools[key] = pool
+		return nil, ErrShutDown
 	}
-	m.pools.mu.Unlock()
 
 	var serve Serve
 	packDir := h.dir()

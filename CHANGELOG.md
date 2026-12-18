@@ -8,6 +8,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 - **A Go package that passed is never cut as hung.** Its bound ends at go's `ok`/`FAIL` line, a
   binary already gone gets a grace for its result, and a cut that loses the race to a pass is void.
+- **A build after a workspace's pack manager was replaced no longer fails with "worker pool is
+  shut down".** The worker pools jkd's workspaces share are jkd's, shut down when it stops; before,
+  the last manager to shut down closed them, so when the only workspace's manager was replaced
+  (its output tree moved) every later build of any workspace failed each worker step with that
+  error until jkd restarted. Nothing to delete.
+
 - **A shorter AGENTS.md section, and no MCP instructions.** `jk agents` writes three sentences: on
   a project of a few files read and edit as usual and run the tests once with the last edit;
   `rename` and `usages` where grep would be slow or unsure; a rename that succeeded is done (it

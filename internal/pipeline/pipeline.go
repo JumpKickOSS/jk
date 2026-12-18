@@ -517,7 +517,8 @@ func (p *Pipeline) Close(ctx context.Context) error {
 			errs = append(errs, m.Shutdown(ctx))
 		}
 	}
-	// The hosts are the daemon's, every workspace's managers refusing work now.
+	// The hosts and the worker pools are the daemon's, every workspace's managers refusing work now.
+	p.pools.Shutdown()
 	p.hosts.Shutdown(ctx)
 	if p.journal != nil {
 		p.journal.Synced() // the last runs' records reach the disk before jkd exits
@@ -577,23 +578,20 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.w = w
-	var retired *pack.Manager
-	if e.mgr != nil && e.mgr.OutputRoot() != p.outputDir(loc.Root) {
+	if e.mgr == nil || e.mgr.OutputRoot() != p.outputDir(loc.Root) {
 		// The root's output tree moved (a jk.toml appeared, as after jk import, or went): the
-		// manager plans under the old one, so it is replaced, and shut down once the job that may
-		// still hold it ends.
+		// manager plans under the old one, so it is replaced by one made first, and shut down
+		// once the job that may still hold it ends.
 		// The new manager reads the same remembered memory (the journal's, per root) and takes
 		// the ceilings the old one's retries raised.
-		retired = e.mgr
-		p.retireManager(e, e.mgr)
-		e.mgr, e.inproc = nil, nil
-	}
-	if e.mgr == nil {
 		mgr, inproc, err := p.newManager(loc.Root)
 		if err != nil {
 			return nil, loc, err
 		}
-		mgr.InheritRaised(retired)
+		if e.mgr != nil {
+			mgr.InheritRaised(e.mgr)
+			p.retireManager(e, e.mgr)
+		}
 		e.mgr, e.inproc = mgr, inproc
 	}
 	return e, loc, nil

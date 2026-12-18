@@ -54,8 +54,10 @@ func TestShedForPressure(t *testing.T) {
 	}
 }
 
-// Two workspaces' managers sharing the daemon's pools run their actions on one worker process;
-// the pools outlive the first manager's shutdown and go with the last.
+// Two workspaces' managers sharing the daemon's pools run their actions on one worker process.
+// The pools are the daemon's: they outlive every manager's shutdown, so a workspace whose manager
+// is made after the others went (one retired when its output tree moved) runs on them, and they
+// go with the daemon's Pools.Shutdown.
 func TestTwoWorkspacesShareOneWorker(t *testing.T) {
 	shared := NewPools()
 	a := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Pools = shared }))
@@ -84,8 +86,29 @@ func TestTwoWorkspacesShareOneWorker(t *testing.T) {
 		t.Fatalf("the first workspace's shutdown took the shared worker: %d idle", idle)
 	}
 	_ = b.m.Shutdown(ctx)
+	if idle, busy := shared.Workers(); idle != 1 || busy != 0 {
+		t.Fatalf("workers after every manager shut down: %d idle %d busy, want the daemon's one", idle, busy)
+	}
+	c := newWS(t, nil, withConfig(func(c *Config) { c.Pools = shared }))
+	if err := c.m.Register(desc); err != nil {
+		t.Fatal(err)
+	}
+	lib := c.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	if r := c.run(context.Background(), c.plan(lib)); !r.Success {
+		t.Fatalf("a manager made after the others shut down: run failed: %+v", r.Nodes)
+	}
+	_ = c.m.Shutdown(ctx)
+	shared.Shutdown()
 	if idle, busy := shared.Workers(); idle+busy != 0 {
-		t.Fatalf("workers after the last shutdown: %d", idle+busy)
+		t.Fatalf("workers after the daemon shut its pools down: %d", idle+busy)
+	}
+	d := newWS(t, nil, withConfig(func(c *Config) { c.Pools = shared }))
+	if err := d.m.Register(desc); err != nil {
+		t.Fatal(err)
+	}
+	lib = d.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "x\n"})
+	if r := d.run(context.Background(), d.plan(lib)); r.Success {
+		t.Fatal("a run on pools shut down succeeded")
 	}
 }
 

@@ -142,7 +142,10 @@ type Config struct {
 	Hosts *HostSet
 	// Pools, when set, are worker pools shared with other managers (one per workspace) of the
 	// same daemon: a worker's identity names no workspace (pack, pool, toolchain, launch), so two
-	// workspaces share one set of worker processes. Nil: the manager's own.
+	// workspaces share one set of worker processes. They are the daemon's, which shuts them down
+	// after its managers (Pools.Shutdown): no manager's shutdown ends them, so a workspace whose
+	// manager is made after every other one went (one retired when its output tree moved) gets
+	// live pools. Nil: the manager's own, shut down with it.
 	Pools *Pools
 	// Tap, when set, sees every line on every host and worker connection (conformance checks,
 	// wire logs).
@@ -167,6 +170,8 @@ type Manager struct {
 
 	// ownsHosts: the HostSet is the manager's alone (Config.Hosts nil), shut down with it.
 	ownsHosts bool
+	// ownsPools: the Pools are the manager's alone (Config.Pools nil), shut down with it.
+	ownsPools bool
 
 	mu     sync.Mutex
 	hosts  map[string]*Host
@@ -189,16 +194,44 @@ type Manager struct {
 }
 
 // Pools are worker pools by "<pack>/<pool>", and the workers they started: per manager, or
-// shared by the managers of one daemon (Config.Pools).
+// shared by the managers of one daemon (Config.Pools), whose owner shuts them down (Shutdown).
 type Pools struct {
-	mu    sync.Mutex
-	pools map[string]*proc.Pool[*worker]
-	live  sync.Map // *worker -> struct{}: started and not yet closed
-	users int      // managers using them; the last to shut down shuts them down
+	mu     sync.Mutex
+	pools  map[string]*proc.Pool[*worker]
+	closed bool
+	live   sync.Map // *worker -> struct{}: started and not yet closed
 }
 
 // NewPools returns an empty set of pools to share between managers.
 func NewPools() *Pools { return &Pools{pools: map[string]*proc.Pool[*worker]{}} }
+
+// Shutdown shuts every pool down: idle workers now, busy ones when their runs end. Their owner
+// calls it after its managers' Shutdown; a pool asked for after it is refused (ErrShutDown).
+func (ps *Pools) Shutdown() {
+	ps.mu.Lock()
+	ps.closed = true
+	ps.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, p := range ps.all() {
+		wg.Go(p.Shutdown)
+	}
+	wg.Wait()
+}
+
+// pool is the pool of key, made with linger when there is none yet; nil after Shutdown.
+func (ps *Pools) pool(key string, linger time.Duration, clock proc.Clock) *proc.Pool[*worker] {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.closed {
+		return nil
+	}
+	p := ps.pools[key]
+	if p == nil {
+		p = proc.NewPool[*worker](proc.PoolConfig{Linger: linger, Clock: clock})
+		ps.pools[key] = p
+	}
+	return p
+}
 
 func (ps *Pools) all() []*proc.Pool[*worker] {
 	ps.mu.Lock()
@@ -292,7 +325,8 @@ func New(cfg Config) *Manager {
 		cfg.HostMemory = proc.ReadHostMemory
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if cfg.Pools == nil {
+	ownsPools := cfg.Pools == nil
+	if ownsPools {
 		cfg.Pools = NewPools()
 	}
 	ownsHosts := cfg.Hosts == nil
@@ -301,11 +335,8 @@ func New(cfg Config) *Manager {
 		cfg.Hosts = NewHostSet(0)
 		cfg.Hosts.SetMemory(cfg.Memory)
 	}
-	cfg.Pools.mu.Lock()
-	cfg.Pools.users++
-	cfg.Pools.mu.Unlock()
 	m := &Manager{
-		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts,
+		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts, ownsPools: ownsPools,
 		life: ctx, stop: cancel, reapDone: make(chan struct{}),
 	}
 	m.keepPlans()
@@ -423,22 +454,14 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if err := m.releaseDigests(); err != nil {
 		m.logf("digest memo: not written: %v", err)
 	}
-	var pools []*proc.Pool[*worker]
-	m.pools.mu.Lock()
-	m.pools.users--
-	last := m.pools.users == 0
-	m.pools.mu.Unlock()
-	if last {
-		pools = m.pools.all()
-	}
 	m.stop()
 	<-m.reapDone
 	var wg sync.WaitGroup
 	// No goroutine of the manager's outlives it: closed is set, so none starts after this.
 	wg.Go(m.background.Wait)
-	for _, p := range pools {
-		wg.Add(1)
-		go func() { defer wg.Done(); p.Shutdown() }()
+	// Shared pools are the daemon's to shut down (Config.Pools).
+	if m.ownsPools {
+		wg.Go(m.pools.Shutdown)
 	}
 	// An in-process host is the manager's own; the processes of the set serve other workspaces
 	// too, and are the set's to stop (HostSet.Shutdown), unless the set is this manager's alone.
