@@ -37,15 +37,23 @@ import (
 
 // killableJK is the test home's jk, to be started as a process group of its own (startGroup), its
 // environment the harness's, checked.
-// Run to its end it gets five minutes, then is killed.
+// Run to its end it gets commandLimit, then is killed.
 func killableJK(t *testing.T, h *updateHome, dir string, extra []string, args ...string) *exec.Cmd {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 	t.Cleanup(cancel)
 	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), extra...), h.jk, args...)
 	cmd.WaitDelay = 5 * time.Second
 	return cmd
 }
+
+// commandLimit bounds a jk command or installer these tests run to its end, one that may fetch,
+// verify or activate: far above an honest run on a loaded or starved machine (a gate's suites at a
+// load of 40, a runner's two CPUs), there only to stop a hang, which then fails naming the command.
+const commandLimit = 3 * time.Minute
+
+// waitLimit bounds a wait for a killed or resumed process group to end.
+const waitLimit = 2 * time.Minute
 
 // combinedWithin is cmd.CombinedOutput for a command made without a context: killed after limit,
 // the error then saying how long it ran, with what it said so far.
@@ -65,11 +73,11 @@ func combinedWithin(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 }
 
 // installer is install.sh of version v over the test home, from the fixture site. Run to the end
-// (not killed) it gets five minutes, then is killed with what it said.
+// (not killed) it gets commandLimit, then is killed with what it said.
 func installer(t *testing.T, h *updateHome, dir, v string) *exec.Cmd {
 	t.Helper()
 	root, _ := repoRoot()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 	t.Cleanup(cancel)
 	cmd := h.e.command(ctx, dir, append(slices.Clone(h.installVars), "JK_VERSION="+v), "sh", filepath.Join(root, "install.sh"))
 	cmd.WaitDelay = 5 * time.Second
@@ -175,7 +183,8 @@ func TestSignalGroupOnlyItsOwn(t *testing.T) {
 // agree: "" when they do.
 func coherentAfterKill(t *testing.T, h *updateHome, dir string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// jk --version finishes or undoes what a kill left: an activation.
+	ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 	defer cancel()
 	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0"), h.jk, "--version")
 	var stderr bytes.Buffer
@@ -184,6 +193,9 @@ func coherentAfterKill(t *testing.T, h *updateHome, dir string) string {
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Sprintf("jk --version (recovering what the kill left) still ran after %v, and was killed (%q; %q)", commandLimit, out, stderr.String())
+		}
 		return fmt.Sprintf("jk --version: %v (%q; %q)", err, out, stderr.String())
 	}
 	got := strings.TrimPrefix(strings.TrimSpace(string(out)), "jk ")
@@ -246,8 +258,8 @@ func gone(pid int, limit time.Duration) bool {
 func (g *group) kill(t *testing.T) {
 	t.Helper()
 	g.signal(syscall.SIGKILL)
-	if !g.wait(time.Minute) {
-		t.Fatalf("%v (group %d) outlived SIGKILL by a minute", g.cmd.Args, g.pgid)
+	if !g.wait(waitLimit) {
+		t.Fatalf("%v (group %d) outlived SIGKILL by %v", g.cmd.Args, g.pgid, waitLimit)
 	}
 	// The leader is reaped; the id stays the group's while any member lives, so the probe below
 	// (signal 0) can reach no one else.
@@ -313,7 +325,7 @@ func TestKillActivations(t *testing.T) {
 				var wg sync.WaitGroup
 				for range 8 {
 					wg.Go(func() {
-						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+						ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 						defer cancel()
 						cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0"), h.jk, "--version")
 						cmd.WaitDelay = 5 * time.Second
@@ -450,9 +462,10 @@ func TestLockAndRecord(t *testing.T) {
 	lock := filepath.Join(h.e.home, "versions", "activation.lock")
 	timed := func(extra []string, args ...string) result {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 		defer cancel()
 		cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), extra...), h.jk, args...)
+		cmd.WaitDelay = 5 * time.Second
 		var so, se bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &so, &se
 		t0 := time.Now()
@@ -464,13 +477,22 @@ func TestLockAndRecord(t *testing.T) {
 				r.code = x.ExitCode()
 			}
 		}
+		if ctx.Err() != nil {
+			r.stderr += fmt.Sprintf("\n(jk %s still ran after %v, and was killed)", strings.Join(args, " "), commandLimit)
+		}
 		return r
+	}
+	// waited: an invocation that must only try the lock waited for it instead. A waiting jk says
+	// so after lockNoticeAfter (2 s) and gives up at lockWaitLimit (30 s); one that only tried
+	// returns with neither, however loaded the machine. Its wall is not the measure.
+	waited := func(r result) bool {
+		return strings.Contains(r.stderr, "waiting for") || r.wall >= 30*time.Second
 	}
 	unlock, err := cas.LockFile(lock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := timed(nil, "--version"); r.code != 0 || r.wall > 2*time.Second || strings.TrimSpace(r.stdout) != "jk 2.0.1" {
+	if r := timed(nil, "--version"); r.code != 0 || waited(r) || strings.TrimSpace(r.stdout) != "jk 2.0.1" {
 		t.Errorf("lock held, no record: --version: %s", r)
 	}
 	// A person's verb waits, says who it waits for after 2 s, and goes on when the lock is free.
@@ -482,7 +504,7 @@ func TestLockAndRecord(t *testing.T) {
 	j := "before staged \nbefore notice \nbefore previous 2.0.1\nbefore current 2.0.0\nbefore trial \n" +
 		"after staged \nafter notice \nafter previous 2.0.0\nafter current 2.0.1\nafter trial \n"
 	write(t, filepath.Join(h.e.home, "versions", "activating"), j)
-	if r := timed(nil, "--version"); r.code != 0 || r.wall > 2*time.Second || strings.TrimSpace(r.stdout) != "jk 2.0.0" {
+	if r := timed(nil, "--version"); r.code != 0 || waited(r) || strings.TrimSpace(r.stdout) != "jk 2.0.0" {
 		t.Errorf("lock held, record: --version (the binary it is, without recovering): %s", r)
 	}
 	if r := timed(nil, "build", "-S"); r.code != 0 {
@@ -538,7 +560,7 @@ func TestLockAndRecord(t *testing.T) {
 		write(t, filepath.Join(h.e.home, "versions", "activating"), c.body)
 		v := timed(nil, "--version")
 		left := fileExists(filepath.Join(h.e.home, "versions", "activating"))
-		if v.code != 0 || v.wall > 2*time.Second || left == c.cleared {
+		if v.code != 0 || waited(v) || left == c.cleared {
 			t.Errorf("record %s: --version %s; record left %v (want %v)", name, v, left, !c.cleared)
 		}
 		if c.cleared && !strings.Contains(v.stderr, "versions/activating") && !strings.Contains(v.stderr, `versions\activating`) {
@@ -721,8 +743,8 @@ func TestKillDaemonSwap(t *testing.T) {
 		if pid > 0 && pid != os.Getpid() && servesHome(pid, p.Home) && proc.StopOwner(o) {
 			// Gone, not only signalled: a daemon still dying holds the activation lock, and the next
 			// jk rightly leaves the record to a later one.
-			if !gone(pid, time.Minute) {
-				t.Fatalf("round %d: the daemon %d outlived SIGKILL by a minute", i, pid)
+			if !gone(pid, waitLimit) {
+				t.Fatalf("round %d: the daemon %d outlived SIGKILL by %v", i, pid, waitLimit)
 			}
 		}
 		if p := coherentAfterKill(t, h, dir); p != "" {

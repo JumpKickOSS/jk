@@ -63,7 +63,7 @@ func TestForeignHomeActsOnNothing(t *testing.T) {
 		cmd := exec.Command(h.jk, args...)
 		cmd.Dir = dir
 		cmd.Env = append(env, "JK_HOME="+b, "JK_AUTO_UPDATE=1")
-		out, err := combinedWithin(cmd, 5*time.Minute)
+		out, err := combinedWithin(cmd, commandLimit)
 		if err != nil {
 			return string(out) + "\n(" + err.Error() + ")"
 		}

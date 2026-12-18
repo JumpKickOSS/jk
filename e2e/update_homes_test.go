@@ -76,7 +76,7 @@ func TestHomeLinkedToAnothersBin(t *testing.T) {
 		cmd := exec.Command(h.jk, args...)
 		cmd.Dir = dir
 		cmd.Env = append(env, "JK_HOME="+evil)
-		out, err := combinedWithin(cmd, 5*time.Minute)
+		out, err := combinedWithin(cmd, commandLimit)
 		return string(out), err
 	}
 	out, err := evilRun("build", "-S")
@@ -165,7 +165,7 @@ func TestStoppedLockHolder(t *testing.T) {
 		}
 		g = startGroup(t, killableJK(t, h, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.1"))
 		caught := false
-		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !g.exited(); time.Sleep(time.Millisecond) {
+		for deadline := time.Now().Add(commandLimit); time.Now().Before(deadline) && !g.exited(); time.Sleep(time.Millisecond) {
 			if _, err := os.Stat(rec); err == nil {
 				// a random extra delay inside the activation
 				time.Sleep(time.Duration(rand.IntN(40)) * time.Millisecond)
@@ -178,8 +178,8 @@ func TestStoppedLockHolder(t *testing.T) {
 			break
 		}
 		g.signal(syscall.SIGCONT)
-		if !g.wait(time.Minute) {
-			t.Fatalf("attempt %d: jk self update 2.0.1 (group %d) did not end within a minute", attempt, g.pgid)
+		if !g.wait(commandLimit) {
+			t.Fatalf("attempt %d: jk self update 2.0.1 (group %d), resumed, did not end within %v", attempt, g.pgid, commandLimit)
 		}
 		// put it back to 2.0.0 for the next attempt
 		if r := h.run(t, dir, []string{"JK_AUTO_UPDATE=0"}, "self", "update", "2.0.0"); r.code != 0 {
@@ -187,7 +187,7 @@ func TestStoppedLockHolder(t *testing.T) {
 		}
 	}
 	cmd := g.cmd
-	defer func() { g.signal(syscall.SIGCONT); g.wait(time.Minute) }()
+	defer func() { g.signal(syscall.SIGCONT); g.wait(commandLimit) }()
 	recb, _ := os.ReadFile(rec)
 	a, _ := os.ReadFile(h.jk)
 	b0, _ := os.ReadFile(filepath.Join(h.e.home, "versions", "2.0.0", "bin", "jk"))
@@ -219,8 +219,8 @@ func TestStoppedLockHolder(t *testing.T) {
 	}
 	_ = h.run(t, dir, nil, "daemon", "stop")
 	g.signal(syscall.SIGCONT)
-	if !g.wait(time.Minute) {
-		t.Fatalf("jk self update 2.0.1 (group %d) did not end within a minute of SIGCONT", g.pgid)
+	if !g.wait(commandLimit) {
+		t.Fatalf("jk self update 2.0.1 (group %d) did not finish its activation within %v of SIGCONT", g.pgid, commandLimit)
 	}
 	if p := coherentAfterKill(t, h, dir); p != "" {
 		t.Errorf("after SIGCONT: %s", p)
@@ -287,7 +287,7 @@ func TestKillInstallersActivate(t *testing.T) {
 		g := startGroup(t, inst(tgt))
 		pid := 0
 		// Until the activation is found, or the installer has ended without one this test saw.
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && pid == 0 && !g.exited(); time.Sleep(time.Millisecond) {
+		for deadline := time.Now().Add(commandLimit); time.Now().Before(deadline) && pid == 0 && !g.exited(); time.Sleep(time.Millisecond) {
 			pid = findActivate(g.pgid)
 		}
 		if pid != 0 {
@@ -299,8 +299,8 @@ func TestKillInstallersActivate(t *testing.T) {
 				if pg, err := syscall.Getpgid(pid); err == nil && pg == g.pgid && !g.exited() {
 					_ = syscall.Kill(pid, syscall.SIGKILL)
 				}
-				if !g.wait(time.Minute) {
-					t.Fatalf("round %d: the installer (group %d) did not end within a minute of its activate child's kill", i, g.pgid)
+				if !g.wait(commandLimit) {
+					t.Fatalf("round %d: the installer (group %d) did not end within %v of its activate child's kill", i, g.pgid, commandLimit)
 				}
 			} else {
 				g.kill(t)
@@ -476,7 +476,7 @@ func TestUpdateNoticeOnATerminalAndInJSONL(t *testing.T) {
 		write(t, filepath.Join(h.e.home, "versions", "trial"), "trial 2.0.1 2.0.0\n")
 	}
 	arm()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 	defer cancel()
 	cmd := h.e.command(ctx, dir, append(slices.Clone(h.vars), "JK_AUTO_UPDATE=0", "JK_AGENT=0", "TERM=xterm-256color", "NO_COLOR="),
 		"python3", "-I", "-c", "import pty,sys; pty.spawn(sys.argv[1:])", h.jk, "build", "-S")
