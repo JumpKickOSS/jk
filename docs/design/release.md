@@ -19,6 +19,7 @@ files by `scripts/release/channels.sh` ("Homebrew tap and Scoop bucket").
 ```
 <base>/latest/LATEST                       version <v>\nissued <unix-seconds>\n   (exactly two LF lines)
 <base>/latest/LATEST.sig                   SSH signature over LATEST (ed25519, namespace jk-release)
+<base>/latest/INDEX, INDEX.sig             the release index and its signature ("Updates without asking")
 <base>/<v>/SHA256SUMS                      "<64 lowercase hex>  <name>\n" per archive, sorted, no duplicates
 <base>/<v>/SHA256SUMS.sig                  SSH signature over SHA256SUMS (ed25519, namespace jk-release)
 <base>/<v>/jk-<v>-<os>-<arch>.tar.gz       linux, darwin × amd64, arm64
@@ -45,6 +46,7 @@ directory never changes once published (`publish.sh` refuses to overwrite one wi
 ```
 bin/jk                                      (.exe on Windows): the client, the daemon and the Go cache helper
 LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
+FORM                                        the project form the release reads (release.Form)
 packs/java/pack.json, describe.json, agents/, THIRD_PARTY_NOTICES.md, payload.json
 ```
 
@@ -107,7 +109,8 @@ refused at its line, saying why when it knows:
   carry into the binary (`release.Packs`, as it stamps `BuiltinKeys`). A home without it was not
   installed from this release (a `JK_HOME` at a fresh directory, the binary run from elsewhere);
   the message says the pack is not installed and that `jk self update <this version>` installs the
-  release, its packs with it. `jk pack install <pack>` says the same.
+  release, its packs with it, or the installer for a jk installed in no home (such a jk changes no
+  home). `jk pack install <pack>` says the same.
 - Otherwise the name is not jk.toml's (a development build records no packs).
 
 ### The Java pack on first use
@@ -409,7 +412,15 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
 ## Installing
 
 - `install.sh` needs POSIX sh, curl or wget, ssh-keygen (OpenSSH 8.0 or later), tar, and sha256sum
-  or shasum. `JK_INSTALL_PLATFORM=<os>/<arch>` installs another platform's build.
+  or shasum. `JK_INSTALL_PLATFORM=<os>/<arch>` (both installers) unpacks another platform's build
+  into `<home>/versions/<v>` with its record and makes nothing current: it names the command that
+  does, on that machine (`<home>/versions/<v>/bin/jk self activate <v>`).
+- Both installers download, verify and unpack into `<home>/versions/<v>` with its `INSTALLED`
+  record and the release's signed `SHA256SUMS`, then run the unpacked jk to make it current: `jk
+  self activate <v>`, hidden,
+  the one activation code path (below). Neither moves a file of `<home>/bin` or `<home>/packs`
+  itself, and a kill of the installer at any point leaves a home the next jk finishes or undoes. A
+  re-run of either always repairs the home.
 - `install.ps1` runs on Windows PowerShell 5.1 (TLS 1.2 forced) and on PowerShell 7 on any OS. It
   uses `ssh-keygen` from the Windows OpenSSH Client, else on PATH, else Git for Windows' copy. It
   unpacks a `.zip` with `Expand-Archive` and a `.tar.gz` with `tar`. On Windows `ssh-keygen -Y
@@ -427,7 +438,7 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
 - **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin each archive's digest from the
   verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`.
 - `jk self update` refuses to run from a package manager's install and names that manager's update
-  command (`--into-home` overrides).
+  command, or the installer to install into a home of its own.
 
 Under the jk home:
 
@@ -441,10 +452,9 @@ Under the jk home:
 <home>/activation/              the shell hook's cached activation, a file per workspace, rebuilt when stale
 ```
 
-Executables are copied in, and the running one is renamed aside first (`jk.old`). A jk in use keeps
-its file, which Windows also allows.
+Executables are copied in by an activation (below). A jk in use keeps its file.
 
-`jk self update [version] [--check] [--into-home]` takes these steps:
+`jk self update [version] [--check]` takes these steps:
 1. resolves and verifies `LATEST`;
 2. verifies `SHA256SUMS` and the archive;
 3. unpacks to `versions/<v>` and activates it;
@@ -455,6 +465,399 @@ A client refuses a daemon of another version, and the next command starts the ne
 
 The daemon can also run as a user service (`jk daemon install-service`,
 `docs/design/daemon-service.md`).
+
+## Updates without asking
+
+jk updates itself as coding agents do (epic JK-PDQQ5, JK-EFKH0): upgrade only, in the background,
+and the next invocation runs the new release. Nothing waits on the network, nothing is swapped
+while a job runs, and a new release that cannot reach its daemon is rolled back by itself. It
+applies to an installer's home only; a package manager's install keeps being told to use its
+manager, and a development build never updates.
+
+**The home an update belongs to is the binary's, never the environment's.** The real path of the
+running executable must be `<H>/bin/jk` (or `jkx`, `.exe` on Windows; the daemon's
+`<H>/versions/<v>/bin/jk` is the same home), and `H` is the home the updater changes; its site and
+keys come only from `H/config.toml` and the binary (`release.InstalledHome`). When the real path of
+`JK_HOME` is not `H` (another home, a home whose `bin` links to `H`'s), there is no background
+update, no staging and no swap, and `jk self status` says why; `jk self update`, `rollback` and
+`activate` refuse with a plain error naming both homes (`release.SameHome`). `JK_HOME` a link to `H`
+or a relative path to it is the same home. The version running must also be the one
+`versions/current` names.
+
+One entry point decides whether a process may change or act on a home's versions: `release.Own`,
+true only for the home the process's own binary is installed in. It returns a `release.Owned`,
+which nothing else can make, and every function that writes under `bin`, `packs` or `versions`
+(but a version's `last-used` mark) or runs a home's binary again takes one: the activations, the
+recovery of a record, the trial's verdicts, refusals and deferrals, staging, the cleanup, the
+in-use marks, and the client's re-run of the current version. A jk whose `JK_HOME` names a home it
+is not installed in recovers nothing there, reads no trial, runs nothing of it and changes nothing
+in it; it runs as the binary it is. The activation lock checks again, once held, that the home is
+still the binary's and that `bin`, `versions` and `packs` are real directories inside its real path
+(`release.CheckLayout`), on every platform. Every path an activation then reads or writes is
+relative to the home's real directory opened once (`os.Root`): a directory swapped for a link
+after the check cannot carry a write out of the home (a test races 500 activations against a
+swapper of the three directories). Every placement of a version into `bin` and `packs`, the
+recovery's included, verifies it then and there (signature, record, files) and checks each file's
+digest as it is copied; a recovery whose recorded target no longer verifies puts the version before
+back when that verifies, else stops with a plain error naming the installer.
+
+A home whose `bin`, `versions` or `packs` cannot be written (installed read-only) runs every verb
+as it is and is never updated; `jk self status` says why in one line. A full disk while staging or
+activating fails the command plainly and leaves the home on a coherent version: the unpack is
+removed, and an activation is undone, or finished by the next jk.
+
+### The release index
+
+`LATEST` stays two lines. A second signed file says what is new beside it:
+
+```
+<base>/latest/INDEX       issued <unix-seconds>
+                          form <n> <newest version reading form n> live
+                          form <n> <newest version reading form n> defunct <YYYY-MM-DD>
+                          previous <sha256 of the index it was made from>
+                          release <version> <form> <reads-since>
+                          withdrawn <version> <successor>
+<base>/latest/INDEX.sig   SSH signature over INDEX (ed25519, namespace jk-release)
+```
+
+The format is `LATEST`'s and `SHA256SUMS`'s: LF lines, `issued` first, `previous` next (absent
+only in a site's first index), then the forms by number,
+then the releases and the withdrawals, each by version; a line twice, out of order or of another shape refuses the file
+(`release.ParseIndex`). A line of a kind this jk does not know (a word of lower-case letters,
+digits and dashes that a newer `jk-dist` writes) is skipped wherever it stands, and kept as it is
+for the next index made from this one; the signature covers the whole file, so nothing unsigned
+is skipped. A known kind that is malformed still refuses the file. It is signed and checked exactly as `LATEST` is (`Keys.Verify`), and
+replay-protected the same way: the client keeps the newest copy it verified,
+`<home>/versions/INDEX`, and refuses one issued before it. A served index that is absent, refused
+or older leaves the kept copy in force; with no copy at all the update runs on `LATEST` alone (no
+withdrawal known, no form known).
+
+A **form** is the shape of what jk writes into a project (the project record, JK-41ZN1). Each
+release declares the one it reads in `release.Form` (`internal/release/form.go`, an integer), and
+every archive carries it as the file `FORM` at its root, so an installed version's form is read
+from `<home>/versions/<v>/FORM`. A version directory without one is not managed: everything but
+the protections of current, previous, running and staged ignores it, and `jk cache clean` removes
+it when none of those apply. The index names, per form, the newest release that reads it and
+whether the form is `live` or `defunct` since a date: what JK-92YQ9's selection by the project's
+form needs, and what the cleanup below reads. A `release` line names each release signed with the
+updater, the form it writes, and the oldest form it reads as it is (`release.ReadsSince`): only
+such a release is ever a successor a client moves to.
+
+**Who writes it.** `jk-dist index -site SITE -from URL|DIR|none [-version V] [-withdraw V=S]...
+[-defunct N=YYYY-MM-DD]...` reads the served index from `-from` (verified against the signing key
+and `JK_RELEASE_KEYS`; `none` starts an empty one),
+applies the changes, writes `SITE/latest/INDEX` issued now, and signs it. `-version V` sets the
+line of `release.Form` (as built into that `jk-dist`, the tag's) to V, never to an older version,
+and adds V's `release` line; a defunct form never comes back. A withdrawal's successor must be
+served and signed (its `SHA256SUMS` and signature, read from `-from`), named by a `release` line
+(so it carries the updater), of the withdrawn release's form, and of a live form; anything else is
+refused before anything is signed. `sign.sh VERSION SITE --latest` runs it with `-version VERSION
+-from $JK_RELEASES_URL` after `LATEST` (`JK_RELEASE_NEW_INDEX=1`: `-from none`, once, for the
+first release that publishes an index; refused when the site serves one). `publish.sh` attaches `INDEX` and `INDEX.sig` to the GitHub
+release; `upload-site.sh` verifies and uploads `INDEX.sig`, `INDEX`, then `LATEST.sig`, `LATEST`;
+`jk-dist verify` checks a served index when it checks `LATEST`. **A stale index never replaces a
+newer one, and two changes never drop each other**: every index is built from the served one (only
+the very first from nothing) and names it, `previous <sha256>` of the served bytes it read; every
+upload of one first fetches and verifies the served index and refuses to serve one whose
+`previous` is not that index's digest, or that is not issued after it (the same one is accepted:
+`jk-dist verify -pointers -served URL`), before any file is copied and again just before the
+pointers move. Two operators who sign a release and a withdrawal from the same served index
+cannot both upload: the second is refused and signs again from the first's. The index's objects
+are written under a generation precondition (`x-goog-if-generation-match`; the rehearsal's store
+keeps a counter per object, bumped by every write, the same bytes written again included), INDEX
+before INDEX.sig. An upload stopped part way (between INDEX and INDEX.sig, or before LATEST) is
+finished by running it again with the same directory: what the site serves already with those
+bytes is not written again, and the upload goes on to LATEST. A release signed before a withdrawal was published is
+therefore signed again (`sign.sh --latest`), never uploaded over it. A withdrawal and a tombstone are
+deliberate steps of their own, never derived by a script: `scripts/release/index.sh DIR
+[--withdraw V=S]... [--defunct N=DATE]... [--latest S]` writes and signs only the index (and, with
+`--latest`, `LATEST` naming S), and `upload-site.sh --index DIR` uploads only those, after `jk-dist
+verify -pointers -served` (both signatures, no `LATEST` naming a withdrawn release, and made from
+and newer than the served index).
+
+### In the daemon: check, download, verify, stage
+
+The daemon (`internal/daemoncmd`, `release.Updater`) checks when the last check
+(`<home>/versions/last-check`, its time) is 4 hours old or more: 2 minutes after it starts plus up
+to 2 minutes of jitter, then every 4 hours plus up to 30 minutes; after a failure, an hour later.
+A last check recorded later than now (a clock that ran ahead and was set back) counts as none. A
+failure is a line in the daemon's log and in `jk self status`, nothing else. No environment
+variable changes these times in a release: the end-to-end tests build their releases with the
+build tag `jke2e`, under which `JKD_UPDATE_EVERY` (a duration) replaces the delay and the interval
+and drops the jitter, and the release built to fail its trial with `jkfailstart`, whose daemon
+refuses to start (`internal/daemoncmd/hooks*.go`). A release build has neither tag.
+
+A check fetches `LATEST` (`Resolve`'s rules) and `INDEX`, and chooses a target:
+1. the running version is withdrawn: its successor (followed while that is withdrawn too), even
+   an older one: a signed withdrawal is the one way down; but only a successor the index names
+   with a `release` line, of the running release's form, and that form live. Otherwise the home
+   stays where it is, and the person is told once (below);
+2. else `LATEST`'s version when it is newer than the running one, or its successor (by the same
+   rules) when it is withdrawn and the successor is newer;
+3. never a refused version.
+
+It then downloads, verifies and unpacks the target into `<home>/versions/<v>/` with the record of
+what it unpacked (`versions/<v>/INSTALLED`: the archive's name and signed digest, then a digest per
+file of `bin/` and `packs/`; the installers write it too), and keeps the release's `SHA256SUMS` and
+`SHA256SUMS.sig` beside it. A version already there is kept only when
+its record names the same archive and digest as the signed `SHA256SUMS` and its files still match;
+anything else is fetched and unpacked again. It runs `versions/<v>/bin/jk --version` (30 s; it must
+print `jk <v>`), fetches the new version's payload of every pack this home has used (as `jk self
+update` does; a failure only means the first build fetches it), and stages it
+(`<home>/versions/staged`).
+
+**Differential proof.** When the new version's `--version` fails, the running version's own is run
+the same way, then the new one's a second time. Only when the running one passes and the new one
+fails again is the new one refused; when the running one fails too, the cause is the machine (a
+full disk, a `noexec` mount), and nothing is refused.
+
+**Refusals.** `<home>/versions/refused` holds `<version> <unix> <why>` lines: the failure that
+refused the version, and when. A refusal rests on two failures of the new version around one pass
+of the old (the proofs are differential and repeated), and it is not permanent: it holds until a newer release exists (a check drops the
+refusals of versions older than `LATEST`'s) or until `jk self update <v>`.
+
+### Activation: one lock, one journal
+
+What is current in a home changes only through an activation (`internal/release/activate.go`),
+whoever changes it: the daemon's swap, the rollback of a version on trial, the probe's verdict,
+`jk self update`, `jk self rollback` and the installers (through `jk self activate`). Each
+activation:
+
+1. takes the home's lock, `<home>/versions/activation.lock`, then reads the state again and does
+   nothing when its work is done (two clients rolling the same trial back at once: one does it).
+   Who waits for the lock, and how long, is below;
+2. finishes or undoes an activation a kill left behind (below);
+3. checks the target against a signature (`release.VerifyInstalled`): the `SHA256SUMS` kept in
+   `versions/<v>/` against its `.sig` with the binary's and the home's keys (and, for `jk self
+   update`, `JK_RELEASE_KEYS`), the archive digest in `INSTALLED` against that `SHA256SUMS`, then
+   the files against `INSTALLED`. A directory laid out by hand, a record written by hand or signed
+   by a key the home does not trust, an unpack cut short: never made current, and the refusal names
+   the installer and `jk self update <v>`. A version is one syntax, checked by one validator
+   (`release.ValidVersion`, semver, at most 64 bytes) in every verb and in every pointer and
+   record read: a `current` (or `previous`, `staged`, `trial`, `notice`) that does not parse is a
+   corrupt home, a plain error naming the installer for the daemon's activations, repaired by a
+   person's install or `jk self update`;
+4. writes its intent durably, `<home>/versions/activating`: every pointer file (`current`,
+   `previous`, `staged`, `trial`, `notice`) before and after;
+5. applies it, each step idempotent: each executable copied to a temporary file of its own beside
+   its place in `<home>/bin`, synced, and moved in (on Unix one rename over the old file, which a
+   running process keeps; on Windows the old file renamed aside under a name of its own,
+   `jk.exe.old-<n>`, so a daemon still running from an earlier aside never blocks the next
+   activation, and every aside no process holds is removed), `jkx` linked beside it, the packs
+   copied to a directory of their own and renamed into `<home>/packs`, then each pointer file
+   written durably (file and directory synced);
+6. removes the intent, last.
+
+A step that fails undoes the activation at once (the same steps, to the pointers before). Any jk,
+and any daemon, that starts and finds `activating` finishes it, or undoes it when it cannot, under
+the lock, before anything else (`release.Recover`: one `stat` when there is none). A jk that
+recovered a record runs itself again as `<home>/bin/jk` (as a stale jk does, below), so what it
+reports is the version now current. A record that cannot be read (cut short, garbage), or whose
+sides are both not installed, is removed under the lock, and the person is told once with a
+warning naming `versions/activating`; a record whose target is not installed is undone to its
+other side. A record written by a newer jk (a line this one does not know) is left alone: this jk
+proceeds as when the lock is busy. Recovery, an explicit activation and the retention also remove
+what a kill left beside the home: `bin/.<name>.new-*`, `bin/<name>.old-*`, `packs.new-*`,
+`packs.old-*` and `versions/.<pointer>.tmp-*`. A test kills the swap before each of its steps, and
+fails it at each, and checks that `bin`, `packs` and the pointers always agree afterwards
+(`TestActivationStopsAtEachStep`); the end-to-end tests kill real activations and `install.sh` at
+random points and check the same (`e2e/review2_update_test.go`).
+
+**Who waits for the lock.** A stuck holder must never hang jk silently:
+- the daemon only tries the lock: a busy lock means no swap (and no retention) this idle period,
+  the staged version kept, and jobs are never held behind it;
+- an ordinary invocation that finds `activating` tries the lock; when it is busy it runs as the
+  binary it is, recovering nothing (the holder finishes the record);
+- `jk self update`, `jk self rollback`, `jk self status` and the installers (`jk self activate`)
+  wait, at most 30 s. After 2 s they say once who holds it and what it does: the holder writes
+  `<pid> <unix> <what>` to `versions/activation.holder` (a file beside the lock, as Windows' lock
+  keeps other processes from reading the locked file), and the line names the remedy (`kill <pid>`,
+  `Stop-Process -Id <pid>` on Windows). At 30 s they fail with that remedy;
+- a lock whose holder died is free at once: on Unix it is `flock`, released by the kernel when the
+  holder's descriptor closes; on Windows `LockFileEx`, released when the holder's process ends.
+
+**An explicit install wins.** `jk self update <v>`, `jk self rollback` and the installers
+supersede a leftover record instead of finishing it: recovery never moves a home away from what
+an explicit install or update asked for. They clear the record and the temporaries under the
+lock, copy every file in again, and check it.
+
+A running daemon reads its own version's packs, `<home>/versions/<v>/packs`, for its whole life
+(`release.OwnPacks`): `<home>/packs` changes under it at a swap.
+
+**On Windows** an executable that runs cannot be replaced, only renamed. `placeFile` first tries
+the replacing rename (`MoveFileEx` with replace), which succeeds whenever no process runs the old
+file: one step, no window. Only when the old file is running is it renamed aside first
+(`jk.exe.old-<n>`) and the new one renamed in, two renames between which `<home>/bin/jk.exe` is
+missing for microseconds. The record is on disk before either, so a kill in that window leaves a
+home that `jkx.exe` (a hard link to the new or the old file), the running daemon's next recovery,
+or a re-run of `install.ps1` finishes. Asides are deleted by the next `placeFile` (those no process
+holds), by recovery and by the retention; one still running stays until its process exits.
+
+### The swap: in the daemon, when no job runs
+
+The daemon swaps, because it alone knows that no job runs and can hold the next one off: at an
+idle boundary (a staged version found, the quiet after the last job, the idle timeout before it
+exits) it takes its job lock, and while no job runs it activates the staged version, with
+`trial <to> <from>` and `notice <to> <from>` written and `staged` removed in the same activation. A
+job submitted meanwhile waits for the lock (milliseconds). A swap that fails is undone, and the
+staged version dropped: the next check fetches it again. Then, when no client holds a session, the
+daemon drains and exits; otherwise it keeps serving its sessions (with its own packs) and the first
+client of the new version takes it over (version skew: the old daemon drains, finishing what it
+has, and the new one starts). The next invocation of `jk` is the new binary.
+
+**A jk the swap replaced while it ran** (a command started a moment before, an agent's long-lived
+`jk mcp`) is stale: it runs from `<home>/bin` and `versions/current` names another version. A
+connect from it would drain the current version's daemon, and the next current client would drain
+its successor in turn. So a stale jk never connects: a command that has done nothing yet runs
+itself again as `<home>/bin/jk` (exec on Unix, a child on Windows; once: `JK_STALE_REEXEC`); the MCP
+relay, which has read from its agent, finds the daemon with a probe (which drains nothing) and
+starts the current version's daemon when none answers.
+
+The client's cost per invocation is one read of `<home>/versions/trial` and one `stat` of
+`<home>/versions/activating`, both absent but for the first invocations of a new version
+(`BenchmarkReadTrial`, about 2 µs on a miss; no budget row moves).
+
+### What a person sees
+
+At the first invocation of the new version that writes through its console: one notice line,
+`jk 0.74.1 (was 0.74.0)`, on stderr (`-q` keeps it: it is the one sign an update happened); under
+`-O jsonl` a record `{"type":"self-updated","from":"0.74.0","to":"0.74.1"}`. The line is shown once
+(the first invocation to remove `versions/notice` shows it). Nothing else: no progress, no prompt Under
+a coding agent (agent mode, `CLAUDECODE=1` and the like), where the console shows the agent no
+notice, the same line ends the verb's agent report once instead.
+
+### Health check and automatic rollback: a differential trial
+
+A new version **failed to reach its daemon** when, while `versions/trial` names it, a client of it
+dials with the right to start a daemon and the dial fails (the daemon does not start, stops
+answering, or refuses the hello) for any reason but the client's own cancellation. The first such
+dial that succeeds ends the trial: the version is good.
+
+One that fails is not yet the release's fault: it may be the machine's (a bad setting in the
+environment, a full disk, a locked socket directory). So the trial is differential:
+
+1. the previous version is activated at once, the new one kept as the rollback target, and `trial`
+   rewritten `probe <new> <previous> <unix> <why>`; the command is run again by the restored binary
+   (exec on Unix, a child whose exit code is jk's on Windows);
+2. the restored binary's first dial that may start a daemon is the same probe. When it succeeds,
+   the restored version passes where the new one failed once, and the new one gets a second try:
+   it is made current again with `trial` rewritten `retry <new> <previous> <unix> <why>`, and the
+   command is run again by it;
+3. the new version's dial on the second try decides. When it succeeds, the trial ends and the
+   version is good. When it fails again, it is refused, with both failures (`<why>; again:
+   <why>`) and when, `<previous>` is made current, and the restored binary's console says once `jk
+   <new> could not reach its daemon (<why>) where jk <previous> can; back on <previous>, and <new>
+   is skipped until a newer release or jk self update <new>`;
+4. when the restored version's probe fails as well, the cause is the machine, and the version
+   that was current before the trial is the safe one: it stays current, the new version is not
+   refused, and the trial is abandoned. The new version is recorded in `<home>/versions/deferred`
+   (`<version> <unix> <both failures>`) and tried again at a check a day later at the earliest;
+   the person sees, once, as that command's error, the new version's failure and the old one's,
+   with `jk self update <new>` named as the way to force it.
+
+A release is made current without a trial only by a person: `jk self update <v>` or an installer.
+Any jk that fails to reach its daemon while the home holds a rollback target it would accept names
+`jk self rollback` in that error.
+
+The model of this (each dial failing at random with probability p, a bad release always failing;
+200 trials at each p): a bad release is kept 0 times of 200 at every p from 0.01 to 0.5; a good
+release is delayed a day about p² of the time (measured 0, 1, 3, 8 and 57 of 200 at p = 0.01, 0.05,
+0.1, 0.2, 0.5) and refused about p²(1−p) (0, 2, 3, 3, 19 of 200).
+
+A rollback whose activation fails ends the trial, so no invocation tries it again and again.
+
+**Out of scope:** a release that starts and reaches its daemon but cannot build. The trial proves
+only that the new version starts its daemon; a build that fails after that is the person's to see,
+and `jk self rollback` is the way back.
+
+### Withdrawal
+
+`withdrawn <v> <successor>` in the index: a client running `<v>` stages and swaps in the
+successor at its next check (the rules above), as for any update, with the notice. A successor it
+must not move to (not named by a `release` line, of another form, or of a defunct form) leaves it
+where it is: the daemon leaves a warning that the next invocation shows once (`trial` holds `warn
+<v> <text>` when no trial is in progress; `versions/warned` keeps the text so it is left once). A
+withdrawn version is never a target, and is deleted from the home once it is not current. The
+release operator moves `LATEST` off a withdrawn version in the same step (`index.sh --latest`),
+since the installers read only `LATEST`.
+
+### The off switch
+
+`JK_AUTO_UPDATE=0` or `auto-update = false` under `[config]` in `<home>/config.toml`: no check, no
+download, no swap. It is a setting of the machine: a `jk.toml` that sets it is refused at its line.
+`offline = true` (`JK_OFFLINE`) also stops the check. **`CI=true` counts as the switch off** for
+fetch, stage and swap, until a CI selects its release by the project's form (JK-92YQ9).
+
+The switch is every client's fact too, not only the starter's. Each client states its own at hello
+(`HelloParams.UpdatesOff`: `JK_AUTO_UPDATE=0`, `CI=true`), and the daemon fetches, stages and swaps
+nothing while **any** client that said it off is connected or a job it submitted still runs (a
+detached one included), whoever started the daemon. A person who sets `JK_AUTO_UPDATE=0` in one
+shell while a daemon started from another runs is obeyed for as long as that client is connected or
+its job runs; when it disconnects and its last job ends, the daemon goes back to its own setting.
+The daemon's own setting is its environment, the home's config (read again at each check and each
+swap, so turning it off needs no restart) and how it was started: a client that spawns the daemon
+passes its switch as `jk daemon run --updates-off`, which holds for the daemon's life as its
+environment would. A version staged before the switch was turned off is not swapped in.
+
+The switch is about the machine, not the project: one home serves every project on it. On a
+developer's machine an update therefore crosses forms when a newer release writes a newer form;
+that is intended (the person moves their projects with it), and only a CI pins its release by the
+project's form (JK-92YQ9).
+
+`CI` counts as set for any value but empty, `0` and `false` (any case): `CI=1`, `CI=yes` and
+`CI=true` alike (`release.CISet`, the one reading of it).
+
+**Where updates come from.** The background update reads its site and keys only from what the
+binary was built with (`release.DefaultBase`, `release.BuiltinKeys`) and the home's
+`config.toml` (`[release] site` and `trusted-keys`, `release.HomeRelease`): no environment
+variable, and nothing a workspace holds, changes where an unattended update is fetched from or
+whose signature it trusts. A shell, a project's `.envrc` or an agent's environment cannot point a
+daemon at another site. `jk self update`, which a person runs, still reads `JK_RELEASES_URL` and
+`JK_RELEASE_KEYS` beside the home's config, and says in one line when it uses a site or a key that
+is not built in.
+
+`jk self status` says both: the switch of the shell it runs in (`Auto-update`: `off
+(JK_AUTO_UPDATE=0)`, `off (CI=true)`, `off ([config] auto-update in …)`, `off (offline)`, `off for
+this jk (a development build)`), and, when a daemon runs, the switch the daemon holds and why
+(`Daemon`, from `daemon/status`'s `updates`: `on`, `off (a connected client has JK_AUTO_UPDATE=0)`,
+`off (JK_AUTO_UPDATE=0)` for its own, `off for this daemon (…)` when it has no background update at
+all). It starts no daemon to ask.
+
+### Installed versions: cleanup by use
+
+Each daemon start writes `<home>/versions/<v>/last-used` (its time). The retention
+(`release.Retain`, under the activation lock) deletes an installed version, with its packs'
+payloads under `<home>/pack-payloads/<pack>/<v>`, when:
+- a newer version of the same form has run (one has a `last-used`), or
+- it is unused for 14 days (no `last-used` in that time, or none and installed that long ago), or
+- the index withdraws it or names its form defunct;
+
+and never the running version (client's or daemon's), `current`, `previous` (the rollback target),
+`staged`, or a version the trial names. A version directory without `FORM` is not managed: only
+`jk cache clean` removes it, when none of those protections applies. Times are read with care: a
+time later than now (a `last-used` written while the clock ran ahead, or a clock now behind) deletes
+nothing by age, and a `last-used` from the future is set back to now, so it goes 14 days later
+unless it runs, rather than never. The daemon runs the retention at an idle boundary, under its job
+lock (never during a job), and not while `CI=true` holds the update off; `jk cache clean` runs it on
+demand. `jk self status` lists each installed version, its form (`-` when not managed) and why it
+is kept (`current`, `running`, `rollback target`, `staged`, `on trial`, `newest of form <n>`, `used
+<date>`, `installed <date>`, `not managed`) or why the next cleanup removes it; `jk cache clean`
+says each version it removed (`-O jsonl`: a `version-removed` record each).
+
+### What `jk self` means now
+
+- `jk self update [version]`: what it was, at once and in the foreground, bypassing the off switch;
+  a version by name is the person's choice (also an older one, or a refused one, which leaves
+  `refused`). A staged version, a trial and a notice are dropped in the same activation.
+- `jk self rollback`: activates `previous` and refuses the version it leaves ("jk self rollback left
+  it"), so the background update does not bring it back; the next release does.
+- `jk self status`: running, installed, rollback target, staged, the off switch in force and why,
+  the last check, each refused version with when and why, and the installed versions as above.
+  The rollback target is shown only when `jk self rollback` would accept it.
+  It waits for the activation lock and finishes a leftover record first.
+- `jk self activate <v>` (hidden): makes an installed version current, as an explicit activation;
+  what the installers run. Run as root into a home another user owns, `install.sh` refuses (the
+  simpler rule than handing each file it made over to that user).
 
 ## Authenticode (Windows)
 
@@ -972,7 +1375,6 @@ release's tracking ticket.
 
 Not done:
 - the earlier client's `setup-terminal`, `setup-wsl`, `setup-windows` and `desktop`;
-- auto-update;
 - notarization of the macOS binaries (Gatekeeper quarantines a binary downloaded by a browser, but
   not one fetched by `curl` or `brew`; decided: not now);
 - the SDK on Maven Central (jumpkick.build/repo only);
