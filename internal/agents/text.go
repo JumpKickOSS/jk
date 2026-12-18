@@ -70,7 +70,8 @@ type Caps struct {
 // (r74b, JK-SW4M0) its length hardly mattered but two sentences did: reading a small project as
 // usual, with the tests run once beside the last edit, and a successful rename taken as done. Each
 // tool is written as its MCP name with the CLI's verb in parentheses, for an agent with no MCP (a
-// host that is not wired, `jk agents` with none). What it no longer says (the verdict loop, "passed
+// host that is not wired, `jk agents` with none); rename's carries its arguments, as an agent with
+// no MCP ran `jk code rename --help` first in 28 of 30 renames on the agent bench (r75a). What it no longer says (the verdict loop, "passed
 // before on identical inputs", signature, moves, the route to off-list tools) is on the skill's
 // pages. It names only what caps says is served, and speaks of the workbench alone: what only a
 // harness does (editing dependencies, packaging, publishing) is in that harness's lines, so it
@@ -80,7 +81,7 @@ func Section(caps Caps, packs []Pack) string {
 	b.WriteString("## JumpKick\n\n")
 	b.WriteString("`jk` builds and tests this project. On a project of a few files, read and edit as usual, and run the tests once, in the same step as your last edit (`jk test`).\n")
 	if caps.Rename {
-		b.WriteString("Use `rename` (`jk code rename`) to rename or move a symbol or `file:path`, and `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.\n")
+		b.WriteString("Use `rename` (`jk code rename T.m new`) to rename or move a symbol or `file:path`, and `usages` (`jk code usages`) for its users, where grep would be slow or unsure.\n")
 		b.WriteString(RenameDone + "\n")
 	} else {
 		b.WriteString("Use `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.\n")
@@ -96,8 +97,10 @@ func Section(caps Caps, packs []Pack) string {
 
 // RenameDone is the section's sentence on a rename that succeeded. It promises what rename proves:
 // it builds after its edits and finds every use the compiler bound, and it runs tests only when
-// asked (check) or when it edited by name, so a task that asks for tests still runs them.
-const RenameDone = "When `rename` succeeds the task is done: it compiled every use, so no re-read, grep or build is needed unless the task asks for tests."
+// asked (check) or when it edited by name. A task that asks for tests passes check, so the tests
+// run in the rename's call: on the agent bench (r75a, ts001) a task naming `npm test` was followed
+// by a closing build in 9 of 10 renames when the sentence said only "unless the task asks for tests".
+const RenameDone = "When `rename` succeeds the task is done: it compiled every use, so no re-read, grep or build is needed; for tests, pass `check`."
 
 // Deny is every program the packs turn back to jk, sorted, once each.
 func Deny(packs []Pack) []string {

@@ -82,7 +82,7 @@ func TestAgentsWiring(t *testing.T) {
 	}
 	// jkd serves rename (internal/refactor): the section names it, and the CLI's verb, and says a
 	// rename that succeeded is done. signature is on the tool list and the code skill page, not here.
-	if !strings.Contains(string(guide), "Use `rename` (`jk code rename`) to rename or move") || !strings.Contains(string(guide), "When `rename` succeeds the task is done") {
+	if !strings.Contains(string(guide), "Use `rename` (`jk code rename T.m new`) to rename or move") || !strings.Contains(string(guide), "When `rename` succeeds the task is done") {
 		t.Errorf("AGENTS.md must name rename, which this jkd serves:\n%s", guide)
 	}
 	if strings.Contains(string(guide), "signature") {

@@ -881,7 +881,7 @@
     },
     {
       "name": "signature",
-      "description": "Change a function's parameters everywhere (address a or a,b); compiles; says what calls pass.",
+      "description": "Add or drop parameters of a method or function at every call (address a or a,b); compiles.",
       "inputSchema": {
         "type": "object",
         "properties": {

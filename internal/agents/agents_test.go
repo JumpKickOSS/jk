@@ -57,7 +57,7 @@ func TestSectionBudgetAndContent(t *testing.T) {
 				t.Errorf("%+v: section lacks %q", caps, want)
 			}
 		}
-		if strings.Contains(s, "rename") != caps.Rename || caps.Rename && (!strings.Contains(s, RenameDone) || !strings.Contains(s, "`rename` (`jk code rename`)")) {
+		if strings.Contains(s, "rename") != caps.Rename || caps.Rename && (!strings.Contains(s, RenameDone) || !strings.Contains(s, "`rename` (`jk code rename T.m new`)")) {
 			t.Errorf("%+v: the rename lines follow the tool:\n%s", caps, s)
 		}
 		// Editing dependencies, packaging and publishing are a harness's: its lines say them, in
@@ -72,8 +72,9 @@ func TestSectionBudgetAndContent(t *testing.T) {
 			t.Errorf("the neutral section names a language:\n%s", core)
 		}
 	}
-	// A rename proves by compiling and runs tests only when asked: the sentence promises no more.
-	if !strings.Contains(RenameDone, "compiled") || !strings.Contains(RenameDone, "unless the task asks for tests") {
+	// A rename proves by compiling and runs tests only when asked: the sentence promises no more,
+	// and says how to ask.
+	if !strings.Contains(RenameDone, "compiled") || !strings.Contains(RenameDone, "for tests, pass `check`") {
 		t.Errorf("the rename sentence must say what rename proves: %s", RenameDone)
 	}
 }
