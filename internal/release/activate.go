@@ -346,8 +346,10 @@ func (h *homeFS) placeVersion(v string, want map[string]string) error {
 		if sum == "" {
 			return fmt.Errorf("jk %s: bin/%s is not one of the files it was installed with", v, e.Name())
 		}
-		if err := h.copyIn(src+"/bin/"+e.Name(), "bin/"+e.Name(), sum); err != nil {
-			return err
+		if !h.holds("bin/"+e.Name(), src+"/bin/"+e.Name(), sum) {
+			if err := h.copyIn(src+"/bin/"+e.Name(), "bin/"+e.Name(), sum); err != nil {
+				return err
+			}
 		}
 		switch e.Name() {
 		case "jk":
@@ -745,6 +747,21 @@ func (h *homeFS) verify(v string, extra Keys) (map[string]string, error) {
 		}
 	}
 	return want, nil
+}
+
+// holds reports whether rel is a file of its own (no link) with the digest sum and src's
+// permissions already: a placement has nothing to copy (a recovery undoing a change that never
+// reached bin).
+func (h *homeFS) holds(rel, src, sum string) bool {
+	fi, err := h.root.Lstat(fromSlash(rel))
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	if si, err := h.root.Stat(fromSlash(src)); err != nil || si.Mode().Perm() != fi.Mode().Perm() {
+		return false
+	}
+	d, err := h.digest(rel)
+	return err == nil && d == sum
 }
 
 func (h *homeFS) digest(rel string) (string, error) {

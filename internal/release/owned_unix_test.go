@@ -132,3 +132,46 @@ func TestOwnedLinksOut(t *testing.T) {
 		}
 	})
 }
+
+// A placement leaves a bin file that already holds the version's bytes and permissions where it
+// is, and replaces one whose permissions differ.
+func TestPlacementKeepsWhatIsThere(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mode     os.FileMode
+		replaced bool
+	}{
+		{"the same bytes and mode", 0, false},
+		{"the same bytes, not executable", 0o644, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := twoVersions(t)
+			jk := filepath.Join(home, "bin", "jk")
+			if tc.mode != 0 {
+				if err := os.Chmod(jk, tc.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, _ := os.Stat(jk)
+			h, unlock, err := lockHome(own(t, home), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := h.verify("1.0.0", nil)
+			if err == nil {
+				err = h.placeVersion("1.0.0", want)
+			}
+			unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, _ := os.Stat(jk)
+			if os.SameFile(before, after) == tc.replaced {
+				t.Errorf("replaced %v, want %v", !os.SameFile(before, after), tc.replaced)
+			}
+			if after.Mode().Perm()&0o100 == 0 {
+				t.Errorf("bin/jk is %v", after.Mode())
+			}
+		})
+	}
+}
