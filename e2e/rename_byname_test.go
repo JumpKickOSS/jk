@@ -230,7 +230,7 @@ func TestGoRenameListsAString(t *testing.T) {
 	}
 	r = e.jk(dir, "code", "rename", "Inventory.Reserve", "Hold", "--also", "c1")
 	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Inventory.Reserve to Hold; build #", " passed.",
-		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", ": 1 passed (build #") {
+		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", ": 1 passed in ", " s (build #") {
 		t.Fatalf("also=c1: %s\n%s", r, e.jkdLogTail())
 	}
 	if b := read(t, filepath.Join(dir, "shop_test.go")); !strings.Contains(b, `t.Fatalf("Hold(%d) = %v`) {
@@ -264,7 +264,7 @@ func TestJavaRenameListsAString(t *testing.T) {
 	}
 	r = e.jk(dir, "code", "rename", "Greeter.greet", "welcome", "--also", "strings")
 	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Greeter.greet to welcome; build #", " passed.",
-		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", " passed (build #") {
+		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", " passed in ", " s (build #") {
 		t.Fatalf("also=strings: %s\n%s", r, e.jkdLogTail())
 	}
 	if b := read(t, test); !strings.Contains(b, `"Greeter.welcome(\"world\")"`) || strings.Contains(b, "greet(") {
