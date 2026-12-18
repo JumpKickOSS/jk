@@ -23,7 +23,6 @@ package release
 import (
 	"archive/tar"
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -33,6 +32,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/pelletier/go-toml/v2"
 	"io"
 	"net/http"
 	"os"
@@ -45,8 +45,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"jumpkick.build/jk/internal/cli/args"
 )
 
 // DefaultBase is the release site.
@@ -65,7 +63,15 @@ func ArchiveName(version, goos, goarch string) string {
 	return "jk-" + version + "-" + goos + "-" + goarch + ext
 }
 
-var versionRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`) })
+var versionRE = sync.OnceValue(func() *regexp.Regexp {
+	const ids = `[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*`
+	return regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-` + ids + `)?(\+` + ids + `)?$`)
+})
+
+// ValidVersion says v is a release version (major.minor.patch, an optional pre-release and
+// build): the one reading of a version, for every argument and every file that names one, so a
+// version is always one plain path element under versions/.
+func ValidVersion(v string) bool { return len(v) <= 64 && versionRE().MatchString(v) }
 
 // Latest is the parsed LATEST pointer.
 type Latest struct {
@@ -130,7 +136,9 @@ func ParseKeys(s string) (Keys, error) {
 
 // Config is one install or update.
 type Config struct {
-	Home string
+	// Home is the home installed into and updated (Own): its kept LATEST time and index are
+	// written there. Zero: nothing is written (a check of what is published).
+	Home Owned
 	// Base is the release site (DefaultBase when empty).
 	Base string
 	// Version to install ("" the latest).
@@ -145,6 +153,8 @@ type Config struct {
 	// that names an older one: a stale or replayed index, from a mirror, a cache or an attacker,
 	// cannot downgrade jk. A version asked for by name is the user's choice and may be older.
 	Installed string
+	// Wait is how Install waits for the activation lock (nil: tried).
+	Wait *Wait
 }
 
 // Step is one step of an install (a release, a pack's payload): "download" (Done of Total bytes,
@@ -170,7 +180,45 @@ func State(home string) Installed {
 		b, _ := os.ReadFile(filepath.Join(versionsDir(home), n))
 		return strings.TrimSpace(string(b))
 	}
-	return Installed{Current: read("current"), Previous: read("previous")}
+	valid := func(v string) string {
+		if ValidVersion(v) {
+			return v
+		}
+		return ""
+	}
+	return Installed{Current: valid(read("current")), Previous: valid(read("previous"))}
+}
+
+// CheckHome fails when a pointer under <home>/versions names something that is not a release
+// version (written by hand, or by something that is not jk): the home is corrupt, and only the
+// installer (or jk self update, which supersedes it) repairs it.
+func CheckHome(home string) error {
+	return checkPointers(home, readPointers(home))
+}
+
+func checkPointers(home string, p pointers) error {
+	for _, n := range []string{"current", "previous", stagedFile} {
+		if v := p[n]; v != "" && !ValidVersion(v) {
+			return corrupt(home, n, v)
+		}
+	}
+	if t := p[trialFile]; t != "" {
+		if _, ok := parseTrial(t); !ok {
+			return corrupt(home, trialFile, t)
+		}
+	}
+	if n := p[noticeFile]; n != "" {
+		f := strings.Fields(n)
+		if len(f) != 2 || !ValidVersion(f[0]) || !ValidVersion(f[1]) {
+			return corrupt(home, noticeFile, n)
+		}
+	}
+	return nil
+}
+
+func corrupt(home, name, val string) error {
+	return fmt.Errorf("%s names %q, which is not a release version: this jk home is corrupt; run the installer (or jk self update) to repair it",
+		filepath.Join(versionsDir(home), name), val)
 }
 
 func (c *Config) fill() {
@@ -193,19 +241,26 @@ func (c *Config) fill() {
 }
 
 func (c *Config) get(ctx context.Context, rel string, limit int64) ([]byte, error) {
+	b, _, err := c.getStatus(ctx, rel, limit)
+	return b, err
+}
+
+// getStatus is get with the response's status code (0 when there was no response).
+func (c *Config) getStatus(ctx context.Context, rel string, limit int64) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/"+rel, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	resp, err := c.Client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", rel, resp.Status)
+		return nil, resp.StatusCode, fmt.Errorf("%s: %s", rel, resp.Status)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, limit))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	return b, resp.StatusCode, err
 }
 
 // download is get of a release archive with its progress: a first step naming the URL and the
@@ -263,18 +318,17 @@ func Resolve(ctx context.Context, c Config) (string, error) {
 	// Downgrade protection: LATEST is signed, but an old signed LATEST is still a valid one. One
 	// issued before the newest this home accepted, or naming a version older than the installed
 	// one, is refused.
-	seen := seenIssued(c.Home)
+	seen := seenIssued(c.Home.dir)
 	if l.Issued.Before(seen) {
-		return "", fmt.Errorf("LATEST was issued %s, before the one this jk already saw (%s): a stale or replayed release index; refusing it (jk self update <version> installs a version by name)",
+		return "", fmt.Errorf("LATEST was issued %s, before the one this jk already saw (%s): a stale or replayed LATEST; refusing it (jk self update <version> installs a version by name)",
 			l.Issued.UTC().Format(time.RFC3339), seen.UTC().Format(time.RFC3339))
 	}
 	if c.Installed != "" && versionRE().MatchString(c.Installed) && CompareVersions(l.Version, c.Installed) < 0 {
-		return "", fmt.Errorf("LATEST names %s, older than the installed %s: refusing a downgrade from the release index (jk self update %s installs it on purpose, jk self rollback returns to the version before)",
+		return "", fmt.Errorf("LATEST names %s, older than the installed %s: refusing a downgrade from LATEST (jk self update %s installs it on purpose, jk self rollback returns to the version before)",
 			l.Version, c.Installed, l.Version)
 	}
-	if c.Home != "" && l.Issued.After(seen) {
-		_ = os.MkdirAll(versionsDir(c.Home), 0o755)
-		_ = os.WriteFile(filepath.Join(versionsDir(c.Home), seenLatestFile), []byte(strconv.FormatInt(l.Issued.Unix(), 10)+"\n"), 0o644)
+	if !c.Home.IsZero() && l.Issued.After(seen) {
+		_ = writeLine(c.Home, seenLatestFile, strconv.FormatInt(l.Issued.Unix(), 10))
 	}
 	return l.Version, nil
 }
@@ -364,53 +418,96 @@ func Install(ctx context.Context, c Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := fetch(ctx, c, v); err != nil {
+		return "", err
+	}
+	if err := Activate(c.Home, v, c.Wait, c.Keys); err != nil {
+		return "", err
+	}
+	return v, nil
+}
+
+// fetch downloads version v, verifies its archive against the signed SHA256SUMS and unpacks it
+// into <home>/versions/<v> with the record of what it unpacked (INSTALLED), without making it
+// current. One already there is kept only when its record names the same archive and digest and
+// its files still match it.
+func fetch(ctx context.Context, c Config, v string) error {
+	if !versionRE().MatchString(v) {
+		return fmt.Errorf("%q is not a version", v)
+	}
 	sums, err := c.get(ctx, v+"/SHA256SUMS", 1<<20)
 	if err != nil {
-		return "", err
+		return err
 	}
 	sig, err := c.get(ctx, v+"/SHA256SUMS.sig", 4096)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := c.Keys.Verify(sums, sig); err != nil {
-		return "", fmt.Errorf("%s/SHA256SUMS: %w", v, err)
+		return fmt.Errorf("%s/SHA256SUMS: %w", v, err)
 	}
 	table, err := ParseSums(sums)
 	if err != nil {
-		return "", err
+		return err
 	}
 	name := ArchiveName(v, c.GOOS, c.GOARCH)
 	want, ok := table[name]
 	if !ok {
-		return "", fmt.Errorf("release %s has no build for %s/%s", v, c.GOOS, c.GOARCH)
+		return fmt.Errorf("release %s has no build for %s/%s", v, c.GOOS, c.GOARCH)
+	}
+	// A version unpacked before is kept when it was unpacked from this very archive and its files
+	// are still the ones it was unpacked with; anything else is fetched and unpacked again.
+	if n, d := installedArchive(c.Home.dir, v); n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil {
+		return nil
 	}
 	archive, err := c.download(ctx, v+"/"+name, 2<<30)
 	if err != nil {
-		return "", err
+		return err
 	}
 	c.Progress(Step{Phase: "verify", Done: int64(len(archive)), Total: int64(len(archive))})
 	got := sha256.Sum256(archive)
 	if hex.EncodeToString(got[:]) != want {
-		return "", fmt.Errorf("%s: sha256 %s, SHA256SUMS says %s", name, hex.EncodeToString(got[:]), want)
+		return fmt.Errorf("%s: sha256 %s, SHA256SUMS says %s", name, hex.EncodeToString(got[:]), want)
 	}
-	dest := filepath.Join(versionsDir(c.Home), v)
-	if _, err := os.Stat(filepath.Join(dest, "bin")); err != nil {
-		c.Progress(Step{Phase: "unpack", Done: int64(len(archive)), Total: int64(len(archive))})
-		tmp := dest + ".part-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-		if err := unpack(archive, name, tmp); err != nil {
-			_ = os.RemoveAll(tmp)
-			return "", err
+	// Unpacked through the home's root (no link in it leads the files out), beside its place, then
+	// renamed in.
+	h, err := ownFS(c.Home)
+	if err != nil {
+		return err
+	}
+	defer h.close()
+	if err := h.mkdirAll("versions"); err != nil {
+		return err
+	}
+	dest := "versions/" + v
+	c.Progress(Step{Phase: "unpack", Done: int64(len(archive)), Total: int64(len(archive))})
+	tmp := dest + ".part-" + tempSuffix()
+	if err := unpackIn(bytes.NewReader(archive), int64(len(archive)), name, h.root, tmp); err != nil {
+		_ = h.removeAll(tmp)
+		return err
+	}
+	if err := writeInstalledIn(h.root, tmp, name, want, sums, sig); err != nil {
+		_ = h.removeAll(tmp)
+		return err
+	}
+	// One already there (unpacked from another archive, or changed since) goes aside first: it
+	// may be the rollback target, never the running version (fetch is never asked for that one).
+	old := ""
+	if h.exists(dest) {
+		old = dest + ".old-" + tempSuffix()
+		if err := h.renameHeld(dest, old); err != nil {
+			_ = h.removeAll(tmp)
+			return err
 		}
-		_ = os.RemoveAll(dest)
-		if err := os.Rename(tmp, dest); err != nil {
-			_ = os.RemoveAll(tmp)
-			return "", err
-		}
 	}
-	if err := Activate(c.Home, v); err != nil {
-		return "", err
+	if err := h.renameHeld(tmp, dest); err != nil {
+		_ = h.removeAll(tmp)
+		return err
 	}
-	return v, nil
+	if old != "" {
+		_ = h.removeAll(old)
+	}
+	return nil
 }
 
 // maxUnpacked bounds what one release archive may unpack to, all entries together: a release is a
@@ -430,6 +527,19 @@ func unpack(data []byte, name, dir string) error {
 	return unpackFrom(bytes.NewReader(data), int64(len(data)), name, dir)
 }
 
+// unpackFrom is unpack from data, into dir (made).
+func unpackFrom(data archiveReader, size int64, name, dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return unpackIn(data, size, name, r, ".")
+}
+
 // unpackFile is unpack of an archive on disk, read as it is extracted: a pack archive is too
 // large to hold in memory for nothing.
 func unpackFile(file, name, dir string) error {
@@ -445,8 +555,9 @@ func unpackFile(file, name, dir string) error {
 	return unpackFrom(f, fi.Size(), name, dir)
 }
 
-func unpackFrom(data archiveReader, size int64, name, dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// unpackIn is unpack into dir under root, every file written through it.
+func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir string) error {
+	if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
 		return err
 	}
 	left := maxUnpacked
@@ -455,11 +566,11 @@ func unpackFrom(data archiveReader, size int64, name, dir string) error {
 		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) || strings.ContainsAny(rel, "\\:") {
 			return fmt.Errorf("%s: entry %q escapes the archive", name, rel)
 		}
-		p := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		p := filepath.FromSlash(path.Join(dir, rel))
+		if err := root.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+		f, err := root.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 		if err != nil {
 			return err
 		}
@@ -516,113 +627,6 @@ func unpackFrom(data archiveReader, size int64, name, dir string) error {
 			return fmt.Errorf("%s: entry %q is not a file or directory", name, h.Name)
 		}
 	}
-}
-
-// Activate makes an installed version current: its executables copied into <home>/bin (the one
-// there renamed aside first) with jkx linked beside jk, its packs into <home>/packs, and the
-// current and previous pointers moved.
-func Activate(home, v string) error {
-	src := filepath.Join(versionsDir(home), v)
-	if _, err := os.Stat(filepath.Join(src, "bin")); err != nil {
-		return fmt.Errorf("version %s is not installed under %s", v, versionsDir(home))
-	}
-	bin := filepath.Join(home, "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		return err
-	}
-	ents, err := os.ReadDir(filepath.Join(src, "bin"))
-	if err != nil {
-		return err
-	}
-	for _, e := range ents {
-		if e.IsDir() {
-			continue
-		}
-		if err := replace(filepath.Join(src, "bin", e.Name()), filepath.Join(bin, e.Name())); err != nil {
-			return err
-		}
-		switch e.Name() {
-		case "jk":
-			if err := linkAlias(bin, "jk", args.JkxName); err != nil {
-				return err
-			}
-		case "jk.exe":
-			if err := linkAlias(bin, "jk.exe", args.JkxName+".exe"); err != nil {
-				return err
-			}
-		}
-	}
-	if packs := filepath.Join(src, "packs"); dirExists(packs) {
-		dst := filepath.Join(home, "packs")
-		old := dst + ".old-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-		if dirExists(dst) {
-			if err := os.Rename(dst, old); err != nil {
-				return err
-			}
-		}
-		if err := copyTree(packs, dst); err != nil {
-			return err
-		}
-		_ = os.RemoveAll(old)
-	}
-	st := State(home)
-	if st.Current != v {
-		if st.Current != "" {
-			if err := os.WriteFile(filepath.Join(versionsDir(home), "previous"), []byte(st.Current+"\n"), 0o644); err != nil {
-				return err
-			}
-		}
-		if err := os.WriteFile(filepath.Join(versionsDir(home), "current"), []byte(v+"\n"), 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Rollback makes the previous version current again.
-func Rollback(home string) (string, error) {
-	st := State(home)
-	if st.Previous == "" {
-		return "", errors.New("no previous version to roll back to")
-	}
-	if err := Activate(home, st.Previous); err != nil {
-		return "", err
-	}
-	return st.Previous, nil
-}
-
-// replace puts src at dst: the old dst renamed aside (a running program keeps its file), the new
-// written beside and renamed in.
-func replace(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	fi, err := in.Stat()
-	if err != nil {
-		return err
-	}
-	tmp := dst + ".new"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fi.Mode().Perm()|0o700)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	if _, err := os.Stat(dst); err == nil {
-		old := dst + ".old"
-		_ = os.Remove(old)
-		if err := renameHeld(dst, old); err != nil {
-			return err
-		}
-	}
-	return renameHeld(tmp, dst)
 }
 
 // renameHeld renames src to dst, trying again for up to two seconds while another process holds
@@ -786,49 +790,61 @@ func ShippedPacks() []string {
 	return out
 }
 
-// TrustedKeys reads the keys a home trusts: $JK_RELEASE_KEYS, then [release] trusted-keys lines
-// of <home>/config.toml, then BuiltinKeys.
+// TrustedKeys reads the keys a person's jk self update trusts: $JK_RELEASE_KEYS, then those of
+// the home (HomeRelease). The background update never reads the environment (HomeRelease).
 func TrustedKeys(home string, getenv func(string) string) (Keys, error) {
-	ks, err := userKeys(home, getenv)
-	if err != nil {
-		return nil, err
-	}
-	built, err := ParseKeys(BuiltinKeys)
-	if err != nil {
-		return nil, fmt.Errorf("the keys built into this jk: %w", err)
-	}
-	return append(ks, built...), nil
-}
-
-func userKeys(home string, getenv func(string) string) (Keys, error) {
 	ks, err := ParseKeys(getenv("JK_RELEASE_KEYS"))
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(filepath.Join(home, "config.toml"))
+	_, more, err := HomeRelease(home)
 	if err != nil {
-		return ks, nil
+		return nil, err
 	}
-	defer f.Close()
-	in := false
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		l := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(l, "[") {
-			in = l == "[release]"
-			continue
-		}
-		if k, v, ok := strings.Cut(l, "="); in && ok && strings.TrimSpace(k) == "trusted-keys" {
-			v = strings.Trim(strings.TrimSpace(v), "[]")
-			v = strings.NewReplacer(`"`, " ", "'", " ").Replace(v)
-			more, err := ParseKeys(v)
-			if err != nil {
-				return nil, err
-			}
-			ks = append(ks, more...)
-		}
+	return append(ks, more...), nil
+}
+
+// HomeRelease is the release site and the trusted keys of home's background update: [release]
+// site in <home>/config.toml, else DefaultBase; [release] trusted-keys there, and the keys built
+// into this jk. Nothing else changes them: no environment variable (a daemon's environment is
+// whatever the client that started it had: a project's .envrc, a script), and nothing a workspace
+// says.
+func HomeRelease(home string) (site string, keys Keys, err error) {
+	site, keys, err = homeReleaseConfig(home)
+	if err != nil {
+		return "", nil, err
 	}
-	return ks, nil
+	built, err := ParseKeys(BuiltinKeys)
+	if err != nil {
+		return "", nil, fmt.Errorf("the keys built into this jk: %w", err)
+	}
+	if site == "" {
+		site = DefaultBase
+	}
+	return site, append(keys, built...), nil
+}
+
+// homeReleaseConfig reads [release] site and trusted-keys from <home>/config.toml (TOML: a
+// key list over several lines, comments, either quoting).
+func homeReleaseConfig(home string) (site string, ks Keys, err error) {
+	b, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil {
+		return "", nil, nil
+	}
+	var cfg struct {
+		Release struct {
+			Site        string   `toml:"site"`
+			TrustedKeys []string `toml:"trusted-keys"`
+		} `toml:"release"`
+	}
+	if err := toml.Unmarshal(b, &cfg); err != nil {
+		return "", nil, fmt.Errorf("%s: %w", filepath.Join(home, "config.toml"), err)
+	}
+	ks, err = ParseKeys(strings.Join(cfg.Release.TrustedKeys, ","))
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: [release] trusted-keys: %w", filepath.Join(home, "config.toml"), err)
+	}
+	return strings.TrimSpace(cfg.Release.Site), ks, nil
 }
 
 // PacksBeside is the packs directory of the release an executable belongs to: <dir>/packs for an
@@ -844,6 +860,26 @@ func PacksBeside(exe string) string {
 	}
 	p := filepath.Join(filepath.Dir(bin), "packs")
 	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return p
+}
+
+// OwnPacks is the packs directory of version's own install when exe is home's installed jk
+// (<home>/bin) and <home>/versions/<version>/packs exists, else "": a daemon reads its packs there
+// for its whole life, since <home>/packs changes under it at the next activation.
+func OwnPacks(home, version, exe string) string {
+	real := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+	if filepath.Dir(real(exe)) != real(filepath.Join(home, "bin")) {
+		return ""
+	}
+	p := filepath.Join(versionsDir(home), version, "packs")
+	if !dirExists(p) {
 		return ""
 	}
 	return p

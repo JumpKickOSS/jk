@@ -41,7 +41,14 @@ func (c *client) releaseConfig() (release.Config, error) {
 	if err != nil {
 		return release.Config{}, err
 	}
-	return release.Config{Home: c.jkHome(), Base: env("JK_RELEASES_URL"), Keys: keys, Installed: c.installedVersion()}, nil
+	return release.Config{Home: c.owned(), Base: env("JK_RELEASES_URL"), Keys: keys, Installed: c.installedVersion()}, nil
+}
+
+// owned is the home this jk may change: the one it is installed in, or none.
+func (c *client) owned() release.Owned {
+	exe, _ := os.Executable()
+	o, _ := release.Own(c.jkHome(), exe)
+	return o
 }
 
 func (c *client) installedVersion() string {
@@ -160,7 +167,11 @@ func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int 
 	con := c.console(d)
 	defer con.Close()
 	have := c.installedVersion()
-	v, err := release.Rollback(c.jkHome())
+	keys, err := release.TrustedKeys(c.jkHome(), c.envLookup())
+	if err != nil {
+		return c.fail(con, "Rollback", err.Error())
+	}
+	v, err := release.Rollback(c.owned(), nil, keys)
 	if err != nil {
 		return c.fail(con, "Rollback", err.Error())
 	}

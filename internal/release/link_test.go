@@ -1,9 +1,11 @@
 package release
 
 import (
+	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -22,10 +24,16 @@ func TestActivateLinksJkx(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "jk"+ext), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		if err := SealInstalled(filepath.Dir(dir), "jk-"+v+".tar.gz", strings.Repeat("0", 64), testReleaseKey); err != nil {
+			t.Fatal(err)
+		}
+		if err := TrustKey(filepath.Dir(filepath.Dir(filepath.Dir(dir))), testReleaseKey.Public().(ed25519.PublicKey)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	writeVer("1.0.0", "jk-v1")
-	if err := Activate(home, "1.0.0"); err != nil {
+	if err := Activate(own(t, home), "1.0.0", nil, nil); err != nil {
 		t.Fatalf("Activate 1.0.0: %v", err)
 	}
 	jkPath := filepath.Join(home, "bin", "jk"+ext)
@@ -35,7 +43,7 @@ func TestActivateLinksJkx(t *testing.T) {
 	// Updating to 2.0.0 must also update jkx (critical on Windows where an existing hardlink
 	// would otherwise keep pointing at jk.exe.old).
 	writeVer("2.0.0", "jk-v2")
-	if err := Activate(home, "2.0.0"); err != nil {
+	if err := Activate(own(t, home), "2.0.0", nil, nil); err != nil {
 		t.Fatalf("Activate 2.0.0: %v", err)
 	}
 	assertJkxMatches(t, jkPath, jkxPath, "jk-v2")

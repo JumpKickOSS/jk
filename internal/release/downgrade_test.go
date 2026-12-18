@@ -51,7 +51,7 @@ func TestResolveRefusesADowngrade(t *testing.T) {
 	defer srv.Close()
 	home := t.TempDir()
 	resolve := func(installed, asked string) (string, error) {
-		return Resolve(context.Background(), Config{Home: home, Base: srv.URL, Keys: keys, Installed: installed, Version: asked})
+		return Resolve(context.Background(), Config{Home: own(t, home), Base: srv.URL, Keys: keys, Installed: installed, Version: asked})
 	}
 
 	latest = "version 1.2.0\nissued 2000\n"

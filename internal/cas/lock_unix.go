@@ -58,3 +58,21 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 		f.Close()
 	}, true, nil
 }
+
+// TryLockOpen is TryLockFile on f, a file the caller opened where it checked it is: ok is false
+// while another holder has the lock. f stays open either way; unlock only releases the lock.
+func TryLockOpen(f *os.File) (unlock func(), ok bool, err error) {
+	for {
+		err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN) }, true, nil
+}

@@ -47,3 +47,17 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 		f.Close()
 	}, true, nil
 }
+
+// TryLockOpen is TryLockFile on f, a file the caller opened where it checked it is: ok is false
+// while another holder has the lock. f stays open either way; unlock only releases the lock.
+func TryLockOpen(f *os.File) (unlock func(), ok bool, err error) {
+	h := windows.Handle(f.Fd())
+	ol := new(windows.Overlapped)
+	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, ol); err != nil {
+		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return func() { _ = windows.UnlockFileEx(h, 0, 1, 0, ol) }, true, nil
+}

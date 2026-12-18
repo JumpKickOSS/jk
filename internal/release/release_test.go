@@ -243,3 +243,34 @@ func TestDownloadProgress(t *testing.T) {
 		t.Errorf("last step %+v", last)
 	}
 }
+
+// [release] in the home's config.toml is TOML: a key list over several lines, comments, either
+// quoting; anything else in the file is not the update's.
+func TestHomeReleaseConfig(t *testing.T) {
+	k1 := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	k2 := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	for _, tc := range []struct {
+		name, file, site string
+		keys             int
+		err              bool
+	}{
+		{"none", "", "", 0, false},
+		{"multi-line keys, comments", "[config]\nauto-update = true\n\n[release]\nsite = \"https://example.test/r\" # a mirror\ntrusted-keys = [\n  \"" + k1 + "\", # one\n  '" + k2 + "',\n]\n", "https://example.test/r", 2, false},
+		{"another table's keys", "[other]\ntrusted-keys = [\"" + k1 + "\"]\n", "", 0, false},
+		{"not TOML", "[release\nsite = 1\n", "", 0, true},
+		{"a bad key", "[release]\ntrusted-keys = [\"nope\"]\n", "", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			if tc.file != "" {
+				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.file), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			site, ks, err := homeReleaseConfig(home)
+			if (err != nil) != tc.err || site != tc.site || len(ks) != tc.keys {
+				t.Errorf("got %q, %d keys, %v", site, len(ks), err)
+			}
+		})
+	}
+}
