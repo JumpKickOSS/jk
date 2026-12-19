@@ -47,6 +47,8 @@ func javaLike() Pack {
 // signature beside rename and said both find the uses themselves, no usages first; lowered to
 // 1,217 the same day by the 81 of that clause, taken out (18 of 20 signature runs still called
 // usages first, tk-answers): the 61 naming signature stay, where it is served (Caps.Signature).
+// The 9 bytes of the comment around the rewrite line (2026-12-19) fit the headroom: Claude Code
+// strips the comment, 21 tokens fewer on every request (tk-knobs).
 var sectionCeiling = mcptest.Ceiling{Limit: 1_217, Headroom: 64}
 
 func TestSectionBudgetAndContent(t *testing.T) {
@@ -55,9 +57,9 @@ func TestSectionBudgetAndContent(t *testing.T) {
 		sectionCeiling.Check(t, fmt.Sprintf("%+v: section", caps), len(s))
 		// The two sentences the bench measured: a small project is read as usual with the tests
 		// run once beside the last edit, and a rename that succeeded is done. Each tool carries
-		// the shell's verb for an agent with no MCP, and the line on rewriting stays.
+		// the shell's verb for an agent with no MCP, and the line on rewriting stays, as a comment.
 		for _, want := range []string{"On a project of a few files, read and edit as usual", "(`jk test`)", "`usages` (`jk code usages`)",
-			"where grep would be slow or unsure", "jk rewrites this section; put project rules outside the markers.", "never run `mk`"} {
+			"where grep would be slow or unsure", rewriteComment, "never run `mk`"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%+v: section lacks %q", caps, want)
 			}

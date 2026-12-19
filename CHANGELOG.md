@@ -24,8 +24,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   move's mentions of the old path say they are text (documents, comments, strings) no import
   resolves.
 - **Leaner static context.** `skill(tool=X)` for a tool on the client's own list answers one line;
-  the AGENTS.md section names `signature` where it is served; tool cards trimmed. Run `jk agents`
-  to rewrite a project's section.
+  the AGENTS.md section names `signature` where it is served; tool cards trimmed; the section's
+  line on rewriting is an HTML comment, which Claude Code leaves out of the agent's context. Run
+  `jk agents` to rewrite a project's section.
 - **A Java test JVM that passed is never cut as hung.** Its silence window ends with its last
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers

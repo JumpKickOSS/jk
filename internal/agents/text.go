@@ -95,7 +95,7 @@ func Section(caps Caps, packs []Pack) string {
 	} else {
 		b.WriteString("Use `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.\n")
 	}
-	b.WriteString("jk rewrites this section; put project rules outside the markers.\n")
+	b.WriteString(rewriteComment + "\n")
 	for _, p := range packs {
 		if p.Section != "" {
 			b.WriteString(p.Section + "\n")
@@ -103,6 +103,12 @@ func Section(caps Caps, packs []Pack) string {
 	}
 	return b.String()
 }
+
+// rewriteComment tells whoever edits AGENTS.md that the section is jk's. It is an HTML comment, which
+// Claude Code strips from the context it sends (21 fewer tokens on every request, measured on the
+// agent bench, tk-knobs, 2026-12-19) while a person, or an agent that reads the file to edit it,
+// still sees it.
+const rewriteComment = "<!-- jk rewrites this section; put project rules outside the markers. -->"
 
 // RenameDone is the section's sentence on a rename that succeeded. It promises what rename proves:
 // it builds after its edits and finds every use the compiler bound, and it runs tests only when

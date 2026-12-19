@@ -124,6 +124,10 @@ func withNote(text string, v GraphView, c *graph.Coverage) mcp.Result {
 
 // --- usages ---
 
+// usagesDescription: before a signature change, agents call usages beside their first Read (41 of
+// 50 runs of the agent bench's ts500 and java500 signature cells, tk-knobs, 2026-12-19), at no turn
+// but its answer's tokens. Neither this card saying rename and signature find every use, nor
+// signature's saying it finds every caller, nor this card without "before any search" changed it.
 const usagesDescription = "Who calls or uses address, at file:line, and whether that is complete; transitive=true: all that reach it. Call it before any search."
 
 const addressDescription = "Type.method, Type.field, Type, symbol id, file:<path> (importers, anchors), or an anchor, for uses no compiler checks (scripts, SQL, YAML, CI): route:GET /x/{}, table:t, column:t.c, env:NAME, config:key, image:repo, port:N, job:j; route:* lists a kind."
