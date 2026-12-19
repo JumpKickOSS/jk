@@ -204,6 +204,9 @@ func (p *Pipeline) onCI(env map[string]string) bool {
 	return ci
 }
 
+// FormFrozen is why a job whose client's environment is env may not write the project's files by
+// itself (the AGENTS.md refresh after a build): the off switch or CI (release.UpdatesOff), each
+// read from env first and from jkd's own environment after; "" when it may.
 func (p *Pipeline) FormFrozen(env map[string]string) string {
 	why, _ := release.UpdatesOff(p.cfg.Home, func(k string) (string, bool) {
 		if v, ok := env[k]; ok {

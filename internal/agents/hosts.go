@@ -132,13 +132,13 @@ func installHost(r *Result, root, h string, o Options) {
 		r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(r.w, root, codexConfig, false) })
 		hook := HookCommand(o.Packs)
 		r.step(codexHooks, func() (Change, error) {
-			return mergeJSON(r.w, root, codexHooks, func(j *object) error { return putHook(j, "Bash", hook) })
+			return mergeJSON(r.w, root, codexHooks, func(j *object) error { return putHook(j, "Bash", hook) }, dropHooks)
 		})
 		r.Notes = append(r.Notes, CodexTrustNote)
 	case Copilot:
 		hook := hostHook(Copilot, o.Packs)
 		r.step(copilotHooks, func() (Change, error) {
-			return mergeJSON(r.w, root, copilotHooks, func(j *object) error { return copilotWire(j, hook) })
+			return mergeJSON(r.w, root, copilotHooks, func(j *object) error { return copilotWire(j, hook) }, copilotStrip)
 		})
 		r.Notes = append(r.Notes, fmt.Sprintf(GlobalNote, "Copilot CLI"))
 	case Windsurf:
@@ -147,24 +147,26 @@ func installHost(r *Result, root, h string, o Options) {
 		})
 		r.Notes = append(r.Notes, fmt.Sprintf(GlobalNote, "Windsurf"))
 	case Zed:
-		r.step(zedSettings, func() (Change, error) { return mergeJSON(r.w, root, zedSettings, zedWire) })
+		r.step(zedSettings, func() (Change, error) {
+			return mergeJSON(r.w, root, zedSettings, zedWire, dropServer("context_servers"))
+		})
 	case Cline:
 		r.step(clineRulesF, func() (Change, error) { return owned(r.w, root, clineRulesF, text("")) })
 		r.Notes = append(r.Notes, fmt.Sprintf(GlobalNote, "Cline"))
 	case Kilo:
 		r.step(kiloMCP, func() (Change, error) {
-			return mergeJSON(r.w, root, kiloMCP, func(j *object) error { return putServer(j, "mcpServers", stdioServer()) })
+			return mergeJSON(r.w, root, kiloMCP, mcpServers(stdioServer()), dropServer("mcpServers"))
 		})
 		r.step(kiloRulesF, func() (Change, error) { return owned(r.w, root, kiloRulesF, text("")) })
 	case Continue:
 		r.step(continueMCP, func() (Change, error) {
-			return mergeJSON(r.w, root, continueMCP, func(j *object) error { return putServer(j, "mcpServers", stdioServer()) })
+			return mergeJSON(r.w, root, continueMCP, mcpServers(stdioServer()), dropServer("mcpServers"))
 		})
 		r.step(continueRulesF, func() (Change, error) {
 			return owned(r.w, root, continueRulesF, text("---\nname: JumpKick\nalwaysApply: true\n---\n"))
 		})
 	case Kiro:
-		r.step(kiroMCP, func() (Change, error) { return mergeJSON(r.w, root, kiroMCP, kiroWire) })
+		r.step(kiroMCP, func() (Change, error) { return mergeJSON(r.w, root, kiroMCP, kiroWire, dropServer("mcpServers")) })
 		r.step(kiroSteeringF, func() (Change, error) { return owned(r.w, root, kiroSteeringF, text("---\ninclusion: always\n---\n")) })
 	}
 }
@@ -172,14 +174,16 @@ func installHost(r *Result, root, h string, o Options) {
 // removeHosts takes the newer hosts' entries back out of the project.
 func removeHosts(r *Result, root string, caps Caps, packs []Pack) {
 	r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(r.w, root, codexConfig, true) })
-	r.step(codexHooks, func() (Change, error) { return mergeJSON(r.w, root, codexHooks, dropHooks) })
-	r.step(copilotHooks, func() (Change, error) { return mergeJSON(r.w, root, copilotHooks, copilotUnwire) })
+	r.step(codexHooks, func() (Change, error) { return mergeJSON(r.w, root, codexHooks, dropHooks, dropHooks) })
+	r.step(copilotHooks, func() (Change, error) { return mergeJSON(r.w, root, copilotHooks, copilotUnwire, copilotStrip) })
 	r.step(zedSettings, func() (Change, error) {
-		return mergeJSON(r.w, root, zedSettings, func(o *object) error { return dropKey(o, "context_servers", Server) })
+		drop := dropServer("context_servers")
+		return mergeJSON(r.w, root, zedSettings, drop, drop)
 	})
 	for _, f := range []string{kiloMCP, continueMCP, kiroMCP} {
 		r.step(f, func() (Change, error) {
-			return mergeJSON(r.w, root, f, func(o *object) error { return dropKey(o, "mcpServers", Server) })
+			drop := dropServer("mcpServers")
+			return mergeJSON(r.w, root, f, drop, drop)
 		})
 	}
 	deny := Deny(packs)
@@ -346,6 +350,18 @@ func copilotWire(o *object, hook string) error {
 	return nil
 }
 
+// copilotStrip is copilotUnwire for comparing documents (verifyJSON): it also takes out the version
+// copilotWire puts in a file without one.
+func copilotStrip(o *object) error {
+	if err := copilotUnwire(o); err != nil {
+		return err
+	}
+	if v, ok := o.vals["version"]; ok && v == jsonInt(1) {
+		o.del("version")
+	}
+	return nil
+}
+
 func copilotJK(eo *object) bool {
 	for _, k := range []string{"bash", "powershell", "command"} {
 		if cmd, _ := eo.vals[k].(string); isJKHook(cmd) {
@@ -442,8 +458,12 @@ func opencodeUnwire(o *object) error {
 // entry names no project: jk mcp serves the project its working directory is in, and outside
 // one its tools take a dir. No hook is installed machine-wide: the programs a hook turns back
 // are each project's packs'.
+//
+// Every file is read and edited before one is written; a file it cannot read or edit is left with
+// a note (Result.Whole), and a write that fails stops there with an error naming it.
 func InstallGlobal(home string, o GlobalOptions) (Result, error) {
-	r := Result{root: home}
+	p := &plan{}
+	r := Result{w: writer{plan: p}}
 	if home == "" {
 		return r, errors.New("no home directory")
 	}
@@ -459,7 +479,7 @@ func InstallGlobal(home string, o GlobalOptions) (Result, error) {
 			r.step(f.rel, func() (Change, error) { return mergeTOMLServer(r.w, home, f.rel, false) })
 			continue
 		}
-		r.step(f.rel, func() (Change, error) { return mergeJSON(r.w, home, f.rel, f.put) })
+		r.step(f.rel, func() (Change, error) { return mergeJSON(r.w, home, f.rel, f.put, f.drop) })
 	}
 	for _, h := range []string{Cline, Kilo} {
 		if (o.Mode == All || slices.Contains(o.Present, h)) && !slices.Contains(r.Wired, h) {
@@ -469,7 +489,12 @@ func InstallGlobal(home string, o GlobalOptions) (Result, error) {
 	if o.Mode == All || slices.Contains(o.Present, Claude) {
 		r.Notes = append(r.Notes, ClaudeUserNote)
 	}
-	return r, nil
+	written, dirs, err := p.commit(home, nil)
+	r.Dirs = dirs
+	if err != nil {
+		r.keep(written)
+	}
+	return r, err
 }
 
 // RemoveGlobal takes jk's server out of every user-level file InstallGlobal writes, then the
@@ -483,7 +508,7 @@ func RemoveGlobal(home string, dirs ...string) (Result, error) {
 		if f.toml {
 			r.step(f.rel, func() (Change, error) { return mergeTOMLServer(r.w, home, f.rel, true) })
 		} else {
-			r.step(f.rel, func() (Change, error) { return mergeJSON(r.w, home, f.rel, f.drop) })
+			r.step(f.rel, func() (Change, error) { return mergeJSON(r.w, home, f.rel, f.drop, f.drop) })
 		}
 		for _, ch := range r.Changes {
 			if ch.File == f.rel {

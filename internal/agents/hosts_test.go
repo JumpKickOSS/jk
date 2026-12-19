@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -147,10 +146,13 @@ func TestTOMLMerge(t *testing.T) {
 			"[mcp_servers.jk] # mine\n# the jk I build\ncommand = '/opt/jk'\n  args = [\"mcp\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.jk.env]\nX = '1'\n", Updated},
 		{"no args: added after the command", "[mcp_servers.jk]\ncommand = \"jk\"\n", block, Updated},
 		{"no command: jk's added", "[mcp_servers.jk]\nargs = [\"x\"]\n", block, Updated},
-		{"args over several lines: left", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", Unchanged},
+		{"args over several lines: left", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", ""},
+		{"a quoted args key is the args key", "[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"serve\"]\n", "[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"mcp\"]\n", Updated},
+		{"a literal-quoted args key is the args key", "[mcp_servers.jk]\n'command' = 'jk'\n'args' = ['serve']\n", "[mcp_servers.jk]\n'command' = 'jk'\n'args' = [\"mcp\"]\n", Updated},
+		{"the args line's comment stays", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"a#b\"]   # mine # too\n", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]   # mine # too\n", Updated},
 		{"a person's command with this jk's arguments is this jk's", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n",
 			"[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n", Unchanged},
-		{"inline: not jk's to edit line by line", "[mcp_servers]\njk = { command = \"jk\" }\n", "[mcp_servers]\njk = { command = \"jk\" }\n", Unchanged},
+		{"inline: not jk's to edit line by line", "[mcp_servers]\njk = { command = \"jk\" }\n", "[mcp_servers]\njk = { command = \"jk\" }\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -158,8 +160,8 @@ func TestTOMLMerge(t *testing.T) {
 				write(t, root, "c.toml", tc.before)
 			}
 			c, err := mergeTOMLServer(writer{}, root, "c.toml", false)
-			if fe := (*factError)(nil); errors.As(err, &fe) && c == Unchanged {
-				err = nil // left with a fact: a job says it, jk agents notes it
+			if tc.change == "" && err != nil {
+				err = nil // left: one jk cannot edit (a job stops on it, jk agents notes it)
 			}
 			if err != nil || c != tc.change {
 				t.Fatalf("install %v %v, want %v", c, err, tc.change)
@@ -167,7 +169,7 @@ func TestTOMLMerge(t *testing.T) {
 			if got := read(t, root, "c.toml"); got != tc.installed {
 				t.Fatalf("installed %q, want %q", got, tc.installed)
 			}
-			if tc.change == Unchanged || strings.Contains(tc.before, Server+"]") {
+			if tc.change == Unchanged || tc.change == "" || strings.Contains(tc.before, Server+"]") || strings.Contains(tc.before, Server+" =") {
 				return // nothing to take back out, or no round trip: the earlier table is gone
 			}
 			if _, err := mergeTOMLServer(writer{}, root, "c.toml", true); err != nil {

@@ -82,6 +82,18 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir 
 	return nil
 }
 
+// CanStageIn reports whether a WriteFileAtomic into dir can stage its bytes there: a staging file
+// is created in dir and removed again. A file that opens for writing in a directory that takes no
+// new file (read-only) is still not one WriteFileAtomic can replace.
+func CanStageIn(dir string) error {
+	f, tmp, err := createStagingIn(dir, "w", false)
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(tmp)
+}
+
 // IsStagingName reports whether a file name is one this package stages writes under. Sweeps
 // that walk trees the store or WriteFileAtomic write into skip such names, or take them as
 // leaked temps once they are older than MinAgeForSweep.

@@ -30,6 +30,9 @@ type jobState struct {
 	settled   time.Time
 }
 
+// settledKept is how long a settled job's record is kept for the answers about it.
+const settledKept = 10 * time.Minute
+
 func newJobTracker() *jobTracker { return &jobTracker{jobs: map[int64]*jobState{}} }
 
 // trackedTypes are the events fold reads; every other event costs a map lookup.
@@ -65,7 +68,7 @@ func (t *jobTracker) fold(job int64, verb, eventType string, raw json.RawMessage
 		t.jobs[job] = s
 		// Forget jobs that settled long ago.
 		for id, o := range t.jobs {
-			if !o.settled.IsZero() && now.Sub(o.settled) > 10*time.Minute {
+			if !o.settled.IsZero() && now.Sub(o.settled) > settledKept {
 				delete(t.jobs, id)
 			}
 		}

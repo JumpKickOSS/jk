@@ -312,8 +312,8 @@ func TestLockStateForm(t *testing.T) {
 		{name: "no lock and no jk.toml on CI is fine", env: ci},
 		{name: "foreign stays foreign", content: foreign, owned: true},
 		{name: "the wiring moves with the lock", content: none, owned: true, guide: olderGuide, wrote: true, stamped: true, notice: "rewrote jk-lock.toml, AGENTS.md for"},
-		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New("AGENTS.md cannot be written (permission denied)"),
-			warning: "AGENTS.md cannot be written (permission denied): the form stays"},
+		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
+			warning: ".claude/settings.json cannot be written (its directory: permission denied): the form stays", fact: "jk wrote .mcp.json before the write that failed"},
 		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: ci, note: "names no form", notNote: agents.GuideFile},
 		{name: "with updates off the wiring stays, and jk agents is named", content: none, owned: true, guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
 		{name: "a lock of this form vouches: an older marker beside it is not read", content: this, owned: true, guide: olderGuide},
@@ -322,8 +322,8 @@ func TestLockStateForm(t *testing.T) {
 		// A root with no lock and no jk.toml (a go.mod or a package.json alone): the marker is the
 		// record, and an older wiring moves alone; no lock is made to carry the form.
 		{name: "no lock, no jk.toml: an older wiring moves alone", guide: olderGuide, alone: true, notice: "rewrote AGENTS.md for"},
-		{name: "no lock, no jk.toml: a wiring that cannot be written stays", guide: olderGuide, rewire: errors.New("AGENTS.md cannot be written (permission denied)"),
-			warning: "AGENTS.md cannot be written (permission denied): the form stays"},
+		{name: "no lock, no jk.toml: a wiring that cannot be written stays", guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
+			warning: ".claude/settings.json cannot be written (its directory: permission denied): the form stays", fact: "jk wrote .mcp.json before the write that failed"},
 		{name: "no lock, no jk.toml: on CI the wiring stays", guide: olderGuide, env: ci, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
 		{name: "no lock, no jk.toml: with updates off the wiring stays, and jk agents is named", guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
 		{name: "no lock, no jk.toml: CI with the off switch is CI's: an info fact naming the switch", guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "writes nothing by itself here: auto-update is off (JK_AUTO_UPDATE)", notNote: "jk agents"},
@@ -357,7 +357,8 @@ func TestLockStateForm(t *testing.T) {
 			p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
 				rewired = append(rewired, root)
 				if c.rewire != nil {
-					return nil, nil, c.rewire
+					// Written before the failed write: a fact for agents, never the notice's (Y1).
+					return []string{".mcp.json"}, []string{agents.WrittenFact([]string{".mcp.json"})}, c.rewire
 				}
 				return []string{agents.GuideFile}, nil, nil
 			})

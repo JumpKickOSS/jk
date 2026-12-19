@@ -459,5 +459,10 @@ func TestPostscriptAfterTheCut(t *testing.T) {
 		if r := c.Tool("big", nil); !strings.HasPrefix(r.Text, "[!] TRUNCATED") || !strings.HasSuffix(r.Text, "\nnotice: rewrote AGENTS.md\n") {
 			t.Errorf("big answer: %d bytes, ends %q", len(r.Text), r.Text[max(0, len(r.Text)-80):])
 		}
+		// An error's answer carries it too: the files a job rewrote are the agent's to commit
+		// whatever the tool answered (Y6).
+		if r := c.Tool("fail", nil); !r.IsError || r.Text != "disk full\nnotice: rewrote AGENTS.md\n" {
+			t.Errorf("error answer: %+v", r)
+		}
 	})
 }

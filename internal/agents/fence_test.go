@@ -27,8 +27,9 @@ func olderWiring(t *testing.T, root string) {
 
 // A job's regeneration reads the marker again right before each write lands: what another jk
 // wrote between its first read and the rename decides (W1). A newer jk's marker appearing just
-// before AGENTS.md's write, or just before a later file's, leaves everything as the newer jk has
+// before a file's write, AGENTS.md's (the last) or another's, leaves the rest as the newer jk has
 // it, with a fact; one of this form (another job of this jk) is nothing to do, and nothing said.
+// The files written before it are this form's, and none is named.
 func TestRegenerateReadsTheMarkerBeforeEachWrite(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -76,8 +77,8 @@ func TestRegenerateReadsTheMarkerBeforeEachWrite(t *testing.T) {
 			if len(r.Changes) != 0 {
 				t.Errorf("changes %v named, though the other jk's write stands", r.Changes)
 			}
-			if tc.at == GuideFile && read(t, root, mcpJSON) != heldMCP {
-				t.Errorf(".mcp.json was written after AGENTS.md was left:\n%s", read(t, root, mcpJSON))
+			if tc.at == mcpJSON && read(t, root, mcpJSON) != heldMCP {
+				t.Errorf(".mcp.json was written after the marker moved:\n%s", read(t, root, mcpJSON))
 			}
 			if tc.fact == "" && len(r.Facts) > 0 || tc.fact != "" && (len(r.Facts) != 1 || !strings.Contains(r.Facts[0], tc.fact)) {
 				t.Errorf("facts %q, want %q", r.Facts, tc.fact)
@@ -332,7 +333,7 @@ func TestRegenerateLeavesADirectoryLinkingOut(t *testing.T) {
 func TestRegenerateLeavesItToAnotherHolder(t *testing.T) {
 	root := t.TempDir()
 	olderWiring(t, root)
-	unlock, ok := lockRegeneration(root)
+	unlock, ok := LockRegeneration(root)
 	if !ok {
 		t.Fatal("lock not taken")
 	}
@@ -349,22 +350,29 @@ func TestRegenerateLeavesItToAnotherHolder(t *testing.T) {
 	}
 }
 
-// Every file after AGENTS.md is written only while the marker says this jk's form: one set back
-// to an older form meanwhile stops them (N2).
-func TestRegenerateStopsWhenTheMarkerGoesBack(t *testing.T) {
-	root := t.TempDir()
-	olderWiring(t, root)
-	held := read(t, root, mcpJSON)
-	SetBeforeWrite(func(path string, _ []byte) error {
-		if filepath.Base(path) == filepath.Base(mcpJSON) {
-			return os.WriteFile(filepath.Join(root, GuideFile), []byte("# A\n\n"+BeginPrefix+" -->\nx\n"+End+"\n"), 0o644)
-		}
-		return nil
-	})
-	defer SetBeforeWrite(nil)
-	r, err := Regenerate(root, Caps{}, nil)
-	if err != nil || read(t, root, mcpJSON) != held || len(r.Facts) != 1 || !strings.Contains(r.Facts[0], "at form 0 meanwhile") {
-		t.Errorf("regenerate: %v %q\n%s", err, r.Facts, read(t, root, mcpJSON))
+// AGENTS.md, whose marker names the form of every file beside it, is written last, by a job and
+// by jk agents (Y1).
+func TestTheMarkerIsWrittenLast(t *testing.T) {
+	for _, name := range []string{"regenerate", "install"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			olderWiring(t, root)
+			var order []string
+			SetBeforeWrite(func(path string, _ []byte) error {
+				order = append(order, filepath.Base(path))
+				return nil
+			})
+			defer SetBeforeWrite(nil)
+			var err error
+			if name == "regenerate" {
+				_, err = Regenerate(root, Caps{}, nil)
+			} else {
+				_, err = Install(root, Options{Mode: Detect})
+			}
+			if err != nil || len(order) < 2 || order[len(order)-1] != GuideFile || slices.Index(order, GuideFile) != len(order)-1 {
+				t.Errorf("%v: written in the order %v", err, order)
+			}
+		})
 	}
 }
 
@@ -408,7 +416,7 @@ func TestPutServerKeepsTheProgram(t *testing.T) {
 func TestRegenerateWaitsForAShortHolder(t *testing.T) {
 	root := t.TempDir()
 	olderWiring(t, root)
-	unlock, ok := lockRegeneration(root)
+	unlock, ok := LockRegeneration(root)
 	if !ok {
 		t.Fatal("lock not taken")
 	}

@@ -150,7 +150,11 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	rec, recErr := a.record()
-	if why := a.newerWiring(root, p.Global, p.Remove, rec, a.f.cfg.Daemon.Version()); why != "" {
+	version := "" // a front without its daemon (a test's) names no version
+	if a.f.cfg.Daemon != nil {
+		version = a.f.cfg.Daemon.Version()
+	}
+	if why := a.newerWiring(root, p.Global, p.Remove, rec, version); why != "" {
 		return protocol.AgentsSetupResult{}, formRefusal(why)
 	}
 	var r agents.Result
@@ -171,11 +175,10 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	if errors.As(err, &left) {
 		return protocol.AgentsSetupResult{}, formRefusal(err.Error())
 	}
-	if recErr == nil && err == nil {
-		// Whoever writes the record writes its form: this jk's, which its daemon brought the
-		// user-level wirings to when it started (homeForm). A record left without one would be
-		// taken by an older jk for its own.
-		rec.Form = release.Form
+	if recErr == nil && (err == nil || !p.Remove) {
+		// A setup's record is written even when it stopped, for the directories it made (a -R
+		// takes them out); its form rises only by a whole -g.
+		rec.Form = recordForm(rec, err == nil && p.Global && !p.Remove && r.Whole())
 		if e := a.saveRecord(rec); e != nil {
 			a.f.log.Warn("agents record", "err", e)
 		}
@@ -185,6 +188,21 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		out.Changes = append(out.Changes, protocol.AgentsFileChange{File: c.File, Change: string(c.Change)})
 	}
 	return out, err
+}
+
+// recordForm is the form a write of the home's record carries, the user-level wiring's: it only
+// rises, so a newer jk's stays and an older jk keeps refusing -g over it (Y2); and it rises to this
+// jk's only where that wiring is this jk's whole: wholeHome, a -g of this jk that wrote every file
+// it was asked to, or no home wiring recorded at all. A -g that left a file keeps the older form,
+// and the next daemon start tries again (homeForm).
+func recordForm(rec agents.Record, wholeHome bool) int {
+	switch {
+	case rec.Form >= release.Form:
+		return rec.Form
+	case wholeHome || len(rec.Global) == 0:
+		return release.Form
+	}
+	return rec.Form
 }
 
 // newerWiring is why jk agents may not write root's wiring, "": a newer jk wrote what is there (an
@@ -229,6 +247,8 @@ func (a *agentsService) record() (agents.Record, error) {
 // has each recorded home's wiring re-applied (jk agents -g, in its mode, the agents present being
 // those with a directory under that home) and is stamped. A record of a newer form is an older
 // jkd's to leave alone. Nothing is printed: no tracked file changes (docs/design/project-form.md).
+// The record is stamped only when every home's wiring was written whole; one left keeps the
+// older form, and the next start tries again.
 func (a *agentsService) homeForm() {
 	if a.f.cfg.Home == "" {
 		return
@@ -243,31 +263,35 @@ func (a *agentsService) homeForm() {
 	if err != nil || rec.Form >= release.Form {
 		return
 	}
+	whole := true
 	for _, home := range slices.Sorted(maps.Keys(rec.Global)) {
 		w := rec.Global[home]
 		if fi, err := os.Stat(home); err != nil || !fi.IsDir() {
 			continue
 		}
 		r, err := agents.InstallGlobal(home, agents.GlobalOptions{Mode: w.Mode, Present: agents.PresentAt(home)})
-		if err != nil {
-			a.f.log.Warn("agents home form", "home", home, "err", err)
+		rec.Note(true, home, w.Mode, r.Dirs)
+		if err != nil || !r.Whole() {
+			whole = false
+			a.f.log.Warn("agents home form", "home", home, "err", err, "notes", r.Notes)
 			continue
 		}
-		rec.Note(true, home, w.Mode, r.Dirs)
 		a.f.log.Info("agents home form", "home", home, "changes", len(r.Changes))
 	}
-	rec.Form = release.Form
+	if whole {
+		rec.Form = release.Form
+	}
 	if err := a.saveRecord(rec); err != nil {
 		a.f.log.Warn("agents record", "err", err)
 	}
 }
 
 // rewire is pipeline.Rewire: root's wiring regenerated in this jk's form (agents.Regenerate), only
-// what is jk's already, and the facts of what it left.
+// what is jk's already, and the facts of what it left. It does not hold the record's lock: a root
+// whose regeneration waits for another jk's (agents.LockRegeneration) stalls no other root and no
+// jk agents.
 func (a *agentsService) rewire(_ context.Context, dir string) ([]string, []string, error) {
 	root, used := a.root(dir)
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	r, err := agents.Regenerate(root, a.caps(used), a.workspacePacks(used))
 	var files []string
 	for _, c := range r.Changes {
@@ -319,7 +343,7 @@ func (a *agentsService) refresh(job int64, dir string, env map[string]string) {
 			return
 		}
 	}
-	a.mu.Lock() // one writer of a root's wiring at a time: a job's regeneration, jk agents
+	a.mu.Lock() // one writer at a time of a section of this form: the refresh, jk agents
 	result, root := a.refreshGuide(mp, dir)
 	a.mu.Unlock()
 	a.f.log.Info(RefreshEnded, "job", job, "dir", dir, "root", root, "result", result)

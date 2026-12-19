@@ -122,16 +122,19 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   rewritten (a file holding jk's entry): no file appears for an agent the project was not wired
   for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` gets no
   lock, and its wiring is rewritten alone by its next job, on the same notice line, its `AGENTS.md`
-  marker the record. A rewrite is all or nothing (a file jk cannot parse leaves every file and the
-  form, with a warning naming it); it keeps each file's indentation, line endings and spelling,
-  changes only the arguments of jk's server entry (your `command`, `env` and other keys stay),
+  marker the record. A rewrite is all or nothing (a file jk cannot read, edit or write leaves every
+  file and the form, with a warning naming it), and the `AGENTS.md` marker is written last, by `jk
+  agents` too, so no form is claimed for files that do not carry it; it keeps each file's
+  indentation, line endings and spelling, reads every edit back and refuses one that changes
+  anything of yours, changes only the arguments of jk's server entry (your `command`, `env` and
+  other keys stay),
   reads the marker again just before each write and takes a machine-wide lock per project (another
   jk's newer section stops it), and leaves markers that are
   not one pair, a marker quoted in a code block, a form that is not a number and a file linking out
   of the project as they are, saying why under `-v`. Over MCP the answer of whichever tool ran the
   job ends with the notice. An older jk never rewrites a newer form's wiring: `jk agents` (and
   `-R`) refuses a project whose marker or lock is newer, and `jk agents -g` a home whose
-  `agents.json` is. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
+  `agents.json` is (whose form an older jk never lowers). A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
   build warns, naming its first bad line and `jk lock`. On CI (`CI` or any of the usual services'
   variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TF_BUILD`,
   `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID`, …) or with updates off (`JK_AUTO_UPDATE=0` or

@@ -550,18 +550,19 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 	res, err := tool.Call(WithEnv(ctx, c.env), c)
 	if err != nil {
 		var e *Error
-		if errors.As(err, &e) {
-			if e.Code != CodeInvalidParams {
-				return Result{}, e
-			}
-			return ErrorText(withNewline(e.Message)), nil
+		switch {
+		case errors.As(err, &e) && e.Code != CodeInvalidParams:
+			return Result{}, e
+		case e != nil:
+			res = ErrorText(withNewline(e.Message))
+		default:
+			res = ErrorText(withNewline(err.Error()))
 		}
-		return ErrorText(withNewline(err.Error())), nil
 	}
 	if len(res.Text) > s.opt.MaxTextBytes {
 		res.Text = cutText(res.Text, s.opt.MaxTextBytes)
 	}
-	// After the cut: a notice the postscript marks told is always in the answer.
+	// After the cut: a notice the postscript marks told is always in the answer, an error's too.
 	if s.opt.Postscript != nil {
 		if ps := s.opt.Postscript(c.Dir(), res.Text); ps != "" {
 			if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {

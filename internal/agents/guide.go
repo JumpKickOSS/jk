@@ -63,6 +63,23 @@ func markerForm(text string) (form int, raw string, wired bool) {
 	return 0, "", true
 }
 
+// beginOf is the begin marker text holds as written, BeginPrefix to its "-->"; "" for none.
+func beginOf(text string) string {
+	i := strings.Index(text, BeginPrefix)
+	if i < 0 {
+		return ""
+	}
+	rest := text[i:]
+	if j := strings.IndexAny(rest, "\r\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	k := strings.Index(rest, "-->")
+	if k < 0 {
+		return ""
+	}
+	return rest[:k+len("-->")]
+}
+
 // ReadGuideForm is GuideForm of root's AGENTS.md; a file that does not read is not wired.
 func ReadGuideForm(root string) (form int, wired bool) {
 	b, err := os.ReadFile(filepath.Join(root, GuideFile))
@@ -358,9 +375,9 @@ func writeFile(path, text string) error { return writer{}.write(path, text) }
 // project never leave an older form over a newer one.
 type writer struct {
 	guard func(path string) error
-	// dry, when set, takes each write's text instead of the file: a run that only finds what
-	// would fail (Regenerate's and Install's first pass).
-	dry map[string]string
+	// plan, when set, takes each write (and each removal) instead of the file: the pass that reads
+	// and edits every file in memory before one is written (plan.commit).
+	plan *plan
 	// begin is the begin marker the section is written with, "" for this jk's (Begin).
 	begin string
 }
@@ -370,8 +387,8 @@ func (w writer) write(file, text string) error {
 	if err != nil {
 		return err
 	}
-	if w.dry != nil {
-		w.dry[path] = text
+	if w.plan != nil {
+		w.plan.entries = append(w.plan.entries, planned{file: file, text: text})
 		return nil
 	}
 	mode := os.FileMode(0o644)
@@ -446,7 +463,8 @@ func dropFile(w writer, path, empty string) (Change, error) {
 	if isSymlink(path) {
 		return Removed, w.write(path, empty)
 	}
-	if w.dry != nil {
+	if w.plan != nil {
+		w.plan.entries = append(w.plan.entries, planned{file: path, drop: true})
 		return Deleted, nil
 	}
 	return Deleted, os.Remove(path)

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -582,6 +583,43 @@ func TestFormWiringWithoutLock(t *testing.T) {
 	if err := os.Chmod(guide, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A directory that takes no new file, and a file that does not read (it may hold jk's entry):
+	// each one warning naming the file, never a staging file; nothing written, no notice (Y1).
+	claudeDir := filepath.Join(dir, ".claude")
+	for _, c := range []struct {
+		name, want string
+		path       string
+		mode       os.FileMode
+	}{
+		{"a read-only directory", ".claude/settings.json cannot be written (its directory: permission denied): the form stays", claudeDir, 0o555},
+		{"a file that does not read", ".claude/settings.json cannot be read (permission denied): the form stays", settings, 0},
+	} {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			break
+		}
+		if err := os.Chmod(c.path, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		r := e.jk(dir, "-u", "--no-ansi", "build")
+		out := r.stdout + r.stderr
+		if r.code != 0 || strings.Count(out, c.want) != 1 || strings.Contains(out, "rewrote") || strings.Contains(out, ".put-") {
+			t.Errorf("%s: %s", c.name, r)
+		}
+		j := e.jk(dir, "-u", "-O", "jsonl", "build")
+		if strings.Contains(j.stdout, `"severity":"notice"`) || !strings.Contains(j.stdout, c.want) {
+			t.Errorf("%s, -O jsonl: %s", c.name, j)
+		}
+		restore := os.FileMode(0o644)
+		if c.path == claudeDir {
+			restore = 0o755
+		}
+		if err := os.Chmod(c.path, restore); err != nil {
+			t.Fatal(err)
+		}
+		if st := status(t, git, dir); st != "" {
+			t.Errorf("%s: the tree changed:\n%s", c.name, st)
+		}
+	}
 
 	// A developer's machine: the first job regenerates, one notice, no lock: in each output mode.
 	moved := func(name string) {
@@ -890,7 +928,17 @@ func TestFormHomeWiringMovesWithTheDaemon(t *testing.T) {
 	if back, err := agents.LoadRecord(rec); err != nil || back.Form != release.Form+1 {
 		t.Fatalf("the newer jk's record: form %d (%v)", back.Form, err)
 	}
+	// An older jk's jk agents in a project writes the record too: never its form down (Y2).
+	project := t.TempDir()
+	if r := f.jk(project, "-u", "--no-ansi", "agents"); r.code != 0 {
+		t.Fatalf("an older jk's jk agents in a project: %s", r)
+	}
+	if back, err := agents.LoadRecord(rec); err != nil || back.Form != release.Form+1 {
+		t.Fatalf("an older jk's project jk agents stamped the record: form %d (%v)", back.Form, err)
+	}
 	held, _ = os.ReadFile(rec)
+	f.jk(dir, "daemon", "stop")
+	f.jk(dir, "daemon", "start")
 	for _, args := range [][]string{{"agents", "-g", "-R"}, {"agents", "-g"}} {
 		r := f.jk(dir, append([]string{"-u", "--no-ansi"}, args...)...)
 		if r.code != 2 || !strings.Contains(r.stdout+r.stderr, "agents.json is at form "+strconv.Itoa(release.Form+1)) {
@@ -899,7 +947,7 @@ func TestFormHomeWiringMovesWithTheDaemon(t *testing.T) {
 	}
 	f.jk(dir, "daemon", "stop")
 	if got, _ := os.ReadFile(rec); string(got) != string(held) {
-		t.Errorf("an older jk's daemon or -g changed the newer record:\n%s", got)
+		t.Errorf("an older jk's daemon start, -g or -g -R changed the newer record:\n%s", got)
 	}
 }
 

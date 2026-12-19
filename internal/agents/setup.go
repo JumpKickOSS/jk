@@ -3,7 +3,6 @@ package agents
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -128,17 +127,23 @@ type Result struct {
 	// removal takes out again when they are empty.
 	Dirs []string `json:"dirs,omitempty"`
 
-	root string // where step looks for the directories a write creates
-	w    writer // how its files are written: Regenerate's guard every write with the marker
-	// left, when set, is a write the guard left (leftError): no step runs after it.
-	left *leftError
+	w writer // how its files are written: into a plan, which the setup commits (plan.commit)
 	// Facts are what a job's regeneration left on purpose and says at info level (a file that is
-	// a symlink out of the project, a wiring a newer jk wrote meanwhile).
+	// a symlink out of the project, a wiring a newer jk wrote meanwhile, the files it wrote before
+	// a write failed).
 	Facts []string `json:"-"`
 	errs  []error  // the files left alone, each error naming its file (Regenerate fails on them)
 	// only, when set, is the files a step may write (Regenerate: those holding jk's entry); a
 	// step for any other is skipped.
 	only map[string]bool
+}
+
+// Whole reports whether every file was written as asked: none was left alone.
+func (r Result) Whole() bool { return len(r.errs) == 0 }
+
+// keep is r's changes of the files written (a commit that stopped).
+func (r *Result) keep(written []string) {
+	r.Changes = slices.DeleteFunc(r.Changes, func(c FileChange) bool { return !slices.Contains(written, c.File) })
 }
 
 func (r *Result) add(file string, c Change) {
@@ -147,30 +152,13 @@ func (r *Result) add(file string, c Change) {
 	}
 }
 
-// step runs one file's change; a file jk cannot read as it expects is left alone with a note.
+// step runs one file's change; a file jk cannot read or edit as it expects is left alone with a
+// note.
 func (r *Result) step(file string, f func() (Change, error)) {
-	if r.only != nil && !r.only[file] || r.left != nil {
+	if r.only != nil && !r.only[file] {
 		return
-	}
-	var missing []string
-	if r.root != "" {
-		missing = missingDirs(r.root, file)
 	}
 	c, err := f()
-	if left := (*leftError)(nil); errors.As(err, &left) {
-		r.left = left
-		return
-	}
-	if fact := (*factError)(nil); errors.As(err, &fact) {
-		r.Facts = append(r.Facts, fact.fact)
-		r.Notes = append(r.Notes, fact.fact)
-		return
-	}
-	for _, d := range missing {
-		if exists(r.root, d) {
-			r.Dirs = appendOnce(r.Dirs, d)
-		}
-	}
 	if err != nil {
 		r.Notes = append(r.Notes, fmt.Sprintf("Left %s alone: %v", file, err))
 		r.errs = append(r.errs, fmt.Errorf("%s: %w", file, err))
@@ -216,14 +204,17 @@ func Wanted(root string, mode Mode, present []string) []string {
 	return out
 }
 
-// Install writes jk's section of AGENTS.md, then each wanted agent's MCP registration, hook and
+// Install writes jk's section of AGENTS.md and each wanted agent's MCP registration, hook and
 // rules. A second run with nothing new changes no file.
-// It never writes over a wiring a newer jk wrote, read again before each write (installGuard).
 //
-// A form it would not read as it is (newer, or not a number) is refused before anything is
-// written. A file it cannot read as it expects is left alone with a note, the others written, as
-// asked; but the section's marker then keeps the form it had (0 for a new one), never this jk's:
-// a form the files do not all carry is never stamped, and the next job says what stops it.
+// Every file is read and edited first; then they are written, AGENTS.md last (plan.commit), each
+// only while the marker read again is not a newer jk's (installGuard). A form it would not read as
+// it is (newer, or not a number) is refused before anything is written. A file it cannot read or
+// edit as it expects is left alone with a note and the others are written, as asked; but the
+// section's begin marker is then written as it was (a new section's of form 0), never this jk's:
+// a form the files do not all carry is never stamped, and the next job says what stops it. A write
+// that fails stops there, with an error naming the file: nothing after it is written, the marker
+// least of all.
 func Install(root string, o Options) (Result, error) {
 	m := ReadMarker(root)
 	switch {
@@ -235,28 +226,44 @@ func Install(root string, o Options) (Result, error) {
 		return Result{}, &leftError{formFault(string(data), raw)}
 	}
 	hosts := Wanted(root, o.Mode, o.Present)
-	w := writer{guard: installGuard(root)}
-	if dry, _ := install(root, writer{dry: map[string]string{}}, o, hosts, nil); len(dry.errs) > 0 || dry.left != nil {
-		switch {
-		case m.Wired && m.Form < release.Form:
-			w.begin = BeginAt(m.Form)
-		case !m.Wired:
-			w.begin = BeginAt(0)
+	p := &plan{}
+	r, err := install(root, writer{plan: p}, o, hosts, nil)
+	if err != nil {
+		return r, err
+	}
+	if !r.Whole() {
+		begin := BeginAt(0)
+		if data, err := os.ReadFile(filepath.Join(root, GuideFile)); err == nil && beginOf(string(data)) != "" {
+			begin = beginOf(string(data)) // its bytes, as written: a bare marker stays bare
+		}
+		p = &plan{}
+		if r, err = install(root, writer{plan: p, begin: begin}, o, hosts, nil); err != nil {
+			return r, err
 		}
 	}
-	r, err := install(root, w, o, hosts, nil)
-	if err == nil && r.left != nil {
-		err = r.left
+	written, dirs, err := p.commit(root, installGuard(root))
+	r.Dirs = dirs
+	if err != nil {
+		r.keep(written)
+		if left := (*leftError)(nil); errors.As(err, &left) {
+			return r, left
+		}
+		return r, fmt.Errorf("%v: jk agents stopped there, and %s keeps its form", err, GuideFile)
 	}
-	return r, err
+	return r, nil
 }
 
 // Regenerate writes root's wiring again in this jk's form, touching only what is jk's already
 // (docs/design/project-form.md): jk's section of AGENTS.md, and each file of an agent the project
 // is wired for (WiredHosts) that holds jk's entry. A file that is not there, or holds nothing of
 // jk's, is not written: a deleted file stays deleted, and an agent the project has a directory or
-// a file for but no entry of jk's in is not wired. jk agents is the one way a file appears. A file
-// it would rewrite that cannot be written is an error naming it, and nothing is written.
+// a file for but no entry of jk's in is not wired. jk agents is the one way a file appears.
+//
+// Every file is read and edited before one is written, and AGENTS.md is written last (plan.commit):
+// a file that does not read, that jk cannot edit, or that cannot be written (the file, or its
+// directory) is an error naming it, found before anything is written where it can be; a write
+// that fails anyway stops there, and the marker keeps its older form (the files written before
+// it are a fact).
 //
 // It is the job's write, which nobody asked for: only a well-formed marker of an older form is
 // regenerated; markers that are not one pair, or a form jk does not read, are left with a fact
@@ -264,33 +271,32 @@ func Install(root string, o Options) (Result, error) {
 // commit). Each write lands only while the marker read again says so (regenGuard): what a newer jk
 // wrote meanwhile is left, with a fact, and what another job of this form wrote is nothing to do.
 func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
-	m := ReadMarker(root)
-	switch {
-	case !m.Wired:
-		return Result{}, nil // no section of jk's: nothing here is jk's to rewrite
-	case m.Fault != "":
-		return Result{Facts: []string{m.Fault}}, nil
-	case m.Form > release.Form:
-		return Result{Facts: []string{NewerFact(m.Form)}}, nil
-	case !m.Older():
-		return Result{}, nil
-	}
-	if outside(root, GuideFile) {
-		return Result{Facts: []string{outsideFact(GuideFile)}}, nil
+	if _, left, ok := regenerable(root); !ok {
+		return left, nil
 	}
 	// One regeneration of a root at a time, whichever jk and home runs it: two jks of two forms
 	// racing each other's re-reads (the guards) would otherwise leave the older form's last file
-	// in a window of microseconds. One under way elsewhere is waited for (the guards then read
-	// what it wrote); one kept past the bound is left to it, and the next job finds its form.
-	unlock, ok := lockRegeneration(root)
+	// in a window of microseconds. One under way elsewhere is waited for; one kept past the bound
+	// is left to it, and the next job finds its form.
+	unlock, ok := LockRegeneration(root)
 	if !ok {
 		return Result{Facts: []string{BusyFact}}, nil
 	}
 	defer unlock()
+	// The marker is read again under the lock: what a holder waited for wrote decides, and every
+	// write lands only while the marker is still this one (regenGuard).
+	m, left, ok := regenerable(root)
+	if !ok {
+		return left, nil
+	}
+	// A file that may hold jk's entry but does not read is not one without it: it stops the
+	// regeneration, as one that cannot be written does.
+	if err := unreadable(root); err != nil {
+		return Result{}, err
+	}
 	hosts := WiredHosts(root)
 	var facts []string
 	only := map[string]bool{}
-	files := []string{GuideFile}
 	for _, h := range hosts {
 		for _, f := range hostFiles[h] {
 			if !holdsJK(root, f) {
@@ -301,48 +307,41 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 				continue
 			}
 			only[f] = true
-			files = append(files, f)
 		}
+	}
+	// All or nothing: every file is read and edited first, in memory. One that cannot be read or
+	// edited as jk expects (JSON with comments, a trailing comma, a key twice, an array for an
+	// object, an edit that would not read back as the file did) leaves them all, the form with
+	// them, and the error names it.
+	o := Options{Caps: caps, Packs: packs}
+	p := &plan{}
+	r, err := install(root, writer{plan: p}, o, hosts, only)
+	if err != nil || !r.Whole() {
+		return Result{Facts: facts}, errors.Join(append([]error{err}, r.errs...)...)
 	}
 	// Every file there is to rewrite must take a write, or none is written: a read-only checkout,
-	// or one read-only file in it.
-	for _, f := range files {
-		fh, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(f)), os.O_WRONLY, 0)
-		if err == nil {
-			fh.Close()
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			var pe *fs.PathError
-			if errors.As(err, &pe) {
-				err = pe.Err // the file is named: not its whole path again
-			}
-			return Result{}, fmt.Errorf("%s cannot be written (%w)", f, err)
-		}
+	// a read-only file, or a directory that takes no new file.
+	if err := p.writable(root); err != nil {
+		return Result{Facts: facts}, err
 	}
-	// All or nothing: every file is read and edited first, in memory. One that cannot be read as
-	// jk expects (JSON with comments, a trailing comma, a key twice, an array for an object)
-	// leaves them all, the form with them, and the error names it.
-	o := Options{Caps: caps, Packs: packs}
-	if dry, err := install(root, writer{dry: map[string]string{}}, o, hosts, only); err != nil || len(dry.errs) > 0 {
-		return Result{Facts: facts}, errors.Join(append([]error{err}, dry.errs...)...)
-	}
-	r, err := install(root, writer{guard: regenGuard(root)}, o, hosts, only)
-	var left *leftError
-	if errors.As(err, &left) || r.left != nil {
-		if left == nil {
-			left = r.left
-		}
+	written, _, err := p.commit(root, regenGuard(root, m))
+	if left := (*leftError)(nil); errors.As(err, &left) {
 		// Left whole: the files a newer jk is writing are its own, and none is this job's to name.
-		out := Result{Facts: facts}
 		if left.fact != "" {
-			out.Facts = append(out.Facts, left.fact)
+			facts = append(facts, left.fact)
 		}
-		return out, nil
+		return Result{Facts: facts}, nil
 	}
 	if err != nil {
-		return r, err
+		// What was written before it stays: those files are this form's as they are, and the
+		// next job writes the rest. The person hears of the file that stopped it, an agent of both.
+		if len(written) > 0 {
+			facts = append(facts, WrittenFact(written))
+		}
+		return Result{Facts: facts}, err
 	}
 	r.Facts = append(facts, r.Facts...)
-	return r, errors.Join(r.errs...)
+	return r, nil
 }
 
 // outside reports whether root/rel resolves to a file outside root, through a link anywhere on
@@ -403,7 +402,7 @@ func holdsJK(root, rel string) bool {
 
 // install writes jk's section of AGENTS.md, then each of hosts' files.
 func install(root string, w writer, o Options, hosts []string, only map[string]bool) (Result, error) {
-	r := Result{root: root, only: only, w: w}
+	r := Result{only: only, w: w}
 	r.Notes = append(r.Notes, TrustNote)
 	if slices.Contains(hosts, Claude) {
 		r.Notes = append(r.Notes, AllowNote)
@@ -420,30 +419,30 @@ func install(root string, w writer, o Options, hosts []string, only map[string]b
 		case Claude:
 			r.step(claudeMD, func() (Change, error) { return importGuide(r.w, root) })
 			r.step(mcpJSON, func() (Change, error) {
-				return mergeJSON(r.w, root, mcpJSON, func(o *object) error { return putServer(o, "mcpServers", stdioServer()) })
+				return mergeJSON(r.w, root, mcpJSON, mcpServers(stdioServer()), dropServer("mcpServers"))
 			})
 			r.step(claudeSettings, func() (Change, error) {
-				return mergeJSON(r.w, root, claudeSettings, func(o *object) error { return claudeWire(o, hook) })
+				return mergeJSON(r.w, root, claudeSettings, func(o *object) error { return claudeWire(o, hook) }, claudeUnwire)
 			})
 		case Cursor:
 			r.step(cursorMCP, func() (Change, error) {
-				return mergeJSON(r.w, root, cursorMCP, func(o *object) error { return putServer(o, "mcpServers", stdioServer()) })
+				return mergeJSON(r.w, root, cursorMCP, mcpServers(stdioServer()), dropServer("mcpServers"))
 			})
 			r.step(cursorRulesF, func() (Change, error) { return owned(r.w, root, cursorRulesF, cursorRules(o.Caps)) })
 		case VSCode:
 			r.step(vscodeMCP, func() (Change, error) {
 				return mergeJSON(r.w, root, vscodeMCP, func(o *object) error {
 					return putServer(o, "servers", obj("type", "stdio", "command", "jk", "args", strs("mcp")))
-				})
+				}, dropServer("servers"))
 			})
 		case Gemini:
 			linked := sameFile(root, geminiMD, GuideFile)
 			r.step(geminiSettings, func() (Change, error) {
-				return mergeJSON(r.w, root, geminiSettings, func(o *object) error { return geminiWire(o, linked) })
+				return mergeJSON(r.w, root, geminiSettings, func(o *object) error { return geminiWire(o, linked) }, geminiStrip)
 			})
 		case OpenCode:
 			file := opencodeFile(root)
-			r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeWire) })
+			r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeWire, opencodeUnwire) })
 		case Agy:
 			r.step(agyRulesF, func() (Change, error) { return owned(r.w, root, agyRulesF, agyRules(o.Caps)) })
 		default:
@@ -466,13 +465,14 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	r.step(claudeMD, func() (Change, error) { return dropImport(root) })
 	for _, f := range []struct{ file, table string }{{mcpJSON, "mcpServers"}, {cursorMCP, "mcpServers"}, {vscodeMCP, "servers"}} {
 		r.step(f.file, func() (Change, error) {
-			return mergeJSON(r.w, root, f.file, func(o *object) error { return dropKey(o, f.table, Server) })
+			drop := dropServer(f.table)
+			return mergeJSON(r.w, root, f.file, drop, drop)
 		})
 	}
-	r.step(claudeSettings, func() (Change, error) { return mergeJSON(r.w, root, claudeSettings, claudeUnwire) })
-	r.step(geminiSettings, func() (Change, error) { return mergeJSON(r.w, root, geminiSettings, geminiUnwire) })
+	r.step(claudeSettings, func() (Change, error) { return mergeJSON(r.w, root, claudeSettings, claudeUnwire, claudeUnwire) })
+	r.step(geminiSettings, func() (Change, error) { return mergeJSON(r.w, root, geminiSettings, geminiUnwire, geminiStrip) })
 	file := opencodeFile(root)
-	r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeUnwire) })
+	r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeUnwire, opencodeUnwire) })
 	for _, f := range []struct{ file, text string }{{cursorRulesF, cursorRules(caps)}, {agyRulesF, agyRules(caps)}} {
 		r.step(f.file, func() (Change, error) { return dropOwned(root, f.file, f.text) })
 	}
@@ -514,6 +514,25 @@ func opencodeFile(root string) string {
 		return opencodeJSONC
 	}
 	return opencodeJSON
+}
+
+// regenerable reads root's marker for a regeneration: ok when it is a well-formed one of an older
+// form (in a file inside the project); else left is what the job says of it (a fact, or nothing).
+func regenerable(root string) (m Marker, left Result, ok bool) {
+	m = ReadMarker(root)
+	switch {
+	case !m.Wired:
+		return m, Result{}, false // no section of jk's: nothing here is jk's to rewrite
+	case m.Fault != "":
+		return m, Result{Facts: []string{m.Fault}}, false
+	case m.Form > release.Form:
+		return m, Result{Facts: []string{NewerFact(m.Form)}}, false
+	case !m.Older():
+		return m, Result{}, false
+	case outside(root, GuideFile):
+		return m, Result{Facts: []string{outsideFact(GuideFile)}}, false
+	}
+	return m, Result{}, true
 }
 
 // putServer registers jk's server under table, or brings an entry called jk that differs (an
@@ -714,6 +733,39 @@ func geminiUnwire(o *object) error {
 	return nil
 }
 
+// geminiStrip takes everything of jk's out of a Gemini settings document for comparing documents
+// (verifyJSON): the server, and AGENTS.md from context.fileName, one name standing for a list of
+// it, and a list holding only Gemini's default (GEMINI.md) for none, as geminiWire reads them.
+func geminiStrip(o *object) error {
+	if err := dropKey(o, "mcpServers", Server); err != nil {
+		return err
+	}
+	ctx, ok := o.vals["context"].(*object)
+	if !ok {
+		return nil
+	}
+	var names []any
+	switch v := ctx.vals["fileName"].(type) {
+	case nil:
+	case string:
+		names = []any{v}
+	case []any:
+		names = v
+	default:
+		return nil
+	}
+	names = slices.DeleteFunc(slices.Clone(names), func(v any) bool { return v == GuideFile })
+	if len(names) == 0 || len(names) == 1 && names[0] == geminiMD {
+		ctx.del("fileName")
+	} else {
+		ctx.set("fileName", names)
+	}
+	if ctx.empty() {
+		o.del("context")
+	}
+	return nil
+}
+
 func opencodeWire(o *object) error {
 	if o.empty() {
 		o.setFirst("$schema", "https://opencode.ai/config.json")
@@ -738,8 +790,10 @@ func dropKey(o *object, table, key string) error {
 }
 
 // mergeJSON applies edit to the JSON object in root/rel (an empty one when the file is missing)
-// and writes it back only when that changed something; a file whose object ends empty goes.
-func mergeJSON(w writer, root, rel string, edit func(*object) error) (Change, error) {
+// and writes it back only when that changed something; a file whose object ends empty goes. strip
+// takes everything of jk's out of a document: the text written must read back as the file did
+// with that taken out of both (verifyJSON), or the file is one jk cannot edit.
+func mergeJSON(w writer, root, rel string, edit, strip func(*object) error) (Change, error) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	data, err := os.ReadFile(path)
 	missing := errors.Is(err, os.ErrNotExist)
@@ -767,7 +821,11 @@ func mergeJSON(w writer, root, rel string, edit func(*object) error) (Change, er
 	if missing {
 		change = Created
 	}
-	return change, w.write(path, string(pretty(o, layoutOf(data))))
+	out := pretty(o, layoutOf(data))
+	if err := verifyJSON(data, out, strip); err != nil {
+		return "", err
+	}
+	return change, w.write(path, string(out))
 }
 
 // owned writes a file that is jk's alone whenever its text differs.

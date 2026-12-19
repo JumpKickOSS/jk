@@ -16,10 +16,20 @@ import (
 type object struct {
 	keys []string
 	vals map[string]any // string, json.Number, bool, nil, *object, []any
-	// spell, on a file's root object, is each string the file holds (key or value) as the file
-	// spells it, by its decoded text: a member jk does not change is written back byte for byte,
-	// escapes and all (\u003c, a lone surrogate's \ud83d), not as encoding/json would spell it.
-	spell map[string]string
+	// read is how the file spelled each member it held, by key: an untouched token is written
+	// back as the bytes it was read from, escapes and all (\u003c, a lone surrogate's \ud83d),
+	// each by its own place in the file, never by what another token decoded to.
+	read map[string]spelling
+}
+
+// spelling is one value's tokens as a file wrote them: a string's token, an array's elements' in
+// order, and the member's key token. Each holds while the value is still the one read (val); a
+// number keeps its text in json.Number, and an object its own spellings.
+type spelling struct {
+	key   string     // the member's key token ("" for an array element)
+	val   any        // the value as read: a string, or an array's compact text
+	raw   string     // a string's token
+	elems []spelling // an array's elements
 }
 
 func newObject() *object { return &object{vals: map[string]any{}} }
@@ -98,8 +108,7 @@ func parseObject(data []byte) (*object, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	spell := map[string]string{}
-	v, err := readValue(dec, data, spell)
+	v, _, err := readValue(dec, data)
 	if err != nil {
 		return nil, fmt.Errorf("not strict JSON (%v)", err)
 	}
@@ -110,77 +119,91 @@ func parseObject(data []byte) (*object, error) {
 	if !ok {
 		return nil, errors.New("not a JSON object")
 	}
-	o.spell = spell
 	return o, nil
 }
 
-// token is dec's next token; a string's spelling in data is noted in spell.
-func token(dec *json.Decoder, data []byte, spell map[string]string) (json.Token, error) {
+// token is dec's next token, and its bytes in data (from its opening quote, for a string).
+func token(dec *json.Decoder, data []byte) (json.Token, string, error) {
 	from := dec.InputOffset()
 	t, err := dec.Token()
-	if s, ok := t.(string); ok && err == nil {
-		raw := data[from:dec.InputOffset()]
-		if i := bytes.IndexByte(raw, '"'); i >= 0 {
-			if _, seen := spell[s]; !seen {
-				spell[s] = string(raw[i:])
-			}
-		}
+	if err != nil {
+		return t, "", err
 	}
-	return t, err
+	raw := data[from:dec.InputOffset()]
+	if _, ok := t.(string); ok {
+		raw = raw[bytes.IndexByte(raw, '"'):]
+	}
+	return t, string(raw), nil
 }
 
-func readValue(dec *json.Decoder, data []byte, spell map[string]string) (any, error) {
-	t, err := token(dec, data, spell)
+// readValue is dec's next value and its spelling in data.
+func readValue(dec *json.Decoder, data []byte) (any, spelling, error) {
+	t, raw, err := token(dec, data)
 	if err != nil {
-		return nil, err
+		return nil, spelling{}, err
 	}
 	switch d := t.(type) {
 	case json.Delim:
 		switch d {
 		case '{':
 			o := newObject()
+			o.read = map[string]spelling{}
 			for dec.More() {
-				kt, err := token(dec, data, spell)
+				kt, kraw, err := token(dec, data)
 				if err != nil {
-					return nil, err
+					return nil, spelling{}, err
 				}
 				k, ok := kt.(string)
 				if !ok {
-					return nil, errors.New("an object key is not a string")
+					return nil, spelling{}, errors.New("an object key is not a string")
 				}
-				v, err := readValue(dec, data, spell)
+				v, sp, err := readValue(dec, data)
 				if err != nil {
-					return nil, err
+					return nil, spelling{}, err
 				}
 				if _, dup := o.vals[k]; dup {
-					return nil, fmt.Errorf("key %q twice", k)
+					return nil, spelling{}, fmt.Errorf("key %q twice", k)
 				}
+				sp.key = kraw
+				o.read[k] = sp
 				o.set(k, v)
 			}
 			_, err := dec.Token()
-			return o, err
+			return o, spelling{}, err
 		case '[':
 			l := []any{}
+			var elems []spelling
 			for dec.More() {
-				v, err := readValue(dec, data, spell)
+				v, sp, err := readValue(dec, data)
 				if err != nil {
-					return nil, err
+					return nil, spelling{}, err
 				}
 				l = append(l, v)
+				elems = append(elems, sp)
 			}
 			_, err := dec.Token()
-			return l, err
+			return l, spelling{val: string(canon(l)), elems: elems}, err
 		}
-		return nil, fmt.Errorf("unexpected %v", d)
+		return nil, spelling{}, fmt.Errorf("unexpected %v", d)
+	case string:
+		return d, spelling{val: d, raw: raw}, nil
 	default:
-		return d, nil
+		return d, spelling{}, nil
 	}
 }
 
-// compact is v as one line, for comparing what a merge changed.
+// compact is v as one line, as it would be written, for comparing what a merge changed.
 func compact(v any) []byte {
 	var b bytes.Buffer
-	writeValue(&b, v, nil)
+	writeValue(&b, v, nil, true)
+	return b.Bytes()
+}
+
+// canon is v as one line with every string as encoding/json spells it: what a document holds,
+// whatever the spelling of its file.
+func canon(v any) []byte {
+	var b bytes.Buffer
+	writeValue(&b, v, nil, false)
 	return b.Bytes()
 }
 
@@ -221,7 +244,7 @@ func layoutOf(data []byte) layout {
 func pretty(o *object, l layout) []byte {
 	var out bytes.Buffer
 	var flat bytes.Buffer
-	writeValue(&flat, o, o.spell)
+	writeValue(&flat, o, nil, true)
 	if err := json.Indent(&out, flat.Bytes(), "", l.indent); err != nil {
 		panic(err) // writeValue writes valid JSON
 	}
@@ -235,8 +258,12 @@ func pretty(o *object, l layout) []byte {
 	return b
 }
 
-// writeValue writes v as one line; a string spell holds is written as the file spelled it.
-func writeValue(b *bytes.Buffer, v any, spell map[string]string) {
+// writeValue writes v as one line; with keep, each token v holds as it was read (sp, and each
+// object's own spellings) is written as its file spelled it.
+func writeValue(b *bytes.Buffer, v any, sp *spelling, keep bool) {
+	if !keep {
+		sp = nil
+	}
 	switch t := v.(type) {
 	case *object:
 		b.WriteByte('{')
@@ -244,18 +271,42 @@ func writeValue(b *bytes.Buffer, v any, spell map[string]string) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			writeString(b, k, spell)
+			r, ok := t.read[k]
+			if ok && keep {
+				b.WriteString(r.key)
+			} else {
+				writeString(b, k, nil)
+			}
 			b.WriteByte(':')
-			writeValue(b, t.vals[k], spell)
+			var vs *spelling
+			if ok {
+				vs = &r
+			}
+			writeValue(b, t.vals[k], vs, keep)
 		}
 		b.WriteByte('}')
 	case []any:
 		b.WriteByte('[')
+		var used []bool
+		if sp != nil {
+			used = make([]bool, len(sp.elems))
+		}
 		for i, x := range t {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			writeValue(b, x, spell)
+			// An element keeps the spelling of the first element read with its value not yet
+			// written: the person's tokens in their order, whatever jk added or took out.
+			var es *spelling
+			if sp != nil {
+				for j := range sp.elems {
+					if !used[j] && sp.elems[j].holds(x) {
+						used[j], es = true, &sp.elems[j]
+						break
+					}
+				}
+			}
+			writeValue(b, x, es, keep)
 		}
 		b.WriteByte(']')
 	case []string:
@@ -263,9 +314,9 @@ func writeValue(b *bytes.Buffer, v any, spell map[string]string) {
 		for i, s := range t {
 			l[i] = s
 		}
-		writeValue(b, l, spell)
+		writeValue(b, l, nil, keep)
 	case string:
-		writeString(b, t, spell)
+		writeString(b, t, sp)
 	case json.Number:
 		b.WriteString(t.String())
 	case bool:
@@ -281,9 +332,23 @@ func writeValue(b *bytes.Buffer, v any, spell map[string]string) {
 	}
 }
 
-func writeString(b *bytes.Buffer, s string, spell map[string]string) {
-	if raw, ok := spell[s]; ok {
-		b.WriteString(raw)
+// holds reports whether sp was read with the value v (a string, or an array); other values carry
+// their spelling themselves.
+func (sp spelling) holds(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return sp.raw != "" && sp.val == t
+	case []any:
+		return sp.elems != nil && sp.val == string(canon(t))
+	}
+	return false
+}
+
+// writeString writes s: as sp spells it when sp was read with s, else as encoding/json does
+// without HTML escapes.
+func writeString(b *bytes.Buffer, s string, sp *spelling) {
+	if sp != nil && sp.holds(s) {
+		b.WriteString(sp.raw)
 		return
 	}
 	var enc bytes.Buffer
@@ -291,6 +356,30 @@ func writeString(b *bytes.Buffer, s string, spell map[string]string) {
 	e.SetEscapeHTML(false)
 	_ = e.Encode(s)
 	b.WriteString(strings.TrimSuffix(enc.String(), "\n"))
+}
+
+// verifyJSON is the net under the layout-keeping writer: out, the text jk would write, must read
+// back as strict JSON and, with everything of jk's taken out of both (strip), hold the document
+// data held. A file whose edit does not is one jk cannot edit, and is left.
+func verifyJSON(data, out []byte, strip func(*object) error) error {
+	before, err := parseObject(data)
+	if err != nil {
+		return fmt.Errorf("%v; edit it by hand", err)
+	}
+	after, err := parseObject(out)
+	if err != nil {
+		return fmt.Errorf("jk's edit of it would not read back (%v); edit it by hand", err)
+	}
+	if err := strip(before); err != nil {
+		return fmt.Errorf("%v; edit it by hand", err)
+	}
+	if err := strip(after); err != nil {
+		return fmt.Errorf("jk's edit of it would not read back as jk wrote it (%v); edit it by hand", err)
+	}
+	if !bytes.Equal(canon(before), canon(after)) {
+		return errors.New("jk's edit of it would change more than jk's own entries; edit it by hand")
+	}
+	return nil
 }
 
 // obj builds an object from key, value pairs.

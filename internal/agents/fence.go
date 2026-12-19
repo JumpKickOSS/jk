@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
@@ -35,11 +37,11 @@ func NewerFact(form int) string {
 	return fmt.Sprintf("%s is at form %d, newer than this jk's (%d), and jk leaves the wiring as it is", GuideFile, form, release.Form)
 }
 
-// factError is a file a step leaves on purpose, said as a fact (a job's info line; jk agents'
-// note): not a failure of the regeneration.
-type factError struct{ fact string }
-
-func (e *factError) Error() string { return e.fact }
+// WrittenFact is what a job says, as a fact, of the files it wrote before a write failed: they are
+// this jk's form as they are, and the marker, which it did not reach, keeps the older form.
+func WrittenFact(files []string) string {
+	return fmt.Sprintf("jk wrote %s before the write that failed; they are this jk's form as they are, and the next job writes the rest", strings.Join(files, ", "))
+}
 
 // BusyFact is what a job says when another jk kept the same root's regeneration past the wait.
 const BusyFact = "another jk is rewriting the agent wiring here; the next job finds the form it wrote"
@@ -52,15 +54,36 @@ var (
 	regenerationPoll = 10 * time.Millisecond
 )
 
-// lockRegeneration takes the machine-wide lock on regenerating root's wiring: ok is false when
+// lockAt is where the regeneration locks are kept (SetLockDir), nil for the machine's temporary
+// directory.
+var lockAt atomic.Pointer[string]
+
+func lockDir() string {
+	if d := lockAt.Load(); d != nil {
+		return *d
+	}
+	return os.TempDir()
+}
+
+// SetLockDir keeps the regeneration locks in dir from now on, "" for the machine's temporary
+// directory: tests keep theirs under their own temporary directory.
+func SetLockDir(dir string) {
+	if dir == "" {
+		lockAt.Store(nil)
+		return
+	}
+	lockAt.Store(&dir)
+}
+
+// LockRegeneration takes the machine-wide lock on regenerating root's wiring: ok is false when
 // another holder (any jk, any home) kept it past regenerationWait. The lock is a file in the
 // machine's temporary directory named by a digest of root's real path: never a file in the
 // project, and never under a jk home, since two jks of two forms have two homes. A lock that
 // cannot be taken for another reason (a temporary directory jk cannot write) is no lock: the
 // guards still hold.
-func lockRegeneration(root string) (unlock func(), ok bool) {
+func LockRegeneration(root string) (unlock func(), ok bool) {
 	sum := sha256.Sum256([]byte(osfile.RealPath(root)))
-	path := filepath.Join(os.TempDir(), "jk-wiring-"+hex.EncodeToString(sum[:12])+".lock")
+	path := filepath.Join(lockDir(), "jk-wiring-"+hex.EncodeToString(sum[:12])+".lock")
 	deadline := time.Now().Add(regenerationWait)
 	for {
 		unlock, ok, err := cas.TryLockFile(path)
@@ -89,12 +112,12 @@ func installGuard(root string) func(string) error {
 	}
 }
 
-// regenGuard is a job's regeneration's guard. AGENTS.md is written first, and only over a
-// well-formed marker of an older form (one of this form is another job's doing: nothing to do);
-// every other file after it, and only while the marker is the one it wrote, of this form.
-func regenGuard(root string) func(string) error {
-	guide := filepath.Join(root, GuideFile)
-	return func(path string) error {
+// regenGuard is a job's regeneration's guard: every file is written only while the marker read
+// again is the one the regeneration began from (start: well-formed, of an older form). AGENTS.md
+// is written last, so a marker of this form is another job's doing (nothing to do), and any other
+// change is another jk's, whose wiring is left to it.
+func regenGuard(root string, start Marker) func(string) error {
+	return func(string) error {
 		m := ReadMarker(root)
 		switch {
 		case m.Form > release.Form:
@@ -103,9 +126,9 @@ func regenGuard(root string) func(string) error {
 			return &leftError{GuideFile + "'s markers were taken out meanwhile, and jk leaves the wiring as it is"}
 		case m.Fault != "":
 			return &leftError{m.Fault}
-		case path == guide && m.Form == release.Form:
+		case m.Form == release.Form:
 			return &leftError{}
-		case path != guide && m.Form != release.Form:
+		case m.Form != start.Form:
 			return &leftError{fmt.Sprintf("%s is at form %d meanwhile, and jk leaves the wiring as it is", GuideFile, m.Form)}
 		}
 		return nil

@@ -1,0 +1,126 @@
+package agents
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"jumpkick.build/jk/internal/cas"
+)
+
+// A wiring is written in two passes (docs/design/project-form.md): every file is read and edited in
+// memory first (a writer with a plan), and only then written, AGENTS.md last. Its begin marker
+// names the form of every file jk agents wrote beside it, so it lands only once each of them has:
+// a write that fails stops there, nothing after it is written, and the marker keeps the form it
+// had. The files written before it are this form's (the next job writes the rest).
+
+// planned is one write of a plan.
+type planned struct {
+	file string // the path the step wrote (a symlink's, not its target's)
+	text string
+	drop bool // the file goes instead
+}
+
+// plan is a pass's writes, in the order its steps made them.
+type plan struct{ entries []planned }
+
+// commit writes p's files in order, root's AGENTS.md last, each through guard. The first that
+// cannot be written stops it: the error names that file relative to root, never the staging file
+// beside it, and a guard's leftError comes back as it is. written is the files written before it,
+// dirs the directories the writes created (both relative to root, slash-separated).
+func (p *plan) commit(root string, guard func(string) error) (written, dirs []string, err error) {
+	guide := filepath.Join(root, GuideFile)
+	order := slices.Clone(p.entries)
+	slices.SortStableFunc(order, func(a, b planned) int {
+		switch {
+		case a.file == guide && b.file != guide:
+			return 1
+		case a.file != guide && b.file == guide:
+			return -1
+		}
+		return 0
+	})
+	for _, e := range order {
+		rel := relSlash(root, e.file)
+		missing := missingDirs(root, rel)
+		if e.drop {
+			err = os.Remove(e.file)
+		} else {
+			err = writer{guard: guard}.write(e.file, e.text)
+		}
+		if left := (*leftError)(nil); errors.As(err, &left) {
+			return written, dirs, left
+		}
+		if err != nil {
+			return written, dirs, fmt.Errorf("%s cannot be written (%v)", rel, bareErr(err))
+		}
+		written = append(written, rel)
+		for _, d := range missing {
+			if exists(root, d) {
+				dirs = appendOnce(dirs, d)
+			}
+		}
+	}
+	return written, dirs, nil
+}
+
+// writable is the first error a write of p's files would meet, found before any is written: a
+// file that does not open for writing, or a directory that takes no new file (each write stages
+// its bytes beside the file and renames them over it).
+func (p *plan) writable(root string) error {
+	for _, e := range p.entries {
+		rel := relSlash(root, e.file)
+		target, _, err := resolve(e.file)
+		if err != nil {
+			return fmt.Errorf("%s cannot be written (%v)", rel, err)
+		}
+		if f, err := os.OpenFile(target, os.O_WRONLY, 0); err == nil {
+			f.Close()
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s cannot be written (%v)", rel, bareErr(err))
+		}
+		if err := cas.CanStageIn(filepath.Dir(target)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s cannot be written (its directory: %v)", rel, bareErr(err))
+		}
+	}
+	return nil
+}
+
+// unreadable is the first file of an agent's wiring at root that is there but does not read: it
+// may hold jk's entry, so it is never taken for a file without one.
+func unreadable(root string) error {
+	for _, h := range Hosts {
+		for _, f := range hostFiles[h] {
+			if _, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s cannot be read (%v)", f, bareErr(err))
+			}
+		}
+	}
+	return nil
+}
+
+// bareErr is err without the path it names (a staging file's, or the whole path of a file the
+// message names already).
+func bareErr(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return le.Err
+	}
+	return err
+}
+
+// relSlash is path relative to root, slash-separated; path itself when it is not under root.
+func relSlash(root, path string) string {
+	r, err := filepath.Rel(root, path)
+	if err != nil {
+		return path
+	}
+	return filepath.ToSlash(r)
+}
