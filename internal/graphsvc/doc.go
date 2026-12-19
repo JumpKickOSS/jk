@@ -135,7 +135,10 @@
 // A refresh that reads at least 256 files (a first index, a branch switch) has them parsed by a
 // helper process when Config.ParseCommand names one (jkd runs itself: jk daemon graph-parse,
 // [ServeParse]): the helper parses them into the fragment cache on every core, in the refresh's
-// order, and reports each; the refresh links each from the cache as soon as it is reported. The
+// order, and reports each; the refresh links each from the cache as soon as it is reported. Every
+// process writes fragments (blob and key) two at a time (writeSlots): the file system serializes
+// those creates and renames, and on a busy machine more writers only queued behind a preempted
+// lock holder. The
 // parser's memory (tree-sitter's node arenas and GLR scratch, most of a first index's) is the
 // helper's and goes back when it exits. A helper that fails leaves the rest to this process.
 // Such a refresh runs the collector at GOGC 50 meanwhile and drains the tree-sitter runtime's

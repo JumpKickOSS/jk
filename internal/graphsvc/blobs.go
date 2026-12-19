@@ -116,6 +116,7 @@ func (k keyIndex) get(key string) (string, bool) {
 }
 
 func (k keyIndex) put(key, blob string) error {
+	defer writeSlot()()
 	p := k.path(key)
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
@@ -129,7 +130,24 @@ func encode(b blobStore, f *graph.Fragment) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer writeSlot()()
 	return b.put(data)
+}
+
+// writeSlots bounds the fragment writes (a blob with its owned mark, a key) a process makes at
+// once; the parses and encodings around them stay on every core. Each write is a few file
+// creates, a directory and a rename, which the file system serializes on its directory and tree
+// locks: on btrfs a first index's parse helper took as long with 24 writers as with one on an
+// idle machine, and on a busy one each lock holder lost its CPU to the load while the other
+// writers slept on its lock. Beside 24 busy loops on 24 CPUs those writes took 128
+// goroutine-seconds against 14 idle and 5 of the index's 7.5 s; two at a time took 6 and the
+// index 5.2 s, the idle index unchanged at 2.0 s (JK-7Q17C).
+var writeSlots = make(chan struct{}, 2)
+
+// writeSlot waits for one of writeSlots and returns its release.
+func writeSlot() func() {
+	writeSlots <- struct{}{}
+	return func() { <-writeSlots }
 }
 
 // decode reads the fragment in blob h.

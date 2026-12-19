@@ -6,6 +6,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **The first code-graph index of a busy machine is a third faster.** The code graph writes
+  its cached facts two at a time: beside 24 busy loops the index of this repository took 5.4 s
+  where it took 8 s, the idle one unchanged at 2 s.
 - **The affected tests are named as `jk test -S` takes them.** `affected_tests` and
   `jk selective` name a test file with a helper type by its directory, not the type, and the
   member's own directory `./.`, not `.`; both selected nothing before.
