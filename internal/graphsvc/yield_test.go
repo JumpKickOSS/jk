@@ -17,8 +17,8 @@ func startJob(t *testing.T, s *Service, dir string) {
 	done := s.jobStarted(dir)
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("JobStarted's stop did not end")
+	case <-time.After(hungAfter):
+		t.Fatalf("JobStarted's stop did not end in %v: hung%s", hungAfter, loadNote())
 	}
 }
 
@@ -53,8 +53,8 @@ func TestBackgroundPassYieldsToJobs(t *testing.T) {
 		st.mu.Unlock()
 		select {
 		case <-idle:
-		case <-time.After(10 * time.Second):
-			t.Fatal("the pass did not end")
+		case <-time.After(hungAfter):
+			t.Fatalf("the pass did not end in %v: hung%s", hungAfter, loadNote())
 		}
 	}
 
@@ -156,7 +156,7 @@ func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
 			writeTree(t, root, fixture)
 			gate := make(chan struct{})
 			src := &fakeSource{root: root, exact: true, gate: gate}
-			s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1, AnswerWait: 40 * time.Millisecond, BuildWait: 10 * time.Second}, src)
+			s := New(Config{StateDir: t.TempDir(), IdleUnload: -1, SweepEvery: -1, AnswerWait: 40 * time.Millisecond, BuildWait: time.Hour}, src)
 			t.Cleanup(func() { s.Close() })
 			if tt.job {
 				s.JobStarted(root)
@@ -181,8 +181,9 @@ func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
 			if said := strings.Contains(v.Note, "waited ") && strings.Contains(v.Note, "for the type-checked pass over what the last build compiled"); said != tt.exact {
 				t.Errorf("note %q", v.Note)
 			}
-			if !tt.exact && wall > 2*time.Second {
-				t.Errorf("waited %v with no passing build", wall)
+			// A wait for the build's pass would be BuildWait's hour: the gate opens only after.
+			if !tt.exact && wall > quick {
+				t.Errorf("waited %v with no passing build%s", wall, loadNote())
 			}
 			if tt.exact {
 				// Once that pass landed, a later edit's pass is waited for only within AnswerWait.
@@ -198,8 +199,8 @@ func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if wall := time.Since(start); wall > 2*time.Second || v.Tier == "exact" {
-					t.Errorf("after the build's pass landed, an edit's pass was waited for %v (tier %q)", wall, v.Tier)
+				if wall := time.Since(start); wall > quick || v.Tier == "exact" {
+					t.Errorf("after the build's pass landed, an edit's pass was waited for %v (tier %q)%s", wall, v.Tier, loadNote())
 				}
 			}
 		})

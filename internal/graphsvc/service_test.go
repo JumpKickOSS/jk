@@ -245,7 +245,7 @@ func (f *fakeSource) set(fn func(f *fakeSource)) {
 // waitCalls waits until the calls made so far satisfy cond, woken by each call.
 func (f *fakeSource) waitCalls(t *testing.T, what string, cond func([]protocol.ExtractParams) bool) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(hungAfter)
 	for {
 		f.mu.Lock()
 		ok := cond(f.calls)
@@ -260,7 +260,7 @@ func (f *fakeSource) waitCalls(t *testing.T, what string, cond func([]protocol.E
 		select {
 		case <-called:
 		case <-deadline:
-			t.Fatalf("timed out waiting for %s", what)
+			t.Fatalf("no %s after %v: hung%s", what, hungAfter, loadNote())
 		}
 	}
 }
@@ -1020,8 +1020,8 @@ func TestAnswerDoesNotBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wall := time.Since(start); wall > 5*time.Second {
-		t.Errorf("Answer blocked %v on a held pass", wall)
+	if wall := time.Since(start); wall > quick {
+		t.Errorf("Answer blocked %v on a held pass%s", wall, loadNote())
 	}
 	if v.Tier != "syntactic" || v.Exact || len(v.Passes) != 1 || !v.Passes[0].First {
 		t.Fatalf("first answer: tier %q exact %v passes %+v", v.Tier, v.Exact, v.Passes)
@@ -1035,7 +1035,7 @@ func TestAnswerDoesNotBlock(t *testing.T) {
 	// The question's wait counts from when it was asked, so on a slow machine the answer can come
 	// back while the pass is still starting: the status is read once the pass is running.
 	st := mustStatus(t, s, root)
-	for deadline := time.Now().Add(10 * time.Second); !st.Members[0].Pass.Running && time.Now().Before(deadline); st = mustStatus(t, s, root) {
+	for deadline := time.Now().Add(hungAfter); !st.Members[0].Pass.Running && time.Now().Before(deadline); st = mustStatus(t, s, root) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if m := st.Members[0]; !m.Pending || !strings.HasPrefix(m.Progress, "exact pass running") || !m.Pass.Running {
@@ -1055,8 +1055,10 @@ func TestAnswerDoesNotBlock(t *testing.T) {
 		t.Fatalf("after the pass: tier %q exact %v passes %+v note %q", v.Tier, v.Exact, v.Passes, v.Note)
 	}
 
-	// A quick pass (the last one took milliseconds) is waited for within AnswerWait.
-	s2 := New(Config{StateDir: state, AnswerWait: 5 * time.Second}, src)
+	// A quick pass (the last one took milliseconds) is waited for within AnswerWait: half an hour,
+	// so the pass expected to take an hour below would hold the answer that long, were it waited
+	// for.
+	s2 := New(Config{StateDir: state, AnswerWait: 30 * time.Minute}, src)
 	t.Cleanup(func() { s2.Close() })
 	if _, err := s2.Settled(ctx, root); err != nil {
 		t.Fatal(err)
@@ -1087,8 +1089,8 @@ func TestAnswerDoesNotBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wall := time.Since(start); wall > 2*time.Second {
-		t.Errorf("Answer waited %v for a pass expected to take an hour", wall)
+	if wall := time.Since(start); wall > quick {
+		t.Errorf("Answer waited %v for a pass expected to take an hour%s", wall, loadNote())
 	}
 	if v.Tier != "mixed" || len(v.Passes) != 1 || v.Passes[0].Expected != time.Hour || v.Passes[0].First {
 		t.Errorf("slow pass view: tier %q passes %+v", v.Tier, v.Passes)
@@ -1165,7 +1167,7 @@ func wsOf(s *Service, root string) *wsState {
 // its background goroutines (persisting, warming): what changes what the tests wait for.
 func waitState(t *testing.T, st *wsState, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(hungAfter)
 	for {
 		ended := st.inFlight.ended()
 		st.mu.Lock()
@@ -1182,7 +1184,7 @@ func waitState(t *testing.T, st *wsState, what string, cond func() bool) {
 		case <-ended:
 		case <-passEnd:
 		case <-deadline:
-			t.Fatalf("timed out waiting for %s", what)
+			t.Fatalf("no %s after %v: hung%s", what, hungAfter, loadNote())
 		}
 	}
 }

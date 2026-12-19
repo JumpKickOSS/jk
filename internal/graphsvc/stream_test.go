@@ -411,12 +411,15 @@ func TestFreezeCollectsAtOnce(t *testing.T) {
 		default:
 		}
 	}
+	// No debounced collection (freeMemory(false) is a no-op once closed2 is set, as after Close):
+	// a collection that comes is one made at once, whenever a loaded machine runs it.
+	s.closed2 = true
 	s.freeMu.Unlock()
 	mustGraph(t, s, root)
 	waitFrozen(t, wsOf(s, root))
 	select {
 	case <-collected:
-	case <-time.After(freeDelay / 2):
-		t.Fatalf("no collection within %v of the freeze", freeDelay/2)
+	case <-time.After(hungAfter):
+		t.Fatalf("no collection after the freeze but the debounced one%s", loadNote())
 	}
 }

@@ -329,17 +329,41 @@ func TestHeavyTurns(t *testing.T) {
 				end     func()
 			}
 			works := map[string]*work{}
+			// The gate admits under its lock as work arrives, ends or leaves, so what it holds
+			// is the answer at once; a ticket admitted is waited for on its goroutine (hungAfter).
+			// With no budget there is no gate: every turn returns at once, admitted.
+			gated := func(st *wsState) (queued, running bool) {
+				if c.budget == 0 {
+					return false, true
+				}
+				s.heavy.mu.Lock()
+				defer s.heavy.mu.Unlock()
+				is := func(k *heavyTicket) bool { return k.st == st }
+				return slices.ContainsFunc(s.heavy.queue, is), slices.ContainsFunc(s.heavy.running, is)
+			}
+			waitGate := func(what string, cond func() bool) {
+				t.Helper()
+				for deadline := time.Now().Add(hungAfter); !cond(); time.Sleep(time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("%s: not after %v, hung%s", what, hungAfter, loadNote())
+					}
+				}
+			}
 			admitted := func() []string {
 				var out []string
 				for name, w := range works {
 					if w.end != nil {
 						continue
 					}
+					if _, running := gated(w.st); !running {
+						continue
+					}
 					select {
 					case end := <-w.started:
 						w.end = end
 						out = append(out, name)
-					case <-time.After(50 * time.Millisecond):
+					case <-time.After(hungAfter):
+						t.Fatalf("%s admitted, its turn not returned after %v: hung%s", name, hungAfter, loadNote())
 					}
 				}
 				slices.Sort(out)
@@ -368,12 +392,14 @@ func TestHeavyTurns(t *testing.T) {
 							w.started <- end
 						}
 					}()
-					time.Sleep(20 * time.Millisecond) // arrival order
+					// Arrival order: the next one starts once this one is in the gate.
+					waitGate(sp.op, func() bool { q, r := gated(st); return q || r })
 				case "end":
 					works[f[1]].end()
 				case "cancel":
-					works[f[1]].cancel()
-					time.Sleep(20 * time.Millisecond)
+					w := works[f[1]]
+					w.cancel()
+					waitGate(sp.op, func() bool { q, r := gated(w.st); return !q && !r })
 				}
 				if got := admitted(); !slices.Equal(got, sp.admits) {
 					t.Fatalf("after %q: started %v, want %v", sp.op, got, sp.admits)
@@ -408,14 +434,14 @@ func TestRefreshWaitsForItsTurn(t *testing.T) {
 		v, err := s.Answer(ctx, root)
 		done <- res{v, err}
 	}()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(hungAfter)
 	for {
 		ws := s.Work()
 		if i := slices.IndexFunc(ws, func(w Work) bool { return w.Root == filepath.Clean(root) }); i >= 0 && ws[i].Waiting && ws[i].Refreshing {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the refresh is not listed as waiting: %+v", s.Work())
+			t.Fatalf("the refresh is not listed as waiting after %v%s: %+v", hungAfter, loadNote(), s.Work())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

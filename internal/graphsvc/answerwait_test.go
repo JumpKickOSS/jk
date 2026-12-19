@@ -11,8 +11,7 @@ import (
 // bound and fails only when it took far longer than any load explains: what it proves is whether
 // it waited for the pass, not a wall time.
 func TestAnswerWait(t *testing.T) {
-	const bound = time.Hour
-	const quick = 30 * time.Second // far under the bound, far over any honest answer
+	const bound = time.Hour // quick (wait_test.go) is far under it
 	ctx := context.Background()
 	open := func(t *testing.T, src *fakeSource) *Service {
 		s := New(Config{StateDir: t.TempDir(), AnswerWait: bound}, src)
