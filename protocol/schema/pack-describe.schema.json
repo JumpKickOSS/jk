@@ -698,6 +698,10 @@
         "checkDefault": {
           "type": "boolean",
           "description": "The check verb plans actions of this kind (of stage check) for every member of the pack unless its configuration turns them off: a refactoring's proof whose build did not run one says so."
+        },
+        "checkKey": {
+          "type": "string",
+          "description": "The key of the pack's own table that, set false, keeps a checkDefault kind out of a member's check; omitted for none."
         }
       },
       "required": [

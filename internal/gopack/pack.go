@@ -269,7 +269,7 @@ func (p *Pack) cacheProg() string {
 // StepKinds are the kinds the pack's plans use.
 var StepKinds = []protocol.StepKindDecl{
 	{Kind: "go:build", Label: "build", Stage: "compile"},
-	{Kind: "go:vet", Label: "vet", Stage: "check", CheckDefault: true},
+	{Kind: "go:vet", Label: "vet", Stage: "check", CheckDefault: true, CheckKey: "vet"},
 	{Kind: "go:link", Label: "link", Stage: "package"},
 	{Kind: "go:test", Label: "test", Stage: "test"},
 }

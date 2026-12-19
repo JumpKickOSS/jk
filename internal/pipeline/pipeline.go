@@ -405,18 +405,62 @@ func (p *Pipeline) StageKinds(stage string) []string {
 	return out
 }
 
-// CheckDefaults is the step kinds the loaded packs declare the check verb plans by default
-// (StepKindDecl.CheckDefault), each with its label.
-func (p *Pipeline) CheckDefaults() map[string]string {
+// CheckSteps is the step kinds the full check of the workspace holding dir plans that a build may
+// skip, each with its label: those a loaded pack declares its check plans by default
+// (StepKindDecl.CheckDefault) for a member of the workspace that uses the pack and has not turned
+// it off ([<pack>] <checkKey> = false, in its jk.toml or its root's). Nil for a workspace that does
+// not load.
+func (p *Pipeline) CheckSteps(dir string) map[string]string {
+	e, _, err := p.workspace(dir)
+	if err != nil {
+		return nil
+	}
+	w, _ := e.current()
+	if w == nil {
+		return nil
+	}
+	return checkSteps(p.descs, w, p.kindLabel)
+}
+
+// checkSteps is CheckSteps over the packs' descriptors and a loaded workspace.
+func checkSteps(descs []protocol.Descriptor, w *workspace.Workspace, label func(string) string) map[string]string {
 	out := map[string]string{}
-	for _, d := range p.descs {
+	for _, d := range descs {
 		for _, k := range d.StepKinds {
-			if k.CheckDefault && k.Stage == "check" {
-				out[k.Kind] = p.kindLabel(k.Kind)
+			if !k.CheckDefault || k.Stage != "check" {
+				continue
+			}
+			for _, m := range w.Members() {
+				if slices.Contains(m.Packs, d.Pack) && !turnedOff(w, m, d.Pack, k.CheckKey) {
+					out[k.Kind] = label(k.Kind)
+					break
+				}
 			}
 		}
 	}
 	return out
+}
+
+// turnedOff reports whether member m sets [pack] key to false, in its jk.toml or, where it does
+// not set it, its root's.
+func turnedOff(w *workspace.Workspace, m *workspace.Member, pack, key string) bool {
+	if key == "" {
+		return false
+	}
+	root := w.Manifest
+	if m.From != nil {
+		root = m.From.Manifest
+	}
+	for _, mf := range []*workspace.Manifest{m.Manifest, root} {
+		if mf == nil {
+			continue
+		}
+		t, _ := mf.PackTables(pack)[pack].(map[string]any)
+		if v, ok := t[key].(bool); ok {
+			return !v
+		}
+	}
+	return false
 }
 
 // kindLabel is the label a loaded pack declares for step kind ("type-check" for a kind of the

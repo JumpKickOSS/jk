@@ -489,8 +489,8 @@ func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, mov
 
 // mentionLines lists the mentions of the old path a move did not edit, saying what they are: text
 // that spells the path (a document, a comment, a string), which no import resolves, so an agent
-// can judge them where they are listed (on the agent bench every TypeScript move applied them
-// with a second call, tk-measure 2026-12-19).
+// can judge them where they are listed (on the agent bench every move in a pack whose imports
+// name files applied them with a second call, tk-measure 2026-12-19).
 func mentionLines(cs []Candidate) []string {
 	if len(cs) == 0 {
 		return nil

@@ -317,7 +317,7 @@ func TestRenameFile(t *testing.T) {
 	}{
 		{"a module with its importers", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "succeeded"}},
 			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "  src/a.ts:1", "  src/util/date/DateUtils.ts:1",
-				"Mentions of the old path in text, not edited (1): documents, comments or strings that spell it, which no import resolves:", "  c1 text README.md:1  Dates live in src/util/DateUtils.ts.", "Checked by JumpKick: build #7 of the workspace root passed", "Not done: the mentions"},
+				"Mentions of the old path in text, not edited (1): documents, comments or strings that spell it, which no import resolves:", "  c1 text README.md:1  Dates live in src/util/DateUtils.ts.", "Checked by JumpKick: build #7 of the workspace root passed; check steps not run: vet (", "Not done: the mentions"},
 			nil, map[string]string{"src/util/DateUtils.ts": "", "src/util/date/DateUtils.ts": "import { pad } from '../pad';\nexport const d = pad;\n",
 				"src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
 		{"the build fails: restored", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "failed"}, {status: "succeeded"}},
@@ -327,7 +327,7 @@ func TestRenameFile(t *testing.T) {
 			[]string{"Nothing was moved: the workspace root does not build without the move either, so every file was restored; fix this first:"}, nil,
 			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"]}, true},
 		{"within its directory", "file:pkg/a.go", "b.go", nil, []testRun{{status: "succeeded"}},
-			[]string{"Moved pkg/a.go to pkg/b.go: no file names it.", "Checked by JumpKick: build #7 of the workspace root passed"}, []string{"Not done"},
+			[]string{"Moved pkg/a.go to pkg/b.go: no file names it.", "Checked by JumpKick: build #7 of the workspace root passed; check steps not run: vet ("}, []string{"Not done"},
 			map[string]string{"pkg/a.go": "", "pkg/b.go": "package pkg\n"}, false},
 		{"proven by the pack: no build, no tests", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", proven, nil,
 			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "Checked by JumpKick: every import re-resolved as before ("},
@@ -343,8 +343,10 @@ func TestRenameFile(t *testing.T) {
 			root := t.TempDir()
 			writeFiles(t, root, tree)
 			g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{".ts": ts, ".go": gol}, edits: edits, proof: c.proof}
-			jobs := &scriptedJobs{script: c.builds}
-			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			// Its build ran the pack's build, not its check: the proof says so.
+			jobs := &scriptedJobs{script: c.builds, ran: []string{"lang:build"}}
+			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir(),
+				CheckSteps: func(string) map[string]string { return map[string]string{"lang:vet": "vet"} }})
 			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to})
 			if err != nil {
 				t.Fatal(err)
@@ -399,6 +401,9 @@ func TestRenameFile(t *testing.T) {
 				}
 				if b, _ := os.ReadFile(filepath.Join(root, "README.md")); string(b) != "Dates live in src/util/date/DateUtils.ts.\n" {
 					t.Fatalf("README.md after also: %q", b)
+				}
+				if !strings.Contains(res.Text, "passed; check steps not run: vet") {
+					t.Errorf("also's proof does not say what its build left out:\n%s", res.Text)
 				}
 				// Asked again: already done.
 				res, _ = e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: c.address, To: c.to})

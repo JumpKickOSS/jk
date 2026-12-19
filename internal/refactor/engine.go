@@ -42,10 +42,10 @@ type Config struct {
 	// TestKinds are the step kinds of the test stage (from the packs' descriptors): a check build
 	// skips them, so it compiles the tests without running them.
 	TestKinds func() []string
-	// CheckSteps is the step kinds the packs' check verb plans by default (their descriptors'
-	// checkDefault), each with its label: a proof's answer names those of its packs its build did
-	// not run (notChecked). A kind a project may not plan at all is not among them.
-	CheckSteps func() map[string]string
+	// CheckSteps is the step kinds the full check of the workspace holding dir plans that a build
+	// may skip (the packs' checkDefault kinds the workspace has not turned off), each with its
+	// label: a proof's answer names those of its packs its build did not run (notChecked).
+	CheckSteps func(dir string) map[string]string
 	Logger     *slog.Logger
 	// NoBuild, when set, reports whether a workspace file is one a passing compile of the tests
 	// left without facts (no build compiles it): it does not keep the facts from being fresh.
@@ -157,8 +157,9 @@ const keptRecords = 20
 // writeRecord writes what the answer of r cut (e.rec) to a file of its own in the refactoring
 // state directory of the workspace at root, and answers its absolute path: one per answer, so a
 // later refactoring or another agent's never overwrites one an agent was just pointed at. Its
-// first line says which call wrote it. It keeps the newest keptRecords there and deletes the
-// rest. An error, and no file, where the state directory is not an absolute path.
+// first line says which call wrote it (a change of parameters with the parameters asked). It
+// keeps the newest keptRecords there, this one always, and deletes the rest. An error, and no
+// file, where the state directory is not an absolute path.
 func (e *Engine) writeRecord(root string, r tools.RefactorRequest, now time.Time) (string, error) {
 	if root == "" || !filepath.IsAbs(e.cfg.StateDir) {
 		return "", errors.New("no state directory to write it to")
@@ -175,6 +176,9 @@ func (e *Engine) writeRecord(root string, r tools.RefactorRequest, now time.Time
 	if r.To != "" {
 		target += " to " + r.To
 	}
+	if len(r.Params) > 0 {
+		target += " with params (" + strings.Join(r.Params, ", ") + ")"
+	}
 	head := fmt.Sprintf("Written by %s of %s at %s.", r.Op, target, now.UTC().Format(time.RFC3339))
 	_, werr := f.WriteString(head + "\n" + strings.Join(e.rec.parts, "\n") + "\n")
 	if cerr := f.Close(); werr == nil {
@@ -184,25 +188,27 @@ func (e *Engine) writeRecord(root string, r tools.RefactorRequest, now time.Time
 		os.Remove(f.Name())
 		return "", werr
 	}
-	pruneRecords(dir, keptRecords)
+	pruneRecords(dir, keptRecords, filepath.Base(f.Name()))
 	return f.Name(), nil
 }
 
-// pruneRecords deletes the record files in dir past the newest keep (their names start with
-// their time, so the newest sort last).
-func pruneRecords(dir string, keep int) {
+// pruneRecords deletes the record files in dir past the newest keep, never written, the one an
+// answer is about to name: it is kept whatever its time says (a clock set back names it older),
+// with the newest keep-1 of the others (their names start with their time, so the newest sort
+// last).
+func pruneRecords(dir string, keep int, written string) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	var names []string
 	for _, d := range ents {
-		if n := d.Name(); !d.IsDir() && strings.HasPrefix(n, recordPrefix) && strings.HasSuffix(n, recordSuffix) {
+		if n := d.Name(); !d.IsDir() && n != written && strings.HasPrefix(n, recordPrefix) && strings.HasSuffix(n, recordSuffix) {
 			names = append(names, n)
 		}
 	}
 	slices.Sort(names)
-	for _, n := range names[:max(0, len(names)-keep)] {
+	for _, n := range names[:max(0, len(names)-max(keep-1, 0))] {
 		os.Remove(filepath.Join(dir, n))
 	}
 }
@@ -570,7 +576,7 @@ func (e *Engine) notChecked(run tools.Run) string {
 		}
 	}
 	var labels []string
-	for kind, label := range e.cfg.CheckSteps() {
+	for kind, label := range e.cfg.CheckSteps(run.Workspace) {
 		ns, _, ok := strings.Cut(kind, ":")
 		if ok && packs[ns] && !slices.Contains(run.Ran, kind) && !slices.Contains(labels, label) {
 			labels = append(labels, label)

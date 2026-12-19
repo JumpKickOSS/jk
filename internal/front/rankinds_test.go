@@ -82,26 +82,33 @@ func TestFindJobSaysWhatRan(t *testing.T) {
 	}
 }
 
-// checkPipeline declares the kinds its check verb plans by default.
+// checkPipeline says which kinds a workspace's full check plans that a build may skip: none in /off.
 type checkPipeline struct{ packsOnly }
 
-func (checkPipeline) CheckDefaults() map[string]string { return map[string]string{"a:vet": "vet"} }
+func (checkPipeline) CheckSteps(dir string) map[string]string {
+	if dir == "/off" {
+		return map[string]string{}
+	}
+	return map[string]string{"a:vet": "vet"}
+}
 
-// The refactoring's CheckSteps come from the pipeline's check defaults, with their labels; a
-// pipeline that declares none gives none.
+// The refactoring's CheckSteps are the pipeline's, for the workspace asked, with their labels; a
+// pipeline that says none gives none.
 func TestCheckStepsOf(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		p    any
+		dir  string
 		want map[string]string
 	}{
-		{"declared", checkPipeline{}, map[string]string{"a:vet": "vet"}},
-		{"none declared", &packsOnly{}, nil},
+		{"declared", checkPipeline{}, "/w", map[string]string{"a:vet": "vet"}},
+		{"turned off in the workspace", checkPipeline{}, "/off", map[string]string{}},
+		{"none declared", &packsOnly{}, "/w", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got map[string]string
 			if f := checkStepsOf(tc.p); f != nil {
-				got = f()
+				got = f(tc.dir)
 			}
 			if (got == nil) != (tc.want == nil) || !maps.Equal(got, tc.want) {
 				t.Errorf("got %v, want %v", got, tc.want)

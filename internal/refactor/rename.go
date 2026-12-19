@@ -357,7 +357,7 @@ func candidateLinesMore(cs []Candidate, moreStrs, moreProse bool, form callform.
 // isProse reports whether c is a mention in a comment or a document. The answer gives those one
 // line, as information: a test says nothing of prose, the code is renamed and proven without
 // them, and listed as work left they drew a turn on the agent bench where the task needed none
-// (r73-lad-sonnet, Java and TypeScript renames: 4 turns against plain's 3, JK-DZD7R). A string in
+// (r73-lad-sonnet, renames in two packs: 4 turns against plain's 3, JK-DZD7R). A string in
 // code (a reflective name, a configuration key, a route) stays listed as work left.
 func isProse(c Candidate) bool { return c.Where == inComment }
 

@@ -15,7 +15,12 @@ import (
 // chainTreeOf is chainTree with inv.go, shop.go and shop_test.go as given (the same symbols and
 // calls: A->Reserve, B->A, C->B, D->C, Run->Reserve, TestA->A).
 func chainTreeOf(t *testing.T, invSrc, shopSrc, testSrc string) (*tree, *graph.Graph) {
-	tr := &tree{t: t, root: t.TempDir()}
+	return chainTreeAt(t, t.TempDir(), invSrc, shopSrc, testSrc)
+}
+
+// chainTreeAt is chainTreeOf written under root.
+func chainTreeAt(t *testing.T, root, invSrc, shopSrc, testSrc string) (*tree, *graph.Graph) {
+	tr := &tree{t: t, root: root}
 	if err := os.WriteFile(filepath.Join(tr.root, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +161,51 @@ func TestSignatureAskedAgainOnTheTreeLeft(t *testing.T) {
 			}
 			if inv2 != inv || shop2 != shop || test2 != test {
 				t.Errorf("uncalled=true on the tree left edited:\n%s", shop2)
+			}
+		})
+	}
+}
+
+// With uncalled not given, a function nothing calls that is kept anyway for another reason (it
+// declares the new name, or takes a variadic) is not asked about: the answer would change no edit.
+// The change is made, with the edits either answer gives; a function kept only because nothing
+// calls it still asks.
+func TestSignatureAsksOnlyWhenTheAnswerChangesSomething(t *testing.T) {
+	noClash := strings.Replace(chShopSrc, "func Run(reason string)", "func Run(why string)", 1)
+	auto := []string{"...", `reason string <- "auto"`}
+	for _, tc := range []struct {
+		name   string
+		shop   string
+		levels int
+		asks   bool
+	}{
+		{"Run, uncalled, declares reason", chShopSrc, 1, false},
+		{"Run, uncalled, takes a variadic", strings.Replace(noClash, "func Run(why string)", "func Run(why ...string)", 1), 1, false},
+		{"Run, uncalled, nothing else keeps it", noClash, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, shop, test, out, err := sigAgainRun(t, chInvSrc, tc.shop, chTestSrc, auto, tc.levels, nil)
+			var ref *refusal
+			if asked := errors.As(err, &ref) && strings.Contains(ref.msg, "uncalled"); asked != tc.asks {
+				t.Fatalf("asked %v, want %v: %v\n%s", asked, tc.asks, err, out)
+			}
+			if tc.asks {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shop == tc.shop {
+				t.Fatalf("nothing edited:\n%s", out)
+			}
+			for _, u := range []bool{false, true} {
+				_, shopU, testU, _, err := sigAgainRun(t, chInvSrc, tc.shop, chTestSrc, auto, tc.levels, said(u))
+				if err != nil {
+					t.Fatalf("uncalled=%v: %v", u, err)
+				}
+				if shopU != shop || testU != test {
+					t.Errorf("uncalled=%v edits otherwise:\n%s\nnot given:\n%s", u, shopU, shop)
+				}
 			}
 		})
 	}

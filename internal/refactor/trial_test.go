@@ -400,30 +400,71 @@ func TestAnswerRecord(t *testing.T) {
 			t.Errorf("the newest record is not its answer's:\n%s", b)
 		}
 	})
+	t.Run("the clock set back: the file just named is kept", func(t *testing.T) {
+		e := New(Config{StateDir: t.TempDir()})
+		write := func(when time.Time) string {
+			e.rec = &record{}
+			e.rec.add(cut[0], cut[1:])
+			res := tools.RefactorResult{Text: "x", Root: "/w"}
+			e.attachRecord(&res, req, when)
+			_, p, _ := strings.Cut(res.Text, recordLine(""))
+			return strings.TrimSpace(p)
+		}
+		for i := range keptRecords {
+			write(at.Add(time.Duration(i) * time.Second))
+		}
+		p := write(at.Add(-time.Minute)) // older by its name than every other
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("the answer just given names a file that is gone: %v", err)
+		}
+		if ents, _ := os.ReadDir(e.stateDir("/w")); len(ents) != keptRecords {
+			t.Errorf("%d files kept, want %d", len(ents), keptRecords)
+		}
+	})
+	t.Run("a change of parameters: its parameters in the first line", func(t *testing.T) {
+		e := New(Config{StateDir: t.TempDir()})
+		e.rec = &record{}
+		e.rec.add(cut[0], cut[1:])
+		res := tools.RefactorResult{Text: "x", Root: "/w"}
+		e.attachRecord(&res, tools.RefactorRequest{Op: "signature", Address: "inv.Inv.Reserve", Params: []string{"...", `reason string <- "auto"`}}, at)
+		_, p, _ := strings.Cut(res.Text, recordLine(""))
+		b, err := os.ReadFile(strings.TrimSpace(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first, _, _ := strings.Cut(string(b), "\n"); first != `Written by signature of inv.Inv.Reserve with params (..., reason string <- "auto") at 2026-12-19T10:00:00Z.` {
+			t.Errorf("first line %q", first)
+		}
+	})
 }
 
 // A proof's answer names the check steps of its packs that its build did not run, so "did vet
 // run?" has its answer; nothing when they ran, or for another pack's.
 func TestNotChecked(t *testing.T) {
-	steps := func() map[string]string {
+	steps := func(dir string) map[string]string {
+		if dir == "/off" { // a workspace that turned its check steps off ([a] vet = false)
+			return map[string]string{}
+		}
 		return map[string]string{"a:vet": "vet", "b:format": "format", "b:guard": "guards"}
 	}
 	for _, tc := range []struct {
 		name  string
-		steps func() map[string]string
+		steps func(string) map[string]string
+		ws    string
 		ran   []string
 		want  string
 	}{
-		{"its pack's check step did not run", steps, []string{"a:build", "a:test"}, "; check steps not run: vet"},
-		{"it ran", steps, []string{"a:build", "a:vet"}, ""},
-		{"two packs", steps, []string{"a:build", "b:compile", "b:guard"}, "; check steps not run: format, vet"},
-		{"no steps known", steps, nil, ""},
-		{"no descriptors", nil, []string{"a:build"}, ""},
+		{"its pack's check step did not run", steps, "/w", []string{"a:build", "a:test"}, "; check steps not run: vet"},
+		{"it ran", steps, "/w", []string{"a:build", "a:vet"}, ""},
+		{"two packs", steps, "/w", []string{"a:build", "b:compile", "b:guard"}, "; check steps not run: format, vet"},
+		{"the workspace turned it off", steps, "/off", []string{"a:build", "a:test"}, ""},
+		{"no steps known", steps, "/w", nil, ""},
+		{"no descriptors", nil, "/w", []string{"a:build"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := New(Config{CheckSteps: tc.steps})
 			// Every proof words its build so (buildPassed): rename, move, a file's and a type's.
-			if got, want := e.buildPassed(tools.Run{BuildNumber: 3, Ran: tc.ran}, " of app"), "build #3 of app passed"+tc.want; got != want {
+			if got, want := e.buildPassed(tools.Run{Workspace: tc.ws, BuildNumber: 3, Ran: tc.ran}, " of app"), "build #3 of app passed"+tc.want; got != want {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})

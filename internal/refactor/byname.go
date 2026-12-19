@@ -29,7 +29,7 @@ import (
 //     [Statement.Total]; a type's name as a word), never a segment of a longer token
 //     (inventory.reserve.max, reserve-timeout): listed apart, "in comments", and never taken on a
 //     test's evidence, which says nothing of prose;
-//   - a declaration's own doc comment that opens with its name (Go's convention: "Total is …"):
+//   - a declaration's own doc comment that opens with its name (a convention some languages keep: "Total is …"):
 //     edited with the declaration, since the old name there is simply wrong after the rename.
 
 // templateUse reports whether an edge's context is a template's, and the value it is read off

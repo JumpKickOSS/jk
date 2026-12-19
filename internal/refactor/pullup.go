@@ -245,6 +245,6 @@ func (e *Engine) pullUp(ctx context.Context, r tools.RefactorRequest) (string, e
 	for _, f := range slices.Sorted(mapKeys(p.removed)) {
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: build #%d passed; every use now binds to %s's member, as many as bound to %s's (%s).", run.BuildNumber, p.dest.Name, p.src.Name, since(start))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; every use now binds to %s's member, as many as bound to %s's (%s).", e.buildPassed(run, ""), p.dest.Name, p.src.Name, since(start))
 	return b.String(), nil
 }

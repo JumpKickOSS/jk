@@ -209,3 +209,44 @@ func TestRewireRegeneratesAnOlderWiring(t *testing.T) {
 		})
 	}
 }
+
+// signingPacks is a pipeline whose packs' rules say which of them change functions' parameters.
+type signingPacks struct {
+	packsOnly
+	signing []string
+}
+
+func (p *signingPacks) Signatures(pack string) bool { return slices.Contains(p.signing, pack) }
+
+// everyRefactoring serves every refactoring tool.
+type everyRefactoring struct{ tools.NoRefactor }
+
+func (everyRefactoring) Available(string) bool { return true }
+
+// The AGENTS.md section names signature only where a pack the workspace builds with declares that
+// jkd changes its functions' parameters; rename wherever the tool set serves it.
+func TestCapsByTheWorkspacesPacks(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		pipeline  any
+		used      []string
+		signature bool
+	}{
+		{"a pack that changes parameters", &signingPacks{signing: []string{"alpha"}}, []string{"beta", "alpha"}, true},
+		{"none of the workspace's packs does", &signingPacks{signing: []string{"alpha"}}, []string{"beta"}, false},
+		{"no packs", &signingPacks{signing: []string{"alpha"}}, nil, false},
+		{"a pipeline that cannot say", &packsOnly{}, []string{"alpha"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &Front{cfg: Config{Pipeline: tc.pipeline.(Pipeline)}, log: slog.New(slog.DiscardHandler)}
+			f.agents = &agentsService{f: f}
+			b := f.mcpBackends()
+			b.Refactor = everyRefactoring{}
+			f.agents.set = tools.New(b)
+			got := f.agents.caps(tc.used)
+			if !got.Rename || got.Signature != tc.signature {
+				t.Errorf("caps %+v, want rename and signature %v", got, tc.signature)
+			}
+		})
+	}
+}

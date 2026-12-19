@@ -220,7 +220,9 @@ from the design below:
   now take … Code outside the workspace, or a framework that calls them by reflection or by name,
   must pass it: …"; `false` (`--uncalled=false`) keeps them, passing what was stated. Not said,
   a change that reaches any is refused before any edit, asking: their count, the first names and
-  the two calls; one that reaches none runs. Only the asker knows whether the workspace is an
+  the two calls; one that reaches none runs, as does one whose every uncalled function is kept for
+  another reason (it declares the name, takes a variadic …), where neither answer changes an edit.
+  Only the asker knows whether the workspace is an
   application or a library, and a question costs a turn where a half-done change cost several.
   Kept whatever is asked: a method, called in the workspace or not, in a language whose types
   implement interfaces without naming them (the pack's `implicitInterfaces`: Go, whose

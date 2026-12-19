@@ -10,16 +10,19 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   the workspace calls them are named on their own line (they call the change directly, still take
   their old parameters and pass the stated value) and counted in `Left:`, never "Nothing is left".
   A function kept for another reason (it declares or reads the name, a framework calls it, …) is
-  named with that reason. The card says what each value does to those callers.
+  named with that reason. The card says what each value does to those callers. Not given, it is
+  asked only where the answer changes an edit: when every uncalled function is kept for another
+  reason anyway, the change is made.
 - **Wide refactoring answers are short.** Past a screenful, `rename`, `move` and `signature`
   count the edited files and lines by directory, name a few threaded functions, and end with the
   file holding every file's lines and every name (one per answer, its first line the call; the
   newest 20 kept); where none can be written, the answer keeps them. In an agent's session
   `new_sha` names only the files whose sha it was given; the command line still gets every one.
-- **Answers say what they did not do.** A proof's build names the check steps its pack's check
-  always plans that it did not run (Go: `check steps not run: vet`; packs declare these with
-  `checkDefault`); a file move's mentions of the old path say they are text (documents, comments,
-  strings) no import resolves.
+- **Answers say what they did not do.** A proof's build names the check steps the project's check
+  plans that it did not run (Go: `check steps not run: vet`, never where `[go] vet = false`; packs
+  declare these with `checkDefault`, and the key that turns one off with `checkKey`); a file
+  move's mentions of the old path say they are text (documents, comments, strings) no import
+  resolves.
 - **Leaner static context.** `skill(tool=X)` for a tool on the client's own list answers one line;
   the AGENTS.md section names `signature` where it is served; tool cards trimmed. Run `jk agents`
   to rewrite a project's section.

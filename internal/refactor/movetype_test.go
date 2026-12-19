@@ -107,7 +107,7 @@ func TestMoveType(t *testing.T) {
 			// Its build ran the pack's build, not its check: the proof says so.
 			jobs := &scriptedJobs{script: c.builds, ran: []string{"lang:build"}}
 			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir(),
-				CheckSteps: func() map[string]string { return map[string]string{"lang:vet": "vet", "other:fmt": "format"} }})
+				CheckSteps: func(string) map[string]string { return map[string]string{"lang:vet": "vet", "other:fmt": "format"} }})
 			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: tr.root, Address: "p.Sq", To: "q.Sq"})
 			if err != nil {
 				t.Fatal(err)
@@ -127,7 +127,7 @@ func TestMoveType(t *testing.T) {
 				// Applied with also: the line spells the new name, proven by a build.
 				jobs.script = append(jobs.script, testRun{status: "succeeded"})
 				res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: tr.root, Address: "p.Sq", To: "q.Sq", Also: "c1"})
-				if err != nil || res.IsError || !strings.Contains(res.Text, "Applied c1") {
+				if err != nil || res.IsError || !strings.Contains(res.Text, "Applied c1") || !strings.Contains(res.Text, "passed; check steps not run: vet") {
 					t.Fatalf("also: %v\n%s", err, res.Text)
 				}
 				c.after["app.conf"] = "impl = q.Sq\nother = p.Square, x.p.Sq\n"

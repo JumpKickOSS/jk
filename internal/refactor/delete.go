@@ -354,7 +354,7 @@ func (e *Engine) safeDelete(ctx context.Context, r tools.RefactorRequest) (strin
 	for _, p := range d.remove {
 		fmt.Fprintf(&b, "\n  %s removed", p)
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and build #%d passed without it (%s). Strings that name it (reflection, configuration) were not searched.", run.BuildNumber, since(start))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s). Strings that name it (reflection, configuration) were not searched.", e.buildPassed(run, ""), since(start))
 	return b.String(), nil
 }
 

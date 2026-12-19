@@ -341,14 +341,16 @@ func (m *mcpBackends) FindJob(_ context.Context, id int64) (tools.Run, bool, err
 	return r, true, nil
 }
 
-// checkStepsOf is the refactoring's CheckSteps from a pipeline that says which check kinds its
-// packs' check verb plans by default; nil from one that does not.
-func checkStepsOf(p any) func() map[string]string {
-	cd, ok := p.(interface{ CheckDefaults() map[string]string })
+// checkStepsOf is the refactoring's CheckSteps from a pipeline that says which check kinds a
+// workspace's full check plans that a build may skip; nil from one that does not.
+func checkStepsOf(p any) func(dir string) map[string]string {
+	cs, ok := p.(interface {
+		CheckSteps(string) map[string]string
+	})
 	if !ok {
 		return nil
 	}
-	return cd.CheckDefaults
+	return cs.CheckSteps
 }
 
 // ranKinds is the kinds of rec's steps that ran or were satisfied from the cache, once each.

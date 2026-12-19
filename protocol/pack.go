@@ -412,6 +412,9 @@ type StepKindDecl struct {
 	// build did not run one says so (a kind a project may not plan at all, a script it may lack,
 	// is not declared so).
 	CheckDefault bool `json:"checkDefault,omitempty"`
+	// CheckKey is the key of the pack's own table that, set false, keeps a CheckDefault kind out
+	// of a member's check ([go] vet = false); "" for none.
+	CheckKey string `json:"checkKey,omitempty"`
 }
 
 // GraphSupport says which graph tiers a pack extracts.

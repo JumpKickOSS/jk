@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -236,5 +237,33 @@ func TestReadMarksTheShasItPrinted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A sha line names at most newSHAMax files, and the files it gives (what read marks as held) are
+// exactly the ones it names: a file past the cap was not given, so a later new_sha leaves it out.
+func TestShaLineGivesWhatItNames(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []int{0, 1, newSHAMax, newSHAMax + 6} {
+		var files []string
+		for i := range n {
+			f := "f" + strconv.Itoa(i) + ".x"
+			if err := os.WriteFile(filepath.Join(root, f), []byte(f), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, f)
+		}
+		line, given := shaLine("sha", root, files)
+		if want := min(n, newSHAMax); len(given) != want {
+			t.Errorf("%d files: %d given, want %d", n, len(given), want)
+		}
+		for _, f := range files {
+			if named, held := strings.Contains(line, " "+f+"@"), slices.Contains(given, f); named != held {
+				t.Errorf("%d files: %s named %v, given %v: %q", n, f, named, held, line)
+			}
+		}
+		if n > newSHAMax && !strings.HasSuffix(line, " +6 more (read gives their sha)") {
+			t.Errorf("%d files: %q", n, line)
+		}
 	}
 }

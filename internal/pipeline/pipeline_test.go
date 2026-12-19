@@ -588,21 +588,44 @@ func TestOutcomeNamesTheChecksThatRan(t *testing.T) {
 	}
 }
 
-// CheckDefaults is the check kinds the packs declare their check verb plans by default, with
-// their labels: the Go pack's vet; never one not of stage check.
-func TestCheckDefaults(t *testing.T) {
+// CheckSteps is the check kinds a workspace's full check plans that a build may skip: the Go
+// pack's vet for a workspace of it, unless every member of it turns vet off ([go] vet = false, in
+// its jk.toml or its root's); never a kind not declared so, or one not of stage check.
+func TestCheckSteps(t *testing.T) {
+	gomod := "module example.com/m\n\ngo 1.25\n"
+	goDesc := gopack.New(gopack.Options{}).Descriptor()
 	for _, tc := range []struct {
 		name  string
+		files map[string]string
 		descs []protocol.Descriptor
 		want  map[string]string
 	}{
-		{"the Go pack: vet", []protocol.Descriptor{{StepKinds: gopack.StepKinds}}, map[string]string{"go:vet": "vet"}},
-		{"a kind not declared so: none", []protocol.Descriptor{{StepKinds: []protocol.StepKindDecl{{Kind: "x:types", Label: "type-check", Stage: "check"}}}}, map[string]string{}},
-		{"declared but not of stage check: none", []protocol.Descriptor{{StepKinds: []protocol.StepKindDecl{{Kind: "x:fmt", Stage: "compile", CheckDefault: true}}}}, map[string]string{}},
+		{"a Go project: vet", map[string]string{"go.mod": gomod}, []protocol.Descriptor{goDesc}, map[string]string{"go:vet": "vet"}},
+		{"vet = true: vet", map[string]string{"go.mod": gomod, "jk.toml": "[go]\nvet = true\n"}, []protocol.Descriptor{goDesc}, map[string]string{"go:vet": "vet"}},
+		{"vet = false: none", map[string]string{"go.mod": gomod, "jk.toml": "[go]\nvet = false\n"}, []protocol.Descriptor{goDesc}, map[string]string{}},
+		{"vet = false at the root, a member inherits it: none",
+			map[string]string{"jk.toml": "[workspace]\nmembers = [\"a\"]\n[go]\nvet = false\n", "a/go.mod": gomod}, []protocol.Descriptor{goDesc}, map[string]string{}},
+		{"one member of two turns it off: vet, the other plans it",
+			map[string]string{"jk.toml": "[workspace]\nmembers = [\"a\", \"b\"]\n", "a/go.mod": gomod, "a/jk.toml": "[go]\nvet = false\n", "b/go.mod": "module example.com/b\n\ngo 1.25\n"},
+			[]protocol.Descriptor{goDesc}, map[string]string{"go:vet": "vet"}},
+		{"a kind not declared so: none", map[string]string{"go.mod": gomod},
+			[]protocol.Descriptor{{Pack: goDesc.Pack, StepKinds: []protocol.StepKindDecl{{Kind: "go:vet", Label: "vet", Stage: "check"}}}}, map[string]string{}},
+		{"declared so but not of stage check: none", map[string]string{"go.mod": gomod},
+			[]protocol.Descriptor{{Pack: goDesc.Pack, StepKinds: []protocol.StepKindDecl{{Kind: "go:fmt", Stage: "compile", CheckDefault: true}}}}, map[string]string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, tc.files)
+			claims, err := workspace.ClaimsFromDescriptors(nil, goDesc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := workspace.Load(root, workspace.LoadOptions{Claims: claims})
+			if err != nil {
+				t.Fatal(err)
+			}
 			p := &Pipeline{descs: tc.descs}
-			if got := p.CheckDefaults(); !maps.Equal(got, tc.want) {
+			if got := checkSteps(tc.descs, w, p.kindLabel); !maps.Equal(got, tc.want) {
 				t.Errorf("got %v, want %v", got, tc.want)
 			}
 		})
