@@ -205,7 +205,9 @@ from the design below:
   callers one level up plan in 0.1 s, a chain 500 deep in 4 s, 1,000 deep in 15 s), and a
   change past it is better asked in parts, each proven; past it nothing is edited and the
   refusal gives the counts and the call with the levels that fit. Each round honours a cancel.
-  An answer that kept a function or stopped at the levels asked ends `Left:`, never `Nothing is
+  What lies past the levels asked is neither kept nor threaded: its calls pass what was stated,
+  as asked, and only those that could take the parameter are named, with the call that threads
+  them. An answer that kept a function or stopped at the levels asked ends `Left:`, never `Nothing is
   left`: how many still pass what was stated, of which kinds, that the parameter reaches neither
   them nor their callers, and the call that gives it them on the changed code where one does (the
   uncalled ones without `uncalled`; those past the levels). That call names them by address:

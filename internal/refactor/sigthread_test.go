@@ -114,6 +114,22 @@ func B(n int) { A(n) }
 			want:  []string{`func A(n int) { _ = reason; I.Reserve(n, "auto") }`, `func B(n int) { A(n) }`},
 			lines: []string{"Kept their parameters, their calls passing what was stated: shop.A (it already declares or reads a name reason, which the new parameter would shadow)."},
 			lacks: []string{"Threaded through"}},
+		// The bench's ladder (tks-ab): its callers' callers, past the one level asked, were kept as
+		// uncalled and offered to be threaded, which the asker had not asked.
+		{name: "past the levels asked, an uncalled caller is neither kept nor offered",
+			src: `package shop
+
+import "m/inv"
+
+var I inv.Inv
+
+func A(n int) { I.Reserve(n) }
+
+func B(n int) { A(n) }
+`, decls: chain, refs: chainRefs, params: auto, levels: 1,
+			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`},
+			lines: []string{"Nothing is left in the workspace"},
+			lacks: []string{"Kept their", "Left:", "shop.B"}},
 		{name: "a caller with a local of the name: not given the parameter, and its local is not passed",
 			src: `package shop
 

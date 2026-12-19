@@ -134,8 +134,8 @@ func TestNodeTSSignature(t *testing.T) {
 	})
 
 	// The agent bench's ladder signature in small (JK-KMJDM): a parameter whose calls pass a stated
-	// value, threaded through the direct callers in one call over MCP; their caller passes the
-	// value, and, nothing in the workspace calling it, keeps its parameters, named.
+	// value, threaded through the direct callers in one call over MCP; their caller, past the
+	// level asked, passes the value.
 	t.Run("a stated argument threaded through the direct callers in one call over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "thread", `
@@ -154,14 +154,13 @@ export function plan(d: Desk): string {
 		c.notify("notifications/initialized")
 		out, isErr := c.tool("signature", map[string]any{"address": "greet", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of greet", "Threaded through Desk.open: given the new parameters too",
-			"Kept their parameters, their calls passing what was stated: use.plan (nothing in the workspace calls it).", `"auto" (stated) at`,
-			"Checked by JumpKick", "Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated",
-			`(an application's, not a library's): signature(address="use.plan", params=["...", "reason: string <- \"auto\""], propagate=true).`) {
+			`"auto" (stated) at`, "Checked by JumpKick", "Nothing is left in the workspace") || strings.Contains(out, "use.plan") {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"export function greet(name: string, unused: number, reason: string): string {"}, nil)
 		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`, "open(n: number, reason: string): string {\n    return greet(\"x\", n, reason);", `return d.open(2, "auto");`}, nil)
-		// The Left: line's call, on the changed code: plan takes the parameter and passes it on.
+		// plan, past the level asked, passes what was stated; asked by its address on the changed
+		// code, it takes the parameter and passes it on.
 		out, isErr = c.tool("signature", map[string]any{"address": "use.plan", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of use.plan", `Passing the new parameter on in place of "auto", as stated`, "Checked by JumpKick") {
 			t.Fatalf("signature, the Left: line's call: %v\n%s\n%s", isErr, out, e.jkdLogTail())
@@ -445,7 +444,7 @@ func TestGoSignature(t *testing.T) {
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
 			"propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
-			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; the 5 functions kept",
+			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; the 4 functions kept",
 			`(an application's, not a library's): signature(address="api.Server.Find", params=["ctx context.Context <- ctx else c", "..."], propagate=true).`) {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}

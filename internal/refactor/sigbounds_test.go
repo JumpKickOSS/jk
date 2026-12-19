@@ -80,7 +80,7 @@ func TestSignatureThreadingBounds(t *testing.T) {
 	})
 	t.Run("every fact of a 90-file change is named", func(t *testing.T) {
 		tr, g := wideTree(t, 90, false, 90)
-		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, false, callform.MCP)
+		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, false, callform.MCP)
 		if err != nil {
 			t.Fatal(err)
 		}

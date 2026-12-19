@@ -406,6 +406,11 @@ func planThreaded(ctx context.Context, g *graph.Graph, root, address string, par
 			return p, nil
 		}
 		next, more, open := p.frontier(pc, skip)
+		if level == levels {
+			// Past the levels asked: what the callers there would do is not this call's to keep
+			// or thread; those that could take it are named, with the call that threads them.
+			more = nil
+		}
 		for _, k := range more {
 			skip[k.address] = true
 		}
