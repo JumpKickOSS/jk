@@ -99,9 +99,11 @@ where an object belongs, an edit that does not read back, below); a file that do
 writing; and a directory that takes no new file (each write stages its bytes beside the file and
 renames them over it, so a staging file is created there and removed). Any of these leaves every
 file as it is, the form with them, and the job warns once, naming the file and why:
-`.mcp.json: not strict JSON (…); edit it by hand: the form stays`, `.claude/settings.json cannot be
-written (its directory: permission denied): the form stays`, `.claude/settings.json cannot be read
-(permission denied): the form stays`, on each job until it is fixed, never naming a staging file. A
+`.mcp.json: not strict JSON (…): fix it, then build`, `.claude/settings.json cannot be written
+(its directory: permission denied): fix it, then build`, `.claude/settings.json cannot be read
+(permission denied): fix it, then build`, never naming a staging file. A person hears it once per
+daemon and root, as a warning; later jobs say it at info level, so the agents' channels carry it
+every time, and a stop on another file or for another cause is a warning again. A
 write that fails anyway (a disk filling, a file held open on Windows) stops there: nothing after it
 is written, the marker and the lock keep their older form, the warning names the file, and no
 notice names files for a form that was not reached. The files written before it stay written:
@@ -167,7 +169,9 @@ as an error:
   above it (`.claude -> /elsewhere`): the whole path is resolved and compared with the resolved
   root (`.claude/settings.json leads outside the project through a symlink, and jk leaves it as it
   is (jk agents writes through it)`). `AGENTS.md` leaves the whole wiring; another agent's file is
-  skipped and the rest regenerated. `jk agents` writes through such a link, as asked.
+  skipped and the rest regenerated. `jk agents` writes through such a link, as asked. This is the one
+exception to all or nothing: the file is out of the project by the person's own choice, and no
+commit of the project would carry it.
 
 A marker is quoted, for a job, when it is not at its line's start (indentation does not count) or
 when it sits inside a code block: a fence of ``` or `~~~` and the next fence of the same kind. A

@@ -123,7 +123,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` gets no
   lock, and its wiring is rewritten alone by its next job, on the same notice line, its `AGENTS.md`
   marker the record. A rewrite is all or nothing (a file jk cannot read, edit or write leaves every
-  file and the form, with a warning naming it), and the `AGENTS.md` marker is written last, by `jk
+  file and the form, with a warning naming it, said once per daemon and cause), and the `AGENTS.md` marker is written last, by `jk
   agents` too, so no form is claimed for files that do not carry it; it keeps each file's
   indentation, line endings and spelling, reads every edit back and refuses one that changes
   anything of yours, changes only the arguments of jk's server entry (your `command`, `env` and

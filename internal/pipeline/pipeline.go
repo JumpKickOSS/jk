@@ -88,6 +88,9 @@ type Pipeline struct {
 	// offTold is the roots whose older wiring this daemon told a person of once with updates
 	// off (wiringNote): later jobs say it at info level, for the agents' channels alone.
 	offTold sync.Map
+	// rewireWarned is, by root, the last stopped regeneration this daemon warned of
+	// (rewireWarning): the same stop again is info.
+	rewireWarned sync.Map
 
 	// git is the cache of git repositories members build projects from (gitStore).
 	git     *gitsrc.Store

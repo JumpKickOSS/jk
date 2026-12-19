@@ -96,7 +96,8 @@ wiring to this form; run it then. In CI (any of the usual CI variables: `CI`, `G
 `TF_BUILD`, … listed in `docs/design/project-form.md`) nothing is written and nothing is said but an
 info fact. A rewrite is all or nothing: a file jk cannot read or edit (JSON with comments, a
 trailing comma), or cannot write (a read-only file or directory), leaves every file and the form as
-they are, with a warning naming it; the marker is written last, so a form is never claimed for
+they are, with a warning naming it and ending `fix it, then build` (once per daemon; again when
+the cause changes); the marker is written last, so a form is never claimed for
 files that do not carry it. It keeps each file's indentation, line endings and spelling, checks
 that its edit changes nothing of yours before writing it, and of a `jk` server entry changes only
 the arguments: a `command` you set (`/opt/jk`), `env` and your other keys stay. Markers taken out by hand mean the project is not wired, and

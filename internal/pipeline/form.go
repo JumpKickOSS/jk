@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
@@ -89,7 +90,8 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, []strin
 // settleLock writes the lock of a plan (lockState.write), and, where move is asked and the project
 // is not at this jk's form and may be written (lockState.needsForm, mayWrite), brings it there:
 // the wiring is regenerated first (a file it cannot read, edit or write leaves the marker and the
-// lock's form line as they are, with one warning naming it and no notice), then the lock is written with this jk's form line, and one notice line
+// lock's form line as they are, with a warning naming it the first time (rewireWarning) and no
+// notice), then the lock is written with this jk's form line, and one notice line
 // names every file. A root with no lock and no jk.toml (lockState.wiringAlone) has its wiring's
 // marker for its record: an older wiring there is regenerated alone, on the same notice line, and
 // no lock is made to carry the form. wroteLock says a lock was written that is no form move (a
@@ -106,10 +108,12 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 		if err != nil {
 			// The marker, written last, was not reached: no file is named, as none is the form's
 			// yet (the facts above say what was written for agents).
-			diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: FormCode,
-				Message: rewireFailed(err)})
+			msg := rewireFailed(err)
+			diag(protocol.Diagnostic{Severity: p.rewireWarning(root, msg), Code: FormCode, Message: msg})
 			move, alone = false, false
 			files = nil
+		} else {
+			p.rewireWarned.Delete(root) // a later stop is news again
 		}
 		wiring = files
 	}
@@ -133,7 +137,20 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 }
 
 // rewireFailed is the warning of a job that could not rewrite the wiring (a read-only AGENTS.md):
-// neither the lock nor the wiring moved. Every job says it until the person acts on it.
+// neither the lock nor the wiring moved. It ends with what to do: the next job moves the form once
+// the file is fixed.
 func rewireFailed(err error) string {
-	return fmt.Sprintf("%v: the form stays", err)
+	// "; edit it by hand" (a file's own remedy, for jk agents' note) is what this ending says.
+	return strings.TrimSuffix(err.Error(), "; edit it by hand") + ": fix it, then build"
+}
+
+// rewireWarning is the severity of a stopped regeneration's message for root, gated as the
+// updates-off notice is (offNotice): a warning the first time this daemon says it for root, or when
+// what stopped it changed (another file, another cause); info after it, so a person hears it once
+// and the agents' channels (-O jsonl, the details) every time. A regeneration that ran clears it.
+func (p *Pipeline) rewireWarning(root, msg string) protocol.Severity {
+	if prev, told := p.rewireWarned.Swap(root, msg); told && prev == msg {
+		return protocol.SeverityInfo
+	}
+	return protocol.SeverityWarning
 }

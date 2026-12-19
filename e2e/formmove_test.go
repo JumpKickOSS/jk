@@ -432,17 +432,23 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 
 	write(t, filepath.Join(dir, "jk.toml"), "")
 	commitAll(t, git, dir, "a jk.toml")
-	// A read-only AGENTS.md: one warning naming it on each job, nothing written.
+	// A read-only AGENTS.md: one warning naming it, said to a person on the first job (an info
+	// fact after it, for the agents' channels), nothing written.
 	if err := os.Chmod(guide, 0o444); err != nil {
 		t.Fatal(err)
 	}
 	if fh, err := os.OpenFile(guide, os.O_WRONLY, 0); err == nil {
 		fh.Close() // root ignores the mode
 	} else {
-		for range 2 {
+		for i := range 2 {
 			r := e.jk(dir, "-u", "--no-ansi", "build")
-			if out := r.stdout + r.stderr; strings.Count(out, "AGENTS.md cannot be written") != 1 || !strings.Contains(out, "warning: ") {
-				t.Errorf("read-only AGENTS.md: %s", r)
+			out := r.stdout + r.stderr
+			if i == 0 && (strings.Count(out, "AGENTS.md cannot be written") != 1 || !strings.Contains(out, "warning: ")) ||
+				i == 1 && strings.Contains(out, "AGENTS.md cannot be written") {
+				t.Errorf("read-only AGENTS.md, job %d: %s", i+1, r)
+			}
+			if j := e.jk(dir, "-u", "-O", "jsonl", "build"); !strings.Contains(j.stdout, "AGENTS.md cannot be written (permission denied): fix it, then build") {
+				t.Errorf("read-only AGENTS.md, -O jsonl: %s", j)
 			}
 			if st := status(t, git, dir); st != "" {
 				t.Errorf("a read-only AGENTS.md: the tree changed:\n%s", st)
@@ -591,8 +597,8 @@ func TestFormWiringWithoutLock(t *testing.T) {
 		path       string
 		mode       os.FileMode
 	}{
-		{"a read-only directory", ".claude/settings.json cannot be written (its directory: permission denied): the form stays", claudeDir, 0o555},
-		{"a file that does not read", ".claude/settings.json cannot be read (permission denied): the form stays", settings, 0},
+		{"a read-only directory", ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", claudeDir, 0o555},
+		{"a file that does not read", ".claude/settings.json cannot be read (permission denied): fix it, then build", settings, 0},
 	} {
 		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 			break
@@ -602,8 +608,13 @@ func TestFormWiringWithoutLock(t *testing.T) {
 		}
 		r := e.jk(dir, "-u", "--no-ansi", "build")
 		out := r.stdout + r.stderr
-		if r.code != 0 || strings.Count(out, c.want) != 1 || strings.Contains(out, "rewrote") || strings.Contains(out, ".put-") {
+		if r.code != 0 || strings.Count(out, c.want) != 1 || !strings.Contains(out, "warning: ") || strings.Contains(out, "rewrote") || strings.Contains(out, ".put-") {
 			t.Errorf("%s: %s", c.name, r)
+		}
+		// Said to a person once per daemon and cause (each case's cause is new: a warning again);
+		// the agents' channels carry it every time.
+		if again := e.jk(dir, "-u", "--no-ansi", "build"); strings.Contains(again.stdout+again.stderr, c.want) {
+			t.Errorf("%s, a second job: a person was warned again: %s", c.name, again)
 		}
 		j := e.jk(dir, "-u", "-O", "jsonl", "build")
 		if strings.Contains(j.stdout, `"severity":"notice"`) || !strings.Contains(j.stdout, c.want) {
