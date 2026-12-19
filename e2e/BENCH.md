@@ -15479,3 +15479,93 @@ Caveats: baseline loads were high and it has 3 runs per arm; `tks-after` is not 
 line above); `tks-r4` and the merged tip differ by two untested-in-series fixes; jk arms share one
 home across runs, so the later runs replay from the action cache.
 
+
+## Series r78-answers: what the move and signature answers cost an agent, tkm to tka (2026-12-19)
+
+Why: after r77, find where jk's remaining cost goes and remove it.
+
+What the transcripts of the before series (`tkm`) showed (the measuring worker's reading, except
+the counts, which were recomputed from the rows and transcripts):
+- All 4 failed jk-full signature runs (3 java500, 1 ts500) passed `uncalled: false` and got an
+  answer that read as done ("Changed the parameters of Inventory.reserve to ..."), so the
+  agent stopped there.
+- `usages` came before `signature` in 18 of 20 jk-full signature runs and was never used.
+- Most of each large answer went unread by the agent: the median signature answer was 11.7k bytes
+  (java500) and 7.1k (ts500); the move answers 6.9k to 7.8k on java500 and go500.
+
+What the build (**398e0eae**, the first commit of the answers work) changed:
+- The `uncalled=false` answer names the direct callers it kept and never says nothing is left.
+- A wide answer is counted by directory, with the full list in a file the answer names.
+- `new_sha` is given only for files the session held; the command line is unchanged.
+- `skill` for a listed tool answers in one line.
+- The Checked line names the check steps not run (Go's vet).
+- Leaner cards.
+
+Host: the 24-thread Linux desktop of r77, one run at a time, Sonnet (claude-sonnet-5-5, effort
+medium), plain and jk-full interleaved, fresh jk home, prep and warm first. Before: jk at main
+**81a68920**, series `tkm`. After: **398e0eae**, series `tka`. Cells: lad-ts500-move,
+lad-java500-move, lad-go500-move, go1-edit-ask-bonus (5 runs per arm each), lad-ts500-signature,
+lad-java500-signature (10 per arm). Rows: `e2e/agentbench/ts/results/r78-answers-<series>.rows.jsonl`
+with series `tkm-move`, `tkm-sig`, `tkm-edit`, `tka-move`, `tka-sig`, `tka-edit`.
+
+The merged tip is **3f8e1026**, which adds review fixes (no second call after `uncalled=false`,
+real reasons before `uncalled`, per-answer record files, and more). The after series did **not**
+measure it. The review fixes were confirmed only by `tkr-sig`: jk-full alone, 5 runs per
+signature cell at **cdbd56c5**, no plain arm, 10/10 passed (ts500 8 turns, 103k tokens in, 0.067
+USD, 18 s; java500 9 turns, 96k, 0.072, 16 s; medians). Its rows file
+(`r78-answers-tkr-sig.rows.jsonl`) was assembled from the runs' `row.json` files.
+
+### tkm against tka, Sonnet
+
+Median [min-max]; percentages are jk-full against plain in the same series.
+
+| cell | arm | series | passed | turns | tokens in | USD | wall s |
+|---|---|---|---|---|---|---|---|
+| lad-ts500-move | plain | tkm | 5/5 | 4 [4-7] | 45k [38k-60k] | 0.031 [0.029-0.042] | 11 [8-20] |
+|  | plain | tka | 5/5 | 5 [4-7] | 46k [36k-83k] | 0.034 [0.030-0.057] | 12 [8-15] |
+|  | jk-full | tkm | 5/5 | 3 [3-3] (-25%) | 34k [34k-35k] (-23%) | 0.027 [0.027-0.027] (-15%) | 5 [4-6] (-55%) |
+|  | jk-full | tka | 5/5 | 4 [3-4] (-20%) | 29k [29k-29k] (-36%) | 0.017 [0.016-0.045] (-48%) | 5 [4-7] (-58%) |
+| lad-java500-move | plain | tkm | 5/5 | 5 [5-6] | 48k [45k-60k] | 0.037 [0.033-0.050] | 14 [13-21] |
+|  | plain | tka | 5/5 | 5 [5-6] | 46k [45k-57k] | 0.037 [0.033-0.039] | 14 [13-21] |
+|  | jk-full | tkm | 5/5 | 2 [2-2] (-60%) | 23k [23k-23k] (-51%) | 0.028 [0.028-0.028] (-26%) | 5 [4-7] (-65%) |
+|  | jk-full | tka | 5/5 | 2 [2-2] (-60%) | 20k [20k-20k] (-58%) | 0.013 [0.013-0.013] (-64%) | 4 [3-6] (-76%) |
+| lad-go500-move | plain | tkm | 5/5 | 8 [7-10] | 107k [71k-125k] | 0.075 [0.052-0.088] | 24 [17-30] |
+|  | plain | tka | 5/5 | 8 [7-8] | 106k [89k-109k] | 0.080 [0.077-0.089] | 22 [21-28] |
+|  | jk-full | tkm | 5/5 | 3 [2-3] (-62%) | 36k [23k-36k] (-67%) | 0.028 [0.026-0.029] (-62%) | 6 [3-6] (-75%) |
+|  | jk-full | tka | 5/5 | 3 [3-3] (-62%) | 29k [29k-29k] (-73%) | 0.014 [0.014-0.014] (-82%) | 6 [6-6] (-74%) |
+| lad-ts500-signature | plain | tkm | 10/10 | 8 [6-9] | 98k [74k-146k] | 0.087 [0.073-0.118] | 37 [30-60] |
+|  | plain | tka | 10/10 | 8 [7-9] | 97k [90k-125k] | 0.090 [0.073-0.105] | 35 [26-40] |
+|  | jk-full | tkm | 9/10 | 8 [7-15] (+0%) | 104k [74k-195k] (+6%) | 0.091 [0.068-0.128] (+5%) | 20 [15-38] (-45%) |
+|  | jk-full | tka | 10/10 | 8 [6-10] (+0%) | 91k [69k-124k] (-6%) | 0.064 [0.051-0.076] (-29%) | 16 [12-22] (-53%) |
+| lad-java500-signature | plain | tkm | 10/10 | 9 [7-15] | 145k [104k-245k] | 0.126 [0.108-0.168] | 52 [41-71] |
+|  | plain | tka | 10/10 | 9.5 [6-14] | 128k [86k-279k] | 0.106 [0.095-0.164] | 49 [34-58] |
+|  | jk-full | tkm | 7/10 | 9.5 [7-14] (+6%) | 115k [79k-161k] (-21%) | 0.097 [0.072-0.114] (-23%) | 22 [13-37] (-58%) |
+|  | jk-full | tka | 10/10 | 9 [7-10] (-5%) | 96k [73k-131k] (-25%) | 0.072 [0.060-0.114] (-32%) | 15 [13-30] (-70%) |
+| go1-edit-ask-bonus | plain | tkm | 5/5 | 4 [4-5] | 39k [39k-39k] | 0.033 [0.031-0.034] | 8 [7-11] |
+|  | plain | tka | 5/5 | 4 [4-5] | 39k [39k-39k] | 0.032 [0.032-0.034] | 8 [7-9] |
+|  | jk-full | tkm | 5/5 | 4 [4-5] (+0%) | 46k [46k-47k] (+19%) | 0.034 [0.033-0.035] (+3%) | 8 [8-9] (+2%) |
+|  | jk-full | tka | 5/5 | 4 [4-5] (+0%) | 46k [45k-47k] (+19%) | 0.033 [0.031-0.035] (+1%) | 8 [7-8] (-1%) |
+
+Median answer bytes of a jk `move` or `signature` call, before then after (recomputed from the
+transcripts, all answers of a cell's jk-full runs, including the short ones): signature java500
+11,715 to 5,068; signature ts500 7,100 to 3,008; move go500 6,902 to 578; move java500 7,799 to
+737; move ts500 2,806 to 582.
+
+**Verdict** (5 runs per arm in the move and edit cells, 10 in signature):
+- **move: jk-full is ahead on everything, by more than before.** Tokens -23% to -67% before,
+  -36% to -73% after; USD -15% to -62% before, -48% to -82% after; wall -55% to -75% before, -58%
+  to -76% after. Turns are -20% to -62% and did not move except ts500, where jk-full's median rose
+  from 3 to 4 (plain's rose from 4 to 5) while its tokens fell 34k to 29k.
+- **signature java500: ahead on tokens (-25%), cost (-32%) and wall (-70%), even on turns (9 against
+  9.5).** Passed went from 7/10 to 10/10.
+- **signature ts500: even on turns (8 against 8) and tokens (-6%, inside the spread), ahead on cost
+  (-29%) and wall (-53%).** Passed went from 9/10 to 10/10. The turns only tie plain; the jk
+  answers got smaller and more correct, not shorter in turns.
+- **go1-edit-ask-bonus: tokens are still above plain (+19%, 46k against 39k), turns and cost
+  even, wall even.** Unchanged by the build: the cost is the fixed context of jk's tool list.
+- Not fixed: agents still call `usages` before `signature` in 18 of 20 runs (and 10 of 10 in
+  `tkr-sig`), and the call is never used. The cards and answers did not change that habit.
+- The failures are gone in this series, but 10 runs per cell is small: 10/10 does not bound the
+  rate below roughly 25%.
+- The after series measured 398e0eae, not the merged tip; `tkr-sig` is the only measurement of the
+  review fixes and has no plain arm.
