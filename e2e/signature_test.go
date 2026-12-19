@@ -133,6 +133,35 @@ func TestNodeTSSignature(t *testing.T) {
 		has(t, dir, "src/use.ts", []string{`label({ max: 9 }, ["a", "b"])`}, nil)
 	})
 
+	// The agent bench's ladder signature in small (JK-KMJDM): a parameter whose calls pass a stated
+	// value, threaded through the direct callers in one call over MCP; their callers pass the
+	// value, and the answer says one level more would give it them.
+	t.Run("a stated argument threaded through the direct callers in one call over MCP", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "thread", `
+export class Desk {
+  open(n: number): string {
+    return greet("x", n);
+  }
+}
+export function plan(d: Desk): string {
+  return d.open(2);
+}
+`)
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		out, isErr := c.tool("signature", map[string]any{"address": "greet", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
+		if isErr || !containsInOrder(out, "Changed the parameters of greet", "Threaded through Desk.open: given the new parameters too",
+			`"auto" (stated) at`, "Threaded 1 level up (propagate: 1): the calls in 1 more function that could take it pass what was stated (use.plan); propagate: 2 gives them it too.",
+			"Checked by JumpKick") {
+			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		has(t, dir, "src/lib.ts", []string{"export function greet(name: string, unused: number, reason: string): string {"}, nil)
+		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`, "open(n: number, reason: string): string {\n    return greet(\"x\", n, reason);", `return d.open(2, "auto");`}, nil)
+	})
+
 	// A file moves by rename: move asked of a file, in any channel, answers with that call (JK-R4V5D).
 	t.Run("moving a file asked of move, the code tool's verb move and jk move: each answers with the rename that does it", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
