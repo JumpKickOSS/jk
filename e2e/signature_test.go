@@ -484,7 +484,7 @@ func TestGoSignature(t *testing.T) {
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
 			"propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
-			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it, and it may implement an interface the facts do not link)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; ") ||
+			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (a method, which may satisfy an interface checked only at run time; the facts cannot show it satisfies none)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; ") ||
 			strings.Contains(out, "uncalled=") {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
@@ -507,9 +507,9 @@ func TestGoSignature(t *testing.T) {
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Errorf("build after: %s", r)
 		}
-		// Asked again with uncalled: the RPC method nothing calls may implement an interface the
-		// facts do not link (one of a package api does not import), so it keeps its parameters; every
-		// other call passes a context already, so nothing is edited.
+		// Asked again with uncalled: the RPC method is a method, which may satisfy an interface
+		// checked only at run time, so it keeps its parameters; every other call passes a context
+		// already, so nothing is edited.
 		out, isErr = c.tool("signature", map[string]any{
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
 			"propagate": true, "uncalled": true, "dir": dir})

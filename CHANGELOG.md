@@ -11,32 +11,38 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers
   with none to pass take it and pass it on, `true` the direct callers, a number that many levels
   (`jk code signature … --propagate=N`; `--propagate` alone is one, `--propagate 2` is refused
-  with that form), when what they would pass is the first alternative stated, a constant, or the
-  placeholder: `reason: string <- "auto"` gives every direct caller `reason` and their callers
-  pass `"auto"`. A function given it passes it only to the functions the change edits. An
-  argument reading what the call sees, or a later alternative, is passed as written and its
-  function keeps its parameters; so do ones that already use the name (read from the syntax
-  tree, a Go receiver included; the proof fails a change whose parameter took over a variable's
-  read), overrides of a library's interface, Go methods nothing calls (they may implement an
-  interface the facts do not link) and one that cannot be changed, each named with why while the
-  rest of the level is threaded. The functions nothing in the workspace calls are said up front:
-  `uncalled` true (`--uncalled`; alone, one level) threads them, naming them as ones code outside
-  must now pass it to; false (`--uncalled=false`) keeps them; not said, a change reaching any is
-  refused before any edit, asking, with both calls. After a hand edit of the declaration the
-  calls lacking the parameter are given it; a call passing anything is left as it is, so the same
-  call again edits nothing; another type or place for the name is refused. An answer that kept
-  any ends `Left:`, per kind, with what they still pass, why, and what would change it; callers
-  past the levels asked are named, with no call to thread them. A stated value that is not
-  one expression is never written into calls: `[...]`, `/* same */` keep an old parameter's
-  arguments, anything else is refused. At most 1,000 functions a call. The answer names every function and
-  file. A string, 0 or a negative for `propagate` is refused. Its card and the `code` skill page
-  say to call it before editing the function, then use the parameter.
-- **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript: a new
-  parameter named alone is declared with its argument's type (`1L` a `long`), one given no
-  argument is offered its type's zero (`""`, `0`, `false`, `nil`, `Optional.empty()`), never
-  dropped nor renamed. A type with no honest zero (a function type, a rest parameter, a boxed
-  number) gets `<expression>`, which is refused if sent as is. `x <- ...` keeps what the calls
-  passed for an old `x`; for a new one it is refused. Its card says position 1 is the first.
+  with that form), when what they would pass is the first alternative stated and a literal (a
+  number, a string with no substitution, a boolean, null) or the placeholder: `reason: string <-
+  "auto"` gives every direct caller `reason` and their callers pass `"auto"`. Anything else (a
+  name, `this.x`, a call, `new`, a composite, a template with `${…}`) or a later alternative is
+  passed as written and its function keeps its parameters. A function given it passes it only to
+  the functions the change edits, and in place of the placeholder only where that is a changed
+  function's argument. Kept too, each named with why while the rest of the level is threaded:
+  ones that already use the name (read from the syntax tree, a Go receiver included), overrides
+  of a library's interface, every Go method (it may satisfy an interface checked only at run
+  time), variadic functions, ones reading `arguments`, ones whose file does not see the new type,
+  JavaScript files' functions (their calls are not all known), and one that cannot be changed. A
+  target whose body reads the new name undeclared (a field, an import, a global) is refused before
+  any edit. The functions nothing in the workspace calls are said up front: `uncalled` true
+  (`--uncalled`; alone, one level) threads them, naming them as ones code outside must now pass it
+  to; false (`--uncalled=false`) keeps them; not said, a change reaching any is refused before any
+  edit, asking, with both calls. After a hand edit of the declaration the calls lacking the
+  parameter are given it; a call passing anything is left as it is, so the same call again edits
+  nothing; another type or place for the name is refused. An answer that kept any ends `Left:`,
+  per kind, with what they still pass, why, and what would change it; a refusal says what would be
+  kept; callers past the levels asked are named, with no call to thread them. A stated value that
+  is not one expression is never written into calls: `[...]`, `/* same */` keep an old parameter's
+  arguments, anything else is refused, its `Try:` the form. At most 1,000 functions a call; past
+  it the `Try:` is a call that does fewer. The answer names every function and file. A string, 0
+  or a negative for `propagate` is refused. Its card and the `code` skill page say to call it
+  before editing the function, then use the parameter.
+- **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript, carrying
+  `propagate` and `uncalled` as asked: a new parameter named alone is declared with its argument's
+  type (`1L` a `long`), one given no argument is offered its type's zero (`""`, `0`, `false`,
+  `nil`, `Optional.empty()`), never dropped nor renamed. A type with no honest zero (a function
+  type, a rest parameter, a boxed number) and a value only the asker can say (one that does not
+  read, `x <- ...` for a new `x`) get `<expression>`, which is refused if sent as is. `x <- ...`
+  keeps what the calls passed for an old `x`. Its card says position 1 is the first.
 - **The first code-graph index of a busy machine is a third faster.** The code graph writes
   its cached facts two at a time: beside 24 busy loops the index of this repository took 5.4 s
   where it took 8 s, the idle one unchanged at 2 s.

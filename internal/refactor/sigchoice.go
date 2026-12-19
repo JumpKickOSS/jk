@@ -46,13 +46,13 @@ type sigCallSite struct {
 // are outside it (an exported function, a server's method a runtime calls by name, a handler).
 // literalWhy is why a call in a function literal keeps the placeholder: the literal may run after
 // the function around it returns, so it is not given the function's new parameter.
-// implicitWhy is why a method nothing in the workspace calls keeps its parameters in a language
-// whose types implement interfaces without naming them: it may implement one the facts do not
-// link (RefactorRules.ImplicitInterfaces), whose callers pass what it takes now.
+// implicitWhy is why a method keeps its parameters in a language whose types implement
+// interfaces without naming them, called in the workspace or not: it may implement one checked
+// only at run time, which the facts cannot rule out (RefactorRules.ImplicitInterfaces).
 const (
 	uncalledWhy = "nothing in the workspace calls it"
 	literalWhy  = "in a function literal"
-	implicitWhy = "nothing in the workspace calls it, and it may implement an interface the facts do not link"
+	implicitWhy = "a method, which may satisfy an interface checked only at run time; the facts cannot show it satisfies none"
 )
 
 // familyIDs is id and every declaration it overrides or implements, or that overrides or
@@ -151,7 +151,7 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 			s.fixed = "it overrides or implements " + outside + ", which is outside the workspace"
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
-		case calls == 0 && n.Kind == graph.KindMethod && r != nil && r.ImplicitInterfaces:
+		case n.Kind == graph.KindMethod && r != nil && r.ImplicitInterfaces:
 			s.fixed = implicitWhy
 		case calls == 0:
 			s.fixed = uncalledWhy
@@ -235,7 +235,7 @@ func (p *sigPlan) choose(t *sigTarget, it sigItem, site sigCallSite) (string, in
 // parameters' names, which a call passes). It reads names, not types: a value of another type
 // than the parameter's fails the compile that proves the change.
 func (p *sigPlan) seesAll(site sigCallSite, a string, olds map[string]bool) bool {
-	for _, n := range freeNames(a, olds) {
+	for _, n := range freeNamesIn(site.path, a, olds) {
 		if !p.visible(site, n) {
 			return false
 		}
@@ -524,7 +524,7 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		name = strings.TrimSpace(u.item.decl)
 	}
 	var names []string
-	for _, n := range freeNames(strings.Join(u.item.alts, " "), nil) {
+	for _, n := range freeNamesIn(u.path, strings.Join(u.item.alts, " "), nil) {
 		if !slices.Contains(names, n.name) && !syntactic.Global(u.path, n.name) {
 			names = append(names, n.name)
 		}
@@ -581,9 +581,28 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 			}
 		}
 	}
-	return refuse("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see%s: %s%s.%s\n%s: %s",
+	a := p.pc.asked
+	head := fmt.Sprintf("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see%s: %s%s.%s",
 		len(cs), plural(len(cs)), map[bool]string{true: "s", false: ""}[len(cs) == 1], name, what, strings.Join(names, ", "),
-		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess, next, p.form.Signature(p.address, fixed))
+		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess)
+	if a.levels > 0 || a.uncalled != nil && *a.uncalled {
+		// Threading asked: a later alternative is passed as written and threads nothing, so the
+		// call that does what was asked states a literal first, which the functions threaded
+		// through pass on and the callers past them pass.
+		threads := " Threading asked: a caller is given the parameter only where its calls get a literal as the first alternative; a later alternative is passed as written and threads nothing."
+		for i, s := range fixed {
+			if s == strings.TrimSpace(u.item.decl)+sigSpecSep+arg+sigElse+last {
+				fixed[i] = strings.TrimSpace(u.item.decl) + sigSpecSep + last
+			}
+		}
+		if last == unknownArg {
+			return refuse("%s%s State a literal first: what the callers past the threading pass.\nTry: %s", head, threads,
+				p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
+		}
+		return refuse("%s%s To thread it, state a literal first (the callers past the threading pass it):\nTry: %s", head, threads,
+			p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
+	}
+	return refuse("%s\n%s: %s", head, next, p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
 }
 
 // splitAlts is an argument's alternatives, separated by " else " outside quotes and brackets.
@@ -652,11 +671,19 @@ func (p *sigPlan) placeholder(t *sigTarget, _ *sigScope) func(syntactic.ParamDec
 	return func(d syntactic.ParamDecl) string { return p.fallback(t, sigItem{d: d}) }
 }
 
+// targetCall is a call of one of the change's targets (its index), as the file's syntax reads it.
+type targetCall struct {
+	c syntactic.Call
+	t int
+}
+
 // unplaceholder makes the body of the target ti's declaration (named at the edge d) in the file
-// path pass each new parameter where it passed the pack's placeholder for the parameter's type:
-// the placeholder stood for a value the function did not have yet. Function literals inside are
-// left as they are (they may run after the function returns).
-func (p *sigPlan) unplaceholder(path string, src []byte, ti int, d graph.Edge, fe *fileEdits) {
+// path pass each new parameter where a call in it of a function this change changes passed the
+// pack's placeholder for the parameter's type as that function's argument: the placeholder stood
+// for a value the function did not have yet. Only such an argument, found by its syntax node and
+// whole, is replaced; a string's text, another function's argument and a function literal's
+// calls (which may run after the function returns) are left as they are.
+func (p *sigPlan) unplaceholder(path string, src []byte, ti int, d graph.Edge, fe *fileEdits, calls []targetCall) {
 	t := p.targets[ti]
 	starts := lineStarts(src)
 	off, ok := offsetOf(src, starts, d.Span.Start)
@@ -675,22 +702,23 @@ func (p *sigPlan) unplaceholder(path string, src []byte, ti int, d graph.Edge, f
 		if fb == "" {
 			continue
 		}
-		text := string(src[body.Start:body.End])
-		for i := 0; ; {
-			j := strings.Index(text[i:], fb)
-			if j < 0 {
-				break
-			}
-			at := body.Start + i + j
-			i += j + len(fb)
-			if at > 0 && (isWordByte(src[at-1]) || src[at-1] == '.') {
+		for _, tc := range calls {
+			if tc.c.Open < body.Start || tc.c.Close > body.End ||
+				slices.ContainsFunc(lits, func(r syntactic.Range) bool { return r.Start <= tc.c.Open && tc.c.Open < r.End }) {
 				continue
 			}
-			if slices.ContainsFunc(lits, func(r syntactic.Range) bool { return r.Start <= at && at < r.End }) {
-				continue
+			callee := p.targets[tc.t]
+			for _, cit := range callee.items {
+				if !cit.isNew() || cit.from < 0 || cit.from >= len(tc.c.Args) || p.fallback(callee, cit) != fb {
+					continue
+				}
+				a := tc.c.Args[cit.from].Range
+				if strings.TrimSpace(string(src[a.Start:a.End])) != fb {
+					continue
+				}
+				fe.add(a.Start, a.End, it.d.Name)
+				p.unplaced = append(p.unplaced, sigChoice{t: ti, path: path, line: posOf(starts, a.Start).Line, text: fb})
 			}
-			fe.add(at, at+len(fb), it.d.Name)
-			p.unplaced = append(p.unplaced, sigChoice{t: ti, path: path, line: posOf(starts, at).Line, text: fb})
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -297,7 +298,7 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("answer does not say the elision was read:\n%s", out)
 			}
 		})
-		t.Run(l.name+": a value that is no expression is refused before any edit, with a Try: that applies", func(t *testing.T) {
+		t.Run(l.name+": a value that is no expression is refused before any edit, its Try: the form, never a value in its place", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
 			decl, _, _ := strings.Cut(l.param, " <- ")
 			for _, tc := range []struct {
@@ -317,8 +318,11 @@ func TestSignatureUncalled(t *testing.T) {
 					s, _ := strconv.Unquote(q)
 					params = append(params, s)
 				}
-				if _, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 0, said(false), callform.MCP); err != nil {
-					t.Errorf("%s: the Try: does not apply: %v", try, err)
+				if !slices.Contains(params, decl+" <- <expression>") {
+					t.Errorf("%s: the Try: puts a value in the asker's place", try)
+				}
+				if _, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 0, said(false), callform.MCP); err == nil || !strings.Contains(err.Error(), "still holds <expression>") {
+					t.Errorf("%s: asking with the form as it is: %v, want a refusal for its <expression>", try, err)
 				}
 			}
 		})

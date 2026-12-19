@@ -145,7 +145,7 @@ from the design below:
   a new parameter whose TypeScript type needs an import where it is declared, Java (its ids carry the parameter types, so the proof
   needs the old id to vanish and the new one to take every site), constructors, `@param` tags,
   methods satisfying an interface outside the workspace (Go's `String()` for `fmt.Stringer`: no
-  fact says so, and nothing refuses it).
+  fact says so unless the method's package imports the interface's, and nothing else refuses it).
 - **The argument per call (JK-51V6Y, `internal/refactor/sigchoice.go`).** Each call passes what
   it sees, as an IDE's change signature does. `decl <- a else b else …` gives alternatives, the
   first whose names the call sees taken; a name is seen when it is the call's own (the receiver,
@@ -160,20 +160,22 @@ from the design below:
   calls and the call to copy with `else` and the type's zero (`""`, `0`, `false`, `nil`, `null`,
   `[]`, `0n`, `Optional.empty()`, `new T[0]`). A type with no honest zero (a function type, a rest
   or varargs parameter, a boxed number, a class) gets `<expression>`, and a call stating it is
-  refused, saying to write the value: jk never makes one up. Every refusal's `Try:` is a call that
-  applies as written, asserted by asking with it in each language: a new parameter given by its
+  refused, saying to write the value: jk never makes one up. Every refusal's `Try:` carries the
+  asker's `propagate` and `uncalled` as given, and is a call that applies as written, asserted by
+  asking with it in each language, except where only the asker can say the value: a new parameter given by its
   name alone is declared there with its argument's type (a literal's, `1L` a `long`, `1n` a
   `bigint`, or the old parameter's it passes), one given no argument keeps its name and is
   offered its type's zero; it is never dropped nor renamed after an old one. `x <- ...` keeps an
   old parameter as its calls passed it; for a new one the dots stand for nothing its calls passed,
-  so it is refused, offering the declaration alone when the pack has a placeholder for its type
-  (`ctx context.Context`) and `decl <- zero` otherwise. A stated value must read as one
+  so it is refused, its `Try:` the form `decl <- <expression>`: no value is put in the asker's
+  place. A stated value must read as one
   argument of the file's language (the syntactic layer parses it; `[...xs]` and `xs...` do): an
   elision an agent writes for "as it is" (`[...]`, `{...}`, `(...)`, `/* same */`: dots, brackets,
   space and comments only) is `<- ...`, so it keeps an old parameter as its calls passed it, said
   in the answer, and is refused for a new one; any other value that does not read is refused
-  before any edit, with a `Try:` that applies. Nothing is written into a call that does not
-  parse. A new parameter written without `<-` is
+  before any edit, saying so, its `Try:` the form with `<expression>`. Nothing is written into a
+  call that does not parse. A template string's substitutions (`${site}`) are code: their names
+  are read where the call is, so one a call does not see refuses as any unseen name does. A new parameter written without `<-` is
   its own name when the pack has a placeholder for its type. The answer says which calls got
   which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
   context.Context is in scope (below)`). Several addresses (`a, b`) change in one call, one
@@ -185,13 +187,16 @@ from the design below:
   it reads as a level and as a parameter's position both). A function around a call that passed
   nothing for the parameter is given it (same item, `"..."` for its own parameters), and that call
   passes it, only when what the call would pass means the same in every caller: the first
-  alternative stated, a constant (`"auto"`, no name but the language's globals), or the pack's
-  placeholder. A later alternative (`"a" else "b"`, a call taking `"b"`) never makes a function
-  threaded: it is passed as written, the function named. A function given the parameter passes it
-  only in its calls of the functions this change edits, never into another callee's parameter of
-  the name. An argument that reads an old parameter or any name the call sees (`twice int <-
-  n*2`, `<- ctx else c`) is passed as written, exactly as without `propagate`, and its function
-  keeps its parameters: threaded, its callers would read their own names for it. The new
+  alternative stated, a literal by the syntax tree (`syntactic.Literal`: a number, a string or
+  character with no substitution, a boolean, the language's null, a minus before a number), or
+  the pack's placeholder. Nothing else: no name (`this.tag`, `super.x()`, a constant, an enum
+  member), no call (`Date.now()`), no `new` (`new(int)` in a loop is a fresh value per call), no
+  composite, array or object literal, no template with a substitution. Such an argument is passed
+  as written, exactly as without `propagate`, and its function keeps its parameters, named "its
+  argument (…) is not a literal": threaded, its callers would mean their own. A later alternative
+  (`"a" else "b"`, a call taking `"b"`) never makes a function threaded either: it is passed as
+  written, the function named. A function given the parameter passes it only in its calls of the
+  functions this change edits, never into another callee's parameter of the name. The new
   parameter's name is the argument only in a function this call threaded; elsewhere a `reason`
   in scope (a package variable, a local, a parameter of the name) is not taken for it, and a
   function that already declares or reads the name is not given it (it would shadow or capture),
@@ -199,7 +204,11 @@ from the design below:
   parameters and body; a string, regular expression, comment or JSX text names nothing, a
   template's substitution and an object's shorthand do; a member after a dot does not), and the
   proof holds the uses, in the files edited, of every declaration named as a new parameter, so a
-  module variable whose read the parameter took over fails it. Kept too, each named with why in
+  module variable whose read the parameter took over fails it. The target's own body gets the same
+  reading: where it writes the new parameter's name as a value nothing in it declares (an
+  inherited field, an import, a package's or module's name, an outer function's local;
+  `syntactic.UndeclaredUse`), the change is refused before any edit, naming that use; the count of
+  the namesakes' uses stays as the second guard. Kept too, each named with why in
   the first answer (never capped): a function nothing in the workspace calls (its callers are
   outside: an exported function, a runtime's method by name), as the asker says up front with
   `uncalled`: `true` (MCP `uncalled=true`, CLI `--uncalled`; alone it is `propagate` one level)
@@ -209,10 +218,17 @@ from the design below:
   a change that reaches any is refused before any edit, asking: their count, the first names and
   the two calls; one that reaches none runs. Only the asker knows whether the workspace is an
   application or a library, and a question costs a turn where a half-done change cost several.
-  Kept whatever is asked: a method nothing in the workspace calls in a language whose types
-  implement interfaces without naming them (the pack's `implicitInterfaces`: Go, whose facts link
-  a method only to the interfaces of its package, its direct imports and the workspace), which
-  may implement one the facts do not hold; one whose family has a member outside
+  Kept whatever is asked: a method, called in the workspace or not, in a language whose types
+  implement interfaces without naming them (the pack's `implicitInterfaces`: Go, whose
+  `encoding/json`, `fmt` and others check `MarshalJSON`, `String`, `Error`, `ServeHTTP` only at run
+  time, and whose facts link a method only to the interfaces of its package, its direct imports
+  and the workspace), which may satisfy one the facts cannot rule out (plain functions thread as
+  ever); a function that takes a variable number of arguments (a parameter after the rest cannot
+  be passed); one whose body reads `arguments`, which counts what a call passes; one whose file
+  does not see a type of the new parameter as written (no type is written where it does not
+  resolve); one in a file whose calls no type checker binds (the pack's `looseCalls`: JavaScript,
+  where a call through an untyped value is not in the facts); one a call of which passes nothing
+  for an optional or defaulted parameter before the new one; one whose family has a member outside
   the workspace (an override of a library interface; a family threads only when every member is
   in it, all changed together), an entry
   point by the pack's `Entry` patterns (main, init, Test*) or an annotation from outside the
@@ -256,10 +272,20 @@ from the design below:
   left. A refusal keeps the list of the functions kept. The card and the `code` skill page say to
   change the parameters before editing the body, then use them: a body edited first does not
   build, and a workspace that does not build gives no exact facts.
+  The kept line tells those whose calls pass what was stated from those whose calls pass their
+  own (an argument passed as written, their own value); a refusal says what would be kept. A
+  refusal past the 1,000 functions offers a call that differs from the one refused: fewer levels,
+  or at the first level the change without threading, the callers then threaded in parts by
+  address lists, worded from what the asker set (`uncalled=true` alone included). Where a call sees
+  no name of the argument and threading was asked, the refusal says that a later alternative is
+  passed as written and threads nothing, and its `Try:` states the type's zero as the literal
+  that threads.
   The answer names every function threaded and kept and every edited file (grouped by
   directory past a screen); on the agent bench's ladder every direct caller of
   `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call. A function given the
-  parameter passes it where its body passed the placeholder.
+  parameter passes it in place of the placeholder only where the placeholder is, whole, the
+  argument of a call of a function this change changes, found by its syntax node: a string's
+  text, another function's argument and a function literal's calls are left as they are.
   The proof is the check build (every dependent package compiled, tests included, none run);
   `check` also runs the edited members' tests within 90 s, cancelled past it with what proves
   nothing said. A change of parameters may change behaviour, but no sound selection of the tests

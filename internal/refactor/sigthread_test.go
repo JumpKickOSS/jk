@@ -198,8 +198,8 @@ func C() { B(1, 5) }
 			refs:   []thRef{{symB, chRes, graph.RelCall, "func B", "Reserve", 0}, {symC, symB, graph.RelCall, "func C", "B", 0}},
 			params: []string{"...", "twice int <- n*2"}, levels: 1,
 			want: []string{`func B(n int, m int) { I.Reserve(m, m*2) }`, `func C() { B(1, 5) }`},
-			lines: []string{"shop.B (the argument there (n*2) reads what the call sees, so it is passed as written)",
-				"Left: 1 function that calls inv.Inv.Reserve passes a value of its own there, as written, and keeps its parameters: only an edit by hand gives it the new parameter."},
+			lines: []string{"Kept their parameters, their calls passing their own: shop.B (its argument (n*2) is not a literal, so it is passed as written)",
+				"Left: 1 function that calls inv.Inv.Reserve passes n*2 as written, which is no literal, and keeps its parameters: only an edit by hand gives it the new parameter."},
 			lacks: []string{"Threaded through"}},
 		{name: "a cycle of callers: each is threaded once, and threading ends",
 			src: `package shop
@@ -319,10 +319,10 @@ func TestSignatureTryApplies(t *testing.T) {
 		{"go", "Service.Append", []string{"...", "fn func() []int"}, `["...", "fn func() []int <- nil"]`, false},
 		{"go", "Service.Find", []string{"...", "k int"}, `["...", "k int <- 0"]`, false}, // k is near n: kept, not replaced by it
 		{"go", "Service.Find", []string{"...", "xs ...int"}, `["...", "xs ...int <- <expression>"]`, true},
-		// "x <- ..." for a new parameter: its calls passed nothing, so the dots stand for nothing;
-		// a type with the pack's placeholder is offered alone (each call's own value, else that).
-		{"go", "Service.Find", []string{"...", "ctx context.Context <- ..."}, `["...", "ctx context.Context"]`, false},
-		{"go", "Service.Find", []string{"...", "k int <- ..."}, `["...", "k int <- 0"]`, false},
+		// "x <- ..." for a new parameter: its calls passed nothing, so the dots stand for nothing,
+		// and no value is put in the asker's place: the form, with <expression> (third review).
+		{"go", "Service.Find", []string{"...", "ctx context.Context <- ..."}, `["...", "ctx context.Context <- <expression>"]`, true},
+		{"go", "Service.Find", []string{"...", "k int <- ..."}, `["...", "k int <- <expression>"]`, true},
 		{"java", "Store.hold(String,int)", []string{"...", `reason <- "auto"`}, `["...", "String reason <- \"auto\""]`, false},
 		{"java", "Store.hold(String,int)", []string{"...", "boolean force"}, `["...", "boolean force <- false"]`, false},
 		{"java", "Store.hold(String,int)", []string{"...", "n <- 1L"}, `["...", "long n <- 1L"]`, false},

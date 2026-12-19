@@ -267,8 +267,8 @@ new Plain().join(", ", "a", "b")
 		// The agent bench's ts1-signature (tks-base): "<- ..." was spliced into every call as written.
 		{name: "rest to an array: its argument written as the dots, what the calls passed", address: "Utils.build",
 			params: []string{"1", "alias: string[] <- ...", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
-		{name: "a new parameter's argument written as the dots: refused with its type's zero", address: "Utils.build", params: []string{"...", "n: number <- ..."},
-			refused: `Try: signature(address="Utils.build", params=["...", "n: number <- 0"])`},
+		{name: "a new parameter's argument written as the dots: refused with the form, no value in the asker's place", address: "Utils.build", params: []string{"...", "n: number <- ..."},
+			refused: `Try: signature(address="Utils.build", params=["...", "n: number <- <expression>"])`},
 		{name: "a name no call sees where the rest goes: the call offered reads the rest", address: "Utils.build",
 			params: []string{"1", "alias: string[] <- [arg]", "opts?: { j?: string }"},
 			refused: "The rest parameter alias's name stands for what a call passes there; \"alias: string[]\" keeps it as one list.\n" +
@@ -378,6 +378,10 @@ func TestSubstitute(t *testing.T) {
 	}
 	tests := []struct{ tmpl, want, why string }{
 		{"a", "x", ""},
+		// A template's substitution is code where the language has them; a Go raw string is text.
+		{"`${a}-a`", "`${x}-a`", ""},
+		{"`${b * 2}`", "`${(y + 1) * 2}`", ""},
+		{"`${`${a}`}`", "`${`${x}`}`", ""},
 		{"b", "y + 1", ""},
 		{"b * 2", "(y + 1) * 2", ""},
 		{"a.b", "x.b", ""},
@@ -390,9 +394,36 @@ func TestSubstitute(t *testing.T) {
 		{"[many]", "", "spreads a list into many"},
 	}
 	for _, tc := range tests {
-		got, why := substitute(tc.tmpl, vals)
+		got, why := substitute("a.ts", tc.tmpl, vals)
 		if got != tc.want || !strings.HasPrefix(why, tc.why) || (tc.why == "") != (why == "") {
 			t.Errorf("substitute(%q) = %q, %q; want %q, %q", tc.tmpl, got, why, tc.want, tc.why)
+		}
+	}
+	if got, _ := substitute("a.go", "`${a}`", vals); got != "`${a}`" {
+		t.Errorf("a Go raw string's text was substituted: %s", got)
+	}
+}
+
+// A template string's substitution reads names where the language has them (freeNamesIn); the
+// same text in a language without them is quoted text.
+func TestFreeNamesTemplates(t *testing.T) {
+	for _, tc := range []struct {
+		path, tmpl string
+		want       []string
+	}{
+		{"a.ts", "`${site}`", []string{"site"}},
+		{"a.ts", "`a ${x.y} ${`${z}`}`", []string{"x", "z"}},
+		{"a.ts", "`site`", nil},
+		{"a.ts", "{ shorten?: boolean }", []string{"boolean"}},
+		{"a.go", "`${site}`", nil},
+		{"A.java", "\"${site}\"", nil},
+	} {
+		var got []string
+		for _, n := range freeNamesIn(tc.path, tc.tmpl, nil) {
+			got = append(got, n.name)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("freeNamesIn(%s, %s) = %v, want %v", tc.path, tc.tmpl, got, tc.want)
 		}
 	}
 }

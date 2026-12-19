@@ -22,6 +22,17 @@ type planCache struct {
 	// threads: the change threads (propagate), so a round that edits nothing is not refused
 	// before the rounds after it (planThreaded).
 	threads bool
+	// asked is the call as the asker made it, which every Try: line carries.
+	asked sigAsked
+}
+
+// sigAsked is a change of parameters as asked: its address, and its propagate and uncalled as
+// given (0 and nil for not given).
+type sigAsked struct {
+	address  string
+	params   []string
+	levels   int
+	uncalled *bool
 }
 
 // sigSyntax is a file's parameter lists and calls at the offsets asked (syntactic.SignatureSyntax).
@@ -76,12 +87,9 @@ func (pc *planCache) fileImports(path string, src []byte) map[string]string {
 	return m
 }
 
-// clash is why the function whose name is at off in the file path cannot be given parameters
-// named names: its receiver, parameter list or body writes one already where a name means a value
-// (a parameter, a local, a package's, module's or class's name it reads; syntactic.FuncNames),
-// which the new parameter would shadow or take the place of; "" when none does. A function that
-// was not read is a clash too: nothing says the name is free there.
-func (pc *planCache) clash(path string, off int, names []string) string {
+// funcNames is syntactic.FuncNames of the function whose name is at off in the file path, read
+// once; nil when it was not read.
+func (pc *planCache) funcNames(path string, off int) map[string]bool {
 	key := path + "\x00" + strconv.Itoa(off)
 	fn, ok := pc.names[key]
 	if !ok {
@@ -90,6 +98,16 @@ func (pc *planCache) clash(path string, off int, names []string) string {
 		}
 		pc.names[key] = fn
 	}
+	return fn
+}
+
+// clash is why the function whose name is at off in the file path cannot be given parameters
+// named names: its receiver, parameter list or body writes one already where a name means a value
+// (a parameter, a local, a package's, module's or class's name it reads; syntactic.FuncNames),
+// which the new parameter would shadow or take the place of; "" when none does. A function that
+// was not read is a clash too: nothing says the name is free there.
+func (pc *planCache) clash(path string, off int, names []string) string {
+	fn := pc.funcNames(path, off)
 	if fn == nil {
 		return "it was not read, so nothing says the new parameter's name is free there"
 	}
@@ -99,6 +117,21 @@ func (pc *planCache) clash(path string, off int, names []string) string {
 		}
 	}
 	return ""
+}
+
+// variadic reports whether the function whose name is at off in the file path takes a variable
+// number of arguments (its last parameter a rest one); true when its list was not read.
+func (pc *planCache) variadic(path string, off int) bool {
+	src, err := pc.src(path)
+	if err != nil {
+		return true
+	}
+	lists, _, err := pc.signatureSyntax(path, src, []int{off}, nil)
+	if err != nil || len(lists) != 1 || !lists[0].Found {
+		return true
+	}
+	items := lists[0].Items
+	return len(items) > 0 && items[len(items)-1].Variadic
 }
 
 // declaresParam reports whether the function whose name is at off in the file path declares a

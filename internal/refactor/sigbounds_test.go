@@ -65,7 +65,7 @@ func TestSignatureThreadingBounds(t *testing.T) {
 	t.Run("past the bound", func(t *testing.T) {
 		tr, g := wideTree(t, maxThreaded+1, false, 100)
 		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, said(false), callform.MCP)
-		want := fmt.Sprintf("propagate=true threads the new parameter through more than the %d functions one call does: 0 through 0 levels, %d more at level 1.", maxThreaded, maxThreaded+1)
+		want := fmt.Sprintf("propagate=true threads the new parameter through more than the %d functions one call does: %d at level 1. Ask without threading", maxThreaded, maxThreaded+1)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("got %v, want %q", err, want)
 		}

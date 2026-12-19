@@ -386,6 +386,170 @@ func FuncNames(p string, src []byte, decl int) (names map[string]bool, ok bool) 
 	}
 }
 
+// UndeclaredUse is where the function declared at the name offset decl in the file p holding src
+// writes name as a value (as FuncNames reads them) that nothing in the function declares: no
+// parameter, receiver, local, nested function or pattern of the name, so the name is a field, an
+// import, a package's or module's, or an outer function's. at is the offset of the first such
+// use, found false when there is none (or the function declares the name anywhere in it); ok is
+// false when no function is declared there or the language is not read.
+func UndeclaredUse(p string, src []byte, decl int, name string) (at int, found, ok bool) {
+	switch l := sigLang(p); l {
+	case 0:
+		return 0, false, false
+	case langGo:
+		fset := token.NewFileSet()
+		f, _ := parser.ParseFile(fset, p, src, goParseMode)
+		if f == nil {
+			return 0, false, false
+		}
+		tf := fset.File(f.Pos())
+		for _, d := range f.Decls {
+			fd, isFn := d.(*ast.FuncDecl)
+			if !isFn || tf.Offset(fd.Name.Pos()) != decl {
+				continue
+			}
+			skip := map[*ast.Ident]bool{fd.Name: true}
+			declared := false
+			fields := func(fl *ast.FieldList) {
+				if fl == nil {
+					return
+				}
+				for _, fld := range fl.List {
+					for _, n := range fld.Names {
+						skip[n] = true
+						declared = declared || n.Name == name
+					}
+				}
+			}
+			declare := func(e ast.Expr) {
+				if id, isID := e.(*ast.Ident); isID {
+					skip[id] = true
+					declared = declared || id.Name == name
+				}
+			}
+			fields(fd.Recv)
+			fields(fd.Type.TypeParams)
+			fields(fd.Type.Params)
+			fields(fd.Type.Results)
+			ast.Inspect(fd, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.SelectorExpr:
+					skip[x.Sel] = true
+				case *ast.FuncLit:
+					fields(x.Type.Params)
+					fields(x.Type.Results)
+				case *ast.AssignStmt:
+					if x.Tok == token.DEFINE {
+						for _, e := range x.Lhs {
+							declare(e)
+						}
+					}
+				case *ast.RangeStmt:
+					if x.Tok == token.DEFINE {
+						declare(x.Key)
+						if x.Value != nil {
+							declare(x.Value)
+						}
+					}
+				case *ast.ValueSpec:
+					for _, id := range x.Names {
+						declare(id)
+					}
+				case *ast.TypeSpec:
+					declare(x.Name)
+				case *ast.LabeledStmt:
+					skip[x.Label] = true
+				case *ast.BranchStmt:
+					if x.Label != nil {
+						skip[x.Label] = true
+					}
+				}
+				return true
+			})
+			if declared {
+				return 0, false, true
+			}
+			first := -1
+			ast.Inspect(fd, func(n ast.Node) bool {
+				if id, isID := n.(*ast.Ident); isID && !skip[id] && id.Name == name && first < 0 {
+					first = tf.Offset(id.Pos())
+				}
+				return first < 0
+			})
+			return first, first >= 0, true
+		}
+		return 0, false, false
+	default:
+		tree, lang, release, err := parseFor(l, src)
+		if err != nil {
+			return 0, false, false
+		}
+		defer release()
+		r := &tsSig{src: src, lang: lang}
+		n := r.nameAt(tree.RootNode(), decl)
+		if n == nil || n.Parent() == nil {
+			return 0, false, false
+		}
+		fn := n.Parent()
+		valueKinds := setOf("identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern")
+		first := -1
+		stack := []*ts.Node{fn}
+		for len(stack) > 0 {
+			x := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for i := 0; i < x.NamedChildCount(); i++ {
+				c := x.NamedChild(i)
+				stack = append(stack, c)
+				if !valueKinds[r.typ(c)] || same(c, n) || r.text(c) != name {
+					continue
+				}
+				if l == langJava && (same(c, r.field(x, "field")) && r.typ(x) == "field_access" || same(c, r.field(x, "name")) && r.typ(x) == "method_invocation") {
+					continue
+				}
+				if r.declares(x, c) {
+					return 0, false, true
+				}
+				if first < 0 || int(c.StartByte()) < first {
+					first = int(c.StartByte())
+				}
+			}
+		}
+		return first, first >= 0, true
+	}
+}
+
+// declares reports whether the identifier c, a child of x, is a name x declares: a variable's,
+// a parameter's, a catch's or a loop's, a nested function's or class's, a name a pattern binds.
+func (r *tsSig) declares(x, c *ts.Node) bool {
+	is := func(field string) bool { return same(c, r.field(x, field)) }
+	switch r.typ(c) {
+	case "shorthand_property_identifier_pattern":
+		return true
+	}
+	switch r.typ(x) {
+	case "variable_declarator", "formal_parameter", "catch_formal_parameter", "enhanced_for_statement", "resource",
+		"function_declaration", "generator_function_declaration", "class_declaration", "local_class_declaration":
+		return is("name")
+	case "required_parameter", "optional_parameter":
+		return is("pattern")
+	case "arrow_function":
+		return is("parameter")
+	case "lambda_expression":
+		return is("parameters")
+	case "inferred_parameters", "array_pattern", "rest_pattern", "spread_parameter":
+		return true
+	case "assignment_pattern", "object_assignment_pattern":
+		return is("left")
+	case "pair_pattern":
+		return is("value")
+	case "for_in_statement":
+		return is("left") && r.field(x, "kind") != nil // for (x of xs) assigns an outer x
+	case "catch_clause":
+		return is("parameter")
+	}
+	return false
+}
+
 // funcName is the name offset of the function node fn: its own name, or the variable, field or
 // property it is the value of; -1 for an anonymous one.
 func (r *tsSig) funcName(fn *ts.Node) int {

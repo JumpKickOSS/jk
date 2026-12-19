@@ -226,8 +226,9 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	}
 }
 
-// A function given the new parameter passes it where its body passed the placeholder: the call a
-// change before wrote with the fallback is threaded by naming the function.
+// A function given the new parameter passes it in place of the placeholder only as the argument
+// of a call of a function this change changes (the third review of JK-KMJDM): Serve's call of
+// S.Find, which this change does not change, keeps context.TODO() as written.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
 	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, said(false), callform.MCP)
@@ -235,10 +236,10 @@ func TestSignatureThreadsThePlaceholder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := sigApplied(t, tr.root, p)["api/api.go"]
-	if !strings.Contains(got, "func Serve(ctx context.Context, st *model.Step) error { return S.Find(ctx, st) }") {
+	if !strings.Contains(got, "func Serve(ctx context.Context, st *model.Step) error { return S.Find(context.TODO(), st) }") {
 		t.Errorf("api.go:\n%s", got)
 	}
-	if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, "Passing the new parameter in place of context.TODO() in the functions given it: api/api.go:"+strconv.Itoa(lineOf(wpAPISrc, "func Serve"))) {
+	if out := strings.Join(p.summaryLines(nil), "\n"); strings.Contains(out, "Passing the new parameter in place of") {
 		t.Errorf("answer:\n%s", out)
 	}
 }
@@ -453,8 +454,8 @@ func TestSignatureThreadsLevels(t *testing.T) {
 		// call takes the later "auto", is not threaded either.
 		{name: "the parameter's own name stated first: a call seeing one passes it; a later alternative is passed as written, never threaded", params: []string{"...", `reason string <- reason else "auto"`}, levels: 1,
 			want: []string{`func A(n int) { I.Reserve(n, "auto") }`, `func B(n int) { A(n) }`, `func Run(reason string) { I.Reserve(2, reason) }`},
-			lines: []string{"shop.Run (the argument there (reason) reads what the call sees, so it is passed as written)",
-				`shop.A (the argument there ("auto") is a later alternative, passed as written)`}},
+			lines: []string{"shop.Run (its argument (reason) is not a literal, so it is passed as written)",
+				`shop.A (its argument ("auto") is a later alternative, passed as written)`}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

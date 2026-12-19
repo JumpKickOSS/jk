@@ -511,10 +511,14 @@ type RefactorRules struct {
 	// signature refactoring): its syntactic tier reads their parameter and argument lists.
 	Signatures bool `json:"signatures,omitempty"`
 	// ImplicitInterfaces says a type implements an interface by its methods alone, naming none,
-	// and the facts link a method only to the interfaces its package can see (one of a package
-	// its file does not import is not): a method nothing in the workspace calls may implement one
-	// they do not hold, so a change of parameters never gives it a new one as uncalled.
+	// and may be checked against one only at run time (a type assertion, a library's reflection):
+	// the facts do not show a method implements none, so a change of parameters threads no new
+	// parameter through a method.
 	ImplicitInterfaces bool `json:"implicitInterfaces,omitempty"`
+	// LooseCalls are the file name endings (".x") of the language's sources whose calls no type
+	// checker binds: a call made there through a value of no known type is not in the facts, so a
+	// change of parameters threads no new parameter through a function declared in one.
+	LooseCalls []string `json:"looseCalls,omitempty"`
 	// Placeholders are the values a change of parameters passes for a new parameter of a type at
 	// a call whose caller has no value of that type in scope: what the call did before, the
 	// parameter not yet threaded through its caller.

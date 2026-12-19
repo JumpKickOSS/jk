@@ -201,8 +201,11 @@ var tsRefactor = &protocol.RefactorRules{
 	Comments:      []string{"//", "/*", "*"},
 	UsesSpellName: true,
 	Signatures:    true,
-	FileMoves:     &protocol.RefactorFileMoves{Edits: true, Directories: true},
-	Proves:        true,
+	// A JavaScript file's calls through a value of no known type (any, an untyped parameter) are
+	// bound by no checker, and the facts do not say every call of a function there is known.
+	LooseCalls: []string{".js", ".jsx", ".mjs", ".cjs"},
+	FileMoves:  &protocol.RefactorFileMoves{Edits: true, Directories: true},
+	Proves:     true,
 }
 
 // tsCheckSpec is the host's request for a check.

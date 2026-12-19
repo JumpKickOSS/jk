@@ -28,6 +28,7 @@ type sigParams struct {
 	address string
 	ask     string            // the address as asked, for the call a refusal offers
 	form    callform.Form     // how a refusal says the call to make instead
+	asked   sigAsked          // the call as asked: its propagate and uncalled go in every Try:
 	path    string            // the primary declaration's file
 	items   []syntactic.Param // the primary declaration's
 	texts   []string          // each one's text
@@ -127,7 +128,8 @@ func (o *sigParams) declared() string {
 }
 
 // try is the call that asks again with params' item at replaced by with (left out when with is
-// empty), in the asking channel's form: what a refusal of that item offers to copy.
+// empty), in the asking channel's form, with propagate and uncalled as the asker gave them: what
+// a refusal of that item offers to copy.
 func (o *sigParams) try(params []string, at int, with ...string) string {
 	fixed := slices.Concat(params[:at:at], with, params[at+1:])
 	if len(fixed) == 0 {
@@ -137,7 +139,7 @@ func (o *sigParams) try(params []string, at int, with ...string) string {
 	if address == "" {
 		address = o.address
 	}
-	return o.form.Signature(address, fixed)
+	return o.form.SignatureThreaded(address, fixed, o.asked.levels, o.asked.uncalled)
 }
 
 // rest is the old rest parameter (the one taking the rest of the arguments) when it has a name
@@ -166,7 +168,7 @@ func (o *sigParams) unusedRest(params []string) int {
 			return -1
 		case !has && (decl == strconv.Itoa(r+1) || decl == o.names[r] || o.index(decl) < 0 && strings.Contains(decl, o.names[r])):
 			return -1
-		case has && slices.ContainsFunc(freeNames(arg, nil), func(f freeName) bool { return f.name == o.names[r] }):
+		case has && slices.ContainsFunc(freeNamesIn(o.path, arg, nil), func(f freeName) bool { return f.name == o.names[r] }):
 			return -1
 		}
 	}
@@ -428,9 +430,10 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 				}
 				fix := decl
 				if !o.isOld(decl) {
-					fix = decl + sigSpecSep + o.valueFor(decl)
+					// Never a value in the asker's place: only the asker knows what was meant.
+					fix = decl + sigSpecSep + unknownArg
 				}
-				return nil, refuse("Nothing was edited: %q does not read as one expression in %s, and a stated argument is written into every call as it is.\nTry: %s",
+				return nil, refuse("Nothing was edited: %q does not read as one expression in %s, and a stated argument is written into every call as it is: write one expression there.\nTry: %s",
 					a, o.path, o.try(params, at, fix))
 			}
 		}
@@ -479,10 +482,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 				// A new parameter's calls passed nothing for it: the dots stand for nothing. What
 				// is offered: its declaration alone where the pack has a value for its type (each
 				// call passes its caller's own, else that one), else its zero.
-				fix := decl
-				if fallback(d) == "" || d.Name == "" {
-					fix = decl + sigSpecSep + o.zero(d)
-				}
+				fix := decl + sigSpecSep + unknownArg // what only the asker can say
 				elided := sigRest
 				if it.elided != "" {
 					elided = it.elided
@@ -562,7 +562,7 @@ func (o *sigParams) declaredAlready(it *sigItem, k int, params []string) error {
 		return nil
 	}
 	for _, a := range it.alts {
-		if slices.ContainsFunc(freeNames(a, nil), func(f freeName) bool { return f.name == it.d.Name }) {
+		if slices.ContainsFunc(freeNamesIn(o.path, a, nil), func(f freeName) bool { return f.name == it.d.Name }) {
 			return nil
 		}
 	}
@@ -677,37 +677,38 @@ type freeName struct {
 // freeNames is the names tmpl reads that are not in olds: each word outside quotes, not a member
 // after a dot, not a key before a colon, not part of a number.
 func freeNames(tmpl string, olds map[string]bool) []freeName {
+	return freeNamesOf(tmpl, codeMask(tmpl, false), olds)
+}
+
+// freeNamesIn is freeNames in the language of the file path, where a template string's
+// substitutions (syntactic.Substitutes) are code whose names are read.
+func freeNamesIn(path, tmpl string, olds map[string]bool) []freeName {
+	return freeNamesOf(tmpl, codeMask(tmpl, syntactic.Substitutes(path)), olds)
+}
+
+func freeNamesOf(tmpl, code string, olds map[string]bool) []freeName {
 	var out []freeName
 	seen := map[string]bool{}
-	for i := 0; i < len(tmpl); {
-		c := tmpl[i]
+	for i := 0; i < len(code); {
+		c := code[i]
 		switch {
-		case c == '"' || c == '\'' || c == '`':
-			j := i + 1
-			for j < len(tmpl) && tmpl[j] != c {
-				if tmpl[j] == '\\' {
-					j++
-				}
-				j++
-			}
-			i = min(j+1, len(tmpl))
 		case c >= '0' && c <= '9':
-			for i < len(tmpl) && (isWordByte(tmpl[i]) || tmpl[i] == '.') {
+			for i < len(code) && (isWordByte(code[i]) || code[i] == '.') {
 				i++
 			}
 		case isWordStart(c):
 			j := i + 1
-			for j < len(tmpl) && isWordByte(tmpl[j]) {
+			for j < len(code) && isWordByte(code[j]) {
 				j++
 			}
-			word := tmpl[i:j]
-			before := strings.TrimRight(tmpl[:i], " \t")
-			after := strings.TrimLeft(tmpl[j:], " \t")
+			word := code[i:j]
+			before := strings.TrimRight(code[:i], " \t")
+			after := strings.TrimLeft(code[j:], " \t")
 			member := strings.HasSuffix(before, ".") && !strings.HasSuffix(before, "...") || strings.HasSuffix(before, "?.")
-			key := strings.HasPrefix(after, ":") && !strings.HasPrefix(after, ":=") && !strings.HasSuffix(before, "?")
+			key := (strings.HasPrefix(after, ":") || strings.HasPrefix(after, "?:")) && !strings.HasPrefix(after, ":=") && !strings.HasSuffix(before, "?")
 			if !member && !key && !olds[word] && !seen[word] {
 				seen[word] = true
-				out = append(out, freeName{word, strings.HasPrefix(tmpl[j:], ".")})
+				out = append(out, freeName{word, strings.HasPrefix(code[j:], ".")})
 			}
 			i = j
 		default:
@@ -715,6 +716,63 @@ func freeNames(tmpl string, olds map[string]bool) []freeName {
 		}
 	}
 	return out
+}
+
+// codeMask is s with every quoted string's text and quotes blanked (the same length, so a word's
+// place is the same in both), and, where subs, a template string's substitutions (${...}) left as
+// the code they are.
+func codeMask(s string, subs bool) string {
+	b := []byte(s)
+	var scan func(i int, closer byte) int
+	scan = func(i int, closer byte) int {
+		depth := 0
+		for i < len(s) {
+			c := s[i]
+			switch {
+			case closer != 0 && c == closer && depth == 0:
+				return i
+			case c == '{':
+				depth++
+				i++
+			case c == '}':
+				depth--
+				i++
+			case c == '"' || c == '\'' || c == '`':
+				b[i] = ' '
+				i++
+				for i < len(s) && s[i] != c {
+					switch {
+					case s[i] == '\\':
+						b[i] = ' '
+						i++
+						if i < len(s) {
+							b[i] = ' '
+							i++
+						}
+					case c == '`' && subs && s[i] == '$' && i+1 < len(s) && s[i+1] == '{':
+						b[i], b[i+1] = ' ', ' '
+						i = scan(i+2, '}')
+						if i < len(s) {
+							b[i] = ' '
+							i++
+						}
+					default:
+						b[i] = ' '
+						i++
+					}
+				}
+				if i < len(s) {
+					b[i] = ' '
+					i++
+				}
+			default:
+				i++
+			}
+		}
+		return i
+	}
+	scan(0, 0)
+	return string(b)
 }
 
 // sigScope answers what a file's code can name: its own names, its package's other files' (in a

@@ -265,6 +265,12 @@ func ArgExpr(p, text string) (bool, error) {
 // argOfCall reports whether text, written between head (ending in a call's name and its opening
 // parenthesis) and tail, parses whole as that call's one argument.
 func argOfCall(l language, head, text, tail string) (bool, error) {
+	return withArg(l, head, text, tail, func(*tsSig, *ts.Node) bool { return true })
+}
+
+// withArg is is(the argument node) where text, written between head and tail, parses whole as
+// the call's one argument; false where it does not.
+func withArg(l language, head, text, tail string, is func(r *tsSig, arg *ts.Node) bool) (bool, error) {
 	src := []byte(head + text + tail)
 	tree, lang, release, err := parseFor(l, src)
 	if err != nil {
@@ -292,7 +298,10 @@ func argOfCall(l language, head, text, tail string) (bool, error) {
 			n++
 		}
 	}
-	return n == 1 && int(arg.StartByte()) == len(head) && int(arg.EndByte()) == len(head)+len(text), nil
+	if n != 1 || int(arg.StartByte()) != len(head) || int(arg.EndByte()) != len(head)+len(text) {
+		return false, nil
+	}
+	return is(r, arg), nil
 }
 
 // paramNameRE is a parameter's name in every language the declaration forms below are of.

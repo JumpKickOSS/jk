@@ -144,6 +144,97 @@ func TestTopNamesAndFuncBody(t *testing.T) {
 // FuncNames reads names from the syntax tree: a regular expression or a string holding a quote
 // hides none, a template's substitution and an object's shorthand read one, a member after a dot
 // does not, and a Go receiver is one of the function's names (JK-KMJDM, the second review).
+func TestLiteral(t *testing.T) {
+	for _, tc := range []struct {
+		path, text string
+		want       bool
+	}{
+		{"a.ts", `"auto"`, true},
+		{"a.ts", `'auto'`, true},
+		{"a.ts", "`auto`", true},
+		{"a.ts", "`${site}`", false},
+		{"a.ts", "42", true},
+		{"a.ts", "-1.5", true},
+		{"a.ts", "true", true},
+		{"a.ts", "null", true},
+		{"a.ts", "undefined", true},
+		{"a.ts", "this.tag", false},
+		{"a.ts", "super.x()", false},
+		{"a.ts", "arguments", false},
+		{"a.ts", "[]", false},
+		{"a.ts", "{}", false},
+		{"a.ts", "Date.now()", false},
+		{"a.ts", "Kind.A", false},
+		{"a.ts", "LIMIT", false},
+		{"a.ts", "-x", false},
+		{"a.ts", `"a", "b"`, false},
+		{"a.js", `"auto"`, true},
+		{"A.java", `"auto"`, true},
+		{"A.java", `'c'`, true},
+		{"A.java", "-3L", true},
+		{"A.java", "null", true},
+		{"A.java", "false", true},
+		{"A.java", "this.name", false},
+		{"A.java", "new Object()", false},
+		{"A.java", "super.toString()", false},
+		{"A.java", "Kind.A", false},
+		{"a.go", `"auto"`, true},
+		{"a.go", "`raw ${x}`", true},
+		{"a.go", "'c'", true},
+		{"a.go", "-7", true},
+		{"a.go", "nil", true},
+		{"a.go", "new(int)", false},
+		{"a.go", "map[int]bool{}", false},
+		{"a.go", "struct{}{}", false},
+		{"a.go", "func() {}", false},
+		{"a.go", "time.Now()", false},
+		{"a.go", `-"x"`, false},
+		{"a.py", `"auto"`, false},
+	} {
+		if got := Literal(tc.path, tc.text); got != tc.want {
+			t.Errorf("Literal(%s, %s) = %v, want %v", tc.path, tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestUndeclaredUse(t *testing.T) {
+	for _, tc := range []struct {
+		path, src, fn, name string
+		use                 string // the text the first undeclared use starts, "" for none
+	}{
+		{"A.java", "class A extends B {\n  void reserve(int n) { log(reason); }\n}\n", "reserve", "reason", "reason); }"},
+		{"A.java", "class A {\n  void reserve(int n) { String reason = \"x\"; log(reason); }\n}\n", "reserve", "reason", ""},
+		{"A.java", "class A {\n  void reserve(int n) { this.reason = 1; }\n}\n", "reserve", "reason", ""},
+		{"A.java", "class A {\n  void reserve(int n) { for (String reason : xs) { log(reason); } }\n}\n", "reserve", "reason", ""},
+		{"A.java", "class A {\n  void reserve(int n) { xs.forEach(reason -> log(reason)); }\n}\n", "reserve", "reason", ""},
+		{"a.ts", "import { reason } from \"./r\"\nfunction reserve(n: number) { log(reason) }\n", "reserve", "reason", "reason) }"},
+		{"a.ts", "function reserve(n: number) { const reason = 1; log(reason) }\n", "reserve", "reason", ""},
+		{"a.ts", "function reserve(n: number) { const { reason } = o; log(reason) }\n", "reserve", "reason", ""},
+		{"a.ts", "function reserve(n: number) { for (reason of xs) log(reason) }\n", "reserve", "reason", "reason of"},
+		{"a.ts", "function reserve(n: number) { for (const reason of xs) log(reason) }\n", "reserve", "reason", ""},
+		{"a.ts", "function reserve(n: number) { log(`${reason}`) }\n", "reserve", "reason", "reason}"},
+		{"a.ts", "function reserve(n: number) { log(\"reason\"); this.reason = 2 }\n", "reserve", "reason", ""},
+		{"a.go", "package a\n\nvar reason = 1\n\nfunc Reserve(n int) { log(reason) }\n", "Reserve", "reason", "reason) }"},
+		{"a.go", "package a\n\nfunc Reserve(n int) { reason := 1; log(reason) }\n", "Reserve", "reason", ""},
+		{"a.go", "package a\n\nfunc (reason S) Reserve(n int) { log(reason) }\n", "Reserve", "reason", ""},
+		{"a.go", "package a\n\nfunc Reserve(n int) { x.reason = 1; log(\"reason\") }\n", "Reserve", "reason", ""},
+	} {
+		off := strings.Index(tc.src, tc.fn+"(")
+		at, found, ok := UndeclaredUse(tc.path, []byte(tc.src), off, tc.name)
+		if !ok {
+			t.Errorf("UndeclaredUse(%s) in %q: not read", tc.fn, tc.src)
+			continue
+		}
+		want := -1
+		if tc.use != "" {
+			want = strings.Index(tc.src, tc.use)
+		}
+		if found != (want >= 0) || found && at != want {
+			t.Errorf("UndeclaredUse(%s, %s) in %q = %d %v, want %d", tc.fn, tc.name, tc.src, at, found, want)
+		}
+	}
+}
+
 func TestFuncNames(t *testing.T) {
 	for _, tc := range []struct {
 		path, src, fn, name string
