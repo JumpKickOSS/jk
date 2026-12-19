@@ -252,6 +252,15 @@ func (ps *Pools) Workers() (idle, busy int) {
 	return idle, busy
 }
 
+// Waiting is how many runs wait for a worker's slot, or for room to start one, across the pools.
+func (ps *Pools) Waiting() int {
+	n := 0
+	for _, p := range ps.all() {
+		n += p.Waiting()
+	}
+	return n
+}
+
 // WorkerRSS is the resident memory of the live workers as they last reported it.
 func (ps *Pools) WorkerRSS() int64 {
 	var n int64

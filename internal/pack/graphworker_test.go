@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -78,6 +79,74 @@ func TestExactPassRunsOnTheBuildsWorker(t *testing.T) {
 	if pids[0] == "" || pids[0] != pids[1] {
 		t.Fatalf("passes ran in processes %q, want one warm process", pids)
 	}
+}
+
+// A question asked of a workspace-scoped pool (a refactoring's proof) while the graph's pass holds
+// the one slot its process was offered (a small machine's) waits for that slot: no second process
+// starts, and the answer comes from the process that answered the pass, warm from it, as it would
+// with the slot free (JK-F7AR6: a cold second TypeScript host said less than the warm one).
+func TestExactAskDuringAPassWaitsForTheWorkspaceProcess(t *testing.T) {
+	pools := NewPools()
+	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Pools = pools }),
+		withEnv("JK_TOY_GRAPH_WORKER=1", "JK_TOY_SCOPE=workspace", "JK_TOY_CONCURRENCY=1"))
+	w.member("lib", "toy", `{}`, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	gate := filepath.Join(t.TempDir(), "gate")
+	type answer struct {
+		r   protocol.ExtractResult
+		err error
+	}
+	pass, ask := make(chan answer, 1), make(chan answer, 1)
+	go func() {
+		r, err := w.extract(ctx, "lib", "hold:"+gate)
+		pass <- answer{r, err}
+	}()
+	// The pass is running on the worker, holding its one slot.
+	for !exists(gate + ".held") {
+		select {
+		case a := <-pass:
+			t.Fatalf("the pass ended before its gate: %v", a.err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	go func() {
+		r, err := w.extract(ctx, "lib", "lib/a")
+		ask <- answer{r, err}
+	}()
+	// The question waits for the slot, then the pass goes on.
+	for pools.Waiting() == 0 {
+		select {
+		case a := <-ask:
+			info, _ := extractDiag(t, a.r)
+			t.Fatalf("the question did not wait for the pass's process: answered %q (%v)", info, a.err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, a := <-pass, <-ask
+	if p.err != nil || a.err != nil {
+		t.Fatalf("pass: %v; question: %v", p.err, a.err)
+	}
+	pi, _ := extractDiag(t, p.r)
+	ai, _ := extractDiag(t, a.r)
+	if field(pi, "pid") == "" || field(pi, "pid") != field(ai, "pid") || field(ai, "before") != "1" {
+		t.Fatalf("pass answered %q, question %q: want the question from the pass's process, after it", pi, ai)
+	}
+	if idle, busy := pools.Workers(); idle+busy != 1 {
+		t.Fatalf("%d workers, want the workspace's one", idle+busy)
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // A worker the pass starts reserves the pack's estimate for the files asked (reserveBytes plus

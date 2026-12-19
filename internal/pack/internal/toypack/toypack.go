@@ -45,6 +45,7 @@
 //	JK_TOY_NO_FACTS    1: a compile of a member with graph facts writes none (its output is optional)
 //	JK_TOY_STACK_ARG   an argument the toyc worker's launch adds after its own -toy.stack=1m
 //	                   (as a person's added argument would: -toy.stack=2m)
+//	JK_TOY_CONCURRENCY the toyc pool's concurrency (default 2)
 package toypack
 
 import (
@@ -62,6 +63,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/packsdk"
@@ -233,7 +235,7 @@ func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
 	toyc := protocol.WorkerLaunch{
 		Pool: "toyc", Argv: toycArgv(o),
 		Env:    map[string]string{"JK_TOY_ROLE": "worker", "JK_TOY_PACK": p, "JK_TOY_MIB": "${memoryMiB}"},
-		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}, Limits: toyLimits}}, Concurrency: 2, Reuse: "warm",
+		Memory: protocol.MemorySpec{DefaultBytes: 64 << 20, OutOfMemory: &protocol.OutOfMemory{Lines: []string{outOfMemoryLine}, Limits: toyLimits}}, Concurrency: toyConcurrency(), Reuse: "warm",
 		Toolchain: os.Getenv("JK_TOY_WORKER_TOOLCHAIN"), // a kind: the pool runs on an install of it
 		Scope:     os.Getenv("JK_TOY_SCOPE"),            // "workspace": a process per workspace
 	}
@@ -244,6 +246,17 @@ func toyWorkers(o Options, p string) []protocol.WorkerLaunch {
 	toyd := toyc
 	toyd.Pool = "toyd"
 	return []protocol.WorkerLaunch{toyc, toyd}
+}
+
+// extracted counts the passes this process answered (extract's before=).
+var extracted atomic.Int64
+
+// toyConcurrency is the toyc pool's concurrency: JK_TOY_CONCURRENCY, default 2.
+func toyConcurrency() int {
+	if n, err := strconv.Atoi(os.Getenv("JK_TOY_CONCURRENCY")); err == nil && n > 0 {
+		return n
+	}
+	return 2
 }
 
 // Descriptor is the toy host's pack/describe answer.
@@ -274,9 +287,11 @@ func graphDecl() *protocol.GraphSupport {
 }
 
 // extract is the toy worker's exact pass: no fragments, one info diagnostic saying where it ran
-// ("pid=<pid> budget=<MiB> cwd=<dir> member=<m> files=<n>"). A first file "needs:<MiB>" dies of
-// memory on a worker given less; "crash-once" dies the first time (as the execution's op);
-// "sleep" waits to be cancelled; "fragments:<n>:<KiB>" answers n fragments of about KiB each.
+// ("pid=<pid> budget=<MiB> cwd=<dir> member=<m> files=<n> before=<passes>", before the passes
+// this process answered earlier: what a warm program would know). A first file "needs:<MiB>" dies
+// of memory on a worker given less; "crash-once" dies the first time (as the execution's op);
+// "sleep" waits to be cancelled; "hold:<gate>" writes <gate>.held, then answers once <gate>
+// exists; "fragments:<n>:<KiB>" answers n fragments of about KiB each.
 func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
 	first := p.Files[0]
 	if n, ok := strings.CutPrefix(first, "needs:"); ok && !o.InProcess {
@@ -298,7 +313,25 @@ func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p
 		<-ctx.Done()
 		return protocol.ExtractResult{}, ctx.Err()
 	}
-	msg := fmt.Sprintf("pid=%d budget=%d cwd=%s member=%s files=%d", os.Getpid(), hello.MemoryBudgetBytes>>20, p.Cwd, p.Member, len(p.Files))
+	if gate, ok := strings.CutPrefix(first, "hold:"); ok {
+		if err := os.WriteFile(gate+".held", nil, 0o644); err != nil {
+			return protocol.ExtractResult{}, err
+		}
+		tick := time.NewTicker(5 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(gate); err == nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return protocol.ExtractResult{}, ctx.Err()
+			case <-tick.C:
+			}
+		}
+	}
+	before := extracted.Add(1) - 1
+	msg := fmt.Sprintf("pid=%d budget=%d cwd=%s member=%s files=%d before=%d", os.Getpid(), hello.MemoryBudgetBytes>>20, p.Cwd, p.Member, len(p.Files), before)
 	res := protocol.ExtractResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityInfo, Code: "toy:extract", Message: msg}}}
 	if spec, ok := strings.CutPrefix(first, "fragments:"); ok {
 		// "fragments:<n>:<KiB>": n fragments of about KiB each, {"unit":"<i>","pad":"…"}.
@@ -803,7 +836,7 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 		}
 	}()
 	return packsdk.ServeWorker(sctx, rwc, packsdk.Worker{
-		MaxConcurrency: 2, Runtime: "toy",
+		MaxConcurrency: toyConcurrency(), Runtime: "toy",
 		Hello: func(_ context.Context, p protocol.WorkerHelloParams) error { hello = p; return nil },
 		Extract: func(ctx context.Context, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
 			return extract(ctx, o, hello, p)

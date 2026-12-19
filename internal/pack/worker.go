@@ -563,6 +563,10 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 	offer := func(running int64) (proc.Offer, bool) {
 		var ok bool
 		offered, ok = offerFor(launch, declared, m.cfg.Leases.SlotCap(), budget, running, m.cfg.Leases.CapacityBytes(), need, m.cfg.HostMemory())
+		// A workspace's warm state is one process's: an execution waits for its slot rather than
+		// start a second process, which would answer from a cold program (a proof asked while
+		// the graph's pass holds the one slot a small machine offered).
+		offered.Alone = launch.Scope == protocol.ScopeWorkspace
 		return offered, ok
 	}
 	return pool.TakeShared(ctx, identity, size, offer, func(ctx context.Context) (*worker, error) {

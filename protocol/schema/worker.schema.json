@@ -19,7 +19,7 @@
         },
         "scope": {
           "enum": ["workspace"],
-          "description": "A worker serves one workspace only: its processes are keyed by the workspace too, and what jkd learns of their memory is the workspace's. Absent: one process for every workspace whose actions run on the pool."
+          "description": "A worker serves one workspace only: its processes are keyed by the workspace too, and what jkd learns of their memory is the workspace's. The workspace has one process of the pool: an execution that finds its slots taken waits for one rather than start a second, cold process. Absent: one process for every workspace whose actions run on the pool."
         },
         "servedBy": {
           "enum": ["host"],

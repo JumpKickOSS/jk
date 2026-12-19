@@ -125,7 +125,9 @@ Workers are the daemon's: one process per pool, toolchain identity and launch se
 workspace. A pool with `scope: "workspace"` is keyed by the workspace too, and what jkd learns of
 its memory is the workspace's: for a runtime whose warm state is one workspace's program (a
 TypeScript checker), where sharing would only add eviction and let one workspace's crash cost
-another's.
+another's. The workspace has one process of such a pool: an execution or a pass that finds its
+slots taken waits for one rather than start a second process, which would answer from a cold
+program.
 
 `concurrency` is the most executions one worker may run at once. jkd offers a new worker at most
 that many, no more than its run slots, and fewer when the pool's memory budget (`JK_WORKER_MEMORY`,

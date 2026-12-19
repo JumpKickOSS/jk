@@ -68,6 +68,7 @@ type Pool[W PoolWorker] struct {
 	closed  bool
 	wake    chan struct{}
 	freed   chan struct{} // closed and replaced when a slot or room frees up
+	waiting int           // runs waiting on freed for a slot or room
 	// yielded holds workers asked to yield (Resident) before their entry was up: a lease ledger
 	// may ask while start is still running, and asks once.
 	yielded map[any]bool
@@ -132,6 +133,10 @@ func (p *Pool[W]) Take(ctx context.Context, identity string, size int64, start f
 type Offer struct {
 	Slots int
 	Size  int64
+	// Alone says the identity runs in one process: while a live worker of it that fits the run
+	// and takes runs is up, the run waits for one of its slots rather than start a second, whose
+	// warm state would start cold.
+	Alone bool
 }
 
 // TakeShared hands out a slot of a worker of identity whose size fits want: the busiest that has
@@ -139,8 +144,9 @@ type Offer struct {
 // offer, called with the bytes the pool's live workers hold (Size summed), says how the new one
 // starts; false means there is no room for one now, and the run waits for a slot of a worker of
 // its identity to free up (it starts one anyway when the identity has none, so a build always
-// makes progress). The worker may accept fewer slots than offered (SlottedWorker). Under a
-// negative Linger every run gets a worker of its own.
+// makes progress). An offer that says Alone waits the same way while a worker of the identity that
+// fits the run is up and not retiring, whatever room there is. The worker may accept fewer slots
+// than offered (SlottedWorker). Under a negative Linger every run gets a worker of its own.
 func (p *Pool[W]) TakeShared(ctx context.Context, identity string, want int64, offer func(running int64) (Offer, bool), start func(context.Context) (W, error)) (*Lease[W], error) {
 	for {
 		p.mu.Lock()
@@ -152,16 +158,22 @@ func (p *Pool[W]) TakeShared(ctx context.Context, identity string, want int64, o
 		e := p.pick(identity, want)
 		if e == nil {
 			o, ok := offer(p.running())
-			if !ok && p.has(identity) {
+			if !ok && p.has(identity) || o.Alone && p.cfg.Linger >= 0 && p.serves(identity, want) {
 				freed := p.freed
+				p.waiting++
 				p.mu.Unlock()
 				closeAll(dead)
 				select {
 				case <-freed:
-					continue
 				case <-ctx.Done():
+				}
+				p.mu.Lock()
+				p.waiting--
+				p.mu.Unlock()
+				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
+				continue
 			}
 			slots := max(1, o.Slots)
 			if p.cfg.Linger < 0 {
@@ -226,6 +238,17 @@ func (p *Pool[W]) running() int64 {
 func (p *Pool[W]) has(identity string) bool {
 	for _, e := range p.workers {
 		if !e.closed && e.identity == identity {
+			return true
+		}
+	}
+	return false
+}
+
+// serves reports whether a live worker of identity that fits size takes runs: one whose slot a
+// run of that size may wait for. Called with p.mu held.
+func (p *Pool[W]) serves(identity string, size int64) bool {
+	for _, e := range p.workers {
+		if !e.closed && !e.retire && e.identity == identity && Fits(e.size, size) {
 			return true
 		}
 	}
@@ -590,6 +613,13 @@ func (p *Pool[W]) Idle() int {
 		}
 	}
 	return n
+}
+
+// Waiting is how many runs wait for a slot of a worker, or for room to start one.
+func (p *Pool[W]) Waiting() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.waiting
 }
 
 // Busy is how many workers run something or are starting.

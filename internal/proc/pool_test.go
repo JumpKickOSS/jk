@@ -352,6 +352,75 @@ func TestTakeSharedWaitsForRoomWhenTheOfferHasNone(t *testing.T) {
 	d.Done(true)
 }
 
+// An offer that says Alone (a workspace's one process) never starts a second worker of the
+// identity while one that fits takes runs: the run waits for its slot, room or not, and takes it
+// when it frees. One that does not fit the run, or retires, does not hold it back.
+func TestTakeSharedAloneWaitsForTheOneWorker(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		first  int64 // the size the first run started its worker at
+		retire bool  // the first lease is asked to retire before the second run comes
+		want   int64
+		starts int // workers started in all
+	}{
+		{"its slot taken: the run waits for it", GiB, false, GiB, 1},
+		{"too small for the run: a larger one starts", GiB, false, 2 * GiB, 2},
+		{"retiring: another starts", GiB, true, GiB, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
+			s := &gatedStarter{accept: 1}
+			alone := func(size int64) func(int64) (Offer, bool) {
+				return func(int64) (Offer, bool) { return Offer{Slots: 1, Size: size, Alone: true}, true }
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			a, err := p.TakeShared(ctx, "ws", c.first, alone(c.first), s.start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.retire {
+				a.Retire()
+			}
+			got := make(chan *Lease[*slottedWorker], 1)
+			go func() {
+				l, err := p.TakeShared(ctx, "ws", c.want, alone(c.want), s.start)
+				if err != nil {
+					t.Error(err)
+				}
+				got <- l
+			}()
+			var b *Lease[*slottedWorker]
+			if c.starts == 1 {
+				// It waits: held there until the first run gives its slot back.
+				for p.Waiting() == 0 {
+					select {
+					case b = <-got:
+						t.Fatalf("the run did not wait: worker %d of %d started", b.Worker().id, s.count())
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					case <-time.After(time.Millisecond):
+					}
+				}
+				a.Done(true)
+				b = <-got
+			} else {
+				b = <-got
+				a.Done(true)
+			}
+			if s.count() != c.starts || (c.starts == 1) != (b.Worker() == a.Worker()) {
+				t.Errorf("%d workers started, the run on worker %d after worker %d's, want %d started", s.count(), b.Worker().id, a.Worker().id, c.starts)
+			}
+			if n := p.Waiting(); n != 0 {
+				t.Errorf("%d runs still waiting", n)
+			}
+			b.Done(true)
+		})
+	}
+}
+
 func TestAYieldWhileTheWorkerStartsRetiresItOnceUp(t *testing.T) {
 	t.Parallel()
 	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})

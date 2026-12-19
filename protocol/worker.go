@@ -47,8 +47,10 @@ type WorkerLaunch struct {
 	// workspace too, and what jkd learns of their memory (the remembered peak, a ceiling a retry
 	// raised) is the workspace's: a runtime whose warm state is a workspace's program and does not
 	// share across workspaces, where one process for every workspace would only add eviction and
-	// let one workspace's crash cost the others. Unset: the daemon's, one process for every
-	// workspace whose actions run on the pool (the identity names no workspace).
+	// let one workspace's crash cost the others. The workspace has one process of the pool: an
+	// execution or a pass that finds its slots taken waits for one rather than start a second
+	// process, whose program would be cold. Unset: the daemon's, one process for every workspace
+	// whose actions run on the pool (the identity names no workspace).
 	Scope string `json:"scope,omitempty"`
 }
 

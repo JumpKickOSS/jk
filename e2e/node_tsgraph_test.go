@@ -379,18 +379,11 @@ export const n = new Col().read() + ctx.read();
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "keyed")
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
-		// The second proof says the project type-checks when the warm host that checked the first
-		// try answers it. When that host is busy with the graph's refresh of the restored tree (a
-		// loaded runner: macOS CI), the pool starts a second, cold one for the workspace; it checks
-		// what the change reaches and knows nothing of the files it did not check, so it says only
-		// that there is no new error (packs/node/tshost/proof.cjs).
-		checked := func(s string) bool {
-			return containsInOrder(s, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
-				containsInOrder(s, "Checked by JumpKick: no new error: the TypeScript host checked again the ")
-		}
+		// The second proof comes from the workspace's one TypeScript host, warm from the first try,
+		// also when the graph's refresh of the restored tree holds its slot (it waits for it).
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
 			"Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:", "c1 inferred src/keys.ts:6",
-			"Checked by JumpKick: ") || !checked(r.stdout) ||
+			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
 			strings.Contains(r.stdout, "Not done") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}

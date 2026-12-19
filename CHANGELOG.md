@@ -9,6 +9,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **The affected tests are named as `jk test -S` takes them.** `affected_tests` and
   `jk selective` name a test file with a helper type by its directory, not the type, and the
   member's own directory `./.`, not `.`; both selected nothing before.
+- **A workspace has one TypeScript host.** A check, pass or refactoring proof that finds its slots
+  taken (a small machine offers one) waits for it instead of starting a second, cold host, so a
+  rename's proof answers from the warm program whatever else the host is doing.
 - **Two jk versions on one home keep each other's cache.** A cache prune no longer deletes another
   version's action records (a record of another format) an hour after it ran, nor the blobs they
   name: they go by age alone.
