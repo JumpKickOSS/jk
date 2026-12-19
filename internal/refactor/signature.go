@@ -187,6 +187,14 @@ type sigPlan struct {
 	kept     []sigKept
 	beyond   []string
 	levels   int // how many levels of callers propagate asked for (0: none)
+	// uncalled: functions nothing in the workspace calls are threaded too (asked); exposed, those
+	// threaded, whose callers outside the workspace must now pass the new parameters.
+	uncalled bool
+	exposed  []string
+	// asked is the parameters as asked; passedOn, where a function given a new parameter now
+	// passes it on in place of what was stated (passOn).
+	asked    []string
+	passedOn []sigChoice
 	unplaced []sigChoice
 	g        *graph.Graph
 	sc       *sigScope
@@ -208,7 +216,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	}
 	p, err := planThreaded(ctx, v.Graph, v.Root, r.Address, r.Params, builtMembers(v), func(id string) *protocol.RefactorRules {
 		return rulesFor(v.Refactor, id)
-	}, r.Propagate, callform.Of(ctx))
+	}, r.Propagate, r.Uncalled, callform.Of(ctx))
 	if err != nil {
 		return "", err
 	}
@@ -327,7 +335,7 @@ type sigAsk struct {
 // from g's exact facts and the files under root. built reports whether the member holding a file
 // has exact facts; rules gives the rules of a declaration's language (nil: none known).
 func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
-	return planThreaded(context.Background(), g, root, address, params, built, rules, 0, form)
+	return planThreaded(context.Background(), g, root, address, params, built, rules, 0, false, form)
 }
 
 // maxThreaded is the most functions one call threads new parameters through. Each level plans
@@ -357,16 +365,24 @@ func (r *threadRefusal) Error() string { return r.address + ": " + r.why }
 // function cannot take a parameter without breaking a caller the change does not see (an entry
 // point, a framework's, nothing in the workspace calls it, used as a value, generated, an
 // override of a declaration outside the workspace); it already declares or reads a name of a
-// new parameter; or its own change is refused. The levels ending with callers left that could
-// take it, the answer names them and the call that threads one level more.
-func planThreaded(ctx context.Context, g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, levels int, form callform.Form) (*sigPlan, error) {
+// new parameter; or its own change is refused. uncalled threads the functions nothing in the
+// workspace calls too (the asker says outside code does not call them: an application's), named
+// in the answer as ones whose outside callers must now pass the parameter; families with a member
+// outside the workspace and functions a framework may call are kept still. The levels ending with
+// callers left that could take it, the answer names them and the call that threads them.
+func planThreaded(ctx context.Context, g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, levels int, uncalled bool, form callform.Form) (*sigPlan, error) {
+	if uncalled && levels <= 0 {
+		return nil, refuse("Nothing was edited: %s threads the new parameters through the functions nothing in the workspace calls as well, which only %s does.\nTry: %s",
+			form.Uncalled(), form.Propagate(1), form.SignatureThreaded(address, params, 1, true))
+	}
 	pc := newPlanCache(root)
+	pc.passOn = levels > 0
 	var asks []sigAsk
 	for _, a := range sigAddresses(address) {
 		asks = append(asks, sigAsk{address: a, params: params})
 	}
 	tp := threadParams(params)
-	var threaded []string
+	var threaded, exposed []string
 	var kept []sigKept
 	skip := map[string]bool{}
 	for level := 0; ; {
@@ -385,16 +401,17 @@ func planThreaded(ctx context.Context, g *graph.Graph, root, address string, par
 			skip[tr.address] = true
 			continue
 		}
-		p.levels = levels
+		p.levels, p.uncalled, p.asked = levels, uncalled, params
 		if levels <= 0 {
 			return p, nil
 		}
-		next, more := p.frontier(pc, skip)
+		next, more, open := p.frontier(pc, skip)
 		for _, k := range more {
 			skip[k.address] = true
 		}
 		kept = append(kept, more...)
 		p.threaded, p.kept = slices.Clone(threaded), slices.Clone(kept)
+		p.exposed = slices.DeleteFunc(slices.Clone(exposed), func(a string) bool { return !slices.Contains(threaded, a) })
 		switch {
 		case len(next) == 0:
 			return p, nil
@@ -402,7 +419,7 @@ func planThreaded(ctx context.Context, g *graph.Graph, root, address string, par
 			p.beyond = next
 			return p, nil
 		case len(threaded)+len(next) > maxThreaded:
-			try := form.SignatureThreaded(address, params, level)
+			try := form.SignatureThreaded(address, params, level, uncalled)
 			return nil, refuse("Nothing was edited: %s threads the new parameter%s through more than the %d functions one call does: %d through %d level%s, %d more at level %d. Ask fewer levels, then thread the rest in parts.\nTry: %s",
 				form.Propagate(levels), plural(len(tp)-1), maxThreaded, len(threaded), level, plural(level), len(next), level+1, try)
 		}
@@ -410,6 +427,7 @@ func planThreaded(ctx context.Context, g *graph.Graph, root, address string, par
 			asks = append(asks, sigAsk{address: a, params: tp, threaded: true})
 		}
 		threaded = append(threaded, next...)
+		exposed = append(exposed, open...)
 		level++
 	}
 }
@@ -417,8 +435,9 @@ func planThreaded(ctx context.Context, g *graph.Graph, root, address string, par
 // frontier is the functions this plan's calls make the next level of threading (in the order of
 // the calls), and those that keep their parameters with why; skip holds the ones decided before.
 // A function is given the new parameters when every call in it chose a constant as stated or the
-// pack's placeholder: one passing the caller's own names or own value keeps them.
-func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, kept []sigKept) {
+// pack's placeholder: one passing the caller's own names or own value keeps them. open is those of
+// next that nothing in the workspace calls (threaded as uncalled asks).
+func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, kept []sigKept, open []string) {
 	var order []string
 	byEncl := map[string][]sigChoice{}
 	for _, c := range p.choices {
@@ -453,7 +472,7 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 			kept = append(kept, sigKept{encl, fmt.Sprintf("the argument there (%s) reads what the call sees, so it is passed as written", reads[0])})
 		case len(wanted) < len(cs):
 			kept = append(kept, sigKept{encl, "a call in it passes its own value"})
-		case c.fixed != "":
+		case c.fixed != "" && (c.fixed != uncalledWhy || !p.uncalled):
 			kept = append(kept, sigKept{encl, c.fixed})
 		default:
 			if n := pc.clash(c.path, c.enclOff, names); n != "" {
@@ -461,9 +480,12 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 				continue
 			}
 			next = append(next, encl)
+			if c.fixed == uncalledWhy {
+				open = append(open, encl)
+			}
 		}
 	}
-	return next, kept
+	return next, kept, open
 }
 
 // newNames is the names of the new parameters the asked list declares.
@@ -822,6 +844,9 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 		if !syntactic.Generated(src) {
 			for _, d := range rd.decls {
 				p.unplaceholder(path, src, d.t, d.e, fe)
+				if pc.passOn {
+					p.passOn(path, src, d.t, d.e, fe)
+				}
 			}
 		}
 		for _, c := range calls {
@@ -1515,16 +1540,23 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	if len(p.threaded) > 0 {
 		out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", p.threadedList()))
 	}
+	if len(p.exposed) > 0 {
+		out = append(out, fmt.Sprintf("Callers outside the workspace must now pass the new parameters to %s: threaded though nothing in the workspace calls %s (%s).",
+			strings.Join(p.exposed, ", "), map[bool]string{true: "it", false: "them"}[len(p.exposed) == 1], p.form.Uncalled()))
+	}
 	if line := p.keptLine(); line != "" {
 		out = append(out, line)
+	}
+	if len(p.passedOn) > 0 {
+		out = append(out, fmt.Sprintf("Passing the new parameter on in place of %s, as stated, in the functions given it: %s.", p.passedOn[0].text, siteList(p.passedOn, 6)))
 	}
 	if len(p.unplaced) > 0 {
 		out = append(out, fmt.Sprintf("Passing the new parameter in place of %s in the functions given it: %s.", p.unplaced[0].text, siteList(p.unplaced, 6)))
 	}
 	out = append(out, p.choiceLines()...)
 	if len(p.beyond) > 0 {
-		out = append(out, fmt.Sprintf("Threaded %d level%s up (%s): the calls in %d more function%s that could take it pass what was stated: %s; %s gives them it too.",
-			p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", "), p.form.Propagate(p.levels+1)))
+		out = append(out, fmt.Sprintf("Threaded %d level%s up (%s): the calls in %d more function%s that could take it pass what was stated: %s.",
+			p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", ")))
 	}
 	out = append(out, p.importLines()...)
 	if len(p.generated) > 0 {
@@ -1552,15 +1584,71 @@ func (p *sigPlan) done() string {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
 	}
 	if n := p.fallbacks(); n > 0 {
-		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (%s gives it them)", n, plural(n), p.form.Propagate(p.levels+1)))
+		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (the call above gives it them)", n, plural(n)))
 	}
 	if len(p.generated) > 0 {
 		left = append(left, "regenerating the generated files above")
+	}
+	if line := p.leftThreading(); line != "" {
+		left = append(left, line)
 	}
 	if len(left) == 0 {
 		return nothing + unsearched
 	}
 	return "Left: " + strings.Join(left, "; ") + "." + unsearched
+}
+
+// leftThreading is what propagate did not reach: the functions it kept, by kind, which pass what
+// was stated where they call the change's functions, and those past the levels asked, with the
+// call that gives them the new parameters on the changed code where one does; "" for none.
+// Asking the first call again does not: its function declares the parameter now.
+func (p *sigPlan) leftThreading() string {
+	if len(p.kept) == 0 && len(p.beyond) == 0 {
+		return ""
+	}
+	tp := threadParams(p.asked)
+	var parts []string
+	if len(p.kept) > 0 {
+		kinds := map[string]int{}
+		var order, open []string
+		for _, k := range p.kept {
+			kind := "that cannot change, as said above"
+			switch {
+			case k.why == uncalledWhy:
+				kind = "that nothing in the workspace calls"
+				open = append(open, k.address)
+			case strings.HasPrefix(k.why, "the argument there"):
+				kind = "whose argument reads their own names"
+			case strings.HasPrefix(k.why, "it already declares or reads"):
+				kind = "that already use the parameter's name"
+			case k.why == "called by name" || strings.HasPrefix(k.why, "annotated @"):
+				kind = "that a runner or framework calls"
+			case strings.Contains(k.why, "overrides or implements"):
+				kind = "that override or implement code outside the workspace"
+			}
+			if kinds[kind] == 0 {
+				order = append(order, kind)
+			}
+			kinds[kind]++
+		}
+		var ks []string
+		for _, k := range order {
+			ks = append(ks, fmt.Sprintf("%d %s", kinds[k], k))
+		}
+		line := fmt.Sprintf("the %d function%s kept (%s) %s what was stated, so the new parameter reaches neither %s nor %s callers, which may not be what was asked",
+			len(p.kept), plural(len(p.kept)), strings.Join(ks, ", "), map[bool]string{true: "passes", false: "pass"}[len(p.kept) == 1],
+			map[bool]string{true: "it", false: "them"}[len(p.kept) == 1], map[bool]string{true: "its", false: "their"}[len(p.kept) == 1])
+		if len(open) > 0 && !p.uncalled {
+			line += fmt.Sprintf("; if outside code does not call the %d nothing in the workspace calls (an application's, not a library's): %s",
+				len(open), p.form.SignatureThreaded(strings.Join(open, ", "), tp, 1, false))
+		}
+		parts = append(parts, line)
+	}
+	if len(p.beyond) > 0 {
+		parts = append(parts, fmt.Sprintf("the %d function%s past the levels asked, given it and threaded on by %s",
+			len(p.beyond), plural(len(p.beyond)), p.form.SignatureThreaded(strings.Join(p.beyond, ", "), tp, 1, p.uncalled)))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // notDoneLines lists the uses the change did not edit, under head.

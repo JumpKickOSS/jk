@@ -902,6 +902,10 @@
             ],
             "description": "Callers with none to pass take and pass it on, N≥1 levels up (true: 1)"
           },
+          "uncalled": {
+            "type": "boolean",
+            "description": "Also thread uncalled functions (an app's, not a library's)"
+          },
           "check": {
             "type": "boolean",
             "description": "Also run tests, 90 s at most"

@@ -15,8 +15,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   and their callers pass `"auto"`. An argument reading what the call sees is passed as written
   and its function keeps its parameters; so do functions nothing in the workspace calls, ones
   that already use the name, overrides of a library's interface and one that cannot be changed,
-  each named with why while the rest of the level is threaded. At most 1,000 functions a call.
-  The answer names every function and file. A string, 0 or a negative for `propagate` is refused.
+  each named with why while the rest of the level is threaded. `uncalled` (`--uncalled`) threads
+  the functions nothing in the workspace calls too, for an application, naming them as ones whose
+  outside callers must now pass it. An answer that kept any ends `Left:` with the call that gives
+  them it on the changed code. At most 1,000 functions a call. The answer names every function and
+  file. A string, 0 or a negative for `propagate` is refused.
 - **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript: a new
   parameter named alone is declared with its argument's type (`1L` a `long`), one given no
   argument is offered its type's zero (`""`, `0`, `false`, `nil`, `Optional.empty()`), never

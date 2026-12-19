@@ -121,7 +121,14 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 		// it), all in the workspace: a family one of whose members is outside it is refused whole
 		// (resolveTarget).
 		calls, values := 0, 0
-		for _, id := range p.familyIDs(n.ID) {
+		family := p.familyIDs(n.ID)
+		outside := ""
+		for _, id := range family {
+			if m, ok := p.g.Node(id); (!ok || !m.Declared()) && outside == "" {
+				outside = id
+			}
+		}
+		for _, id := range family {
 			for _, oc := range p.g.Occurrences(id) {
 				if oc.Grade != graph.Bound {
 					continue
@@ -135,6 +142,9 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 			}
 		}
 		switch {
+		case outside != "":
+			// Its family is not all in the workspace: what is outside cannot change with it.
+			s.fixed = "it overrides or implements " + outside + ", which is outside the workspace"
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
 		case calls == 0:

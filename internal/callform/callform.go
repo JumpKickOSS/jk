@@ -176,17 +176,31 @@ func (f Form) Signature(address string, params []string) string {
 	return "signature(address=" + strconv.Quote(address) + ", params=[" + strings.Join(qs, ", ") + "])"
 }
 
-// SignatureThreaded is Signature that also threads the new parameters levels up the callers
-// (Propagate); with levels 0, Signature.
-func (f Form) SignatureThreaded(address string, params []string, levels int) string {
-	call := f.Signature(address, params)
-	switch {
-	case levels <= 0:
-		return call
-	case f == CLI:
-		return call + " " + f.Propagate(levels)
+// Uncalled is the signature option that threads a new parameter through the functions nothing in
+// the workspace calls too (an application's, whose callers are all in it).
+func (f Form) Uncalled() string {
+	if f == CLI {
+		return "--uncalled"
 	}
-	return strings.TrimSuffix(call, ")") + ", " + f.Propagate(levels) + ")"
+	return "uncalled=true"
+}
+
+// SignatureThreaded is Signature that also threads the new parameters levels up the callers
+// (Propagate), through the functions nothing in the workspace calls too when uncalled; with
+// levels 0, Signature.
+func (f Form) SignatureThreaded(address string, params []string, levels int, uncalled bool) string {
+	call := f.Signature(address, params)
+	if levels <= 0 {
+		return call
+	}
+	opts := []string{f.Propagate(levels)}
+	if uncalled {
+		opts = append(opts, f.Uncalled())
+	}
+	if f == CLI {
+		return call + " " + strings.Join(opts, " ")
+	}
+	return strings.TrimSuffix(call, ")") + ", " + strings.Join(opts, ", ") + ")"
 }
 
 // Rename renames address to to; a file: address moves the file to the path to.

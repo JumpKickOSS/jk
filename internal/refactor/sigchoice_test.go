@@ -198,7 +198,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := wpTree(t)
-			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, false, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -230,7 +230,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 // change before wrote with the fallback is threaded by naming the function.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
-	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, false, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,11 +432,13 @@ func TestSignatureThreadsLevels(t *testing.T) {
 				`func Run(reason string) { I.Reserve(2, "auto") }`, `A(3, "auto") }`},
 			lines: []string{"Threaded through shop.A: given the new parameters too",
 				"Kept their parameters, their calls passing what was stated: shop.Run (nothing in the workspace calls it); shop.TestA (called by name).",
-				`Threaded 1 level up (propagate=true): the calls in 1 more function that could take it pass what was stated: shop.B; propagate=2 gives them it too.`,
-				"Nothing is left in the workspace", "Not searched: callers outside the workspace (of the functions threaded through as well)"}},
+				`Threaded 1 level up (propagate=true): the calls in 1 more function that could take it pass what was stated: shop.B.`,
+				`Left: the 2 functions kept (1 that nothing in the workspace calls, 1 that a runner or framework calls) pass what was stated`,
+				`if outside code does not call the 1 nothing in the workspace calls (an application's, not a library's): signature(address="shop.Run", params=["...", "reason string <- \"auto\""], propagate=true)`,
+				`the 1 function past the levels asked, given it and threaded on by signature(address="shop.B", params=["...", "reason string <- \"auto\""], propagate=true).`, "Not searched: callers outside the workspace (of the functions threaded through as well)"}},
 		{name: "two levels", params: params, levels: 2,
 			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int, reason string) { A(n, reason) }`, `func C() { B(1, "auto") }`, `A(3, "auto") }`},
-			lines: []string{"Threaded through shop.A, shop.B", "propagate=3 gives them it too."}},
+			lines: []string{"Threaded through shop.A, shop.B", `the 1 function past the levels asked, given it and threaded on by signature(address="shop.C"`}},
 		// A function nothing in the workspace calls keeps its parameters: its callers are outside.
 		{name: "past the last function that can take it, threading ends; one nothing calls keeps its parameters, named", params: params, levels: 9,
 			want: []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
@@ -457,7 +459,7 @@ func TestSignatureThreadsLevels(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := chainTree(t, tc.refs...)
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, false, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

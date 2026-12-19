@@ -186,8 +186,13 @@ from the design below:
   function that already declares or reads the name is not given it (it would shadow or capture),
   named. Kept too, each named with why in the first answer (never capped): a function nothing in
   the workspace calls (its callers are outside: an exported function, a runtime's method by
-  name), one whose family has a member outside the workspace (an override of a library
-  interface; a family threads only when every member is in it, all changed together), an entry
+  name) unless the asker says `uncalled` (MCP `uncalled=true`, CLI `--uncalled`, only with
+  `propagate`): only the asker knows whether the workspace is an application, whose public
+  functions nobody outside compiles against (thread them), or a library (keep them); with it they
+  are threaded, inner calls included, and named under "Callers outside the workspace must now
+  pass the new parameters to …". Kept whatever is asked: one whose family has a member outside
+  the workspace (an override of a library interface; a family threads only when every member is
+  in it, all changed together), an entry
   point by the pack's `Entry` patterns (main, init, Test*) or an annotation from outside the
   workspace that the pack does not call inert, a function used as a value, generated files. A
   call inside a function literal (a goroutine, a callback: its signature is its caller's) keeps
@@ -200,6 +205,15 @@ from the design below:
   callers one level up plan in 0.1 s, a chain 500 deep in 4 s, 1,000 deep in 15 s), and a
   change past it is better asked in parts, each proven; past it nothing is edited and the
   refusal gives the counts and the call with the levels that fit. Each round honours a cancel.
+  An answer that kept a function or stopped at the levels asked ends `Left:`, never `Nothing is
+  left`: how many still pass what was stated, of which kinds, that the parameter reaches neither
+  them nor their callers, and the call that gives it them on the changed code where one does (the
+  uncalled ones without `uncalled`; those past the levels). That call names them by address:
+  asking the first call again does not, as its function now declares the parameter, so the old
+  name would read as a parameter reshaped. With `propagate`, a function given a new parameter
+  passes it on where its body passed the stated constant to a parameter of that name and type of
+  a function the change does not edit, so a function asked afterwards is threaded as propagate
+  would have threaded it.
   The answer names every function threaded and kept and every edited file (grouped by
   directory past a screen); on the agent bench's ladder every direct caller of
   `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call. A function given the

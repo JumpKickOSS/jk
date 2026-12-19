@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 )
 
@@ -20,6 +22,9 @@ type planCache struct {
 	syntax  map[string]sigSyntax // by path and the offsets asked
 	imports map[string]map[string]string
 	bodies  map[string]funcText // by path and name offset
+	// passOn: the change threads (propagate), so a function given new parameters passes them on
+	// (sigPlan.passOn).
+	passOn bool
 }
 
 // sigSyntax is a file's parameter lists and calls at the offsets asked (syntactic.SignatureSyntax).
@@ -159,4 +164,103 @@ func mentions(code, name string) bool {
 		}
 	}
 	return false
+}
+
+// passOn makes the function of the target ti declared at d in the file path pass each new
+// parameter on where its body passed what was stated for it to a parameter of the same name and
+// type of a function it calls that the change does not edit (the change's own calls are the
+// plan's): the threading of a caller that propagate does, done for any function given the
+// parameter, an asked one too. So a function propagate kept, asked by its address afterwards,
+// passes the parameter where it passed the stated value. Only a constant stated value is passed
+// on (a name it reads means what its scope says), and not in a function literal.
+func (p *sigPlan) passOn(path string, src []byte, ti int, d graph.Edge, fe *fileEdits) {
+	type newParam struct {
+		name, typ string
+		consts    []string
+	}
+	var news []newParam
+	for _, it := range p.targets[ti].items {
+		if it.from >= 0 || it.d.Name == "" {
+			continue
+		}
+		var cs []string
+		for _, a := range it.alts {
+			if constantArg(path, a) {
+				cs = append(cs, a)
+			}
+		}
+		if len(cs) > 0 {
+			news = append(news, newParam{it.d.Name, strings.Join(strings.Fields(it.d.Type), " "), cs})
+		}
+	}
+	if len(news) == 0 {
+		return
+	}
+	starts := lineStarts(src)
+	off, ok := offsetOf(src, starts, d.Span.Start)
+	if !ok {
+		return
+	}
+	n, ok := declAt(p.g, path, src, off)
+	if !ok {
+		return
+	}
+	body, lits, ok := syntactic.FuncBody(path, src, off)
+	if !ok {
+		return
+	}
+	edited := map[string]bool{}
+	for _, t := range p.targets {
+		for _, m := range t.family {
+			edited[m.ID] = true
+		}
+	}
+	for _, e := range p.g.Outgoing(n.ID, graph.RelCall) {
+		if e.File != path || edited[e.To] || e.Grade != graph.Bound {
+			continue
+		}
+		at, ok := offsetOf(src, starts, e.Span.Start)
+		if !ok || at < body.Start || at >= body.End || slices.ContainsFunc(lits, func(r syntactic.Range) bool { return r.Start <= at && at < r.End }) {
+			continue
+		}
+		callee, ok := p.g.Node(e.To)
+		if !ok {
+			continue
+		}
+		ds := declSpans(p.g, callee)
+		if len(ds) == 0 {
+			continue
+		}
+		csrc, err := p.pc.src(ds[0].File)
+		if err != nil {
+			continue
+		}
+		coff, ok := offsetOf(csrc, lineStarts(csrc), ds[0].Span.Start)
+		if !ok {
+			continue
+		}
+		lists, _, err := p.pc.signatureSyntax(ds[0].File, csrc, []int{coff}, nil)
+		if err != nil || len(lists) != 1 || !lists[0].Found {
+			continue
+		}
+		_, calls, err := p.pc.signatureSyntax(path, src, nil, []int{at})
+		if err != nil || len(calls) != 1 || calls[0].Kind != syntactic.UseCall {
+			continue
+		}
+		args := calls[0].Args
+		for i, prm := range lists[0].Items {
+			if prm.Variadic || i >= len(args) || slices.ContainsFunc(args[:i+1], func(a syntactic.Arg) bool { return a.Spread }) {
+				break
+			}
+			typ := strings.Join(strings.Fields(string(csrc[prm.Type.Start:prm.Type.End])), " ")
+			text := strings.TrimSpace(string(src[args[i].Start:args[i].End]))
+			for _, np := range news {
+				if prm.Name != np.name || typ != "" && np.typ != "" && typ != np.typ || !slices.Contains(np.consts, text) {
+					continue
+				}
+				fe.add(args[i].Start, args[i].End, np.name)
+				p.passedOn = append(p.passedOn, sigChoice{t: ti, path: path, line: posOf(starts, args[i].Start).Line, text: text})
+			}
+		}
+	}
 }

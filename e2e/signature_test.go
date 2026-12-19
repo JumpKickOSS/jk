@@ -155,11 +155,39 @@ export function plan(d: Desk): string {
 		out, isErr := c.tool("signature", map[string]any{"address": "greet", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of greet", "Threaded through Desk.open: given the new parameters too",
 			"Kept their parameters, their calls passing what was stated: use.plan (nothing in the workspace calls it).", `"auto" (stated) at`,
-			"Checked by JumpKick", "Nothing is left in the workspace") {
+			"Checked by JumpKick", "Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated",
+			`(an application's, not a library's): signature(address="use.plan", params=["...", "reason: string <- \"auto\""], propagate=true).`) {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"export function greet(name: string, unused: number, reason: string): string {"}, nil)
 		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`, "open(n: number, reason: string): string {\n    return greet(\"x\", n, reason);", `return d.open(2, "auto");`}, nil)
+		// The Left: line's call, on the changed code: plan takes the parameter and passes it on.
+		out, isErr = c.tool("signature", map[string]any{"address": "use.plan", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
+		if isErr || !containsInOrder(out, "Changed the parameters of use.plan", `Passing the new parameter on in place of "auto", as stated`, "Checked by JumpKick") {
+			t.Fatalf("signature, the Left: line's call: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{"export function plan(d: Desk, reason: string): string {\n  return d.open(2, reason);"}, nil)
+	})
+
+	// The same change asked with --uncalled on the command line: the application's uncalled plan
+	// is threaded in the one call, named as one whose outside callers must now pass it.
+	t.Run("a stated argument threaded through the uncalled functions too, asked on the command line", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "threaduncalled", `
+export class Desk {
+  open(n: number): string {
+    return greet("x", n);
+  }
+}
+export function plan(d: Desk): string {
+  return d.open(2);
+}
+`)
+		r := e.jk(dir, "code", "signature", "greet", "...", `reason: string <- "auto"`, "--propagate=2", "--uncalled")
+		if r.code != 0 || !containsInOrder(r.stdout, "Threaded through Desk.open, use.plan", "Callers outside the workspace must now pass the new parameters to use.plan", "Checked by JumpKick") {
+			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{"open(n: number, reason: string): string {\n    return greet(\"x\", n, reason);", "export function plan(d: Desk, reason: string): string {\n  return d.open(2, reason);"}, nil)
 	})
 
 	// A file moves by rename: move asked of a file, in any channel, answers with that call (JK-R4V5D).
@@ -417,7 +445,8 @@ func TestGoSignature(t *testing.T) {
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
 			"propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
-			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above.") {
+			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; the 5 functions kept",
+			`(an application's, not a library's): signature(address="api.Server.Find", params=["ctx context.Context <- ctx else c", "..."], propagate=true).`) {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		for p, want := range map[string][]string{

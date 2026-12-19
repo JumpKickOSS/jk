@@ -162,9 +162,10 @@ func Handle(n int) { I.Reserve(n) }
 `, decls: []thDecl{{symHandle, graph.KindFunction, "Handle", "func Handle", ""}},
 			refs:   []thRef{{symHandle, chRes, graph.RelCall, "func Handle", "Reserve", 0}},
 			params: auto, levels: 1,
-			want:  []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
-			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).", "Nothing is left: "},
-			lacks: []string{"Threaded through"}},
+			want: []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
+			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).",
+				"Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated", `signature(address="shop.Handle", params=["...", "reason string <- \"auto\""], propagate=true)`},
+			lacks: []string{"Threaded through", "Nothing is left"}},
 		// The critical one: an argument reading an old parameter means what the call passed there.
 		// Threaded, B's callers would read their own argument for B's n.
 		{name: "an argument reading an old parameter is passed as written, never threaded",
@@ -245,12 +246,12 @@ func Top() { Plain(2) }
 			params: auto, levels: 1,
 			want: []string{`func (W) Write(n int) { I.Reserve(n, "auto") }`, `func Plain(n int, reason string) { I.Reserve(n, reason) }`,
 				`func Use(w W) { w.Write(1) }`, `func Top() { Plain(2, "auto") }`},
-			lines: []string{"Threaded through shop.Plain:", "shop.W.Write (W.Write() overrides or implements " + extWrite + ", which is outside the workspace; its parameters cannot change with it)"}},
+			lines: []string{"Threaded through shop.Plain:", "shop.W.Write (it overrides or implements " + extWrite + ", which is outside the workspace)"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := threadTree(t, tc.src, tc.decls, tc.refs)
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, false, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

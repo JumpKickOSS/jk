@@ -72,8 +72,13 @@ var (
 	// from 3,600 when diagnostics left the list (2,985 to 2,711 bytes), and with
 	// the cards' wording (2,608). Raised to 3,522 on 2026-12-16: signature first-class; Sonnet
 	// made 0 signature calls behind skill+call and 3 of 3 with its own tool, -21% tokens, -17%
-	// USD on Woodpecker (bench mp-wp6s-adopt) (2,599 to 3,226 bytes where it is listed).
-	listingCeiling = mcptest.Ceiling{Limit: 3_522, Headroom: 200}
+	// USD on Woodpecker (bench mp-wp6s-adopt) (2,599 to 3,226 bytes where it is listed). Raised
+	// to 3,601 on 2026-12-19 by the 105 bytes of signature's uncalled (3,296 to 3,401 bytes): the
+	// owner's coordinator ruled that only the asker knows whether the workspace's uncalled public
+	// functions are an application's (thread them) or a library's (keep them), so propagate keeps
+	// them unless asked; on the agent bench's ladder (tks-review) 63 of 75 direct callers were
+	// uncalled, kept, and finished by hand at 3 more turns and twice the tokens (JK-KMJDM).
+	listingCeiling = mcptest.Ceiling{Limit: 3_601, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
@@ -109,7 +114,9 @@ var (
 	// lad-ts500-signature and lad-java500-signature, Sonnet) the agent passed propagate, which
 	// threaded nothing, then made 75 signature calls, one per caller, and scripted the rest;
 	// propagate now threads the stated argument through the callers in one call (JK-KMJDM).
-	everyTool = mcptest.Ceiling{Limit: 15_919, Headroom: 400}
+	// Raised to 16,024 on 2026-12-19 by the same 105 bytes of signature's uncalled (15,519 to
+	// 15,624 bytes), for the reason given at listingCeiling.
+	everyTool = mcptest.Ceiling{Limit: 16_024, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -701,6 +708,16 @@ func TestRefactorPassesThrough(t *testing.T) {
 		}
 		if got := f.reqs[n].Propagate; got != tc.want {
 			t.Errorf("signature propagate %v: %d levels, want %d", tc.v, got, tc.want)
+		}
+	}
+	// uncalled reaches the engine as asked; whether propagate came with it is the engine's to say.
+	for _, v := range []bool{true, false} {
+		n := len(f.reqs)
+		if res := c.Tool("signature", map[string]any{"address": "Shop.total", "params": []any{"..."}, "propagate": true, "uncalled": v, "dir": r.dir}); res.IsError || len(f.reqs) != n+1 {
+			t.Fatalf("signature uncalled %v: %+v", v, res)
+		}
+		if got := f.reqs[n].Uncalled; got != v {
+			t.Errorf("signature uncalled %v: got %v", v, got)
 		}
 	}
 	// delete has no engine in the fake: it is not served at all (D2).

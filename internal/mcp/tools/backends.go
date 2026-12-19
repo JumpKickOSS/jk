@@ -466,9 +466,11 @@ type RefactorRequest struct {
 	Switch  bool
 	Check   bool
 	// Params is a signature change's new parameters, in order; Propagate gives a new one to the
-	// functions around the calls that had none to pass, so many levels of callers up (0: none).
+	// functions around the calls that had none to pass, so many levels of callers up (0: none);
+	// Uncalled, to those nothing in the workspace calls as well.
 	Params    []string
 	Propagate int
+	Uncalled  bool
 	Session   string
 	Goal      string
 	// Env is the calling client's environment (mcp.Call.Env), nil for none: the refactoring's
