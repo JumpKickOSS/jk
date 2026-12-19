@@ -78,7 +78,10 @@ var (
 	// functions are an application's (thread them) or a library's (keep them), so propagate keeps
 	// them unless asked; on the agent bench's ladder (tks-review) 63 of 75 direct callers were
 	// uncalled, kept, and finished by hand at 3 more turns and twice the tokens (JK-KMJDM).
-	listingCeiling = mcptest.Ceiling{Limit: 3_601, Headroom: 200}
+	// Raised to 3,608 the same day by 7 bytes (3,401 to 3,408): uncalled's card says when to
+	// choose it on the first call; in 20 bench runs (tks-ab3, tks-cde) no agent did, and each
+	// finished with a second call.
+	listingCeiling = mcptest.Ceiling{Limit: 3_608, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
@@ -115,8 +118,8 @@ var (
 	// threaded nothing, then made 75 signature calls, one per caller, and scripted the rest;
 	// propagate now threads the stated argument through the callers in one call (JK-KMJDM).
 	// Raised to 16,024 on 2026-12-19 by the same 105 bytes of signature's uncalled (15,519 to
-	// 15,624 bytes), for the reason given at listingCeiling.
-	everyTool = mcptest.Ceiling{Limit: 16_024, Headroom: 400}
+	// 15,624 bytes), for the reason given at listingCeiling, and to 16,031 by its 7 more (15,631).
+	everyTool = mcptest.Ceiling{Limit: 16_031, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {

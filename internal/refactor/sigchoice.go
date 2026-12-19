@@ -329,6 +329,9 @@ func (p *sigPlan) fallback(t *sigTarget, it sigItem) string {
 // itself: those its callers could pass their own to. A call whose function's parameters are fixed
 // (an entry point, a value, a literal, nothing calls it) keeps the value, and is not left to do.
 func (p *sigPlan) fallbacks() int {
+	if p.levels > 0 {
+		return 0 // past the levels asked, or kept and named in what is left
+	}
 	n := 0
 	for _, c := range p.choices {
 		if c.how == howFallback && c.fixed == "" {
@@ -457,7 +460,10 @@ func (p *sigPlan) choiceLines() []string {
 				thread = append(thread, cs[0].encl)
 			}
 		}
-		if len(thread) > 0 {
+		if len(thread) > 0 && p.levels <= 0 {
+			// The placeholder is the parameter not yet passed: the call that gives those functions
+			// it finishes what was asked. With propagate, those it did not reach are past the
+			// levels asked (beyondLine) or kept, named with why: no call goes past what was asked.
 			out = append(out, fmt.Sprintf("To have the callers of %s pass their own: %s", firstNJoined(thread, 3), p.form.Signature(strings.Join(thread, ", "), []string{g.spec, sigRest})))
 		}
 	}

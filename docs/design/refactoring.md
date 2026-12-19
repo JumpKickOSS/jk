@@ -205,8 +205,8 @@ from the design below:
   the placeholder and does not stop its function's threading. One function that cannot be
   threaded (a refusal of its own: its file not read, a use only by name) is kept and named; the
   rest of its level is threaded. Each function is given it once, so a cycle ends; where the
-  levels end with callers left that could take it, the answer names them all and gives the call
-  with one level more. One call threads at most 1,000 functions: each level plans the change
+  levels end with callers left that could take it, the answer names them all and says that a
+  higher `propagate` reaches them. One call threads at most 1,000 functions: each level plans the change
   again with the functions it adds, so the cost is the functions times the levels (a thousand
   callers one level up plan in 0.1 s, a chain 500 deep in 4 s, 1,000 deep in 15 s), and a
   change past it is better asked in parts, each proven; past it nothing is edited and the
@@ -223,8 +223,15 @@ from the design below:
   compile (a parameter read in a body before it is declared, calls lacking one declared by hand)
   gives no exact facts to plan from, so that refusal stays, naming this route and the call. What
   lies past the levels asked is neither kept nor threaded: its calls pass what was stated, as
-  asked, and only those that could take the parameter are named, with the call that threads them,
-  never as what is left (an answer with nothing else to edit is refused naming them). An answer
+  asked, and only those that could take the parameter are named, with a plain clause that a
+  higher `propagate` reaches them and no call: an answer never hands over a ready call that goes
+  past what was asked (with `propagate`, a placeholder call's function either was threaded, is
+  past the levels or was kept, named, so the call that gives such functions the parameter is
+  offered only without it, where the placeholder is the parameter not yet passed). Never as what
+  is left either (an answer with nothing else to edit is refused naming them). A list that drops a
+  parameter the calls passed as their function's own parameter of the name (a threading undone at
+  the target alone) says how many functions still declare it and pass it, and leaves them as
+  what is left: jk has no undo of a threading. An answer
   that kept a function ends `Left:`, never `Nothing is left`: how many still pass what was stated,
   of which kinds, that the parameter reaches neither them nor their callers, and, where uncalled
   ones were kept without `uncalled`, the call that threads them: the first call again with

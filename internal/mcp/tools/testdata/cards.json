@@ -904,7 +904,7 @@
           },
           "uncalled": {
             "type": "boolean",
-            "description": "Thread uncalled functions too (an app's, not a library's)"
+            "description": "True when every caller should take it (an app's, not a library's)"
           },
           "check": {
             "type": "boolean",

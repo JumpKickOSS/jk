@@ -226,6 +226,9 @@ type sigPlan struct {
 	// nothing, walked through to their calls. addressAsked is the address as asked.
 	walked       []string
 	addressAsked string
+	// stillPassing is, by a dropped parameter's name, the functions whose calls passed their own
+	// parameter of that name: they still declare it, and their callers still pass it.
+	stillPassing map[string][]string
 	// asked is the parameters as asked; passedOn, where a function given a new parameter now
 	// passes it on in place of what was stated (passOn).
 	asked    []string
@@ -1031,14 +1034,15 @@ func (p *sigPlan) noEdits() error {
 }
 
 // beyondLine names the functions past the levels asked whose calls pass what was stated and that
-// could take the parameter, with the call that threads them; "" for none.
+// could take the parameter, and that a higher propagate reaches them; "" for none. No call is
+// offered: threading them goes past what was asked.
 func (p *sigPlan) beyondLine() string {
 	if len(p.beyond) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Threaded %d level%s up (%s), as asked: the calls in %d more function%s that could take it pass what was stated: %s (to thread %s as well, on the changed code: %s).",
+	return fmt.Sprintf("Threaded %d level%s up (%s), as asked: the calls in %d more function%s that could take it pass what was stated: %s; a higher propagate reaches %s.",
 		p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", "),
-		map[bool]string{true: "it", false: "them"}[len(p.beyond) == 1], p.form.SignatureThreaded(strings.Join(p.beyond, ", "), threadParams(p.asked), 1, p.uncalled))
+		map[bool]string{true: "it", false: "them"}[len(p.beyond) == 1])
 }
 
 // edited is p, or the refusal of a plan that edits nothing (threading, a round may edit nothing
@@ -1333,7 +1337,41 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 		texts[i] = s.text
 	}
 	p.choices = append(p.choices, chosen...)
+	p.noteStillPassing(t, passed, argText, site)
 	return texts, "", nil
+}
+
+// noteStillPassing records, for each old parameter the new list drops, the function around this
+// call when the call passed it that function's own parameter of the name: the function still
+// declares it and its callers still pass it, which the answer says (the change does not undo a
+// threading done before).
+func (p *sigPlan) noteStillPassing(t *sigTarget, passed [][]syntactic.Arg, argText func(syntactic.Range) string, site sigCallSite) {
+	if site.enclOff < 0 || site.inPlan >= 0 || site.enclLabel == "" {
+		return
+	}
+	for i, as := range passed {
+		name := t.names[i]
+		if name == "" || len(as) != 1 || strings.TrimSpace(argText(as[0].Range)) != name {
+			continue
+		}
+		dropped := true
+		for _, it := range t.items {
+			if it.from == i || slices.ContainsFunc(it.alts, func(a string) bool {
+				return slices.ContainsFunc(freeNames(a, nil), func(f freeName) bool { return f.name == name })
+			}) {
+				dropped = false
+			}
+		}
+		if !dropped || !p.pc.declaresParam(site.path, site.enclOff, syntactic.ParamDecl{Name: name}) {
+			continue
+		}
+		if p.stillPassing == nil {
+			p.stillPassing = map[string][]string{}
+		}
+		if !slices.Contains(p.stillPassing[name], site.enclLabel) {
+			p.stillPassing[name] = append(p.stillPassing[name], site.enclLabel)
+		}
+	}
 }
 
 // listWhy is why a call passing as for the rest parameter named name is not edited where its
@@ -1678,6 +1716,18 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	if line := p.keptLine(); line != "" {
 		out = append(out, line)
 	}
+	for _, t := range p.targets {
+		for _, name := range t.names {
+			if fs := p.stillPassing[name]; len(fs) > 0 {
+				line := fmt.Sprintf("%d function%s still %s %s and %s callers still pass it, though the calls of %s no longer take it: %s.",
+					len(fs), plural(len(fs)), map[bool]string{true: "declares", false: "declare"}[len(fs) == 1], name,
+					map[bool]string{true: "its", false: "their"}[len(fs) == 1], p.address, listed(fs))
+				if !slices.Contains(out, line) {
+					out = append(out, line)
+				}
+			}
+		}
+	}
 	if len(p.passedOn) > 0 {
 		out = append(out, fmt.Sprintf("Passing the new parameter on in place of %s, as stated, in the functions given it: %s.", p.passedOn[0].text, siteList(p.passedOn, 6)))
 	}
@@ -1718,6 +1768,13 @@ func (p *sigPlan) done() string {
 	}
 	if len(p.generated) > 0 {
 		left = append(left, "regenerating the generated files above")
+	}
+	for _, t := range p.targets {
+		for _, name := range t.names {
+			if fs := p.stillPassing[name]; len(fs) > 0 {
+				left = append(left, fmt.Sprintf("the %d function%s above that still %s %s", len(fs), plural(len(fs)), map[bool]string{true: "declares", false: "declare"}[len(fs) == 1], name))
+			}
+		}
 	}
 	if line := p.leftThreading(); line != "" {
 		left = append(left, line)

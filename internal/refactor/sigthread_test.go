@@ -368,8 +368,9 @@ func TestSignatureTryApplies(t *testing.T) {
 // The bench (tks-ab2): an agent added the parameter to the function by hand, then asked for it
 // with propagate. The list states as new the parameter declared already: the declaration is kept
 // as done and a call passing its own value keeps it, so with nothing else to do nothing is
-// edited (sigcontinue_test.go has the calls that lack it). And the callers past the levels asked are reached as asked: the answer names
-// them with the call that threads them, never as what is left.
+// edited (siguncalled_test.go has the calls that lack it). And the callers past the levels asked
+// are reached as asked: the answer names them and that a higher propagate reaches them, with no
+// call (it would go past what was asked), never as what is left.
 func TestSignatureThreadsOnlyNewParameters(t *testing.T) {
 	tr, g := threadTree(t, `package shop
 
@@ -391,8 +392,8 @@ func C() { B(1) }
 	if out := p.done(); !strings.HasPrefix(out, "Nothing is left in the workspace") {
 		t.Errorf("past the levels asked is not left: %s", out)
 	}
-	if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, `as asked: the calls in 1 more function that could take it pass what was stated: shop.B (to thread it as well, on the changed code: signature(address="shop.B"`) {
-		t.Errorf("past the levels asked not named with its call:\n%s", out)
+	if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, `as asked: the calls in 1 more function that could take it pass what was stated: shop.B; a higher propagate reaches it.`) || strings.Contains(out, `signature(address="shop.B"`) {
+		t.Errorf("past the levels asked not named, or offered a call:\n%s", out)
 	}
 
 	old := strings.Replace(chInvSrc, "Reserve(n int)", "Reserve(n int, reason string)", 1)
@@ -456,10 +457,48 @@ func TestSignatureContinuesThroughWhatWasThreaded(t *testing.T) {
 			t.Errorf("answer lacks %q:\n%s", w, out)
 		}
 	}
-	// One level: A is walked, B past the levels asked, named with its call.
+	// One level: A is walked, B past the levels asked, named.
 	p, err = planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, true, callform.MCP)
 	var ref *refusal
-	if !errors.As(err, &ref) || !strings.Contains(ref.msg, `the calls in 1 more function that could take it pass what was stated: shop.B (to thread it as well, on the changed code: signature(address="shop.B"`) {
-		t.Fatalf("one level: got %v, %v; want nothing to edit, naming B with its call", p, err)
+	if !errors.As(err, &ref) || !strings.Contains(ref.msg, `the calls in 1 more function that could take it pass what was stated: shop.B; a higher propagate reaches it.`) {
+		t.Fatalf("one level: got %v, %v; want nothing to edit, naming B", p, err)
+	}
+}
+
+// The bench (tks-cde, java2): an agent dropped from the target a parameter threaded before, to
+// undo. The functions that passed their own parameter of the name still declare it and their
+// callers still pass it: the answer says so, and what is left names them.
+func TestSignatureDropSaysWhoStillPassesIt(t *testing.T) {
+	inv := strings.Replace(chInvSrc, "Reserve(n int)", "Reserve(n int, reason string)", 1)
+	shop := "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, reason string) { I.Reserve(n, reason) }\n\nfunc B(n int) { A(n, \"auto\") }\n"
+	tr := &tree{t: t, root: t.TempDir()}
+	tr.file("go.mod", "module m\n\ngo 1.22\n", graph.Exact)
+	f := tr.file("inv/inv.go", inv, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: chInv, Kind: graph.KindType, Name: "Inv", Span: span(inv, lineOf(inv, "type Inv"), "Inv", 0)},
+		{Symbol: chRes, Kind: graph.KindMethod, Name: "Reserve", Parent: chInv, Span: span(inv, lineOf(inv, "Reserve("), "Reserve", 0)},
+	}
+	f = tr.file("shop/shop.go", shop, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: thSym("A()"), Kind: graph.KindFunction, Name: "A", Span: span(shop, lineOf(shop, "func A"), "A", 0)},
+		{Symbol: thSym("B()"), Kind: graph.KindFunction, Name: "B", Span: span(shop, lineOf(shop, "func B"), "B", 0)},
+	}
+	f.Refs = []graph.Ref{
+		{From: thSym("A()"), To: chRes, Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func A"), "Reserve", 0)},
+		{From: thSym("B()"), To: thSym("A()"), Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func B"), "A", 0)},
+	}
+	p, err := planSignature(tr.graph(), tr.root, "inv.Inv.Reserve", []string{"n"}, noneBuilt, goRules, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sigApplied(t, tr.root, p)["shop/shop.go"]; !strings.Contains(got, "func A(n int, reason string) { I.Reserve(n) }") {
+		t.Errorf("the call did not drop it:\n%s", got)
+	}
+	out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+	for _, w := range []string{"1 function still declares reason and its callers still pass it, though the calls of inv.Inv.Reserve no longer take it: shop.A.",
+		"Left: the 1 function above that still declares reason."} {
+		if !strings.Contains(out, w) {
+			t.Errorf("answer lacks %q:\n%s", w, out)
+		}
 	}
 }

@@ -20,7 +20,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   as ones whose outside callers must now pass it. The same call asked again, or after the
   declaration was edited by hand, continues where the code is: the declaration is kept, the calls
   lacking it are given it and threading goes on; another type or place for the name is refused.
-  An answer that kept any ends `Left:` with that call plus `uncalled`. A stated value that is not
+  An answer that kept any ends `Left:` with that call plus `uncalled`; callers past the levels
+  asked are named, with no call to thread them. A stated value that is not
   one expression is never written into calls: `[...]`, `/* same */` keep an old parameter's
   arguments, anything else is refused. At most 1,000 functions a call. The answer names every function and
   file. A string, 0 or a negative for `propagate` is refused.
