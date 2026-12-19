@@ -15389,3 +15389,93 @@ min (0.04914) all but touch, so cost is not decided on this cell.
 **Where jk lost:** nowhere on this cell. Plain passed 5 of 5 as well. The wall and cost are
 one cell, one model, 5 runs; the jk-full wall of 2.9 s is the warm replay.
 
+## Series r77-signature: signature on the 500-file rungs and the one-file task, tks-base to tks-r4 (2026-12-19)
+
+Why: signature at 500 files was the largest loss in r73 (tokens +136% and +65%, the entry above).
+Each build below changed what `signature` does and was measured on the same cells before the next
+one.
+
+Host: a 24-thread Linux desktop, one run at a time, Sonnet (claude-sonnet-5-5, effort medium),
+plain and jk-full interleaved, fresh jk home, selfcheck, prep and warm first. Cells: lad-ts500-signature
+and lad-java500-signature (ladder rung 500), ts1-signature (one TypeScript file), and
+lad-cl-signature (commons-lang, jk-full only, so no plain control). Series `tks-<name>`, with a
+`-cl` file for commons-lang; 5 runs per arm except `tks-base` (3) and `tks-r1-ts1` (3, jk-full
+only). Rows: `e2e/agentbench/ts/results/r77-signature-tks-*.rows.jsonl`. Two earlier
+intermediate series (`tks-ab`, `tks-ab2`) measured flawed builds and are not kept.
+
+Baseline: jk at main **49157028**, `tks-base`, 3 runs per arm, no commons-lang cell. Its start
+loads were high (45 to 70 on one run in each arm), so its wall is noisy.
+
+The series in order, with tokens in of jk-full against plain (median) and passed runs of jk-full:
+
+| series | jk | what the build changed | ts500 | java500 | ts1 |
+|---|---|---|---|---|---|
+| tks-base | 49157028 | main before the work | +95%, 3/3 | +102%, 3/3 | -18%, 3/3 |
+| tks-after | 86985339 | first build: threading with no cap; independent review found it unsound, so these figures are not a result | -21%, 5/5 | -52%, 5/5 | -20%, 5/5 |
+| tks-review | 15d3d2d6 | first review's fixes: uncalled functions kept | +54%, 5/5 | +22%, 4/5 | -20%, 5/5 |
+| tks-ab3 | e1392043 | a `Left:` closing line and an `uncalled` opt-in | +72%, 5/5 | +52%, 5/5 | +38%, 5/5 |
+| tks-cde | 18876985 | a declared parameter is continued from; `uncalled` alone means one level; a stated value is checked before any edit | +13%, 5/5 | -14%, 3/5 | -19%, 5/5 |
+| tks-r1 | 3491be5f | no ready call past the levels asked; the card says when to choose uncalled; a dropped parameter's remaining passers named | +16%, 3/5 | -23%, 5/5 | (3 runs, jk-full only) |
+| tks-r3 | 96180c35 | second review: the two-step flow removed; the uncalled question refused before any edit | +41%, 5/5 | +1%, 3/5 | -30%, 5/5 |
+| tks-r4 | 84649f04 | third review: only literals thread | +65%, 4/5 | -49%, 5/5 | -19%, 5/5 |
+
+The merged tip is **046ed92e**, which adds two narrow fixes after `tks-r4` (an unseen argument's
+`Try:` keeps the asker's value first; Go's `true`, `false` and `nil` thread only where no caller
+declares them). It was not measured separately; the verdict below is from `tks-r3` and `tks-r4`.
+
+### tks-base against tks-r3 and tks-r4, Sonnet
+
+Median [min-max]; percentages are jk-full against plain in the same series.
+
+| cell | arm | series | passed | turns | tokens in | USD | wall s |
+|---|---|---|---|---|---|---|---|
+| lad-ts500-signature | plain | tks-base | 3/3 | 7 [5-9] | 88k [58k-103k] | 0.082 [0.081-0.084] | 42 [25-54] |
+|  | plain | tks-r3 | 4/5 | 7 [6-8] | 72k [68k-94k] | 0.084 [0.076-0.090] | 33 [27-35] |
+|  | plain | tks-r4 | 5/5 | 7 [5-8] | 87k [61k-93k] | 0.083 [0.076-0.091] | 32 [26-60] |
+|  | jk-full | tks-base | 3/3 | 11 [11-82] (+57%) | 172k [164k-221k] (+95%) | 0.110 [0.098-0.318] (+33%) | 56 [44-56] (+33%) |
+|  | jk-full | tks-r3 | 5/5 | 7 [6-13] (+0%) | 101k [79k-299k] (+41%) | 0.078 [0.067-0.210] (-7%) | 21 [14-52] (-36%) |
+|  | jk-full | tks-r4 | 4/5 | 9 [7-14] (+29%) | 143k [94k-192k] (+65%) | 0.100 [0.071-0.115] (+21%) | 29 [15-557] (-8%) |
+| lad-java500-signature | plain | tks-base | 3/3 | 7 [7-15] | 117k [112k-296k] | 0.101 [0.099-0.191] | 60 [31-77] |
+|  | plain | tks-r3 | 5/5 | 9 [7-11] | 148k [119k-208k] | 0.127 [0.111-0.162] | 53 [42-84] |
+|  | plain | tks-r4 | 5/5 | 11 [6-15] | 212k [94k-275k] | 0.153 [0.097-0.166] | 52 [36-81] |
+|  | jk-full | tks-base | 3/3 | 15 [10-86] (+114%) | 236k [172k-487k] (+102%) | 0.152 [0.139-0.372] (+51%) | 56 [32-74] (-7%) |
+|  | jk-full | tks-r3 | 3/5 | 10 [8-12] (+11%) | 149k [137k-159k] (+1%) | 0.122 [0.096-0.133] (-4%) | 21 [20-26] (-60%) |
+|  | jk-full | tks-r4 | 5/5 | 9 [8-13] (-18%) | 108k [90k-249k] (-49%) | 0.091 [0.082-0.147] (-41%) | 17 [15-43] (-67%) |
+| ts1-signature | plain | tks-base | 3/3 | 7 [5-8] | 65k [52k-82k] | 0.053 [0.050-0.060] | 29 [22-60] |
+|  | plain | tks-r3 | 5/5 | 6 [5-7] | 76k [53k-89k] | 0.066 [0.049-0.101] | 30 [25-45] |
+|  | plain | tks-r4 | 5/5 | 6 [5-7] | 53k [52k-67k] | 0.047 [0.046-0.059] | 25 [23-31] |
+|  | jk-full | tks-base | 3/3 | 6 [3-11] (-14%) | 53k [30k-158k] (-18%) | 0.031 [0.020-0.102] (-42%) | 17 [12-41] (-41%) |
+|  | jk-full | tks-r3 | 5/5 | 6 [5-6] (+0%) | 53k [42k-65k] (-30%) | 0.031 [0.027-0.032] (-54%) | 19 [16-27] (-37%) |
+|  | jk-full | tks-r4 | 5/5 | 5 [4-6] (-17%) | 43k [42k-54k] (-19%) | 0.028 [0.022-0.031] (-40%) | 16 [9-18] (-37%) |
+| lad-cl-signature | jk-full | tks-r3-cl | 5/5 | 6 [5-7] | 45k [32k-55k] | 0.032 [0.026-0.037] | 98 [8-99] |
+|  | jk-full | tks-r4-cl | 5/5 | 6 [5-7] | 45k [43k-56k] | 0.032 [0.029-0.037] | 14 [10-102] |
+
+**Verdict, from `tks-r3` and `tks-r4` together** (10 runs per arm at most; the baseline is 3 runs
+per arm on a loaded host):
+- **ts500: jk-full is behind plain** on tokens (+41%, +65%) in both series. Turns went from +57% to
+  +0% and +29%, USD from +33% to -7% and +21%. Wall is shorter than plain in both (-36%, -8%) but
+  `tks-r4` run 1 hit the wait cap (557 s, 221 s in `bash`, no jk call over 2 s) and failed; the
+  median hides it.
+- **java500: jk-full is even, then ahead.** Tokens +1% then -49%, USD -4% then -41%, wall -60% and
+  -67%, turns +11% then -18%. `tks-r3` failed 2 of 5 runs.
+- **The two 500-file cells swapped places** between the two series: jk-full's own tokens went from
+  101k (ts500) and 149k (java500) to 143k and 108k, and plain's java500 median rose from 148k to
+  212k. Five runs per arm do not separate them; read both as "ts500 behind, java500 even or ahead",
+  not as a trend in either.
+- **ts1: jk-full is ahead** on every measure in all three series (tokens -18%, -30%, -19%; USD -40%
+  or better; wall -37% or better; turns -17% to even).
+- **commons-lang (jk only):** 6 turns, 45k tokens, 0.032 USD in both series, 5/5. No plain control
+  and no baseline, so no verdict against plain. The wall is bimodal: 8 to 14 s, or about 100 s when
+  the run's `build` took 90 s (`tool_s.jk`), 3 of 5 runs in `tks-r3-cl`, 2 of 5 in `tks-r4-cl`.
+
+Failed runs (each is a hidden-test compile error in the checker, not a crash; 11 in all
+kept series): `tks-r3` java500 jk-full runs 1 and 5 (`method batch ... cannot be applied`, and
+`cannot find symbol`), `tks-r3` ts500 plain run 4 (TS2554, wrong argument count), `tks-r4` ts500
+jk-full run 1 (TS2339 `lastReason`; also the wait-cap cut above). Plain failed as well (`tks-cde`
+2 runs, `tks-r3` 1), so a miss is not jk's alone, but `tks-r3` java500 jk-full is 3/5 against
+plain's 5/5. The other failures (`tks-review`, `tks-cde`, `tks-r1`) are the same kind of checker error; their transcripts were not read for a cause.
+
+Caveats: baseline loads were high and it has 3 runs per arm; `tks-after` is not a result (see its
+line above); `tks-r4` and the merged tip differ by two untested-in-series fixes; jk arms share one
+home across runs, so the later runs replay from the action cache.
+
