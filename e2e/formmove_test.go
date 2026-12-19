@@ -447,7 +447,8 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 				i == 1 && strings.Contains(out, "AGENTS.md cannot be written") {
 				t.Errorf("read-only AGENTS.md, job %d: %s", i+1, r)
 			}
-			if j := e.jk(dir, "-u", "-O", "jsonl", "build"); !strings.Contains(j.stdout, "AGENTS.md cannot be written (permission denied): fix it, then build") {
+			// The cause is the system's own words ("permission denied", "Access is denied.").
+			if j := e.jk(dir, "-u", "-O", "jsonl", "build"); !strings.Contains(j.stdout, "AGENTS.md cannot be written (") || !strings.Contains(j.stdout, "): fix it, then build") {
 				t.Errorf("read-only AGENTS.md, -O jsonl: %s", j)
 			}
 			if st := status(t, git, dir); st != "" {
