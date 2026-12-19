@@ -383,9 +383,9 @@ func (s *Set) readTool() mcp.Tool {
 		}
 		text := readText(v, address, view, tokenBudget(c))
 		if files := readFiles(v, address); !strings.HasPrefix(text, "No node matching") {
-			if line := shaLine("sha", v.Root, files); line != "" {
+			if line, given := shaLine("sha", v.Root, files); line != "" {
 				text += "\n" + line
-				gaveSHAs(c, v.Root, files[:min(len(files), newSHAMax)])
+				gaveSHAs(c, v.Root, given)
 			}
 		}
 		return withNote(text, v, nil), nil
@@ -899,7 +899,7 @@ func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (R
 			if err == nil {
 				text := withNewline(res.Text)
 				if held := heldSHAs(c, res.Root, res.Files); !res.IsError {
-					if line := shaLine("new_sha", res.Root, held); line != "" {
+					if line, _ := shaLine("new_sha", res.Root, held); line != "" {
 						text += line + "\n"
 					}
 				}

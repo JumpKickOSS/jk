@@ -90,9 +90,11 @@ func (a *agentsService) root(dir string) (string, []string) {
 	return dir, nil
 }
 
-// caps is what the tool set serves an agent.
-func (a *agentsService) caps() agents.Caps {
-	return agents.Caps{Rename: a.set.Tool("rename") != nil}
+// caps is what the tool set serves an agent in a workspace whose members build with the packs
+// used: signature only where one of them declares jkd changes its functions' parameters.
+func (a *agentsService) caps(used []string) agents.Caps {
+	rename := a.set.Tool("rename") != nil
+	return agents.Caps{Rename: rename, Signature: rename && a.set.Tool("signature") != nil && a.f.signatures(used)}
 }
 
 // signatureRules is a pipeline that says which packs' functions the signature refactoring changes.
@@ -151,12 +153,12 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	case p.Remove && p.Global:
 		r, err = agents.RemoveGlobal(root, rec.Forget(true, root).Dirs...)
 	case p.Remove:
-		r, err = agents.Remove(root, a.caps(), a.workspacePacks(used), rec.Forget(false, root).Dirs...)
+		r, err = agents.Remove(root, a.caps(used), a.workspacePacks(used), rec.Forget(false, root).Dirs...)
 	case p.Global:
 		r, err = agents.InstallGlobal(root, agents.GlobalOptions{Mode: mode, Present: p.Present})
 		rec.Note(true, root, mode, r.Dirs)
 	default:
-		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(), Packs: a.workspacePacks(used)})
+		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(used), Packs: a.workspacePacks(used)})
 		rec.Note(false, root, mode, r.Dirs)
 	}
 	if recErr == nil && err == nil {
@@ -227,7 +229,7 @@ func (a *agentsService) rewire(_ context.Context, dir string) ([]string, error) 
 	root, used := a.root(dir)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	r, err := agents.Regenerate(root, a.caps(), a.workspacePacks(used))
+	r, err := agents.Regenerate(root, a.caps(used), a.workspacePacks(used))
 	var files []string
 	for _, c := range r.Changes {
 		files = append(files, c.File)
@@ -279,7 +281,7 @@ func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root s
 	if err != nil || !strings.Contains(string(b), agents.BeginPrefix) {
 		return "no section", root
 	}
-	c, err := agents.RefreshGuide(root, agents.Section(a.caps(), a.workspacePacks(used)))
+	c, err := agents.RefreshGuide(root, agents.Section(a.caps(used), a.workspacePacks(used)))
 	if err != nil {
 		return err.Error(), root
 	}

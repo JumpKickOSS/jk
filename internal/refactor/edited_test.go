@@ -192,3 +192,29 @@ func TestCountedLines(t *testing.T) {
 		})
 	}
 }
+
+// record.names names a few and counts the rest, which the record keeps, every one; a list within
+// shown is named whole and nothing is kept; with no record nothing is cut.
+func TestRecordNames(t *testing.T) {
+	five := []string{"a", "b", "c", "d", "e"}
+	for _, tc := range []struct {
+		name  string
+		rec   *record
+		names []string
+		want  string
+		kept  []string
+	}{
+		{"within shown: whole, nothing kept", &record{}, five[:3], "a, b, c", nil},
+		{"past shown: a few and the count, the rest kept", &record{}, five, "a, b, c and 2 more", []string{"Head: a, b, c, d, e"}},
+		{"no record: whole", nil, five, "a, b, c, d, e", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.rec.names("Head", tc.names, 3); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+			if tc.rec != nil && !slices.Equal(tc.rec.parts, tc.kept) {
+				t.Errorf("kept %q, want %q", tc.rec.parts, tc.kept)
+			}
+		})
+	}
+}

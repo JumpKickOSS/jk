@@ -5,25 +5,38 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/mcp"
+	"jumpkick.build/jk/internal/mcp/mcptest"
 )
 
-// writingRefactor edits a/Shop.x, as an engine would, and says which file it wrote.
+// writingRefactor edits a/Shop.x (or files, when set), as an engine would, and says which files
+// it wrote.
 type writingRefactor struct {
 	root  string
 	calls int
+	files []string
 }
 
 func (w *writingRefactor) Available(op string) bool { return op == "rename" || op == "delete" }
 func (w *writingRefactor) Refactor(_ context.Context, r RefactorRequest) (RefactorResult, error) {
 	w.calls++
-	f := filepath.Join(w.root, "a", "Shop.x")
-	b, _ := os.ReadFile(f)
-	if err := os.WriteFile(f, append(b, []byte("// edited\n")...), 0o644); err != nil {
-		return RefactorResult{}, err
+	files := w.files
+	if files == nil {
+		files = []string{"a/Shop.x"}
 	}
-	return RefactorResult{Text: "Renamed. The task is done.", Root: w.root, Files: []string{"a/Shop.x"}}, nil
+	for _, rel := range files {
+		f := filepath.Join(w.root, filepath.FromSlash(rel))
+		b, _ := os.ReadFile(f)
+		if err := os.WriteFile(f, append(b, []byte("// edited\n")...), 0o644); err != nil {
+			return RefactorResult{}, err
+		}
+	}
+	return RefactorResult{Text: "Renamed. The task is done.", Root: w.root, Files: files}, nil
 }
 
 var shaRE = regexp.MustCompile(`a/Shop\.x@([0-9a-f]{12})`)
@@ -124,6 +137,104 @@ func TestNewSHAOnlyForHeldFiles(t *testing.T) {
 					}
 				}
 			})
+		})
+	}
+}
+
+// The command line opens a session per call (cmd/jk/mcpcall.go, Jk-Calls: cli), which nothing
+// earlier was given in: its answer names every edited file's sha, as an anonymous call's does; an
+// agent's session that read nothing gets none.
+func TestNewSHAOnACallThatCannotRemember(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		calls string // Jk-Calls
+		want  bool
+	}{
+		{"the command line: every edited file's", "cli", true},
+		{"an agent's session that read nothing: none", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			v := fixtureGraph(t, true)
+			r.b.Graphs = fakeGraphs{v}
+			r.b.Refactor = &writingRefactor{root: v.Root}
+			_, h := mcptest.NewHTTP(t, r.server(t))
+			headers := map[string]string{"Accept": "application/json"}
+			if tc.calls != "" {
+				headers[mcp.CallsHeader] = tc.calls
+			}
+			status, hdr, body := h.Post(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"jk","version":"1"}}}`, headers)
+			if status != 200 {
+				t.Fatalf("initialize: %d %s", status, body)
+			}
+			headers[mcp.SessionHeader] = hdr.Get(mcp.SessionHeader)
+			_, _, body = h.Post(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rename","arguments":{"address":"Shop.total","to":"sum","dir":`+strconv.Quote(r.dir)+`}}}`, headers)
+			if got := strings.Contains(body, "new_sha a/Shop.x@"+fileSHA(v.Root, "a/Shop.x")); got != tc.want {
+				t.Errorf("new_sha %v, want %v: %s", got, tc.want, body)
+			}
+		})
+	}
+}
+
+// read marks exactly the files whose sha it printed: each file of a read of two (Shop declared in
+// a/Shop.x and b/Shop.x), and not one it could not read, so new_sha after an edit of both names
+// those and only those.
+func TestReadMarksTheShasItPrinted(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		missing bool // b/Shop.x not on disk when read
+		want    []string
+		lacks   []string
+	}{
+		{"both read: both in new_sha", false, []string{"a/Shop.x@", "b/Shop.x@"}, nil},
+		{"one not on disk: its sha not printed, nor in new_sha", true, []string{"a/Shop.x@"}, []string{"b/Shop.x@"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			root := t.TempDir()
+			writeSources(t, root)
+			two := frag("b/Shop.x", graph.Exact, "code")
+			two.Decls = []graph.Decl{{Symbol: "lang . . . b/Shop#", Kind: graph.KindType, Subkind: "class", Name: "Shop", Span: graph.SpanOn(1, 7, 11)}}
+			if !tc.missing {
+				if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "b", "Shop.x"), []byte("class Shop {}\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l := graph.NewLinker("tools-test")
+			for _, f := range append(fixtureFragmentsTier(true), two) {
+				if err := l.Put(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v := GraphView{Graph: l.Graph(), Root: root}
+			r.b.Graphs = fakeGraphs{v}
+			if got := readFiles(v, "Shop"); len(got) != 2 {
+				t.Fatalf("read of Shop shows %v, want two files", got)
+			}
+			if err := os.MkdirAll(filepath.Join(root, "b"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r.b.Refactor = &writingRefactor{root: root, files: []string{"a/Shop.x", "b/Shop.x"}}
+			c, _ := r.client(t, "http", nil)
+			res := c.Tool("read", map[string]any{"address": "Shop", "dir": r.dir})
+			if strings.Contains(res.Text, "b/Shop.x@") != !tc.missing {
+				t.Fatalf("read: %q", res.Text)
+			}
+			res = c.Tool("rename", map[string]any{"goal": "g", "address": "Shop.total", "to": "sum", "dir": r.dir})
+			line := res.Text[strings.Index(res.Text, "new_sha"):]
+			for _, w := range tc.want {
+				if !strings.Contains(line, w) {
+					t.Errorf("new_sha lacks %s: %q", w, line)
+				}
+			}
+			for _, w := range tc.lacks {
+				if strings.Contains(line, w) {
+					t.Errorf("new_sha has %s: %q", w, line)
+				}
+			}
 		})
 	}
 }

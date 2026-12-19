@@ -218,7 +218,8 @@ func TestGoRenameListsAString(t *testing.T) {
 	t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
 	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Inventory.Reserve to Hold: 4 edits in 2 files",
 		"In strings, not edited (1):", `  c1 string shop_test.go:11  t.Fatalf("Reserve(%d) = %v`,
-		"Checked by JumpKick: build #", "Tests not run: a rename needs only the proof above",
+		// The build verb compiles without go vet, which the Go pack's check runs: the proof says so.
+		"Checked by JumpKick: build #", " passed; check steps not run: vet; the compiler finds", "Tests not run: a rename needs only the proof above",
 		"Not done: the strings listed above still spell the old name; apply them with --also strings (or ids). Not searched: names built at run time, files jk does not read.") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
@@ -259,11 +260,12 @@ func TestJavaRenameListsAString(t *testing.T) {
 	t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
 	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Greeter.greet to welcome:",
 		"In strings, not edited (1):", "  c1 string src/test/java/com/example/GreeterTest.java:11",
-		"Checked by JumpKick:", "Not done: the strings listed above still spell the old name; apply them with --also strings (or ids).") {
+		"Checked by JumpKick:", "Not done: the strings listed above still spell the old name; apply them with --also strings (or ids).") ||
+		strings.Contains(r.stdout, "check steps not run") { // the Java pack declares no check its check verb always plans
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
 	r = e.jk(dir, "code", "rename", "Greeter.greet", "welcome", "--also", "strings")
-	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Greeter.greet to welcome; build #", " passed; check steps not run: ",
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Greeter.greet to welcome; build #", " passed.",
 		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", " passed in ", " s (build #") {
 		t.Fatalf("also=strings: %s\n%s", r, e.jkdLogTail())
 	}

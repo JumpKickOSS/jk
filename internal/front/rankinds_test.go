@@ -1,10 +1,13 @@
 package front
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"testing"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/protocol"
 )
 
 // A run's Ran is the kinds of its steps that ran or came from the cache, once each, in the
@@ -25,6 +28,82 @@ func TestRanKinds(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ranKinds(&journal.Record{Members: tc.members}); !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// journalOnly is a pipeline whose journal is all the test reads.
+type journalOnly struct {
+	packsOnly
+	j *journal.Journal
+}
+
+func (p *journalOnly) Journal() *journal.Journal { return p.j }
+
+// FindJob's run says which kinds its steps ran: a proof reads it to name the check steps its
+// build did not run.
+func TestFindJobSaysWhatRan(t *testing.T) {
+	ws := t.TempDir()
+	j, err := journal.Open(t.TempDir(), journal.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := j.Begin(journal.Meta{Workspace: ws, Verb: "build", LatestResults: "-"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const job = 41
+	var seq int64
+	add := func(e protocol.JobEvent) {
+		seq++
+		protocol.Stamp(e, job, seq)
+		r.Consume(e)
+	}
+	add(&protocol.JobStarted{Verb: "build", Dir: ws})
+	add(&protocol.Plan{Members: []protocol.PlanMember{{Member: ".", Name: ".", Steps: []protocol.PlanStep{
+		{Step: "build", Kind: "a:build", Stage: "compile"}, {Step: "vet", Kind: "a:vet", Stage: "check"}}}}})
+	for _, st := range []struct{ step, kind, status string }{{"build", "a:build", "succeeded"}, {"vet", "a:vet", "skipped"}} {
+		add(&protocol.StepStarted{StepRef: protocol.StepRef{Member: ".", Step: st.step}, Kind: st.kind})
+		add(&protocol.StepFinished{StepRef: protocol.StepRef{Member: ".", Step: st.step}, Status: st.status})
+	}
+	add(&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: job, Status: protocol.JobSucceeded}})
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m := &mcpBackends{f: &Front{cfg: Config{Pipeline: &journalOnly{j: j}}}}
+	run, ok, err := m.FindJob(context.Background(), job)
+	if err != nil || !ok {
+		t.Fatalf("FindJob: %v %v", ok, err)
+	}
+	if !slices.Equal(run.Ran, []string{"a:build"}) {
+		t.Errorf("ran %v, want [a:build]", run.Ran)
+	}
+}
+
+// checkPipeline declares the kinds its check verb plans by default.
+type checkPipeline struct{ packsOnly }
+
+func (checkPipeline) CheckDefaults() map[string]string { return map[string]string{"a:vet": "vet"} }
+
+// The refactoring's CheckSteps come from the pipeline's check defaults, with their labels; a
+// pipeline that declares none gives none.
+func TestCheckStepsOf(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    any
+		want map[string]string
+	}{
+		{"declared", checkPipeline{}, map[string]string{"a:vet": "vet"}},
+		{"none declared", &packsOnly{}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got map[string]string
+			if f := checkStepsOf(tc.p); f != nil {
+				got = f()
+			}
+			if (got == nil) != (tc.want == nil) || !maps.Equal(got, tc.want) {
 				t.Errorf("got %v, want %v", got, tc.want)
 			}
 		})

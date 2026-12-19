@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
@@ -43,8 +42,9 @@ type Config struct {
 	// TestKinds are the step kinds of the test stage (from the packs' descriptors): a check build
 	// skips them, so it compiles the tests without running them.
 	TestKinds func() []string
-	// CheckSteps is the step kinds of the check stage (from the packs' descriptors), each with its
-	// label: a proof's answer names those of its packs its build did not run (notChecked).
+	// CheckSteps is the step kinds the packs' check verb plans by default (their descriptors'
+	// checkDefault), each with its label: a proof's answer names those of its packs its build did
+	// not run (notChecked). A kind a project may not plan at all is not among them.
 	CheckSteps func() map[string]string
 	Logger     *slog.Logger
 	// NoBuild, when set, reports whether a workspace file is one a passing compile of the tests
@@ -131,25 +131,80 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	}
 	slices.Sort(res.Files)
 	res.Files = slices.Compact(res.Files)
-	if !e.rec.empty() && res.Root != "" {
-		if p, err := e.writeRecord(res.Root); err != nil {
-			e.log.Warn("refactor: writing the answer's record", "err", err)
-		} else {
-			res.Text = strings.TrimRight(res.Text, "\n") + "\n" + recordLine(p)
-		}
-	}
+	e.attachRecord(&res, r, time.Now())
 	return res, nil
 }
 
-// writeRecord writes what the answer cut (e.rec) to the record file of the workspace at root, and
-// answers its path.
-func (e *Engine) writeRecord(root string) (string, error) {
+// attachRecord ends res's answer with what it cut (e.rec): the line naming the file it went to,
+// or, where none can be written, the cut lines themselves, whole.
+func (e *Engine) attachRecord(res *tools.RefactorResult, r tools.RefactorRequest, now time.Time) {
+	if e.rec.empty() {
+		return
+	}
+	p, err := e.writeRecord(res.Root, r, now)
+	if err != nil {
+		e.log.Warn("refactor: writing the answer's record", "err", err)
+		res.Text = strings.TrimRight(res.Text, "\n") + "\n" + strings.Join(e.rec.parts, "\n") + "\n"
+		return
+	}
+	res.Text = strings.TrimRight(res.Text, "\n") + "\n" + recordLine(p) + "\n"
+}
+
+// keptRecords is how many record files a workspace's state directory keeps: each write deletes
+// all but the newest.
+const keptRecords = 20
+
+// writeRecord writes what the answer of r cut (e.rec) to a file of its own in the refactoring
+// state directory of the workspace at root, and answers its absolute path: one per answer, so a
+// later refactoring or another agent's never overwrites one an agent was just pointed at. Its
+// first line says which call wrote it. It keeps the newest keptRecords there and deletes the
+// rest. An error, and no file, where the state directory is not an absolute path.
+func (e *Engine) writeRecord(root string, r tools.RefactorRequest, now time.Time) (string, error) {
+	if root == "" || !filepath.IsAbs(e.cfg.StateDir) {
+		return "", errors.New("no state directory to write it to")
+	}
 	dir := e.stateDir(root)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	p := filepath.Join(dir, recordFile)
-	return p, cas.WriteFileAtomic(p, []byte(strings.Join(e.rec.parts, "\n")+"\n"), 0o600)
+	f, err := os.CreateTemp(dir, recordPrefix+now.UTC().Format("20060102T150405.000000000Z")+"-*"+recordSuffix)
+	if err != nil {
+		return "", err
+	}
+	target := r.Address
+	if r.To != "" {
+		target += " to " + r.To
+	}
+	head := fmt.Sprintf("Written by %s of %s at %s.", r.Op, target, now.UTC().Format(time.RFC3339))
+	_, werr := f.WriteString(head + "\n" + strings.Join(e.rec.parts, "\n") + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(f.Name())
+		return "", werr
+	}
+	pruneRecords(dir, keptRecords)
+	return f.Name(), nil
+}
+
+// pruneRecords deletes the record files in dir past the newest keep (their names start with
+// their time, so the newest sort last).
+func pruneRecords(dir string, keep int) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, d := range ents {
+		if n := d.Name(); !d.IsDir() && strings.HasPrefix(n, recordPrefix) && strings.HasSuffix(n, recordSuffix) {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	for _, n := range names[:max(0, len(names)-keep)] {
+		os.Remove(filepath.Join(dir, n))
+	}
 }
 
 // listedOf is cs as a refactoring's result lists them.
@@ -492,6 +547,12 @@ func (e *Engine) stateDir(root string) string {
 }
 
 func since(t time.Time) string { return time.Since(t).Round(100 * time.Millisecond).String() }
+
+// buildPassed is a proof's "build #N<scope> passed", with the check steps its packs' check plans
+// by default that the build did not run (notChecked): every refactoring's proof words it so.
+func (e *Engine) buildPassed(run tools.Run, scope string) string {
+	return fmt.Sprintf("build #%d%s passed%s", run.BuildNumber, scope, e.notChecked(run))
+}
 
 // notChecked says which check steps of the packs run's build used did not run, as a proof's
 // answer follows its "build #N passed" with it: "; check steps not run: vet". A build of the

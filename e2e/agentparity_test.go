@@ -108,7 +108,19 @@ func TestAgentCLIAnswersAsMCP(t *testing.T) {
 			if !strings.HasSuffix(want, "\n") {
 				want += "\n" // a shell's last line ends
 			}
-			if same(r.stdout) != same(want) || strings.TrimSpace(want) == "" {
+			// An edit's shell answer ends with every edited file's new_sha: the command line opens a
+			// session per call, which no earlier read gave a sha. The agent's session read nothing
+			// here, so its answer has none.
+			shellOut := r.stdout
+			if (tc.tool == "rename" || tc.tool == "signature") && !tc.fails {
+				i := strings.Index(shellOut, "\nnew_sha ")
+				if i < 0 || strings.Contains(got, "new_sha ") {
+					t.Errorf("new_sha: the shell's answer has none, or the agent's has one:\n%s\n%s", shellOut, got)
+				} else {
+					shellOut = shellOut[:i+1]
+				}
+			}
+			if same(shellOut) != same(want) || strings.TrimSpace(want) == "" {
 				t.Errorf("the shell's answer:\n%s\nwant MCP's:\n%s", r.stdout, want)
 			}
 			if r.stderr != "" {

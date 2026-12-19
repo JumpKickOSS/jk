@@ -694,6 +694,10 @@
             "type": "string"
           },
           "description": "The verbs whose plans may hold actions of this kind; omitted, any verb's. jkd asks for early resolutions only for a verb some early kind names."
+        },
+        "checkDefault": {
+          "type": "boolean",
+          "description": "The check verb plans actions of this kind (of stage check) for every member of the pack unless its configuration turns them off: a refactoring's proof whose build did not run one says so."
         }
       },
       "required": [

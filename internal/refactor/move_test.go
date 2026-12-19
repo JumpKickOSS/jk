@@ -3,6 +3,8 @@ package refactor
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,5 +188,34 @@ func TestMoveOfAFileNamesTheRename(t *testing.T) {
 		if !errors.As(err, &ref) || !strings.HasPrefix(ref.msg, "Nothing was moved: move moves a member to another type; a file moves, its imports fixed, by ") || !strings.HasSuffix(ref.msg, tc.want) {
 			t.Errorf("%s: %v, want a refusal ending %q", tc.address, err, tc.want)
 		}
+	}
+}
+
+// A member move names each file whose uses it requalified; past a screenful, it counts them by
+// directory and the record names every one.
+func TestRequalified(t *testing.T) {
+	many := map[string]int{}
+	for i := range 120 {
+		many[fmt.Sprintf("src/pkg%02d/File%03d.x", i%6, i)] = 1 + i%2
+	}
+	for _, tc := range []struct {
+		name   string
+		edited map[string]int
+		want   []string
+		kept   int // lines the record keeps
+	}{
+		{"a few: each file", map[string]int{"b/B.x": 2, "a/A.x": 1}, []string{"a/A.x: 1 use requalified", "b/B.x: 2 uses requalified"}, 0},
+		{"past a screenful: by directory, every file in the record", many, []string{"src/pkg00/ 20 files, 20 uses", "src/pkg01/ 20 files, 40 uses", "src/pkg02/ 20 files, 20 uses",
+			"src/pkg03/ 20 files, 40 uses", "src/pkg04/ 20 files, 20 uses", "src/pkg05/ 20 files, 40 uses"}, 121},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &record{}
+			if got := requalified(rec, tc.edited); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+			if len(rec.parts) != tc.kept {
+				t.Errorf("the record keeps %d lines, want %d", len(rec.parts), tc.kept)
+			}
+		})
 	}
 }

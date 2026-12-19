@@ -353,26 +353,6 @@ func sigAddresses(address string) []string {
 	return out
 }
 
-// rethread reports whether a call that passes passed for it, a new parameter t declares already,
-// is threaded as a call that passed nothing would be: where uncalled=true is asked, the call is in
-// a function nothing in the workspace calls, and it passes, as written, the first alternative
-// stated, a literal. It is the tree a change asked with uncalled=false left, asked again with
-// true (the Try: its answer ends with): those functions take the parameter and pass it on, as the
-// first call would have made them.
-func (p *sigPlan) rethread(t *sigTarget, it sigItem, site sigCallSite, passed string) bool {
-	a := p.pc.asked
-	if a.uncalled == nil || !*a.uncalled || site.fixed != uncalledWhy || !syntactic.Literal(site.path, passed) ||
-		site.inPlan >= 0 && !p.targets[site.inPlan].threaded {
-		return false
-	}
-	// What a call outside the change is given: in a function threaded through, the call passes
-	// the function's new parameter in place of it.
-	outside := site
-	outside.inPlan = -1
-	arg, how, ok := p.choose(t, it, outside)
-	return ok && how == 0 && arg == passed
-}
-
 // sigAsk is one function to change and its new list; threaded, one propagate gives the new
 // parameters (not asked by name).
 type sigAsk struct {
@@ -627,15 +607,22 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 			kept = append(kept, sigKept{encl, fmt.Sprintf("its argument (%s) is a later alternative, passed as written", later[0]), true})
 		case len(wanted) < len(cs):
 			kept = append(kept, sigKept{encl, ownWhy, true})
-		case c.fixed != "" && (c.fixed != uncalledWhy || !p.uncalled):
+		case c.fixed != "" && c.fixed != uncalledWhy:
 			kept = append(kept, sigKept{encl, c.fixed, false})
 		default:
+			// The reason a function could not take it at all comes before the asker's answer for
+			// those nothing calls: one kept for it is named with it, never as uncalled=false
+			// asked (it would be kept either way; the kept set is the same).
 			why := p.threadable(pc, c.path, c.enclOff)
 			if why == "" {
 				why = p.shadows(pc, c.path, c.enclOff, wanted)
 			}
 			if why != "" {
 				kept = append(kept, sigKept{encl, why, false})
+				continue
+			}
+			if c.fixed == uncalledWhy && !p.uncalled {
+				kept = append(kept, sigKept{encl, c.fixed, false})
 				continue
 			}
 			next = append(next, encl)
@@ -1522,7 +1509,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			out = append(out, slot{text: argText(as[0].Range)})
 			continue
 		}
-		if it.declared && len(passed[it.from]) > 0 && !p.rethread(t, it, site, argText(passed[it.from][0].Range)) {
+		if it.declared && len(passed[it.from]) > 0 {
 			// Declared already, and this call passes it: left as it is, whatever it passes.
 			out = append(out, slot{text: argText(passed[it.from][0].Range)})
 			continue
@@ -2063,19 +2050,14 @@ func (p *sigPlan) done() string {
 		return "Left: " + strings.Join(left, "; ") + "." + unsearched
 	}
 	// Kept as uncalled=false asked: not a failure, but never "Nothing is left" while functions
-	// that call the change keep their old parameters; the other answer to the question, the call
-	// that gives them the parameter, ends the answer (on the agent bench, tk-measure, all four
-	// failed signature runs passed false and read the answer as done).
-	one := len(fs) == 1
+	// that call the change keep their old parameters (on the agent bench, tk-measure, all four
+	// failed signature runs passed false and read the answer as done). No second call is offered:
+	// asked again with true on the tree this one left is not the first call with the other answer.
 	kept := fmt.Sprintf("the %d functions above that call %s keep their old parameters, as %s asked", len(fs), p.uncalledCallee(fs), p.form.Uncalled(false))
-	if one {
+	if len(fs) == 1 {
 		kept = fmt.Sprintf("the function above that calls %s keeps its old parameters, as %s asked", p.uncalledCallee(fs), p.form.Uncalled(false))
 	}
-	yes := true
-	a := p.pc.asked
-	return "Left: " + strings.Join(append([]string{kept}, left...), "; ") + "." + unsearched +
-		fmt.Sprintf("\nTry: %s\n  %s the parameter too; whatever calls %s from outside the workspace must pass it.",
-			p.form.SignatureThreaded(a.address, a.params, a.levels, &yes), map[bool]string{true: "It takes", false: "They take"}[one], map[bool]string{true: "it", false: "them"}[one])
+	return "Left: " + strings.Join(append([]string{kept}, left...), "; ") + "." + unsearched
 }
 
 // uncalledKept is the functions kept as uncalled=false asked: they call a function changed, and

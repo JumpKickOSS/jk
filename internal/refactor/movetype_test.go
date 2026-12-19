@@ -82,7 +82,7 @@ func TestMoveType(t *testing.T) {
 		isErr  bool
 	}{
 		{"moved and proven", moves, answer, []testRun{{status: "succeeded"}, {status: "succeeded"}},
-			[]string{"Moved p.Sq to q.Sq: 2 edits, 4 files changed.", "With it: nothing else.", "  q/Sq.x:1  package q", "  q/Sq.x (from p/Sq.x)", "  p/Use.x:2  class Use { q.Sq s; }", "  q/doc.x (new)", "  p/Gone.x (deleted: nothing left in it)", "Checked by JumpKick: build #8 of the workspace root passed"},
+			[]string{"Moved p.Sq to q.Sq: 2 edits, 4 files changed.", "With it: nothing else.", "  q/Sq.x:1  package q", "  q/Sq.x (from p/Sq.x)", "  p/Use.x:2  class Use { q.Sq s; }", "  q/doc.x (new)", "  p/Gone.x (deleted: nothing left in it)", "Checked by JumpKick: build #8 of the workspace root passed; check steps not run: vet ("},
 			map[string]string{"p/Sq.x": "", "q/Sq.x": "package q\nclass Sq {}\n", "p/Use.x": "package p\nclass Use { q.Sq s; }\n", "q/doc.x": "package q\n", "p/Gone.x": ""}, false},
 		{"the name's mentions listed", moves, withSpellings(answer), []testRun{{status: "succeeded"}, {status: "succeeded"}},
 			[]string{"Mentions of the old name, not edited (1):", "  c1 text app.conf:1  impl = p.Sq", "Not done: the mentions of the old name listed above", `also="c1,c2"`},
@@ -104,8 +104,10 @@ func TestMoveType(t *testing.T) {
 				}
 			}
 			g := &typeMoveGraphs{root: tr.root, g: tr.graph(), rules: c.rules, res: c.res}
-			jobs := &scriptedJobs{script: c.builds}
-			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			// Its build ran the pack's build, not its check: the proof says so.
+			jobs := &scriptedJobs{script: c.builds, ran: []string{"lang:build"}}
+			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir(),
+				CheckSteps: func() map[string]string { return map[string]string{"lang:vet": "vet", "other:fmt": "format"} }})
 			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: tr.root, Address: "p.Sq", To: "q.Sq"})
 			if err != nil {
 				t.Fatal(err)

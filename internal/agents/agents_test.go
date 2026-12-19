@@ -43,14 +43,14 @@ func javaLike() Pack {
 // 1,624 for the signature line. Lowered to 1,156 on 2026-12-17 (1,558 to 1,092 bytes with every
 // shipped pack, 772 to 540 with none): the agent bench's ablation (r74b, JK-SW4M0) found the
 // length cost little but two of the old lines cost turns, so the section is three sentences and
-// the skill's pages carry the rest. Raised to 1,298 on 2026-12-19 by the 142 bytes that name
-// signature beside rename and say both find the uses themselves, no usages first (1,086 to 1,228
-// bytes with every shipped pack): on the agent bench (tk-measure) 18 of 20 signature runs called
-// usages first, 5 to 7 KB never used after.
-var sectionCeiling = mcptest.Ceiling{Limit: 1_298, Headroom: 64}
+// the skill's pages carry the rest. Raised to 1,298 on 2026-12-19 by the 142 bytes that named
+// signature beside rename and said both find the uses themselves, no usages first; lowered to
+// 1,217 the same day by the 81 of that clause, taken out (18 of 20 signature runs still called
+// usages first, tk-answers): the 61 naming signature stay, where it is served (Caps.Signature).
+var sectionCeiling = mcptest.Ceiling{Limit: 1_217, Headroom: 64}
 
 func TestSectionBudgetAndContent(t *testing.T) {
-	for _, caps := range []Caps{{}, {Rename: true}} {
+	for _, caps := range []Caps{{}, {Rename: true}, {Rename: true, Signature: true}} {
 		s := Section(caps, []Pack{javaLike()})
 		sectionCeiling.Check(t, fmt.Sprintf("%+v: section", caps), len(s))
 		// The two sentences the bench measured: a small project is read as usual with the tests
@@ -62,11 +62,10 @@ func TestSectionBudgetAndContent(t *testing.T) {
 				t.Errorf("%+v: section lacks %q", caps, want)
 			}
 		}
-		// With the refactorings, signature is named beside rename, and both find the uses
-		// themselves (tk-measure: 18 of 20 signature runs called usages first, for nothing).
-		if strings.Contains(s, "rename") != caps.Rename || caps.Rename && (!strings.Contains(s, RenameDone) || !strings.Contains(s, "`rename` (`jk code rename T.m new`)") ||
-			!strings.Contains(s, "`signature` (`jk code signature`)") || !strings.Contains(s, "`rename` and `signature` find every use themselves, so no `usages` first")) {
-			t.Errorf("%+v: the rename lines follow the tool:\n%s", caps, s)
+		// signature is named beside rename only where it is served.
+		if strings.Contains(s, "rename") != caps.Rename || caps.Rename && (!strings.Contains(s, RenameDone) || !strings.Contains(s, "`rename` (`jk code rename T.m new`)")) ||
+			strings.Contains(s, "`signature` (`jk code signature`) to add or drop parameters") != caps.Signature || strings.Contains(s, "no `usages` first") {
+			t.Errorf("%+v: the rename and signature lines follow the tools:\n%s", caps, s)
 		}
 		// Editing dependencies, packaging and publishing are a harness's: its lines say them, in
 		// its projects only (docs/roadmap.md, "Two products, one engine").

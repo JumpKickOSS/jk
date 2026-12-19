@@ -206,9 +206,12 @@ type record struct {
 	parts []string
 }
 
-// recordFile is the record's file in a workspace's refactoring state directory: the last kept
-// refactoring's, replaced by the next.
-const recordFile = "answer.txt"
+// recordPrefix and recordSuffix frame the name of a record's file in a workspace's refactoring
+// state directory: answer-<time>-<random>.txt, one per answer (Engine.writeRecord).
+const (
+	recordPrefix = "answer-"
+	recordSuffix = ".txt"
+)
 
 // add keeps lines under head.
 func (r *record) add(head string, lines []string) {

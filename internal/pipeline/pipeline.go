@@ -405,9 +405,19 @@ func (p *Pipeline) StageKinds(stage string) []string {
 	return out
 }
 
-// KindLabel is the label a loaded pack declares for step kind, else the kind's name past its
-// namespace (kindLabel).
-func (p *Pipeline) KindLabel(kind string) string { return p.kindLabel(kind) }
+// CheckDefaults is the step kinds the loaded packs declare the check verb plans by default
+// (StepKindDecl.CheckDefault), each with its label.
+func (p *Pipeline) CheckDefaults() map[string]string {
+	out := map[string]string{}
+	for _, d := range p.descs {
+		for _, k := range d.StepKinds {
+			if k.CheckDefault && k.Stage == "check" {
+				out[k.Kind] = p.kindLabel(k.Kind)
+			}
+		}
+	}
+	return out
+}
 
 // kindLabel is the label a loaded pack declares for step kind ("type-check" for a kind of the
 // check stage), else the kind's name past its namespace.

@@ -123,7 +123,7 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
 			}
-			return proof{ok: true, checked: fmt.Sprintf("build #%d%s passed%s; the compiler finds the new name at every planned site and the old one nowhere", run.BuildNumber, scope.describe(), e.notChecked(run))}, nil
+			return proof{ok: true, checked: e.buildPassed(run, scope.describe()) + "; the compiler finds the new name at every planned site and the old one nowhere"}, nil
 		}})
 	if err != nil {
 		return "", err
@@ -648,7 +648,7 @@ func (e *Engine) applyAlso(ctx context.Context, r tools.RefactorRequest, v graph
 			}
 			return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","))
 		}
-		checked = fmt.Sprintf("build #%d passed%s", run.BuildNumber, e.notChecked(run))
+		checked = e.buildPassed(run, "")
 		if literals {
 			// A string's text is behaviour the compile does not prove: the edited members' tests
 			// say whether it holds, as after a rename that edited strings. They never undo it.

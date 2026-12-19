@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -413,6 +414,7 @@ func chainTree(t *testing.T, refs ...graph.Ref) (*tree, *graph.Graph) {
 // a value of its own of the name passes it, and a test (called by name) keeps the stated value.
 func TestSignatureThreadsLevels(t *testing.T) {
 	params := []string{"...", `reason string <- "auto"`}
+	const clash = "it already declares or reads a name reason, which the new parameter would shadow"
 	tests := []struct {
 		name   string
 		params []string
@@ -421,21 +423,32 @@ func TestSignatureThreadsLevels(t *testing.T) {
 		want   []string    // shop.go and shop_test.go after (substrings)
 		lacks  []string
 		lines  []string // in the answer
+		// kept is every function kept, by address, with why: Run declares reason, so it is kept
+		// for that whatever uncalled says, and named with it, never as uncalled=false asked (the
+		// kept set is the one the asker's answer alone would keep; only the reason differs).
+		kept     map[string]string
+		uncalled *bool // nil: false
 	}{
 		{name: "no propagate: every call passes what was stated", params: params,
 			want:  []string{`func A(n int) { I.Reserve(n, "auto") }`, `func Run(reason string) { I.Reserve(2, "auto") }`, "func B(n int) { A(n) }", "A(3) }"},
 			lacks: []string{"Threaded", "Kept"}},
 		// A call passes the new parameter's name only where this change made it the new parameter:
-		// Run's own reason is not taken (the review of JK-KMJDM); a test, called by name, and Run,
-		// called by nothing in the workspace, keep their parameters, named.
+		// Run's own reason is not taken (the review of JK-KMJDM); Run, which declares reason, keeps
+		// its parameters, named with that reason, called by nothing in the workspace or not.
 		{name: "one level: the direct caller takes it and passes it on; its callers pass what was stated; one with a parameter of the name passes what was stated", params: params, levels: 1,
 			want: []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`, "func C() { B(1) }",
 				`func Run(reason string) { I.Reserve(2, "auto") }`, `A(3, "auto") }`},
 			lines: []string{"Threaded through shop.A: given the new parameters too",
-				`Kept as uncalled=false asked: 1 function that calls inv.Inv.Reserve directly still takes its old parameters and passes "auto", as nothing in the workspace calls it: shop.Run.`,
+				"Kept their parameters, their calls passing what was stated: shop.Run (" + clash + ").",
 				`Threaded 1 level up (propagate=true), as asked: the calls in 1 more function that could take it pass what was stated: shop.B; a higher propagate reaches it.`,
-				"Left: the function above that calls inv.Inv.Reserve keeps its old parameters, as uncalled=false asked. Not searched: callers outside the workspace (of the functions threaded through as well)",
-				"\nTry: " + callform.MCP.SignatureThreaded("inv.Inv.Reserve", params, 1, said(true))}},
+				`Left: 1 function that calls inv.Inv.Reserve still passes "auto": it already uses the name reason`},
+			lacks: []string{"Try:", "as uncalled=false asked", "Nothing is left"},
+			kept:  map[string]string{"shop.Run": clash}},
+		{name: "one level, uncalled=true: the same kept, for the same reason", params: params, levels: 1, uncalled: said(true),
+			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func Run(reason string) { I.Reserve(2, "auto") }`},
+			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Run (" + clash + ")."},
+			lacks: []string{"as uncalled=false asked"},
+			kept:  map[string]string{"shop.Run": clash}},
 		{name: "two levels", params: params, levels: 2,
 			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int, reason string) { A(n, reason) }`, `func C() { B(1, "auto") }`, `A(3, "auto") }`},
 			lines: []string{"Threaded through shop.A, shop.B", "pass what was stated: shop.C; a higher propagate reaches it."}},
@@ -443,10 +456,11 @@ func TestSignatureThreadsLevels(t *testing.T) {
 		{name: "past the last function that can take it, threading ends; one nothing calls keeps its parameters, named", params: params, levels: 9,
 			want: []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
 			lines: []string{"Threaded through shop.A, shop.B, shop.C: given",
-				`Kept as uncalled=false asked: 2 functions that call the functions changed directly still take their old parameters and pass "auto", as nothing in the workspace calls them: shop.Run, shop.D.`,
-				"Kept their parameters, their calls passing what was stated: shop.TestA (called by name).",
-				"Left: the 2 functions above that call the functions changed keep their old parameters, as uncalled=false asked; 1 function that calls shop.A still passes"},
-			lacks: []string{"level up"}},
+				`Kept as uncalled=false asked: 1 function that calls shop.C directly still takes its old parameters and passes "auto", as nothing in the workspace calls it: shop.D.`,
+				"Kept their parameters, their calls passing what was stated: shop.Run (" + clash + "); shop.TestA (called by name).",
+				"Left: the function above that calls shop.C keeps its old parameters, as uncalled=false asked; 1 function that calls inv.Inv.Reserve still passes"},
+			lacks: []string{"level up"},
+			kept:  map[string]string{"shop.Run": clash, "shop.D": uncalledWhy, "shop.TestA": "called by name"}},
 		{name: "one a framework may call (annotated from outside the workspace) keeps its parameters", params: params, levels: 9,
 			refs:  []graph.Ref{{From: chD, To: "go gomod ext v1 `ext/fw`/Handler#", Rel: graph.RelReference, Context: "annotation", Span: span(chShopSrc, lineOf(chShopSrc, "func D"), "D", 0)}},
 			want:  []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
@@ -463,9 +477,22 @@ func TestSignatureThreadsLevels(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := chainTree(t, tc.refs...)
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, said(false), callform.MCP)
+			uncalled := tc.uncalled
+			if uncalled == nil {
+				uncalled = said(false)
+			}
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, uncalled, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.kept != nil {
+				kept := map[string]string{}
+				for _, k := range p.kept {
+					kept[k.address] = k.why
+				}
+				if !maps.Equal(kept, tc.kept) {
+					t.Errorf("kept %v, want %v", kept, tc.kept)
+				}
 			}
 			got := sigApplied(t, tr.root, p)
 			for path, src := range map[string]string{"shop/shop.go": chShopSrc, "shop/shop_test.go": chTestSrc} {

@@ -140,7 +140,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 				return proof{fail: e.buildFailure(ctx, run, "the move")}, nil
 			}
 			failed = nil
-			return proof{ok: true, checked: fmt.Sprintf("build #%d of %s passed%s", run.BuildNumber, orRoot(own.Member), e.notChecked(run))}, nil
+			return proof{ok: true, checked: e.buildPassed(run, " of "+orRoot(own.Member))}, nil
 		}})
 	if err != nil {
 		var ref *refusal

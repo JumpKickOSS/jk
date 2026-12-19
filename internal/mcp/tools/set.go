@@ -165,14 +165,9 @@ func (s *Set) signatures(project string) bool {
 	return project != "" && s.byName["signature"] != nil && s.b.Signatures != nil && s.b.Signatures(project)
 }
 
-// listed reports whether name is on the default list of c's session.
-func (s *Set) listed(c *mcp.Call, name string) bool {
-	project := ""
-	if c.Session() != nil {
-		project = c.Session().Project()
-	}
-	return slices.Contains(s.Default(project), name)
-}
+// listed reports whether name is on the tool list c's client was given: the tools it chose
+// (`jk mcp --tools`), else the default list of its session's project.
+func (s *Set) listed(c *mcp.Call, name string) bool { return c.Lists(name) }
 
 // Tool is the tool named name, or nil.
 func (s *Set) Tool(name string) mcp.Tool { return s.byName[name] }

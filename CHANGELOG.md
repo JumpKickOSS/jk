@@ -6,21 +6,23 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
-- **`signature` with `uncalled=false` says what it kept, and how to thread them.** The functions
-  kept because nothing in the workspace calls them are named on their own line (they call the
-  change directly, still take their old parameters and pass the stated value); `Left:` counts
-  them, never "Nothing is left"; the answer ends with the `uncalled=true` call, which now threads
-  them on the tree the first call left. The card says what each value does to them.
+- **`signature` with `uncalled=false` says what it kept.** The functions kept because nothing in
+  the workspace calls them are named on their own line (they call the change directly, still take
+  their old parameters and pass the stated value) and counted in `Left:`, never "Nothing is left".
+  A function kept for another reason (it declares or reads the name, a framework calls it, …) is
+  named with that reason. The card says what each value does to those callers.
 - **Wide refactoring answers are short.** Past a screenful, `rename`, `move` and `signature`
   count the edited files and lines by directory, name a few threaded functions, and end with the
-  file that holds every file's lines and every name. `new_sha` names only the files whose sha the
-  session was given (by `read` or an earlier `new_sha`).
-- **Answers say what they did not do.** A proof's build says which of its packs' check steps did
-  not run (`check steps not run: vet`); a file move's mentions of the old path say they are text
-  (documents, comments, strings) no import resolves.
-- **Leaner static context.** `skill(tool=X)` for a tool on the list answers one line; the AGENTS.md
-  section names `signature` and says `rename` and `signature` need no `usages` first; tool cards
-  trimmed. Run `jk agents` to rewrite a project's section.
+  file holding every file's lines and every name (one per answer, its first line the call; the
+  newest 20 kept); where none can be written, the answer keeps them. In an agent's session
+  `new_sha` names only the files whose sha it was given; the command line still gets every one.
+- **Answers say what they did not do.** A proof's build names the check steps its pack's check
+  always plans that it did not run (Go: `check steps not run: vet`; packs declare these with
+  `checkDefault`); a file move's mentions of the old path say they are text (documents, comments,
+  strings) no import resolves.
+- **Leaner static context.** `skill(tool=X)` for a tool on the client's own list answers one line;
+  the AGENTS.md section names `signature` where it is served; tool cards trimmed. Run `jk agents`
+  to rewrite a project's section.
 - **A Java test JVM that passed is never cut as hung.** Its silence window ends with its last
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers

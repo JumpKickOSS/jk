@@ -407,6 +407,11 @@ type StepKindDecl struct {
 	// verb some early kind names (jk format and audit, say, compile nothing). A verb left out
 	// that does plan the kind loses that speed only.
 	Verbs []string `json:"verbs,omitempty"`
+	// CheckDefault says the check verb plans actions of this kind (of stage check) for every
+	// member of the pack unless its configuration turns them off: a refactoring's proof whose
+	// build did not run one says so (a kind a project may not plan at all, a script it may lack,
+	// is not declared so).
+	CheckDefault bool `json:"checkDefault,omitempty"`
 }
 
 // GraphSupport says which graph tiers a pack extracts.

@@ -384,17 +384,16 @@ func TestGoSignature(t *testing.T) {
 		return string(b)
 	}
 
-	// The section names signature beside rename, and that both find the uses themselves (tk-measure,
-	// 2026-12-19: 18 of 20 signature runs called usages first, for nothing); the tool list, where a
-	// Go workspace lists it, and the code skill page give its call.
+	// The section names signature beside rename where it is served (a Go workspace); the tool list
+	// and the code skill page give its call.
 	t.Run("a Go workspace lists it and its skill page gives its call; the AGENTS.md section names it", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
 			t.Fatalf("jk agents --all: %s", r)
 		}
-		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`signature` (`jk code signature`)") || !strings.Contains(guide, "so no `usages` first") {
-			t.Errorf("AGENTS.md does not name signature, or that it needs no usages first:\n%s", guide)
+		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`signature` (`jk code signature`) to add or drop parameters") || strings.Contains(guide, "no `usages` first") {
+			t.Errorf("AGENTS.md does not name signature, served for Go:\n%s", guide)
 		}
 		c := e.mcpFor(t, dir) // the subtest's: the relay, working in dir, ends before dir is removed
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})

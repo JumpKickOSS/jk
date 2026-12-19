@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -190,11 +191,18 @@ func TestSignatureUncalled(t *testing.T) {
 					t.Errorf("answer lacks %q:\n%s", w, out)
 				}
 			}
+			// open, threaded and called by nothing, is named on its own line, never also among the
+			// threaded ones the workspace calls.
+			for _, line := range strings.Split(out, "\n") {
+				if strings.HasPrefix(line, "Threaded through") && (strings.Contains(line, openAddr) || !strings.Contains(line, "those named below")) {
+					t.Errorf("the threaded line names %s, or not as one named below: %s", openAddr, line)
+				}
+			}
 			if !strings.Contains(out, `still passes "auto": a runner or framework calls it, so its parameters stay as they are; 1 function that calls `) || !strings.Contains(out, `still passes "auto": it overrides or implements code outside the workspace, so its parameters cannot change.`) || strings.Contains(out, "Nothing is left") {
 				t.Errorf("answer does not end with what is left:\n%s", out)
 			}
 		})
-		t.Run(l.name+": false keeps the uncalled one, passing what was stated, says so in Left:, and ends with the call that threads it", func(t *testing.T) {
+		t.Run(l.name+": false keeps the uncalled one, passing what was stated, and says so in its own line and in Left:", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
 			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(false), callform.MCP)
 			if err != nil {
@@ -204,32 +212,18 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("open threaded, or a call without the stated value:\n%s", got)
 			}
 			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
-			try := callform.MCP.SignatureThreaded(l.reserve, []string{"...", l.param}, 1, said(true))
 			for _, w := range []string{
 				"Kept as uncalled=false asked: 1 function that calls " + l.reserve + ` directly still takes its old parameters and passes "auto", as nothing in the workspace calls it: ` + openAddr + ".",
 				"Left: the function above that calls " + l.reserve + " keeps its old parameters, as uncalled=false asked; ",
-				"\nTry: " + try + "\n  It takes the parameter too; whatever calls it from outside the workspace must pass it.",
 			} {
 				if !strings.Contains(out, w) {
 					t.Errorf("answer lacks %q:\n%s", w, out)
 				}
 			}
-			if strings.Contains(out, "Nothing is left") || strings.Count(out, openAddr) != 1 || !strings.HasSuffix(out, "must pass it.") {
-				t.Errorf("answer says nothing is left, names open twice, or does not end with the call:\n%s", out)
-			}
-			// The Try: applies to the tree as this call left it, giving open the parameter.
-			var params []string
-			for _, q := range quoted.FindAllString(try[strings.Index(try, "params="):], -1) {
-				s, _ := strconv.Unquote(q)
-				params = append(params, s)
-			}
-			left, g2 := l.tree(t, true, true)
-			p2, err := planThreaded(context.Background(), g2, left.root, l.reserve, params, noneBuilt, l.rules, 1, said(true), callform.MCP)
-			if err != nil {
-				t.Fatalf("%s on the tree as left: %v", try, err)
-			}
-			if got := sigApplied(t, left.root, p2)[l.shopPath]; !strings.Contains(got, l.openedOn) || strings.Count(got, `"auto")`) != 2 {
-				t.Errorf("%s did not give open the parameter:\n%s", try, got)
+			// No second call is offered: asked again with true on the tree this one left is not
+			// this call with the other answer (it is refused, below).
+			if strings.Contains(out, "Nothing is left") || strings.Count(out, openAddr) != 1 || strings.Contains(out, "Try:") || strings.Contains(out, "uncalled=true") {
+				t.Errorf("answer says nothing is left, names open twice, or offers a second call:\n%s", out)
 			}
 		})
 		t.Run(l.name+": not said, refused untouched, asking, with two calls that apply", func(t *testing.T) {
@@ -256,14 +250,18 @@ func TestSignatureUncalled(t *testing.T) {
 				}
 			}
 		})
-		t.Run(l.name+": the same call on the code it left: nothing edited", func(t *testing.T) {
-			tr, g := l.tree(t, true, true)
-			_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(false), callform.MCP)
-			var ref *refusal
-			if !errors.As(err, &ref) || !strings.Contains(ref.msg, "already declares these parameters, and no call passes other arguments") {
-				t.Errorf("got %v", err)
-			}
-		})
+		// The same call on the code it left, with either answer: nothing edited. With true, the
+		// calls passing the stated value are left as they are, as the declared contract says.
+		for _, on := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s: the same call on the code it left, uncalled=%v: nothing edited", l.name, on), func(t *testing.T) {
+				tr, g := l.tree(t, true, true)
+				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(on), callform.MCP)
+				var ref *refusal
+				if !errors.As(err, &ref) || !strings.Contains(ref.msg, "already declares these parameters, and no call passes other arguments") {
+					t.Errorf("got %v", err)
+				}
+			})
+		}
 		t.Run(l.name+": uncalled alone threads one level", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
 			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 0, said(true), callform.MCP)

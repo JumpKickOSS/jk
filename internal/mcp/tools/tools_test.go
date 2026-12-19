@@ -1523,3 +1523,36 @@ func TestFileUsagesLeadWithStaleAnchors(t *testing.T) {
 		t.Errorf("a symbol's usages carry a file's stale lines: %q", res.Text)
 	}
 }
+
+// skill(tool=X) answers one line only for a tool on the list this client was given: the tools it
+// chose (Jk-Tools, `jk mcp --tools`), else the default; a tool not on it gets its card.
+func TestSkillCardByTheClientsList(t *testing.T) {
+	for _, tc := range []struct {
+		name, tools, tool string
+		card              bool
+	}{
+		{"default list, a listed tool: one line", "", "build", false},
+		{"default list, an unlisted tool: its card", "", "history", true},
+		{"the client chose build and code: rename's card", "build,code", "rename", true},
+		{"the client chose build and code: build in one line", "build,code", "build", false},
+		{"the client chose history: one line for it", "history,skill", "history", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			_, h := mcptest.NewHTTP(t, r.server(t))
+			headers := map[string]string{"Accept": "application/json"}
+			if tc.tools != "" {
+				headers[mcp.ToolsHeader] = tc.tools
+			}
+			_, hdr, body := h.Post(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`, headers)
+			headers[mcp.SessionHeader] = hdr.Get(mcp.SessionHeader)
+			_, _, body = h.Post(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"skill","arguments":{"tool":"`+tc.tool+`"}}}`, headers)
+			if got := strings.Contains(body, `inputSchema`); got != tc.card {
+				t.Errorf("card %v, want %v: %s", got, tc.card, body)
+			}
+			if !tc.card && !strings.Contains(body, "is on your tool list") {
+				t.Errorf("not the one line: %s", body)
+			}
+		})
+	}
+}

@@ -64,22 +64,10 @@ func (f *Front) mcpBackends() tools.Backends {
 	}
 	if f.graphs != nil && f.cfg.Pipeline != nil {
 		var testKinds func() []string
-		var checkSteps func() map[string]string
 		if sk, ok := f.cfg.Pipeline.(interface{ StageKinds(string) []string }); ok {
 			testKinds = func() []string { return sk.StageKinds("test") }
 		}
-		if sk, ok := f.cfg.Pipeline.(interface {
-			StageKinds(string) []string
-			KindLabel(string) string
-		}); ok {
-			checkSteps = func() map[string]string {
-				out := map[string]string{}
-				for _, k := range sk.StageKinds("check") {
-					out[k] = sk.KindLabel(k)
-				}
-				return out
-			}
-		}
+		checkSteps := checkStepsOf(f.cfg.Pipeline)
 		b.Signatures = f.signaturesAt
 		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, CheckSteps: checkSteps, Logger: f.log, NoBuild: f.graphs.tests.noBuild,
 			TestDeadline: f.cfg.Settings.Agent.CheckLimit})
@@ -351,6 +339,16 @@ func (m *mcpBackends) FindJob(_ context.Context, id int64) (tools.Run, bool, err
 		r.Ran = ranKinds(rec)
 	}
 	return r, true, nil
+}
+
+// checkStepsOf is the refactoring's CheckSteps from a pipeline that says which check kinds its
+// packs' check verb plans by default; nil from one that does not.
+func checkStepsOf(p any) func() map[string]string {
+	cd, ok := p.(interface{ CheckDefaults() map[string]string })
+	if !ok {
+		return nil
+	}
+	return cd.CheckDefaults
 }
 
 // ranKinds is the kinds of rec's steps that ran or were satisfied from the cache, once each.

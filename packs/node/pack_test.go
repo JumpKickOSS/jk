@@ -548,3 +548,13 @@ func TestPlanGuard(t *testing.T) {
 		})
 	}
 }
+
+// No step kind of the node pack is one its check verb plans for every member: the type-check runs
+// only where package.json has the script, so a proof's answer never names it as not run.
+func TestNoCheckDefault(t *testing.T) {
+	for _, k := range StepKinds {
+		if k.CheckDefault {
+			t.Errorf("%s is declared planned by every check", k.Kind)
+		}
+	}
+}

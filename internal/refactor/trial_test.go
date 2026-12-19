@@ -22,6 +22,7 @@ type scriptedJobs struct {
 	runs   []tools.Run
 	failed map[int64][]string
 	specs  []tools.JobSpec // what each job was asked
+	ran    []string        // the step kinds each run ran (tools.Run.Ran)
 }
 
 // testRun is a scripted test job: its status, the tests it failed, and how many tests it ran.
@@ -36,7 +37,7 @@ func (j *scriptedJobs) Submit(_ context.Context, spec tools.JobSpec) (int64, err
 	if len(j.script) > 0 {
 		tr, j.script = j.script[0], j.script[1:]
 	}
-	r := tools.Run{BuildNumber: int64(len(j.runs) + 7), Status: tr.status, Kind: spec.Kind,
+	r := tools.Run{BuildNumber: int64(len(j.runs) + 7), Status: tr.status, Kind: spec.Kind, Ran: j.ran,
 		Tests: &tools.TestTotals{Total: tr.total, Passed: tr.total - len(tr.failed), Failed: len(tr.failed)}}
 	j.runs = append(j.runs, r)
 	j.specs = append(j.specs, spec)
@@ -304,11 +305,13 @@ func TestWideChangeRecordNamesEveryFile(t *testing.T) {
 			if len(text) > shownBudget || !strings.Contains(text, "  src/ 300 files, 300 lines") || e.rec.empty() {
 				t.Fatalf("not counted by directory, or no record:\n%s", text)
 			}
-			p, err := e.writeRecord(root)
-			if err != nil {
-				t.Fatal(err)
+			res := tools.RefactorResult{Text: text, Root: root}
+			e.attachRecord(&res, tools.RefactorRequest{Op: "rename", Address: "Col.read", To: "value"}, time.Now())
+			_, p, ok := strings.Cut(res.Text, recordLine(""))
+			if !ok {
+				t.Fatalf("the answer does not name the record's file:\n%s", res.Text)
 			}
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(strings.TrimSpace(p))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -319,6 +322,84 @@ func TestWideChangeRecordNamesEveryFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What an answer cut goes to a file of its own, named by an absolute path, its first line the
+// call that wrote it; where none can be written (no state directory, or one that cannot be
+// written), the answer keeps the cut lines whole. A directory keeps the newest 20.
+func TestAnswerRecord(t *testing.T) {
+	cut := []string{"Edited, each file with its changed lines as it now reads:", "src/a.ts:1", "src/b.ts:2,3"}
+	req := tools.RefactorRequest{Op: "rename", Address: "Col.read", To: "value"}
+	at := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		state  func(t *testing.T) string
+		root   string
+		inline bool
+	}{
+		{"a state directory: a file, named", func(t *testing.T) string { return t.TempDir() }, "/w", false},
+		{"no state directory: inline", func(*testing.T) string { return "" }, "/w", true},
+		{"a relative state directory: inline, never a relative path", func(*testing.T) string { return "state" }, "/w", true},
+		{"no workspace root: inline", func(t *testing.T) string { return t.TempDir() }, "", true},
+		{"a state directory that cannot be written: inline", func(t *testing.T) string {
+			d := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(d, nil, 0o600); err != nil { // a file where the directory would be
+				t.Fatal(err)
+			}
+			return d
+		}, "/w", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := New(Config{StateDir: tc.state(t)})
+			e.rec = &record{}
+			e.rec.add(cut[0], cut[1:])
+			res := tools.RefactorResult{Text: "Renamed Col.read to value.\n", Root: tc.root}
+			e.attachRecord(&res, req, at)
+			if tc.inline {
+				if !strings.Contains(res.Text, strings.Join(cut, "\n")) || strings.Contains(res.Text, recordLine("")) {
+					t.Errorf("not inline:\n%s", res.Text)
+				}
+				return
+			}
+			_, p, ok := strings.Cut(res.Text, recordLine(""))
+			p = strings.TrimSpace(p)
+			if !ok || !filepath.IsAbs(p) || strings.Contains(res.Text, "src/a.ts") {
+				t.Fatalf("not one line naming an absolute path:\n%s", res.Text)
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "Written by rename of Col.read to value at 2026-12-19T10:00:00Z.\n" + strings.Join(cut, "\n") + "\n"; string(b) != want {
+				t.Errorf("record:\n%s\nwant:\n%s", b, want)
+			}
+		})
+	}
+	t.Run("one file per answer, the newest 20 kept", func(t *testing.T) {
+		e := New(Config{StateDir: t.TempDir()})
+		var paths []string
+		for i := range 25 {
+			e.rec = &record{}
+			e.rec.add(cut[0], []string{fmt.Sprintf("src/f%d.ts:1", i)})
+			res := tools.RefactorResult{Text: "x", Root: "/w"}
+			e.attachRecord(&res, req, at.Add(time.Duration(i)*time.Second))
+			_, p, _ := strings.Cut(res.Text, recordLine(""))
+			paths = append(paths, strings.TrimSpace(p))
+		}
+		ents, _ := os.ReadDir(e.stateDir("/w"))
+		if len(ents) != keptRecords {
+			t.Errorf("%d files kept, want %d", len(ents), keptRecords)
+		}
+		for i, p := range paths {
+			_, err := os.Stat(p)
+			if gone := err != nil; gone != (i < 25-keptRecords) {
+				t.Errorf("answer %d: gone %v", i, gone)
+			}
+		}
+		if b, _ := os.ReadFile(paths[24]); !strings.Contains(string(b), "src/f24.ts:1") {
+			t.Errorf("the newest record is not its answer's:\n%s", b)
+		}
+	})
 }
 
 // A proof's answer names the check steps of its packs that its build did not run, so "did vet
@@ -341,8 +422,9 @@ func TestNotChecked(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := New(Config{CheckSteps: tc.steps})
-			if got := e.notChecked(tools.Run{Ran: tc.ran}); got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
+			// Every proof words its build so (buildPassed): rename, move, a file's and a type's.
+			if got, want := e.buildPassed(tools.Run{BuildNumber: 3, Ran: tc.ran}, " of app"), "build #3 of app passed"+tc.want; got != want {
+				t.Errorf("got %q, want %q", got, want)
 			}
 		})
 	}

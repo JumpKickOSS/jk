@@ -406,6 +406,17 @@ func (s *Server) initialize(ex *exchange, params map[string]any) (any, error) {
 // list, or every tool when the server is set to or the call asks extended: true.
 func (s *Server) listTools(ex *exchange, params map[string]any) any {
 	extended, _ := ParseBool(params["extended"])
+	names := s.listedNames(ex, extended)
+	pinned := ex.session != nil && ex.session.Pinned()
+	rows := make([]Object, 0, len(names))
+	for _, n := range names {
+		rows = append(rows, s.tools[n].Spec().Card(pinned))
+	}
+	return Obj("tools", rows)
+}
+
+// listedNames is the tools tools/list gives the exchange's client (listTools).
+func (s *Server) listedNames(ex *exchange, extended bool) []string {
 	project := ""
 	if ex.session != nil {
 		project = ex.session.Project()
@@ -419,12 +430,7 @@ func (s *Server) listTools(ex *exchange, params map[string]any) any {
 	} else {
 		names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return s.tools[n].Spec().OnRequest })
 	}
-	pinned := ex.session != nil && ex.session.Pinned()
-	rows := make([]Object, 0, len(names))
-	for _, n := range names {
-		rows = append(rows, s.tools[n].Spec().Card(pinned))
-	}
-	return Obj("tools", rows)
+	return names
 }
 
 // Listing is the tools/list reply for a session that is pinned or not, as
@@ -444,7 +450,7 @@ func (s *Server) ListingOf(names []string, extended, pinned bool) []byte {
 }
 
 func (s *Server) newCall(ex *exchange, name string, args map[string]any, token any) *Call {
-	return &Call{Name: name, Args: args, Token: token, session: ex.session, out: ex.out, server: s, env: ex.env, cli: ex.cli, sent: -1}
+	return &Call{Name: name, Args: args, Token: token, session: ex.session, out: ex.out, server: s, env: ex.env, cli: ex.cli, listed: ex.listed, sent: -1}
 }
 
 // callTool dispatches one tools/call. An unbound session whose call carries

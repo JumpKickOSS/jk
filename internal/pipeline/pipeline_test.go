@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -584,5 +585,26 @@ func TestOutcomeNamesTheChecksThatRan(t *testing.T) {
 	got := r.outcome(context.Background(), &sched.Result{Success: true})
 	if want := []string{"fmt", "type-check", "vet"}; !reflect.DeepEqual(got.Checks, want) {
 		t.Errorf("checks %v, want %v", got.Checks, want)
+	}
+}
+
+// CheckDefaults is the check kinds the packs declare their check verb plans by default, with
+// their labels: the Go pack's vet; never one not of stage check.
+func TestCheckDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		descs []protocol.Descriptor
+		want  map[string]string
+	}{
+		{"the Go pack: vet", []protocol.Descriptor{{StepKinds: gopack.StepKinds}}, map[string]string{"go:vet": "vet"}},
+		{"a kind not declared so: none", []protocol.Descriptor{{StepKinds: []protocol.StepKindDecl{{Kind: "x:types", Label: "type-check", Stage: "check"}}}}, map[string]string{}},
+		{"declared but not of stage check: none", []protocol.Descriptor{{StepKinds: []protocol.StepKindDecl{{Kind: "x:fmt", Stage: "compile", CheckDefault: true}}}}, map[string]string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &Pipeline{descs: tc.descs}
+			if got := p.CheckDefaults(); !maps.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

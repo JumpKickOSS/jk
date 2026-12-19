@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -700,26 +701,7 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 	fmt.Fprintf(&b, "Moved %s to %s (%d declaration%s, %d use%s edited):", p.Address, p.dest.Label(), len(p.moved), plural(len(p.moved)), uses, plural(uses))
 	fmt.Fprintf(&b, "\n  %s: lines %d-%d removed", p.src.File, p.block[0], p.block[1])
 	fmt.Fprintf(&b, "\n  %s: the declaration%s added", p.dest.File, plural(len(p.moved)))
-	var paths []string
-	for f := range p.edited {
-		paths = append(paths, f)
-	}
-	slices.Sort(paths)
-	var requal []string
-	var counted []countedFile
-	for _, f := range paths {
-		requal = append(requal, fmt.Sprintf("%s: %d use%s requalified", f, p.edited[f], plural(p.edited[f])))
-		counted = append(counted, countedFile{f, p.edited[f]})
-	}
-	if size := len(strings.Join(requal, "\n  ")); size > shownBudget {
-		// Past a screenful, counted by directory; the record names every file (editedLines).
-		e.rec.add("Requalified, each file with its uses:", requal)
-		requal = countedLines(counted)
-		for i := range requal {
-			requal[i] = strings.TrimPrefix(strings.Replace(requal[i], " line", " use", 1), "  ")
-		}
-	}
-	for _, u := range requal {
+	for _, u := range requalified(e.rec, p.edited) {
 		b.WriteString("\n  " + u)
 	}
 	for _, f := range slices.Sorted(mapKeys(p.imports)) {
@@ -728,8 +710,8 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 	for _, f := range slices.Sorted(mapKeys(p.removed)) {
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: build #%d passed%s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
-		run.BuildNumber, e.notChecked(run), p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
+		e.buildPassed(run, ""), p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
 	return b.String(), nil
 }
 
@@ -759,4 +741,25 @@ func typeMoveCall(g *graph.Graph, rules map[string]*protocol.RefactorRules, addr
 		to += "." + nodes[0].Name
 	}
 	return form.Rename(address, to), true
+}
+
+// requalified is a member move's lines for the files whose uses it requalified (edited: the uses
+// per file), each with its count; past a screenful, counted by directory, the record keeping every
+// file's line (editedLines).
+func requalified(rec *record, edited map[string]int) []string {
+	var out []string
+	var counted []countedFile
+	for _, f := range slices.Sorted(maps.Keys(edited)) {
+		out = append(out, fmt.Sprintf("%s: %d use%s requalified", f, edited[f], plural(edited[f])))
+		counted = append(counted, countedFile{f, edited[f]})
+	}
+	if len(strings.Join(out, "\n  ")) <= shownBudget {
+		return out
+	}
+	rec.add("Requalified, each file with its uses:", out)
+	out = countedLines(counted)
+	for i := range out {
+		out[i] = strings.TrimPrefix(strings.Replace(out[i], " line", " use", 1), "  ")
+	}
+	return out
 }

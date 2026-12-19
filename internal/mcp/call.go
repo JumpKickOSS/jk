@@ -26,7 +26,8 @@ type Call struct {
 	server  *Server
 	flight  *inflight
 	env     map[string]string
-	cli     bool // CallsHeader: the answer names jk's command line
+	cli     bool     // CallsHeader: the answer names jk's command line
+	listed  []string // ToolsHeader: the tools the client lists, nil for the default
 
 	progressMu sync.Mutex
 	sent       float64 // the last progress value sent; -1 for none
@@ -34,6 +35,19 @@ type Call struct {
 
 // Session is the call's session, or nil for an anonymous call.
 func (c *Call) Session() *Session { return c.session }
+
+// CLI reports whether the call came from jk's command line (CallsHeader: cli), which opens a
+// session per call: nothing an earlier answer of it handed out is remembered (Session.Mark).
+func (c *Call) CLI() bool { return c.cli }
+
+// Lists reports whether tools/list gives the call's client the tool named name: the tools it
+// chose (ToolsHeader), else the default list of its session's project.
+func (c *Call) Lists(name string) bool {
+	if c.server == nil {
+		return false
+	}
+	return slices.Contains(c.server.listedNames(&exchange{session: c.session, listed: c.listed}, false), name)
+}
 
 // Env is the environment the client sent with the call (EnvHeader: `jk mcp` sends the agent's),
 // or nil when it sent none. A job the call starts runs in it, so an agent's build is the build jk
@@ -44,7 +58,7 @@ func (c *Call) Env() map[string]string { return c.env }
 // WithArgs is this call with other arguments: same session, token, environment and way back.
 func (c *Call) WithArgs(args map[string]any) *Call {
 	return &Call{Name: c.Name, Args: args, Token: c.Token, session: c.session, out: c.out, server: c.server,
-		flight: c.flight, env: c.env, cli: c.cli, sent: -1}
+		flight: c.flight, env: c.env, cli: c.cli, listed: c.listed, sent: -1}
 }
 
 // Delegate runs the tool named name with args as if the client had called it
@@ -64,7 +78,7 @@ func (c *Call) Delegate(ctx context.Context, name string, args map[string]any) (
 		args = map[string]any{}
 	}
 	d := &Call{Name: name, Args: args, Token: c.Token, session: c.session, out: c.out, server: c.server,
-		flight: c.flight, env: c.env, cli: c.cli, sent: -1}
+		flight: c.flight, env: c.env, cli: c.cli, listed: c.listed, sent: -1}
 	return c.server.dispatch(ctx, tool, d)
 }
 

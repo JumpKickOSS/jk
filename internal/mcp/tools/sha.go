@@ -16,9 +16,9 @@ import (
 // Safe-edit tokens. read ends with each file's sha (`sha path@1a2b3c4d5e6f`); jk's own edit tools
 // (rename, delete, move, pull_up, extract_interface) take base_sha, the shas the agent's view
 // rests on, and refuse to edit when a file changed since; and end with new_sha, the edited files'
-// shas, so a chain of edits needs no re-read. In a session new_sha names only the files whose sha
-// the session was given (by read or an earlier new_sha, mcp.Session.Mark), the only ones it can
-// pass back: no agent on the agent bench passed base_sha or re-read a file after a wide change,
+// shas, so a chain of edits needs no re-read. In an agent's session new_sha names only the files
+// whose sha the session was given (by read or an earlier new_sha, mcp.Session.Mark), the only ones
+// it can pass back; a call that cannot be remembered (jk's command line) gets every edited file's: no agent on the agent bench passed base_sha or re-read a file after a wide change,
 // whose new_sha line was 1 to 2 KB (tk-measure, 2026-12-19). A sha is the first 12 hex digits of
 // SHA-256 over the file's bytes. The engine still checks every edit's old text at its span, so a
 // file that changes between this check and the write is refused there.
@@ -48,11 +48,11 @@ func fileSHA(root, rel string) string {
 // shaMark is the key a session marks a file's sha by (mcp.Session.Mark).
 func shaMark(root, rel string) string { return "sha " + filepath.Join(root, filepath.FromSlash(rel)) }
 
-// heldSHAs is the files of the call's session whose sha it was given, and marks them given again:
-// files whole for an anonymous call (the command line), which keeps no such memory.
+// heldSHAs is the files whose sha the call's session was given: files whole for a call whose
+// session cannot remember (an anonymous call; jk's command line, which opens a session per call).
 func heldSHAs(c *mcp.Call, root string, files []string) []string {
 	sess := c.Session()
-	if sess == nil {
+	if sess == nil || c.CLI() {
 		return files
 	}
 	var out []string
@@ -73,23 +73,25 @@ func gaveSHAs(c *mcp.Call, root string, files []string) {
 	}
 }
 
-// shaLine is "<word> path@sha path@sha …" for files under root, at most newSHAMax of them.
-func shaLine(word, root string, files []string) string {
-	var parts []string
+// shaLine is "<word> path@sha path@sha …" for files under root, at most newSHAMax of them, and
+// the files it gives a sha of ("" and none when no file can be read).
+func shaLine(word, root string, files []string) (string, []string) {
+	var parts, given []string
 	for _, f := range files {
 		if sha := fileSHA(root, f); sha != "" {
 			parts = append(parts, f+"@"+sha)
+			given = append(given, f)
 		}
 	}
 	if len(parts) == 0 {
-		return ""
+		return "", nil
 	}
 	more := ""
 	if len(parts) > newSHAMax {
 		more = fmt.Sprintf(" +%d more (read gives their sha)", len(parts)-newSHAMax)
-		parts = parts[:newSHAMax]
+		parts, given = parts[:newSHAMax], given[:newSHAMax]
 	}
-	return word + " " + strings.Join(parts, " ") + more
+	return word + " " + strings.Join(parts, " ") + more, given
 }
 
 // baseSHA is one base_sha entry: a root-relative path (empty: the address's file) and its sha.

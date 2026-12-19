@@ -24,15 +24,16 @@ parentheses (for an agent without the MCP server):
 ## JumpKick
 
 `jk` builds and tests this project. On a project of a few files, read and edit as usual, and run the tests once, in the same step as your last edit (`jk test`).
-Use `rename` (`jk code rename T.m new`) to rename or move a symbol or `file:path`, `signature` (`jk code signature`) to add or drop parameters, and `usages` (`jk code usages`) for a symbol's users, where grep would be slow or unsure; `rename` and `signature` find every use themselves, so no `usages` first.
+Use `rename` (`jk code rename T.m new`) to rename or move a symbol or `file:path`, `signature` (`jk code signature`) to add or drop parameters, and `usages` (`jk code usages`) for its users, where grep would be slow or unsure.
 When `rename` succeeds the task is done: it compiled every use, so no re-read, grep or build is needed; for tests, pass `check`.
 jk rewrites this section; put project rules outside the markers.
 ```
 
 On the agent bench (r74b) the old section's length cost little, but these two sentences each
 saved a turn: a small project read as usual with the tests run once beside the last edit, and a
-rename that succeeded taken as done. The rest (the verdict loop, "passed before on identical
-inputs", `signature`, moves, off-list tools) is on the skill's pages (`jk skill`, `skill()`). The
+rename that succeeded taken as done. `signature` is named only in a workspace whose language it
+changes parameters in. The rest (the verdict loop, "passed before on identical inputs", moves,
+off-list tools) is on the skill's pages (`jk skill`, `skill()`). The
 rename lines appear only where jkd serves rename. A harness adds its lines; the Java harness adds that settings live under
 `[java]`, dependencies are `group:artifact`, and never to add `pom.xml` or Gradle files
 (`packs/java/agents/section.md`).
