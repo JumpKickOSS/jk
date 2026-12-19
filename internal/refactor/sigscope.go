@@ -234,6 +234,69 @@ func (o *sigParams) meant(decl, arg string, has bool) []string {
 	return nil
 }
 
+// zero is the value of type typ a Try: line offers for every call to pass, so that the call it
+// offers applies as written (syntactic.ZeroOf: "" for a string, 0, false, nil or null); a
+// placeholder to fill in where the type has none that reads off its text.
+func (o *sigParams) zero(typ string) string {
+	if z := syntactic.ZeroOf(o.path, typ); z != "" {
+		return z
+	}
+	return "<expression>"
+}
+
+// valueFor is zero for the type decl declares, read in this language or written in another's.
+func (o *sigParams) valueFor(decl string) string {
+	d, ok, _ := syntactic.ReadParam(o.path, decl)
+	if !ok || d.Type == "" {
+		for _, sp := range syntactic.ParamSpellings(o.path, decl) {
+			if d2, ok2, _ := syntactic.ReadParam(o.path, sp); ok2 {
+				d = d2
+				break
+			}
+		}
+	}
+	return o.zero(d.Type)
+}
+
+// declaredAs is the item a refused one (decl, neither an old parameter nor a declaration here)
+// was most likely meant as: the old parameter meant guesses; else, for a bare name, the new
+// parameter declared in this language with the type its argument reads as (a literal's, or the
+// old parameter's it passes alone) and that argument (or the type's zero when none was given):
+// the new parameter is never dropped from the call a refusal offers. nil when decl is neither.
+func (o *sigParams) declaredAs(decl, arg string, has bool) []string {
+	if m := o.meant(decl, arg, has); m != nil {
+		return m
+	}
+	name := strings.TrimSpace(decl)
+	if !isBareName(name) {
+		return nil
+	}
+	arg = strings.TrimSpace(arg)
+	typ := ""
+	if has {
+		for _, a := range splitAlts(arg) {
+			if typ = syntactic.LiteralType(o.path, a); typ != "" {
+				break
+			}
+			if i := o.index(a); i >= 0 && !o.items[i].Variadic {
+				typ = o.types[i]
+				break
+			}
+		}
+	}
+	if typ == "" {
+		typ = "<type>"
+	}
+	d := syntactic.ParamOf(o.path, name, typ)
+	if d == "" {
+		return nil
+	}
+	if !has {
+		arg = o.zero(typ)
+	}
+	return []string{d + sigSpecSep + arg}
+}
+
 // spreadPositions is the argument a with each spread of an old parameter written by its position
 // ("...3", the dots before the digits; not inside quotes) written by its name, as substitute
 // reads it; refused where the parameter has no name.
@@ -304,7 +367,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		decl = strings.TrimSpace(decl)
 		it.arg, it.hasArg = strings.TrimSpace(arg), has
 		if has && it.arg == "" {
-			fix := decl + sigSpecSep + "<expression>"
+			fix := decl + sigSpecSep + o.valueFor(decl)
 			if o.index(decl) >= 0 {
 				fix = decl
 			}
@@ -361,7 +424,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 			}
 			if !ok {
 				return nil, refuse("Nothing was edited: %q is no parameter of %s, nor one named parameter's declaration.\n%s\nA new parameter is \"declaration%sargument\"%s.\nTry: %s",
-					decl, o.address, o.declared(), sigSpecSep, o.restHint(params), o.try(params, at, o.meant(decl, arg, has)...))
+					decl, o.address, o.declared(), sigSpecSep, o.restHint(params), o.try(params, at, o.declaredAs(decl, arg, has)...))
 			}
 			it.decl, it.d, it.variadic = decl, d, d.Variadic
 			key := d.Name
@@ -379,7 +442,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 					// Each call passes its caller's own value of the type, else the fallback.
 					it.own, it.hasArg, it.arg, it.alts = true, true, d.Name, []string{d.Name}
 				} else {
-					fix, restLine := decl+sigSpecSep+"<expression>", ""
+					fix, restLine := decl+sigSpecSep+o.zero(d.Type), ""
 					if m := o.meant(name, "", false); m != nil {
 						fix = m[0]
 					} else if r := o.unusedRest(params); r >= 0 && !d.Variadic {

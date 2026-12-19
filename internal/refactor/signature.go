@@ -132,6 +132,9 @@ type sigChoice struct {
 	entry   bool   // that function is one a runtime or tool calls by name: it keeps its parameters
 	inPlan  bool   // that function is changed by this call too
 	fixed   string // why that function keeps its parameters ("" when it can take the new one)
+	local   bool   // the argument reads a name of the call's own scope: the caller had a value
+	// uncalled: that function keeps its parameters only as nothing in the workspace calls it.
+	uncalled bool
 }
 
 const (
@@ -176,10 +179,13 @@ type sigPlan struct {
 	// function given the parameter now passes it in place of the pack's placeholder.
 	threaded   []string
 	threadStop string
-	unplaced   []sigChoice
-	g          *graph.Graph
-	sc         *sigScope
-	rules      func(id string) *protocol.RefactorRules
+	levels     int // how many levels of callers propagate asked for (0: none)
+	// uncalled is the functions threaded through that nothing in the workspace calls.
+	uncalled []string
+	unplaced []sigChoice
+	g        *graph.Graph
+	sc       *sigScope
+	rules    func(id string) *protocol.RefactorRules
 }
 
 // signature is the signature tool: build, plan from exact facts, write with an undo record,
@@ -231,7 +237,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 					if !proven {
 						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
 					}
-					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was", p.address)
+					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was", p.provenNames())
 					return pr, nil
 				}
 			}
@@ -251,7 +257,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 			}
 			// Every package the change reaches compiled, tests included, and every call was edited:
 			// that is the proof. Tests run only when asked (trial.tests).
-			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), p.address)}, nil
+			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), p.provenNames())}, nil
 		}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {
@@ -299,35 +305,31 @@ type sigAsk struct {
 	params  []string
 }
 
-// The bounds of threading (propagate): how many rounds of callers, and how many functions in all,
-// a change gives the new parameter beyond the ones asked.
-const (
-	maxThreadRounds = 4
-	maxThreaded     = 16
-)
-
 // planSignature computes the change of address's parameters (each function it names) to params
 // from g's exact facts and the files under root. built reports whether the member holding a file
 // has exact facts; rules gives the rules of a declaration's language (nil: none known).
 func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
-	return planThreaded(g, root, address, params, built, rules, false, form)
+	return planThreaded(g, root, address, params, built, rules, 0, form)
 }
 
-// planThreaded is planSignature that, with propagate, also gives the new parameters to each
-// function around a call that got the fallback (the caller had no value to pass) and can take
-// them: named, called by the workspace and only called (not passed as a value), not one a runtime
-// calls by name, not generated. Their callers then pass their own, and so on, for at most
-// maxThreadRounds rounds and maxThreaded functions; where a round is refused, the plan before it
-// stands and the answer says why.
-func planThreaded(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, propagate bool, form callform.Form) (*sigPlan, error) {
+// planThreaded is planSignature that, with levels above 0 (propagate), threads each new parameter
+// up the callers: a call inside a function given it passes the parameter itself (its name, as a
+// first alternative), and each function around a call that did not get it (the call got a later
+// alternative, as stated, or the pack's fallback) and can take it (named, called by the workspace
+// and only called, not passed as a value, not one a runtime calls by name, not generated) is
+// given it too, levels deep: 1 gives it the direct callers, whose own callers pass what was
+// stated. Each function is given it once, so threading ends. Where a round is refused, the plan
+// before it stands and the answer says why; where the levels end with callers left that could
+// take it, the answer names them and the call that threads one level more.
+func planThreaded(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, levels int, form callform.Form) (*sigPlan, error) {
 	var asks []sigAsk
 	for _, a := range sigAddresses(address) {
 		asks = append(asks, sigAsk{a, params})
 	}
 	var prev *sigPlan
-	var threaded []string
+	var threaded, uncalled []string
 	for round := 0; ; round++ {
-		p, err := planAsks(g, root, asks, built, rules, form)
+		p, err := planAsks(g, root, asks, built, rules, levels > 0, form)
 		if err != nil {
 			if prev == nil {
 				return nil, err
@@ -339,21 +341,26 @@ func planThreaded(g *graph.Graph, root, address string, params []string, built f
 			prev.threadStop = fmt.Sprintf("Not threaded further through %s: %s", firstNJoined(threaded[len(prev.threaded):], 4), strings.TrimPrefix(strings.SplitN(msg, "\n", 2)[0], "Nothing was edited: "))
 			return prev, nil
 		}
-		p.threaded = slices.Clone(threaded)
-		if !propagate {
+		p.threaded, p.uncalled = slices.Clone(threaded), slices.Clone(uncalled)
+		p.levels = levels
+		if levels <= 0 {
 			return p, nil
 		}
 		var next []string
 		for _, c := range p.choices {
-			if c.how == howFallback && c.fixed == "" && !c.inPlan && c.encl != "" && !slices.ContainsFunc(asks, func(a sigAsk) bool { return a.address == c.encl }) && !slices.Contains(next, c.encl) {
+			if p.threadable(c) && !slices.ContainsFunc(asks, func(a sigAsk) bool { return a.address == c.encl }) && !slices.Contains(next, c.encl) {
 				next = append(next, c.encl)
+				if c.uncalled {
+					uncalled = append(uncalled, c.encl)
+				}
 			}
 		}
 		if len(next) == 0 {
 			return p, nil
 		}
-		if round == maxThreadRounds || len(threaded)+len(next) > maxThreaded {
-			p.threadStop = fmt.Sprintf("Not threaded further (at most %d rounds and %d functions): %s.", maxThreadRounds, maxThreaded, firstNJoined(next, 4))
+		if round == levels {
+			p.threadStop = fmt.Sprintf("Threaded %d level%s up (propagate: %d): the calls in %d more function%s that could take it pass what was stated (%s); %s gives them it too.",
+				levels, plural(levels), levels, len(next), plural(len(next)), firstNJoined(next, 4), p.form.Propagate(levels+1))
 			return p, nil
 		}
 		tp := threadParams(params)
@@ -363,6 +370,33 @@ func planThreaded(g *graph.Graph, root, address string, params []string, built f
 		threaded = append(threaded, next...)
 		prev = p
 	}
+}
+
+// threadable reports whether propagate gives the function around the call c the new parameter:
+// the call did not get the parameter itself or a value of its own of the type (it got a stated
+// alternative after the first, or the pack's fallback), and the function can take it. A function
+// nothing in the workspace calls takes a stated one: the asker said what callers with none pass,
+// and the levels say which callers are meant; where the pack's placeholder was passed it keeps
+// it, as a runtime may call it by name.
+func (p *sigPlan) threadable(c sigChoice) bool {
+	stated := c.how > 0 && !c.local
+	return (stated || c.how == howFallback) && (c.fixed == "" || c.uncalled && stated) && !c.inPlan && c.encl != ""
+}
+
+// readsLocal reports whether the argument a, chosen at the call at site, reads a name the call's
+// own scope declares (a parameter or variable of the function around it), other than the old
+// parameters' names, which stand for what the call passed: then the caller had a value of its own.
+func readsLocal(a string, site sigCallSite, olds []string) bool {
+	if !site.scoped {
+		return false
+	}
+	locals := lastByName(site.scope)
+	for _, n := range freeNames(a, nil) {
+		if _, ok := locals[n.name]; ok && !slices.Contains(olds, n.name) {
+			return true
+		}
+	}
+	return false
 }
 
 // threadParams is the list a function threaded through gets: the new parameters the asked list
@@ -390,7 +424,10 @@ func threadParams(params []string) []string {
 }
 
 // planAsks computes the change of each asked function's parameters to its list.
-func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
+//
+// With propagate, each new parameter's own name is its first alternative: a call inside a
+// function the change gives it passes it on.
+func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) bool, rules func(id string) *protocol.RefactorRules, propagate bool, form callform.Form) (*sigPlan, error) {
 	sc := newSigScope(root)
 	var addrs []string
 	for _, a := range asks {
@@ -604,6 +641,13 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 				}
 			}
 			return nil, err
+		}
+		if propagate {
+			for i, it := range items {
+				if it.from < 0 && it.d.Name != "" && it.hasArg && !it.own && it.alts[0] != it.d.Name {
+					items[i].alts = append([]string{it.d.Name}, it.alts...)
+				}
+			}
 		}
 		t.items = items
 	}
@@ -960,7 +1004,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			return nil, "", &sigUnseen{t: ti, item: it, path: site.path, line: site.line, encl: site.enclLabel}
 		}
 		chosen = append(chosen, sigChoice{t: ti, item: k, text: arg, how: how, path: site.path, line: site.line,
-			encl: site.enclLabel, entry: site.entry, inPlan: site.inPlan >= 0, fixed: site.fixed})
+			encl: site.enclLabel, entry: site.entry, inPlan: site.inPlan >= 0, fixed: site.fixed, uncalled: site.uncalled, local: readsLocal(arg, site, t.names)})
 		if r := restAlone(arg, t.names, old); r >= 0 && !it.variadic {
 			// The rest parameter's arguments, alone where one value goes: them as one list.
 			var texts []string
@@ -1285,6 +1329,9 @@ func (p *sigPlan) prove(g *graph.Graph) (bool, string) {
 func (p *sigPlan) summaryLines(edited []string) []string {
 	var heads []string
 	for _, t := range p.targets {
+		if slices.Contains(p.threaded, t.address) && len(p.threaded) > threadedShown {
+			continue // counted in the threading line below
+		}
 		var texts []string
 		for _, it := range t.items {
 			x := it.decl
@@ -1326,7 +1373,11 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	}
 	out = append(out, edited...)
 	if len(p.threaded) > 0 {
-		out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", strings.Join(p.threaded, ", ")))
+		out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", p.threadedList()))
+		if len(p.uncalled) > 0 {
+			out = append(out, fmt.Sprintf("Nothing in the workspace calls %s of them (%s): a caller outside it passes the new parameter now.",
+				map[bool]string{true: "one", false: strconv.Itoa(len(p.uncalled))}[len(p.uncalled) == 1], firstNJoined(p.uncalled, 4)))
+		}
 	}
 	if len(p.unplaced) > 0 {
 		out = append(out, fmt.Sprintf("Passing the new parameter in place of %s in the functions given it: %s.", p.unplaced[0].text, siteList(p.unplaced, 6)))
@@ -1354,7 +1405,7 @@ func (p *sigPlan) done() string {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
 	}
 	if n := p.fallbacks(); n > 0 {
-		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (%s gives it them)", n, plural(n), p.form.Propagate()))
+		left = append(left, fmt.Sprintf("the %d fallback call%s above in functions that could take the parameter (%s gives it them)", n, plural(n), p.form.Propagate(p.levels+1)))
 	}
 	if len(p.generated) > 0 {
 		left = append(left, "regenerating the generated files above")
@@ -1375,4 +1426,31 @@ func (p *sigPlan) notDoneLines(head string) []string {
 		out = append(out, fmt.Sprintf("  %s:%d  %s: %s", s.path, s.line, s.why, s.text))
 	}
 	return out
+}
+
+// threadedList names the functions threaded through: every one when they are few, else the count
+// and the first few (the edited files and a usages question name the rest).
+func (p *sigPlan) threadedList() string {
+	if len(p.threaded) <= threadedShown {
+		return strings.Join(p.threaded, ", ")
+	}
+	return fmt.Sprintf("%d functions, %d level%s of callers (%s)", len(p.threaded), p.levels, plural(p.levels), firstNJoined(p.threaded, threadedShown))
+}
+
+// threadedShown is how many threaded functions an answer names before it counts the rest.
+const threadedShown = 8
+
+// provenNames is the functions the proof finds where they were used: each, or past a few
+// threaded through, the asked ones and the count of the others.
+func (p *sigPlan) provenNames() string {
+	if len(p.threaded) <= threadedShown {
+		return p.address
+	}
+	var asked []string
+	for _, t := range p.targets {
+		if !slices.Contains(p.threaded, t.address) {
+			asked = append(asked, t.address)
+		}
+	}
+	return fmt.Sprintf("%s and the %d functions threaded through", strings.Join(asked, ", "), len(p.threaded))
 }

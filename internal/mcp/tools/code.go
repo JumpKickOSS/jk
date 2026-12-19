@@ -1032,7 +1032,7 @@ func (s *Set) pullUpTool() mcp.Tool {
 // the example is valid in every language the tool changes.
 const (
 	signatureDescription = "Add or drop parameters of a method or function at every call (address a or a,b); compiles."
-	signatureParams      = "Each an old name or position, \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list."
+	signatureParams      = "Each an old name or position (1 is the first), \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list."
 )
 
 func (s *Set) signatureTool() mcp.Tool {
@@ -1040,7 +1040,7 @@ func (s *Set) signatureTool() mcp.Tool {
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("params", mcp.Strings(signatureParams)),
-			mcp.P("propagate", mcp.Boolean("Also give it to callers with none to pass")),
+			mcp.P("propagate", mcp.Boolean("Callers with none to pass take it and pass it on (true: direct callers; N: N levels)")),
 			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
 			mcp.P("dir", mcp.String()),
 		}, "address", "params")}
@@ -1067,8 +1067,20 @@ func (s *Set) signatureTool() mcp.Tool {
 		if len(params) == 0 {
 			params = []string{""}
 		}
-		return RefactorRequest{Address: address, Params: params, Propagate: c.Flag("propagate"), Check: c.Flag("check")}, nil
+		return RefactorRequest{Address: address, Params: params, Propagate: propagateLevels(c), Check: c.Flag("check")}, nil
 	})
+}
+
+// propagateLevels is how many levels of callers signature's propagate threads a new parameter
+// through: true is the direct callers, a number that many levels, false or absent none.
+func propagateLevels(c *mcp.Call) int {
+	if n, ok := c.Int("propagate"); ok {
+		return int(max(0, min(n, math.MaxInt32)))
+	}
+	if c.Flag("propagate") {
+		return 1
+	}
+	return 0
 }
 
 func (s *Set) extractInterfaceTool() mcp.Tool {

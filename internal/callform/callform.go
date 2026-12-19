@@ -137,12 +137,15 @@ func (f Form) AlsoName() string {
 	return "also"
 }
 
-// Propagate is the signature option that threads a new parameter up the callers.
-func (f Form) Propagate() string {
+// Propagate is the signature option that threads a new parameter up the callers, levels deep.
+func (f Form) Propagate(levels int) string {
 	if f == CLI {
-		return "--propagate"
+		return "--propagate=" + strconv.Itoa(levels)
 	}
-	return "propagate: true"
+	if levels == 1 {
+		return "propagate: true"
+	}
+	return "propagate: " + strconv.Itoa(levels)
 }
 
 // Move moves address to the type to. The move tool is off the default list, so a tool call

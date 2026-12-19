@@ -157,19 +157,33 @@ from the design below:
   Else the pack's placeholder for the type (`RefactorRules.Placeholders`; Go's `context.Context`
   is `context.TODO()`, the value Go documents for "not yet threaded") is passed and the answer
   lists those calls by function; a type with no placeholder refuses before any edit, naming the
-  calls and the call to copy with `else <expression they see>`. A new parameter written without
+  calls and the call to copy with `else` and the type's zero (`""`, `0`, `false`, `nil`, `null`, `[]`), or
+  `<expression they see>` for a type with none. Every refusal's `Try:` is a call that applies as
+  written: a new parameter given by its name alone is declared there with its argument's type (a
+  literal's, or the old parameter's it passes), one given no argument is offered its type's zero;
+  it is never dropped. A new parameter written without
   `<-` is its own name when the pack has a placeholder for its type. The answer says which calls
   got which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
   context.Context is in scope (below)`). Several addresses (`a, b`) change in one call, one
   family each, the same list; `"..."` stands for the old parameters not named. `propagate`
-  threads the parameter up: a function around a placeholder call is given it too (same item,
-  `"..."` for its own parameters) and its callers choose theirs, at most 4 rounds and 16
-  functions. It stops at what cannot take a parameter without breaking its callers, each named
-  in the answer: an entry point by the pack's `Entry` patterns (main, init, Test*), a function
-  used as a value (a handler table, a `go`/`defer` value, net/rpc's reflection), a call inside a
+  threads the parameter up, levels deep (`true` the direct callers, a number that many levels;
+  CLI `--propagate=N`): the new parameter's own name becomes its first alternative, so a call
+  inside a function given it passes it on, and a function around a call that got a later
+  alternative as stated (`reason: string <- "auto"` passes `"auto"` where no `reason` is in scope)
+  or the pack's placeholder is given it too (same item, `"..."` for its own parameters); its
+  callers then choose theirs. Each function is given it once, so threading ends with no other
+  bound; where the levels end with callers left that could take it, the answer counts them,
+  names a few and gives the call with one level more. The answer names the threaded functions
+  past 8 by count, and those nothing in the workspace calls. It stops at what cannot take a
+  parameter without breaking its callers, each named in the answer: an entry point by the
+  pack's `Entry` patterns (main, init, Test*) or an annotation from outside the workspace that
+  the pack does not call inert (a test runner's `@Test`, a framework's handler), a function used
+  as a value (a handler table, a `go`/`defer` value, net/rpc's reflection), a call inside a
   function literal (a goroutine, a callback: its signature is its caller's), generated files,
-  and a function nothing in the workspace calls (called by name at run time, as net/rpc's server
-  methods are). A function given the parameter passes it where its body passed the placeholder.
+  and, for the pack's placeholder only, a function nothing in the workspace calls (called by
+  name at run time, as net/rpc's server methods are); a stated argument threads such a function
+  too, as the asker said what callers with none pass (the agent bench's ladder: every direct
+  caller of `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call, 8 s). A function given the parameter passes it where its body passed the placeholder.
   The proof is the check build (every dependent package compiled, tests included, none run);
   `check` also runs the edited members' tests within 90 s, cancelled past it with what proves
   nothing said. A change of parameters may change behaviour, but no sound selection of the tests

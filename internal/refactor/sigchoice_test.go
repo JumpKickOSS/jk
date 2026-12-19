@@ -162,7 +162,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	tests := []struct {
 		name      string
 		params    []string
-		propagate bool
+		propagate int
 		want      []string // what the api's files read after (substrings)
 		lines     []string // in the answer
 		refused   string
@@ -186,14 +186,14 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 			want:   []string{"return S.Find(c, st)", "_ = S.Find(c, c.Step)", "return S.Find(context.TODO(), st)"},
 			lines:  []string{"c (stated) at 2 calls: api/api.go:14,18"}},
 		{name: "propagate: the helper with no context is given it, its caller passes its own; the goroutine keeps the placeholder",
-			params: []string{"ctx context.Context <- ctx else c", "..."}, propagate: true,
+			params: []string{"ctx context.Context <- ctx else c", "..."}, propagate: 1,
 			want: []string{"func deleteAll(ctx context.Context, st *model.Step) error {\n\tgo func() { _ = S.Find(context.TODO(), st) }()\n\treturn S.Find(ctx, st)",
 				"_ = deleteAll(c, c.Step)", "return S.Find(c, st)", "_ = S.Find(c, c.Step)"},
 			lines: []string{"Threaded through api.deleteAll: given the new parameters too",
 				"in api.deleteAll (in a function literal)"}},
 		{name: "a type with no placeholder: the calls that see nothing refuse it, with the call to make",
 			params:  []string{"n int <- n", "..."},
-			refused: `Say what they pass after "else", as the last alternative: signature(address="log.Service.Find", params=["n int <- n else <expression they see>", "..."])`},
+			refused: `Say what they pass after "else", as the last alternative: signature(address="log.Service.Find", params=["n int <- n else 0", "..."])`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -230,7 +230,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 // change before wrote with the fallback is threaded by naming the function.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
-	p, err := planThreaded(g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, false, callform.MCP)
+	p, err := planThreaded(g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,5 +326,154 @@ func TestTestsPastTheDeadline(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("waited %s", d)
+	}
+}
+
+// A chain of callers in small (the agent bench's ladder signature, JK-KMJDM): a method, a direct
+// caller, its caller and that one's caller, a direct caller with a value of its own of the name,
+// and a test.
+const (
+	chInv  = "go gomod m v1 `m/inv`/Inv#"
+	chRes  = "go gomod m v1 `m/inv`/Inv#Reserve()."
+	chA    = "go gomod m v1 `m/shop`/A()."
+	chB    = "go gomod m v1 `m/shop`/B()."
+	chC    = "go gomod m v1 `m/shop`/C()."
+	chRun  = "go gomod m v1 `m/shop`/Run()."
+	chD    = "go gomod m v1 `m/shop`/D()."
+	chTest = "go gomod m v1 `m/shop`/TestA()."
+)
+
+const chInvSrc = `package inv
+
+type Inv struct{}
+
+func (Inv) Reserve(n int) {}
+`
+
+const chShopSrc = `package shop
+
+import "m/inv"
+
+var I inv.Inv
+
+func A(n int) { I.Reserve(n) }
+
+func B(n int) { A(n) }
+
+func C() { B(1) }
+
+func D() { C() }
+
+func Run(reason string) { I.Reserve(2) }
+`
+
+const chTestSrc = `package shop
+
+import "testing"
+
+func TestA(t *testing.T) { A(3) }
+`
+
+func chainTree(t *testing.T, refs ...graph.Ref) (*tree, *graph.Graph) {
+	tr := &tree{t: t, root: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(tr.root, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	at := func(src, line, word string, n int) graph.Span { return span(src, lineOf(src, line), word, n) }
+	f := tr.file("inv/inv.go", chInvSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: chInv, Kind: graph.KindType, Name: "Inv", Span: at(chInvSrc, "type Inv", "Inv", 0)},
+		{Symbol: chRes, Kind: graph.KindMethod, Name: "Reserve", Parent: chInv, Span: at(chInvSrc, "Reserve(", "Reserve", 0)},
+	}
+	f = tr.file("shop/shop.go", chShopSrc, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: chA, Kind: graph.KindFunction, Name: "A", Span: at(chShopSrc, "func A", "A", 0)},
+		{Symbol: chB, Kind: graph.KindFunction, Name: "B", Span: at(chShopSrc, "func B", "B", 0)},
+		{Symbol: chC, Kind: graph.KindFunction, Name: "C", Span: at(chShopSrc, "func C", "C", 0)},
+		{Symbol: chD, Kind: graph.KindFunction, Name: "D", Span: at(chShopSrc, "func D", "D", 0)},
+		{Symbol: chRun, Kind: graph.KindFunction, Name: "Run", Span: at(chShopSrc, "func Run", "Run", 0)},
+	}
+	f.Refs = []graph.Ref{
+		{From: chA, To: chRes, Rel: graph.RelCall, Span: at(chShopSrc, "func A", "Reserve", 0)},
+		{From: chB, To: chA, Rel: graph.RelCall, Span: at(chShopSrc, "func B", "A", 0)},
+		{From: chC, To: chB, Rel: graph.RelCall, Span: at(chShopSrc, "func C", "B", 0)},
+		{From: chD, To: chC, Rel: graph.RelCall, Span: at(chShopSrc, "func D", "C", 0)},
+		{From: chRun, To: chRes, Rel: graph.RelCall, Span: at(chShopSrc, "func Run", "Reserve", 0)},
+	}
+	f.Refs = append(f.Refs, refs...)
+	f = tr.file("shop/shop_test.go", chTestSrc, graph.Exact)
+	f.Decls = []graph.Decl{{Symbol: chTest, Kind: graph.KindFunction, Name: "TestA", Span: at(chTestSrc, "func TestA", "TestA", 0)}}
+	f.Refs = []graph.Ref{{From: chTest, To: chA, Rel: graph.RelCall, Span: at(chTestSrc, "func TestA", "A", 1)}}
+	return tr, tr.graph()
+}
+
+// propagate threads a new parameter whose argument is stated, levels deep: a call inside a
+// function given it passes it on, the callers past the levels pass what was stated, a caller with
+// a value of its own of the name passes it, and a test (called by name) keeps the stated value.
+func TestSignatureThreadsLevels(t *testing.T) {
+	params := []string{"...", `reason string <- "auto"`}
+	tests := []struct {
+		name   string
+		params []string
+		levels int
+		refs   []graph.Ref // more facts of shop.go
+		want   []string    // shop.go and shop_test.go after (substrings)
+		lacks  []string
+		lines  []string // in the answer
+	}{
+		{name: "no propagate: every call passes what was stated", params: params,
+			want:  []string{`func A(n int) { I.Reserve(n, "auto") }`, `func Run(reason string) { I.Reserve(2, "auto") }`, "func B(n int) { A(n) }", "A(3) }"},
+			lacks: []string{"Threaded"}},
+		{name: "one level: the direct caller takes it and passes it on; its callers pass what was stated", params: params, levels: 1,
+			want: []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`, "func C() { B(1) }",
+				`func Run(reason string) { I.Reserve(2, reason) }`, `A(3, "auto") }`},
+			lines: []string{"Threaded through shop.A: given the new parameters too",
+				`Threaded 1 level up (propagate: 1): the calls in 1 more function that could take it pass what was stated (shop.B); propagate: 2 gives them it too.`}},
+		{name: "two levels", params: params, levels: 2,
+			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int, reason string) { A(n, reason) }`, `func C() { B(1, "auto") }`, `A(3, "auto") }`},
+			lines: []string{"Threaded through shop.A, shop.B", "propagate: 3 gives them it too."}},
+		{name: "past the last function that can take it, threading ends without a word; one nothing calls takes it", params: params, levels: 9,
+			want: []string{`func C(reason string) { B(1, reason) }`, `func D(reason string) { C(reason) }`},
+			lines: []string{"Threaded through shop.A, shop.B, shop.C, shop.D: given",
+				"Nothing in the workspace calls one of them (shop.D): a caller outside it passes the new parameter now."},
+			lacks: []string{"level up"}},
+		{name: "one a framework may call (annotated from outside the workspace) keeps its parameters", params: params, levels: 9,
+			refs:  []graph.Ref{{From: chD, To: "go gomod ext v1 `ext/fw`/Handler#", Rel: graph.RelReference, Context: "annotation", Span: span(chShopSrc, lineOf(chShopSrc, "func D"), "D", 0)}},
+			want:  []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
+			lacks: []string{"Nothing in the workspace calls"}},
+		{name: "the parameter's own name alone threads it, as a stated else", params: []string{"...", `reason string <- reason else "auto"`}, levels: 1,
+			want: []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, g := chainTree(t, tc.refs...)
+			p, err := planThreaded(g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := sigApplied(t, tr.root, p)
+			for path, src := range map[string]string{"shop/shop.go": chShopSrc, "shop/shop_test.go": chTestSrc} {
+				if _, ok := got[path]; !ok {
+					got[path] = src
+				}
+			}
+			all := got["shop/shop.go"] + got["shop/shop_test.go"]
+			for _, w := range tc.want {
+				if !strings.Contains(all, w) {
+					t.Errorf("lacks %q:\n%s", w, all)
+				}
+			}
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			for _, l := range tc.lines {
+				if !strings.Contains(out, l) {
+					t.Errorf("answer lacks %q:\n%s", l, out)
+				}
+			}
+			for _, l := range tc.lacks {
+				if strings.Contains(out, l) || strings.Contains(all, l) {
+					t.Errorf("has %q:\n%s\n%s", l, out, all)
+				}
+			}
+		})
 	}
 }

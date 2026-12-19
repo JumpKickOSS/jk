@@ -890,14 +890,14 @@
           },
           "params": {
             "type": "array",
-            "description": "Each an old name or position, \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list.",
+            "description": "Each an old name or position (1 is the first), \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list.",
             "items": {
               "type": "string"
             }
           },
           "propagate": {
             "type": "boolean",
-            "description": "Also give it to callers with none to pass"
+            "description": "Callers with none to pass take it and pass it on (true: direct callers; N: N levels)"
           },
           "check": {
             "type": "boolean",

@@ -122,21 +122,8 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				}
 			}
 		}
-		for _, e := range g.Outgoing(n.ID) {
-			if e.Context != "annotation" {
-				continue
-			}
-			an, ok := g.Node(e.To)
-			if ok && an.Declared() {
-				continue // the workspace's own annotation: its uses are in the graph
-			}
-			q := e.To
-			if s, err := graph.ParseSymbol(e.To); err == nil {
-				q = s.Qualified()
-			}
-			if r == nil || !slices.Contains(r.InertAnnotations, q) {
-				hazards = append(hazards, fmt.Sprintf("it is annotated @%s, which may make a framework call it", q[strings.LastIndexByte(q, '.')+1:]))
-			}
+		for _, a := range frameworkAnnotations(g, n, r) {
+			hazards = append(hazards, fmt.Sprintf("it is annotated @%s, which may make a framework call it", a))
 		}
 	}
 	if len(blind) > 0 {
@@ -369,4 +356,28 @@ func (e *Engine) safeDelete(ctx context.Context, r tools.RefactorRequest) (strin
 	}
 	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and build #%d passed without it (%s). Strings that name it (reflection, configuration) were not searched.", run.BuildNumber, since(start))
 	return b.String(), nil
+}
+
+// frameworkAnnotations are the simple names of the annotations on n from outside the workspace that
+// the language's rules r do not call inert: each may make a framework call n (a test runner's
+// test, a handler), where no fact in the graph shows the call.
+func frameworkAnnotations(g *graph.Graph, n graph.Node, r *protocol.RefactorRules) []string {
+	var out []string
+	for _, e := range g.Outgoing(n.ID) {
+		if e.Context != "annotation" {
+			continue
+		}
+		an, ok := g.Node(e.To)
+		if ok && an.Declared() {
+			continue // the workspace's own annotation: its uses are in the graph
+		}
+		q := e.To
+		if s, err := graph.ParseSymbol(e.To); err == nil {
+			q = s.Qualified()
+		}
+		if r == nil || !slices.Contains(r.InertAnnotations, q) {
+			out = append(out, q[strings.LastIndexByte(q, '.')+1:])
+		}
+	}
+	return out
 }

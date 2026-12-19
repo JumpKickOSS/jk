@@ -55,18 +55,24 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 	slices.SortFunc(files, func(a, b file) int { return strings.Compare(a.path, b.path) })
 
 	numbers := make([]string, 0, len(files))
-	for _, f := range files {
+	size := 0
+	for i, f := range files {
 		ns := make([]string, len(f.lines))
 		for i, l := range f.lines {
 			ns[i] = strconv.Itoa(l)
 		}
-		numbers = append(numbers, "  "+f.path+":"+strings.Join(ns, ","))
+		s := "  " + f.path + ":" + strings.Join(ns, ",")
+		if size += len(s) + 1; size > shownBudget {
+			numbers = append(numbers, moreFiles(files[i:], func(f file) string { return f.path }))
+			break
+		}
+		numbers = append(numbers, s)
 	}
 	if root == "" {
 		return numbers
 	}
 	var shown []string
-	size := 0
+	size = 0
 	for _, f := range files {
 		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.path)))
 		if err != nil {
@@ -89,4 +95,26 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 		}
 	}
 	return shown
+}
+
+// moreFiles is the line that counts the edited files past the budget, by their top directory:
+// the -O jsonl record and the answer's new_sha carry them, and the files themselves show them.
+func moreFiles[F any](rest []F, path func(F) string) string {
+	var dirs []string
+	count := map[string]int{}
+	for _, f := range rest {
+		d, _, ok := strings.Cut(path(f), "/")
+		if !ok {
+			d = "."
+		}
+		if count[d] == 0 {
+			dirs = append(dirs, d)
+		}
+		count[d]++
+	}
+	var parts []string
+	for _, d := range dirs {
+		parts = append(parts, strconv.Itoa(count[d])+" in "+d+"/")
+	}
+	return "  and " + strconv.Itoa(len(rest)) + " more file" + map[bool]string{true: "", false: "s"}[len(rest) == 1] + ": " + strings.Join(parts, ", ")
 }

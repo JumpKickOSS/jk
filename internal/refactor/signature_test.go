@@ -203,6 +203,14 @@ new Plain().join(", ", "a", "b")
 				`Try: signature(address="Joiner.join", params=["sep", "n: Count <- 2", "...parts: string[]"])`},
 		{name: "a new parameter needs its argument", address: "Utils.build", params: []string{"1", "opts", "n: number", "alias"},
 			refused: `n is a new parameter; say what every call passes for it: "n: number <- <expression>"`},
+		// A refusal's Try: line is a call that applies as written (JK-8BDKN): a new parameter with no
+		// argument is offered its type's zero, never dropped.
+		{name: "a new parameter with no argument: Try offers its type's zero", address: "Utils.build", params: []string{"1", "opts", "n: number", "alias"},
+			refused: `Try: signature(address="Utils.build", params=["1", "opts", "n: number <- 0", "alias"])`},
+		{name: "a new string parameter with no argument: Try offers the empty string", address: "Utils.build", params: []string{"...", "reason: string"},
+			refused: `Try: signature(address="Utils.build", params=["...", "reason: string <- \"\""])`},
+		{name: "no argument after the arrow, for a new parameter: Try offers its type's zero", address: "Utils.build", params: []string{"...", "ok: boolean <- "},
+			refused: `Try: signature(address="Utils.build", params=["...", "ok: boolean <- false"])`},
 		{name: "no such position", address: "Utils.build", params: []string{"4", "1"},
 			refused: "has no parameter 4.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })\n  2  opts: { j?: string } | undefined\n  3  ...alias: string[]\n" +
 				`Try (without it): signature(address="Utils.build", params=["1"])`},
@@ -579,10 +587,18 @@ func TestPlanSignatureGo(t *testing.T) {
 		{name: "a refusal lists the types-alone parameters with the implementations' names",
 			address: "Service.Append", params: []string{"c"},
 			refused: "Service.Append declares (keep one by its name or position):\n  1  context.Context  (no name here: give 1 or ctx, its name in the other declarations)\n  2  *model.Step  (no name here: give 2 or step, its name in the other declarations)"},
+		// A new parameter given by its name alone, which Go reads as no declaration: Try declares it
+		// with its argument's type (JK-8BDKN: the Try: line dropped it).
+		{name: "a new parameter by its name alone: Try declares it with the type of its argument",
+			address: "Service.Append", params: []string{"...", `reason <- "auto"`},
+			refused: `Try: signature(address="Service.Append", params=["...", "reason string <- \"auto\""])`},
+		{name: "a new parameter with no argument, of a type with no placeholder: Try offers its zero",
+			address: "Service.Append", params: []string{"...", "n int"},
+			refused: `Try: signature(address="Service.Append", params=["...", "n int <- 0"])`},
 		{name: "an argument naming a package no file imports",
 			address: "Service.Append", params: []string{"ctx", "step", "n int <- nowhere.N"},
 			refused: "Nothing was edited: 1 call sees nothing to pass for n: the argument \"nowhere.N\" reads nowhere, which it does not see, and no other value of type int is in scope there: use/use.go:11 (in use.Run).\n" +
-				`Say what they pass after "else", as the last alternative: signature(address="Service.Append", params=["ctx", "step", "n int <- nowhere.N else <expression they see>"])`},
+				`Say what they pass after "else", as the last alternative: signature(address="Service.Append", params=["ctx", "step", "n int <- nowhere.N else 0"])`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

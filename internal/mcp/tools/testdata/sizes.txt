@@ -1,5 +1,5 @@
-default tools/list with signature (pinned to a project whose packs change parameters) 3236 bytes; without it 2612 bytes (pinned 2540)
-every tool 15459 bytes; build and code 1651 bytes (pinned 1603)
+default tools/list with signature (pinned to a project whose packs change parameters) 3296 bytes; without it 2612 bytes (pinned 2540)
+every tool 15519 bytes; build and code 1651 bytes (pinned 1603)
 * skill              card  299  description 107
 * call               card  225  description  76
   status             card  185  description  67
@@ -31,8 +31,8 @@ every tool 15459 bytes; build and code 1651 bytes (pinned 1603)
   move               card  640  description 226
   pull_up            card  501  description 137
   extract_interface  card  712  description 236
-* signature          card  719  description  90
+* signature          card  779  description  90
   code               card 1012  description 342
 as jkd wires it (no app backend; rename, delete, move, pull_up, signature): 31 tools (skill, call, status, cancel, bind, project, history, flaky, slowest, diagnostics, details, build, publish, why, outdated, update, graph, deps, workspace, config, toolchain, usages, rename, query, read, find, delete, move, pull_up, signature, code)
-as jkd wires it: default tools/list 2612 bytes (pinned 2540), every tool 14031 bytes
+as jkd wires it: default tools/list 2612 bytes (pinned 2540), every tool 14091 bytes
 as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list 1651 bytes (pinned 1603)

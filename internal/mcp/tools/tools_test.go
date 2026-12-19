@@ -103,7 +103,12 @@ var (
 	// (JK-R4V5D). Raised to 15,862 on 2026-12-17 by the 4 bytes past the headroom of rename's
 	// "Rename or move" (8; 15,454 to 15,462 bytes): on the agent bench (r73-lad-sonnet, go020-move)
 	// Sonnet asked skill how to move a type, never called rename, and moved it by hand (JK-FHSZG).
-	everyTool = mcptest.Ceiling{Limit: 15_862, Headroom: 400}
+	// Raised to 15,919 on 2026-12-19 by the 57 bytes of signature's propagate levels (41) and its
+	// positions' " (1 is the first)" (16) (15,462 to 15,519 bytes): on the agent bench (tks-base,
+	// lad-ts500-signature and lad-java500-signature, Sonnet) the agent passed propagate, which
+	// threaded nothing, then made 75 signature calls, one per caller, and scripted the rest;
+	// propagate now threads the stated argument through the callers in one call (JK-KMJDM).
+	everyTool = mcptest.Ceiling{Limit: 15_919, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -666,8 +671,25 @@ func TestRefactorPassesThrough(t *testing.T) {
 		if res.IsError || len(f.reqs) != n+1 {
 			t.Fatalf("signature params %v: %+v", tc.params, res)
 		}
-		if got := f.reqs[n]; got.Op != "signature" || !slices.Equal(got.Params, tc.want) || got.Check || got.Propagate || got.Address != "Shop.total" {
+		if got := f.reqs[n]; got.Op != "signature" || !slices.Equal(got.Params, tc.want) || got.Check || got.Propagate != 0 || got.Address != "Shop.total" {
 			t.Errorf("signature request %+v", got)
+		}
+	}
+	// propagate: true is the direct callers, a number that many levels up (JK-KMJDM).
+	for _, tc := range []struct {
+		v    any
+		want int
+	}{{true, 1}, {false, 0}, {2, 2}, {"true", 1}, {0, 0}, {nil, 0}} {
+		n := len(f.reqs)
+		args := map[string]any{"address": "Shop.total", "params": []any{"..."}, "dir": r.dir}
+		if tc.v != nil {
+			args["propagate"] = tc.v
+		}
+		if res := c.Tool("signature", args); res.IsError || len(f.reqs) != n+1 {
+			t.Fatalf("signature propagate %v: %+v", tc.v, res)
+		}
+		if got := f.reqs[n].Propagate; got != tc.want {
+			t.Errorf("signature propagate %v: %d levels, want %d", tc.v, got, tc.want)
 		}
 	}
 	// delete has no engine in the fake: it is not served at all (D2).

@@ -37,9 +37,16 @@ type sigCallSite struct {
 	entry     bool
 	// fixed is why the function the call is in keeps its parameters (it cannot be given the new
 	// one so that its callers pass theirs); "" when it can.
-	fixed   string
-	imports map[string]string // the file's imports: qualifier to package path
+	fixed string
+	// uncalled: fixed only as nothing in the workspace calls the function (uncalledWhy).
+	uncalled bool
+	imports  map[string]string // the file's imports: qualifier to package path
 }
+
+// uncalledWhy is why a function nothing in the workspace calls keeps its parameters where the
+// pack's placeholder was passed in it: a runtime may call it by name. Threading a stated argument
+// gives it the parameter all the same (sigPlan.threadable).
+const uncalledWhy = "nothing in the workspace calls it"
 
 // sigUnseen is a call that sees nothing to pass for a new parameter.
 type sigUnseen struct {
@@ -76,12 +83,16 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 	}
 	addr, resolved := shortAddress(p.g, n)
 	s.enclLabel = addr
-	if r := p.rules(n.ID); r != nil {
+	r := p.rules(n.ID)
+	if r != nil {
 		s.entry = slices.ContainsFunc(r.Entry, func(pat string) bool { return globMatch(pat, n.Name) })
 	}
-	switch {
+	switch annotated := frameworkAnnotations(p.g, n, r); {
 	case s.entry:
 		s.fixed = "called by name"
+	case len(annotated) > 0:
+		s.entry = true
+		s.fixed = "annotated @" + annotated[0] + ", which may make a framework call it"
 	case syntactic.Generated(src):
 		s.fixed = "generated"
 	case !resolved:
@@ -105,7 +116,7 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
 		case calls == 0:
-			s.fixed = "nothing in the workspace calls it"
+			s.fixed, s.uncalled = uncalledWhy, true
 		}
 	}
 	return s
@@ -471,9 +482,15 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 	if u.item.own {
 		arg = name
 	}
+	// What those calls pass: the type's zero, so that the call offered applies as written; else
+	// a placeholder to fill in.
+	last := syntactic.ZeroOf(u.path, u.item.d.Type)
+	if last == "" {
+		last = "<expression they see>"
+	}
 	for i, s := range fixed {
 		if s == u.item.spec {
-			fixed[i] = strings.TrimSpace(u.item.decl) + sigSpecSep + arg + sigElse + "<expression they see>"
+			fixed[i] = strings.TrimSpace(u.item.decl) + sigSpecSep + arg + sigElse + last
 			break
 		}
 	}
@@ -507,7 +524,7 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		guess = o.restForm()
 		next = "If you meant what calls pass for " + o.names[r]
 		for i, s := range fixed {
-			if s == strings.TrimSpace(u.item.decl)+sigSpecSep+arg+sigElse+"<expression they see>" {
+			if s == strings.TrimSpace(u.item.decl)+sigSpecSep+arg+sigElse+last {
 				fixed[i] = strings.TrimSpace(u.item.decl) + sigSpecSep + renameFirst(arg, names[0], o.names[r])
 			}
 		}

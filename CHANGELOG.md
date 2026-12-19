@@ -8,6 +8,17 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 - **A Java test JVM that passed is never cut as hung.** Its silence window ends with its last
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
+- **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers
+  with none to pass take it and pass it on, `true` the direct callers, a number that many levels
+  (`jk code signature … --propagate=N`), whatever the argument: `reason: string <- "auto"` gives
+  every direct caller `reason` and their callers pass `"auto"`; past the levels the answer counts
+  the callers left and gives the call with one more. It no longer stops at 16 functions. A
+  function a framework may call (annotated from outside the workspace) keeps its parameters. A
+  wide change's answer counts the files and functions past a few instead of listing each.
+- **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript: a new
+  parameter named alone is declared with its argument's type, one given no argument is offered
+  its type's zero (`""`, `0`, `false`, `nil`), never dropped. Its card says position 1 is the
+  first.
 - **The first code-graph index of a busy machine is a third faster.** The code graph writes
   its cached facts two at a time: beside 24 busy loops the index of this repository took 5.4 s
   where it took 8 s, the idle one unchanged at 2 s.

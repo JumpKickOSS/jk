@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,5 +85,35 @@ func TestEditedLines(t *testing.T) {
 				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(c.want, "\n"))
 			}
 		})
+	}
+}
+
+// Past the budget even as numbers (the agent bench's ladder threads a parameter through 90 files,
+// JK-KMJDM), the files past it are counted by their top directory.
+func TestEditedLinesCountsTheRest(t *testing.T) {
+	edits := map[string][]Edit{}
+	for i := range 150 {
+		p := fmt.Sprintf("src/pkg%03d/File%03d.ts", i, i)
+		if i%10 == 0 {
+			p = fmt.Sprintf("test/t%03d.test.ts", i)
+		}
+		edits[p] = []Edit{{Path: p, Span: graph.SpanOn(3, 1, 2), Old: "a", New: "b"}}
+	}
+	got := editedLines("", edits, nil)
+	size := 0
+	for _, l := range got[:len(got)-1] {
+		size += len(l) + 1
+		if !strings.HasSuffix(l, ":3") {
+			t.Errorf("line %q, want a file's numbers", l)
+		}
+	}
+	last := got[len(got)-1]
+	if size > shownBudget || !strings.HasPrefix(last, "  and ") || !strings.Contains(last, " more files: ") || !strings.Contains(last, " in src/") {
+		t.Errorf("%d bytes before the last line %q", size, last)
+	}
+	var n, inSrc, inTest int
+	fmt.Sscanf(last, "  and %d more files: %d in src/, %d in test/", &n, &inSrc, &inTest)
+	if n != 150-(len(got)-1) || inSrc+inTest != n || inTest == 0 {
+		t.Errorf("%q counts %d (%d+%d), want %d", last, n, inSrc, inTest, 150-(len(got)-1))
 	}
 }

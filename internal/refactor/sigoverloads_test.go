@@ -151,6 +151,13 @@ func TestPlanSignatureOverloads(t *testing.T) {
 					"hold(sku, 1);", "hold(1);").Replace(olShelfSrc),
 				"src/p/Desk.java": strings.NewReplacer(`s.hold("a", 2);`, `s.hold(2);`, `s.hold("c", 3);`, `s.hold(3);`).Replace(olDeskSrc),
 			}},
+		// The Try: line keeps the new parameter, declared in Java's form (JK-8BDKN).
+		{name: "a new parameter by its name alone: Try declares it with the type of its argument",
+			address: "Store.hold(String,int)", params: []string{"...", `reason <- "auto"`},
+			refused: `Try: signature(address="Store.hold(String,int)", params=["...", "String reason <- \"auto\""])`},
+		{name: "a new parameter with no argument: Try offers its type's zero",
+			address: "Store.hold(String,int)", params: []string{"...", "boolean force"},
+			refused: `Try: signature(address="Store.hold(String,int)", params=["...", "boolean force <- false"])`},
 		{name: "a method reference fixes the parameters a change moves",
 			address: "Store.hold(String)", params: []string{"sku", "int n <- 1"},
 			refused: "Nothing was edited: 1 use of Store.hold(String) cannot follow a change of its parameters: a method reference, whose functional interface fixes its parameters. " +

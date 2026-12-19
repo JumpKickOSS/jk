@@ -102,11 +102,16 @@ func (c *client) codeCommand() *args.Command {
 		Params: []args.Param{{Name: "address", Help: "The function or method (several: separated by commas)", Arity: args.One},
 			{Name: "param", Help: "The new parameters in order: an old one's name or position, \"...\" for the rest, or a declaration, then \" <- \" and what calls pass (old names stand for their arguments; \"a else b\": the first a call sees) for a new or reshaped one; \"\" for none. A rest parameter redeclared without its dots (\"xs: T[]\") takes its arguments as one list", Arity: args.OneOrMore}},
 		Options: []args.Opt{
-			args.Flag("Give a new parameter to the callers that have none to pass, up their callers", "--propagate"),
+			args.Value("<N>", "Give a new parameter to the callers that have none to pass, and they pass it on: N levels up (1: the direct callers)", "--propagate").WithFallback("1").Validate(func(v string) string {
+				if n, err := strconv.Atoi(v); err != nil || n < 1 {
+					return "--propagate takes a number of levels of callers, 1 or more: " + v
+				}
+				return ""
+			}),
 			args.Flag("Also run the tests that use it after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
-			return c.cmdCodeTool(ctx, inv, "Signature", "signature", map[string]any{"address": p[0], "params": p[1:], "propagate": inv.IsSet("propagate"), "check": inv.IsSet("check")})
+			return c.cmdCodeTool(ctx, inv, "Signature", "signature", map[string]any{"address": p[0], "params": p[1:], "propagate": propagateArg(inv), "check": inv.IsSet("check")})
 		},
 	}
 	extract := &args.Command{
@@ -484,4 +489,14 @@ func freshParam(inv *args.Invocation) *bool {
 	}
 	f := false
 	return &f
+}
+
+// propagateArg is signature's --propagate as the tool takes it: the levels of callers, 0 for none.
+func propagateArg(inv *args.Invocation) int {
+	v, ok := inv.Value("propagate")
+	if !ok {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(v))
+	return n
 }
