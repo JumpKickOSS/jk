@@ -186,6 +186,9 @@ type Run struct {
 	Tests         *TestTotals `json:"counts"`
 	Session       string      `json:"session,omitempty"`
 	Noop          string      `json:"noop,omitempty"`
+	// Ran is the kinds of the steps that ran or were satisfied from the cache, once each, in the
+	// record's order: set by Journal.FindJob only (a refactoring's proof says what it ran).
+	Ran []string `json:"ran,omitempty"`
 }
 
 // ID is the run's history id: its build number.

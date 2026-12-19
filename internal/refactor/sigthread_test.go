@@ -179,9 +179,14 @@ func Handle(n int) { I.Reserve(n) }
 `, decls: []thDecl{{symHandle, graph.KindFunction, "Handle", "func Handle", ""}},
 			refs:   []thRef{{symHandle, chRes, graph.RelCall, "func Handle", "Reserve", 0}},
 			params: auto, levels: 1,
-			want:  []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
-			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).", "Nothing is left"},
-			lacks: []string{"Threaded through", "uncalled="}},
+			want: []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
+			// Kept as uncalled=false asked, said plainly, never "Nothing is left", and the other
+			// answer, the call that gives it the parameter, ends the answer (tk-measure: all four
+			// failed runs passed false and read the answer as done).
+			lines: []string{`Kept as uncalled=false asked: 1 function that calls inv.Inv.Reserve directly still takes its old parameters and passes "auto", as nothing in the workspace calls it: shop.Handle.`,
+				"Left: the function above that calls inv.Inv.Reserve keeps its old parameters, as uncalled=false asked.",
+				"\nTry: " + callform.MCP.SignatureThreaded("inv.Inv.Reserve", auto, 1, said(true)) + "\n  It takes the parameter too; whatever calls it from outside the workspace must pass it."},
+			lacks: []string{"Threaded through", "Nothing is left", "Kept their parameters"}},
 		// The critical one: an argument reading an old parameter means what the call passed there.
 		// Threaded, B's callers would read their own argument for B's n.
 		{name: "an argument reading an old parameter is passed as written, never threaded",

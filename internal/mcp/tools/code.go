@@ -382,8 +382,11 @@ func (s *Set) readTool() mcp.Tool {
 			return deref(stop), err
 		}
 		text := readText(v, address, view, tokenBudget(c))
-		if line := shaLine("sha", v.Root, readFiles(v, address)); line != "" && !strings.HasPrefix(text, "No node matching") {
-			text += "\n" + line
+		if files := readFiles(v, address); !strings.HasPrefix(text, "No node matching") {
+			if line := shaLine("sha", v.Root, files); line != "" {
+				text += "\n" + line
+				gaveSHAs(c, v.Root, files[:min(len(files), newSHAMax)])
+			}
 		}
 		return withNote(text, v, nil), nil
 	}}
@@ -895,8 +898,10 @@ func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (R
 			res, err := s.refac.Refactor(ctx, req)
 			if err == nil {
 				text := withNewline(res.Text)
-				if line := shaLine("new_sha", res.Root, res.Files); line != "" && !res.IsError {
-					text += line + "\n"
+				if held := heldSHAs(c, res.Root, res.Files); !res.IsError {
+					if line := shaLine("new_sha", res.Root, held); line != "" {
+						text += line + "\n"
+					}
 				}
 				out := mcp.Result{Text: text, IsError: res.IsError}
 				if callform.Of(ctx) == callform.CLI && len(res.Listed) > 0 {
@@ -1032,7 +1037,7 @@ func (s *Set) pullUpTool() mcp.Tool {
 // the example is valid in every language the tool changes.
 const (
 	signatureDescription = "Before editing a method or function, add or drop its parameters here, at every call (address a or a,b), then use them; compiles."
-	signatureParams      = "Each an old name or position (1 is the first), \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list."
+	signatureParams      = "Each an old name or position (1 is the first), `...` the rest, or `name: T <- arg` (old names mean their arguments; `a else b`: the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (`xs: T[]`) takes them as a list."
 )
 
 func (s *Set) signatureTool() mcp.Tool {
@@ -1040,9 +1045,9 @@ func (s *Set) signatureTool() mcp.Tool {
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("params", mcp.Strings(signatureParams)),
-			mcp.P("propagate", mcp.BooleanOrInteger("Callers with none to pass take and pass it on, N≥1 levels up (true: 1)")),
-			mcp.P("uncalled", mcp.Boolean("Callers nothing in the workspace calls take it (true) or keep theirs (false); unset asks")),
-			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
+			mcp.P("propagate", mcp.BooleanOrInteger("Callers with none to pass take it too, N≥1 levels up (true: 1)")),
+			mcp.P("uncalled", mcp.Boolean("Callers nothing in the workspace calls: true, they take it too; false, they pass arg; unset asks")),
+			mcp.P("check", mcp.Boolean("Also run tests (≤90 s)")),
 			mcp.P("dir", mcp.String()),
 		}, "address", "params")}
 	return s.refactorTool(spec, "signature", func(c *mcp.Call) (RefactorRequest, error) {

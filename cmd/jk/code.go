@@ -108,7 +108,7 @@ func (c *client) codeCommand() *args.Command {
 				}
 				return ""
 			}),
-			args.Flag("Callers nothing in the workspace calls take it too (--uncalled), or keep their parameters (--uncalled=false); not given, a change with such callers asks. Alone: one level", "--uncalled"),
+			args.Flag("Callers nothing in the workspace calls: --uncalled, they take it too; --uncalled=false, they pass the stated argument; not given, a change with such callers asks. Alone: one level", "--uncalled"),
 			args.Flag("Also run the tests that use it after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()

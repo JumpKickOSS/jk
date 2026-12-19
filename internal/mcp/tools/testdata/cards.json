@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "skill",
-      "description": "How to use jk (loop, verdict). topic= one page; tool= any tool's card, listed or not, saying how to run it.",
+      "description": "How to use jk (loop, verdict). topic= one page; tool= an unlisted tool's card and how to run it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -251,7 +251,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task, under eight words, repeated word for word until it changes"
+            "description": "the task in under eight words, the same until it changes"
           },
           "kind": {
             "type": "string"
@@ -347,7 +347,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task, under eight words, repeated word for word until it changes"
+            "description": "the task in under eight words, the same until it changes"
           },
           "dir": {
             "type": "string"
@@ -416,7 +416,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task, under eight words, repeated word for word until it changes"
+            "description": "the task in under eight words, the same until it changes"
           },
           "dir": {
             "type": "string"
@@ -474,7 +474,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task, under eight words, repeated word for word until it changes"
+            "description": "the task in under eight words, the same until it changes"
           },
           "action": {
             "type": "string",
@@ -627,7 +627,7 @@
         "properties": {
           "goal": {
             "type": "string",
-            "description": "the task, under eight words, repeated word for word until it changes"
+            "description": "the task in under eight words, the same until it changes"
           },
           "address": {
             "type": "string"
@@ -890,7 +890,7 @@
           },
           "params": {
             "type": "array",
-            "description": "Each an old name or position (1 is the first), \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list.",
+            "description": "Each an old name or position (1 is the first), `...` the rest, or `name: T <- arg` (old names mean their arguments; `a else b`: the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (`xs: T[]`) takes them as a list.",
             "items": {
               "type": "string"
             }
@@ -900,15 +900,15 @@
               "boolean",
               "integer"
             ],
-            "description": "Callers with none to pass take and pass it on, N≥1 levels up (true: 1)"
+            "description": "Callers with none to pass take it too, N≥1 levels up (true: 1)"
           },
           "uncalled": {
             "type": "boolean",
-            "description": "Callers nothing in the workspace calls take it (true) or keep theirs (false); unset asks"
+            "description": "Callers nothing in the workspace calls: true, they take it too; false, they pass arg; unset asks"
           },
           "check": {
             "type": "boolean",
-            "description": "Also run tests, 90 s at most"
+            "description": "Also run tests (≤90 s)"
           },
           "dir": {
             "type": "string"

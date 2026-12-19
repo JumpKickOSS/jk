@@ -89,3 +89,41 @@ func TestSafeEditTokens(t *testing.T) {
 		}
 	})
 }
+
+// new_sha names only the files whose sha the session was given (by read, or an earlier new_sha):
+// the ones it can pass back as base_sha. A session that read nothing gets no new_sha line; one
+// that read the file gets its new sha, every edit after. On the agent bench (tk-measure,
+// 2026-12-19) a wide change's new_sha line was 1 to 2 KB that no agent used.
+func TestNewSHAOnlyForHeldFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		read bool
+		want []bool // per edit: a new_sha line for a/Shop.x
+	}{
+		{"read nothing: no new_sha", false, []bool{false, false}},
+		{"read the file: its new_sha on every edit after", true, []bool{true, true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			both(t, func(t *testing.T, transport string) {
+				r := newRig(t)
+				v := fixtureGraph(t, true)
+				r.b.Graphs = fakeGraphs{v}
+				r.b.Refactor = &writingRefactor{root: v.Root}
+				c, _ := r.client(t, transport, nil)
+				if tc.read {
+					if res := c.Tool("read", map[string]any{"address": "Shop.total", "dir": r.dir}); !strings.Contains(res.Text, "\nsha a/Shop.x@") {
+						t.Fatalf("read: %q", res.Text)
+					}
+				}
+				for i, want := range tc.want {
+					res := c.Tool("rename", map[string]any{"goal": "g", "address": "Shop.total", "to": "sum", "dir": r.dir})
+					m := shaRE.FindStringSubmatch(res.Text)
+					got := strings.Contains(res.Text, "\nnew_sha a/Shop.x@")
+					if res.IsError || got != want || got && m[1] != fileSHA(v.Root, "a/Shop.x") {
+						t.Errorf("edit %d: new_sha %v, want %v: %q", i+1, got, want, res.Text)
+					}
+				}
+			})
+		})
+	}
+}

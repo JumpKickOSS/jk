@@ -13,12 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
@@ -41,7 +43,10 @@ type Config struct {
 	// TestKinds are the step kinds of the test stage (from the packs' descriptors): a check build
 	// skips them, so it compiles the tests without running them.
 	TestKinds func() []string
-	Logger    *slog.Logger
+	// CheckSteps is the step kinds of the check stage (from the packs' descriptors), each with its
+	// label: a proof's answer names those of its packs its build did not run (notChecked).
+	CheckSteps func() map[string]string
+	Logger     *slog.Logger
 	// NoBuild, when set, reports whether a workspace file is one a passing compile of the tests
 	// left without facts (no build compiles it): it does not keep the facts from being fresh.
 	NoBuild func(root, p string) bool
@@ -60,6 +65,9 @@ type Engine struct {
 	// listed is the candidates the refactoring in flight left to apply (under mu), for its
 	// answer's record (tools.RefactorResult.Listed).
 	listed []Candidate
+	// rec is what the answer of the refactoring in flight cut (under mu), written to its record
+	// file once the answer is made.
+	rec *record
 }
 
 // keep records a write of the refactoring in flight.
@@ -88,8 +96,8 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.wrote, e.listed = nil, nil
-	defer func() { e.wrote, e.listed = nil, nil }()
+	e.wrote, e.listed, e.rec = nil, nil, &record{}
+	defer func() { e.wrote, e.listed, e.rec = nil, nil, nil }()
 	// The graph passes it waits for and the proofs the packs give run in the caller's environment,
 	// as its check build and test run do (r.Env): the agent's, the one its build() ran in.
 	ctx = graphsvc.WithEnv(ctx, r.Env)
@@ -123,7 +131,25 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	}
 	slices.Sort(res.Files)
 	res.Files = slices.Compact(res.Files)
+	if !e.rec.empty() && res.Root != "" {
+		if p, err := e.writeRecord(res.Root); err != nil {
+			e.log.Warn("refactor: writing the answer's record", "err", err)
+		} else {
+			res.Text = strings.TrimRight(res.Text, "\n") + "\n" + recordLine(p)
+		}
+	}
 	return res, nil
+}
+
+// writeRecord writes what the answer cut (e.rec) to the record file of the workspace at root, and
+// answers its path.
+func (e *Engine) writeRecord(root string) (string, error) {
+	dir := e.stateDir(root)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, recordFile)
+	return p, cas.WriteFileAtomic(p, []byte(strings.Join(e.rec.parts, "\n")+"\n"), 0o600)
 }
 
 // listedOf is cs as a refactoring's result lists them.
@@ -466,3 +492,32 @@ func (e *Engine) stateDir(root string) string {
 }
 
 func since(t time.Time) string { return time.Since(t).Round(100 * time.Millisecond).String() }
+
+// notChecked says which check steps of the packs run's build used did not run, as a proof's
+// answer follows its "build #N passed" with it: "; check steps not run: vet". A build of the
+// build verb compiles without them unless the project turns them on, so an answer saying only
+// "passed" left agents asking whether a check ran (on the agent bench, 4 of 5 Go moves ran it
+// after, tk-measure 2026-12-19). "" when every one ran, or none is known.
+func (e *Engine) notChecked(run tools.Run) string {
+	if e.cfg.CheckSteps == nil || len(run.Ran) == 0 {
+		return ""
+	}
+	packs := map[string]bool{}
+	for _, k := range run.Ran {
+		if ns, _, ok := strings.Cut(k, ":"); ok {
+			packs[ns] = true
+		}
+	}
+	var labels []string
+	for kind, label := range e.cfg.CheckSteps() {
+		ns, _, ok := strings.Cut(kind, ":")
+		if ok && packs[ns] && !slices.Contains(run.Ran, kind) && !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	slices.Sort(labels)
+	return "; check steps not run: " + strings.Join(labels, ", ")
+}

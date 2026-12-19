@@ -15,7 +15,7 @@ import (
 	"jumpkick.build/jk/internal/mcp"
 )
 
-const skillDescription = "How to use jk (loop, verdict). topic= one page; tool= any tool's card, listed or not, saying how to run it."
+const skillDescription = "How to use jk (loop, verdict). topic= one page; tool= an unlisted tool's card and how to run it."
 
 // callDescription is the route to an off-list tool that writes.
 const callDescription = "Run a tool that writes, by name: tool=, args= (skill(tool=) shows its card)."
@@ -112,12 +112,13 @@ func (s *Set) reach(ctx context.Context, c *mcp.Call, name string) (mcp.Result, 
 		return mcp.Result{}, mcp.InvalidParams("no tool %s; tools: %s", name, strings.Join(s.toolNames(), ", "))
 	}
 	if !c.Has("args") || name == "skill" || name == "call" {
-		card, _ := c.Card(name)
-		how := s.runs(name) + " runs it with args as its inputSchema says"
 		if s.listed(c, name) {
-			how = "it is on the default list: call it directly"
+			// Its card is the one the host already shows: on the agent bench (tk-measure,
+			// 2026-12-19) 13 of 20 signature runs asked for it, 995 bytes each, and learned nothing.
+			return mcp.Text("`" + name + "` is on your tool list: call it directly; its card there is all of it.\n"), nil
 		}
-		return mcp.Text("Card of `" + name + "`; " + how + ".\n" + string(mcp.MustMarshal(card)) + "\n"), nil
+		card, _ := c.Card(name)
+		return mcp.Text("Card of `" + name + "`; " + s.runs(name) + " runs it with args as its inputSchema says.\n" + string(mcp.MustMarshal(card)) + "\n"), nil
 	}
 	if !t.Spec().ReadOnly {
 		// Not an error: the next move is in the answer, and nothing ran.

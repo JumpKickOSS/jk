@@ -1,6 +1,6 @@
-default tools/list with signature (pinned to a project whose packs change parameters) 3469 bytes; without it 2612 bytes (pinned 2540)
-every tool 15692 bytes; build and code 1651 bytes (pinned 1603)
-* skill              card  299  description 107
+default tools/list with signature (pinned to a project whose packs change parameters) 3422 bytes; without it 2577 bytes (pinned 2505)
+every tool 15609 bytes; build and code 1639 bytes (pinned 1591)
+* skill              card  288  description  96
 * call               card  225  description  76
   status             card  185  description  67
   cancel             card  306  description  86
@@ -11,19 +11,19 @@ every tool 15692 bytes; build and code 1651 bytes (pinned 1603)
   slowest            card  502  description 108
   diagnostics        card  273  description  52
   details            card  716  description 181
-* build              card  626  description 134
+* build              card  614  description 134
   run                card  945  description 220
-  publish            card  557  description 119
+  publish            card  545  description 119
   why                card  255  description  89
   outdated           card  339  description 124
-  update             card  629  description 130
+  update             card  617  description 130
   graph              card  317  description  92
-  deps               card  531  description 125
+  deps               card  519  description 125
   workspace          card  292  description  62
   config             card  290  description  45
   toolchain          card  526  description 124
 * usages             card  768  description 133
-* rename             card  678  description 154
+* rename             card  666  description 154
   query              card  445  description 140
   read               card  505  description 136
   find               card  545  description 124
@@ -31,8 +31,8 @@ every tool 15692 bytes; build and code 1651 bytes (pinned 1603)
   move               card  640  description 226
   pull_up            card  501  description 137
   extract_interface  card  712  description 236
-* signature          card  952  description 128
+* signature          card  940  description 128
   code               card 1012  description 342
 as jkd wires it (no app backend; rename, delete, move, pull_up, signature): 31 tools (skill, call, status, cancel, bind, project, history, flaky, slowest, diagnostics, details, build, publish, why, outdated, update, graph, deps, workspace, config, toolchain, usages, rename, query, read, find, delete, move, pull_up, signature, code)
-as jkd wires it: default tools/list 2612 bytes (pinned 2540), every tool 14264 bytes
-as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list 1651 bytes (pinned 1603)
+as jkd wires it: default tools/list 2577 bytes (pinned 2505), every tool 14181 bytes
+as jkd wires it, listing build and code (jk mcp --tools build,code): tools/list 1639 bytes (pinned 1591)

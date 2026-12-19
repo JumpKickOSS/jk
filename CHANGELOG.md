@@ -6,6 +6,21 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **`signature` with `uncalled=false` says what it kept, and how to thread them.** The functions
+  kept because nothing in the workspace calls them are named on their own line (they call the
+  change directly, still take their old parameters and pass the stated value); `Left:` counts
+  them, never "Nothing is left"; the answer ends with the `uncalled=true` call, which now threads
+  them on the tree the first call left. The card says what each value does to them.
+- **Wide refactoring answers are short.** Past a screenful, `rename`, `move` and `signature`
+  count the edited files and lines by directory, name a few threaded functions, and end with the
+  file that holds every file's lines and every name. `new_sha` names only the files whose sha the
+  session was given (by `read` or an earlier `new_sha`).
+- **Answers say what they did not do.** A proof's build says which of its packs' check steps did
+  not run (`check steps not run: vet`); a file move's mentions of the old path say they are text
+  (documents, comments, strings) no import resolves.
+- **Leaner static context.** `skill(tool=X)` for a tool on the list answers one line; the AGENTS.md
+  section names `signature` and says `rename` and `signature` need no `usages` first; tool cards
+  trimmed. Run `jk agents` to rewrite a project's section.
 - **A Java test JVM that passed is never cut as hung.** Its silence window ends with its last
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers

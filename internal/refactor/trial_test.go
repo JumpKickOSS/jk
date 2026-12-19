@@ -3,6 +3,7 @@ package refactor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -260,6 +261,88 @@ func TestAttemptRunsTestsOnlyWhereTheProofIsShort(t *testing.T) {
 				if strings.Contains(text, n) {
 					t.Errorf("says %q:\n%s", n, text)
 				}
+			}
+		})
+	}
+}
+
+// A kept change past a screenful counts its files by directory in the answer, and the record the
+// answer's last line names lists every edited file with its lines: retrievable in one read.
+func TestWideChangeRecordNamesEveryFile(t *testing.T) {
+	for _, n := range []int{3, 300} {
+		t.Run(fmt.Sprintf("%d files", n), func(t *testing.T) {
+			root := t.TempDir()
+			edits := map[string][]Edit{}
+			for i := range n {
+				p := fmt.Sprintf("src/pkg%02d/f%03d.ts", i%20, i)
+				if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, p), []byte("read();\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				edits[p] = []Edit{{Path: p, Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}
+			}
+			jobs := &scriptedJobs{}
+			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+			e.rec = &record{}
+			out, err := e.attempt(context.Background(), trial{r: tools.RefactorRequest{Address: "Col.read", To: "value"}, root: root,
+				members: []graphsvc.Member{{Dir: "."}}, edits: edits,
+				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
+					return proof{ok: true, checked: "build #9 passed"}, nil
+				}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := out.render(append([]string{"Renamed Col.read to value."}, out.edited...), nil, time.Now(), "", "Nothing is left.")
+			if n < 10 {
+				if !e.rec.empty() || !strings.Contains(text, "src/pkg00/f000.ts:1  value();") {
+					t.Errorf("a few files are shown whole, with no record:\n%s", text)
+				}
+				return
+			}
+			if len(text) > shownBudget || !strings.Contains(text, "  src/ 300 files, 300 lines") || e.rec.empty() {
+				t.Fatalf("not counted by directory, or no record:\n%s", text)
+			}
+			p, err := e.writeRecord(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for f := range edits {
+				if !strings.Contains(string(b), "\n"+f+":1\n") {
+					t.Errorf("the record lacks %s:\n%s", f, b)
+				}
+			}
+		})
+	}
+}
+
+// A proof's answer names the check steps of its packs that its build did not run, so "did vet
+// run?" has its answer; nothing when they ran, or for another pack's.
+func TestNotChecked(t *testing.T) {
+	steps := func() map[string]string {
+		return map[string]string{"a:vet": "vet", "b:format": "format", "b:guard": "guards"}
+	}
+	for _, tc := range []struct {
+		name  string
+		steps func() map[string]string
+		ran   []string
+		want  string
+	}{
+		{"its pack's check step did not run", steps, []string{"a:build", "a:test"}, "; check steps not run: vet"},
+		{"it ran", steps, []string{"a:build", "a:vet"}, ""},
+		{"two packs", steps, []string{"a:build", "b:compile", "b:guard"}, "; check steps not run: format, vet"},
+		{"no steps known", steps, nil, ""},
+		{"no descriptors", nil, []string{"a:build"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := New(Config{CheckSteps: tc.steps})
+			if got := e.notChecked(tools.Run{Ran: tc.ran}); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}

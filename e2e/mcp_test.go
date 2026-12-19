@@ -472,7 +472,7 @@ func mcpReachesOffListTools(t *testing.T, e *env) {
 		tl := x.(map[string]any)
 		if n := tl["name"]; n == "history" || n == "read" || n == "status" {
 			t.Errorf("%s is on the default list", n)
-		} else if d, _ := tl["description"].(string); n == "skill" && !strings.Contains(d, "tool= any tool's card, listed or not") {
+		} else if d, _ := tl["description"].(string); n == "skill" && !strings.Contains(d, "tool= an unlisted tool's card") {
 			t.Errorf("the skill card does not give the route to off-list tools: %s", d)
 		}
 	}

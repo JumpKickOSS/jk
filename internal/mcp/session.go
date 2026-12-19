@@ -47,8 +47,32 @@ type Session struct {
 	pending  map[string]chan json.RawMessage // requests sent to the client, by id
 	onChange func()
 
+	// marks is what the session's answers handed out, by key (Mark): a tool's own memory of
+	// what this client holds.
+	marks map[string]bool
+
 	// scope holds the session's calls in flight, for cancellation.
 	scope *scope
+}
+
+// Mark records that an answer of this session handed out keys (a file's sha, say), so a later
+// answer can give only what the client holds.
+func (s *Session) Mark(keys ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.marks == nil {
+		s.marks = map[string]bool{}
+	}
+	for _, k := range keys {
+		s.marks[k] = true
+	}
+}
+
+// Marked reports whether an answer of this session handed out key (Mark).
+func (s *Session) Marked(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.marks[key]
 }
 
 // ID is the Mcp-Session-Id.

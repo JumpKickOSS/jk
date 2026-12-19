@@ -140,7 +140,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 				return proof{fail: e.buildFailure(ctx, run, "the move")}, nil
 			}
 			failed = nil
-			return proof{ok: true, checked: fmt.Sprintf("build #%d of %s passed", run.BuildNumber, orRoot(own.Member))}, nil
+			return proof{ok: true, checked: fmt.Sprintf("build #%d of %s passed%s", run.BuildNumber, orRoot(own.Member), e.notChecked(run))}, nil
 		}})
 	if err != nil {
 		var ref *refusal
@@ -165,7 +165,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	body = append(body, mentionLines(cands)...)
 	const unsearched = " Not searched: paths built at run time, files jk does not read (ignored, binary or over 1 MiB)."
 	return out.render(body, cands, start,
-		"Not done: the mentions of the old path listed above are not imports and were not edited; apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
+		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
 }
 
@@ -487,12 +487,15 @@ func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, mov
 	return append([]string{head}, edited...)
 }
 
-// mentionLines lists the mentions of the old path a move did not edit.
+// mentionLines lists the mentions of the old path a move did not edit, saying what they are: text
+// that spells the path (a document, a comment, a string), which no import resolves, so an agent
+// can judge them where they are listed (on the agent bench every TypeScript move applied them
+// with a second call, tk-measure 2026-12-19).
 func mentionLines(cs []Candidate) []string {
 	if len(cs) == 0 {
 		return nil
 	}
-	return append([]string{fmt.Sprintf("Mentions of the old path, not edited (%d):", len(cs))}, candidateItems(cs)...)
+	return append([]string{fmt.Sprintf("Mentions of the old path in text, not edited (%d): documents, comments or strings that spell it, which no import resolves:", len(cs))}, candidateItems(cs)...)
 }
 
 // movedPaths is paths with each moved file under its new path.

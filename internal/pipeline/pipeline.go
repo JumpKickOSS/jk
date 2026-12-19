@@ -405,6 +405,10 @@ func (p *Pipeline) StageKinds(stage string) []string {
 	return out
 }
 
+// KindLabel is the label a loaded pack declares for step kind, else the kind's name past its
+// namespace (kindLabel).
+func (p *Pipeline) KindLabel(kind string) string { return p.kindLabel(kind) }
+
 // kindLabel is the label a loaded pack declares for step kind ("type-check" for a kind of the
 // check stage), else the kind's name past its namespace.
 func (p *Pipeline) kindLabel(kind string) string {

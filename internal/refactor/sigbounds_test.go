@@ -78,13 +78,20 @@ func TestSignatureThreadingBounds(t *testing.T) {
 			t.Fatalf("got %v, want context.Canceled", err)
 		}
 	})
-	t.Run("every fact of a 90-file change is named", func(t *testing.T) {
+	t.Run("every fact of a 90-file change is named, in the answer or its record", func(t *testing.T) {
 		tr, g := wideTree(t, 90, false, 90)
 		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, said(false), callform.MCP)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := strings.Join(p.summaryLines(nil), "\n") + "\n" + strings.Join(editedLines(tr.root, p.edits, nil), "\n")
+		p.rec = &record{}
+		edited, full := editedLines(tr.root, p.edits, nil)
+		p.rec.add("Edited:", full)
+		answer := strings.Join(p.summaryLines(edited), "\n") + "\n" + p.done()
+		if len(answer) > 4*shownBudget {
+			t.Errorf("the answer is %d bytes:\n%s", len(answer), answer)
+		}
+		out := answer + "\n" + strings.Join(p.rec.parts, "\n")
 		for i := 0; i < 90; i++ {
 			for _, w := range []string{fmt.Sprintf("s%03d.go", i), fmt.Sprintf("shop.F%d", i), fmt.Sprintf("shop.T%d", i)} {
 				if !regexp.MustCompile(regexp.QuoteMeta(w) + `\b`).MatchString(out) {

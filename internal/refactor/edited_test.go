@@ -76,7 +76,10 @@ func TestEditedLines(t *testing.T) {
 			if !c.root {
 				r = ""
 			}
-			got := editedLines(r, c.edits, c.moves)
+			got, full := editedLines(r, c.edits, c.moves)
+			if full != nil {
+				t.Errorf("nothing cut, yet a record:\n%s", strings.Join(full, "\n"))
+			}
 			if c.want == nil {
 				if len(got) != len(c.edits) || !strings.HasSuffix(got[0], ".go:1") {
 					t.Errorf("want one line of numbers per file, got:\n%s", strings.Join(got, "\n"))
@@ -90,23 +93,26 @@ func TestEditedLines(t *testing.T) {
 	}
 }
 
-// Past the budget even as numbers (the agent bench's ladder threads a parameter through 90 files,
-// JK-KMJDM), the files past it are counted by their top directory.
-// Past the budget every edited file is still named, a directory's on one line (agents get every
-// fact; the review of JK-KMJDM found the rest counted by directory only).
+// Past a screenful even as numbers by directory (the agent bench's ladder threads a parameter
+// through 90 files and moves a file 130 import), the answer counts the edited files and lines by
+// directory, and the record (full) names every file with its lines: no agent used the list
+// (tk-measure, 2026-12-19), and every fact stays one read away.
 func TestEditedLinesNamesEveryFile(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		files int
-		dirs  int
+		name    string
+		files   int
+		dirs    int
+		counted bool
 	}{
-		{"few files: one line each", 5, 5},
-		{"150 files in 15 directories, past the budget", 150, 15},
-		{"90 files each in its own directory", 90, 90},
+		{"few files: one line each", 5, 5, false},
+		{"40 files in 4 directories: a directory's on one line", 40, 4, false},
+		{"150 files in 15 directories, past the budget", 150, 15, true},
+		{"90 files each in its own directory", 90, 90, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			edits := map[string][]Edit{}
 			var want []string
+			lines := 0
 			for i := range tc.files {
 				d := fmt.Sprintf("src/pkg%03d/", i%tc.dirs)
 				if i%10 == 0 {
@@ -115,17 +121,73 @@ func TestEditedLinesNamesEveryFile(t *testing.T) {
 				p := fmt.Sprintf("%sFile%03d.ts", d, i)
 				edits[p] = []Edit{{Path: p, Span: graph.SpanOn(3, 1, 2), Old: "a", New: "b"}}
 				want = append(want, p)
+				lines++
 			}
-			got := editedLines("", edits, nil)
+			got, full := editedLines("", edits, nil)
 			text := strings.Join(got, "\n")
+			if size := len(text); size > shownBudget {
+				t.Errorf("%d bytes on %d lines for %d files: past a screenful", size, len(got), tc.files)
+			}
+			if (full != nil) != tc.counted {
+				t.Fatalf("counted %v, want %v:\n%s", full != nil, tc.counted, text)
+			}
+			if !tc.counted {
+				for _, p := range want {
+					d, base := path.Split(p)
+					if !strings.Contains(text, p+":3") && !regexp.MustCompile(`(?m)^  `+regexp.QuoteMeta(d)+`( \S+)* `+regexp.QuoteMeta(base)+`:3( |$)`).MatchString(text) {
+						t.Errorf("%s is not named:\n%s", p, text)
+					}
+				}
+				return
+			}
 			for _, p := range want {
-				d, base := path.Split(p)
-				if !strings.Contains(text, p+":3") && !regexp.MustCompile(`(?m)^  `+regexp.QuoteMeta(d)+`( \S+)* `+regexp.QuoteMeta(base)+`:3( |$)`).MatchString(text) {
-					t.Errorf("%s is not named:\n%s", p, text)
+				if !slices.Contains(full, p+":3") {
+					t.Errorf("the record lacks %s:\n%s", p, strings.Join(full, "\n"))
 				}
 			}
-			if size := len(text); size > shownBudget && len(got) >= tc.files {
-				t.Errorf("%d bytes on %d lines for %d files: not grouped", size, len(got), tc.files)
+			files, total := 0, 0
+			for _, l := range got {
+				var d string
+				var f, n int
+				if _, err := fmt.Sscanf(strings.ReplaceAll(strings.ReplaceAll(l, "files,", "files"), "file,", "file"), "  %s %d %s %d", &d, &f, new(string), &n); err != nil {
+					t.Fatalf("%q: %v", l, err)
+				}
+				files += f
+				total += n
+			}
+			if files != tc.files || total != lines || len(got) > countedGroups {
+				t.Errorf("counted %d files and %d lines on %d lines, want %d and %d on at most %d:\n%s", files, total, len(got), tc.files, lines, countedGroups, text)
+			}
+		})
+	}
+}
+
+// Counted by directory, the deepest directories fold into their parents until at most
+// countedGroups are left, up to the root.
+func TestCountedLines(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []countedFile
+		want  []string
+	}{
+		{"two trees fold to their packages' parents",
+			[]countedFile{{"src/main/java/a/x/A.java", 2}, {"src/main/java/a/y/B.java", 1}, {"src/test/java/a/x/AT.java", 1}, {"src/main/java/a/z/C.java", 1},
+				{"src/main/java/a/w/D.java", 1}, {"src/main/java/a/v/E.java", 1}, {"src/main/java/a/u/F.java", 1}, {"src/main/java/a/t/G.java", 1}, {"src/main/java/a/s/H.java", 1}},
+			[]string{"  src/main/java/a/ 8 files, 9 lines", "  src/test/java/a/ 1 file, 1 line"}},
+		{"many top directories fold to the root",
+			func() []countedFile {
+				var fs []countedFile
+				for i := range 12 {
+					fs = append(fs, countedFile{fmt.Sprintf("d%02d/f.go", i), 3})
+				}
+				return append(fs, countedFile{"main.go", 1})
+			}(),
+			[]string{"  ./ 13 files, 37 lines"}},
+		{"few stay as they are", []countedFile{{"a/x.go", 1}, {"b/y.go", 2}}, []string{"  a/ 1 file, 1 line", "  b/ 1 file, 2 lines"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := countedLines(tc.files); !slices.Equal(got, tc.want) {
+				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
 			}
 		})
 	}

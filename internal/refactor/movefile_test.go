@@ -317,7 +317,7 @@ func TestRenameFile(t *testing.T) {
 	}{
 		{"a module with its importers", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "succeeded"}},
 			[]string{"Moved src/util/DateUtils.ts to src/util/date/DateUtils.ts: 2 edits in 2 files.", "  src/a.ts:1", "  src/util/date/DateUtils.ts:1",
-				"Mentions of the old path, not edited (1):", "  c1 text README.md:1  Dates live in src/util/DateUtils.ts.", "Checked by JumpKick: build #7 of the workspace root passed", "Not done: the mentions"},
+				"Mentions of the old path in text, not edited (1): documents, comments or strings that spell it, which no import resolves:", "  c1 text README.md:1  Dates live in src/util/DateUtils.ts.", "Checked by JumpKick: build #7 of the workspace root passed", "Not done: the mentions"},
 			nil, map[string]string{"src/util/DateUtils.ts": "", "src/util/date/DateUtils.ts": "import { pad } from '../pad';\nexport const d = pad;\n",
 				"src/a.ts": "import { d } from './util/date/DateUtils';\n"}, false},
 		{"the build fails: restored", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "failed"}, {status: "succeeded"}},

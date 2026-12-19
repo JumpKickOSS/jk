@@ -2,6 +2,8 @@ package refactor
 
 import (
 	"bytes"
+	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,11 +24,14 @@ const shownClip = 120
 
 // editedLines is how a kept refactoring's answer lists the files edits and moves changed, written:
 // each changed line as it now reads ("  path:line  text", the path a moved file's new one) when
-// they fit in shownBudget, else each file with its changed lines' numbers ("  path:3,7,12"), and
-// past the budget those of a directory on one line ("  dir/ a.go:3 b.go:7,9"): every file is
-// named, as agents get every fact. A line is numbered as the file now reads; a file that cannot be
-// read, or no root, lists numbers.
-func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
+// they fit in shownBudget, else each file with its changed lines' numbers ("  path:3,7,12"), those
+// of a directory on one line ("  dir/ a.go:3 b.go:7,9") when that fits; past it, a screenful,
+// the edited files and lines counted by directory (countedLines), and full is every file with its
+// numbers, one a line, for the record the answer names (record): no agent on the agent bench used
+// the 5 to 7 KB list of a 90- or 130-file change (tk-measure, 2026-12-19), and every fact stays
+// one read away. full is nil when nothing was cut. A line is numbered as the file now reads; a
+// file that cannot be read, or no root, lists numbers.
+func editedLines(root string, edits map[string][]Edit, moves []Move) (lines, full []string) {
 	moved := map[string]string{}
 	for _, m := range moves {
 		moved[m.From] = m.To
@@ -72,6 +77,10 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 		numbers = append(numbers, s)
 	}
 	if size > shownBudget {
+		full = make([]string, len(files))
+		for i, f := range files {
+			full[i] = f.path + ":" + at(f)
+		}
 		numbers = numbers[:0]
 		var dir string
 		for _, f := range files {
@@ -86,21 +95,29 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 			}
 			numbers[len(numbers)-1] += " " + base + ":" + at(f)
 		}
+		if size = len(strings.Join(numbers, "\n")) + 1; size > shownBudget {
+			var counted []countedFile
+			for _, f := range files {
+				counted = append(counted, countedFile{f.path, len(f.lines)})
+			}
+			return countedLines(counted), full
+		}
+		full = nil
 	}
 	if root == "" {
-		return numbers
+		return numbers, nil
 	}
 	var shown []string
 	size = 0
 	for _, f := range files {
 		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.path)))
 		if err != nil {
-			return numbers
+			return numbers, nil
 		}
 		text := bytes.Split(src, []byte("\n"))
 		for _, l := range f.lines {
 			if l < 1 || l > len(text) {
-				return numbers
+				return numbers, nil
 			}
 			line := strings.TrimSpace(string(text[l-1]))
 			if line == "" {
@@ -108,10 +125,114 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 			}
 			s := "  " + f.path + ":" + strconv.Itoa(l) + "  " + clip(line, shownClip)
 			if size += len(s) + 1; size > shownBudget {
-				return numbers
+				return numbers, nil
 			}
 			shown = append(shown, s)
 		}
 	}
-	return shown
+	return shown, nil
+}
+
+// countedGroups is the most directories countedLines names: past it, the deepest are counted
+// under their parents.
+const countedGroups = 8
+
+// countedFile is an edited file and how many of its lines changed.
+type countedFile struct {
+	path  string
+	lines int
+}
+
+// countedLines counts the edited files and lines by directory ("  src/main/ 79 files, 160
+// lines"), at most countedGroups directories: past it, the deepest directories are folded into
+// their parents, level by level, up to the workspace root ("./").
+func countedLines(files []countedFile) []string {
+	type count struct{ files, lines int }
+	by := map[string]*count{}
+	for _, f := range files {
+		d, _ := path.Split(f.path)
+		c := by[d]
+		if c == nil {
+			c = &count{}
+			by[d] = c
+		}
+		c.files++
+		c.lines += f.lines
+	}
+	depth := func(d string) int { return strings.Count(d, "/") }
+	for len(by) > countedGroups {
+		deepest := 0
+		for d := range by {
+			deepest = max(deepest, depth(d))
+		}
+		if deepest == 0 {
+			break
+		}
+		for d, c := range by {
+			if depth(d) != deepest {
+				continue
+			}
+			up := path.Dir(strings.TrimSuffix(d, "/")) + "/"
+			if up == "./" {
+				up = ""
+			}
+			if by[up] == nil {
+				by[up] = &count{}
+			}
+			by[up].files += c.files
+			by[up].lines += c.lines
+			delete(by, d)
+		}
+	}
+	dirs := slices.Sorted(maps.Keys(by))
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		c := by[d]
+		shown := d
+		if shown == "" {
+			shown = "./"
+		}
+		out = append(out, fmt.Sprintf("  %s %d file%s, %d line%s", shown, c.files, plural(c.files), c.lines, plural(c.lines)))
+	}
+	return out
+}
+
+// record is what a kept refactoring's answer leaves out to stay short: each file's edited lines
+// past a screenful (editedLines), the names of the functions threaded through past a few. The
+// engine writes it beside the workspace's refactoring state (recordFile) and the answer ends with
+// one line naming that file, so every fact the answer cut is one read away. A nil record cuts
+// nothing.
+type record struct {
+	parts []string
+}
+
+// recordFile is the record's file in a workspace's refactoring state directory: the last kept
+// refactoring's, replaced by the next.
+const recordFile = "answer.txt"
+
+// add keeps lines under head.
+func (r *record) add(head string, lines []string) {
+	if r == nil || len(lines) == 0 {
+		return
+	}
+	r.parts = append(r.parts, head)
+	r.parts = append(r.parts, lines...)
+}
+
+// names is names joined by commas: past shown of them, with a record, the first shown and the
+// count of the rest, which the record keeps under head, every one.
+func (r *record) names(head string, names []string, shown int) string {
+	if r == nil || len(names) <= shown {
+		return strings.Join(names, ", ")
+	}
+	r.parts = append(r.parts, head+": "+strings.Join(names, ", "))
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
+}
+
+// empty reports whether nothing was cut.
+func (r *record) empty() bool { return r == nil || len(r.parts) == 0 }
+
+// recordLine is the answer's line naming the record's file at path.
+func recordLine(path string) string {
+	return "Cut from this answer, every file's lines and name in full: " + path
 }

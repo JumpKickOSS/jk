@@ -81,12 +81,12 @@ func TestAgentsWiring(t *testing.T) {
 		}
 	}
 	// jkd serves rename (internal/refactor): the section names it, and the CLI's verb, and says a
-	// rename that succeeded is done. signature is on the tool list and the code skill page, not here.
+	// rename that succeeded is done; signature beside it, and that both find the uses themselves.
 	if !strings.Contains(string(guide), "Use `rename` (`jk code rename T.m new`) to rename or move") || !strings.Contains(string(guide), "When `rename` succeeds the task is done") {
 		t.Errorf("AGENTS.md must name rename, which this jkd serves:\n%s", guide)
 	}
-	if strings.Contains(string(guide), "signature") {
-		t.Errorf("AGENTS.md names signature, which its tool card and the code skill page carry:\n%s", guide)
+	if !strings.Contains(string(guide), "`signature` (`jk code signature`) to add or drop parameters") || !strings.Contains(string(guide), "so no `usages` first") {
+		t.Errorf("AGENTS.md must name signature, and that rename and signature need no usages first:\n%s", guide)
 	}
 	settings, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	if !strings.Contains(string(settings), `"command": "jk agent-hook --deny gradle,gradlew,mvn,mvnw"`) {

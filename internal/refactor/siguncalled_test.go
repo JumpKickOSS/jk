@@ -194,7 +194,7 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("answer does not end with what is left:\n%s", out)
 			}
 		})
-		t.Run(l.name+": false keeps the uncalled one, passing what was stated, and leaves it out of Left:", func(t *testing.T) {
+		t.Run(l.name+": false keeps the uncalled one, passing what was stated, says so in Left:, and ends with the call that threads it", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
 			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(false), callform.MCP)
 			if err != nil {
@@ -204,8 +204,32 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("open threaded, or a call without the stated value:\n%s", got)
 			}
 			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
-			if !strings.Contains(out, openAddr+" (nothing in the workspace calls it)") || strings.Contains(out, "uncalled=") || strings.Count(out, "1 function that calls ") != 2 {
-				t.Errorf("answer does not name open kept, or offers a call, or leaves it:\n%s", out)
+			try := callform.MCP.SignatureThreaded(l.reserve, []string{"...", l.param}, 1, said(true))
+			for _, w := range []string{
+				"Kept as uncalled=false asked: 1 function that calls " + l.reserve + ` directly still takes its old parameters and passes "auto", as nothing in the workspace calls it: ` + openAddr + ".",
+				"Left: the function above that calls " + l.reserve + " keeps its old parameters, as uncalled=false asked; ",
+				"\nTry: " + try + "\n  It takes the parameter too; whatever calls it from outside the workspace must pass it.",
+			} {
+				if !strings.Contains(out, w) {
+					t.Errorf("answer lacks %q:\n%s", w, out)
+				}
+			}
+			if strings.Contains(out, "Nothing is left") || strings.Count(out, openAddr) != 1 || !strings.HasSuffix(out, "must pass it.") {
+				t.Errorf("answer says nothing is left, names open twice, or does not end with the call:\n%s", out)
+			}
+			// The Try: applies to the tree as this call left it, giving open the parameter.
+			var params []string
+			for _, q := range quoted.FindAllString(try[strings.Index(try, "params="):], -1) {
+				s, _ := strconv.Unquote(q)
+				params = append(params, s)
+			}
+			left, g2 := l.tree(t, true, true)
+			p2, err := planThreaded(context.Background(), g2, left.root, l.reserve, params, noneBuilt, l.rules, 1, said(true), callform.MCP)
+			if err != nil {
+				t.Fatalf("%s on the tree as left: %v", try, err)
+			}
+			if got := sigApplied(t, left.root, p2)[l.shopPath]; !strings.Contains(got, l.openedOn) || strings.Count(got, `"auto")`) != 2 {
+				t.Errorf("%s did not give open the parameter:\n%s", try, got)
 			}
 		})
 		t.Run(l.name+": not said, refused untouched, asking, with two calls that apply", func(t *testing.T) {

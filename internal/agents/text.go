@@ -71,8 +71,11 @@ type Caps struct {
 // usual, with the tests run once beside the last edit, and a successful rename taken as done. Each
 // tool is written as its MCP name with the CLI's verb in parentheses, for an agent with no MCP (a
 // host that is not wired, `jk agents` with none); rename's carries its arguments, as an agent with
-// no MCP ran `jk code rename --help` first in 28 of 30 renames on the agent bench (r75a). What it no longer says (the verdict loop, "passed
-// before on identical inputs", signature, moves, the route to off-list tools) is on the skill's
+// no MCP ran `jk code rename --help` first in 28 of 30 renames on the agent bench (r75a). It names
+// signature beside rename, and that both find the uses themselves: on the agent bench
+// (tk-measure, 2026-12-19) 18 of 20 signature runs called usages first, 5 to 7 KB never used
+// after. What it no longer says (the verdict loop, "passed
+// before on identical inputs", moves, the route to off-list tools) is on the skill's
 // pages. It names only what caps says is served, and speaks of the workbench alone: what only a
 // harness does (editing dependencies, packaging, publishing) is in that harness's lines, so it
 // appears only in a project of that harness.
@@ -81,7 +84,7 @@ func Section(caps Caps, packs []Pack) string {
 	b.WriteString("## JumpKick\n\n")
 	b.WriteString("`jk` builds and tests this project. On a project of a few files, read and edit as usual, and run the tests once, in the same step as your last edit (`jk test`).\n")
 	if caps.Rename {
-		b.WriteString("Use `rename` (`jk code rename T.m new`) to rename or move a symbol or `file:path`, and `usages` (`jk code usages`) for its users, where grep would be slow or unsure.\n")
+		b.WriteString("Use `rename` (`jk code rename T.m new`) to rename or move a symbol or `file:path`, `signature` (`jk code signature`) to add or drop parameters, and `usages` (`jk code usages`) for a symbol's users, where grep would be slow or unsure; `rename` and `signature` find every use themselves, so no `usages` first.\n")
 		b.WriteString(RenameDone + "\n")
 	} else {
 		b.WriteString("Use `usages` (`jk code usages`) for who uses a symbol, where grep would be slow or unsure.\n")

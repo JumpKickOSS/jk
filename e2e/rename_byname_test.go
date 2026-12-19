@@ -229,7 +229,7 @@ func TestGoRenameListsAString(t *testing.T) {
 		t.Errorf("the string was edited unasked:\n%s", b)
 	}
 	r = e.jk(dir, "code", "rename", "Inventory.Reserve", "Hold", "--also", "c1")
-	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Inventory.Reserve to Hold; build #", " passed.",
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Inventory.Reserve to Hold; build #", " passed; check steps not run: vet.",
 		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", ": 1 passed in ", " s (build #") {
 		t.Fatalf("also=c1: %s\n%s", r, e.jkdLogTail())
 	}
@@ -263,7 +263,7 @@ func TestJavaRenameListsAString(t *testing.T) {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
 	r = e.jk(dir, "code", "rename", "Greeter.greet", "welcome", "--also", "strings")
-	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Greeter.greet to welcome; build #", " passed.",
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Greeter.greet to welcome; build #", " passed; check steps not run: ",
 		"The tests ran, as strings were edited, which the compile does not prove. Tests of ", " passed in ", " s (build #") {
 		t.Fatalf("also=strings: %s\n%s", r, e.jkdLogTail())
 	}

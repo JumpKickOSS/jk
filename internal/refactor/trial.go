@@ -274,8 +274,10 @@ func (e *Engine) write(ctx context.Context, t trial, taken []Candidate) (written
 // short when w took candidates, dropped the candidates tried and not kept. Its tests' verdict is
 // read now, from the files as kept.
 func (e *Engine) kept(ctx context.Context, t trial, w written, first, dropped string) outcome {
+	edited, full := editedLines(t.root, w.edits, t.moves)
+	e.rec.add("Edited, each file with its changed lines as it now reads:", full)
 	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, dropped: dropped,
-		edited: editedLines(t.root, w.edits, t.moves), edits: w.edits}
+		edited: edited, edits: w.edits}
 	switch {
 	case !t.tests():
 		out.tests = testsNotRun(t.r.Op, t.move, callform.Of(ctx))

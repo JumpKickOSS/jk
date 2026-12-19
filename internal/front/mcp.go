@@ -64,11 +64,24 @@ func (f *Front) mcpBackends() tools.Backends {
 	}
 	if f.graphs != nil && f.cfg.Pipeline != nil {
 		var testKinds func() []string
+		var checkSteps func() map[string]string
 		if sk, ok := f.cfg.Pipeline.(interface{ StageKinds(string) []string }); ok {
 			testKinds = func() []string { return sk.StageKinds("test") }
 		}
+		if sk, ok := f.cfg.Pipeline.(interface {
+			StageKinds(string) []string
+			KindLabel(string) string
+		}); ok {
+			checkSteps = func() map[string]string {
+				out := map[string]string{}
+				for _, k := range sk.StageKinds("check") {
+					out[k] = sk.KindLabel(k)
+				}
+				return out
+			}
+		}
 		b.Signatures = f.signaturesAt
-		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, Logger: f.log, NoBuild: f.graphs.tests.noBuild,
+		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, CheckSteps: checkSteps, Logger: f.log, NoBuild: f.graphs.tests.noBuild,
 			TestDeadline: f.cfg.Settings.Agent.CheckLimit})
 	}
 	return b
@@ -333,7 +346,24 @@ func (m *mcpBackends) FindJob(_ context.Context, id int64) (tools.Run, bool, err
 	if !ok || s.State == journal.StateRunning {
 		return tools.Run{}, false, nil
 	}
-	return m.run(*s), true, nil
+	r := m.run(*s)
+	if rec, err := m.j().Get(s.Workspace, s.BuildNumber); err == nil {
+		r.Ran = ranKinds(rec)
+	}
+	return r, true, nil
+}
+
+// ranKinds is the kinds of rec's steps that ran or were satisfied from the cache, once each.
+func ranKinds(rec *journal.Record) []string {
+	var out []string
+	for _, mr := range rec.Members {
+		for _, st := range mr.Steps {
+			if (st.Status == "succeeded" || st.Status == "cached") && st.Kind != "" && !slices.Contains(out, st.Kind) {
+				out = append(out, st.Kind)
+			}
+		}
+	}
+	return out
 }
 
 func (m *mcpBackends) workspace(dir string) (string, error) {

@@ -487,7 +487,8 @@ func goRename(t *testing.T, e *env) {
 
 // goRefactorSHAChain: safe-edit tokens on a real rename: read ends with the file's sha; a rename given a sha the
 // file no longer has refuses and edits nothing; one given the current sha renames and ends with
-// new_sha, which the next rename takes as its base with no read between.
+// new_sha of the files the session holds a sha of, which the next rename takes as its base with
+// no read between.
 func goRefactorSHAChain(t *testing.T, e *env) {
 	dir := fixture(t, "tiny")
 	if r := e.jk(dir, "build"); r.code != 0 {
@@ -518,7 +519,9 @@ func goRefactorSHAChain(t *testing.T, e *env) {
 	out, isErr = c.tool("rename", map[string]any{"goal": "rename Add", "address": "calc.Add", "to": "Plus", "base_sha": "calc/calc.go@" + m[1]})
 	t.Logf("rename with base_sha in %v: %q", time.Since(t0).Round(time.Millisecond), out)
 	m = shaOf.FindStringSubmatch(out)
-	if isErr || m == nil || !strings.Contains(out, "\nnew_sha ") || !strings.Contains(out, "cmd/tiny/main.go@") {
+	// new_sha names the file the session read, whose sha it holds, and not main.go, edited too
+	// but never read: no sha of it to pass back.
+	if isErr || m == nil || !strings.Contains(out, "\nnew_sha calc/calc.go@") || strings.Contains(out, "cmd/tiny/main.go@") {
 		t.Fatalf("rename: %v %q", isErr, out)
 	}
 	out, isErr = c.tool("rename", map[string]any{"goal": "rename Plus", "address": "calc.Plus", "to": "Sum", "base_sha": "calc/calc.go@" + m[1]})

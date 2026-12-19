@@ -705,8 +705,22 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 		paths = append(paths, f)
 	}
 	slices.Sort(paths)
+	var requal []string
+	var counted []countedFile
 	for _, f := range paths {
-		fmt.Fprintf(&b, "\n  %s: %d use%s requalified", f, p.edited[f], plural(p.edited[f]))
+		requal = append(requal, fmt.Sprintf("%s: %d use%s requalified", f, p.edited[f], plural(p.edited[f])))
+		counted = append(counted, countedFile{f, p.edited[f]})
+	}
+	if size := len(strings.Join(requal, "\n  ")); size > shownBudget {
+		// Past a screenful, counted by directory; the record names every file (editedLines).
+		e.rec.add("Requalified, each file with its uses:", requal)
+		requal = countedLines(counted)
+		for i := range requal {
+			requal[i] = strings.TrimPrefix(strings.Replace(requal[i], " line", " use", 1), "  ")
+		}
+	}
+	for _, u := range requal {
+		b.WriteString("\n  " + u)
 	}
 	for _, f := range slices.Sorted(mapKeys(p.imports)) {
 		fmt.Fprintf(&b, "\n  %s: %s", f, strings.Join(p.imports[f], " "))
@@ -714,8 +728,8 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 	for _, f := range slices.Sorted(mapKeys(p.removed)) {
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: build #%d passed; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
-		run.BuildNumber, p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: build #%d passed%s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
+		run.BuildNumber, e.notChecked(run), p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
 	return b.String(), nil
 }
 

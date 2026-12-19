@@ -223,7 +223,7 @@ export function plan(d: Desk): string {
 			t.Errorf("the question edited lib.ts")
 		}
 		r = e.jk(dir, "code", "signature", "greet", "...", `reason: string <- "auto"`, "--propagate=2", "--uncalled")
-		if r.code != 0 || !containsInOrder(r.stdout, "Threaded through Desk.open, use.plan", "Nothing in the workspace calls this one; it now takes reason. Code outside the workspace, or a framework that calls it by reflection or by name, must pass it: use.plan.", "Checked by JumpKick") {
+		if r.code != 0 || !containsInOrder(r.stdout, "Threaded through 2 functions, 1 called in the workspace (Desk.open) and the 1 named below:", "Nothing in the workspace calls this one; it now takes reason. Code outside the workspace, or a framework that calls it by reflection or by name, must pass it: use.plan.", "Checked by JumpKick") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/use.ts", []string{"open(n: number, reason: string): string {\n    return greet(\"x\", n, reason);", "export function plan(d: Desk, reason: string): string {\n  return d.open(2, reason);"}, nil)
@@ -270,8 +270,9 @@ export function plan(d: Desk): string {
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
 		c.notify("notifications/initialized")
+		// No new_sha: the session read no file, so it holds no sha to pass back.
 		out, isErr := c.tool("signature", map[string]any{"address": "Joiner.join", "params": []string{"parts: string[] <- [parts]", "sep"}, "dir": dir, "check": false})
-		if isErr || !strings.Contains(out, "2 declarations and 2 calls in 2 files") || !strings.Contains(out, "With it (overrides): Plain.join().") || !strings.Contains(out, "new_sha ") {
+		if isErr || !strings.Contains(out, "2 declarations and 2 calls in 2 files") || !strings.Contains(out, "With it (overrides): Plain.join().") || strings.Contains(out, "new_sha ") {
 			t.Fatalf("signature: %v\n%s", isErr, out)
 		}
 		has(t, dir, "src/lib.ts", []string{"  join(parts: string[], sep: string): string;", "  join(parts: string[], sep: string): string {"}, []string{"...parts"})
@@ -383,16 +384,17 @@ func TestGoSignature(t *testing.T) {
 		return string(b)
 	}
 
-	// The section names no signature (JK-SW4M0: three sentences); an agent learns of it from the
-	// tool list, where a Go workspace lists it, and the code skill page, with its call.
-	t.Run("a Go workspace lists it and its skill page gives its call; the AGENTS.md section does not name it", func(t *testing.T) {
+	// The section names signature beside rename, and that both find the uses themselves (tk-measure,
+	// 2026-12-19: 18 of 20 signature runs called usages first, for nothing); the tool list, where a
+	// Go workspace lists it, and the code skill page give its call.
+	t.Run("a Go workspace lists it and its skill page gives its call; the AGENTS.md section names it", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, nil)
 		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
 			t.Fatalf("jk agents --all: %s", r)
 		}
-		if guide := src(t, dir, "AGENTS.md"); strings.Contains(guide, "signature") {
-			t.Errorf("AGENTS.md names signature, which the tool list and the code skill page carry:\n%s", guide)
+		if guide := src(t, dir, "AGENTS.md"); !strings.Contains(guide, "`signature` (`jk code signature`)") || !strings.Contains(guide, "so no `usages` first") {
+			t.Errorf("AGENTS.md does not name signature, or that it needs no usages first:\n%s", guide)
 		}
 		c := e.mcpFor(t, dir) // the subtest's: the relay, working in dir, ends before dir is removed
 		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})

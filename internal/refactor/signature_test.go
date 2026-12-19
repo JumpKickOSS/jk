@@ -667,7 +667,8 @@ func TestPlanSignatureGo(t *testing.T) {
 					t.Errorf("%s edited:\n%s", path, got[path])
 				}
 			}
-			out := strings.Join(p.summaryLines(editedLines("", p.edits, nil)), "\n")
+			edited, _ := editedLines("", p.edits, nil)
+			out := strings.Join(p.summaryLines(edited), "\n")
 			for _, l := range tc.lines {
 				if !strings.Contains(out, l) {
 					t.Errorf("answer lacks %q:\n%s", l, out)

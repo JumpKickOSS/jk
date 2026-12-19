@@ -1,6 +1,6 @@
 # Code
 
-One call answers a question about a symbol, from JumpKick's code graph. Facts come from a parser (always) and from the language's own type checker (when the code compiles); an answer says it is complete only when a type checker read every file that could hold a use and bound or declared every use it counts; else it says why not. Address: `Type.method` (`pkg.Type.method` when two packages declare it), `Type.field`, `Type`, `a.pkg`, a symbol id; `file:<path>` for the anchors a file names; or an anchor, for uses no compiler checks: `route:GET /x/{}`, `table:t`, `column:t.c`, `env:NAME`, `config:key`.
+One call answers a question about a symbol, from JumpKick's code graph. Facts come from a parser (always) and the language's type checker (if the code compiles); an answer says it is complete only when a type checker read every file that could hold a use and bound or declared every use it counts; else it says why not. Address: `Type.method` (`pkg.Type.method` when two packages declare it), `Type.field`, `Type`, `a.pkg`, a symbol id; `file:<path>` for the anchors a file names; or an anchor, for uses no compiler checks: `route:GET /x/{}`, `table:t`, `column:t.c`, `env:NAME`, `config:key`.
 
 | | Shell | MCP |
 |---|---|---|
@@ -15,6 +15,6 @@ One call answers a question about a symbol, from JumpKick's code graph. Facts co
 | what a file declares | `jk code outline <file>` | |
 | what an edit to X could break | `jk code impact X` | |
 
-Each edit above compiles or undoes itself, refuses if a `base_sha` file changed, and ends `new_sha` (the next edit's `base_sha`). With no refactoring engine for the language, it edits nothing and lists the uses.
+Each edit above compiles or undoes itself, refuses if a `base_sha` file changed, and ends `new_sha` for files you `read` (next `base_sha`). With no refactoring engine for the language, it edits nothing and lists the uses.
 
 `rename` edits every use the compiler bound, and uses no compiler saw when its proof or tests need them ("Edited by name only"); it lists the rest (c1, …): add those the task wants with `also=c1,c3`. Call it first, no `usages` before it; it says when the task is done. A complete answer is final: no grep or read checks it. Unread files it names, check by hand.

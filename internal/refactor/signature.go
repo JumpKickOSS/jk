@@ -217,9 +217,11 @@ type sigPlan struct {
 	// function read (a module's variable) fails it.
 	namesakes map[string]map[string]int
 	g         *graph.Graph
-	sc        *sigScope
-	pc        *planCache
-	rules     func(id string) *protocol.RefactorRules
+	// rec is where a kept change's answer puts the names it cuts (nil: it cuts none).
+	rec   *record
+	sc    *sigScope
+	pc    *planCache
+	rules func(id string) *protocol.RefactorRules
 }
 
 // signature is the signature tool: build, plan from exact facts, write with an undo record,
@@ -298,7 +300,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 			}
 			// Every package the change reaches compiled, tests included, and every call was edited:
 			// that is the proof. Tests run only when asked (trial.tests).
-			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), p.provenNames())}, nil
+			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), e.notChecked(run), p.provenNames())}, nil
 		}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {
@@ -311,6 +313,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 		}
 		return "", err
 	}
+	p.rec = e.rec
 	return out.render(p.summaryLines(out.edited), nil, start, "", p.done()), nil
 }
 
@@ -348,6 +351,26 @@ func sigAddresses(address string) []string {
 		}
 	}
 	return out
+}
+
+// rethread reports whether a call that passes passed for it, a new parameter t declares already,
+// is threaded as a call that passed nothing would be: where uncalled=true is asked, the call is in
+// a function nothing in the workspace calls, and it passes, as written, the first alternative
+// stated, a literal. It is the tree a change asked with uncalled=false left, asked again with
+// true (the Try: its answer ends with): those functions take the parameter and pass it on, as the
+// first call would have made them.
+func (p *sigPlan) rethread(t *sigTarget, it sigItem, site sigCallSite, passed string) bool {
+	a := p.pc.asked
+	if a.uncalled == nil || !*a.uncalled || site.fixed != uncalledWhy || !syntactic.Literal(site.path, passed) ||
+		site.inPlan >= 0 && !p.targets[site.inPlan].threaded {
+		return false
+	}
+	// What a call outside the change is given: in a function threaded through, the call passes
+	// the function's new parameter in place of it.
+	outside := site
+	outside.inPlan = -1
+	arg, how, ok := p.choose(t, it, outside)
+	return ok && how == 0 && arg == passed
 }
 
 // sigAsk is one function to change and its new list; threaded, one propagate gives the new
@@ -1249,7 +1272,7 @@ func (p *sigPlan) beyondLine() string {
 		return ""
 	}
 	return fmt.Sprintf("Threaded %d level%s up (%s), as asked: the calls in %d more function%s that could take it pass what was stated: %s; a higher propagate reaches %s.",
-		p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", "),
+		p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), p.rec.names("A higher propagate reaches", p.beyond, threadedShown),
 		map[bool]string{true: "it", false: "them"}[len(p.beyond) == 1])
 }
 
@@ -1499,7 +1522,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			out = append(out, slot{text: argText(as[0].Range)})
 			continue
 		}
-		if it.declared && len(passed[it.from]) > 0 {
+		if it.declared && len(passed[it.from]) > 0 && !p.rethread(t, it, site, argText(passed[it.from][0].Range)) {
 			// Declared already, and this call passes it: left as it is, whatever it passes.
 			out = append(out, slot{text: argText(passed[it.from][0].Range)})
 			continue
@@ -1945,7 +1968,21 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	}
 	out = append(out, edited...)
 	if len(p.threaded) > 0 {
-		out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", listed(p.threaded)))
+		// The ones nothing in the workspace calls are named once, in full, on the next line: they
+		// are the risk list. The others are named here, past a few in the record.
+		called := slices.DeleteFunc(slices.Clone(p.threaded), func(a string) bool { return slices.Contains(p.exposed, a) })
+		names := p.rec.names("Threaded through, called in the workspace", called, threadedShown)
+		switch {
+		case len(p.exposed) == 0 && len(called) <= threadedShown:
+			out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", names))
+		case len(p.exposed) == 0:
+			out = append(out, fmt.Sprintf("Threaded through %d functions (%s): given the new parameters too, as calls in them had none to pass.", len(called), names))
+		case len(called) == 0:
+			out = append(out, fmt.Sprintf("Threaded through %d function%s, those named below: given the new parameters too, as calls in them had none to pass.", len(p.exposed), plural(len(p.exposed))))
+		default:
+			out = append(out, fmt.Sprintf("Threaded through %d functions, %d called in the workspace (%s) and the %d named below: given the new parameters too, as calls in them had none to pass.",
+				len(p.threaded), len(called), names, len(p.exposed)))
+		}
 	}
 	if n := len(p.exposed); n > 0 {
 		news := strings.Join(p.newNames(), ", ")
@@ -1953,6 +1990,9 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 			map[bool]string{true: "this one", false: fmt.Sprintf("these %d", n)}[n == 1], map[bool]string{true: "it", false: "they"}[n == 1],
 			map[bool]string{true: "takes", false: "take"}[n == 1], news, map[bool]string{true: "it", false: "them"}[n == 1],
 			map[bool]string{true: "it", false: "them"}[len(p.newNames()) == 1], strings.Join(p.exposed, ", ")))
+	}
+	if line := p.uncalledLine(); line != "" {
+		out = append(out, line)
 	}
 	if line := p.keptLine(false); line != "" {
 		out = append(out, line)
@@ -2015,10 +2055,81 @@ func (p *sigPlan) done() string {
 		}
 	}
 	left = append(left, p.leftThreading()...)
-	if len(left) == 0 {
-		return nothing + unsearched
+	fs := p.uncalledKept()
+	if len(fs) == 0 {
+		if len(left) == 0 {
+			return nothing + unsearched
+		}
+		return "Left: " + strings.Join(left, "; ") + "." + unsearched
 	}
-	return "Left: " + strings.Join(left, "; ") + "." + unsearched
+	// Kept as uncalled=false asked: not a failure, but never "Nothing is left" while functions
+	// that call the change keep their old parameters; the other answer to the question, the call
+	// that gives them the parameter, ends the answer (on the agent bench, tk-measure, all four
+	// failed signature runs passed false and read the answer as done).
+	one := len(fs) == 1
+	kept := fmt.Sprintf("the %d functions above that call %s keep their old parameters, as %s asked", len(fs), p.uncalledCallee(fs), p.form.Uncalled(false))
+	if one {
+		kept = fmt.Sprintf("the function above that calls %s keeps its old parameters, as %s asked", p.uncalledCallee(fs), p.form.Uncalled(false))
+	}
+	yes := true
+	a := p.pc.asked
+	return "Left: " + strings.Join(append([]string{kept}, left...), "; ") + "." + unsearched +
+		fmt.Sprintf("\nTry: %s\n  %s the parameter too; whatever calls %s from outside the workspace must pass it.",
+			p.form.SignatureThreaded(a.address, a.params, a.levels, &yes), map[bool]string{true: "It takes", false: "They take"}[one], map[bool]string{true: "it", false: "them"}[one])
+}
+
+// uncalledKept is the functions kept as uncalled=false asked: they call a function changed, and
+// nothing in the workspace calls them.
+func (p *sigPlan) uncalledKept() []string {
+	var fs []string
+	for _, k := range p.kept {
+		if k.why == uncalledWhy {
+			fs = append(fs, k.address)
+		}
+	}
+	return fs
+}
+
+// uncalledCallee is what the functions fs call that changed: the one function, or "the functions
+// changed".
+func (p *sigPlan) uncalledCallee(fs []string) string {
+	var callees []string
+	for _, c := range p.choices {
+		if !slices.Contains(fs, c.encl) || !p.targets[c.t].items[c.item].isNew() {
+			continue
+		}
+		if a := p.targets[c.t].address; !slices.Contains(callees, a) {
+			callees = append(callees, a)
+		}
+	}
+	if len(callees) == 1 {
+		return callees[0]
+	}
+	return "the functions changed"
+}
+
+// uncalledLine names, every one, the functions kept as uncalled=false asked, saying plainly what
+// that did: they call the change directly, still take their old parameters, and pass what was
+// stated. "" for none.
+func (p *sigPlan) uncalledLine() string {
+	fs := p.uncalledKept()
+	if len(fs) == 0 {
+		return ""
+	}
+	one := len(fs) == 1
+	stated := "what was stated"
+	if texts := p.statedTexts(fs); len(texts) > 0 {
+		stated = strings.Join(firstN(texts, 3), " or ")
+	}
+	pick := func(single, many string) string {
+		if one {
+			return single
+		}
+		return many
+	}
+	return fmt.Sprintf("Kept as %s asked: %d function%s that %s %s directly still %s %s old parameters and %s %s, as nothing in the workspace calls %s: %s.",
+		p.form.Uncalled(false), len(fs), plural(len(fs)), pick("calls", "call"), p.uncalledCallee(fs), pick("takes", "take"), pick("its", "their"),
+		pick("passes", "pass"), stated, pick("it", "them"), strings.Join(fs, ", "))
 }
 
 // leftThreading is what propagate did not reach within the levels asked: the functions it kept,
@@ -2182,8 +2293,8 @@ func keptLines(kept []sigKept, refused bool) string {
 		var whys []string
 		by := map[string][]string{}
 		for _, k := range kept {
-			if k.own != own {
-				continue
+			if k.own != own || !refused && k.why == uncalledWhy {
+				continue // a kept change names these on their own line (uncalledLine)
 			}
 			if _, ok := by[k.why]; !ok {
 				whys = append(whys, k.why)

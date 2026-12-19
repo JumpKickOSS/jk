@@ -56,9 +56,12 @@ func golden(t *testing.T, name, got string) {
 // Each keeps a literal headroom ([mcptest.Ceiling]): the text stays that many
 // bytes under it, so one more true sentence fits without a re-base, and a
 // re-base is a reviewable line. Measured sizes are in testdata/sizes.txt.
+//
+// Each lowered by 12 on 2026-12-19, the bytes goal's description saved ("the task in under eight
+// words, the same until it changes"): the same fact in fewer words (tk-answers).
 var cardCeilings = map[string]mcptest.Ceiling{
-	"build": {Limit: 638, Headroom: 12}, "deps": {Limit: 539, Headroom: 8}, "rename": {Limit: 727, Headroom: 48},
-	"update": {Limit: 661, Headroom: 32}, "publish": {Limit: 573, Headroom: 16},
+	"build": {Limit: 626, Headroom: 12}, "deps": {Limit: 527, Headroom: 8}, "rename": {Limit: 715, Headroom: 48},
+	"update": {Limit: 649, Headroom: 32}, "publish": {Limit: 561, Headroom: 16},
 }
 
 var (
@@ -87,7 +90,12 @@ var (
 	// 3,669 the same day by 23 bytes (3,446 to 3,469): uncalled is said up front, true or false,
 	// and a change with such callers not said is refused asking which, so the card says the three
 	// states (the second review of JK-KMJDM ended the two-step flow that left half-done changes).
-	listingCeiling = mcptest.Ceiling{Limit: 3_669, Headroom: 200}
+	// Lowered to 3,622 on 2026-12-19 by the 47 bytes the cards' trim saved (3,469 to 3,422):
+	// goal's description (12 on build and on rename), signature's propagate (8), check (4) and the
+	// params forms in backticks, not escaped quotes (8), less uncalled's 8 more (each value says
+	// what it does to the callers: all four failed runs of tk-measure passed false, read as safe),
+	// and skill's tool= (11), which now points at unlisted tools only.
+	listingCeiling = mcptest.Ceiling{Limit: 3_622, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
@@ -97,7 +105,9 @@ var (
 	// coordinator's word (JK-VH2KK). Raised to 2,612 on 2026-12-17 by the 8 bytes of rename's
 	// "Rename or move": on the agent bench (r73-lad-sonnet, go020-move, +33% turns) Sonnet asked
 	// skill how to move a type and moved it by hand (JK-FHSZG).
-	listingWithoutSignature = 2_612
+	// Lowered to 2,577 on 2026-12-19 by the 35 bytes of goal's (12 on build and on rename) and
+	// skill's (11) trims (2,612 to 2,577), as at listingCeiling.
+	listingWithoutSignature = 2_577
 	// loopDescription is a default card's description.
 	loopDescription = mcptest.Ceiling{Limit: 160, Headroom: 4}
 	// everyTool is the whole extended tools/list, which a host never asks for, but
@@ -127,7 +137,9 @@ var (
 	// 15,624 bytes), for the reason given at listingCeiling, and to 16,031 by its 7 more (15,631),
 	// and to 16,069 by the 38 bytes of "before editing" on signature's card (15,669), for the reason
 	// given at listingCeiling, and to 16,092 by the 23 of uncalled's three states (15,692).
-	everyTool = mcptest.Ceiling{Limit: 16_092, Headroom: 400}
+	// Lowered to 16,009 on 2026-12-19 by the 83 bytes of the cards' trim (15,692 to 15,609): goal's
+	// description on every tool that takes it, and signature's and skill's, as at listingCeiling.
+	everyTool = mcptest.Ceiling{Limit: 16_009, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -203,7 +215,7 @@ func TestSkillCarriesWhatTheSectionDropped(t *testing.T) {
 			t.Errorf("the %s page lacks %q", c.page, c.want)
 		}
 	}
-	if d := New(everyBackend()).Tool("skill").Spec().Description; !strings.Contains(d, "tool= any tool's card, listed or not") {
+	if d := New(everyBackend()).Tool("skill").Spec().Description; !strings.Contains(d, "tool= an unlisted tool's card") {
 		t.Errorf("the skill card must give the route to off-list tools: %s", d)
 	}
 }
@@ -1094,7 +1106,8 @@ func TestSkillReachesOffListTools(t *testing.T) {
 			!strings.Contains(card.Text, `"name":"history"`) || !strings.Contains(card.Text, `"inputSchema":{"type":"object"`) {
 			t.Errorf("card: %+v", card)
 		}
-		if res := c.Tool("skill", map[string]any{"tool": "build"}); !strings.Contains(res.Text, "on the default list: call it directly") {
+		// A listed tool's card is the one the host shows already: one line, no card again.
+		if res := c.Tool("skill", map[string]any{"tool": "build"}); res.Text != "`build` is on your tool list: call it directly; its card there is all of it.\n" {
 			t.Errorf("a listed tool's card: %q", res.Text)
 		}
 		// The call binds an unbound session by its dir, as a direct call would.
