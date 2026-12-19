@@ -264,6 +264,11 @@ new Plain().join(", ", "a", "b")
 			params: []string{"1", "alias: string[] <- ...3", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
 		{name: "rest to an array: its position spread in a list", address: "Utils.build",
 			params: []string{"1", "alias: string[] <- [...3]", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		// The agent bench's ts1-signature (tks-base): "<- ..." was spliced into every call as written.
+		{name: "rest to an array: its argument written as the dots, what the calls passed", address: "Utils.build",
+			params: []string{"1", "alias: string[] <- ...", "opts?: { j?: string }"}, lib: benchLib, use: benchUse, notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "a new parameter's argument written as the dots: refused with its type's zero", address: "Utils.build", params: []string{"...", "n: number <- ..."},
+			refused: `Try: signature(address="Utils.build", params=["...", "n: number <- 0"])`},
 		{name: "a name no call sees where the rest goes: the call offered reads the rest", address: "Utils.build",
 			params: []string{"1", "alias: string[] <- [arg]", "opts?: { j?: string }"},
 			refused: "The rest parameter alias's name stands for what a call passes there; \"alias: string[]\" keeps it as one list.\n" +

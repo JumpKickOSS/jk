@@ -366,6 +366,12 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		decl, arg, has := strings.Cut(s, sigSpecSep)
 		decl = strings.TrimSpace(decl)
 		it.arg, it.hasArg = strings.TrimSpace(arg), has
+		if has && it.arg == sigRest {
+			// "x <- ...": what the calls passed for x, which is x kept (a rest parameter made a
+			// list, each call passing the list of what it passed); the agent bench wrote it for
+			// typeorm's buildAlias and the dots were spliced into every call.
+			has, it.arg, it.hasArg = false, "", false
+		}
 		if has && it.arg == "" {
 			fix := decl + sigSpecSep + o.valueFor(decl)
 			if o.index(decl) >= 0 {

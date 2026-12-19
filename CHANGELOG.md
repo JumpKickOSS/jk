@@ -17,8 +17,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   wide change's answer counts the files and functions past a few instead of listing each.
 - **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript: a new
   parameter named alone is declared with its argument's type, one given no argument is offered
-  its type's zero (`""`, `0`, `false`, `nil`), never dropped. Its card says position 1 is the
-  first.
+  its type's zero (`""`, `0`, `false`, `nil`), never dropped. `x <- ...` passes what the calls
+  passed for `x` instead of the dots. Its card says position 1 is the first.
 - **The first code-graph index of a busy machine is a third faster.** The code graph writes
   its cached facts two at a time: beside 24 busy loops the index of this repository took 5.4 s
   where it took 8 s, the idle one unchanged at 2 s.
