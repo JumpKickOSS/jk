@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/daemon"
-	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
@@ -26,12 +25,18 @@ import (
 // rootFiles are workspace-root files no member holds that every member's build reads.
 var rootFiles = []string{"jk.toml", "jk-lock.toml"}
 
+// The code graph question Affected asks: callers a few hops out, in the largest budget.
+const (
+	affectedHops   = 6
+	affectedBudget = 32000
+)
+
 // Affected names what a change reaches: the files that differ from a revision (git diff from the
 // merge base with since, plus what is uncommitted and untracked), or the files given; the members
 // holding them; every member depending on those (the workspace's member graph); and, when the
-// code graph answers, the test files that reach the changed code, each named as test selection
-// takes a container. Output-tree paths (target/) are left out.
-func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, impact daemon.ImpactFunc) (protocol.AffectedResult, error) {
+// code graph (code) answers, the test files that reach the changed code, each named as test
+// selection takes a container (query.TestContainers). Output-tree paths (target/) are left out.
+func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, code daemon.AffectedGraph) (protocol.AffectedResult, error) {
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
 		return protocol.AffectedResult{}, err
@@ -140,52 +145,67 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 		res.Note = "no changed file in the workspace's code graph: members only"
 		return res, nil
 	}
-	if impact == nil {
+	if code == nil {
 		res.Note = "no code graph here: members only"
 		return res, nil
 	}
-	ans, err := impact(ctx, in.Dir, inside)
+	q := make([]string, len(inside))
+	for i, f := range inside {
+		q[i] = "file:" + f
+	}
+	ans, err := code.GraphImpact(ctx, protocol.GraphImpactParams{Dir: in.Dir, Query: q, MaxHops: affectedHops, Budget: affectedBudget})
 	if err != nil {
 		res.Note = "the code graph did not answer (" + err.Error() + "): members only"
 		return res, nil
 	}
-	tests := map[string]*protocol.AffectedTest{}
-	add := func(file string, sym string, hops int) {
+	// The test sources the change reaches, each at its fewest hops.
+	hops := map[string]int{}
+	reach := func(file string, n int) {
 		if !query.TestPath(file) {
 			return
 		}
-		member := w.MemberAt(filepath.Join(loc.Root, filepath.FromSlash(path.Dir(file))))
-		if workspace.IsIncluded(member) {
-			return // an included project's tests never run in this build
+		if h, ok := hops[file]; !ok || n < h {
+			hops[file] = n
 		}
-		container := testContainer(sym)
-		if container == "" {
-			rel := path.Dir(file)
-			if m := w.Member(member); m != nil {
-				if r, err := filepath.Rel(m.Dir, filepath.Join(loc.Root, filepath.FromSlash(rel))); err == nil {
-					rel = filepath.ToSlash(r)
-				}
-			}
-			container = "./" + strings.TrimPrefix(rel, "./")
-			if rel == "." {
-				container = "."
-			}
-		}
-		k := member + "\x00" + container
-		if t, ok := tests[k]; ok {
-			t.Hops = min(t.Hops, hops)
-			return
-		}
-		tests[k] = &protocol.AffectedTest{Member: member, Container: container, File: file, Hops: hops}
 	}
 	for _, s := range ans.Seeds {
-		add(s.File, s.ID, 0)
+		reach(s.File, 0)
 	}
 	for _, d := range ans.Dependents {
-		add(d.Symbol.File, d.Symbol.ID, d.Hops)
+		reach(d.Symbol.File, d.Hops)
 	}
 	for _, f := range inside {
-		add(f, "", 0)
+		reach(f, 0)
+	}
+	// Each named as a test selection takes it (query.TestContainers), from its declarations: the
+	// graph as the impact answer read it, not refreshed again.
+	fresh := false
+	tests := map[string]*protocol.AffectedTest{}
+	for _, file := range slices.Sorted(maps.Keys(hops)) {
+		member := w.MemberAt(filepath.Join(loc.Root, filepath.FromSlash(path.Dir(file))))
+		if workspace.IsIncluded(member) {
+			continue // an included project's tests never run in this build
+		}
+		memberDir := "."
+		if m := w.Member(member); m != nil {
+			if r, err := filepath.Rel(loc.Root, m.Dir); err == nil {
+				memberDir = filepath.ToSlash(r)
+			}
+		}
+		var decls []string
+		if o, err := code.GraphOutline(ctx, protocol.GraphOutlineParams{Dir: in.Dir, File: file, Fresh: &fresh}); err == nil {
+			for _, row := range o.Rows {
+				decls = append(decls, row.Symbol.ID)
+			}
+		}
+		for _, c := range query.TestContainers(decls, memberDir, file) {
+			k := member + "\x00" + c
+			if t, ok := tests[k]; ok {
+				t.Hops = min(t.Hops, hops[file])
+				continue
+			}
+			tests[k] = &protocol.AffectedTest{Member: member, Container: c, File: file, Hops: hops[file]}
+		}
 	}
 	for _, t := range tests {
 		res.Tests = append(res.Tests, *t)
@@ -199,16 +219,6 @@ func (p *Pipeline) Affected(ctx context.Context, in protocol.AffectedParams, imp
 			return a.Member < b.Member
 		}
 		return a.Container < b.Container
-	})
-	// A file holding a type is named by its type; drop the directory rows such a file also made.
-	byFile := map[string]bool{}
-	for _, t := range res.Tests {
-		if !strings.HasPrefix(t.Container, ".") {
-			byFile[t.File] = true
-		}
-	}
-	res.Tests = slices.DeleteFunc(res.Tests, func(t protocol.AffectedTest) bool {
-		return strings.HasPrefix(t.Container, ".") && byFile[t.File]
 	})
 	res.Note = fmt.Sprintf("tests from the code graph (%s tier)", ans.Tier)
 	if ans.Cut {
@@ -323,27 +333,6 @@ func sameRepository(ctx context.Context, root, ws, since string, env []string) s
 	}
 	if t := top(root); t != "" && t == top(ws) {
 		return since
-	}
-	return ""
-}
-
-// testContainer is the outermost type a symbol is declared in, as namespace.Type ("" when the
-// symbol names no type: a file, a function at package level).
-func testContainer(id string) string {
-	s, err := graph.ParseSymbol(id)
-	if err != nil {
-		return ""
-	}
-	var parts []string
-	for _, d := range s.Descriptors {
-		switch d.Kind {
-		case graph.Namespace:
-			parts = append(parts, d.Name)
-		case graph.Type:
-			return strings.Join(append(parts, d.Name), ".")
-		default:
-			return ""
-		}
 	}
 	return ""
 }

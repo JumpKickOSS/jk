@@ -1,9 +1,7 @@
 package refactor
 
 import (
-	"path"
 	"slices"
-	"strings"
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
@@ -16,7 +14,7 @@ import (
 // sources the code graph links to the change within testHops: a test that uses a renamed (or
 // re-parameterised) declaration, or uses a declaration whose body the change edited; and every
 // test source the change itself edited. Each is named as a test selection takes a container
-// (testContainers). Compile checking stays whole (the proof builds every member it reaches).
+// (query.TestContainers). Compile checking stays whole (the proof builds every member it reaches).
 //
 // When the graph links no test source to the change, it cannot say which tests reach it: the
 // edited members' tests run whole, and the answer says why. Never nothing.
@@ -77,7 +75,11 @@ func selectTests(g *graph.Graph, ms []graphsvc.Member, seeds, touched []string) 
 		if !slices.Contains(sel.members, m) {
 			sel.members = append(sel.members, m)
 		}
-		for _, c := range testContainers(g, m, f) {
+		var decls []string
+		for _, n := range g.FileDecls(f) {
+			decls = append(decls, n.ID)
+		}
+		for _, c := range query.TestContainers(decls, m, f) {
 			if !slices.Contains(sel.containers, c) {
 				sel.containers = append(sel.containers, c)
 			}
@@ -89,47 +91,4 @@ func selectTests(g *graph.Graph, ms []graphsvc.Member, seeds, touched []string) 
 	slices.Sort(sel.members)
 	slices.Sort(sel.containers)
 	return sel
-}
-
-// testContainers are the containers a test selection takes for the test source at file, in the
-// member at memberDir: its top-level types, qualified by their namespaces ("org.acme.FooTest"),
-// when every declaration in the file is inside one; else the file's directory relative to the
-// member ("./calc", "./." for the member's own), as a runner whose tests are top-level functions
-// selects a package or a directory of test files.
-func testContainers(g *graph.Graph, memberDir, file string) []string {
-	var types []string
-	topLevel := false
-	for _, n := range g.FileDecls(file) {
-		s, err := graph.ParseSymbol(n.ID)
-		if err != nil || s.Local != "" {
-			continue
-		}
-		var parts []string
-		for _, d := range s.Descriptors {
-			if d.Kind == graph.Namespace {
-				parts = append(parts, d.Name)
-				continue
-			}
-			if d.Kind == graph.Type {
-				if t := strings.Join(append(parts, d.Name), "."); !slices.Contains(types, t) {
-					types = append(types, t)
-				}
-			} else {
-				topLevel = true
-			}
-			break
-		}
-	}
-	if len(types) > 0 && !topLevel {
-		slices.Sort(types)
-		return types
-	}
-	dir := path.Dir(file)
-	if memberDir != "." {
-		dir = strings.TrimPrefix(strings.TrimPrefix(dir, memberDir), "/")
-		if dir == "" {
-			dir = "."
-		}
-	}
-	return []string{"./" + dir}
 }

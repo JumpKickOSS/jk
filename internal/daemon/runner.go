@@ -46,16 +46,19 @@ type OpsService interface {
 	// ToolchainOp answers method (toolchains/list, …/install, …/uninstall, …/verify, …/pin).
 	ToolchainOp(ctx context.Context, method string, p protocol.ToolchainsParams) (protocol.ToolchainsResult, error)
 	Explain(ctx context.Context, p protocol.ExplainParams) (protocol.ExplainResult, error)
-	// Affected answers build/affected; impact is the code graph's graph/impact over files (nil:
-	// no graph).
-	Affected(ctx context.Context, p protocol.AffectedParams, impact ImpactFunc) (protocol.AffectedResult, error)
+	// Affected answers build/affected from the workspace and g, its code graph (nil: no graph).
+	Affected(ctx context.Context, p protocol.AffectedParams, g AffectedGraph) (protocol.AffectedResult, error)
 	// ResolveTool answers tool/resolve: the program a tool spec names, by the pack that claims it.
 	ResolveTool(ctx context.Context, p protocol.ToolResolveParams) (protocol.ToolResolveResult, error)
 }
 
-// ImpactFunc asks the code graph what reaches the given workspace files (graph/impact over
-// file:<path> queries).
-type ImpactFunc func(ctx context.Context, dir string, files []string) (protocol.GraphImpactResult, error)
+// AffectedGraph is what build/affected asks the code graph: what reaches the changed files
+// (graph/impact), and the declarations of each test source that does (graph/outline), which
+// name its tests as a test selection takes them. A GraphReader is one.
+type AffectedGraph interface {
+	GraphImpact(ctx context.Context, p protocol.GraphImpactParams) (protocol.GraphImpactResult, error)
+	GraphOutline(ctx context.Context, p protocol.GraphOutlineParams) (protocol.GraphOutlineResult, error)
+}
 
 // ProjectService answers the project/* family: templates, a new project, template lint, an import.
 type ProjectService interface {

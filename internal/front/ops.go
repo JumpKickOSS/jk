@@ -94,17 +94,11 @@ func (o mcpOps) Disk(ctx context.Context, action string, days int, dry bool) (ma
 }
 
 func (o mcpOps) AffectedTests(ctx context.Context, dir, since string, limit int) (map[string]any, error) {
-	var impact daemon.ImpactFunc
-	if g := o.m.f.graphs; g != nil {
-		impact = func(ctx context.Context, dir string, files []string) (protocol.GraphImpactResult, error) {
-			q := make([]string, len(files))
-			for i, f := range files {
-				q[i] = "file:" + f
-			}
-			return g.reader().GraphImpact(ctx, protocol.GraphImpactParams{Dir: dir, Query: q, MaxHops: 6, Budget: 32000})
-		}
+	var g daemon.AffectedGraph
+	if gs := o.m.f.graphs; gs != nil {
+		g = gs.reader()
 	}
-	r, err := o.ops.Affected(ctx, protocol.AffectedParams{Dir: dir, Since: since}, impact)
+	r, err := o.ops.Affected(ctx, protocol.AffectedParams{Dir: dir, Since: since}, g)
 	if err != nil {
 		return nil, opsErr(err)
 	}

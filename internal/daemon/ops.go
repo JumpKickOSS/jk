@@ -8,12 +8,6 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// The code graph question build/affected asks: callers a few hops out, in the largest budget.
-const (
-	affectedHops   = 6
-	affectedBudget = 32000
-)
-
 // opsCall answers the housekeeping family through Config.Ops. A workspace clean waits for
 // nothing: the pipeline refuses it while a job holds the workspace's output tree.
 func (s *session) opsCall(ctx context.Context, req *rpc.Request) (any, error) {
@@ -59,17 +53,11 @@ func (s *session) opsCall(ctx context.Context, req *rpc.Request) (any, error) {
 			if in.Dir == "" {
 				return nil, rpc.Errorf(rpc.CodeInvalidParams, "build/affected: dir is required")
 			}
-			var impact ImpactFunc
-			if g := s.d.graphReader(); g != nil {
-				impact = func(ctx context.Context, dir string, files []string) (protocol.GraphImpactResult, error) {
-					q := make([]string, len(files))
-					for i, f := range files {
-						q[i] = "file:" + f
-					}
-					return g.GraphImpact(ctx, protocol.GraphImpactParams{Dir: dir, Query: q, MaxHops: affectedHops, Budget: affectedBudget})
-				}
+			var g AffectedGraph
+			if r := s.d.graphReader(); r != nil {
+				g = r
 			}
-			return o.Affected(ctx, in, impact)
+			return o.Affected(ctx, in, g)
 		})
 	}
 	if strings.HasPrefix(req.Method, "toolchains/") {
