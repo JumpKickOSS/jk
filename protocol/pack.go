@@ -510,6 +510,11 @@ type RefactorRules struct {
 	// Signatures says jkd changes the parameters of the language's functions and methods (the
 	// signature refactoring): its syntactic tier reads their parameter and argument lists.
 	Signatures bool `json:"signatures,omitempty"`
+	// ImplicitInterfaces says a type implements an interface by its methods alone, naming none,
+	// and the facts link a method only to the interfaces its package can see (one of a package
+	// its file does not import is not): a method nothing in the workspace calls may implement one
+	// they do not hold, so a change of parameters never gives it a new one as uncalled.
+	ImplicitInterfaces bool `json:"implicitInterfaces,omitempty"`
 	// Placeholders are the values a change of parameters passes for a new parameter of a type at
 	// a call whose caller has no value of that type in scope: what the call did before, the
 	// parameter not yet threaded through its caller.

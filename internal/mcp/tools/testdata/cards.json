@@ -904,7 +904,7 @@
           },
           "uncalled": {
             "type": "boolean",
-            "description": "True when every caller should take it (an app's, not a library's)"
+            "description": "Callers nothing in the workspace calls take it (true) or keep theirs (false); unset asks"
           },
           "check": {
             "type": "boolean",

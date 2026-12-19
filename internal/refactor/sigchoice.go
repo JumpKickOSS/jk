@@ -40,17 +40,19 @@ type sigCallSite struct {
 	fixed   string
 	enclOff int               // the name offset of that function, -1 for none
 	imports map[string]string // the file's imports: qualifier to package path
-	// inLiteral: the call is in a function literal inside that function.
-	inLiteral bool
 }
 
 // uncalledWhy is why a function nothing in the workspace calls keeps its parameters: its callers
 // are outside it (an exported function, a server's method a runtime calls by name, a handler).
 // literalWhy is why a call in a function literal keeps the placeholder: the literal may run after
 // the function around it returns, so it is not given the function's new parameter.
+// implicitWhy is why a method nothing in the workspace calls keeps its parameters in a language
+// whose types implement interfaces without naming them: it may implement one the facts do not
+// link (RefactorRules.ImplicitInterfaces), whose callers pass what it takes now.
 const (
 	uncalledWhy = "nothing in the workspace calls it"
 	literalWhy  = "in a function literal"
+	implicitWhy = "nothing in the workspace calls it, and it may implement an interface the facts do not link"
 )
 
 // familyIDs is id and every declaration it overrides or implements, or that overrides or
@@ -81,7 +83,7 @@ type sigUnseen struct {
 
 // siteOf is what the call c in the file path (holding src) sees.
 func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) sigCallSite {
-	s := sigCallSite{path: path, src: src, line: line, scoped: c.Scoped, scope: c.Scope, inPlan: -1, enclOff: -1, imports: p.pc.fileImports(path, src), inLiteral: c.InLiteral}
+	s := sigCallSite{path: path, src: src, line: line, scoped: c.Scoped, scope: c.Scope, inPlan: -1, enclOff: -1, imports: p.pc.fileImports(path, src)}
 	if !c.Scoped || c.Encl < 0 {
 		return s
 	}
@@ -149,6 +151,8 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 			s.fixed = "it overrides or implements " + outside + ", which is outside the workspace"
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
+		case calls == 0 && n.Kind == graph.KindMethod && r != nil && r.ImplicitInterfaces:
+			s.fixed = implicitWhy
 		case calls == 0:
 			s.fixed = uncalledWhy
 		}

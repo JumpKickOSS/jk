@@ -10,19 +10,23 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers
   with none to pass take it and pass it on, `true` the direct callers, a number that many levels
-  (`jk code signature … --propagate=N`; `--propagate` alone is one), when what they would pass
-  is a constant or the placeholder: `reason: string <- "auto"` gives every direct caller `reason`
-  and their callers pass `"auto"`. An argument reading what the call sees is passed as written
-  and its function keeps its parameters; so do functions nothing in the workspace calls, ones
-  that already use the name, overrides of a library's interface and one that cannot be changed,
-  each named with why while the rest of the level is threaded. `uncalled` (`--uncalled`; alone, one
-  level) threads the functions nothing in the workspace calls too, for an application, naming them
-  as ones whose outside callers must now pass it. The same call asked again, or after the
-  declaration was edited by hand, continues where the code is: the declaration is kept, the calls
-  lacking it are given it and threading goes on; another type or place for the name is refused.
-  An answer that kept any ends `Left:`, per kind, with what they still pass, why, and what would
-  change it (for the uncalled, that call plus `uncalled`); callers past the levels
-  asked are named, with no call to thread them. A stated value that is not
+  (`jk code signature … --propagate=N`; `--propagate` alone is one, `--propagate 2` is refused
+  with that form), when what they would pass is the first alternative stated, a constant, or the
+  placeholder: `reason: string <- "auto"` gives every direct caller `reason` and their callers
+  pass `"auto"`. A function given it passes it only to the functions the change edits. An
+  argument reading what the call sees, or a later alternative, is passed as written and its
+  function keeps its parameters; so do ones that already use the name (read from the syntax
+  tree, a Go receiver included; the proof fails a change whose parameter took over a variable's
+  read), overrides of a library's interface, Go methods nothing calls (they may implement an
+  interface the facts do not link) and one that cannot be changed, each named with why while the
+  rest of the level is threaded. The functions nothing in the workspace calls are said up front:
+  `uncalled` true (`--uncalled`; alone, one level) threads them, naming them as ones code outside
+  must now pass it to; false (`--uncalled=false`) keeps them; not said, a change reaching any is
+  refused before any edit, asking, with both calls. After a hand edit of the declaration the
+  calls lacking the parameter are given it; a call passing anything is left as it is, so the same
+  call again edits nothing; another type or place for the name is refused. An answer that kept
+  any ends `Left:`, per kind, with what they still pass, why, and what would change it; callers
+  past the levels asked are named, with no call to thread them. A stated value that is not
   one expression is never written into calls: `[...]`, `/* same */` keep an old parameter's
   arguments, anything else is refused. At most 1,000 functions a call. The answer names every function and
   file. A string, 0 or a negative for `propagate` is refused. Its card and the `code` skill page

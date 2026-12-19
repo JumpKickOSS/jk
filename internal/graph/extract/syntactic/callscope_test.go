@@ -140,3 +140,41 @@ func TestTopNamesAndFuncBody(t *testing.T) {
 		t.Errorf("java FuncBody = %q, %v, %v", text, lits, ok)
 	}
 }
+
+// FuncNames reads names from the syntax tree: a regular expression or a string holding a quote
+// hides none, a template's substitution and an object's shorthand read one, a member after a dot
+// does not, and a Go receiver is one of the function's names (JK-KMJDM, the second review).
+func TestFuncNames(t *testing.T) {
+	for _, tc := range []struct {
+		path, src, fn, name string
+		want                bool
+	}{
+		{"a.ts", "function open(n: number): void { const o = {reason}; I.reserve(n) }\n", "open", "reason", true},
+		{"a.ts", "function open(n: number): void { log(`${reason}`); I.reserve(n) }\n", "open", "reason", true},
+		{"a.ts", "function open(n: number): void { log(\"reason\"); I.reserve(n) }\n", "open", "reason", false},
+		{"a.ts", "function open(n: number): void { log(`reason`); this.reason = 1 }\n", "open", "reason", false},
+		{"a.ts", "function open(n: number): void { const q = s.replace(/'/g, \"\"); log(reason); I.reserve(n) }\n", "open", "reason", true},
+		{"a.ts", "function open(n: number): void { const q = s.split(/\"/); log(reason); I.reserve(n) }\n", "open", "reason", true},
+		{"a.ts", "function open(n: number): void { const q = /reason/; // reason\n}\n", "open", "reason", false},
+		{"a.ts", "class C {\n  open(n: number): void { const { reason } = o; }\n}\n", "open", "reason", true},
+		{"a.ts", "function reason(n: number): void { I.reserve(n) }\n", "reason", "reason", false},
+		{"a.tsx", "function open(n: number) { return <div>reason</div> }\n", "open", "reason", false},
+		{"a.ts", "const open = (n: number): void => { use(reason) }\n", "open", "reason", true},
+		{"A.java", "class A {\n  void open(int n) { this.reason = 1; inv.reserve(n); }\n}\n", "open", "reason", false},
+		{"A.java", "class A {\n  void open(int n) { char c = '\\''; log(reason); inv.reserve(n); }\n}\n", "open", "reason", true},
+		{"A.java", "class A {\n  void open(int n) { reason(); log(\"reason\"); }\n}\n", "open", "reason", false},
+		{"a.go", "package a\n\nfunc Open(n int) { r := '\"'; log(reason); I.Reserve(n) }\n", "Open", "reason", true},
+		{"a.go", "package a\n\nfunc Open(n int) { s := \"reason\"; x.reason = s }\n", "Open", "reason", false},
+		{"a.go", "package a\n\nfunc (reason S) Open(n int) { I.Reserve(n) }\n", "Open", "reason", true},
+		{"a.go", "package a\n\nfunc Open(n int) { f := func() { _ = reason }; f() }\n", "Open", "reason", true},
+	} {
+		off := strings.Index(tc.src, tc.fn+"(")
+		if tc.path == "a.ts" && strings.HasPrefix(tc.src, "const") {
+			off = strings.Index(tc.src, tc.fn)
+		}
+		names, ok := FuncNames(tc.path, []byte(tc.src), off)
+		if !ok || names[tc.name] != tc.want {
+			t.Errorf("FuncNames(%s) in %q: %v %v, want %s %v", tc.fn, tc.src, names, ok, tc.name, tc.want)
+		}
+	}
+}

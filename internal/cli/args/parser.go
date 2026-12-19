@@ -155,6 +155,11 @@ func (p Parser) parseShort(byName map[string]*Opt, out *Invocation, args []strin
 	return i, nil
 }
 
+// isNumber reports whether s is digits alone.
+func isNumber(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
+}
+
 func firstRune(s string) string {
 	for _, r := range s {
 		return string(r)
@@ -179,6 +184,12 @@ func consume(out *Invocation, opt *Opt, args []string, i int, inline *string) (i
 	case i+1 < len(args) && !looksLikeOption(args[i+1]) && !opt.AttachedOnly:
 		value = args[i+1]
 		consumed = i + 1
+	case i+1 < len(args) && opt.AttachedOnly && isNumber(args[i+1]):
+		// A number after an attached option reads as its value and as a positional both: neither
+		// is taken.
+		name := opt.lastName()
+		return i, &ParseError{Kind: MissingValue, Token: opt.Canonical(),
+			Msg: "option " + name + " takes its value attached, and " + args[i+1] + " after it could be a positional too\nTry: " + name + "=" + args[i+1]}
 	case opt.HasFallback:
 		value = opt.Fallback
 	default:

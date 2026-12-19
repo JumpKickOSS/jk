@@ -198,7 +198,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := wpTree(t)
-			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, false, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, said(false), callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -230,7 +230,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 // change before wrote with the fallback is threaded by naming the function.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
-	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, false, callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, said(false), callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,9 +433,7 @@ func TestSignatureThreadsLevels(t *testing.T) {
 			lines: []string{"Threaded through shop.A: given the new parameters too",
 				"Kept their parameters, their calls passing what was stated: shop.Run (nothing in the workspace calls it).",
 				`Threaded 1 level up (propagate=true), as asked: the calls in 1 more function that could take it pass what was stated: shop.B; a higher propagate reaches it.`,
-				`Left: 1 function that calls inv.Inv.Reserve still passes "auto" itself; it kept its parameters because nothing in the workspace calls it.`,
-				`To give it the parameter: signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""], uncalled=true)`,
-				"Not searched: callers outside the workspace (of the functions threaded through as well)"}},
+				"Nothing is left in the workspace", "Not searched: callers outside the workspace (of the functions threaded through as well)"}},
 		{name: "two levels", params: params, levels: 2,
 			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int, reason string) { A(n, reason) }`, `func C() { B(1, "auto") }`, `A(3, "auto") }`},
 			lines: []string{"Threaded through shop.A, shop.B", "pass what was stated: shop.C; a higher propagate reaches it."}},
@@ -451,15 +449,17 @@ func TestSignatureThreadsLevels(t *testing.T) {
 			lines: []string{"shop.D (annotated @Handler, which may make a framework call it)"}},
 		// The name stated as the first alternative is what the asker said: a call that sees one
 		// passes it (Run its own reason), and that call reads the caller's names, so Run is not
-		// threaded.
-		{name: "the parameter's own name stated first: a call seeing one passes it; the others take the constant and thread", params: []string{"...", `reason string <- reason else "auto"`}, levels: 1,
-			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`, `func Run(reason string) { I.Reserve(2, reason) }`},
-			lines: []string{"shop.Run (the argument there (reason) reads what the call sees, so it is passed as written)"}},
+		// threaded. Only the first alternative decides (the second review of JK-KMJDM): A, whose
+		// call takes the later "auto", is not threaded either.
+		{name: "the parameter's own name stated first: a call seeing one passes it; a later alternative is passed as written, never threaded", params: []string{"...", `reason string <- reason else "auto"`}, levels: 1,
+			want: []string{`func A(n int) { I.Reserve(n, "auto") }`, `func B(n int) { A(n) }`, `func Run(reason string) { I.Reserve(2, reason) }`},
+			lines: []string{"shop.Run (the argument there (reason) reads what the call sees, so it is passed as written)",
+				`shop.A (the argument there ("auto") is a later alternative, passed as written)`}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := chainTree(t, tc.refs...)
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, false, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, said(false), callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

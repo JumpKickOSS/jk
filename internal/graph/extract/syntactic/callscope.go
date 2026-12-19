@@ -313,6 +313,79 @@ func FuncBody(p string, src []byte, decl int) (body Range, lits []Range, ok bool
 	}
 }
 
+// FuncNames is the names the function declared at the name offset decl in the file p holding src
+// writes where a name means a variable, parameter, function or other value in scope: its
+// receiver's, its parameters', its body's (function literals' included), read from the syntax
+// tree, so a string, a regular expression, a comment or JSX text names none and a template's
+// substitutions do. A member's name after a dot or an object key is no such name, nor (in Java,
+// whose methods and fields are not looked up as its variables are) a method's or a field access's.
+// The function's own name is not counted. ok is false when no function is declared there or the
+// language is not read.
+func FuncNames(p string, src []byte, decl int) (names map[string]bool, ok bool) {
+	names = map[string]bool{}
+	switch l := sigLang(p); l {
+	case 0:
+		return nil, false
+	case langGo:
+		fset := token.NewFileSet()
+		f, _ := parser.ParseFile(fset, p, src, goParseMode)
+		if f == nil {
+			return nil, false
+		}
+		tf := fset.File(f.Pos())
+		for _, d := range f.Decls {
+			fd, isFn := d.(*ast.FuncDecl)
+			if !isFn || tf.Offset(fd.Name.Pos()) != decl {
+				continue
+			}
+			sels := map[*ast.Ident]bool{}
+			ast.Inspect(fd, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.SelectorExpr:
+					sels[x.Sel] = true
+				case *ast.Ident:
+					if x != fd.Name && !sels[x] {
+						names[x.Name] = true
+					}
+				}
+				return true
+			})
+			return names, true
+		}
+		return nil, false
+	default:
+		tree, lang, release, err := parseFor(l, src)
+		if err != nil {
+			return nil, false
+		}
+		defer release()
+		r := &tsSig{src: src, lang: lang}
+		n := r.nameAt(tree.RootNode(), decl)
+		if n == nil || n.Parent() == nil {
+			return nil, false
+		}
+		fn := n.Parent()
+		valueKinds := setOf("identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern")
+		stack := []*ts.Node{fn}
+		for len(stack) > 0 {
+			x := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for i := 0; i < x.NamedChildCount(); i++ {
+				c := x.NamedChild(i)
+				stack = append(stack, c)
+				if !valueKinds[r.typ(c)] || same(c, n) {
+					continue
+				}
+				if l == langJava && (same(c, r.field(x, "field")) && r.typ(x) == "field_access" || same(c, r.field(x, "name")) && r.typ(x) == "method_invocation") {
+					continue
+				}
+				names[r.text(c)] = true
+			}
+		}
+		return names, true
+	}
+}
+
 // funcName is the name offset of the function node fn: its own name, or the variable, field or
 // property it is the value of; -1 for an anonymous one.
 func (r *tsSig) funcName(fn *ts.Node) int {

@@ -179,10 +179,9 @@ func Handle(n int) { I.Reserve(n) }
 `, decls: []thDecl{{symHandle, graph.KindFunction, "Handle", "func Handle", ""}},
 			refs:   []thRef{{symHandle, chRes, graph.RelCall, "func Handle", "Reserve", 0}},
 			params: auto, levels: 1,
-			want: []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
-			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).",
-				`Left: 1 function that calls inv.Inv.Reserve still passes "auto" itself; it kept its parameters because nothing in the workspace calls it. To give it the parameter: signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""], uncalled=true)`},
-			lacks: []string{"Threaded through", "Nothing is left"}},
+			want:  []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
+			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).", "Nothing is left"},
+			lacks: []string{"Threaded through", "uncalled="}},
 		// The critical one: an argument reading an old parameter means what the call passed there.
 		// Threaded, B's callers would read their own argument for B's n.
 		{name: "an argument reading an old parameter is passed as written, never threaded",
@@ -269,7 +268,7 @@ func Top() { Plain(2) }
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := threadTree(t, tc.src, tc.decls, tc.refs)
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, false, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, said(false), callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -387,7 +386,7 @@ func B(n int) { A(n) }
 func C() { B(1) }
 `, []thDecl{{thSym("A()"), graph.KindFunction, "A", "func A", ""}, {thSym("B()"), graph.KindFunction, "B", "func B", ""}, {thSym("C()"), graph.KindFunction, "C", "func C", ""}},
 		[]thRef{{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, {thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0}, {thSym("C()"), thSym("B()"), graph.RelCall, "func C", "B", 0}})
-	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, false, callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, said(false), callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,22 +409,21 @@ func C() { B(1) }
 	f = tr2.file("shop/shop.go", shop, graph.Exact)
 	f.Decls = []graph.Decl{{Symbol: thSym("A()"), Kind: graph.KindFunction, Name: "A", Span: span(shop, lineOf(shop, "func A"), "A", 0)}}
 	f.Refs = []graph.Ref{{From: thSym("A()"), To: chRes, Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func A"), "Reserve", 0)}}
-	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, false, callform.MCP)
+	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, said(false), callform.MCP)
 	var ref *refusal
 	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "inv.Inv.Reserve already declares these parameters, and no call passes other arguments") {
 		t.Fatalf("got %v, want nothing to edit", err)
 	}
-	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", "reason"}, noneBuilt, goRules, 1, false, callform.MCP)
+	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", "reason"}, noneBuilt, goRules, 1, said(false), callform.MCP)
 	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "this list states none") && !strings.Contains(ref.msg, "already declares these parameters") {
 		t.Fatalf("got %v, want a list stating no new parameter refused", err)
 	}
 }
 
-// A call asked again on the changed code continues where the code is (the coordinator's C): a
-// function that passes the parameter itself, declaring it (threaded before), is walked through to
-// its own calls, given nothing, and a caller of it that passes what was stated is threaded as the
-// levels and uncalled say; the answer names the functions walked apart from those given it.
-func TestSignatureContinuesThroughWhatWasThreaded(t *testing.T) {
+// No walk-through (the second review of JK-KMJDM): a function that passes the parameter itself,
+// declaring it, made no choice; its call is left as it is and is no reason to thread, so its
+// callers passing "auto" are not threaded through it, whatever the levels.
+func TestSignatureNoWalkThrough(t *testing.T) {
 	inv := strings.Replace(chInvSrc, "Reserve(n int)", "Reserve(n int, reason string)", 1)
 	shop := "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, reason string) { I.Reserve(n, reason) }\n\nfunc B(n int) { A(n, \"auto\") }\n"
 	tr := &tree{t: t, root: t.TempDir()}
@@ -445,25 +443,12 @@ func TestSignatureContinuesThroughWhatWasThreaded(t *testing.T) {
 		{From: thSym("B()"), To: thSym("A()"), Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func B"), "A", 0)},
 	}
 	params := []string{"...", `reason string <- "auto"`}
-	p, err := planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, true, callform.MCP)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := sigApplied(t, tr.root, p)["shop/shop.go"]; !strings.Contains(got, "func B(n int, reason string) { A(n, reason) }") ||
-		!strings.Contains(got, "func A(n int, reason string) { I.Reserve(n, reason) }") {
-		t.Errorf("B not threaded through A:\n%s", got)
-	}
-	out := strings.Join(p.summaryLines(nil), "\n")
-	for _, w := range []string{"Threaded through shop.B: given", "Declaring them already, walked through to their calls: shop.A."} {
-		if !strings.Contains(out, w) {
-			t.Errorf("answer lacks %q:\n%s", w, out)
+	for _, levels := range []int{1, 2} {
+		_, err := planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, levels, said(true), callform.MCP)
+		var ref *refusal
+		if !errors.As(err, &ref) || !strings.Contains(ref.msg, "already declares these parameters, and no call passes other arguments") || strings.Contains(ref.msg, "shop.B") {
+			t.Errorf("%d levels: got %v, want nothing edited and B not reached", levels, err)
 		}
-	}
-	// One level: A is walked, B past the levels asked, named.
-	p, err = planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, true, callform.MCP)
-	var ref *refusal
-	if !errors.As(err, &ref) || !strings.Contains(ref.msg, `the calls in 1 more function that could take it pass what was stated: shop.B; a higher propagate reaches it.`) {
-		t.Fatalf("one level: got %v, %v; want nothing to edit, naming B", p, err)
 	}
 }
 

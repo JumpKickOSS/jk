@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -169,11 +170,16 @@ func TestParseCollections(t *testing.T) {
 		{[]string{"--levels", "Shop.total", "a"}, "1", []string{"Shop.total", "a"}},
 		{[]string{"Shop.total", "--levels=3", "a"}, "3", []string{"Shop.total", "a"}},
 		{[]string{"a", "--levels"}, "1", []string{"a"}},
+		{[]string{"a", "--levels=2", "3"}, "2", []string{"a", "3"}},
 	} {
 		in := mustParse(t, levels, tc.argv...)
 		if v := value(in, "levels"); v != tc.want || !reflect.DeepEqual(in.Positionals(), tc.pos) && len(tc.pos)+len(in.Positionals()) > 0 {
 			t.Errorf("attached %q: %q %q, want %q %q", tc.argv, v, in.Positionals(), tc.want, tc.pos)
 		}
+	}
+	// A number after it is its value or a positional: refused, with the attached spelling.
+	if e := parseErr(t, levels, "a", "--levels", "2"); !strings.Contains(e.Msg, "Try: --levels=2") {
+		t.Errorf("a number after an attached option: %q", e.Msg)
 	}
 }
 

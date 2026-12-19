@@ -1041,7 +1041,7 @@ func (s *Set) signatureTool() mcp.Tool {
 			mcp.P("address", mcp.String()),
 			mcp.P("params", mcp.Strings(signatureParams)),
 			mcp.P("propagate", mcp.BooleanOrInteger("Callers with none to pass take and pass it on, N≥1 levels up (true: 1)")),
-			mcp.P("uncalled", mcp.Boolean("True when every caller should take it (an app's, not a library's)")),
+			mcp.P("uncalled", mcp.Boolean("Callers nothing in the workspace calls take it (true) or keep theirs (false); unset asks")),
 			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
 			mcp.P("dir", mcp.String()),
 		}, "address", "params")}
@@ -1072,7 +1072,7 @@ func (s *Set) signatureTool() mcp.Tool {
 		if err != nil {
 			return RefactorRequest{}, err
 		}
-		return RefactorRequest{Address: address, Params: params, Propagate: levels, Uncalled: c.Flag("uncalled"), Check: c.Flag("check")}, nil
+		return RefactorRequest{Address: address, Params: params, Propagate: levels, Uncalled: c.Tri("uncalled"), Check: c.Flag("check")}, nil
 	})
 }
 

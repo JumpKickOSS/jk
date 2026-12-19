@@ -19,7 +19,8 @@
 //   - A value is never taken from a following token that looks like an option ("-x", "--x");
 //     the error names the spelling that carries it ("--opt=-v", "-m-core").
 //   - An option without a value but with a fallback takes the fallback. An attached one
-//     ("--levels[=<N>]") takes its value only as "--levels=N", never from the next token.
+//     ("--levels[=<N>]") takes its value only as "--levels=N", never from the next token; a number
+//     there is refused, being its value or a positional.
 //
 // Commands and subcommands resolve by exact name, alias, or unique prefix the same way.
 // Verb aliases are an exact rewrite of the command word only and never join prefix matching.

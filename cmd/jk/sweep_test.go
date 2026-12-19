@@ -57,3 +57,17 @@ func TestUsageErrorRecord(t *testing.T) {
 		}
 	}
 }
+
+// A number after --propagate is its levels or a parameter's position: refused before anything is
+// asked, with the spelling that says levels (the second review of JK-KMJDM: "--propagate 2" made
+// 2 a parameter position).
+func TestSignaturePropagateNumberAfterIt(t *testing.T) {
+	h := newHarness(t, nil)
+	code := h.run("code", "signature", "inv.Inv.Reserve", "...", `reason string <- "auto"`, "--propagate", "2", "--no-ansi")
+	if e := h.err.String(); code == 0 || !strings.Contains(e, "Try: --propagate=2") {
+		t.Errorf("exit %d, stderr %q", code, e)
+	}
+	if h.d.dials != 0 {
+		t.Errorf("the daemon was asked")
+	}
+}

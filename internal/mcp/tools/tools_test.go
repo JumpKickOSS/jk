@@ -83,8 +83,11 @@ var (
 	// finished with a second call. Raised to 3,646 the same day by 38 bytes (3,408 to 3,446):
 	// signature's card says to call it before editing the function, then use the parameter; on the
 	// agent bench (tks-r1) all five Java agents edited the body first, were refused because the
-	// workspace no longer built, and undid the edit, two turns in every run (JK-KMJDM).
-	listingCeiling = mcptest.Ceiling{Limit: 3_646, Headroom: 200}
+	// workspace no longer built, and undid the edit, two turns in every run (JK-KMJDM). Raised to
+	// 3,669 the same day by 23 bytes (3,446 to 3,469): uncalled is said up front, true or false,
+	// and a change with such callers not said is refused asking which, so the card says the three
+	// states (the second review of JK-KMJDM ended the two-step flow that left half-done changes).
+	listingCeiling = mcptest.Ceiling{Limit: 3_669, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
@@ -123,8 +126,8 @@ var (
 	// Raised to 16,024 on 2026-12-19 by the same 105 bytes of signature's uncalled (15,519 to
 	// 15,624 bytes), for the reason given at listingCeiling, and to 16,031 by its 7 more (15,631),
 	// and to 16,069 by the 38 bytes of "before editing" on signature's card (15,669), for the reason
-	// given at listingCeiling.
-	everyTool = mcptest.Ceiling{Limit: 16_069, Headroom: 400}
+	// given at listingCeiling, and to 16,092 by the 23 of uncalled's three states (15,692).
+	everyTool = mcptest.Ceiling{Limit: 16_092, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -718,13 +721,18 @@ func TestRefactorPassesThrough(t *testing.T) {
 			t.Errorf("signature propagate %v: %d levels, want %d", tc.v, got, tc.want)
 		}
 	}
-	// uncalled reaches the engine as asked; whether propagate came with it is the engine's to say.
-	for _, v := range []bool{true, false} {
+	// uncalled reaches the engine as asked, or as not said (nil, which the engine may ask about);
+	// whether propagate came with it is the engine's to say.
+	for _, v := range []any{true, false, nil} {
 		n := len(f.reqs)
-		if res := c.Tool("signature", map[string]any{"address": "Shop.total", "params": []any{"..."}, "propagate": true, "uncalled": v, "dir": r.dir}); res.IsError || len(f.reqs) != n+1 {
+		args := map[string]any{"address": "Shop.total", "params": []any{"..."}, "propagate": true, "dir": r.dir}
+		if v != nil {
+			args["uncalled"] = v
+		}
+		if res := c.Tool("signature", args); res.IsError || len(f.reqs) != n+1 {
 			t.Fatalf("signature uncalled %v: %+v", v, res)
 		}
-		if got := f.reqs[n].Uncalled; got != v {
+		if got := f.reqs[n].Uncalled; v == nil && got != nil || v != nil && (got == nil || *got != v.(bool)) {
 			t.Errorf("signature uncalled %v: got %v", v, got)
 		}
 	}

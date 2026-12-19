@@ -176,26 +176,28 @@ func (f Form) Signature(address string, params []string) string {
 	return "signature(address=" + strconv.Quote(address) + ", params=[" + strings.Join(qs, ", ") + "])"
 }
 
-// Uncalled is the signature option that threads a new parameter through the functions nothing in
-// the workspace calls too (an application's, whose callers are all in it); alone, one level up.
-func (f Form) Uncalled() string {
+// Uncalled is the signature option that says whether the functions nothing in the workspace calls
+// take a new parameter threaded up the callers too (on; alone, one level up) or keep their
+// parameters.
+func (f Form) Uncalled(on bool) string {
 	if f == CLI {
-		return "--uncalled"
+		return map[bool]string{true: "--uncalled", false: "--uncalled=false"}[on]
 	}
-	return "uncalled=true"
+	return "uncalled=" + strconv.FormatBool(on)
 }
 
 // SignatureThreaded is Signature that also threads the new parameters levels up the callers
-// (Propagate), through the functions nothing in the workspace calls too when uncalled (which
-// alone is one level); with levels 0 and not uncalled, Signature.
-func (f Form) SignatureThreaded(address string, params []string, levels int, uncalled bool) string {
+// (Propagate), with uncalled when said (true alone is one level); with levels 0 and uncalled not
+// said, Signature.
+func (f Form) SignatureThreaded(address string, params []string, levels int, uncalled *bool) string {
 	call := f.Signature(address, params)
 	var opts []string
-	if levels > 1 || levels == 1 && !uncalled {
+	on := uncalled != nil && *uncalled
+	if levels > 1 || levels == 1 && !on {
 		opts = append(opts, f.Propagate(levels))
 	}
-	if uncalled {
-		opts = append(opts, f.Uncalled())
+	if uncalled != nil && (on || levels > 0) {
+		opts = append(opts, f.Uncalled(*uncalled))
 	}
 	if len(opts) == 0 {
 		return call

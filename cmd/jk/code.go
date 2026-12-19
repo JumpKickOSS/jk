@@ -66,7 +66,6 @@ func (c *client) codeCommand() *args.Command {
 		Params: []args.Param{{Name: "address", Help: "What to rename", Arity: args.One}, {Name: "to", Help: "Its new name (a file's: its new path)", Arity: args.One}},
 		Options: []args.Opt{
 			args.Value("<IDS>", "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all", "--also"),
-			args.Flag("Thread it through the functions nothing in the workspace calls too, one level without --propagate (an application's, never a library's)", "--uncalled"),
 			args.Flag("Also run the tests that use it after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
@@ -109,11 +108,15 @@ func (c *client) codeCommand() *args.Command {
 				}
 				return ""
 			}),
-			args.Flag("Thread it through the functions nothing in the workspace calls too, one level without --propagate (an application's, never a library's)", "--uncalled"),
+			args.Flag("Callers nothing in the workspace calls take it too (--uncalled), or keep their parameters (--uncalled=false); not given, a change with such callers asks. Alone: one level", "--uncalled"),
 			args.Flag("Also run the tests that use it after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
-			return c.cmdCodeTool(ctx, inv, "Signature", "signature", map[string]any{"address": p[0], "params": p[1:], "propagate": propagateArg(inv), "uncalled": inv.IsSet("uncalled"), "check": inv.IsSet("check")})
+			in := map[string]any{"address": p[0], "params": p[1:], "propagate": propagateArg(inv), "check": inv.IsSet("check")}
+			if on, given := inv.Flag("uncalled"); given {
+				in["uncalled"] = on
+			}
+			return c.cmdCodeTool(ctx, inv, "Signature", "signature", in)
 		},
 	}
 	extract := &args.Command{

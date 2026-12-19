@@ -323,6 +323,9 @@ var RefactorRules = &protocol.RefactorRules{
 	Entry:      []string{"main", "init", "Test*", "Benchmark*", "Example*", "Fuzz*"},
 	Comments:   []string{"//"},
 	Signatures: true,
+	// A method satisfies an interface by name and signature; the facts link it only to the
+	// interfaces of its package, its direct imports and the workspace (gograph's relations).
+	ImplicitInterfaces: true,
 	// A new context parameter's caller with no context to pass: context.TODO() is the standard
 	// library's value for a function not yet extended to accept one.
 	Placeholders: []protocol.RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}},

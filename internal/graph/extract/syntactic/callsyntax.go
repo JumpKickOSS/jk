@@ -248,8 +248,13 @@ func ArgExpr(p, text string) (bool, error) {
 		if err != nil {
 			return false, nil
 		}
+		// The one argument of the call of f, which ends the text: "x)(y" is f(x) called with y.
 		c, ok := e.(*ast.CallExpr)
-		return ok && len(c.Args) == 1, nil
+		if !ok {
+			return false, nil
+		}
+		f, named := c.Fun.(*ast.Ident)
+		return named && f.Name == "f" && len(c.Args) == 1, nil
 	case langJava:
 		return argOfCall(l, "class A { void m() { f(", text, "); } }\n")
 	default:
@@ -278,13 +283,16 @@ func argOfCall(l language, head, text, tail string) (bool, error) {
 	if args == nil {
 		return false, nil
 	}
+	// One argument, spanning the text whole: "a); g(b" is f(a) and another statement.
+	var arg *ts.Node
 	n := 0
 	for i := 0; i < args.NamedChildCount(); i++ {
-		if !strings.Contains(r.typ(args.NamedChild(i)), "comment") {
+		if c := args.NamedChild(i); !strings.Contains(r.typ(c), "comment") {
+			arg = c
 			n++
 		}
 	}
-	return n == 1, nil
+	return n == 1 && int(arg.StartByte()) == len(head) && int(arg.EndByte()) == len(head)+len(text), nil
 }
 
 // paramNameRE is a parameter's name in every language the declaration forms below are of.

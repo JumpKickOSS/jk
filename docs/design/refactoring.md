@@ -181,22 +181,38 @@ from the design below:
 
   `propagate` threads the parameter up, levels deep (`true` or `1` the direct callers, a number
   that many levels; a string, `0` or a negative is refused; CLI `--propagate` alone is one level,
-  `--propagate=N` N). A function around a call is given the new parameter (same item, `"..."` for
-  its own parameters), and that call passes it, only when what the call would pass means the same
-  in every caller: a constant (`"auto"`, no name but the language's globals) or the pack's
-  placeholder. An argument that reads an old parameter or any name the call sees (`twice int <-
+  `--propagate=N` N; a number after a detached `--propagate` is refused with the attached form, as
+  it reads as a level and as a parameter's position both). A function around a call that passed
+  nothing for the parameter is given it (same item, `"..."` for its own parameters), and that call
+  passes it, only when what the call would pass means the same in every caller: the first
+  alternative stated, a constant (`"auto"`, no name but the language's globals), or the pack's
+  placeholder. A later alternative (`"a" else "b"`, a call taking `"b"`) never makes a function
+  threaded: it is passed as written, the function named. A function given the parameter passes it
+  only in its calls of the functions this change edits, never into another callee's parameter of
+  the name. An argument that reads an old parameter or any name the call sees (`twice int <-
   n*2`, `<- ctx else c`) is passed as written, exactly as without `propagate`, and its function
   keeps its parameters: threaded, its callers would read their own names for it. The new
   parameter's name is the argument only in a function this call threaded; elsewhere a `reason`
   in scope (a package variable, a local, a parameter of the name) is not taken for it, and a
   function that already declares or reads the name is not given it (it would shadow or capture),
-  named. Kept too, each named with why in the first answer (never capped): a function nothing in
-  the workspace calls (its callers are outside: an exported function, a runtime's method by
-  name) unless the asker says `uncalled` (MCP `uncalled=true`, CLI `--uncalled`; alone it is
-  `propagate` one level): only the asker knows whether the workspace is an application, whose public
-  functions nobody outside compiles against (thread them), or a library (keep them); with it they
-  are threaded, inner calls included, and named under "Callers outside the workspace must now
-  pass the new parameters to …". Kept whatever is asked: one whose family has a member outside
+  named: what a function names is read from its syntax tree (`syntactic.FuncNames`: its receiver,
+  parameters and body; a string, regular expression, comment or JSX text names nothing, a
+  template's substitution and an object's shorthand do; a member after a dot does not), and the
+  proof holds the uses, in the files edited, of every declaration named as a new parameter, so a
+  module variable whose read the parameter took over fails it. Kept too, each named with why in
+  the first answer (never capped): a function nothing in the workspace calls (its callers are
+  outside: an exported function, a runtime's method by name), as the asker says up front with
+  `uncalled`: `true` (MCP `uncalled=true`, CLI `--uncalled`; alone it is `propagate` one level)
+  threads them, inner calls included, named under "Nothing in the workspace calls these N; they
+  now take … Code outside the workspace, or a framework that calls them by reflection or by name,
+  must pass it: …"; `false` (`--uncalled=false`) keeps them, passing what was stated. Not said,
+  a change that reaches any is refused before any edit, asking: their count, the first names and
+  the two calls; one that reaches none runs. Only the asker knows whether the workspace is an
+  application or a library, and a question costs a turn where a half-done change cost several.
+  Kept whatever is asked: a method nothing in the workspace calls in a language whose types
+  implement interfaces without naming them (the pack's `implicitInterfaces`: Go, whose facts link
+  a method only to the interfaces of its package, its direct imports and the workspace), which
+  may implement one the facts do not hold; one whose family has a member outside
   the workspace (an override of a library interface; a family threads only when every member is
   in it, all changed together), an entry
   point by the pack's `Entry` patterns (main, init, Test*) or an annotation from outside the
@@ -212,14 +228,14 @@ from the design below:
   change past it is better asked in parts, each proven; past it nothing is edited and the
   refusal gives the counts and the call with the levels that fit. Each round honours a cancel.
   A list that states no new parameter (a declaration with what calls pass) is refused with
-  propagate, offering the call without it. A parameter the list states as new that the function
-  declares already, by that name and type at that place (a hand edit made first, or the same call
-  asked again), is taken as done: the declaration is kept, a call passing nothing or what was
-  stated is given what was stated, and it is threaded as a new one; a function passing the
-  parameter itself and declaring it (threaded before) is walked through to its own calls, named
-  apart ("Declaring them already, walked through"). The same name with another type or at another
-  place is refused before any edit, saying which (unless the argument reads the old parameter,
-  which redeclares it). So the same call continues where the code is. A workspace that does not
+  propagate, offering the call without it. A parameter the list states as new that the target
+  declares already, by that name and type at that place (a hand edit made first), keeps its
+  declaration, and the target is not said changed; a call passing nothing there is given what was
+  stated, and threading proceeds from those calls only; a call passing anything is left exactly as
+  it is and is no reason to thread (nothing is inferred from an argument's text about what an
+  earlier call did). The same call asked again therefore edits nothing. The same name with another
+  type or at another place is refused before any edit, saying which (unless the argument reads the
+  old parameter, which redeclares it). A workspace that does not
   compile (a parameter read in a body before it is declared, calls lacking one declared by hand)
   gives no exact facts to plan from, so that refusal stays, naming this route and the call. What
   lies past the levels asked is neither kept nor threaded: its calls pass what was stated, as
@@ -236,14 +252,10 @@ from the design below:
   how many functions still pass what was stated (the value itself, such as `"auto"`), why they
   kept their parameters, and what would change that, if anything can (an edit by hand for one
   passing its own value, a rename for one already using the name; nothing for a runner's or an
-  outside override's); the uncalled ones last, where they were kept without `uncalled`, with the
-  call that gives them the parameter: the first call again with `uncalled`, whatever their
-  number. No hedge: the asker decides from the state. The card and the `code` skill page say to
+  outside override's), with no call. The uncalled ones kept as `uncalled=false` asked are not
+  left. A refusal keeps the list of the functions kept. The card and the `code` skill page say to
   change the parameters before editing the body, then use them: a body edited first does not
-  build, and a workspace that does not build gives no exact facts. With `propagate`, a function given a new parameter passes it
-  on where its body passed the stated constant to a parameter of that name and type of a function
-  the change does not edit, so a function asked afterwards is threaded as propagate would have
-  threaded it.
+  build, and a workspace that does not build gives no exact facts.
   The answer names every function threaded and kept and every edited file (grouped by
   directory past a screen); on the agent bench's ladder every direct caller of
   `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call. A function given the

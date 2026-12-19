@@ -64,7 +64,7 @@ func TestSignatureThreadingBounds(t *testing.T) {
 	params := []string{"...", `reason string <- "auto"`}
 	t.Run("past the bound", func(t *testing.T) {
 		tr, g := wideTree(t, maxThreaded+1, false, 100)
-		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, false, callform.MCP)
+		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, said(false), callform.MCP)
 		want := fmt.Sprintf("propagate=true threads the new parameter through more than the %d functions one call does: 0 through 0 levels, %d more at level 1.", maxThreaded, maxThreaded+1)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("got %v, want %q", err, want)
@@ -74,13 +74,13 @@ func TestSignatureThreadingBounds(t *testing.T) {
 		tr, g := wideTree(t, 3, true, 1)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if _, err := planThreaded(ctx, g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 5, false, callform.MCP); !errors.Is(err, context.Canceled) {
+		if _, err := planThreaded(ctx, g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 5, said(false), callform.MCP); !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v, want context.Canceled", err)
 		}
 	})
 	t.Run("every fact of a 90-file change is named", func(t *testing.T) {
 		tr, g := wideTree(t, 90, false, 90)
-		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, false, callform.MCP)
+		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, said(false), callform.MCP)
 		if err != nil {
 			t.Fatal(err)
 		}

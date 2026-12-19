@@ -155,18 +155,18 @@ func (l uncalledLang) tree(t *testing.T, declared, passed bool) (*tree, *graph.G
 	return tr, tr.graph()
 }
 
-// The uncalled opt-in (the review of JK-KMJDM): the asker, who knows whether the workspace is an
-// application (its public functions called by nothing outside it) or a library, threads the
-// functions nothing in the workspace calls too, inner calls included, and the answer names them
-// as ones whose outside callers must now pass the parameter; an override of a library's method
-// and a framework's function are kept whatever is asked. Without it they are kept, and the answer
-// ends Left: with the call that gives them the parameter on the changed code, which applies.
+// The functions nothing in the workspace calls are the asker's to decide, before any edit (the
+// second review of JK-KMJDM): uncalled true threads them too, inner calls included, and the answer
+// names them as ones code outside must now pass the parameter to; false keeps them, passing what
+// was stated; not said, where there are any, the change is refused untouched, asking, with both
+// calls. An override of a library's method and a framework's function are kept whatever is asked.
 func TestSignatureUncalled(t *testing.T) {
 	quoted := regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 	for _, l := range uncalledLangs {
-		t.Run(l.name+": uncalled threads an uncalled public function and its inner call; an override and a framework's are kept", func(t *testing.T) {
+		openAddr := map[string]string{"go": "shop.Open", "ts": "src.shop.open", "java": "p.Shop.open(int)"}[l.name]
+		t.Run(l.name+": true threads an uncalled public function and its inner call; an override and a framework's are kept", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
-			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, true, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(true), callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +183,8 @@ func TestSignatureUncalled(t *testing.T) {
 				}
 			}
 			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
-			for _, w := range []string{"Callers outside the workspace must now pass the new parameters to ", "(uncalled=true)", "Kept their parameters", "overrides or implements", "annotated @Get"} {
+			for _, w := range []string{"Nothing in the workspace calls this one; it now takes reason. Code outside the workspace, or a framework that calls it by reflection or by name, must pass it: " + openAddr + ".",
+				"Kept their parameters", "overrides or implements", "annotated @Get"} {
 				if !strings.Contains(out, w) {
 					t.Errorf("answer lacks %q:\n%s", w, out)
 				}
@@ -192,42 +193,55 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("answer does not end with what is left:\n%s", out)
 			}
 		})
-		t.Run(l.name+": without it the uncalled one is kept; Left: gives this call again with uncalled, which continues on the changed code", func(t *testing.T) {
+		t.Run(l.name+": false keeps the uncalled one, passing what was stated, and leaves it out of Left:", func(t *testing.T) {
+			tr, g := l.tree(t, false, false)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(false), callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sigApplied(t, tr.root, p)[l.shopPath]; strings.Contains(got, l.opened) || strings.Count(got, `"auto")`) != 3 {
+				t.Errorf("open threaded, or a call without the stated value:\n%s", got)
+			}
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			if !strings.Contains(out, openAddr+" (nothing in the workspace calls it)") || strings.Contains(out, "uncalled=") || strings.Count(out, "1 function that calls ") != 2 {
+				t.Errorf("answer does not name open kept, or offers a call, or leaves it:\n%s", out)
+			}
+		})
+		t.Run(l.name+": not said, refused untouched, asking, with two calls that apply", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
 			params := []string{"...", l.param}
-			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 1, false, callform.MCP)
-			if err != nil {
-				t.Fatal(err)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 1, nil, callform.MCP)
+			var ref *refusal
+			if p != nil || !errors.As(err, &ref) || !strings.HasPrefix(ref.msg, "Nothing was edited: 1 function that would take the new parameter has no caller in the workspace ("+openAddr+"). Say whether it takes it too:") ||
+				!strings.Contains(ref.msg, "It takes the parameter; whatever calls it from outside the workspace must pass it.") || !strings.Contains(ref.msg, `It keeps its parameters and passes "auto" itself.`) {
+				t.Fatalf("got %v", err)
 			}
-			if got := sigApplied(t, tr.root, p)[l.shopPath]; strings.Contains(got, l.opened) {
-				t.Errorf("open threaded without uncalled:\n%s", got)
+			for _, on := range []bool{true, false} {
+				try := callform.MCP.SignatureThreaded(l.reserve, params, 1, said(on))
+				if !strings.Contains(ref.msg, "Try: "+try+"\n") {
+					t.Errorf("lacks Try: %s:\n%s", try, ref.msg)
+				}
+				var got []string
+				for _, q := range quoted.FindAllString(try[strings.Index(try, "params="):], -1) {
+					s, _ := strconv.Unquote(q)
+					got = append(got, s)
+				}
+				if _, err := planThreaded(context.Background(), g, tr.root, l.reserve, got, noneBuilt, l.rules, 1, said(on), callform.MCP); err != nil {
+					t.Errorf("%s does not apply: %v", try, err)
+				}
 			}
-			out := p.done()
-			want := `still passes "auto" itself; it kept its parameters because nothing in the workspace calls it. To give it the parameter: ` + callform.MCP.SignatureThreaded(l.reserve, params, 1, true) + "."
-			if !strings.HasPrefix(out, "Left: 1 function that calls ") || !strings.Contains(out, want) {
-				t.Fatalf("no Left: line offering %q:\n%s", want, out)
-			}
-			// That call (uncalled alone: one level), asked on the changed code: reserve declares
-			// the parameter as done, open takes it and passes it; write and handle keep "auto".
-			tr2, g2 := l.tree(t, true, true)
-			p2, err := planThreaded(context.Background(), g2, tr2.root, l.reserve, params, noneBuilt, l.rules, 0, true, callform.MCP)
-			if err != nil {
-				t.Fatal(err)
-			}
-			applied := sigApplied(t, tr2.root, p2)
-			if got := applied[l.shopPath]; !strings.Contains(got, l.openedOn) || strings.Count(got, `"auto")`) != 2 {
-				t.Errorf("the call again did not thread open alone:\n%s", got)
-			}
-			if _, edited := applied[l.invPath]; edited {
-				t.Errorf("the declaration, done, was edited:\n%s", applied[l.invPath])
-			}
-			if out := strings.Join(p2.summaryLines(nil), "\n"); !strings.Contains(out, "Callers outside the workspace must now pass the new parameters to ") {
-				t.Errorf("answer lacks the opted-in heading:\n%s", out)
+		})
+		t.Run(l.name+": the same call on the code it left: nothing edited", func(t *testing.T) {
+			tr, g := l.tree(t, true, true)
+			_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(false), callform.MCP)
+			var ref *refusal
+			if !errors.As(err, &ref) || !strings.Contains(ref.msg, "already declares these parameters, and no call passes other arguments") {
+				t.Errorf("got %v", err)
 			}
 		})
 		t.Run(l.name+": uncalled alone threads one level", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
-			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 0, true, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 0, said(true), callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -237,7 +251,7 @@ func TestSignatureUncalled(t *testing.T) {
 		})
 		t.Run(l.name+": a declaration edited by hand first, then the call: the calls lacking it are given it and threaded", func(t *testing.T) {
 			tr, g := l.tree(t, true, false)
-			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, true, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(true), callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -249,8 +263,9 @@ func TestSignatureUncalled(t *testing.T) {
 			if _, edited := applied[l.invPath]; edited {
 				t.Errorf("the declaration, done, was edited:\n%s", applied[l.invPath])
 			}
-			if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, l.reserve+" declares reason already: kept as declared") {
-				t.Errorf("answer does not say the declaration was there:\n%s", out)
+			out := strings.Join(p.summaryLines(nil), "\n")
+			if !strings.Contains(out, l.reserve+" declares reason already: kept as declared") || strings.Contains(out, "parameters of "+l.reserve+" to") {
+				t.Errorf("answer does not say the declaration was there, or names it changed:\n%s", out)
 			}
 		})
 		t.Run(l.name+": declared with another type or at another place: refused untouched, saying which", func(t *testing.T) {
@@ -262,7 +277,7 @@ func TestSignatureUncalled(t *testing.T) {
 				{[]string{"...", l.retyped}, "declares reason already, as `"},
 				{[]string{l.param, "..."}, "declares reason already, as parameter 2, where the list puts it 1"},
 			} {
-				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, tc.params, noneBuilt, l.rules, 1, false, callform.MCP)
+				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, tc.params, noneBuilt, l.rules, 1, said(false), callform.MCP)
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.want) {
 					t.Errorf("%v: got %v, want a refusal with %q", tc.params, err, tc.want)
@@ -271,7 +286,7 @@ func TestSignatureUncalled(t *testing.T) {
 		})
 		t.Run(l.name+": an elision for an old parameter keeps what the calls passed, said", func(t *testing.T) {
 			tr, g := l.tree(t, false, false)
-			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{l.n + " <- " + l.elision, l.param}, noneBuilt, l.rules, 0, false, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{l.n + " <- " + l.elision, l.param}, noneBuilt, l.rules, 0, said(false), callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -291,7 +306,7 @@ func TestSignatureUncalled(t *testing.T) {
 				{l.elision, "is a new parameter, so " + strconv.Quote(l.elision) + " stands for nothing its calls passed"},
 				{`"auto" +`, "does not read as one expression"},
 			} {
-				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", decl + " <- " + tc.arg}, noneBuilt, l.rules, 0, false, callform.MCP)
+				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", decl + " <- " + tc.arg}, noneBuilt, l.rules, 0, said(false), callform.MCP)
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.want) || !strings.Contains(ref.msg, "Try: ") {
 					t.Fatalf("%s: got %v, want a refusal with %q and a Try:", tc.arg, err, tc.want)
@@ -302,7 +317,7 @@ func TestSignatureUncalled(t *testing.T) {
 					s, _ := strconv.Unquote(q)
 					params = append(params, s)
 				}
-				if _, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 0, false, callform.MCP); err != nil {
+				if _, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 0, said(false), callform.MCP); err != nil {
 					t.Errorf("%s: the Try: does not apply: %v", try, err)
 				}
 			}
@@ -310,7 +325,7 @@ func TestSignatureUncalled(t *testing.T) {
 	}
 	t.Run("nothing kept: Nothing is left", func(t *testing.T) {
 		tr, g := chainTree(t)
-		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 0, false, callform.MCP)
+		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 0, said(false), callform.MCP)
 		if err != nil {
 			t.Fatal(err)
 		}
