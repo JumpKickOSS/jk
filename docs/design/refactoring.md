@@ -205,12 +205,14 @@ from the design below:
   callers one level up plan in 0.1 s, a chain 500 deep in 4 s, 1,000 deep in 15 s), and a
   change past it is better asked in parts, each proven; past it nothing is edited and the
   refusal gives the counts and the call with the levels that fit. Each round honours a cancel.
-  What lies past the levels asked is neither kept nor threaded: its calls pass what was stated,
-  as asked, and only those that could take the parameter are named, with the call that threads
-  them. An answer that kept a function or stopped at the levels asked ends `Left:`, never `Nothing is
+  Only a new parameter is threaded: a list that adds none (the function declares each one it
+  names, as after a hand edit) is refused with propagate, offering the call without it. What lies
+  past the levels asked is neither kept nor threaded: its calls pass what was stated, as asked,
+  and only those that could take the parameter are named, with the call that threads them, never
+  as what is left. An answer that kept a function ends `Left:`, never `Nothing is
   left`: how many still pass what was stated, of which kinds, that the parameter reaches neither
   them nor their callers, and the call that gives it them on the changed code where one does (the
-  uncalled ones without `uncalled`; those past the levels). That call names them by address:
+  uncalled ones without `uncalled`). That call names them by address:
   asking the first call again does not, as its function now declares the parameter, so the old
   name would read as a parameter reshaped. With `propagate`, a function given a new parameter
   passes it on where its body passed the stated constant to a parameter of that name and type of

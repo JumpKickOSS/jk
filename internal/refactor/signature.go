@@ -405,6 +405,10 @@ func planThreaded(ctx context.Context, g *graph.Graph, root, address string, par
 		if levels <= 0 {
 			return p, nil
 		}
+		if level == 0 && len(p.newNames()) == 0 {
+			return nil, refuse("Nothing was edited: %s gives the callers a new parameter, and this list adds none: %s declares each one it names already. Asked without it, each call passes what is stated for them.\nTry: %s",
+				form.Propagate(levels), p.address, form.Signature(address, params))
+		}
 		next, more, open := p.frontier(pc, skip)
 		if level == levels {
 			// Past the levels asked: what the callers there would do is not this call's to keep
@@ -451,6 +455,9 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 		}
 		if c.fixed == literalWhy {
 			continue // keeps the placeholder whatever the function does
+		}
+		if p.targets[c.t].items[c.item].from >= 0 {
+			continue // an old parameter's argument: what its calls pass, nothing to thread
 		}
 		if _, ok := byEncl[c.encl]; !ok {
 			order = append(order, c.encl)
@@ -1560,8 +1567,9 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	}
 	out = append(out, p.choiceLines()...)
 	if len(p.beyond) > 0 {
-		out = append(out, fmt.Sprintf("Threaded %d level%s up (%s): the calls in %d more function%s that could take it pass what was stated: %s.",
-			p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", ")))
+		out = append(out, fmt.Sprintf("Threaded %d level%s up (%s), as asked: the calls in %d more function%s that could take it pass what was stated: %s (to thread %s as well, on the changed code: %s).",
+			p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", "),
+			map[bool]string{true: "it", false: "them"}[len(p.beyond) == 1], p.form.SignatureThreaded(strings.Join(p.beyond, ", "), threadParams(p.asked), 1, p.uncalled)))
 	}
 	out = append(out, p.importLines()...)
 	if len(p.generated) > 0 {
@@ -1603,12 +1611,13 @@ func (p *sigPlan) done() string {
 	return "Left: " + strings.Join(left, "; ") + "." + unsearched
 }
 
-// leftThreading is what propagate did not reach: the functions it kept, by kind, which pass what
-// was stated where they call the change's functions, and those past the levels asked, with the
-// call that gives them the new parameters on the changed code where one does; "" for none.
-// Asking the first call again does not: its function declares the parameter now.
+// leftThreading is what propagate did not reach within the levels asked: the functions it kept,
+// by kind, which pass what was stated where they call the change's functions, with the call that
+// gives them the new parameters on the changed code where one does; "" for none. Asking the first
+// call again does not: its function declares the parameter now. Those past the levels asked are
+// not left: their calls pass what was stated, as asked.
 func (p *sigPlan) leftThreading() string {
-	if len(p.kept) == 0 && len(p.beyond) == 0 {
+	if len(p.kept) == 0 {
 		return ""
 	}
 	tp := threadParams(p.asked)
@@ -1648,10 +1657,6 @@ func (p *sigPlan) leftThreading() string {
 				len(open), p.form.SignatureThreaded(strings.Join(open, ", "), tp, 1, false))
 		}
 		parts = append(parts, line)
-	}
-	if len(p.beyond) > 0 {
-		parts = append(parts, fmt.Sprintf("the %d function%s past the levels asked, given it and threaded on by %s",
-			len(p.beyond), plural(len(p.beyond)), p.form.SignatureThreaded(strings.Join(p.beyond, ", "), tp, 1, p.uncalled)))
 	}
 	return strings.Join(parts, "; ")
 }

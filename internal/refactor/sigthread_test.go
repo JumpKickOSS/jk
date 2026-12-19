@@ -364,3 +364,53 @@ func TestSignatureTryApplies(t *testing.T) {
 		})
 	}
 }
+
+// The bench (tks-ab2): an agent added the parameter to the function by hand, then asked for it
+// with propagate. The list names an old parameter: nothing is new to thread, so propagate is
+// refused, offering the call without it, rather than giving callers a parameter their calls
+// never pass on. And the callers past the levels asked are reached as asked: the answer names
+// them with the call that threads them, never as what is left.
+func TestSignatureThreadsOnlyNewParameters(t *testing.T) {
+	tr, g := threadTree(t, `package shop
+
+import "m/inv"
+
+var I inv.Inv
+
+func A(n int) { I.Reserve(n) }
+
+func B(n int) { A(n) }
+
+func C() { B(1) }
+`, []thDecl{{thSym("A()"), graph.KindFunction, "A", "func A", ""}, {thSym("B()"), graph.KindFunction, "B", "func B", ""}, {thSym("C()"), graph.KindFunction, "C", "func C", ""}},
+		[]thRef{{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, {thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0}, {thSym("C()"), thSym("B()"), graph.RelCall, "func C", "B", 0}})
+	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, false, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := p.done(); !strings.HasPrefix(out, "Nothing is left in the workspace") {
+		t.Errorf("past the levels asked is not left: %s", out)
+	}
+	if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, `as asked: the calls in 1 more function that could take it pass what was stated: shop.B (to thread it as well, on the changed code: signature(address="shop.B"`) {
+		t.Errorf("past the levels asked not named with its call:\n%s", out)
+	}
+
+	old := strings.Replace(chInvSrc, "Reserve(n int)", "Reserve(n int, reason string)", 1)
+	tr2 := &tree{t: t, root: t.TempDir()}
+	tr2.file("go.mod", "module m\n\ngo 1.22\n", graph.Exact)
+	f := tr2.file("inv/inv.go", old, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: chInv, Kind: graph.KindType, Name: "Inv", Span: span(old, lineOf(old, "type Inv"), "Inv", 0)},
+		{Symbol: chRes, Kind: graph.KindMethod, Name: "Reserve", Parent: chInv, Span: span(old, lineOf(old, "Reserve("), "Reserve", 0)},
+	}
+	shop := "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n, \"x\") }\n"
+	f = tr2.file("shop/shop.go", shop, graph.Exact)
+	f.Decls = []graph.Decl{{Symbol: thSym("A()"), Kind: graph.KindFunction, Name: "A", Span: span(shop, lineOf(shop, "func A"), "A", 0)}}
+	f.Refs = []graph.Ref{{From: thSym("A()"), To: chRes, Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func A"), "Reserve", 0)}}
+	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, false, callform.MCP)
+	var ref *refusal
+	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "this list adds none: inv.Inv.Reserve declares each one it names already") ||
+		!strings.Contains(ref.msg, `Try: signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""])`) {
+		t.Fatalf("got %v, want propagate refused for a list adding nothing", err)
+	}
+}
