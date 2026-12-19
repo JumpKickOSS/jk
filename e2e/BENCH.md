@@ -15569,3 +15569,130 @@ transcripts, all answers of a cell's jk-full runs, including the short ones): si
   rate below roughly 25%.
 - The after series measured 398e0eae, not the merged tip; `tkr-sig` is the only measurement of the
   review fixes and has no plain arm.
+
+## Series r79-knobs: cheap knobs for the two costs r78 left, ka and kb variants, kf final (2026-12-19)
+
+Why: r78 left two costs. The signature cells only tie plain on turns (`usages` is called before
+`signature` and never used; the first `signature` call is often refused with a question), and
+go1-edit-ask-bonus has +19% tokens against plain from the fixed context of jk's tool list. This
+series tries the cheap knobs (wording of cards and AGENTS.md, the default tool list) before any
+change to behaviour.
+
+Host: the 24-thread Linux desktop of r77, one run at a time, Sonnet (claude-sonnet-5-5, effort
+medium), fresh jk home, prep and warm first. The variant series (`ka-*`, `kb-*`) are jk-full only,
+5 runs per cell, variants interleaved run by run, each variant's `jk` binary swapped in before its
+run, built from **113f9be5** plus its change. `kf-*` is plain and jk-full interleaved, **113f9be5**
+plus the one change kept (the AGENTS.md comment, committed as **9642ad72**); move and edit cells 5
+runs per arm, signature cells 10. Rows: `e2e/agentbench/ts/results/r79-knobs-<series>.rows.jsonl`,
+copied from the series' `rows.jsonl` (no rows file had to be built from `row.json` files; the
+counts match the run directories). The variants' source edits were not kept: what each changed is
+as the measuring worker reported it, checked against the tool lists in the transcripts and the
+size of the first request.
+
+### Cost A: `usages` before `signature`, and the refused first call
+
+Recomputed from the transcripts of the 50 `ka` runs (5 variants, 2 cells, 5 runs; `ka-a0` is the
+unchanged build):
+- `usages` came before `signature` in 42 of 50 runs, and in 41 of them it was sent in the same
+  request as the agent's first Read, so it costs its answer's tokens and no turn. In the 20 `kf-sig`
+  runs it was 19 and 18.
+- The first `signature` call was refused with the `uncalled` question ("N functions that would
+  take the new parameter have no caller in the workspace") in 33 of the 50 runs, and in 14 of the
+  20 `kf-sig` runs. In every one of those 47 the agent made a second `signature` call: one turn
+  each. The other first-call refusals (3 workspace not building, 2 no value to pass, 1 name not declared) are not counted.
+
+| series | what it changed | first request, ts500 | cell | passed | turns | tokens in | usages first |
+|---|---|---|---|---|---|---|---|
+| ka-a0 | nothing (control) | 9,355 | ts500 | 5/5 | 7 [6-9] | 90k [73k-114k] | 5/5 |
+|  |  | 9,592 | java500 | 5/5 | 9 [8-14] | 94k [93k-149k] | 5/5 |
+| ka-a1 | the `usages` card adds "not before rename or signature, which find every use themselves" | +16 | ts500 | 5/5 | 8 [7-14] | 103k [84k-154k] | 5/5 |
+|  |  | +15 | java500 | 5/5 | 9 [8-11] | 95k [77k-143k] | 4/5 |
+| ka-a2 | the `signature` card leads with "Finds every caller itself and edits each call" | +12 | ts500 | 5/5 | 8 [7-8] | 110k [84k-122k] | 4/5 |
+|  |  | +12 | java500 | 5/5 | 9 [7-12] | 121k [84k-176k] | 5/5 |
+| ka-a3 | both of the two above | +28 | ts500 | 5/5 | 8 [7-10] | 92k [75k-146k] | 4/5 |
+|  |  | +26 | java500 | 5/5 | 8 [7-11] | 102k [97k-148k] | 4/5 |
+| ka-a4 | "Call it before any search." removed from the `usages` card | -7 | ts500 | 5/5 | 8 [7-9] | 95k [75k-134k] | 2/5 |
+|  |  | -6 | java500 | 5/5 | 9 [7-17] | 105k [82k-307k] | 4/5 |
+
+The commit message of 9642ad72 names three wordings: the `usages` card saying `rename` and
+`signature` find every use, `signature`'s card saying it finds every caller, and the `usages` card
+without "before any search". None beat the unchanged build: no variant lowered the median turns
+or tokens below `ka-a0`'s: every variant's median tokens are above it on both cells, and only
+`ka-a3` on java500 has fewer turns (8 against 9). `usages` was still first in 32 of the 40 runs of `ka-a1` to `ka-a4` (`ka-a4` lowered it to 6 of 10, with no gain in turns or
+tokens). Nothing was committed from these.
+
+### Cost B: the fixed context of the tool list
+
+A one-request probe, not a series (`tk-knobs/probe`: Sonnet at low effort, one trivial prompt in
+the go1 sandbox, the first request's context tokens): plain 7,083; jk wired 8,992 (+1,909). Of
+the 1,909: the six MCP tools 1,484 (the same wiring without the MCP server, 7,508, less plain's
+7,083 is the rest), the AGENTS.md section 203, the CLAUDE.md pointer 8, other wiring 214. Each
+tool alone over the no-MCP wiring: signature 380, usages 309, build 297, rename 284, skill 126,
+call 112.
+
+| series | what it changed | first request, go1 | cell | passed | turns | tokens in |
+|---|---|---|---|---|---|---|
+| kb-b0 | nothing (control) | 9,378 | go1-edit-ask-bonus | 5/5 | 4 [4-4] | 46k [45k-46k] |
+|  |  | 9,254 | lad-go500-move | 5/5 | 3 [3-3] | 29k [29k-29k] |
+|  |  | 9,355 | lad-ts500-signature | 4/5 | 8 [6-14] | 109k [74k-142k] |
+| kb-b1 | the section's rewrite line as an HTML comment | 9,357 (-21) | go1-edit-ask-bonus | 5/5 | 4 [4-5] | 47k [46k-47k] |
+|  |  | 9,235 | lad-go500-move | 5/5 | 3 [3-4] | 29k [29k-39k] |
+|  |  | 9,336 | lad-ts500-signature | 5/5 | 8 [7-9] | 103k [90k-130k] |
+| kb-b2 | `call` off the default tool list | 9,266 (-112) | go1-edit-ask-bonus | 5/5 | 4 [4-5] | 46k [44k-46k] |
+|  |  | 9,143 | lad-go500-move | 5/5 | 3 [3-5] | 28k [28k-40k] |
+|  |  | 9,245 | lad-ts500-signature | 5/5 | 8 [7-12] | 105k [88k-181k] |
+
+Taking `call` off the default list saved the most (112 tokens a request) and was **not taken**: it
+is the only MCP route to the tools that are not listed, the writing ones among them. The comment
+saves 21 tokens a request (Claude Code strips HTML comments from AGENTS.md) and changed no
+behaviour (5/5 on all three cells); it is the one change committed, **9642ad72**. The medians of
+tokens in did not move on go1 (46k to 47k to 46k): 21 tokens a request is under 1% of a 4-turn run.
+
+### kf against plain, Sonnet
+
+Median [min-max]; percentages are jk-full against plain in the same series. Build: 113f9be5 plus
+the comment.
+
+| cell | arm | passed | turns | tokens in | USD | wall s |
+|---|---|---|---|---|---|---|
+| lad-ts500-move | plain | 5/5 | 5 [4-5] | 45k [38k-47k] | 0.031 [0.028-0.036] | 13 [10-14] |
+|  | jk-full | 5/5 | 3 [3-4] (-40%) | 29k [29k-29k] (-35%) | 0.015 [0.015-0.017] (-50%) | 4 [4-7] (-67%) |
+| lad-java500-move | plain | 5/5 | 5 [5-6] | 47k [36k-59k] | 0.038 [0.032-0.044] | 16 [11-20] |
+|  | jk-full | 5/5 | 2 [2-2] (-60%) | 19k [19k-19k] (-58%) | 0.013 [0.013-0.013] (-66%) | 4 [3-6] (-76%) |
+| lad-go500-move | plain | 5/5 | 9 [8-11] | 118k [109k-182k] | 0.088 [0.059-0.153] | 25 [19-31] |
+|  | jk-full | 5/5 | 3 [3-3] (-67%) | 29k [29k-29k] (-76%) | 0.014 [0.013-0.014] (-84%) | 6 [5-7] (-75%) |
+| lad-ts500-signature | plain | 9/10 | 8 [5-9] | 79k [53k-130k] | 0.085 [0.058-0.111] | 32 [24-44] |
+|  | jk-full | 10/10 | 8 [7-12] (+0%) | 112k [84k-132k] (+42%) | 0.071 [0.056-0.085] (-17%) | 18 [14-23] (-43%) |
+| lad-java500-signature | plain | 10/10 | 8.5 [6-12] | 139k [103k-274k] | 0.122 [0.102-0.171] | 38 [30-54] |
+|  | jk-full | 10/10 | 9 [8-12] (+6%) | 113k [76k-190k] (-19%) | 0.079 [0.061-0.139] (-35%) | 16 [12-41] (-58%) |
+| go1-edit-ask-bonus | plain | 5/5 | 4 [4-4] | 39k [39k-39k] | 0.032 [0.032-0.033] | 8 [7-9] |
+|  | jk-full | 5/5 | 4 [4-5] (+0%) | 46k [45k-47k] (+19%) | 0.034 [0.033-0.034] (+6%) | 8 [7-10] (-5%) |
+
+jk-full against plain, turns / tokens / USD / wall, this series (`kf`) beside r78's `tka`:
+
+| cell | kf | tka |
+|---|---|---|
+| lad-ts500-move | -40% / -35% / -50% / -67% | -20% / -36% / -48% / -58% |
+| lad-java500-move | -60% / -58% / -66% / -76% | -60% / -58% / -64% / -76% |
+| lad-go500-move | -67% / -76% / -84% / -75% | -62% / -73% / -82% / -74% |
+| lad-ts500-signature | +0% / +42% / -17% / -43% | +0% / -6% / -29% / -53% |
+| lad-java500-signature | +6% / -19% / -35% / -58% | -5% / -25% / -32% / -70% |
+| go1-edit-ask-bonus | +0% / +19% / +6% / -5% | +0% / +19% / +1% / -1% |
+
+**Verdict** (5 runs per arm in the move and edit cells, 10 in signature):
+- **move: ahead on everything,** on every cell, as in r78.
+- **signature: ahead on cost and wall, tied on turns, and a loss on tokens in TypeScript.**
+  java500 is ahead on tokens (-19%), cost (-35%) and wall (-58%), with turns +6% (9 against 8.5,
+  inside the spread). ts500 is even on turns (8 against 8), ahead on cost (-17%) and wall
+  (-43%), and **behind on tokens (+42%, 112k against 79k)**. r78 had ts500 tokens slightly ahead
+  (-6%); that was a different build (398e0eae, before the review fixes, against 113f9be5 plus the
+  comment, 21 tokens a request fewer), and plain's median moved from 97k to 79k between the
+  series (one plain run of ten failed here). `tkr-sig` at cdbd56c5 had jk-full ts500 at 103k. At
+  10 runs per arm the cell's tokens are not settled; do not read either figure as the build's.
+- **go1-edit-ask-bonus: tokens still behind (+19%, 46k against 39k), cost +6%,** turns and wall
+  even. The comment's 21 tokens a request did not show in the median.
+- **None of the knobs beat the unchanged build.** What remains is the `uncalled` question (33 of
+  the 50 `ka` runs and 14 of 20 `kf-sig` runs lose a turn to it, and `usages` is still sent
+  beside the first Read in 41 of 50 and 18 of 20) and the tool cards (about 1,500 tokens of the
+  fixed context, of which `call` is the only one that could go and is needed). Both need a change
+  of behaviour, not of wording.
