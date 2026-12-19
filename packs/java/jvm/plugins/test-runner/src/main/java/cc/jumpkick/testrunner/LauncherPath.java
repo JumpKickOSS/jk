@@ -686,6 +686,13 @@ final class LauncherPath {
         new Adapter(writer, workerId).emit(EventType.PEAK, p);
     }
 
+    /** Say the runner returns {@code exit} ({@link EventType#RETURNED}): nothing follows it. */
+    static void emitReturned(EventWriter writer, int workerId, int exit) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("exit", exit);
+        new Adapter(writer, workerId).emit(EventType.RETURNED, p);
+    }
+
     /** The {@code VmHWM} line of a Linux {@code status} file, in bytes; 0 when it has none. */
     static long peakResident(Path status) {
         try {

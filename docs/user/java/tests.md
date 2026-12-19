@@ -95,6 +95,9 @@ A test JVM that prints nothing for `[test] idle-timeout` (default 10 minutes, st
 machine's load, for a JVM that pulls classes; 30 for a suite in one JVM) is taken for hung: its
 threads are dumped, each test it was running fails by name with the stack its thread stood at
 (`java:test-hung`), the dump goes to the step's output, and the JVM is killed. The run fails.
+The window ends with the JVM's last result: a JVM silent in its shutdown after it (a shutdown hook)
+is not hung. One that has not exited a minute after its last result is ended, its results stand (a
+passed run stays green), and a warning says so (`java:test-exit`), its threads in the step's output.
 
 ## Caching
 

@@ -3,8 +3,10 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /** What a hung test JVM's report shows: the window, the tests that ran, their threads. */
@@ -96,6 +98,80 @@ class TestWatchTest {
         Thread.sleep(80);
         first.started("[class:a.B]/[method:m()]", "m()");
         assertThat(first.overdue()).isFalse();
+    }
+
+    /**
+     * The runner's return ends the window of silence: a JVM silent in its shutdown past the window
+     * is not hung, and is ended only past its own bound, its result as the runner returned it.
+     */
+    @Test
+    void aJvmWhoseRunnerReturnedIsNeverHung() throws Exception {
+        TestWatch w = new TestWatch(50, 0, 300);
+        w.started("[class:a.B]/[method:m()]", "m()");
+        w.ended("[class:a.B]/[method:m()]");
+        w.returned(0);
+        Thread.sleep(80);
+        assertThat(w.overdue()).isFalse();
+        assertThat(w.due()).isEqualTo(TestWatch.Due.NONE);
+        Thread.sleep(260);
+        assertThat(w.due()).isEqualTo(TestWatch.Due.LINGERED);
+        AtomicInteger kills = new AtomicInteger();
+        assertThat(w.act("dump", ProcessHandle.current(), kills::incrementAndGet))
+                .isEqualTo(TestWatch.Acted.ENDED);
+        assertThat(kills).hasValue(1);
+        assertThat(w.acted()).isEqualTo(TestWatch.Acted.ENDED);
+        assertThat(w.returnedExit()).isZero();
+        assertThat(w.anyFailed()).isFalse();
+        assertThat(w.due()).isEqualTo(TestWatch.Due.NONE);
+        assertThat(w.act("dump", ProcessHandle.current(), kills::incrementAndGet))
+                .isEqualTo(TestWatch.Acted.NONE);
+        assertThat(kills).hasValue(1);
+    }
+
+    /**
+     * A cut is decided again under the watch's lock as it kills: a runner that returned while the
+     * threads were dumped voids it, and a JVM that exited meanwhile is left to its exit. A JVM
+     * still silent and running is cut, once.
+     */
+    @Test
+    void aCutThatLostTheRaceIsNoCut() throws Exception {
+        AtomicInteger kills = new AtomicInteger();
+        TestWatch returned = new TestWatch(50, 0, 60_000);
+        returned.begun();
+        Thread.sleep(80);
+        assertThat(returned.due()).isEqualTo(TestWatch.Due.HUNG);
+        returned.returned(1);
+        assertThat(returned.act("dump", ProcessHandle.current(), kills::incrementAndGet))
+                .isEqualTo(TestWatch.Acted.NONE);
+        assertThat(returned.due()).isEqualTo(TestWatch.Due.NONE);
+        assertThat(returned.returnedExit()).isEqualTo(1);
+
+        Process gone = new ProcessBuilder(
+                        Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-version")
+                .redirectErrorStream(true)
+                .start();
+        gone.getInputStream().transferTo(OutputStream.nullOutputStream());
+        gone.waitFor();
+        TestWatch exited = new TestWatch(50, 0, 60_000);
+        exited.begun();
+        Thread.sleep(80);
+        assertThat(exited.due()).isEqualTo(TestWatch.Due.HUNG);
+        assertThat(exited.act("dump", gone.toHandle(), kills::incrementAndGet)).isEqualTo(TestWatch.Acted.NONE);
+        assertThat(kills).hasValue(0);
+
+        TestWatch hung = new TestWatch(50, 0, 60_000);
+        hung.begun();
+        Thread.sleep(80);
+        assertThat(hung.act("dump", ProcessHandle.current(), kills::incrementAndGet))
+                .isEqualTo(TestWatch.Acted.CUT);
+        assertThat(hung.dump).isEqualTo("dump");
+        assertThat(hung.act("dump", ProcessHandle.current(), kills::incrementAndGet))
+                .isEqualTo(TestWatch.Acted.NONE);
+        assertThat(kills).hasValue(1);
+        // The runner's return read after the cut (it was in the pipe) is still known: the run's
+        // settle reads it, and the cut is no hang.
+        hung.returned(0);
+        assertThat(hung.hasReturned()).isTrue();
     }
 
     @Test

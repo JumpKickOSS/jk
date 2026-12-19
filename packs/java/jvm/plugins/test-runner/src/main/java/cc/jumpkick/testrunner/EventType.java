@@ -67,7 +67,14 @@ public enum EventType {
      * "committedBytes": <long>}}: {@code bytes} only where the OS says it ({@code VmHWM} on Linux);
      * the heap's fullest, the most a collection left and the most committed ({@link HeapWatch}).
      */
-    PEAK;
+    PEAK,
+
+    /**
+     * Emitted after every other event, as the runner returns: its result is whole, and what the JVM
+     * does from here is its shutdown (the shutdown hooks a suite registered). Payload: {@code
+     * {"exit": <int>}}, the status the runner returns.
+     */
+    RETURNED;
 
     /** Lowercase wire form, e.g. {@code "plan_finished"}. */
     public String wire() {

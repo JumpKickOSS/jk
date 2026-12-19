@@ -6,6 +6,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A Java test JVM that passed is never cut as hung.** Its silence window ends with its last
+  result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **The first code-graph index of a busy machine is a third faster.** The code graph writes
   its cached facts two at a time: beside 24 busy loops the index of this repository took 5.4 s
   where it took 8 s, the idle one unchanged at 2 s.

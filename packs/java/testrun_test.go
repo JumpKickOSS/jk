@@ -3,6 +3,7 @@ package javapack_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -246,3 +247,78 @@ func TestJavaTestsOnlyInExtraSrc(t *testing.T) {
 		t.Errorf("%d cases, want GreeterTest's two: %v", n, b.cases())
 	}
 }
+
+// TestJavaSlowExitAfterPassIsNoHang proves a test JVM that reported every result and then stays
+// silent in a shutdown hook past [test] idle-timeout is not taken for hung: the run's last event
+// disarms the silence window, so a slow exit is green and says nothing, in one JVM or pulled. A JVM
+// that reported and then never exits is still ended, after its own bound, green, with a warning
+// (code java:test-exit) that says its tests passed and that jk ended it because it did not exit.
+func TestJavaSlowExitAfterPassIsNoHang(t *testing.T) {
+	parallelRows(t)
+	for _, c := range []struct {
+		name, toml string
+		sleepMs    int
+		ended      bool
+	}{
+		{"one JVM, a slow exit", "", 6_000, false},
+		{"pulled, a slow exit", "\n[java.test]\nclasses-per-jvm = 1\n", 6_000, false},
+		{"one JVM, no exit", "", 3_600_000, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := setupAlone(t)
+			dir := fixture(t)
+			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"2s\"\n"+c.toml)
+			write(t, filepath.Join(dir, "src/test/java/com/example/HookTest.java"),
+				strings.ReplaceAll(hookTest, "SLEEP", strconv.Itoa(c.sleepMs)))
+			b := newBuilder(t, f, dir)
+			start := time.Now()
+			did, _ := b.build()
+			took := time.Since(start)
+			if took > 4*time.Minute {
+				t.Errorf("the build took %s: the JVM that did not exit was never ended", took)
+			}
+			expect(t, "build", did, map[string]string{"test": "ran"})
+			for _, tc := range b.cases() {
+				if tc.Outcome != "passed" {
+					t.Errorf("case %s/%s %s: %s", strings.Join(tc.Test.Container, "/"), tc.Test.Case, tc.Outcome, tc.Message)
+				}
+			}
+			var warned bool
+			for _, dg := range b.diagnostics() {
+				if dg.Code == "java:test-hung" || dg.Severity == "error" {
+					t.Errorf("diagnostic %s %s: %s", dg.Severity, dg.Code, dg.Message)
+				}
+				if dg.Code == "java:test-exit" {
+					warned = true
+					t.Logf("%s %s: %s", dg.Severity, dg.Code, dg.Message)
+					if dg.Severity != "warning" || !strings.Contains(dg.Message, "tests passed") ||
+						!strings.Contains(dg.Message, "did not exit") {
+						t.Errorf("diagnostic %s %s: %s", dg.Severity, dg.Code, dg.Message)
+					}
+				}
+			}
+			if warned != c.ended {
+				t.Errorf("java:test-exit warning %v, want %v: %v", warned, c.ended, b.diagnostics())
+			}
+		})
+	}
+}
+
+// hookTest passes, and leaves a shutdown hook that sleeps SLEEP ms in silence as the JVM exits.
+const hookTest = `package com.example;
+
+import org.junit.jupiter.api.Test;
+
+class HookTest {
+    @Test
+    void leavesASlowShutdownHook() {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                Thread.sleep(SLEEP);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+    }
+}
+`

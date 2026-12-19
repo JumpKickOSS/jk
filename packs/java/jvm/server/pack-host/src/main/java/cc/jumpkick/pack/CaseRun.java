@@ -460,11 +460,11 @@ final class CaseRun {
         Future<?> outPump =
                 JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid, end));
         try {
-            int exit = waitFor(proc, watch, javaHome, pull);
+            int exit = waitFor(proc, watch, javaHome);
             await(outPump);
             await(errPump);
             if (pull != null) pull.commands.close();
-            return exit;
+            return settleWatch(pid, watch, pull, exit);
         } finally {
             TestJvmGate.ended(this);
         }
@@ -804,13 +804,17 @@ final class CaseRun {
 
     /**
      * Wait for test JVM {@code proc}, killing it and its children when the execution is cancelled
-     * or {@code watch} takes it for hung ({@link #hung}).
+     * or {@code watch} says so ({@link TestWatch#due}): taken for hung, or its runner returned and
+     * it did not exit. Its threads are dumped before the kill, which the watch decides again under
+     * its lock ({@link TestWatch#act}); what it did is reported once the JVM's output is read
+     * ({@link #settleWatch}).
      */
-    private int waitFor(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull) throws InterruptedException {
+    private int waitFor(Process proc, TestWatch watch, Path javaHome) throws InterruptedException {
         try {
             while (!proc.waitFor(200, TimeUnit.MILLISECONDS)) {
                 if (call.cancelled) kill(proc);
-                else if (watch.overdue()) hung(proc, watch, javaHome, pull);
+                else if (watch.due() != TestWatch.Due.NONE)
+                    watch.act(TestWatch.threadDump(javaHome, proc.pid()), proc.toHandle(), () -> kill(proc));
             }
             return proc.exitValue();
         } catch (InterruptedException e) {
@@ -825,22 +829,54 @@ final class CaseRun {
     }
 
     /**
-     * A test JVM that printed nothing for its window: each test it was running (else the class it
-     * held, else the suite) failed with the window and the stack its thread stood at, the whole
-     * thread dump in the step's output, and the JVM killed. The run fails; it never waits on.
+     * What the watch did to test JVM {@code pid}, its output read to the end, said; the JVM's exit
+     * status as the run counts it ({@code exit} as it exited). A JVM whose runner returned, ended
+     * because it did not exit (or killed as its last result was still on its way), counts the
+     * status its runner returned: its results stand, and a passed run stays green, with a warning
+     * that it was ended. One that was cut before its runner returned is reported hung ({@link
+     * #hung}).
      */
-    private void hung(Process proc, TestWatch watch, Path javaHome, @Nullable Pull pull) {
+    private int settleWatch(long pid, TestWatch watch, @Nullable Pull pull, int exit) {
+        TestWatch.Acted acted = watch.acted();
+        if (acted == TestWatch.Acted.NONE) return exit;
+        String dump = watch.dump == null ? "" : watch.dump;
+        if (!watch.hasReturned()) {
+            hung(pid, watch, dump, pull);
+            return exit;
+        }
+        // A cut whose runner's return was read only after it: the JVM sat silent for the window.
+        String how = "did not exit within "
+                + TestWatch.words(acted == TestWatch.Acted.ENDED ? watch.exitMs : watch.budgetMs)
+                + " of its last result";
+        String said = watch.anyFailed()
+                ? "test JVM " + pid + " reported its results and was ended because it " + how
+                : "the tests passed; test JVM " + pid + " was ended because it " + how;
+        diagnostic("warning", "java:test-exit", said + " (a shutdown hook or a thread it waits on held it)");
+        output(dump);
+        return watch.returnedExit();
+    }
+
+    /**
+     * A test JVM that printed nothing for its window and was killed: each test it was running (else
+     * the class it held, else the suite) failed with the window and the stack its thread stood at
+     * ({@code dump}), the whole thread dump in the step's output. The run fails; it never waits on.
+     */
+    private void hung(long pid, TestWatch watch, String dump, @Nullable Pull pull) {
         watch.hung = true;
         anyHung = true;
-        String dump = TestWatch.threadDump(javaHome, proc.pid());
-        kill(proc);
         TestWatch.Report r = watch.report(dump, pull == null ? null : pull.held, CaseRun::testId);
         r.cases().forEach(spool()::add);
-        String message = "test JVM " + proc.pid() + " running " + String.join(", ", r.named()) + " " + r.why();
+        String message = "test JVM " + pid + " running " + String.join(", ", r.named()) + " " + r.why();
         synchronized (errors) {
             errors.add(message);
         }
         diagnostic("error", "java:test-hung", message);
+        output(dump);
+    }
+
+    /** A thread dump into the step's output, at most {@link TestWatch#DUMP_LINES} lines of it. */
+    private void output(String dump) {
+        if (dump.isEmpty()) return;
         String[] lines = dump.split("\\R");
         for (int i = 0; i < Math.min(lines.length, TestWatch.DUMP_LINES); i++) {
             x.event("output", J.obj("stream", "stderr", "line", lines[i]));
@@ -974,6 +1010,10 @@ final class CaseRun {
             if (pull != null) pull.ready();
             return;
         }
+        if (kind.equals("returned")) {
+            if (watch != null) watch.returned((int) J.num(e, "exit", 0));
+            return;
+        }
         if (watch != null) {
             if (kind.equals("started") && type.contains("TEST"))
                 watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
@@ -1010,6 +1050,7 @@ final class CaseRun {
                     case "ABORTED" -> "skipped";
                     default -> "failed";
                 };
+        if (watch != null && outcome.equals("failed")) watch.failed();
         Map<String, Object> thrown = J.map(e, "throwable");
         String message = kind.equals("skipped") ? J.str(e, "reason") : J.str(thrown, "message");
         long ms = J.num(e, "duration_ms", 0);

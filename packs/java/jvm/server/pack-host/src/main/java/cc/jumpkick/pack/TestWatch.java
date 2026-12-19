@@ -36,6 +36,12 @@ import org.jspecify.annotations.Nullable;
  * warning every second, and was never taken for hung. What it was running is
  * known here (the tests started and not finished), and the JVM's threads are dumped before it is
  * killed, so the report names the test and where it stood.
+ *
+ * <p>The window ends with the runner's last event ({@link #returned}): its result is whole, and a
+ * JVM silent in its shutdown after it (a suite's shutdown hook) is not hung. It has {@link
+ * #EXIT_MS} to exit, and past that is ended ({@link Due#LINGERED}) with its results as they stand.
+ * Whether the JVM was cut is decided under the watch's lock against that event: a cut decided
+ * while the event was on its way (in the pipe, or written while the threads were dumped) is void.
  */
 final class TestWatch {
 
@@ -60,11 +66,34 @@ final class TestWatch {
      */
     static final long BOOT_MS = 60_000;
 
+    /** How long a JVM whose runner returned has to exit before it is ended. */
+    static final long EXIT_MS = 60_000;
+
+    /** What the watch says of a JVM still running at a look ({@link #due}). */
+    enum Due {
+        /** Nothing to do. */
+        NONE,
+        /** Silent for its window before its runner returned: taken for hung. */
+        HUNG,
+        /** Its runner returned and it has not exited within {@link #EXIT_MS}: ended, its results stand. */
+        LINGERED
+    }
+
+    /** What the watch did to the JVM ({@link #act}). */
+    enum Acted {
+        NONE,
+        /** Killed as hung, its runner not returned. */
+        CUT,
+        /** Killed after its runner returned: it did not exit. */
+        ENDED
+    }
+
     /** A test started and not finished: what the report names. */
     record Running(String uniqueId, @Nullable String display, long startNanos) {}
 
     final long budgetMs;
     private final long bootMs;
+    final long exitMs;
     private volatile long lastLine = Clock.SYSTEM.nanos();
     /** Set once the runner started its first test or container: the window counts from then on. */
     private volatile boolean begun;
@@ -73,13 +102,29 @@ final class TestWatch {
     /** Set once the JVM was taken for hung and its tests reported. */
     volatile boolean hung;
 
+    /** When the runner said it returns ({@link #returned}); 0 until then. Guarded by this. */
+    private long returnedAt;
+    /** The status the runner returns. Guarded by this. */
+    private int returnedExit;
+    /** What the watch did. Guarded by this. */
+    private Acted acted = Acted.NONE;
+    /** The JVM's threads as the watch took them before it killed it; null when it did not. */
+    volatile @Nullable String dump;
+    /** Whether a test or container the JVM ran failed. */
+    private volatile boolean failed;
+
     TestWatch(long budgetMs) {
-        this(budgetMs, BOOT_MS);
+        this(budgetMs, BOOT_MS, EXIT_MS);
     }
 
     TestWatch(long budgetMs, long bootMs) {
+        this(budgetMs, bootMs, EXIT_MS);
+    }
+
+    TestWatch(long budgetMs, long bootMs, long exitMs) {
         this.budgetMs = budgetMs;
         this.bootMs = bootMs;
+        this.exitMs = exitMs;
     }
 
     /**
@@ -124,14 +169,73 @@ final class TestWatch {
         running.remove(uniqueId);
     }
 
+    /** A test or container the JVM ran failed. */
+    void failed() {
+        failed = true;
+    }
+
+    /** Whether a test or container the JVM ran failed. */
+    boolean anyFailed() {
+        return failed;
+    }
+
+    /** The runner returns {@code exit}: its result is whole, and the window of silence is over. */
+    synchronized void returned(int exit) {
+        if (returnedAt != 0) return;
+        returnedAt = Math.max(1, Clock.SYSTEM.nanos());
+        returnedExit = exit;
+    }
+
+    /** Whether the runner said it returns. */
+    synchronized boolean hasReturned() {
+        return returnedAt != 0;
+    }
+
+    /** The status the runner said it returns; meaningful once {@link #hasReturned}. */
+    synchronized int returnedExit() {
+        return returnedExit;
+    }
+
+    /** What the watch did to the JVM. */
+    synchronized Acted acted() {
+        return acted;
+    }
+
     /**
-     * Whether the JVM has printed nothing for the window (never, with no window); before its runner
-     * started anything, for the window or {@link #BOOT_MS}, whichever is longer.
+     * Whether the JVM has printed nothing for the window (never, with no window, or once its runner
+     * returned); before its runner started anything, for the window or {@link #BOOT_MS}, whichever
+     * is longer.
      */
-    boolean overdue() {
-        if (budgetMs <= 0 || hung) return false;
+    synchronized boolean overdue() {
+        if (budgetMs <= 0 || hung || returnedAt != 0) return false;
         long window = begun ? budgetMs : Math.max(budgetMs, bootMs);
         return (Clock.SYSTEM.nanos() - lastLine) / 1_000_000 >= window;
+    }
+
+    /** What to do with the JVM, still running, at this look: nothing once the watch acted. */
+    synchronized Due due() {
+        if (acted != Acted.NONE) return Due.NONE;
+        if (returnedAt != 0) {
+            return exitMs >= 0 && (Clock.SYSTEM.nanos() - returnedAt) / 1_000_000 >= exitMs ? Due.LINGERED : Due.NONE;
+        }
+        return overdue() ? Due.HUNG : Due.NONE;
+    }
+
+    /**
+     * Act on what {@link #due} said, the JVM's threads taken since as {@code dump}: under the
+     * watch's lock, the look taken again, so the runner's return and the JVM's exit are weighed
+     * against the kill at once. A cut whose runner returned while its threads were dumped is no cut
+     * (the JVM has its {@link #EXIT_MS} from then); a JVM already gone is left to its exit. Returns
+     * what was done; {@code kill} runs only when something was.
+     */
+    synchronized Acted act(String dump, ProcessHandle proc, Runnable kill) {
+        if (acted != Acted.NONE || !proc.isAlive()) return Acted.NONE;
+        Due now = due();
+        if (now == Due.NONE) return Acted.NONE;
+        acted = now == Due.HUNG ? Acted.CUT : Acted.ENDED;
+        this.dump = dump;
+        kill.run();
+        return acted;
     }
 
     /** The tests running now, the longest-running first. */

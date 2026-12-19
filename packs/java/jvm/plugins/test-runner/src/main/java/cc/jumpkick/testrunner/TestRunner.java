@@ -72,6 +72,8 @@ public final class TestRunner implements Plugin {
             }
             // The parent reads this JVM's memory every so often; a short life can fall between.
             LauncherPath.emitPeak(writer, parsed.workerId);
+            // The result is whole: the parent watches the shutdown that follows on its own bound.
+            LauncherPath.emitReturned(writer, parsed.workerId, exit);
             return exit;
         } catch (LinkageError e) {
             String where = String.valueOf(e.getMessage());
