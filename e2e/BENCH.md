@@ -13414,7 +13414,7 @@ e2e/agentbench/ts/tsbench report --series s1-opus
 The matrix of "The arms of the structure matrix" above, run for the first time: plain, jk-full
 (the control), jk-full-quiet, jk-mcp-min and jk-cli. **All four jk arms run one jk build, 5f6d6d9e**
 (the Woodpecker series run 8ed41255, the first-question fix; see there). Host and method as in t7:
-daybreak-wsl (WSL2), claude CLI 2.1.346, **claude-opus-5-5 at medium effort**, 80-turn and
+the owner's desktop WSL (WSL2), claude CLI 2.1.346, **claude-opus-5-5 at medium effort**, 80-turn and
 25-minute caps. The nine tasks of t7, 3 runs a cell, arms interleaved, fresh homes per arm warmed
 once per project. 2026-12-14 23:02 to 00:14, load 0.5-4.3.
 - **Before the series:** `prep` (no model) held all 5 arms to their definitions on one task of
@@ -14154,18 +14154,18 @@ positive; the regex now needs a word boundary.
 
 **No signature call took over 100 s.**
 
-## Branch `tk-bench-t7`: the bench moves to bocaminipc-wsl; series mp-wp6-sonnet and the mp-wp6-opus anchor (2026-12-15, JK-0QB7C)
+## Branch `tk-bench-t7`: the bench moves to the 20-thread mini PC; series mp-wp6-sonnet and the mp-wp6-opus anchor (2026-12-15, JK-0QB7C)
 
-**Host.** Every series before this one, back to t1, ran on the owner's desktop WSL (daybreak-wsl)
+**Host.** Every series before this one, back to t1, ran on the owner's desktop WSL
 with other processes present, so their wall columns carry that caveat. From here on the bench
-runs on bocaminipc-wsl, one run at a time:
+runs on the 20-thread mini PC (a Linux VM), one run at a time:
 - WSL on the Mini PC: i7-12700H, 20 threads, 22 GB.
 - Rows on the two hosts do not compare. The new host's series are named `mp-…`, and the old host's
   rows stay in the record as they were.
-- wp6-sonnet's 7 rows on daybreak (wp-cron-enabled: plain 1–2, jk-full 1–2, jk-cli 1–3) are a
+- wp6-sonnet's 7 rows on the desktop WSL (wp-cron-enabled: plain 1–2, jk-full 1–2, jk-cli 1–3) are a
   partial series. They are kept and not mixed with these rows.
-- jk is built from **5e0a32f9** for both series. The Woodpecker base was copied from daybreak, the
-  Java pack was assembled on bocabox, and every jk arm starts on a fresh home.
+- jk is built from **5e0a32f9** for both series. The Woodpecker base was copied from the desktop WSL, the
+  Java pack was assembled on a 24-thread Linux desktop, and every jk arm starts on a fresh home.
 
 **Harness changes:**
 - c8b58d14: GNU `cp` (`gnucp`) where the system's `cp` is uutils'. Ubuntu 26.10's uutils `cp` fails
@@ -14245,7 +14245,7 @@ wp-forge-name, wp-logstore-ctx and wp-workflow-order.
    - jk-full: 6 of 21 (wp-workflow-order 3, wp-logstore-ctx 2, wp-prerelease-env 1).
    - jk-cli: 1 (wp-cli-auth #3).
 6. **Plain wins:** see "Where plain wins" above.
-7. **Against wp5-sonnet (daybreak, so wall does not compare):**
+7. **Against wp5-sonnet (the desktop WSL, so wall does not compare):**
    - plain: tokens −7%, nothing solid.
    - jk-full: tokens +39%, solidly worse on wp-cron-enabled and wp-logstore-ctx (514k → 808k, the
      hand edits), better on wp-prerelease-env. USD +22%.
@@ -14266,7 +14266,7 @@ wp-forge-name, wp-logstore-ctx and wp-workflow-order.
 - wp-cron-enabled: jk-full on all four measures; jk-cli on tokens, wall and USD.
 - wp-admin-revoke: jk-full on wall and USD; jk-cli on all four.
 
-**Against wp6-opus on daybreak, per run:**
+**Against wp6-opus on the desktop WSL, per run:**
 - plain: tokens −21%, wall −16%, turns −23%.
 - jk-full: tokens −17%, wall −25%.
 - jk-cli: tokens −32%, wall −26%.
@@ -14411,7 +14411,7 @@ right after warm.
 
 ## Branch `tk-bench-t7`: the size ladder on 266fb640 (mp-lad-opus), and Opus with signature as a tool (mp-wp6o-adopt) (2026-12-16, JK-0QB7C)
 
-Host: bocaminipc-wsl, one run at a time. Rows before 2026-12-15 were taken on the owner's desktop
+Host: the 20-thread mini PC (a Linux VM), one run at a time. Rows before 2026-12-15 were taken on the owner's desktop
 WSL, so their wall columns are not comparable with these. The ladder's jk is 266fb640; the
 Woodpecker series stay on 5e0a32f9. claude-opus-5-5, effort medium, 3 runs per cell.
 
@@ -14529,7 +14529,7 @@ The pairs are jk-full / jk-cli.
   `jk test` or the shell.
 
 **Harness finding:** a bench agent wrote outside its sandbox (`cp -r src /tmp/bk_sig`, java020
-jk-full #2). Earlier series left patchmocks.py, mockery-bin and scr/ in /var/tmp on daybreak; they
+jk-full #2). Earlier series left patchmocks.py, mockery-bin and scr/ in /var/tmp on the desktop WSL; they
 have been deleted.
 
 **Part d: commons-lang and typeorm, plain and jk-full, 24 runs, all passed.**
@@ -14839,3 +14839,553 @@ jk-cli wins nearly every cell on every measure.
 - `jk code usages file:X` should list X's importers.
 - A rename's string candidates should not invite a turn when the task does not need them.
 - `move` should be reachable without a detour through `skill` and `call`.
+
+## Series r74a: the 0.73.0 follow-ups on the small cells and the ladder, jk at e51857d1 (2026-12-17)
+
+Host: the 20-thread mini PC (a Linux VM), one run at a time, claude CLI 2.1.346, effort medium.
+jk and the harness at **e51857d1**, the Java pack assembled at that commit on a 24-thread Linux
+desktop, fresh jk homes. Arms plain, jk-full and jk-cli. 3 runs per cell, plain in the same series.
+Rows: `e2e/agentbench/ts/results/r74a-*.rows.jsonl`; every figure below is computed from them. Tables show the median of the runs, with the change against plain in brackets.
+
+What e51857d1 holds over 0.73.0 (554cf09d): `usages file:<path>` names the importing files and the
+rename that moves it; a move is a rename; an off-list tool is named by the call that runs it;
+a rename gives its mentions in prose one line, as information; the hook denies other build tools
+and nudges no more; a member renamed to a qualified name is refused with the move call that works.
+
+**Caveats.** The arms of a series share one jk home per arm, so after a cell's first run the jk
+arms replay compile and test steps from the action cache: their wall is warm, plain's is not.
+Plain's lad-cl-signature runs 1 and 3 were cut by the wait cap (`stop: wait-cap`); their
+turns, tokens and cost come from the transcript (the rows' `filled_from_transcript`) and
+their wall is the cap, 430 s, so plain's wall and cost on that cell are understated. Each cell has
+3 runs here, so a range is three numbers.
+
+### r74a-t3: the three TypeScript and Go cells (typeorm project), Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 3/3 | 4 | 37.0k | 7.3 | 0.032 |
+|  | jk-full | 3/3 | 4 (+0%) | 45.6k (+23%) | 7.9 | 0.035 (+11%) |
+|  | jk-cli | 3/3 | 4 (+0%) | 38.6k (+5%) | 7.9 | 0.032 (+0%) |
+| smoke-rename-field | plain | 3/3 | 6 | 33.2k | 7.5 | 0.026 |
+|  | jk-full | 3/3 | 3 (-50%) | 31.0k (-7%) | 3.5 | 0.018 (-30%) |
+|  | jk-cli | 3/3 | 4 (-33%) | 34.8k (+5%) | 4.7 | 0.021 (-19%) |
+| ts1-move | plain | 3/3 | 5 | 44.3k | 16.7 | 0.028 |
+|  | jk-full | 3/3 | 2 (-60%) | 20.8k (-53%) | 4.9 | 0.018 (-36%) |
+|  | jk-cli | 3/3 | 3 (-40%) | 29.2k (-34%) | 6.0 | 0.026 (-8%) |
+
+Opus:
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 3/3 | 3 | 30.6k | 8.4 | 0.069 |
+|  | jk-full | 3/3 | 4 (+33%) | 47.1k (+54%) | 10.4 | 0.080 (+17%) |
+|  | jk-cli | 3/3 | 4 (+33%) | 40.6k (+33%) | 11.7 | 0.080 (+16%) |
+| smoke-rename-field | plain | 3/3 | 4 | 34.1k | 10.4 | 0.054 |
+|  | jk-full | 3/3 | 5 (+25%) | 58.3k (+71%) | 10.2 | 0.070 (+30%) |
+|  | jk-cli | 3/3 | 5 (+25%) | 49.7k (+46%) | 10.8 | 0.069 (+29%) |
+| ts1-move | plain | 3/3 | 5 | 46.0k | 17.6 | 0.083 |
+|  | jk-full | 3/3 | 2 (-60%) | 21.0k (-54%) | 6.0 | 0.040 (-51%) |
+|  | jk-cli | 3/3 | 4 (-20%) | 44.6k (-3%) | 18.9 | 0.071 (-14%) |
+
+### r74a-lad: the ladder cells, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-cl-signature | plain | 3/3 | 5 | 44.1k | 429 | 0.021 |
+|  | jk-full | 3/3 | 5 (+0%) | 44.0k (-0%) | 164 | 0.030 (+41%) |
+|  | jk-cli | 3/3 | 6 (+20%) | 51.3k (+16%) | 138 | 0.036 (+71%) |
+| lad-go020-move | plain | 3/3 | 5 | 53.5k | 9.9 | 0.041 |
+|  | jk-full | 3/3 | 4 (-20%) | 30.4k (-43%) | 4.8 | 0.017 (-58%) |
+|  | jk-cli | 3/3 | 6 (+20%) | 65.7k (+23%) | 10.6 | 0.044 (+7%) |
+| lad-go500-move | plain | 3/3 | 9 | 99.0k | 17.2 | 0.073 |
+|  | jk-full | 3/3 | 8 (-11%) | 118.1k (+19%) | 15.7 | 0.062 (-16%) |
+|  | jk-cli | 3/3 | 8 (-11%) | 83.1k (-16%) | 12.0 | 0.049 (-32%) |
+| lad-java001-rename | plain | 3/3 | 3 | 26.4k | 6.6 | 0.022 |
+|  | jk-full | 3/3 | 2 (-33%) | 20.2k (-24%) | 2.1 | 0.015 (-33%) |
+|  | jk-cli | 3/3 | 3 (+0%) | 25.1k (-5%) | 2.7 | 0.014 (-37%) |
+| lad-java005-rename | plain | 3/3 | 3 | 26.5k | 7.3 | 0.023 |
+|  | jk-full | 3/3 | 3 (+0%) | 31.0k (+17%) | 3.6 | 0.017 (-25%) |
+|  | jk-cli | 3/3 | 3 (+0%) | 25.3k (-4%) | 2.9 | 0.014 (-38%) |
+| lad-ts001-rename | plain | 3/3 | 3 | 25.8k | 5.5 | 0.021 |
+|  | jk-full | 3/3 | 3 (+0%) | 29.8k (+15%) | 3.4 | 0.015 (-28%) |
+|  | jk-cli | 3/3 | 3 (+0%) | 25.0k (-3%) | 4.1 | 0.015 (-31%) |
+| lad-ts005-rename | plain | 3/3 | 4 | 35.7k | 6.3 | 0.025 |
+|  | jk-full | 3/3 | 3 (-25%) | 30.0k (-16%) | 4.1 | 0.016 (-37%) |
+|  | jk-cli | 3/3 | 3 (-25%) | 25.1k (-30%) | 3.9 | 0.014 (-45%) |
+
+All 117 runs passed.
+
+**Where jk won:** ts1-move on both models (jk-full turns -60%, tokens -53% and -54%, USD -36% on
+Sonnet and -51% on Opus), smoke-rename-field on Sonnet (turns -50%, USD -30%), go020-move
+(jk-full tokens -43%, USD -58%), and every rename rung on cost (USD -25% to -45% on both jk arms).
+
+**Where jk lost:**
+- **go1-edit-ask-bonus**, a 4-turn task that needs no jk call: jk-full tokens +23% on Sonnet and
+  +54% on Opus (turns +33% on Opus), jk-cli tokens +5% and +33%. Opus on smoke-rename-field: turns +25%
+  and tokens +71% (jk-full), +46% (jk-cli).
+- **lad-cl-signature, cost:** jk-full USD +41% and jk-cli +71% against plain's 0.021, which is
+  understated (see the caveat). Turns and tokens equal (jk-full) or +20% and +16% (jk-cli).
+- **lad-go500-move:** jk-full tokens +19% with turns -11%, spread 37k to 149k across the 3 runs.
+- **lad-go020-move, jk-cli:** turns +20%, tokens +23%.
+- **java005 and ts001 rename, jk-full:** tokens +17% and +15%, with equal turns.
+
+**What followed:** r74b ablated the wiring on the small cells, with ts500-usages and go500-move
+as its guard.
+
+## Series r74b: ablations of jk-full, arms a1 to a12 (2026-12-17, JK-SW4M0)
+
+Host, jk (**e51857d1**), models, effort and runs as r74a: the 20-thread mini PC, Sonnet and Opus at
+medium, plain and jk-full at 5 runs a cell, a1 to a6 at 3 (the first pass), a7 to a12 at 5. The
+question: which part of jk-full's wiring costs the tokens and turns on the small cells. Every arm
+is jk-full with one change (`tsbench`'s `ABLATIONS`; the MCP changes run behind `mcpshim.py`,
+which changes only what the host reads):
+
+| arm | change |
+|---|---|
+| a1 | no JumpKick section in AGENTS.md (the tools only) |
+| a2 | no MCP server (the section, the hook, jk on PATH) |
+| a3 | the server's instructions emptied |
+| a4 | the tools cut to build, usages, rename |
+| a5 | each tool's description cut to one clause |
+| a6 | no hook |
+| a7 | the section replaced by three lines |
+| a8 | a rename's answer closed with a done line in place of its hedges |
+| a9 | a7 with the tests run once, in the step of the last edit |
+| a10 | a9 and a4 together |
+| a11 | a10 with the server's instructions emptied |
+| a12 | a10 with a rename's comment and doc mentions edited with it |
+
+Series: `r74b-sm-*` (go1-edit-ask-bonus, smoke-rename-field), `r74b-lad-*` (lad-java001-rename,
+lad-ts001-rename), `r74b-guard-*` (lad-ts500-usages and lad-go500-move, 2 runs each of jk-full, a10,
+a11, a12, no plain: the guard that a cut does not cost the big cells). 496 rows, all passed.
+Rows: `e2e/agentbench/ts/results/r74b-*.rows.jsonl`. The arms were run in passes on the same
+homes the same day (a1 to a8, then a9 and a10 with 5 runs of plain, jk-full, a7 and a8, then a11,
+then a12), so an arm's cells were not interleaved with every other arm's. Caveats as r74a: warm
+jk arms, small cells with walls of 2 to 11 s.
+
+### Small cells, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 5/5 | 4 | 38.6k | 6.9 | 0.032 |
+|  | jk-full | 5/5 | 4 (+0%) | 45.5k (+18%) | 7.3 | 0.035 (+10%) |
+|  | jk-a1 | 3/3 | 4 (+0%) | 45.2k (+17%) | 7.7 | 0.035 (+9%) |
+|  | jk-a2 | 3/3 | 4 (+0%) | 39.5k (+2%) | 6.8 | 0.034 (+9%) |
+|  | jk-a3 | 3/3 | 4 (+0%) | 46.8k (+21%) | 7.8 | 0.035 (+10%) |
+|  | jk-a4 | 3/3 | 4 (+0%) | 43.3k (+12%) | 6.8 | 0.032 (+2%) |
+|  | jk-a5 | 3/3 | 4 (+0%) | 44.8k (+16%) | 7.8 | 0.037 (+17%) |
+|  | jk-a6 | 3/3 | 4 (+0%) | 45.7k (+18%) | 8.1 | 0.036 (+13%) |
+|  | jk-a7 | 5/5 | 4 (+0%) | 46.0k (+19%) | 6.9 | 0.032 (+1%) |
+|  | jk-a8 | 5/5 | 4 (+0%) | 45.8k (+18%) | 7.3 | 0.034 (+9%) |
+|  | jk-a9 | 5/5 | 4 (+0%) | 45.5k (+18%) | 6.6 | 0.031 (-1%) |
+|  | jk-a10 | 5/5 | 4 (+0%) | 43.7k (+13%) | 8.1 | 0.035 (+11%) |
+|  | jk-a11 | 5/5 | 4 (+0%) | 44.2k (+14%) | 7.5 | 0.036 (+12%) |
+|  | jk-a12 | 5/5 | 4 (+0%) | 44.2k (+14%) | 7.4 | 0.035 (+10%) |
+| smoke-rename-field | plain | 5/5 | 6 | 41.6k | 7.4 | 0.024 |
+|  | jk-full | 5/5 | 3 (-50%) | 31.0k (-25%) | 3.6 | 0.018 (-23%) |
+|  | jk-a1 | 3/3 | 3 (-50%) | 30.0k (-28%) | 4.0 | 0.017 (-27%) |
+|  | jk-a2 | 3/3 | 5 (-17%) | 47.5k (+14%) | 5.2 | 0.027 (+12%) |
+|  | jk-a3 | 3/3 | 3 (-50%) | 30.7k (-26%) | 4.8 | 0.018 (-26%) |
+|  | jk-a4 | 3/3 | 3 (-50%) | 29.4k (-29%) | 4.0 | 0.018 (-24%) |
+|  | jk-a5 | 3/3 | 3 (-50%) | 30.4k (-27%) | 4.5 | 0.019 (-22%) |
+|  | jk-a6 | 3/3 | 3 (-50%) | 31.0k (-25%) | 4.5 | 0.018 (-23%) |
+|  | jk-a7 | 5/5 | 2 (-67%) | 19.7k (-53%) | 3.3 | 0.015 (-38%) |
+|  | jk-a8 | 5/5 | 3 (-50%) | 31.1k (-25%) | 4.4 | 0.019 (-19%) |
+|  | jk-a9 | 5/5 | 3 (-50%) | 30.4k (-27%) | 5.4 | 0.018 (-23%) |
+|  | jk-a10 | 5/5 | 2 (-67%) | 18.7k (-55%) | 3.3 | 0.014 (-40%) |
+|  | jk-a11 | 5/5 | 3 (-50%) | 27.6k (-34%) | 4.2 | 0.015 (-36%) |
+|  | jk-a12 | 5/5 | 2 (-67%) | 18.7k (-55%) | 2.9 | 0.015 (-39%) |
+
+### Small cells, Opus
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 5/5 | 3 | 30.5k | 8.8 | 0.068 |
+|  | jk-full | 5/5 | 4 (+33%) | 47.1k (+55%) | 9.6 | 0.078 (+15%) |
+|  | jk-a1 | 3/3 | 5 (+67%) | 46.8k (+54%) | 10.1 | 0.078 (+15%) |
+|  | jk-a2 | 3/3 | 4 (+33%) | 42.2k (+39%) | 9.2 | 0.074 (+9%) |
+|  | jk-a3 | 3/3 | 4 (+33%) | 46.7k (+53%) | 9.6 | 0.076 (+12%) |
+|  | jk-a4 | 3/3 | 4 (+33%) | 45.0k (+48%) | 10.0 | 0.079 (+16%) |
+|  | jk-a5 | 3/3 | 4 (+33%) | 45.9k (+51%) | 9.5 | 0.077 (+13%) |
+|  | jk-a6 | 3/3 | 4 (+33%) | 47.6k (+56%) | 9.1 | 0.076 (+11%) |
+|  | jk-a7 | 5/5 | 4 (+33%) | 37.4k (+23%) | 9.1 | 0.078 (+14%) |
+|  | jk-a8 | 5/5 | 4 (+33%) | 46.8k (+53%) | 9.0 | 0.078 (+14%) |
+|  | jk-a9 | 5/5 | 4 (+33%) | 36.3k (+19%) | 8.5 | 0.072 (+6%) |
+|  | jk-a10 | 5/5 | 4 (+33%) | 34.4k (+13%) | 8.3 | 0.071 (+4%) |
+|  | jk-a11 | 5/5 | 4 (+33%) | 34.6k (+14%) | 8.8 | 0.071 (+5%) |
+|  | jk-a12 | 5/5 | 4 (+33%) | 34.5k (+13%) | 8.5 | 0.071 (+4%) |
+| smoke-rename-field | plain | 5/5 | 4 | 33.9k | 10.9 | 0.056 |
+|  | jk-full | 5/5 | 6 (+50%) | 66.2k (+95%) | 9.5 | 0.062 (+10%) |
+|  | jk-a1 | 3/3 | 4 (+0%) | 41.2k (+22%) | 5.2 | 0.042 (-26%) |
+|  | jk-a2 | 3/3 | 6 (+50%) | 56.8k (+67%) | 9.1 | 0.066 (+17%) |
+|  | jk-a3 | 3/3 | 5 (+25%) | 45.7k (+35%) | 8.5 | 0.065 (+15%) |
+|  | jk-a4 | 3/3 | 4 (+0%) | 40.8k (+20%) | 5.7 | 0.046 (-18%) |
+|  | jk-a5 | 3/3 | 5 (+25%) | 57.2k (+69%) | 7.5 | 0.064 (+14%) |
+|  | jk-a6 | 3/3 | 5 (+25%) | 60.1k (+77%) | 9.6 | 0.073 (+30%) |
+|  | jk-a7 | 5/5 | 5 (+25%) | 53.3k (+57%) | 7.7 | 0.052 (-8%) |
+|  | jk-a8 | 5/5 | 5 (+25%) | 55.0k (+62%) | 8.3 | 0.057 (+2%) |
+|  | jk-a9 | 5/5 | 5 (+25%) | 53.1k (+57%) | 6.6 | 0.050 (-11%) |
+|  | jk-a10 | 5/5 | 5 (+25%) | 50.1k (+48%) | 6.5 | 0.049 (-13%) |
+|  | jk-a11 | 5/5 | 5 (+25%) | 48.2k (+42%) | 6.5 | 0.044 (-21%) |
+|  | jk-a12 | 5/5 | 4 (+0%) | 42.5k (+25%) | 5.9 | 0.050 (-11%) |
+
+### Ladder rung 1, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-java001-rename | plain | 5/5 | 3 | 26.3k | 6.8 | 0.022 |
+|  | jk-full | 5/5 | 2 (-33%) | 20.2k (-24%) | 2.6 | 0.015 (-32%) |
+|  | jk-a1 | 3/3 | 3 (+0%) | 29.6k (+12%) | 3.4 | 0.015 (-29%) |
+|  | jk-a2 | 3/3 | 5 (+67%) | 45.1k (+71%) | 5.4 | 0.022 (+4%) |
+|  | jk-a3 | 3/3 | 3 (+0%) | 30.5k (+16%) | 4.5 | 0.016 (-25%) |
+|  | jk-a4 | 3/3 | 2 (-33%) | 19.1k (-28%) | 5.2 | 0.015 (-33%) |
+|  | jk-a5 | 3/3 | 3 (+0%) | 30.0k (+14%) | 4.0 | 0.017 (-23%) |
+|  | jk-a6 | 3/3 | 3 (+0%) | 30.7k (+16%) | 3.7 | 0.017 (-23%) |
+|  | jk-a7 | 5/5 | 2 (-33%) | 19.7k (-25%) | 2.4 | 0.014 (-37%) |
+|  | jk-a8 | 5/5 | 2 (-33%) | 20.2k (-23%) | 3.4 | 0.015 (-32%) |
+|  | jk-a9 | 5/5 | 2 (-33%) | 19.7k (-25%) | 3.1 | 0.014 (-36%) |
+|  | jk-a10 | 5/5 | 2 (-33%) | 18.7k (-29%) | 2.3 | 0.014 (-37%) |
+|  | jk-a11 | 5/5 | 2 (-33%) | 17.9k (-32%) | 2.2 | 0.012 (-44%) |
+|  | jk-a12 | 5/5 | 6 (+100%) | 52.1k (+98%) | 7.5 | 0.028 (+31%) |
+| lad-ts001-rename | plain | 5/5 | 3 | 25.8k | 5.2 | 0.020 |
+|  | jk-full | 5/5 | 3 (+0%) | 29.8k (+16%) | 3.3 | 0.015 (-25%) |
+|  | jk-a1 | 3/3 | 3 (+0%) | 29.5k (+15%) | 5.1 | 0.016 (-23%) |
+|  | jk-a2 | 3/3 | 4 (+33%) | 35.4k (+37%) | 5.5 | 0.020 (-2%) |
+|  | jk-a3 | 3/3 | 2 (-33%) | 19.4k (-25%) | 2.7 | 0.013 (-36%) |
+|  | jk-a4 | 3/3 | 3 (+0%) | 28.3k (+10%) | 4.5 | 0.016 (-22%) |
+|  | jk-a5 | 3/3 | 3 (+0%) | 29.1k (+13%) | 3.5 | 0.015 (-25%) |
+|  | jk-a6 | 3/3 | 3 (+0%) | 29.8k (+16%) | 4.4 | 0.015 (-25%) |
+|  | jk-a7 | 5/5 | 2 (-33%) | 19.6k (-24%) | 2.4 | 0.013 (-34%) |
+|  | jk-a8 | 5/5 | 2 (-33%) | 19.6k (-24%) | 2.2 | 0.013 (-34%) |
+|  | jk-a9 | 5/5 | 2 (-33%) | 19.6k (-24%) | 2.3 | 0.013 (-34%) |
+|  | jk-a10 | 5/5 | 2 (-33%) | 18.6k (-28%) | 2.5 | 0.013 (-35%) |
+|  | jk-a11 | 5/5 | 2 (-33%) | 17.8k (-31%) | 2.3 | 0.012 (-42%) |
+|  | jk-a12 | 5/5 | 4 (+33%) | 39.1k (+52%) | 6.7 | 0.021 (+3%) |
+
+### Ladder rung 1, Opus
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-java001-rename | plain | 5/5 | 4 | 39.6k | 11.0 | 0.069 |
+|  | jk-full | 5/5 | 5 (+25%) | 42.5k (+7%) | 6.1 | 0.049 (-29%) |
+|  | jk-a1 | 3/3 | 5 (+25%) | 41.4k (+5%) | 5.9 | 0.045 (-35%) |
+|  | jk-a2 | 3/3 | 5 (+25%) | 47.7k (+21%) | 7.8 | 0.056 (-19%) |
+|  | jk-a3 | 3/3 | 5 (+25%) | 42.4k (+7%) | 6.0 | 0.048 (-30%) |
+|  | jk-a4 | 3/3 | 5 (+25%) | 40.5k (+2%) | 6.5 | 0.048 (-30%) |
+|  | jk-a5 | 3/3 | 4 (+0%) | 41.7k (+5%) | 5.7 | 0.047 (-32%) |
+|  | jk-a6 | 3/3 | 5 (+25%) | 42.8k (+8%) | 5.9 | 0.049 (-29%) |
+|  | jk-a7 | 5/5 | 5 (+25%) | 52.4k (+32%) | 6.6 | 0.048 (-30%) |
+|  | jk-a8 | 5/5 | 5 (+25%) | 42.8k (+8%) | 6.5 | 0.048 (-31%) |
+|  | jk-a9 | 5/5 | 4 (+0%) | 41.9k (+6%) | 6.4 | 0.047 (-32%) |
+|  | jk-a10 | 5/5 | 5 (+25%) | 49.8k (+26%) | 6.2 | 0.046 (-33%) |
+|  | jk-a11 | 5/5 | 5 (+25%) | 48.6k (+23%) | 6.8 | 0.047 (-33%) |
+|  | jk-a12 | 5/5 | 5 (+25%) | 39.9k (+1%) | 7.8 | 0.053 (-23%) |
+| lad-ts001-rename | plain | 5/5 | 4 | 36.2k | 9.0 | 0.059 |
+|  | jk-full | 5/5 | 4 (+0%) | 41.2k (+14%) | 6.5 | 0.043 (-27%) |
+|  | jk-a1 | 3/3 | 5 (+25%) | 40.8k (+13%) | 6.2 | 0.044 (-25%) |
+|  | jk-a2 | 3/3 | 5 (+25%) | 46.2k (+27%) | 9.2 | 0.055 (-6%) |
+|  | jk-a3 | 3/3 | 4 (+0%) | 40.9k (+13%) | 6.3 | 0.041 (-30%) |
+|  | jk-a4 | 3/3 | 4 (+0%) | 39.1k (+8%) | 6.2 | 0.042 (-28%) |
+|  | jk-a5 | 3/3 | 5 (+25%) | 51.3k (+42%) | 7.8 | 0.049 (-16%) |
+|  | jk-a6 | 3/3 | 4 (+0%) | 41.3k (+14%) | 6.8 | 0.044 (-25%) |
+|  | jk-a7 | 5/5 | 5 (+25%) | 41.7k (+15%) | 6.3 | 0.045 (-24%) |
+|  | jk-a8 | 5/5 | 4 (+0%) | 41.3k (+14%) | 6.5 | 0.044 (-25%) |
+|  | jk-a9 | 5/5 | 5 (+25%) | 41.4k (+14%) | 6.7 | 0.046 (-22%) |
+|  | jk-a10 | 5/5 | 5 (+25%) | 49.5k (+37%) | 6.5 | 0.046 (-21%) |
+|  | jk-a11 | 5/5 | 5 (+25%) | 47.5k (+31%) | 6.8 | 0.043 (-27%) |
+|  | jk-a12 | 5/5 | 5 (+25%) | 51.7k (+43%) | 9.8 | 0.062 (+5%) |
+
+### Guard cells, Sonnet (2 runs, no plain)
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-go500-move | jk-full | 2/2 | 8 | 128.7k | 17.8 | 0.076 |
+|  | jk-a10 | 2/2 | 5.5 | 53.9k | 7.6 | 0.038 |
+|  | jk-a11 | 2/2 | 3.5 | 34.6k | 4.8 | 0.030 |
+|  | jk-a12 | 2/2 | 4.5 | 40.8k | 5.8 | 0.034 |
+| lad-ts500-usages | jk-full | 2/2 | 3 | 35.6k | 8.2 | 0.040 |
+|  | jk-a10 | 2/2 | 3.5 | 38.8k | 8.8 | 0.041 |
+|  | jk-a11 | 2/2 | 3.5 | 37.5k | 8.6 | 0.039 |
+|  | jk-a12 | 2/2 | 4 | 43.6k | 9.3 | 0.042 |
+
+Opus:
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-go500-move | jk-full | 2/2 | 4.5 | 59.1k | 8.2 | 0.075 |
+|  | jk-a10 | 2/2 | 2 | 22.5k | 3.9 | 0.059 |
+|  | jk-a11 | 2/2 | 2 | 21.7k | 3.5 | 0.056 |
+|  | jk-a12 | 2/2 | 2 | 22.5k | 3.6 | 0.059 |
+| lad-ts500-usages | jk-full | 2/2 | 3 | 35.9k | 10.5 | 0.081 |
+|  | jk-a10 | 2/2 | 3 | 34.4k | 10.8 | 0.081 |
+|  | jk-a11 | 2/2 | 3 | 33.3k | 10.2 | 0.077 |
+|  | jk-a12 | 2/2 | 3 | 34.4k | 10.7 | 0.082 |
+
+**What the ablations said:**
+- **The server's instructions made little difference.** a3 (emptied alone) did not win rung 1 on
+  Sonnet (java001 turns +0%, tokens +16%). a11 against a10 (the same without them) is cheaper on
+  rung 1 (Sonnet USD -44% and -42% against -37% and -35%) and dearer on smoke-rename-field
+  (tokens -34% against -55%). 33eec53a's message gives the reason it dropped them: the loop
+  "build() returns the verdict -> edit -> build()" added a closing build turn.
+- **Section length is not the cost.** a7 (three lines) matches or beats jk-full on every Sonnet
+  cell: rung 1 turns -33% both, ts001 tokens -24% against +16%, smoke-rename-field turns -67% and
+  tokens -53% against -50% and -25%, go1 tokens +19% against +18%.
+- **Run the tests once, with the last edit, and call a successful rename done** (a9, a10): a10's
+  tokens on Sonnet's smoke-rename-field -55% against -25% (jk-full); on Opus's go1 +13% against +55%.
+- **No MCP server (a2) loses the win:** Sonnet's java001 rename turns +67% and tokens +71%,
+  smoke-rename-field tokens +14%, against jk-full's turns -33% and tokens -24% on java001 and -25% on smoke-rename-field.
+- **The three-tool cut (a4, a10) did not hurt the big cells:** on the guard, a10, a11 and a12
+  took 2 to 5.5 turns on go500-move against jk-full's 8 on Sonnet and 4.5 on Opus, and 3 to 4 on
+  ts500-usages against 3. Two runs a cell.
+- **a12 lost** on Sonnet: java001 rename turns +100%, tokens +98%, USD +31%; ts001 turns +33%,
+  tokens +52%.
+- **Opus did not recover on the tiny cells with any arm:** go1-edit-ask-bonus turns +33% for 12 of
+  the 13 jk arms (a1 +67%), tokens +13% (a10, a12) to +56% (a6). smoke-rename-field on Opus: jk-full turns +50%,
+  tokens +95%; the best arm, a4, was +0% turns and +20% tokens. Sonnet's go1: no arm won it, tokens +2% (a2) to
+  +21% (a3).
+
+**What changed as a result:** 33eec53a (2026-12-17) shipped the three-sentence section and no
+server instructions (a9 and a11), and the code skill page says to call rename first. a4's tool cut
+and a12's comment editing were not adopted; r75a tested the cut again.
+
+## Series r75a: the new section and no instructions, four arms (2026-12-17 to 2026-12-18)
+
+Host: the 20-thread mini PC, one run at a time. jk and the harness at **dc89873c**, which holds
+33eec53a (the three-sentence AGENTS.md section, no MCP instructions) and a1dd5cde (a rename's prose
+mention names the member). Arms plain, jk-full, jk-cli and jk-3tools (jk-full with the tools cut to
+build, usages and rename by `mcpshim.py`). 5 runs per cell, Sonnet then Opus on the four small
+cells; Sonnet alone on the four big ladder cells and ts1-move; effort medium, plain in the same
+series. 260 rows. Rows: `e2e/agentbench/ts/results/r75a-*.rows.jsonl`
+(`r75a-big-sonnet` is the filled file: plain lad-cl-signature runs 1, 3 and 5 and jk-cli run 1
+were cut by the wait cap and take their turns, tokens and cost from the transcript, and their
+wall is the cap, so plain's wall and cost on that cell are understated).
+
+Caveats: 6 of the 260 runs started or ended with the Windows side of the host above 20% CPU
+(at most 28%), load at most 9.6; jk arms replay from a shared cache after a cell's first run, so
+their wall is warm. One run failed: plain lad-ts500-usages (4/5).
+
+### Small cells and rung 1, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 5/5 | 4 | 38.7k | 7.6 | 0.032 |
+|  | jk-full | 5/5 | 4 (+0%) | 46.2k (+19%) | 7.5 | 0.035 (+9%) |
+|  | jk-cli | 5/5 | 4 (+0%) | 38.6k (-0%) | 7.0 | 0.033 (+2%) |
+|  | jk-3tools | 5/5 | 4 (+0%) | 42.7k (+10%) | 7.6 | 0.034 (+5%) |
+| smoke-rename-field | plain | 5/5 | 5 | 32.7k | 8.0 | 0.023 |
+|  | jk-full | 5/5 | 3 (-40%) | 30.1k (-8%) | 4.1 | 0.017 (-25%) |
+|  | jk-cli | 5/5 | 3 (-40%) | 26.9k (-18%) | 3.6 | 0.021 (-9%) |
+|  | jk-3tools | 5/5 | 3 (-40%) | 28.5k (-13%) | 4.1 | 0.017 (-26%) |
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-java001-rename | plain | 5/5 | 3 | 26.3k | 6.7 | 0.022 |
+|  | jk-full | 5/5 | 2 (-33%) | 19.5k (-26%) | 2.5 | 0.013 (-38%) |
+|  | jk-cli | 5/5 | 3 (+0%) | 27.9k (+6%) | 2.8 | 0.021 (-2%) |
+|  | jk-3tools | 5/5 | 2 (-33%) | 18.5k (-30%) | 2.8 | 0.013 (-39%) |
+| lad-ts001-rename | plain | 5/5 | 3 | 25.8k | 5.8 | 0.021 |
+|  | jk-full | 5/5 | 3 (+0%) | 28.9k (+12%) | 4.7 | 0.015 (-29%) |
+|  | jk-cli | 5/5 | 3 (+0%) | 25.1k (-3%) | 2.8 | 0.015 (-25%) |
+|  | jk-3tools | 5/5 | 3 (+0%) | 27.3k (+6%) | 4.2 | 0.014 (-30%) |
+
+### Small cells and rung 1, Opus
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 5/5 | 3 | 30.5k | 8.8 | 0.070 |
+|  | jk-full | 5/5 | 3 (+0%) | 35.0k (+15%) | 7.4 | 0.069 (-2%) |
+|  | jk-cli | 5/5 | 4 (+33%) | 39.7k (+30%) | 9.2 | 0.072 (+4%) |
+|  | jk-3tools | 5/5 | 3 (+0%) | 33.5k (+10%) | 7.8 | 0.067 (-4%) |
+| smoke-rename-field | plain | 5/5 | 4 | 33.9k | 9.5 | 0.053 |
+|  | jk-full | 5/5 | 4 (+0%) | 41.5k (+23%) | 5.1 | 0.043 (-19%) |
+|  | jk-cli | 5/5 | 4 (+0%) | 36.8k (+9%) | 7.2 | 0.053 (-1%) |
+|  | jk-3tools | 5/5 | 4 (+0%) | 39.7k (+17%) | 5.2 | 0.044 (-18%) |
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-java001-rename | plain | 5/5 | 4 | 39.1k | 9.3 | 0.070 |
+|  | jk-full | 5/5 | 5 (+25%) | 41.1k (+5%) | 5.5 | 0.042 (-40%) |
+|  | jk-cli | 5/5 | 5 (+25%) | 46.6k (+19%) | 7.3 | 0.051 (-27%) |
+|  | jk-3tools | 5/5 | 5 (+25%) | 39.1k (+0%) | 5.4 | 0.042 (-40%) |
+| lad-ts001-rename | plain | 5/5 | 4 | 37.3k | 7.7 | 0.058 |
+|  | jk-full | 5/5 | 4 (+0%) | 39.9k (+7%) | 5.6 | 0.038 (-35%) |
+|  | jk-cli | 5/5 | 5 (+25%) | 44.8k (+20%) | 8.8 | 0.051 (-13%) |
+|  | jk-3tools | 5/5 | 4 (+0%) | 37.9k (+2%) | 6.2 | 0.038 (-34%) |
+
+### ts1-move, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| ts1-move | plain | 5/5 | 6 | 54.5k | 16.8 | 0.045 |
+|  | jk-full | 5/5 | 2 (-67%) | 20.2k (-63%) | 5.2 | 0.017 (-62%) |
+|  | jk-cli | 5/5 | 3 (-50%) | 25.9k (-52%) | 5.5 | 0.019 (-57%) |
+|  | jk-3tools | 5/5 | 2 (-67%) | 19.1k (-65%) | 5.2 | 0.017 (-62%) |
+
+### The big ladder cells, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-cl-signature | plain | 5/5 | 5 | 44.5k | 430 | 0.023 |
+|  | jk-full | 5/5 | 5 (+0%) | 53.4k (+20%) | 122 | 0.029 (+26%) |
+|  | jk-cli | 5/5 | 6 (+20%) | 57.0k (+28%) | 243 | 0.033 (+40%) |
+|  | jk-3tools | 5/5 | 6 (+20%) | 52.7k (+18%) | 17.2 | 0.031 (+34%) |
+| lad-go020-move | plain | 5/5 | 6 | 51.3k | 10.3 | 0.043 |
+|  | jk-full | 5/5 | 3 (-50%) | 29.5k (-42%) | 4.3 | 0.016 (-64%) |
+|  | jk-cli | 5/5 | 5 (-17%) | 38.5k (-25%) | 5.9 | 0.029 (-33%) |
+|  | jk-3tools | 5/5 | 3 (-50%) | 27.8k (-46%) | 4.2 | 0.015 (-64%) |
+| lad-go500-move | plain | 5/5 | 8 | 105.9k | 19.2 | 0.079 |
+|  | jk-full | 5/5 | 3 (-62%) | 36.4k (-66%) | 5.2 | 0.031 (-61%) |
+|  | jk-cli | 5/5 | 5 (-38%) | 47.8k (-55%) | 5.6 | 0.026 (-67%) |
+|  | jk-3tools | 5/5 | 3 (-62%) | 34.9k (-67%) | 6.1 | 0.031 (-61%) |
+| lad-ts500-usages | plain | 4/5 | 9 | 137.8k | 23.3 | 0.104 |
+|  | jk-full | 5/5 | 3 (-67%) | 34.7k (-75%) | 8.3 | 0.038 (-63%) |
+|  | jk-cli | 5/5 | 5 (-44%) | 50.6k (-63%) | 6.7 | 0.033 (-68%) |
+|  | jk-3tools | 5/5 | 4 (-56%) | 42.3k (-69%) | 9.7 | 0.041 (-60%) |
+
+**Decided against plain:** go500-move and ts500-usages, every jk arm (turns -38% to -67%, tokens
+-55% to -75%, USD -60% to -68%); go020-move for jk-full and jk-3tools (tokens -42% and -46%);
+ts1-move on all three arms (tokens -52% to -65%); smoke-rename-field on Sonnet (turns -40% on all
+three arms).
+
+**Where jk lost:**
+- **lad-cl-signature, every jk arm:** tokens +18% (jk-3tools) to +28% (jk-cli), USD +26% to +40%
+  against a plain whose 3 of 5 runs were cut early (its 0.023 is understated). Turns +20% for jk-cli
+  and jk-3tools.
+- **go1-edit-ask-bonus:** Sonnet jk-full tokens +19%, jk-3tools +10%, jk-cli 0%, with turns equal.
+  Opus jk-cli turns +33% and tokens +30%, jk-full +15%.
+- **smoke-rename-field on Opus:** tokens +23% (jk-full), +17% (jk-3tools), +9% (jk-cli) with turns
+  equal; USD -19%, -18%, -1%.
+- **Opus rename rungs:** turns +25% on java001 for all three arms and on ts001 for jk-cli (+20%
+  tokens); jk-cli's java001 tokens +19%.
+- **jk-cli on Sonnet's rung 1 Java rename:** turns +0% and tokens +6%, where jk-full and jk-3tools
+  took 2 turns (-33%); the cause is below.
+- **The three-tool cut against jk-full:** tokens within 5 points on go020 (-46% against -42%)
+  and go500-move (-67% against -66%), 4 turns against 3 on ts500-usages (tokens -69% against
+  -75%), and it lost cl-signature as the others did.
+
+**What changed as a result:** 889141aa (r75b). From the transcripts (its message): with no MCP the agents
+ran `jk code rename --help` in 28 of 30 renames (Sonnet 15 of 15, Opus 13 of 15), and after a
+successful rename on a task naming `npm test`, Sonnet ran a closing build in 9 of 10 runs. The
+section now gives `jk code rename T.m new` and `check`, and signature's card says "Add or drop
+parameters of a method or function at every call". The three-tool cut was not adopted.
+
+## Series r75b: rename's arguments and check in the section, jk at 889141aa (2026-12-18)
+
+Host: the 20-thread mini PC, one run at a time, effort medium, 5 runs per cell, plain rerun in the
+same series, fresh jk homes (selfcheck, prep, warm first). jk and the harness at **889141aa**
+(r75a's dc89873c plus the section's `rename T.m new` and `check`, and signature's "add or drop"),
+the Java pack as r75a (no pack change between). Arms plain and jk-full on every cell; jk-cli on
+smoke-rename-field and the rung 1 renames; jk-3tools on lad-cl-signature. Series `r75b-sm-*`,
+`r75b-lad-*`, `r75b-cl-sonnet`; 135 rows, all passed. Rows:
+`e2e/agentbench/ts/results/r75b-*.rows.jsonl` (`r75b-cl-sonnet` is the filled file: plain
+lad-cl-signature runs 2, 3 and 4 and plain lad-cl-rename run 2 were cut by the wait cap and take
+turns, tokens and cost from the transcript; their wall, about 430 s, is the cap).
+
+Caveats: the jk arms share one home across runs, so after a cell's first run they replay from the
+action cache. lad-cl-rename's jk-full wall of 93 s is the `rename` check running the whole
+suite (95,939 tests) until it was cut at 90 s, with no test verdict (r76a's summary); plain's
+243 s includes a full test run. The Sonnet and Opus small cells and the cl-rename and
+cl-signature cells are from the same series and host, so plain is the same-hour control.
+
+### Small cells, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 5/5 | 4 | 38.5k | 7.1 | 0.031 |
+|  | jk-full | 5/5 | 4 (+0%) | 44.8k (+17%) | 7.6 | 0.034 (+9%) |
+| smoke-rename-field | plain | 5/5 | 5 | 32.7k | 6.4 | 0.023 |
+|  | jk-full | 5/5 | 3 (-40%) | 30.1k (-8%) | 4.4 | 0.017 (-23%) |
+|  | jk-cli | 5/5 | 3 (-40%) | 25.1k (-23%) | 3.0 | 0.016 (-27%) |
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-java001-rename | plain | 5/5 | 3 | 26.3k | 7.0 | 0.022 |
+|  | jk-full | 5/5 | 2 (-33%) | 19.5k (-26%) | 2.5 | 0.014 (-37%) |
+|  | jk-cli | 5/5 | 2 (-33%) | 16.1k (-39%) | 2.3 | 0.012 (-45%) |
+| lad-ts001-rename | plain | 5/5 | 3 | 25.8k | 5.7 | 0.021 |
+|  | jk-full | 5/5 | 2 (-33%) | 19.0k (-27%) | 2.6 | 0.012 (-41%) |
+|  | jk-cli | 5/5 | 2 (-33%) | 16.0k (-38%) | 2.6 | 0.011 (-48%) |
+
+### Small cells and rung 1, Opus
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| go1-edit-ask-bonus | plain | 5/5 | 3 | 30.5k | 9.1 | 0.069 |
+|  | jk-full | 5/5 | 3 (+0%) | 35.1k (+15%) | 8.4 | 0.070 (+2%) |
+| smoke-rename-field | plain | 5/5 | 4 | 33.7k | 9.4 | 0.052 |
+|  | jk-full | 5/5 | 4 (+0%) | 43.8k (+30%) | 6.1 | 0.054 (+3%) |
+|  | jk-cli | 5/5 | 4 (+0%) | 36.9k (+9%) | 6.9 | 0.055 (+5%) |
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-java001-rename | plain | 5/5 | 4 | 36.8k | 8.4 | 0.059 |
+|  | jk-full | 5/5 | 4 (+0%) | 41.0k (+11%) | 4.4 | 0.039 (-34%) |
+|  | jk-cli | 5/5 | 4 (+0%) | 34.3k (-7%) | 5.5 | 0.041 (-30%) |
+| lad-ts001-rename | plain | 5/5 | 4 | 39.2k | 8.5 | 0.070 |
+|  | jk-full | 5/5 | 4 (+0%) | 39.7k (+1%) | 4.6 | 0.037 (-46%) |
+|  | jk-cli | 5/5 | 4 (+0%) | 33.8k (-14%) | 4.6 | 0.035 (-50%) |
+
+### commons-lang, Sonnet
+
+| cell | arm | passed | turns | tokens in | wall s | USD |
+|---|---|---|---|---|---|---|
+| lad-cl-rename | plain | 5/5 | 6 | 70.7k | 243 | 0.052 |
+|  | jk-full | 5/5 | 2 (-67%) | 21.0k (-70%) | 93.4 | 0.020 (-62%) |
+| lad-cl-signature | plain | 5/5 | 5 | 43.8k | 428 | 0.022 |
+|  | jk-full | 5/5 | 5 (+0%) | 42.6k (-3%) | 168 | 0.027 (+23%) |
+|  | jk-3tools | 5/5 | 6 (+20%) | 52.5k (+20%) | 13.2 | 0.033 (+53%) |
+
+**Decided against plain:** the rung 1 renames on Sonnet for both jk arms (turns -33%, jk-cli
+tokens -39% and -38%, USD -37% to -48%); the Opus rung 1 renames on cost (USD -30% to -50%) and
+wall; smoke-rename-field on Sonnet (turns -40%); lad-cl-rename (turns -67%, tokens -70%, USD
+-62%, wall 93 s against 243 s, the caveat above applies). jk-cli's rung 1 tokens went from r75a's
++6% and -3% on Sonnet to -39% and -38%: the section's `jk code rename T.m new` ended the `--help`
+turn.
+
+**Where jk lost:**
+- **go1-edit-ask-bonus:** Sonnet jk-full tokens +17% (4 turns, as plain), Opus tokens +15%, USD
+  +9% and +2%. A tiny task that needs no jk call; the median first request is 9.3k tokens (jk-full) against 7.4k
+  (plain) and 7.7k (jk-cli, smoke-rename-field) on Sonnet.
+- **smoke-rename-field on Opus:** jk-full tokens +30% (range 31k to 73k), USD +3%; jk-cli
+  tokens +9%, USD +5%, turns equal.
+- **lad-cl-signature:** jk-3tools turns +20%, tokens +20%, USD +53%; jk-full turns equal, tokens
+  -3%, USD +23%. Plain's 0.022 is understated (3 of 5 runs cut).
+- **Opus rung 1 rename:** java001 jk-full tokens +11% with equal turns.
+
+**What followed:** JK-11ZX1, a rename's check runs the tests that use the renamed symbol (r76a).
+
+## Series r76a: lad-cl-rename after the check runs the tests that use the symbol (2026-12-18, JK-11ZX1)
+
+The summary and rows are `e2e/agentbench/ts/results/r76a-cl-rename.md` and
+`r76a-cl-rename.rows.jsonl`; the entry restates them.
+
+Host: a 24-thread Linux desktop, load 2 to 4 at each start. jk and harness at main **00e6ba5b**;
+the Java pack as r75b's (no packs/java change since 889141aa); fresh jk-full home, selfcheck, prep
+and warm as r75b. Sonnet (claude-sonnet-5-5, effort medium), 5 runs per arm, plain and jk-full
+interleaved, one cell, lad-cl-rename. r75b ran on the mini PC, so its wall is from another host;
+plain is the same-hour control.
+
+| arm | turns | tokens in | USD | wall s |
+|---|---|---|---|---|
+| r76a plain | 6 [4-6] | 66k [39k-68k] | 0.064 [0.049-0.071] (4 runs) | 196 [187-430] |
+| r76a jk-full | 2 [2-2] | 21k [21k-21k] | 0.020 [0.020-0.049] | 2.9 [2.7-12.5] |
+| r75b plain | 6 [5-7] | 71k [42k-89k] | 0.052 [0.041-0.075] | 243 [231-438] |
+| r75b jk-full | 2 [2-2] | 21k [21k-21k] | 0.020 [0.020-0.020] | 93 [93-105] |
+
+Plain run 5 hit the wait cap (430 s, `sleep` on a background mvn); its turns and tokens are counted
+from the transcript, as r75b's filled plain run 2 was, and it has no cost.
+
+jk-full did one call per run, `rename` with `check: true`, no build or test after it, and answered
+"DONE"; all 5 graded green. The check passed every time: run 1 in 10.3 s (4,308 tests in 28
+containers, 2.1 s of tests), runs 2 to 5 in 0.6 s (the same tests, 0.1 s). Its verdict names the
+4,308 tests that use `StringUtils.isEmpty` and says the rest of the suite did not run. Runs 2 to 5
+replay run 1's compile and test steps from the arm's action cache (one home across runs, identical
+inputs, as in r75b), so run 1 is the cold figure. In r75b the check ran the whole suite (95,939
+tests) until it was cut at 90 s, with no test verdict, and took 93 to 105 s.
+
+**Decided:** turns, tokens and wall apart from plain. Cost: jk's max (run 1, 0.04912) and plain's
+min (0.04914) all but touch, so cost is not decided on this cell.
+
+**Where jk lost:** nowhere on this cell. Plain passed 5 of 5 as well. The wall and cost are
+one cell, one model, 5 runs; the jk-full wall of 2.9 s is the warm replay.
+
