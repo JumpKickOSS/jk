@@ -586,21 +586,15 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		len(cs), plural(len(cs)), map[bool]string{true: "s", false: ""}[len(cs) == 1], name, what, strings.Join(names, ", "),
 		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess)
 	if a.levels > 0 || a.uncalled != nil && *a.uncalled {
-		// Threading asked: a later alternative is passed as written and threads nothing, so the
-		// call that does what was asked states a literal first, which the functions threaded
-		// through pass on and the callers past them pass.
-		threads := " Threading asked: a caller is given the parameter only where its calls get a literal as the first alternative; a later alternative is passed as written and threads nothing."
-		for i, s := range fixed {
-			if s == strings.TrimSpace(u.item.decl)+sigSpecSep+arg+sigElse+last {
-				fixed[i] = strings.TrimSpace(u.item.decl) + sigSpecSep + last
-			}
-		}
+		// Threading asked: the Try: keeps the asker's value first, so a call that sees it passes
+		// it; a call that does not passes the last alternative as written. Neither is a literal
+		// first, so neither threads: to thread, the asker states a literal first.
+		threads := fmt.Sprintf(" Threading asked: a caller is given the parameter only where its calls get a literal as the first alternative. With %s first, a call that sees it passes it and one that does not passes the last alternative as written, each keeping its parameters; to thread instead, state a literal first.", arg)
 		if last == unknownArg {
-			return refuse("%s%s State a literal first: what the callers past the threading pass.\nTry: %s", head, threads,
+			return refuse("%s%s Say what the calls that do not see it pass, as the last alternative:\nTry: %s", head, threads,
 				p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
 		}
-		return refuse("%s%s To thread it, state a literal first (the callers past the threading pass it):\nTry: %s", head, threads,
-			p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
+		return refuse("%s%s\nTry: %s", head, threads, p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
 	}
 	return refuse("%s\n%s: %s", head, next, p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
 }

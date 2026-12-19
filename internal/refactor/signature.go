@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"maps"
+	"os"
+	pathpkg "path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -604,7 +607,11 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 		case c.fixed != "" && (c.fixed != uncalledWhy || !p.uncalled):
 			kept = append(kept, sigKept{encl, c.fixed, false})
 		default:
-			if why := p.threadable(pc, c.path, c.enclOff); why != "" {
+			why := p.threadable(pc, c.path, c.enclOff)
+			if why == "" {
+				why = p.shadows(pc, c.path, c.enclOff, wanted)
+			}
+			if why != "" {
 				kept = append(kept, sigKept{encl, why, false})
 				continue
 			}
@@ -654,6 +661,59 @@ func (p *sigPlan) threadable(pc *planCache, path string, off int) string {
 					continue
 				}
 				return fmt.Sprintf("its file does not see the type %s as written (%s)", n.name, strings.Join(strings.Fields(it.d.Type), " "))
+			}
+		}
+	}
+	return ""
+}
+
+// shadows is why the function whose name is at off in the file path keeps its parameters where a
+// literal its calls got (texts) is written as a name a scope may declare (syntactic.Shadowable)
+// and a file its callers' calls of it are in, or a file of the same directory and language (one
+// scope of names there), declares that name: spliced there, the literal would mean the caller's
+// own; "" when no such file does.
+func (p *sigPlan) shadows(pc *planCache, path string, off int, texts []string) string {
+	var names []string
+	for _, t := range texts {
+		if n := syntactic.Shadowable(path, t); n != "" && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	src, err := pc.src(path)
+	if err != nil {
+		return "it was not read"
+	}
+	n, ok := declAt(p.g, path, src, off)
+	if !ok {
+		return "no declaration in the facts is at its name, so its callers are not known"
+	}
+	var files []string
+	for _, id := range p.familyIDs(n.ID) {
+		for _, e := range p.g.Callers(id) {
+			if e.File == "" || slices.Contains(files, e.File) {
+				continue
+			}
+			files = append(files, e.File)
+			dir, ext := pathpkg.Dir(e.File), pathpkg.Ext(e.File)
+			ents, _ := os.ReadDir(filepath.Join(pc.root, filepath.FromSlash(dir)))
+			for _, d := range ents {
+				if f := pathpkg.Join(dir, d.Name()); !d.IsDir() && pathpkg.Ext(f) == ext && !slices.Contains(files, f) {
+					files = append(files, f)
+				}
+			}
+		}
+	}
+	for _, f := range files {
+		fsrc, err := pc.src(f)
+		if err != nil {
+			continue
+		}
+		for _, name := range names {
+			if syntactic.DeclaresName(f, fsrc, name) {
+				return fmt.Sprintf("%s, where it is called, declares a name %s", f, name)
 			}
 		}
 	}

@@ -189,8 +189,12 @@ from the design below:
   passes it, only when what the call would pass means the same in every caller: the first
   alternative stated, a literal by the syntax tree (`syntactic.Literal`: a number, a string or
   character with no substitution, a boolean, the language's null, a minus before a number), or
-  the pack's placeholder. Nothing else: no name (`this.tag`, `super.x()`, a constant, an enum
-  member), no call (`Date.now()`), no `new` (`new(int)` in a loop is a fresh value per call), no
+  the pack's placeholder. A literal written as a name a scope may declare (Go's `true`, `false`,
+  `nil`: `syntactic.Shadowable`) threads only where no file holding a call of the function, nor a
+  file of that file's directory and language, declares the name (`syntactic.DeclaresName`);
+  otherwise the function is kept, "<file>, where it is called, declares a name true". Nothing
+  else: no name (`this.tag`, `super.x()`, a constant, an enum member, JavaScript's `undefined`,
+  which a scope may declare), no call (`Date.now()`), no `new` (`new(int)` in a loop is a fresh value per call), no
   composite, array or object literal, no template with a substitution. Such an argument is passed
   as written, exactly as without `propagate`, and its function keeps its parameters, named "its
   argument (…) is not a literal": threaded, its callers would mean their own. A later alternative
@@ -278,8 +282,10 @@ from the design below:
   or at the first level the change without threading, the callers then threaded in parts by
   address lists, worded from what the asker set (`uncalled=true` alone included). Where a call sees
   no name of the argument and threading was asked, the refusal says that a later alternative is
-  passed as written and threads nothing, and its `Try:` states the type's zero as the literal
-  that threads.
+  passed as written and threads nothing, and its `Try:` keeps the asker's value first, then the
+  type's zero (`why else ""`, else `why else <expression>`), propagate and uncalled as asked: a
+  call that sees the name passes it, one that does not passes the zero, each function keeping its
+  parameters; to thread, the asker states a literal first.
   The answer names every function threaded and kept and every edited file (grouped by
   directory past a screen); on the agent bench's ladder every direct caller of
   `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call. A function given the

@@ -11,10 +11,11 @@ import (
 
 // Literal reports whether text, read as one argument of a call in the language of the file p, is
 // a literal by its syntax tree: a number, a string or character with no substitution in it, a
-// boolean, the language's null (nil, null, undefined), or a minus before a number. Nothing else
-// is: no name (the language's this or super, a constant's, an enum member's), no call, no new, no
-// composite, array, object or function literal, no template with a substitution. It is what a
-// value means the same wherever it is written.
+// boolean, the language's null (nil, null), or a minus before a number. Nothing else is: no name
+// (the language's this or super, a constant's, an enum member's, JavaScript's undefined, which a
+// scope may declare), no call, no new, no composite, array, object or function literal, no
+// template with a substitution. It is what a value means the same wherever it is written, but for
+// a literal written as a name a scope may declare (Shadowable).
 func Literal(p, text string) bool {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -60,7 +61,7 @@ func goLiteralArg(e ast.Expr) bool {
 
 // literalTypes are the tree-sitter grammars' literal nodes: TypeScript's and JavaScript's, then
 // Java's.
-var literalTypes = setOf("number", "string", "true", "false", "null", "undefined",
+var literalTypes = setOf("number", "string", "true", "false", "null",
 	"decimal_integer_literal", "hex_integer_literal", "octal_integer_literal", "binary_integer_literal",
 	"decimal_floating_point_literal", "hex_floating_point_literal", "string_literal", "character_literal",
 	"null_literal")
@@ -118,4 +119,74 @@ func ArgumentsName(p string) string {
 		return "arguments"
 	}
 	return ""
+}
+
+// Shadowable is the name the literal text is written as where the language of the file p lets a
+// scope declare that name (Go's true, false and nil are predeclared names, not keywords), "" when
+// it is written as no such name.
+func Shadowable(p, text string) string {
+	if sigLang(p) != langGo {
+		return ""
+	}
+	switch t := strings.TrimSpace(text); t {
+	case "true", "false", "nil":
+		return t
+	}
+	return ""
+}
+
+// DeclaresName reports whether the file p holding src declares name anywhere by its syntax tree:
+// a variable, constant, type, function, parameter, result, field, type parameter or import name.
+// A file that does not parse declares every name. It is for the names Shadowable gives.
+func DeclaresName(p string, src []byte, name string) bool {
+	if sigLang(p) != langGo {
+		return false
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), p, src, parser.SkipObjectResolution)
+	if err != nil {
+		return true
+	}
+	found := false
+	is := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && id.Name == name {
+			found = true
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.ValueSpec:
+			for _, id := range x.Names {
+				is(id)
+			}
+		case *ast.TypeSpec:
+			is(x.Name)
+		case *ast.FuncDecl:
+			is(x.Name)
+		case *ast.Field:
+			for _, id := range x.Names {
+				is(id)
+			}
+		case *ast.ImportSpec:
+			if x.Name != nil {
+				is(x.Name)
+			}
+		case *ast.AssignStmt:
+			if x.Tok == token.DEFINE {
+				for _, e := range x.Lhs {
+					is(e)
+				}
+			}
+		case *ast.RangeStmt:
+			if x.Tok == token.DEFINE {
+				if x.Key != nil {
+					is(x.Key)
+				}
+				if x.Value != nil {
+					is(x.Value)
+				}
+			}
+		}
+		return !found
+	})
+	return found
 }

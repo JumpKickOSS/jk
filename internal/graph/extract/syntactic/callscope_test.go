@@ -157,7 +157,7 @@ func TestLiteral(t *testing.T) {
 		{"a.ts", "-1.5", true},
 		{"a.ts", "true", true},
 		{"a.ts", "null", true},
-		{"a.ts", "undefined", true},
+		{"a.ts", "undefined", false},
 		{"a.ts", "this.tag", false},
 		{"a.ts", "super.x()", false},
 		{"a.ts", "arguments", false},
@@ -266,6 +266,50 @@ func TestFuncNames(t *testing.T) {
 		names, ok := FuncNames(tc.path, []byte(tc.src), off)
 		if !ok || names[tc.name] != tc.want {
 			t.Errorf("FuncNames(%s) in %q: %v %v, want %s %v", tc.fn, tc.src, names, ok, tc.name, tc.want)
+		}
+	}
+}
+
+func TestShadowable(t *testing.T) {
+	for _, tc := range []struct{ path, text, want string }{
+		{"a.go", "true", "true"},
+		{"a.go", " false ", "false"},
+		{"a.go", "nil", "nil"},
+		{"a.go", `"true"`, ""},
+		{"a.go", "1", ""},
+		{"a.ts", "true", ""},
+		{"a.ts", "undefined", ""},
+		{"A.java", "null", ""},
+	} {
+		if got := Shadowable(tc.path, tc.text); got != tc.want {
+			t.Errorf("Shadowable(%s, %q) = %q, want %q", tc.path, tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestDeclaresName(t *testing.T) {
+	const head = "package p\n\n"
+	for _, tc := range []struct {
+		name, path, src, id string
+		want                bool
+	}{
+		{"short variable", "a.go", head + "func B(n int) {\n\ttrue := n > 5\n\t_ = true\n}\n", "true", true},
+		{"package variable", "a.go", head + "var nil = &struct{}{}\n", "nil", true},
+		{"constant", "a.go", head + "const false = 1\n", "false", true},
+		{"type", "a.go", head + "type nil int\n", "nil", true},
+		{"function", "a.go", head + "func true() {}\n", "true", true},
+		{"parameter", "a.go", head + "func f(true bool) {}\n", "true", true},
+		{"result", "a.go", head + "func f() (nil error) { return }\n", "nil", true},
+		{"range", "a.go", head + "func f(xs []int) {\n\tfor _, true := range xs {\n\t\t_ = true\n\t}\n}\n", "true", true},
+		{"import name", "a.go", head + "import true \"fmt\"\n", "true", true},
+		{"a use only", "a.go", head + "func f() bool { return true }\n", "true", false},
+		{"an assignment, no declaration", "a.go", head + "func f() {\n\tvar x bool\n\tx = true\n\t_ = x\n}\n", "true", false},
+		{"another name", "a.go", head + "func f() {\n\tok := true\n\t_ = ok\n}\n", "true", false},
+		{"unparsable", "a.go", "package p\n\nfunc (\n", "nil", true},
+		{"other languages declare none of these", "a.ts", "var undefined = 1\n", "undefined", false},
+	} {
+		if got := DeclaresName(tc.path, []byte(tc.src), tc.id); got != tc.want {
+			t.Errorf("%s: DeclaresName(%q) = %v, want %v", tc.name, tc.id, got, tc.want)
 		}
 	}
 }

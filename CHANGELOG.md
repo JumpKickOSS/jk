@@ -12,7 +12,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   with none to pass take it and pass it on, `true` the direct callers, a number that many levels
   (`jk code signature … --propagate=N`; `--propagate` alone is one, `--propagate 2` is refused
   with that form), when what they would pass is the first alternative stated and a literal (a
-  number, a string with no substitution, a boolean, null) or the placeholder: `reason: string <-
+  number, a string with no substitution, a boolean, null; Go's `true`, `false`, `nil` only where no
+  file the callers' calls are in, nor its package, declares that name) or the placeholder: `reason: string <-
   "auto"` gives every direct caller `reason` and their callers pass `"auto"`. Anything else (a
   name, `this.x`, a call, `new`, a composite, a template with `${…}`) or a later alternative is
   passed as written and its function keeps its parameters. A function given it passes it only to
@@ -39,7 +40,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript, carrying
   `propagate` and `uncalled` as asked: a new parameter named alone is declared with its argument's
   type (`1L` a `long`), one given no argument is offered its type's zero (`""`, `0`, `false`,
-  `nil`, `Optional.empty()`), never dropped nor renamed. A type with no honest zero (a function
+  `nil`, `Optional.empty()`), never dropped nor renamed; an argument some calls do not see is kept
+  first, the zero after (`why else ""`), threading asked or not. A type with no honest zero (a function
   type, a rest parameter, a boxed number) and a value only the asker can say (one that does not
   read, `x <- ...` for a new `x`) get `<expression>`, which is refused if sent as is. `x <- ...`
   keeps what the calls passed for an old `x`. Its card says position 1 is the first.
