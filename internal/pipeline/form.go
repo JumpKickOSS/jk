@@ -80,12 +80,15 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, error) 
 // is not at this jk's form and may be written (lockState.needsForm, mayWrite), brings it there:
 // the wiring is regenerated first (a file it cannot write leaves both as they are, with one
 // warning naming it), then the lock is written with this jk's form line, and one notice line
-// names every file. wroteLock says a lock was written that is no form move (a first lock, or moved
-// sections). It reports whether the lock was written.
+// names every file. A root with no lock and no jk.toml (lockState.wiringAlone) has its wiring's
+// marker for its record: an older wiring there is regenerated alone, on the same notice line, and
+// no lock is made to carry the form. wroteLock says a lock was written that is no form move (a
+// first lock, or moved sections). It reports whether the lock was written.
 func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, plan *pack.Plan, move bool, diag func(protocol.Diagnostic), wroteLock func()) bool {
+	alone := move && ls.wiringAlone() && ls.mayWrite()
 	move = move && ls.needsForm() && ls.mayWrite()
 	var wiring []string
-	if move {
+	if move || alone {
 		files, err := p.rewireAt(ctx, root)
 		if err != nil {
 			diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: FormCode,

@@ -174,8 +174,9 @@ func HasGuide(root string) bool {
 
 // RefreshGuide rewrites jk's section only where AGENTS.md already has one of this jk's form (what
 // a build does); unpaired markers are left alone, and so is a section of another form: an older
-// one is regenerated with every file jk agents wrote beside it (by the job that writes the lock at
-// this form, or the client's form check where there is no lock), never restamped alone, and a newer one is not this jk's to write.
+// one is regenerated with every file jk agents wrote beside it (by the next job: beside the lock it
+// writes at this form, or alone in a root with no lock), never restamped alone, and a newer one is
+// not this jk's to write.
 func RefreshGuide(root, section string) (Change, error) {
 	data, err := os.ReadFile(filepath.Join(root, GuideFile))
 	if err != nil {

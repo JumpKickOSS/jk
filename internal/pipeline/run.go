@@ -253,6 +253,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if n := ls.absentNote(); n != "" {
 		emit(&protocol.Note{Text: n})
 	}
+	if n := ls.wiringNote(w.Root); n != "" {
+		emit(&protocol.Note{Text: n})
+	}
 	ls.replace = verb == "lock" // jk lock and jk update write over another version's lock
 	if d := ls.brokenWarning(); d != nil {
 		r.diagnostic("", "", *d)

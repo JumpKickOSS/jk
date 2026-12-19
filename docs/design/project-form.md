@@ -26,7 +26,8 @@ only upward.
   `<!-- BEGIN:jumpkick form=1 -->`. It stands for every file `jk agents` wrote in that root. It is
   the same number, and the lock vouches for it: a job that writes a lock at this form regenerates
   an older wiring beside it in the same step, so where a lock names this jk's form the marker is
-  not read. A project of a go.mod alone holds no lock (below); there the marker is the record.
+  not read. A project of a go.mod alone holds no lock (below); there the marker is the record, and
+  the next job regenerates an older wiring alone.
 
 Every release also declares the oldest form whose project files it reads as they are,
 `release.ReadsSince` (same file). While the layout of the lock and of the wiring is unchanged it
@@ -50,11 +51,11 @@ writes whatever this says.
 
 | Who | Writes | Frozen | Not frozen |
 |---|---|---|---|
-| A job (`build`, `test`, `run`, `lock`, …) | its lock's sections that moved (as before forms); the form: lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form | sections as before; the form never, unless the verb is `jk lock` / `jk update`; a record it reads as it is runs, with an info fact | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it) |
+| A job (`build`, `test`, `run`, `lock`, …), from the command line or MCP | its lock's sections that moved (as before forms); the form: lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form; in a root with no lock and no `jk.toml`, the wiring alone | sections as before; the form never, unless the verb is `jk lock` / `jk update`; a record it reads as it is runs, with an info fact | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it); with no lock, the wiring or nothing |
 | The IDE sync (`jk sync`, `jk ide`, `ide/model`) | the sections it resolved | never the form | never the form |
 | `jk toolchain pin` | one pin row | never the form (a new lock names none) | never the form |
-| `jk agents` | the wiring it is asked for | yes (explicit) | yes |
-| The client's check | nothing, ever: a repository with no `jk.toml` is never written by the form | never | never |
+| `jk agents` | the wiring it is asked for; never over a newer form: a root whose marker or lock is newer, or for `-g` a home whose `agents.json` is, refuses (`-R` still takes jk's entries out) | yes (explicit) | yes |
+| The client's check | nothing, ever | never | never |
 | The client's check, a form this jk does not read as it is | nothing; may fetch a release | runs the release that reads it, side by side, the home's current unchanged; fetches it only in CI, online (below) | newer: updates jk and runs the command again; older: the job's |
 | jkd's start | the home's user-level wiring, once per form (`agents.json`) | as not frozen (no tracked file) | re-applies, silently |
 
@@ -89,10 +90,19 @@ section's own text says it will be; nothing says so (see "Open").
 included: its first job writes a lock of the header and the form line alone), and every root
 where a pack locked something (a Java project from its `pom.xml` alone, as today). A root known
 only by its native files whose packs lock nothing (a go.mod, a package.json without a jk.toml) gets
-no lock: jk writes nothing into such a repository (`workspace.OutputDir`), so there is nothing of
-jk's in it for a form to describe, and no newer jk's file for an older jk to meet. If it is wired
-for agents, the marker is its record. Writing a lock there instead would break the promise that
-zero-configuration Go and node repositories stay untouched, for no reader.
+no lock: jk writes nothing into such a repository (`workspace.OutputDir`) unless someone ran `jk
+agents` there, so the only thing of jk's in it a form can describe is the wiring. If it is wired
+for agents, the marker is its record: the next job that may write (not frozen) regenerates an
+older wiring alone, through the same `settleLock` and `agents.Regenerate`, on the same notice line
+(`rewrote AGENTS.md, .claude/settings.json for form 2 (jk 0.75.0): commit them`); where jk may not
+write it runs from it as it is with an info fact (`AGENTS.md is at form 1; jk reads it as it is and
+writes nothing by itself here: CI=true`). The cost is one read of `AGENTS.md` per job in such a root
+(`BenchmarkReadGuideForm`: 1.2 µs when there is none, 6.3 µs for a wired one), none where a lock
+of this form vouches. Writing a lock there instead would break the promise that zero-configuration
+Go and node repositories stay untouched, for no reader. That an implicit edit of a tracked file
+happens with no lock written beside it is the same consent as in a `jk.toml` workspace: the person
+ran `jk agents` there, the edit touches only what holds jk's entry, and the notice says to commit
+it.
 
 **`jk-lock.toml` is watched** (`jk watch`, `jk dev`): a person's edit of it starts a build, as an
 edit of any input does; jk's own writes of it and of the wiring do not. Each such write is noted
@@ -145,7 +155,8 @@ in the same run. No budget row moves (`go.tiny.*` runs in a zero-configuration r
 | A lock of an older form from `ReadsSince` on, or of none | the next job writes it back at this form with the wiring beside it, one notice line | the job runs from it as it is, writes nothing, an info fact; `jk lock` writes |
 | A lock older than `ReadsSince` | the next job resolves it anew and writes it at this form, with the wiring | the release that reads it runs, as above; a jk that cannot choose one (not installed in its home) leaves it to the job, which fails naming `jk lock` (error 3) |
 | No lock in a `jk.toml` workspace | the next job writes one (the form alone) and regenerates an older wiring beside it | nothing written; an info fact |
-| No lock, no `jk.toml`, a marker of an older form | nothing: no job writes there, and the check never writes | nothing |
+| No lock, no `jk.toml`, a marker of an older form | the next job regenerates the wiring alone (no lock appears), one notice line | the job runs from it as it is, writes nothing, an info fact |
+| No lock, no `jk.toml`, a marker taken out by hand | nothing: no wiring | nothing |
 | A lock that does not parse | the job resolves without it, writes nothing, one warning | the same |
 
 **Regenerating the lock.** The lock is read only by jobs, so a job is where it is regenerated. A
@@ -164,8 +175,12 @@ jsonl` carries it as a `diagnostic` record):
 
 One line per root: the job that writes the lock regenerates the wiring (`pipeline.Rewire`, which
 jkd's front serves with `agents.Regenerate`; a job that arrives before the front installed it
-waits for it) and names both. The client never writes the wiring: a repository with no `jk.toml`
-keeps the wiring `jk agents` wrote until `jk agents` runs again. In agent mode (`-a`) the verdict
+waits for it) and names both; in a root with no lock it names the wiring alone. The client never
+writes the wiring; a job does, whatever started it: a build over MCP regenerates it as one from
+the shell does, and its tool's answer carries the notice (the agent is who commits the files).
+That is not the update `jk mcp` never makes mid-session: the binary stays; the session's MCP
+registration is the same `jk mcp`, and the rewritten section is read by the agent's next session.
+In agent mode (`-a`) the verdict
 carries the line (`notice: …`), since the agent is who commits the files; `-O jsonl`, the details
 and `jk-results.md` keep it as a diagnostic.
 
@@ -400,8 +415,9 @@ needs the network: a lock that parses is written back as it is, with the form li
 - **A Go-only or node workspace with a `jk.toml`**: the first job writes a new `jk-lock.toml` of
   two lines (the header and `form = 1`), an info note saying so, and, if the project is wired, a
   notice naming the wiring files it rewrote. Commit them.
-- **A repository with no `jk.toml`** (a go.mod or a package.json alone): nothing appears or
-  changes, wired or not; `jk agents` brings its wiring to 0.74.0's.
+- **A repository with no `jk.toml`** (a go.mod or a package.json alone): no lock appears. If it
+  is wired, the first job rewrites the wiring, one notice naming the files; otherwise nothing
+  changes.
 - **The wiring**, wherever it is rewritten: jk's section of `AGENTS.md` (its begin marker becomes
   `<!-- BEGIN:jumpkick form=1 -->`) and every file holding jk's entry, where 0.74.0 writes them
   differently (`.mcp.json`, `.claude/settings.json`, rule files). No
@@ -506,7 +522,10 @@ check and from a job alike. CI counts as set for any value of `CI` but empty, `0
 The home's record of wirings (`<home>/agents.json`) holds `form` too. A daemon of a release
 whose form is newer than the record's re-applies each user-level wiring the record lists (`jk
 agents -g`), once, when it starts, and stamps the record; nothing is printed (no tracked file
-changed). This replaces `jk self update`'s re-application of every recorded project and home and
+changed). A record of a newer form is left alone by an older daemon, and an older jk's `jk agents
+-g` refuses it (`…/agents.json is at form 2 and this jk (0.74.0) writes form 1 at most: run jk
+agents -g with the jk installed in this home`), so the newer daemon's stamp always describes what
+is there. This replaces `jk self update`'s re-application of every recorded project and home and
 the hidden `jk agents --reapply`: one mechanism, which also covers installer, Homebrew and Scoop
 upgrades and other machines. Stale state a former jk kept in the home (0.73.0's
 `~/.jk/agent-hook/`) is not listed anywhere: a list of what earlier releases wrote is the
@@ -533,7 +552,11 @@ pack's layout lives in its JVM source); a pack contract test is the place for it
 
 ## Open
 
-- **A hand edit inside jk's markers** is replaced without a word. Saying so needs to know what jk
+- **A file an earlier form wrote that this one no longer writes** stays in the project: nothing
+  lists what earlier releases wrote (that list is the compatibility record AGENTS.md forbids), and
+  regeneration rewrites only files this jk writes. A project-level list like the home's (`dirs` in
+  `agents.json`, below) would need a committed record of jk's files; nothing asks for it yet.
+- **A hand edit inside jk's markers** is replaced without a word (the notice names `AGENTS.md`). Saying so needs to know what jk
   wrote there: in a form move the old section's text is whatever an earlier jk wrote, and at this
   form the section is rewritten only by the AGENTS.md refresh after a build, which runs once the
   job's outcome is sent, with no line to a person. Either a digest of the written section beside

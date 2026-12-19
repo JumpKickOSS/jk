@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -246,6 +247,49 @@ func TestCapsByTheWorkspacesPacks(t *testing.T) {
 			got := f.agents.caps(tc.used)
 			if !got.Rename || got.Signature != tc.signature {
 				t.Errorf("caps %+v, want rename and signature %v", got, tc.signature)
+			}
+		})
+	}
+}
+
+// jk agents never writes over a newer jk's wiring (docs/design/project-form.md): an AGENTS.md
+// marker or a lock of a newer form refuses a project's setup, a record of a newer form the home's
+// user-level one; this form, an older one, or none is written as ever.
+func TestAgentsSetupLeavesANewerForm(t *testing.T) {
+	newer := strconv.Itoa(release.Form + 1)
+	for _, tc := range []struct {
+		name        string
+		guide, lock string
+		global      bool
+		recForm     int
+		want        string // what the refusal says, "" for none
+	}{
+		{name: "nothing there"},
+		{name: "an older marker", guide: agents.BeginAt(0) + "\n" + agents.End + "\n"},
+		{name: "this form's marker", guide: agents.Begin + "\n" + agents.End + "\n"},
+		{name: "a newer marker", guide: agents.BeginAt(release.Form+1) + "\n" + agents.End + "\n", want: "AGENTS.md is at form " + newer},
+		{name: "a newer lock, no marker", lock: "# h\nform = " + newer + "\n", want: "jk-lock.toml is at form " + newer},
+		{name: "a lock of this form", lock: "# h\nform = " + strconv.Itoa(release.Form) + "\n"},
+		{name: "the home, a record of this form", global: true, recForm: release.Form},
+		{name: "the home, a record of a newer form", global: true, recForm: release.Form + 1, want: "agents.json is at form " + newer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.guide != "" {
+				if err := os.WriteFile(filepath.Join(root, agents.GuideFile), []byte(tc.guide), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.lock != "" {
+				if err := os.WriteFile(filepath.Join(root, "jk-lock.toml"), []byte(tc.lock), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := &Front{cfg: Config{Home: t.TempDir()}, log: slog.New(slog.DiscardHandler)}
+			a := &agentsService{f: f}
+			got := a.newerWiring(root, tc.global, agents.Record{Form: tc.recForm}, "9.9.9")
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+				t.Errorf("refusal %q, want %q", got, tc.want)
 			}
 		})
 	}

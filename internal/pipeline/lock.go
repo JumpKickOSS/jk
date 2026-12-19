@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/ownwrite"
@@ -84,6 +85,24 @@ func (ls *lockState) needsForm() bool {
 
 // mayWrite reports whether this job may bring the project to this jk's form.
 func (ls *lockState) mayWrite() bool { return ls.frozen == "" || ls.explicit }
+
+// wiringAlone reports whether the root holds no lock and no jk.toml asks for one (a go.mod or a
+// package.json alone): there the AGENTS.md marker is the only record of the project's form, and
+// no lock is made to carry it (docs/design/project-form.md).
+func (ls *lockState) wiringAlone() bool { return !ls.exists && !ls.owned }
+
+// wiringNote is the info line of a job that may not write (frozen) in a root whose wiring is its
+// only record (wiringAlone) and is of an older form, or "": it runs from it as it is.
+func (ls *lockState) wiringNote(root string) string {
+	if !ls.wiringAlone() || ls.mayWrite() {
+		return ""
+	}
+	form, wired := agents.ReadGuideForm(root)
+	if !wired || form >= release.Form {
+		return ""
+	}
+	return fmt.Sprintf("%s is at form %d; jk reads it as it is and writes nothing by itself here: %s", agents.GuideFile, form, ls.frozen)
+}
 
 // absentNote is the info line of a job that may not write (frozen) and runs from a record not at
 // this jk's form as it is, or "".

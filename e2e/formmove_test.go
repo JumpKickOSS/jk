@@ -353,8 +353,9 @@ func TestFormOlderLockWhereJkMayNotWrite(t *testing.T) {
 
 // A wired repository with no jk.toml (go.mod alone), wired for Claude Code only, an earlier
 // form's marker, a person's own edits, a deleted settings file and a .vscode directory a teammate
-// added: no command writes into it, not this jk's and not the next form's, frozen or not (item 7).
-// Given a jk.toml, the job that writes the lock regenerates only what holds jk's entry: the
+// added: no command that runs no job, and no job where jk may not write (CI, the off switch),
+// writes into it, this jk's or the next form's (a job elsewhere regenerates it:
+// TestFormWiringWithoutLock). Given a jk.toml, the job that writes the lock regenerates only what holds jk's entry: the
 // section, and .mcp.json with the person's server kept; the deleted file stays deleted and no file
 // appears for another agent, until jk agents writes it. A read-only AGENTS.md is left alone, with
 // one warning naming it on each job (t8, t13).
@@ -397,10 +398,9 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 		args   []string
 	}{
 		{"status", jk, nil, "", []string{"-u", "status"}},
-		{"build", jk, nil, "", []string{"-u", "build"}},
-		{"-O jsonl build", jk, nil, "", []string{"-u", "-O", "jsonl", "build"}},
-		{"the next form's build", jk2, nil, "", []string{"-u", "build"}},
+		{"the next form's status", jk2, nil, "", []string{"-u", "status"}},
 		{"CI", jk, []string{"CI=true"}, "", []string{"-u", "build"}},
+		{"the next form on CI", jk2, []string{"CI=true"}, "", []string{"-u", "build"}},
 		{"off", jk, []string{"JK_AUTO_UPDATE=0"}, "", []string{"-u", "status"}},
 		{"config", jk, nil, "[config]\nauto-update = false\n", []string{"-u", "status"}},
 	} {
@@ -410,7 +410,7 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 		r := e.with(c.exe, dir, c.extra, c.args...)
 		os.Remove(filepath.Join(e.home, "config.toml"))
 		if st := status(t, git, dir); st != "" || strings.Contains(r.stdout+r.stderr, "rewrote") {
-			t.Errorf("%s: wrote into a repository with no jk.toml:\n%s%s", c.name, st, r)
+			t.Errorf("%s: wrote into a repository with no jk.toml where no job may write:\n%s%s", c.name, st, r)
 		}
 	}
 	e.with(jk2, dir, nil, "daemon", "stop")
@@ -475,6 +475,138 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".claude", "settings.json")); err != nil {
 		t.Errorf("jk agents did not write the deleted file again: %v", err)
 	}
+}
+
+// A wired repository with no jk.toml (a go.mod alone) holds no lock, so its AGENTS.md marker is its
+// record (JK-WZZA2): the first job of a jk of a newer form regenerates what jk agents wrote there,
+// the section and every file holding jk's entry, and says so on one notice line; no lock appears.
+// Where jk may not write (CI, the off switch) it runs from it as it is with an info fact; a
+// read-only AGENTS.md is one warning and nothing written; markers taken out by hand are no wiring.
+// The same job over MCP moves it too, its answer carrying the notice. A wiring of a newer form is
+// left alone by every path: an older jk's job, and its jk agents named from outside the project.
+func TestFormWiringWithoutLock(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := fixture(t, "tiny")
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil { // the project uses Claude Code
+		t.Fatal(err)
+	}
+	formGit(t, git, dir, "init", "-q")
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	e.jk(dir, "daemon", "stop")
+	guide := filepath.Join(dir, agents.GuideFile)
+	settings := filepath.Join(dir, ".claude", "settings.json")
+	b, _ := os.ReadFile(guide)
+	set, _ := os.ReadFile(settings)
+	rule := `"Bash(jk build *)",`
+	if !strings.Contains(string(set), rule) {
+		t.Fatalf("%s lacks %s:\n%s", settings, rule, set)
+	}
+	older := func() { // what an earlier jk wrote: a marker of no form, a rule it did not write
+		write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1)+"my own note outside\n")
+		write(t, settings, strings.Replace(string(set), rule, "", 1))
+	}
+	older()
+	commitAll(t, git, dir, "an earlier form's wiring")
+
+	for _, c := range []struct {
+		name  string
+		extra []string
+		note  string
+	}{
+		{"CI", []string{"CI=true"}, "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
+		{"off", []string{"JK_AUTO_UPDATE=0"}, "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: auto-update is off (JK_AUTO_UPDATE)"},
+	} {
+		r := e.runEnv(dir, c.extra, "-u", "-O", "jsonl", "build")
+		if r.code != 0 || !strings.Contains(r.stdout, c.note) || strings.Contains(r.stdout, "rewrote") {
+			t.Errorf("%s: want the info fact %q and nothing rewritten: %s", c.name, c.note, r)
+		}
+		if st := status(t, git, dir); st != "" {
+			t.Errorf("%s: wrote:\n%s", c.name, st)
+		}
+	}
+
+	// A read-only AGENTS.md: one warning naming it, nothing written.
+	if err := os.Chmod(guide, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if fh, err := os.OpenFile(guide, os.O_WRONLY, 0); err == nil {
+		fh.Close() // root ignores the mode
+	} else {
+		r := e.jk(dir, "-u", "--no-ansi", "build")
+		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "AGENTS.md cannot be written") != 1 || !strings.Contains(out, "warning: ") {
+			t.Errorf("read-only AGENTS.md: %s", r)
+		}
+		if st := status(t, git, dir); st != "" {
+			t.Errorf("a read-only AGENTS.md: the tree changed:\n%s", st)
+		}
+	}
+	if err := os.Chmod(guide, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// A developer's machine: the first job regenerates, one notice line, no lock.
+	r := e.jk(dir, "-u", "--no-ansi", "build")
+	if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "notice: ") != 1 || !strings.Contains(out, "rewrote AGENTS.md, .claude/settings.json for form "+strconv.Itoa(release.Form)) {
+		t.Fatalf("build over an earlier wiring: %s", r)
+	}
+	st := status(t, git, dir)
+	if st != " M .claude/settings.json\n M AGENTS.md\n" {
+		t.Errorf("the build changed:\n%s", st)
+	}
+	got, _ := os.ReadFile(guide)
+	if form, _ := agents.GuideForm(string(got)); form != release.Form || !strings.Contains(string(got), "my own note outside") {
+		t.Errorf("AGENTS.md:\n%s", got)
+	}
+	if got, _ := os.ReadFile(settings); !strings.Contains(string(got), strings.TrimSuffix(rule, ",")) {
+		t.Errorf("%s was not regenerated:\n%s", settings, got)
+	}
+	if r := e.jk(dir, "-u", "build"); strings.Contains(r.stdout+r.stderr, "rewrote") {
+		t.Errorf("a second build rewrote again: %s", r)
+	}
+	refreshesSettled(t, e)
+
+	// Over MCP alone (no command line ever run there): the build tool's job regenerates it, and
+	// its answer says so.
+	formGit(t, git, dir, "checkout", "-q", "--", ".")
+	c := e.mcp(dir)
+	c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+	c.notify("notifications/initialized")
+	if text, isErr := c.tool("build", nil); isErr || !strings.Contains(text, "rewrote AGENTS.md, .claude/settings.json for form") {
+		t.Errorf("an MCP build over an earlier wiring: %v %s", isErr, text)
+	}
+	if st := status(t, git, dir); st != " M .claude/settings.json\n M AGENTS.md\n" {
+		t.Errorf("the MCP build changed:\n%s", st)
+	}
+	refreshesSettled(t, e)
+	commitAll(t, git, dir, "this form's wiring")
+
+	// Markers taken out by hand: no wiring, nothing rewritten, by this jk or the next form's.
+	got, _ = os.ReadFile(guide)
+	write(t, guide, strings.NewReplacer(agents.Begin+"\n", "", agents.End+"\n", "").Replace(string(got)))
+	commitAll(t, git, dir, "markers out")
+	if r := e.with(jk2, dir, nil, "-u", "build"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "rewrote") || status(t, git, dir) != "" {
+		t.Errorf("the next form's build without markers: %s\n%s", r, status(t, git, dir))
+	}
+	formGit(t, git, dir, "reset", "-q", "--hard", "HEAD~1")
+
+	// The next form's jk regenerates it; then this (older) jk leaves that newer wiring alone.
+	if r := e.with(jk2, dir, nil, "-u", "build"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "rewrote AGENTS.md for form "+strconv.Itoa(release.Form+1)) {
+		t.Fatalf("the next form's build: %s", r)
+	}
+	e.with(jk2, dir, nil, "daemon", "stop")
+	commitAll(t, git, dir, "the next form's wiring")
+	if r := e.jk(dir, "-u", "build"); r.code == 0 || status(t, git, dir) != "" {
+		t.Errorf("an older jk's build in a newer wiring: %s\n%s", r, status(t, git, dir))
+	}
+	r = e.jk(filepath.Dir(dir), "-u", "agents", filepath.Base(dir))
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "AGENTS.md is at form "+strconv.Itoa(release.Form+1)) || status(t, git, dir) != "" {
+		t.Errorf("an older jk agents named from outside a newer wiring: %s\n%s", r, status(t, git, dir))
+	}
+	e.jk(dir, "daemon", "stop")
 }
 
 // Odd form lines (t11): one past the first KiB, CRLF line ends, a quoted, zero, or non-numeric
@@ -656,6 +788,15 @@ func TestFormHomeWiringMovesWithTheDaemon(t *testing.T) {
 	e.with(jk2, dir, nil, "daemon", "stop")
 	if err != nil || back.Form != release.Form+1 {
 		t.Errorf("the record's form %d (%v), want %d", back.Form, err, release.Form+1)
+	}
+	// An older jk never rewrites the home's wiring of a newer form, even when asked.
+	held, _ := os.ReadFile(rec)
+	if r := e.jk(dir, "-u", "agents", "-g"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "agents.json is at form "+strconv.Itoa(release.Form+1)) {
+		t.Errorf("an older jk agents -g over a newer record: %s", r)
+	}
+	e.jk(dir, "daemon", "stop")
+	if got, _ := os.ReadFile(rec); string(got) != string(held) {
+		t.Errorf("the record changed:\n%s", got)
 	}
 }
 

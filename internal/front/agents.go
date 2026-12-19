@@ -2,6 +2,7 @@ package front
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -147,6 +149,11 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	rec, recErr := a.record()
+	if !p.Remove {
+		if why := a.newerWiring(root, p.Global, rec, a.f.cfg.Daemon.Version()); why != "" {
+			return protocol.AgentsSetupResult{}, tools.Invalid(why)
+		}
+	}
 	var r agents.Result
 	var err error
 	switch {
@@ -171,6 +178,27 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		out.Changes = append(out.Changes, protocol.AgentsFileChange{File: c.File, Change: string(c.Change)})
 	}
 	return out, err
+}
+
+// newerWiring is why jk agents may not write root's wiring, "": a newer jk wrote what is there (an
+// AGENTS.md marker or a lock of a form newer than this jk's; for the home's user-level wiring, the
+// record's form), and an older jk never rewrites a newer form (docs/design/project-form.md).
+// Taking it out (jk agents -R) is not a rewrite and stays allowed.
+func (a *agentsService) newerWiring(root string, global bool, rec agents.Record, version string) string {
+	if global {
+		if rec.Form > release.Form {
+			return fmt.Sprintf("%s is at form %d and this jk (%s) writes form %d at most: run jk agents -g with the jk installed in this home",
+				filepath.Join(a.f.cfg.Home, agents.RecordFile), rec.Form, version, release.Form)
+		}
+		return ""
+	}
+	if form, wired := agents.ReadGuideForm(root); wired && form > release.Form {
+		return release.NewerRefusal(agents.GuideFile, form, version)
+	}
+	if form, ok, _ := workspace.ReadForm(filepath.Join(root, workspace.LockName)); ok && form > release.Form {
+		return release.NewerRefusal(workspace.LockName, form, version)
+	}
+	return ""
 }
 
 // record is the jk home's record of wired roots (empty without a home, or when it does not read,

@@ -25,8 +25,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   resolves.
 - **Leaner static context.** `skill(tool=X)` for a tool on the client's own list answers one line;
   the AGENTS.md section names `signature` where it is served; tool cards trimmed; the section's
-  line on rewriting is an HTML comment, which Claude Code leaves out of the agent's context. Run
-  `jk agents` to rewrite a project's section.
+  line on rewriting is an HTML comment, which Claude Code leaves out of the agent's context. The
+  next build rewrites a wired project's section.
 - **A Java test JVM that passed is never cut as hung.** Its silence window ends with its last
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers
@@ -120,8 +120,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   said on stderr), then the command runs again; the site is asked at most once per ten minutes.
   `jk mcp` never updates mid-session. Only what is jk's is
   rewritten (a file holding jk's entry): no file appears for an agent the project was not wired
-  for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` is never
-  written. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
+  for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` gets no
+  lock, and its wiring is rewritten alone by its next job, on the same notice line, its `AGENTS.md`
+  marker the record. An older jk never rewrites a newer form's wiring: `jk agents` refuses a
+  project whose marker or lock is newer, and `jk agents -g` a home whose `agents.json` is. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
   build warns, naming its first bad line and `jk lock`. On CI (or with updates
   off: `JK_AUTO_UPDATE=0` or `[config] auto-update = false`) jk writes no project file by itself
   and fetches no release; a build runs from any lock this jk reads as it is, a lock older than that
@@ -137,8 +139,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   compiled every use). `initialize` sends no instructions. The verdict loop, "passed before on
   identical inputs", `signature` and moves are on the skill's pages (`jk skill`). On the agent
   bench (r74b) the old section's lines and the instructions' loop each cost an agent a turn on
-  small projects, and the new text cost nothing on 500-file ones. Run `jk agents` again in each
-  wired project.
+  small projects, and the new text cost nothing on 500-file ones. The next build rewrites each
+  wired project's section.
 Nothing to delete.
 
 - **A rename's mentions in prose are names, not segments of a longer token** (`jk code rename`,

@@ -549,3 +549,21 @@ func TestRegenerate(t *testing.T) {
 		t.Fatalf("a bare AGENTS.md: %+v %v", r.Changes, err)
 	}
 }
+
+// BenchmarkReadGuideForm is the cost a job pays in a root with no lock and no jk.toml to learn
+// whether its wiring is of an older form (pipeline's settleLock): one read of AGENTS.md, of a
+// wired file of the section's size and of a root with none.
+func BenchmarkReadGuideForm(b *testing.B) {
+	wired := b.TempDir()
+	text := "# AGENTS.md\n\n" + block(Section(Caps{Rename: true, Signature: true}, nil)) + "\n" + strings.Repeat("A project rule of the person's own.\n", 40)
+	if err := os.WriteFile(filepath.Join(wired, GuideFile), []byte(text), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	for _, c := range []struct{ name, root string }{{"wired", wired}, {"none", b.TempDir()}} {
+		b.Run(c.name, func(b *testing.B) {
+			for b.Loop() {
+				ReadGuideForm(c.root)
+			}
+		})
+	}
+}

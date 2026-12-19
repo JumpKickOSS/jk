@@ -84,10 +84,13 @@ with the same content, re-indented to two spaces if it was not.
 **Checking and updating.** `jk doctor` runs each installed hook (Claude Code, Codex, Copilot CLI) on
 a sample call and reports ok, skip (not wired) or a failure. jk's section of `AGENTS.md` opens
 with `<!-- BEGIN:jumpkick form=1 -->`, the form the wiring was written in: off CI, the first job of
-a newer jk in a project with a `jk.toml` (the one that writes `jk-lock.toml` at its form) rewrites
-the files `jk agents` wrote there that still hold jk's entry and says so in one notice line, so
-`jk agents` needs running again after an update only in a repository with no `jk.toml`, or to
-write a file someone deleted; an older jk updates itself first. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its form and
+a newer jk (the one that writes `jk-lock.toml` at its form, or in a repository with no `jk.toml`
+and no lock any job, the marker being the record there) rewrites the files `jk agents` wrote there
+that still hold jk's entry and says so in one notice line, whether it ran from the shell or over
+MCP. So `jk agents` never needs running again after an update, a fresh clone or on another
+machine; only to write a file someone deleted, or to wire another agent. Markers taken out by hand
+mean the project is not wired, and nothing is rewritten. An older jk updates itself first, and
+never rewrites a newer form's wiring: `jk agents` refuses there. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its form and
 rewritten once by the first daemon of a newer form (`docs/design/project-form.md`).
 
 ## The hook
