@@ -66,7 +66,7 @@ func (c *client) codeCommand() *args.Command {
 		Params: []args.Param{{Name: "address", Help: "What to rename", Arity: args.One}, {Name: "to", Help: "Its new name (a file's: its new path)", Arity: args.One}},
 		Options: []args.Opt{
 			args.Value("<IDS>", "Apply uses it listed but did not edit: c1,c3 / c2-c5 / declared / inferred / all", "--also"),
-			args.Flag("With --propagate, give it to the functions nothing in the workspace calls too (an application's, whose callers are all in it; never a library's)", "--uncalled"),
+			args.Flag("Thread it through the functions nothing in the workspace calls too, one level without --propagate (an application's, never a library's)", "--uncalled"),
 			args.Flag("Also run the tests that use it after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
@@ -109,7 +109,7 @@ func (c *client) codeCommand() *args.Command {
 				}
 				return ""
 			}),
-			args.Flag("With --propagate, give it to the functions nothing in the workspace calls too (an application's, whose callers are all in it; never a library's)", "--uncalled"),
+			args.Flag("Thread it through the functions nothing in the workspace calls too, one level without --propagate (an application's, never a library's)", "--uncalled"),
 			args.Flag("Also run the tests that use it after (90 s at most)", "--check")},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()

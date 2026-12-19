@@ -180,7 +180,7 @@ func Handle(n int) { I.Reserve(n) }
 			params: auto, levels: 1,
 			want: []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
 			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).",
-				"Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated", `signature(address="shop.Handle", params=["...", "reason string <- \"auto\""], propagate=true)`},
+				"Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated", `signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""], uncalled=true)`},
 			lacks: []string{"Threaded through", "Nothing is left"}},
 		// The critical one: an argument reading an old parameter means what the call passed there.
 		// Threaded, B's callers would read their own argument for B's n.
@@ -366,9 +366,9 @@ func TestSignatureTryApplies(t *testing.T) {
 }
 
 // The bench (tks-ab2): an agent added the parameter to the function by hand, then asked for it
-// with propagate. The list names an old parameter: nothing is new to thread, so propagate is
-// refused, offering the call without it, rather than giving callers a parameter their calls
-// never pass on. And the callers past the levels asked are reached as asked: the answer names
+// with propagate. The list states as new the parameter declared already: the declaration is kept
+// as done and a call passing its own value keeps it, so with nothing else to do nothing is
+// edited (sigcontinue_test.go has the calls that lack it). And the callers past the levels asked are reached as asked: the answer names
 // them with the call that threads them, never as what is left.
 func TestSignatureThreadsOnlyNewParameters(t *testing.T) {
 	tr, g := threadTree(t, `package shop
@@ -409,8 +409,57 @@ func C() { B(1) }
 	f.Refs = []graph.Ref{{From: thSym("A()"), To: chRes, Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func A"), "Reserve", 0)}}
 	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, false, callform.MCP)
 	var ref *refusal
-	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "this list adds none: inv.Inv.Reserve declares each one it names already") ||
-		!strings.Contains(ref.msg, `Try: signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""])`) {
-		t.Fatalf("got %v, want propagate refused for a list adding nothing", err)
+	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "inv.Inv.Reserve already declares these parameters, and no call passes other arguments") {
+		t.Fatalf("got %v, want nothing to edit", err)
+	}
+	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", "reason"}, noneBuilt, goRules, 1, false, callform.MCP)
+	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "this list states none") && !strings.Contains(ref.msg, "already declares these parameters") {
+		t.Fatalf("got %v, want a list stating no new parameter refused", err)
+	}
+}
+
+// A call asked again on the changed code continues where the code is (the coordinator's C): a
+// function that passes the parameter itself, declaring it (threaded before), is walked through to
+// its own calls, given nothing, and a caller of it that passes what was stated is threaded as the
+// levels and uncalled say; the answer names the functions walked apart from those given it.
+func TestSignatureContinuesThroughWhatWasThreaded(t *testing.T) {
+	inv := strings.Replace(chInvSrc, "Reserve(n int)", "Reserve(n int, reason string)", 1)
+	shop := "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, reason string) { I.Reserve(n, reason) }\n\nfunc B(n int) { A(n, \"auto\") }\n"
+	tr := &tree{t: t, root: t.TempDir()}
+	tr.file("go.mod", "module m\n\ngo 1.22\n", graph.Exact)
+	f := tr.file("inv/inv.go", inv, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: chInv, Kind: graph.KindType, Name: "Inv", Span: span(inv, lineOf(inv, "type Inv"), "Inv", 0)},
+		{Symbol: chRes, Kind: graph.KindMethod, Name: "Reserve", Parent: chInv, Span: span(inv, lineOf(inv, "Reserve("), "Reserve", 0)},
+	}
+	f = tr.file("shop/shop.go", shop, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: thSym("A()"), Kind: graph.KindFunction, Name: "A", Span: span(shop, lineOf(shop, "func A"), "A", 0)},
+		{Symbol: thSym("B()"), Kind: graph.KindFunction, Name: "B", Span: span(shop, lineOf(shop, "func B"), "B", 0)},
+	}
+	f.Refs = []graph.Ref{
+		{From: thSym("A()"), To: chRes, Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func A"), "Reserve", 0)},
+		{From: thSym("B()"), To: thSym("A()"), Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func B"), "A", 0)},
+	}
+	params := []string{"...", `reason string <- "auto"`}
+	p, err := planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, true, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sigApplied(t, tr.root, p)["shop/shop.go"]; !strings.Contains(got, "func B(n int, reason string) { A(n, reason) }") ||
+		!strings.Contains(got, "func A(n int, reason string) { I.Reserve(n, reason) }") {
+		t.Errorf("B not threaded through A:\n%s", got)
+	}
+	out := strings.Join(p.summaryLines(nil), "\n")
+	for _, w := range []string{"Threaded through shop.B: given", "Declaring them already, walked through to their calls: shop.A."} {
+		if !strings.Contains(out, w) {
+			t.Errorf("answer lacks %q:\n%s", w, out)
+		}
+	}
+	// One level: A is walked, B past the levels asked, named with its call.
+	p, err = planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, true, callform.MCP)
+	var ref *refusal
+	if !errors.As(err, &ref) || !strings.Contains(ref.msg, `the calls in 1 more function that could take it pass what was stated: shop.B (to thread it as well, on the changed code: signature(address="shop.B"`) {
+		t.Fatalf("one level: got %v, %v; want nothing to edit, naming B with its call", p, err)
 	}
 }

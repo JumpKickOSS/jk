@@ -87,7 +87,7 @@ func (t *sigTarget) keepsPlaces() bool {
 		return false
 	}
 	for i, it := range t.items {
-		if it.from != i || it.reshape || it.hasArg || it.variadic != t.old.Items[i].Variadic {
+		if it.from != i || it.reshape || it.hasArg && !it.declared || it.variadic != t.old.Items[i].Variadic {
 			return false
 		}
 	}
@@ -100,7 +100,7 @@ func (t *sigTarget) keepsPlaces() bool {
 func (p *sigPlan) docTypes(t *sigTarget, c syntactic.Call, text func(syntactic.Range) string, path string) []string {
 	out := []string{}
 	for _, it := range t.items {
-		if it.from >= 0 && it.decl == "" {
+		if it.from >= 0 && (it.decl == "" || it.declared) {
 			if len(c.Args) == len(t.old.Items) {
 				out = append(out, text(c.Args[it.from].Range))
 				continue

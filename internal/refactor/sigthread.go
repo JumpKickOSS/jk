@@ -180,7 +180,7 @@ func (p *sigPlan) passOn(path string, src []byte, ti int, d graph.Edge, fe *file
 	}
 	var news []newParam
 	for _, it := range p.targets[ti].items {
-		if it.from >= 0 || it.d.Name == "" {
+		if !it.isNew() || it.d.Name == "" {
 			continue
 		}
 		var cs []string
@@ -263,4 +263,25 @@ func (p *sigPlan) passOn(path string, src []byte, ti int, d graph.Edge, fe *file
 			}
 		}
 	}
+}
+
+// declaresParam reports whether the function whose name is at off in the file path declares a
+// parameter as d does: its name, and its type where both are written.
+func (pc *planCache) declaresParam(path string, off int, d syntactic.ParamDecl) bool {
+	src, err := pc.src(path)
+	if err != nil {
+		return false
+	}
+	lists, _, err := pc.signatureSyntax(path, src, []int{off}, nil)
+	if err != nil || len(lists) != 1 || !lists[0].Found {
+		return false
+	}
+	for _, prm := range lists[0].Items {
+		if prm.Name != d.Name {
+			continue
+		}
+		typ := fold(string(src[prm.Type.Start:prm.Type.End]))
+		return typ == "" || d.Type == "" || typ == fold(d.Type)
+	}
+	return false
 }

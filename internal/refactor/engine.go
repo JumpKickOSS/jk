@@ -183,13 +183,16 @@ func (e *Engine) notKept(ctx context.Context, run tools.Run, what string) error 
 	return refuse("Nothing was kept: after %s the build failed, so every file was restored.\n%s", what, e.failText(ctx, run))
 }
 
+// notBuildingWhy begins the refusal of a refactoring whose workspace does not build.
+const notBuildingWhy = "Nothing was edited: the workspace does not build now, so its facts are not exact"
+
 // notExact is the refusal when the build that brings a refactoring's facts up to date did not
 // pass: nothing was edited.
 func (e *Engine) notExact(ctx context.Context, run tools.Run) error {
 	if run.Cancelled() {
 		return refuse("Nothing was edited: the build that brings the facts up to date was cancelled before it finished; ask again.\n%s", e.failText(ctx, run))
 	}
-	return refuse("Nothing was edited: the workspace does not build now, so its facts are not exact; fix this first:\n%s", e.failText(ctx, run))
+	return refuse("%s; fix this first:\n%s", notBuildingWhy, e.failText(ctx, run))
 }
 
 // failText is a failed run's verdict, for an answer.

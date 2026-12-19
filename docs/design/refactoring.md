@@ -167,7 +167,13 @@ from the design below:
   offered its type's zero; it is never dropped nor renamed after an old one. `x <- ...` keeps an
   old parameter as its calls passed it; for a new one the dots stand for nothing its calls passed,
   so it is refused, offering the declaration alone when the pack has a placeholder for its type
-  (`ctx context.Context`) and `decl <- zero` otherwise. A new parameter written without `<-` is
+  (`ctx context.Context`) and `decl <- zero` otherwise. A stated value must read as one
+  argument of the file's language (the syntactic layer parses it; `[...xs]` and `xs...` do): an
+  elision an agent writes for "as it is" (`[...]`, `{...}`, `(...)`, `/* same */`: dots, brackets,
+  space and comments only) is `<- ...`, so it keeps an old parameter as its calls passed it, said
+  in the answer, and is refused for a new one; any other value that does not read is refused
+  before any edit, with a `Try:` that applies. Nothing is written into a call that does not
+  parse. A new parameter written without `<-` is
   its own name when the pack has a placeholder for its type. The answer says which calls got
   which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
   context.Context is in scope (below)`). Several addresses (`a, b`) change in one call, one
@@ -186,8 +192,8 @@ from the design below:
   function that already declares or reads the name is not given it (it would shadow or capture),
   named. Kept too, each named with why in the first answer (never capped): a function nothing in
   the workspace calls (its callers are outside: an exported function, a runtime's method by
-  name) unless the asker says `uncalled` (MCP `uncalled=true`, CLI `--uncalled`, only with
-  `propagate`): only the asker knows whether the workspace is an application, whose public
+  name) unless the asker says `uncalled` (MCP `uncalled=true`, CLI `--uncalled`; alone it is
+  `propagate` one level): only the asker knows whether the workspace is an application, whose public
   functions nobody outside compiles against (thread them), or a library (keep them); with it they
   are threaded, inner calls included, and named under "Callers outside the workspace must now
   pass the new parameters to …". Kept whatever is asked: one whose family has a member outside
@@ -205,19 +211,27 @@ from the design below:
   callers one level up plan in 0.1 s, a chain 500 deep in 4 s, 1,000 deep in 15 s), and a
   change past it is better asked in parts, each proven; past it nothing is edited and the
   refusal gives the counts and the call with the levels that fit. Each round honours a cancel.
-  Only a new parameter is threaded: a list that adds none (the function declares each one it
-  names, as after a hand edit) is refused with propagate, offering the call without it. What lies
-  past the levels asked is neither kept nor threaded: its calls pass what was stated, as asked,
-  and only those that could take the parameter are named, with the call that threads them, never
-  as what is left. An answer that kept a function ends `Left:`, never `Nothing is
-  left`: how many still pass what was stated, of which kinds, that the parameter reaches neither
-  them nor their callers, and the call that gives it them on the changed code where one does (the
-  uncalled ones without `uncalled`). That call names them by address:
-  asking the first call again does not, as its function now declares the parameter, so the old
-  name would read as a parameter reshaped. With `propagate`, a function given a new parameter
-  passes it on where its body passed the stated constant to a parameter of that name and type of
-  a function the change does not edit, so a function asked afterwards is threaded as propagate
-  would have threaded it.
+  A list that states no new parameter (a declaration with what calls pass) is refused with
+  propagate, offering the call without it. A parameter the list states as new that the function
+  declares already, by that name and type at that place (a hand edit made first, or the same call
+  asked again), is taken as done: the declaration is kept, a call passing nothing or what was
+  stated is given what was stated, and it is threaded as a new one; a function passing the
+  parameter itself and declaring it (threaded before) is walked through to its own calls, named
+  apart ("Declaring them already, walked through"). The same name with another type or at another
+  place is refused before any edit, saying which (unless the argument reads the old parameter,
+  which redeclares it). So the same call continues where the code is. A workspace that does not
+  compile (a parameter read in a body before it is declared, calls lacking one declared by hand)
+  gives no exact facts to plan from, so that refusal stays, naming this route and the call. What
+  lies past the levels asked is neither kept nor threaded: its calls pass what was stated, as
+  asked, and only those that could take the parameter are named, with the call that threads them,
+  never as what is left (an answer with nothing else to edit is refused naming them). An answer
+  that kept a function ends `Left:`, never `Nothing is left`: how many still pass what was stated,
+  of which kinds, that the parameter reaches neither them nor their callers, and, where uncalled
+  ones were kept without `uncalled`, the call that threads them: the first call again with
+  `uncalled`, whatever their number. With `propagate`, a function given a new parameter passes it
+  on where its body passed the stated constant to a parameter of that name and type of a function
+  the change does not edit, so a function asked afterwards is threaded as propagate would have
+  threaded it.
   The answer names every function threaded and kept and every edited file (grouped by
   directory past a screen); on the agent bench's ladder every direct caller of
   `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call. A function given the

@@ -72,6 +72,21 @@ func TestJavaSignature(t *testing.T) {
 		}
 	})
 
+	// The bench (tks-ab3): an agent added the parameter to the declaration by hand, then asked. The
+	// workspace does not compile, so its facts are not exact: refused, saying so and naming the
+	// route that works, with the call.
+	t.Run("a parameter added by hand first: refused, naming the route", func(t *testing.T) {
+		e, dir := start(t, nil)
+		before := read(t, dir, shape)
+		write(t, filepath.Join(dir, filepath.FromSlash(shape)), strings.Replace(before, "double area();", "double area(double scale);", 1))
+		r := e.jk(dir, "code", "signature", "Shape.area", "double scale <- 1", "--propagate")
+		out := r.stdout + r.stderr
+		if r.code == 0 || !strings.Contains(out, "the workspace does not build now") || !strings.Contains(out, "If a parameter added by hand broke it") ||
+			!strings.Contains(out, "Try: jk code signature Shape.area 'double scale <- 1' --propagate=1") {
+			t.Fatalf("signature after a hand edit: %s", r)
+		}
+	})
+
 	t.Run("an overload by its parameter types, its arguments swapped; a varargs parameter made an array", func(t *testing.T) {
 		e, dir := start(t, nil)
 		r := e.jk(dir, "code", "signature", "Area.of(Shape,Shape)", "b", "a")

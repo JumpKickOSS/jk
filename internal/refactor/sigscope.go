@@ -410,6 +410,29 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 				it.alts[k] = named
 			}
 			it.arg = strings.Join(it.alts, sigElse)
+			// A stated value is written into every call as it is: it must be one argument of the
+			// language. An elision ("[...]", "/* same */") means what the calls passed, which an old
+			// parameter has (as "x <- ..." says); anything else unread is refused.
+			for _, a := range it.alts {
+				ok, err := syntactic.ArgExpr(o.path, a)
+				if err != nil {
+					return nil, refuse("Nothing was edited: %q was not read whole: %v.", a, err)
+				}
+				if ok {
+					continue
+				}
+				if len(it.alts) == 1 && elision(a) {
+					it.elided, dots = a, true
+					has, it.arg, it.hasArg, it.alts = false, "", false, nil
+					break
+				}
+				fix := decl
+				if !o.isOld(decl) {
+					fix = decl + sigSpecSep + o.valueFor(decl)
+				}
+				return nil, refuse("Nothing was edited: %q does not read as one expression in %s, and a stated argument is written into every call as it is.\nTry: %s",
+					a, o.path, o.try(params, at, fix))
+			}
 		}
 		if _, err := strconv.Atoi(decl); err == nil {
 			if it.from = o.index(decl); it.from < 0 {
@@ -460,8 +483,12 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 				if fallback(d) == "" || d.Name == "" {
 					fix = decl + sigSpecSep + o.zero(d)
 				}
+				elided := sigRest
+				if it.elided != "" {
+					elided = it.elided
+				}
 				return nil, refuse("Nothing was edited: %s is a new parameter, so %q stands for nothing its calls passed; say what every call passes for it.\nTry: %s",
-					strings.TrimSpace(s), sigRest, o.try(params, at, fix))
+					strings.TrimSpace(s), elided, o.try(params, at, fix))
 			} else if !has {
 				name := d.Name
 				if name == "" {
@@ -511,7 +538,88 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		}
 		items = slices.Insert(items, rest, fill...)
 	}
+	for k := range items {
+		if err := o.declaredAlready(&items[k], k, params); err != nil {
+			return nil, err
+		}
+	}
 	return items, nil
+}
+
+// declaredAlready marks the item at k declared when it states as new (a declaration with what
+// calls pass) a parameter the function declares already under that name, with that type at that
+// place: a hand edit made first, or this change asked again (the call an answer's Left: offers).
+// The same name with another type or at another place is refused, saying which, unless the
+// argument reads the old parameter's own name (it is then redeclared, as before).
+func (o *sigParams) declaredAlready(it *sigItem, k int, params []string) error {
+	if it.from < 0 || it.decl == "" || !it.hasArg || it.own || it.reshape || it.d.Name == "" || it.d.Name != o.names[it.from] ||
+		it.d.Variadic || o.items[it.from].Variadic {
+		return nil // a rest parameter redeclared is reshaped, its calls' list read
+	}
+	sameType := fold(it.d.Type) == fold(o.types[it.from])
+	if sameType && k == it.from {
+		it.declared = true
+		return nil
+	}
+	for _, a := range it.alts {
+		if slices.ContainsFunc(freeNames(a, nil), func(f freeName) bool { return f.name == it.d.Name }) {
+			return nil
+		}
+	}
+	var which []string
+	if !sameType {
+		which = append(which, fmt.Sprintf("as `%s`, not `%s`", strings.Join(strings.Fields(o.texts[it.from]), " "), it.decl))
+	}
+	if k != it.from {
+		which = append(which, fmt.Sprintf("as parameter %d, where the list puts it %d", it.from+1, k+1))
+	}
+	return refuse("Nothing was edited: %s declares %s already, %s. Say it as declared, or keep it by its name and add the parameter under another.\n%s",
+		o.address, it.d.Name, strings.Join(which, " and "), o.declared())
+}
+
+// isOld reports whether decl names or redeclares one of the old parameters.
+func (o *sigParams) isOld(decl string) bool {
+	if o.index(decl) >= 0 {
+		return true
+	}
+	if d, ok, _ := syntactic.ReadParam(o.path, decl); ok && (o.index(d.Name) >= 0 || o.index(d.Pattern) >= 0) {
+		return true
+	}
+	for _, sp := range syntactic.ParamSpellings(o.path, decl) {
+		if d, ok, _ := syntactic.ReadParam(o.path, sp); ok && o.index(d.Name) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// elision reports whether a is an elision meaning "as it is": dots, brackets, white space and
+// comments, nothing else ("[...]", "{...}", "(...)", "/* same */").
+func elision(a string) bool {
+	var b strings.Builder
+	for i := 0; i < len(a); {
+		switch {
+		case strings.HasPrefix(a[i:], "/*"):
+			j := strings.Index(a[i+2:], "*/")
+			if j < 0 {
+				return false
+			}
+			i += j + 4
+		case strings.HasPrefix(a[i:], "//"):
+			j := strings.IndexByte(a[i:], '\n')
+			if j < 0 {
+				j = len(a) - i
+			}
+			i += j
+		case strings.ContainsRune("()[]{} \t\r\n", rune(a[i])):
+			i++
+		default:
+			b.WriteByte(a[i])
+			i++
+		}
+	}
+	rest := b.String()
+	return rest == "" || rest == sigRest || rest == "…"
 }
 
 // spelling is decl, read as d (ok when it reads as a declaration in the file's language), written

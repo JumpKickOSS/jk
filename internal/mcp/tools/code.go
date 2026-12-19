@@ -1041,7 +1041,7 @@ func (s *Set) signatureTool() mcp.Tool {
 			mcp.P("address", mcp.String()),
 			mcp.P("params", mcp.Strings(signatureParams)),
 			mcp.P("propagate", mcp.BooleanOrInteger("Callers with none to pass take and pass it on, N≥1 levels up (true: 1)")),
-			mcp.P("uncalled", mcp.Boolean("Also thread uncalled functions (an app's, not a library's)")),
+			mcp.P("uncalled", mcp.Boolean("Thread uncalled functions too (an app's, not a library's)")),
 			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
 			mcp.P("dir", mcp.String()),
 		}, "address", "params")}

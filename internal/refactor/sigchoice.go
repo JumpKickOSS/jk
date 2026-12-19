@@ -40,6 +40,8 @@ type sigCallSite struct {
 	fixed   string
 	enclOff int               // the name offset of that function, -1 for none
 	imports map[string]string // the file's imports: qualifier to package path
+	// inLiteral: the call is in a function literal inside that function.
+	inLiteral bool
 }
 
 // uncalledWhy is why a function nothing in the workspace calls keeps its parameters: its callers
@@ -79,7 +81,7 @@ type sigUnseen struct {
 
 // siteOf is what the call c in the file path (holding src) sees.
 func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) sigCallSite {
-	s := sigCallSite{path: path, src: src, line: line, scoped: c.Scoped, scope: c.Scope, inPlan: -1, enclOff: -1, imports: p.pc.fileImports(path, src)}
+	s := sigCallSite{path: path, src: src, line: line, scoped: c.Scoped, scope: c.Scope, inPlan: -1, enclOff: -1, imports: p.pc.fileImports(path, src), inLiteral: c.InLiteral}
 	if !c.Scoped || c.Encl < 0 {
 		return s
 	}
@@ -190,13 +192,13 @@ func shortAddress(g *graph.Graph, n graph.Node) (string, bool) {
 // when the call sees nothing to pass.
 func (p *sigPlan) choose(t *sigTarget, it sigItem, site sigCallSite) (string, int, bool) {
 	olds := map[string]bool{}
-	for _, n := range t.names {
-		if n != "" {
+	for i, n := range t.names {
+		if n != "" && !(it.declared && i == it.from) {
 			olds[n] = true
 		}
 	}
 	key := p.newTypeKey(it)
-	if site.inPlan >= 0 && p.targets[site.inPlan].threaded && it.from < 0 && it.d.Name != "" {
+	if site.inPlan >= 0 && p.targets[site.inPlan].threaded && it.isNew() && it.d.Name != "" {
 		// In a function this change threads the parameter through, the call passes it: the name
 		// is the new parameter there (the function declared and read no other, pc.clash).
 		if _, ok := lastByName(site.scope)[it.d.Name]; ok {
@@ -656,7 +658,7 @@ func (p *sigPlan) unplaceholder(path string, src []byte, ti int, d graph.Edge, f
 		return
 	}
 	for _, it := range t.items {
-		if it.from >= 0 || it.d.Name == "" {
+		if !it.isNew() || it.d.Name == "" {
 			continue
 		}
 		fb := p.fallback(t, it)

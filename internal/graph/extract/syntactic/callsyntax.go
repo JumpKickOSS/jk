@@ -230,6 +230,63 @@ func ReadParam(p, text string) (d ParamDecl, ok bool, err error) {
 	}
 }
 
+// ArgExpr reports whether text is one argument of a call in the language of the file p: an
+// expression, or the spread of one where the language spreads into a call ("...xs", Go's
+// "xs..."). An elision ("[...]", "{...}", "(...)", "/* same */") is none, nor are two arguments.
+// A language this does not read is not judged (true). err is a parse a limit stopped.
+func ArgExpr(p, text string) (bool, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false, nil
+	}
+	switch l := sigLang(p); l {
+	case 0:
+		return true, nil
+	case langGo:
+		// "...xs" (another language's spread) reads as Go's xs... where a rest parameter is passed.
+		e, err := parser.ParseExpr("f(" + strings.TrimPrefix(text, "...") + ")")
+		if err != nil {
+			return false, nil
+		}
+		c, ok := e.(*ast.CallExpr)
+		return ok && len(c.Args) == 1, nil
+	case langJava:
+		return argOfCall(l, "class A { void m() { f(", text, "); } }\n")
+	default:
+		return argOfCall(l, "f(", text, ");\n")
+	}
+}
+
+// argOfCall reports whether text, written between head (ending in a call's name and its opening
+// parenthesis) and tail, parses whole as that call's one argument.
+func argOfCall(l language, head, text, tail string) (bool, error) {
+	src := []byte(head + text + tail)
+	tree, lang, release, err := parseFor(l, src)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	root := tree.RootNode()
+	if root == nil || root.HasError() {
+		return false, nil
+	}
+	r := &tsSig{src: src, lang: lang}
+	args := r.nameAt(root, len(head)-1)
+	for args != nil && r.typ(args) != "arguments" && r.typ(args) != "argument_list" {
+		args = args.Parent()
+	}
+	if args == nil {
+		return false, nil
+	}
+	n := 0
+	for i := 0; i < args.NamedChildCount(); i++ {
+		if !strings.Contains(r.typ(args.NamedChild(i)), "comment") {
+			n++
+		}
+	}
+	return n == 1, nil
+}
+
 // paramNameRE is a parameter's name in every language the declaration forms below are of.
 var paramNameRE = regexp.MustCompile(`^[\p{L}_$][\p{L}\p{N}_$]*$`)
 

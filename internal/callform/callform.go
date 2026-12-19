@@ -177,7 +177,7 @@ func (f Form) Signature(address string, params []string) string {
 }
 
 // Uncalled is the signature option that threads a new parameter through the functions nothing in
-// the workspace calls too (an application's, whose callers are all in it).
+// the workspace calls too (an application's, whose callers are all in it); alone, one level up.
 func (f Form) Uncalled() string {
 	if f == CLI {
 		return "--uncalled"
@@ -186,16 +186,19 @@ func (f Form) Uncalled() string {
 }
 
 // SignatureThreaded is Signature that also threads the new parameters levels up the callers
-// (Propagate), through the functions nothing in the workspace calls too when uncalled; with
-// levels 0, Signature.
+// (Propagate), through the functions nothing in the workspace calls too when uncalled (which
+// alone is one level); with levels 0 and not uncalled, Signature.
 func (f Form) SignatureThreaded(address string, params []string, levels int, uncalled bool) string {
 	call := f.Signature(address, params)
-	if levels <= 0 {
-		return call
+	var opts []string
+	if levels > 1 || levels == 1 && !uncalled {
+		opts = append(opts, f.Propagate(levels))
 	}
-	opts := []string{f.Propagate(levels)}
 	if uncalled {
 		opts = append(opts, f.Uncalled())
+	}
+	if len(opts) == 0 {
+		return call
 	}
 	if f == CLI {
 		return call + " " + strings.Join(opts, " ")

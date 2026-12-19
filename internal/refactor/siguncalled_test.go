@@ -27,6 +27,9 @@ type uncalledLang struct {
 	open, write      string // the functions' names in shop
 	handle           string
 	opened, openedOn string // open given the parameter, and open passing it on to reserve
+	n                string // reserve's old parameter as declared
+	retyped          string // the new parameter with another type than invAfter's
+	elision          string // an elision an agent writes for "as it is"
 }
 
 var uncalledLangs = []uncalledLang{
@@ -47,7 +50,8 @@ func (W) Write(n int) { I.Reserve(n) }
 func Handle(n int) { I.Reserve(n) }
 `, reserve: "inv.Inv.Reserve", param: `reason string <- "auto"`, scheme: "go gomod m v1 `m/",
 		open: "Open", write: "Write", handle: "Handle",
-		opened: "func Open(n int, reason string) {", openedOn: "func Open(n int, reason string) { I.Reserve(n, reason) }"},
+		opened: "func Open(n int, reason string) {", openedOn: "func Open(n int, reason string) { I.Reserve(n, reason) }",
+		n: "n int", retyped: "reason int <- 0", elision: "/* same */"},
 	{name: "ts", invPath: "src/inv.ts", invSrc: "export class Inv {\n  reserve(n: number): void {}\n}\n",
 		invAfter: "export class Inv {\n  reserve(n: number, reason: string): void {}\n}\n",
 		shopPath: "src/shop.ts", shop: `import { Inv } from "./inv"
@@ -62,7 +66,8 @@ export class H {
 }
 `, reserve: "Inv.reserve", param: `reason: string <- "auto"`, scheme: "lang . . . ",
 		open: "open", write: "write", handle: "handle",
-		opened: "export function open(n: number, reason: string): void {", openedOn: "export function open(n: number, reason: string): void { I.reserve(n, reason) }"},
+		opened: "export function open(n: number, reason: string): void {", openedOn: "export function open(n: number, reason: string): void { I.reserve(n, reason) }",
+		n: "n: number", retyped: "reason: number <- 0", elision: "[...]"},
 	{name: "java", invPath: "src/p/Inv.java", invSrc: "package p;\n\npublic class Inv {\n  public void reserve(int n) {}\n}\n",
 		invAfter: "package p;\n\npublic class Inv {\n  public void reserve(int n, String reason) {}\n}\n",
 		shopPath: "src/p/Shop.java", shop: `package p;
@@ -79,15 +84,19 @@ public class Shop {
 }
 `, reserve: "Inv.reserve", param: `String reason <- "auto"`, scheme: "lang . . . ",
 		open: "open", write: "write", handle: "handle",
-		opened: "public void open(int n, String reason) {", openedOn: "public void open(int n, String reason) { inv.reserve(n, reason); }"},
+		opened: "public void open(int n, String reason) {", openedOn: "public void open(int n, String reason) { inv.reserve(n, reason); }",
+		n: "int n", retyped: "int reason <- 0", elision: "(...)"},
 }
 
-// tree is the language's workspace, inv as invSrc and shop as l.shop; after, both as the change
-// to inv left them (its calls passing "auto").
-func (l uncalledLang) tree(t *testing.T, after bool) (*tree, *graph.Graph) {
+// tree is the language's workspace, inv as invSrc and shop as l.shop; declared, inv declaring the
+// parameter (invAfter); passed, shop's calls passing "auto" for it. Both are what the change of
+// inv leaves; declared alone is a hand edit of its declaration.
+func (l uncalledLang) tree(t *testing.T, declared, passed bool) (*tree, *graph.Graph) {
 	invSrc, shop := l.invSrc, l.shop
-	if after {
+	if declared {
 		invSrc = l.invAfter
+	}
+	if passed {
 		shop = strings.NewReplacer("Reserve(n)", `Reserve(n, "auto")`, "reserve(n)", `reserve(n, "auto")`).Replace(shop)
 	}
 	t.Helper()
@@ -156,7 +165,7 @@ func TestSignatureUncalled(t *testing.T) {
 	quoted := regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 	for _, l := range uncalledLangs {
 		t.Run(l.name+": uncalled threads an uncalled public function and its inner call; an override and a framework's are kept", func(t *testing.T) {
-			tr, g := l.tree(t, false)
+			tr, g := l.tree(t, false, false)
 			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, true, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
@@ -183,9 +192,10 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("answer does not end with what is left:\n%s", out)
 			}
 		})
-		t.Run(l.name+": without it the uncalled one is kept, Left: gives the call, which applies on the changed code", func(t *testing.T) {
-			tr, g := l.tree(t, false)
-			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, false, callform.MCP)
+		t.Run(l.name+": without it the uncalled one is kept; Left: gives this call again with uncalled, which continues on the changed code", func(t *testing.T) {
+			tr, g := l.tree(t, false, false)
+			params := []string{"...", l.param}
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 1, false, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,41 +203,108 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("open threaded without uncalled:\n%s", got)
 			}
 			out := p.done()
-			at := strings.Index(out, "(an application's, not a library's): ")
-			if !strings.HasPrefix(out, "Left: the 3 functions kept (1 that nothing in the workspace calls") || at < 0 {
-				t.Fatalf("no Left: line offering the call:\n%s", out)
+			want := "(an application's, not a library's): " + callform.MCP.SignatureThreaded(l.reserve, params, 1, true) + "."
+			if !strings.HasPrefix(out, "Left: the 3 functions kept (1 that nothing in the workspace calls") || !strings.Contains(out, want) {
+				t.Fatalf("no Left: line offering %q:\n%s", want, out)
 			}
-			try := out[at+len("(an application's, not a library's): "):]
-			try = try[:strings.Index(try, "propagate=true)")+len("propagate=true)")]
-			if !strings.HasPrefix(try, "signature(address=") || !strings.Contains(try, "propagate=true") {
-				t.Fatalf("not a call: %q", try)
-			}
-			// The call, asked on the changed code: open takes the parameter and passes it on.
-			addr, _ := strconv.Unquote(quoted.FindString(try))
-			var params []string
-			for _, q := range quoted.FindAllString(try[strings.Index(try, "params="):], -1) {
-				s, _ := strconv.Unquote(q)
-				params = append(params, s)
-			}
-			tr2, g2 := l.tree(t, true)
-			p2, err := planThreaded(context.Background(), g2, tr2.root, addr, params, noneBuilt, l.rules, 1, false, callform.MCP)
+			// That call (uncalled alone: one level), asked on the changed code: reserve declares
+			// the parameter as done, open takes it and passes it; write and handle keep "auto".
+			tr2, g2 := l.tree(t, true, true)
+			p2, err := planThreaded(context.Background(), g2, tr2.root, l.reserve, params, noneBuilt, l.rules, 0, true, callform.MCP)
 			if err != nil {
-				t.Fatalf("%s: %v", try, err)
+				t.Fatal(err)
 			}
-			if got := sigApplied(t, tr2.root, p2)[l.shopPath]; !strings.Contains(got, l.openedOn) {
-				t.Errorf("%s did not pass the parameter on:\n%s", try, got)
+			applied := sigApplied(t, tr2.root, p2)
+			if got := applied[l.shopPath]; !strings.Contains(got, l.openedOn) || strings.Count(got, `"auto")`) != 2 {
+				t.Errorf("the call again did not thread open alone:\n%s", got)
 			}
-			if out := strings.Join(p2.summaryLines(nil), "\n"); !strings.Contains(out, `Passing the new parameter on in place of "auto", as stated`) {
-				t.Errorf("answer lacks the passing on:\n%s", out)
+			if _, edited := applied[l.invPath]; edited {
+				t.Errorf("the declaration, done, was edited:\n%s", applied[l.invPath])
+			}
+			if out := strings.Join(p2.summaryLines(nil), "\n"); !strings.Contains(out, "Callers outside the workspace must now pass the new parameters to ") {
+				t.Errorf("answer lacks the opted-in heading:\n%s", out)
 			}
 		})
-		t.Run(l.name+": uncalled without propagate is refused with the call", func(t *testing.T) {
-			tr, g := l.tree(t, false)
-			_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 0, true, callform.MCP)
-			var ref *refusal
-			want := "Try: " + callform.MCP.SignatureThreaded(l.reserve, []string{"...", l.param}, 1, true)
-			if !errors.As(err, &ref) || !strings.Contains(ref.msg, "which only propagate=true does") || !strings.Contains(ref.msg, want) {
-				t.Fatalf("got %v, want a refusal with %q", err, want)
+		t.Run(l.name+": uncalled alone threads one level", func(t *testing.T) {
+			tr, g := l.tree(t, false, false)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 0, true, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sigApplied(t, tr.root, p)[l.shopPath]; !strings.Contains(got, l.openedOn) {
+				t.Errorf("open not threaded:\n%s", got)
+			}
+		})
+		t.Run(l.name+": a declaration edited by hand first, then the call: the calls lacking it are given it and threaded", func(t *testing.T) {
+			tr, g := l.tree(t, true, false)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, true, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			applied := sigApplied(t, tr.root, p)
+			got := applied[l.shopPath]
+			if !strings.Contains(got, l.openedOn) || strings.Count(got, `"auto")`) != 2 {
+				t.Errorf("calls not given it, or open not threaded:\n%s", got)
+			}
+			if _, edited := applied[l.invPath]; edited {
+				t.Errorf("the declaration, done, was edited:\n%s", applied[l.invPath])
+			}
+			if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, l.reserve+" declares reason already: kept as declared") {
+				t.Errorf("answer does not say the declaration was there:\n%s", out)
+			}
+		})
+		t.Run(l.name+": declared with another type or at another place: refused untouched, saying which", func(t *testing.T) {
+			tr, g := l.tree(t, true, false)
+			for _, tc := range []struct {
+				params []string
+				want   string
+			}{
+				{[]string{"...", l.retyped}, "declares reason already, as `"},
+				{[]string{l.param, "..."}, "declares reason already, as parameter 2, where the list puts it 1"},
+			} {
+				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, tc.params, noneBuilt, l.rules, 1, false, callform.MCP)
+				var ref *refusal
+				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.want) {
+					t.Errorf("%v: got %v, want a refusal with %q", tc.params, err, tc.want)
+				}
+			}
+		})
+		t.Run(l.name+": an elision for an old parameter keeps what the calls passed, said", func(t *testing.T) {
+			tr, g := l.tree(t, false, false)
+			p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{l.n + " <- " + l.elision, l.param}, noneBuilt, l.rules, 0, false, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sigApplied(t, tr.root, p)[l.shopPath]; strings.Count(got, `(n, "auto")`) != 3 || strings.Contains(got, l.elision) {
+				t.Errorf("the calls do not pass what they passed and the stated value:\n%s", got)
+			}
+			if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, "Read "+strconv.Quote(l.elision)+" as what the calls passed for "+l.n+", kept.") {
+				t.Errorf("answer does not say the elision was read:\n%s", out)
+			}
+		})
+		t.Run(l.name+": a value that is no expression is refused before any edit, with a Try: that applies", func(t *testing.T) {
+			tr, g := l.tree(t, false, false)
+			decl, _, _ := strings.Cut(l.param, " <- ")
+			for _, tc := range []struct {
+				arg, want string
+			}{
+				{l.elision, "is a new parameter, so " + strconv.Quote(l.elision) + " stands for nothing its calls passed"},
+				{`"auto" +`, "does not read as one expression"},
+			} {
+				_, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", decl + " <- " + tc.arg}, noneBuilt, l.rules, 0, false, callform.MCP)
+				var ref *refusal
+				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.want) || !strings.Contains(ref.msg, "Try: ") {
+					t.Fatalf("%s: got %v, want a refusal with %q and a Try:", tc.arg, err, tc.want)
+				}
+				try := ref.msg[strings.Index(ref.msg, "Try: ")+len("Try: "):]
+				var params []string
+				for _, q := range quoted.FindAllString(try[strings.Index(try, "params="):], -1) {
+					s, _ := strconv.Unquote(q)
+					params = append(params, s)
+				}
+				if _, err := planThreaded(context.Background(), g, tr.root, l.reserve, params, noneBuilt, l.rules, 0, false, callform.MCP); err != nil {
+					t.Errorf("%s: the Try: does not apply: %v", try, err)
+				}
 			}
 		})
 	}

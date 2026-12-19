@@ -168,6 +168,35 @@ export function plan(d: Desk): string {
 		has(t, dir, "src/use.ts", []string{"export function plan(d: Desk, reason: string): string {\n  return d.open(2, reason);"}, nil)
 	})
 
+	// The bench's elision and hand edit (the coordinator's C and E): "[...]" for an old parameter
+	// means what the calls passed, said in the answer; a declaration edited by hand first, then
+	// the call, is kept as done while the calls lacking the parameter are given it.
+	t.Run("an elision for an old parameter, and a declaration edited by hand first", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "handedit")
+		c := e.mcpFor(t, dir)
+		c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		c.notify("notifications/initialized")
+		out, isErr := c.tool("signature", map[string]any{"address": "Util.build", "params": []string{"n", "alias: string[] <- [...]", "opts?: { j?: string }"}, "dir": dir})
+		if isErr || !containsInOrder(out, "Changed the parameters of Util.build", `Read "[...]" as what the calls passed for ...alias: string[], kept.`, "Checked by JumpKick") {
+			t.Fatalf("signature with an elision: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{`Util.build(1, ["x", "y"], undefined)`}, []string{"[...]"})
+
+		lib := strings.Replace(read(t, filepath.Join(dir, "src", "lib.ts")), "greet(name: string, unused: number): string {\n  return \"hi \" + name;",
+			"greet(name: string, unused: number, reason: string): string {\n  return \"hi \" + name + reason;", 1)
+		writeFile(t, filepath.Join(dir, "src", "lib.ts"), lib)
+		out, isErr = c.tool("signature", map[string]any{"address": "greet", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
+		if isErr || !containsInOrder(out, "greet declares reason already: kept as declared", "Checked by JumpKick") {
+			t.Fatalf("signature after a hand edit: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`}, nil)
+		if got := read(t, filepath.Join(dir, "src", "lib.ts")); got != lib {
+			t.Errorf("the declaration edited by hand was edited again:\n%s", got)
+		}
+	})
+
 	// The same change asked with --uncalled on the command line: the application's uncalled plan
 	// is threaded in the one call, named as one whose outside callers must now pass it.
 	t.Run("a stated argument threaded through the uncalled functions too, asked on the command line", func(t *testing.T) {
@@ -445,7 +474,7 @@ func TestGoSignature(t *testing.T) {
 			"propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
 			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; the 4 functions kept",
-			`(an application's, not a library's): signature(address="api.Server.Find", params=["ctx context.Context <- ctx else c", "..."], propagate=true).`) {
+			`(an application's, not a library's): signature(address="logsvc.Service.Find, logsvc.Service.Delete", params=["ctx context.Context <- ctx else c", "..."], uncalled=true).`) {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		for p, want := range map[string][]string{
@@ -466,6 +495,21 @@ func TestGoSignature(t *testing.T) {
 		}
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Errorf("build after: %s", r)
+		}
+		// The Left: line's call, the first again with uncalled: on the changed code it continues,
+		// threading the RPC method nothing calls (an application's), a goroutine's literal keeping
+		// its placeholder.
+		out, isErr = c.tool("signature", map[string]any{
+			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
+			"uncalled": true, "dir": dir})
+		if isErr || !containsInOrder(out, "Threaded through api.Server.Find", "Callers outside the workspace must now pass the new parameters to api.Server.Find", "Checked by JumpKick") {
+			t.Fatalf("signature, the Left: line's call: %v\n%s\n%s", isErr, out, e.jkdLogTail())
+		}
+		s := src(t, dir, "api/api.go")
+		for _, w := range []string{"func (Server) Find(ctx context.Context, step int, out *string) (err error) {\n\t*out, err = S.Find(ctx, step)", "go func() { _ = S.Delete(context.TODO(), step + 1) }()"} {
+			if !strings.Contains(s, w) {
+				t.Errorf("api/api.go lacks %q:\n%s", w, s)
+			}
 		}
 	})
 

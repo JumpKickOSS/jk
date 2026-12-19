@@ -256,6 +256,55 @@ func TestReadParam(t *testing.T) {
 	}
 }
 
+// A stated argument is one expression of the file's language, or the spread of one: an elision
+// meaning "as it is" is none, nor are two arguments.
+func TestArgExpr(t *testing.T) {
+	tests := []struct {
+		path, text string
+		want       bool
+	}{
+		{"a.ts", `"auto"`, true},
+		{"a.ts", "[...xs]", true},
+		{"a.ts", "...xs", true},
+		{"a.ts", "{ a: 1 }", true},
+		{"a.ts", "[]", true},
+		{"a.ts", "n * 2", true},
+		{"a.ts", "[...]", false},
+		{"a.ts", "{...}", false},
+		{"a.ts", "(...)", false},
+		{"a.ts", "/* same */", false},
+		{"a.ts", "a, b", false},
+		{"a.ts", "...", false},
+		{"a.js", "x ?? 1", true},
+		{"a.go", "context.TODO()", true},
+		{"a.go", "xs...", true},
+		{"a.go", "...xs", true},
+		{"a.go", "[]string{}", true},
+		{"a.go", "[...]", false},
+		{"a.go", "{...}", false},
+		{"a.go", "/* same */", false},
+		{"a.go", "a, b", false},
+		{"a.java", `"auto"`, true},
+		{"a.java", "List.of()", true},
+		{"a.java", "new int[] {1}", true},
+		{"a.java", "[...]", false},
+		{"a.java", "{...}", false},
+		{"a.java", "(...)", false},
+		{"a.java", "/* same */", false},
+		{"a.java", "a, b", false},
+		{"a.py", "[...]", true},
+	}
+	for _, tc := range tests {
+		got, err := ArgExpr(tc.path, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("ArgExpr(%s, %q) = %v; want %v", tc.path, tc.text, got, tc.want)
+		}
+	}
+}
+
 // A parameter written in another language's declaration form reads in the file's language's form,
 // each language pair: TypeScript's and Go's on Java, Java's and TypeScript's on Go, Java's and Go's
 // on TypeScript. A form that reads two ways there gives both; one that reads none, or a rest

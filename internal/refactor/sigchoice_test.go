@@ -434,7 +434,7 @@ func TestSignatureThreadsLevels(t *testing.T) {
 				"Kept their parameters, their calls passing what was stated: shop.Run (nothing in the workspace calls it).",
 				`Threaded 1 level up (propagate=true), as asked: the calls in 1 more function that could take it pass what was stated: shop.B (to thread it as well, on the changed code: signature(address="shop.B", params=["...", "reason string <- \"auto\""], propagate=true)).`,
 				`Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated`,
-				`if outside code does not call the 1 nothing in the workspace calls (an application's, not a library's): signature(address="shop.Run", params=["...", "reason string <- \"auto\""], propagate=true)`,
+				`if outside code does not call the 1 nothing in the workspace calls (an application's, not a library's): signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""], uncalled=true)`,
 				"Not searched: callers outside the workspace (of the functions threaded through as well)"}},
 		{name: "two levels", params: params, levels: 2,
 			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int, reason string) { A(n, reason) }`, `func C() { B(1, "auto") }`, `A(3, "auto") }`},
