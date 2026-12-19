@@ -5,10 +5,9 @@ import "strings"
 // CIVars are the environment variables that say a run is a CI's: CI itself, which most set, then
 // the well-known CIs' own, for those that set no CI (Jenkins, Azure Pipelines, TeamCity, CodeBuild)
 // or let a job unset it. Each counts when set to anything but empty, 0 or false (in any case).
-// BUILD_NUMBER is Jenkins' (a local script that sets it is taken for a CI too).
 var CIVars = []string{"CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "CIRCLECI",
 	"TRAVIS", "BITBUCKET_BUILD_NUMBER", "DRONE", "APPVEYOR", "TF_BUILD", "TEAMCITY_VERSION", "CODEBUILD_BUILD_ID",
-	"JENKINS_URL", "BUILD_NUMBER"}
+	"JENKINS_URL"}
 
 // CISet reports whether the environment says this is a CI run, and the cause as NAME=value: the
 // first of CIVars that is set (to anything but empty, 0 or false). The background update counts

@@ -16,7 +16,7 @@ func TestCISet(t *testing.T) {
 	}{
 		{map[string]string{}, ""},
 		{map[string]string{"JENKINS_URL": "http://ci/"}, "JENKINS_URL=http://ci/"},
-		{map[string]string{"BUILD_NUMBER": "17"}, "BUILD_NUMBER=17"},
+		{map[string]string{"BUILD_NUMBER": "17"}, ""}, // too generic a name: a local script sets it
 		{map[string]string{"TF_BUILD": "True"}, "TF_BUILD=True"},
 		{map[string]string{"TEAMCITY_VERSION": "2025.1"}, "TEAMCITY_VERSION=2025.1"},
 		{map[string]string{"CODEBUILD_BUILD_ID": "p:1"}, "CODEBUILD_BUILD_ID=p:1"},

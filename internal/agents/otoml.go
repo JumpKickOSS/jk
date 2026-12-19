@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -66,7 +67,8 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	nl := eol(text)
 	lines := strings.Split(text, nl)
 	if !remove {
-		if defined && sameTOMLServer(servers[Server]) {
+		command := heldTOMLCommand(servers[Server])
+		if defined && sameTOMLServer(servers[Server], command) {
 			return Unchanged, nil
 		}
 		if defined {
@@ -79,8 +81,10 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 			}
 			text = cut
 		}
-		block := strings.Join(tomlServerLines, nl) + nl
+		block := strings.Join(tomlServerBlock(command), nl) + nl
 		switch {
+		case strings.TrimSpace(text) == "" && defined:
+			return Updated, w.write(p, block)
 		case strings.TrimSpace(text) == "":
 			return Created, w.write(p, block)
 		case strings.HasSuffix(text, nl):
@@ -107,10 +111,35 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	return Removed, w.write(p, out)
 }
 
-// sameTOMLServer reports whether a parsed [mcp_servers.jk] table is the one this jk writes.
-func sameTOMLServer(v any) bool {
+// heldTOMLCommand is the command of a parsed [mcp_servers.jk] table when it names one other than
+// jk's ("" otherwise): a person's path to a jk, which regeneration keeps (keepCommand).
+func heldTOMLCommand(v any) string {
+	t, _ := v.(map[string]any)
+	if c, ok := t["command"].(string); ok && c != "jk" {
+		return c
+	}
+	return ""
+}
+
+// tomlServerBlock is the [mcp_servers.jk] table this jk writes, with command in place of jk's
+// when it is not "".
+func tomlServerBlock(command string) []string {
+	lines := slices.Clone(tomlServerLines)
+	if command != "" {
+		b, err := toml.Marshal(map[string]string{"command": command})
+		if err != nil {
+			panic(err)
+		}
+		lines[1] = strings.TrimSpace(string(b))
+	}
+	return lines
+}
+
+// sameTOMLServer reports whether a parsed [mcp_servers.jk] table is the one this jk writes, with
+// command (tomlServerBlock).
+func sameTOMLServer(v any, command string) bool {
 	var want map[string]any
-	if err := toml.Unmarshal([]byte(strings.Join(tomlServerLines, "\n")), &want); err != nil {
+	if err := toml.Unmarshal([]byte(strings.Join(tomlServerBlock(command), "\n")), &want); err != nil {
 		panic(err)
 	}
 	wantJK := want["mcp_servers"].(map[string]any)[Server]

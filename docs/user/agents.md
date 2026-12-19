@@ -94,8 +94,8 @@ updates switched off (`JK_AUTO_UPDATE=0`, `[config] auto-update = false`) jobs w
 themselves, and each ends with one notice saying `jk agents` brings the wiring to this form; run it
 then. In CI (any of the usual CI variables: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`,
 `TF_BUILD`, … listed in `docs/design/project-form.md`) nothing is written and nothing is said but an
-info fact. A rewrite keeps each file's indentation and line endings, and replaces a `jk` server
-entry that differs from this jk's. Markers taken out by hand mean the project is not wired, and
+info fact. A rewrite keeps each file's indentation and line endings, and brings a `jk` server
+entry that differs to this jk's, keeping a `command` you set (`/opt/jk`). Markers taken out by hand mean the project is not wired, and
 nothing is rewritten; markers that are not one pair, a marker quoted in a code block, a form that
 is not a number, or a file that links outside the project are left as they are (`jk agents` says
 why; a job says it only under `-v` and to agents). An older jk updates itself first, and never

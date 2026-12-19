@@ -487,10 +487,45 @@ func putServer(o *object, table string, server *object) error {
 	if err != nil {
 		return err
 	}
-	if held, ok := t.get(Server); !ok || string(compact(held)) != string(compact(server)) {
+	held, ok := t.get(Server)
+	if h, isObj := held.(*object); isObj {
+		server = keepCommand(h, server)
+	}
+	if !ok || string(compact(held)) != string(compact(server)) {
 		t.set(Server, server)
 	}
 	return nil
+}
+
+// keepCommand is server with the command of held, the entry called jk already there, where it
+// names one: a person's path to a jk (/opt/jk) is deliberate, so regeneration brings the arguments
+// and the other fields to this jk's and leaves the command as written. A command written as an
+// array (the program, then its arguments) keeps its first element.
+func keepCommand(held, server *object) *object {
+	hc, _ := held.get("command")
+	sc, _ := server.get("command")
+	var cmd any
+	switch s := sc.(type) {
+	case string:
+		if h, ok := hc.(string); ok && h != "" {
+			cmd = h
+		}
+	case []any:
+		if h, ok := hc.([]any); ok && len(h) > 0 && len(s) > 0 {
+			if first, ok := h[0].(string); ok && first != "" {
+				cmd = append([]any{first}, s[1:]...)
+			}
+		}
+	}
+	if cmd == nil {
+		return server
+	}
+	out := newObject()
+	for _, k := range server.keys {
+		out.set(k, server.vals[k])
+	}
+	out.set("command", cmd)
+	return out
 }
 
 // claudeWire allows jk's MCP tools and its read, build and test verbs, makes the outward and

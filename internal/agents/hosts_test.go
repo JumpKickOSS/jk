@@ -139,7 +139,11 @@ func TestTOMLMerge(t *testing.T) {
 		{"no final newline", "model = \"o3\"", "model = \"o3\"\n\n" + block, Updated},
 		{"CRLF", "a = 1\r\n", "a = 1\r\n\r\n" + strings.ReplaceAll(block, "\n", "\r\n"), Updated},
 		{"this jk's already", "# mine\n" + block, "# mine\n" + block, Unchanged},
-		{"an earlier jk's table is brought to this one", "# mine\n[mcp_servers.jk]\ncommand = \"/opt/jk\"\n\n[other]\nx = 1\n", "# mine\n\n[other]\nx = 1\n\n" + block, Updated},
+		{"an earlier jk's table is brought to this one", "# mine\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"serve\"]\n\n[other]\nx = 1\n", "# mine\n\n[other]\nx = 1\n\n" + block, Updated},
+		{"stale arguments with a person's command: the command stays", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"serve\"]\n",
+			"[mcp_servers.jk]\ncommand = '/opt/jk'\nargs = [\"mcp\"]\n", Updated},
+		{"a person's command with this jk's arguments is this jk's", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n",
+			"[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n", Unchanged},
 		{"inline: not jk's to edit line by line", "[mcp_servers]\njk = { command = \"jk\" }\n", "[mcp_servers]\njk = { command = \"jk\" }\n", Unchanged},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

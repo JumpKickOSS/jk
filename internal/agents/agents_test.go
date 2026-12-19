@@ -218,7 +218,7 @@ func TestInstallEveryAgentAndIdempotence(t *testing.T) {
 func TestInstallKeepsTheProjectsKeys(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, claudeSettings, `{"model":"x","permissions":{"allow":["Read"]},"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"lint"}]}]}}`)
-	write(t, root, mcpJSON, `{"mcpServers":{"jk":{"command":"/opt/jk","args":["mcp"]},"other":{"command":"o"}}}`)
+	write(t, root, mcpJSON, `{"mcpServers":{"jk":{"command":"/opt/jk","args":["serve"],"env":{"X":"1"}},"other":{"command":"o"}}}`)
 	write(t, root, "GEMINI.md", "x")
 	write(t, root, geminiSettings, `{"context":{"fileName":"GEMINI.md"}}`)
 	write(t, root, "CLAUDE.md", "# Mine\r\nrules\r\n")
@@ -230,9 +230,10 @@ func TestInstallKeepsTheProjectsKeys(t *testing.T) {
 		strings.Count(s, `"matcher"`) != 2 || !strings.Contains(s, `"command": "lint"`) {
 		t.Errorf("settings:\n%s", s)
 	}
-	// The jk key is jk's own: an earlier entry (another command or arguments) is brought to this
-	// jk's; every other server stays.
-	if m := read(t, root, mcpJSON); strings.Contains(m, `"/opt/jk"`) || !strings.Contains(m, `"command": "jk"`) || !strings.Contains(m, `"other"`) {
+	// The jk key is jk's own: an earlier entry (stale arguments, another field) is brought to this
+	// jk's, its command (a person's path to a jk) kept; every other server stays.
+	if m := read(t, root, mcpJSON); !strings.Contains(m, `"command": "/opt/jk"`) || strings.Contains(m, `"serve"`) || strings.Contains(m, `"X"`) ||
+		!strings.Contains(m, "\"args\": [\n        \"mcp\"\n      ]") || !strings.Contains(m, `"other"`) {
 		t.Errorf("jk's entry, the other server:\n%s", m)
 	}
 	if g := read(t, root, geminiSettings); !strings.Contains(g, "\"AGENTS.md\",\n      \"GEMINI.md\"") {

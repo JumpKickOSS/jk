@@ -130,7 +130,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   `-R`) refuses a project whose marker or lock is newer, and `jk agents -g` a home whose
   `agents.json` is. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
   build warns, naming its first bad line and `jk lock`. On CI (`CI` or any of the usual services'
-  variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `BUILD_NUMBER`, `TF_BUILD`,
+  variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TF_BUILD`,
   `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID`, …) or with updates off (`JK_AUTO_UPDATE=0` or
   `[config] auto-update = false`) jk writes no project file by itself, `AGENTS.md`'s section after
   a build included, and fetches no release; a build runs from any lock this jk reads as it is, a

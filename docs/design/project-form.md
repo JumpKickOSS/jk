@@ -45,10 +45,9 @@ plain parse error naming `jk lock`, as any lock it cannot read. There is no form
 `[config] auto-update = false` in the jk home's `config.toml`; a project's `jk.toml` may not set
 it). A CI is any of the variables CI services set, `release.CIVars`: `CI`, `CONTINUOUS_INTEGRATION`,
 `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `BITBUCKET_BUILD_NUMBER`, `DRONE`,
-`APPVEYOR`, `TF_BUILD` (Azure Pipelines), `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID`, `JENKINS_URL`
-and `BUILD_NUMBER` (Jenkins), set to anything but empty, `0` or `false`; the cause names the first
-found (`TF_BUILD=True`). `BUILD_NUMBER` is a generic name: a local script that sets it is a CI to
-jk. One function says which and where (`release.UpdatesOff`), the same
+`APPVEYOR`, `TF_BUILD` (Azure Pipelines), `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID` and
+`JENKINS_URL`, set to anything but empty, `0` or `false`; the cause names the first found
+(`TF_BUILD=True`). Jenkins' generic `BUILD_NUMBER` is not one: a local script sets it too. One function says which and where (`release.UpdatesOff`), the same
 that holds the background update (`docs/design/release.md`, "Updates without asking"); the switch
 is read first, so with both set the cause named is the switch. Every error and note names that
 cause, never the other. Frozen means no **implicit** write of a project's files and
@@ -102,8 +101,10 @@ file: edit it by hand). A
 TOML file (`.codex/config.toml`) is edited line by line: an earlier jk's `[mcp_servers.jk]` table
 (and its subtables) is cut and this jk's appended, the rest of the file untouched; a jk server
 defined inline (`mcp_servers = { jk = … }`) is not jk's to edit line by line and is left. A jk
-server entry that differs from this jk's (another command, older arguments) is replaced, in JSON
-and TOML alike: the entry named `jk` is jk's.
+server entry that differs from this jk's (older arguments, another field) is brought to this jk's,
+in JSON and TOML alike: the entry named `jk` is jk's, except its `command`, which a person may have
+set on purpose (`/opt/jk`) and which stays as written (of a command written as an array, its first
+element).
 
 What a job leaves, each with an info fact (`-v`, `-O jsonl`, the details: never a person's screen,
 and said once, naming the file once) and nothing written, where `jk agents` asked reports the same
