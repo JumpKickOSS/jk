@@ -188,7 +188,7 @@ func TestSignatureUncalled(t *testing.T) {
 					t.Errorf("answer lacks %q:\n%s", w, out)
 				}
 			}
-			if !strings.Contains(out, "Left: the 2 functions kept") || strings.Contains(out, "Nothing is left") {
+			if !strings.Contains(out, `still passes "auto": a runner or framework calls it, so its parameters stay as they are; 1 function that calls `) || !strings.Contains(out, `still passes "auto": it overrides or implements code outside the workspace, so its parameters cannot change.`) || strings.Contains(out, "Nothing is left") {
 				t.Errorf("answer does not end with what is left:\n%s", out)
 			}
 		})
@@ -203,8 +203,8 @@ func TestSignatureUncalled(t *testing.T) {
 				t.Errorf("open threaded without uncalled:\n%s", got)
 			}
 			out := p.done()
-			want := "(an application's, not a library's): " + callform.MCP.SignatureThreaded(l.reserve, params, 1, true) + "."
-			if !strings.HasPrefix(out, "Left: the 3 functions kept (1 that nothing in the workspace calls") || !strings.Contains(out, want) {
+			want := `still passes "auto" itself; it kept its parameters because nothing in the workspace calls it. To give it the parameter: ` + callform.MCP.SignatureThreaded(l.reserve, params, 1, true) + "."
+			if !strings.HasPrefix(out, "Left: 1 function that calls ") || !strings.Contains(out, want) {
 				t.Fatalf("no Left: line offering %q:\n%s", want, out)
 			}
 			// That call (uncalled alone: one level), asked on the changed code: reserve declares

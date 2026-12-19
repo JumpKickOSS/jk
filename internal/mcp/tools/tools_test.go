@@ -80,8 +80,11 @@ var (
 	// uncalled, kept, and finished by hand at 3 more turns and twice the tokens (JK-KMJDM).
 	// Raised to 3,608 the same day by 7 bytes (3,401 to 3,408): uncalled's card says when to
 	// choose it on the first call; in 20 bench runs (tks-ab3, tks-cde) no agent did, and each
-	// finished with a second call.
-	listingCeiling = mcptest.Ceiling{Limit: 3_608, Headroom: 200}
+	// finished with a second call. Raised to 3,646 the same day by 38 bytes (3,408 to 3,446):
+	// signature's card says to call it before editing the function, then use the parameter; on the
+	// agent bench (tks-r1) all five Java agents edited the body first, were refused because the
+	// workspace no longer built, and undid the edit, two turns in every run (JK-KMJDM).
+	listingCeiling = mcptest.Ceiling{Limit: 3_646, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
@@ -118,8 +121,10 @@ var (
 	// threaded nothing, then made 75 signature calls, one per caller, and scripted the rest;
 	// propagate now threads the stated argument through the callers in one call (JK-KMJDM).
 	// Raised to 16,024 on 2026-12-19 by the same 105 bytes of signature's uncalled (15,519 to
-	// 15,624 bytes), for the reason given at listingCeiling, and to 16,031 by its 7 more (15,631).
-	everyTool = mcptest.Ceiling{Limit: 16_031, Headroom: 400}
+	// 15,624 bytes), for the reason given at listingCeiling, and to 16,031 by its 7 more (15,631),
+	// and to 16,069 by the 38 bytes of "before editing" on signature's card (15,669), for the reason
+	// given at listingCeiling.
+	everyTool = mcptest.Ceiling{Limit: 16_069, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -1163,8 +1168,12 @@ var (
 	// (2,107 -> 2,180 bytes): each tool off the default list is written as the call that runs it
 	// (call(tool=…, args=…), skill for read and find) in place of a footnote sending the agent to
 	// its card, and the rename row says a type moves to pkg.T; an agent sent to a card for move
-	// moved by hand on the agent bench (r73-lad-sonnet, go020-move, JK-FHSZG).
-	codeTopic = mcptest.Ceiling{Limit: 2_212, Headroom: 32}
+	// moved by hand on the agent bench (r73-lad-sonnet, go020-move, JK-FHSZG). Raised to 2,251 on
+	// 2026-12-19 by 39 bytes (2,180 -> 2,219): the signature row says to change parameters before
+	// editing the body, then use the new one; on the agent bench (tks-r1) all five Java agents
+	// edited the body first and were refused, a workspace that does not build having no exact
+	// facts, two turns every run (JK-KMJDM).
+	codeTopic = mcptest.Ceiling{Limit: 2_251, Headroom: 32}
 )
 
 // The earlier system's ceilings (JkSkillTest): SKILL.md at most 2,816 bytes with a one-line

@@ -1031,7 +1031,7 @@ func (s *Set) pullUpTool() mcp.Tool {
 // syntax is said. A declaration in another language's form is read as the file's language's, so
 // the example is valid in every language the tool changes.
 const (
-	signatureDescription = "Add or drop parameters of a method or function at every call (address a or a,b); compiles."
+	signatureDescription = "Before editing a method or function, add or drop its parameters here, at every call (address a or a,b), then use them; compiles."
 	signatureParams      = "Each an old name or position (1 is the first), \"...\" the rest, or \"name: T <- arg\" (old names mean their arguments; \"a else b\": the first a call sees), e.g. [\"...\", \"n: T <- x\"]. A rest one without dots (\"xs: T[]\") takes them as a list."
 )
 

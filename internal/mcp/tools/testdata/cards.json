@@ -881,7 +881,7 @@
     },
     {
       "name": "signature",
-      "description": "Add or drop parameters of a method or function at every call (address a or a,b); compiles.",
+      "description": "Before editing a method or function, add or drop its parameters here, at every call (address a or a,b), then use them; compiles.",
       "inputSchema": {
         "type": "object",
         "properties": {

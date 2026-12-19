@@ -473,8 +473,8 @@ func TestGoSignature(t *testing.T) {
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
 			"propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of logsvc.Service.Find", "Threaded through api.deleteAll",
-			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; the 4 functions kept",
-			`(an application's, not a library's): signature(address="logsvc.Service.Find, logsvc.Service.Delete", params=["ctx context.Context <- ctx else c", "..."], uncalled=true).`) {
+			"Passed for ctx:", "context.TODO() at", "in api.Server.Find (nothing in the workspace calls it)", "Checked by JumpKick", "Tests not run: a change of parameters may change behaviour; build() runs them.", "Left: regenerating the generated files above; ",
+			"because nothing in the workspace calls", `the parameter: signature(address="logsvc.Service.Find, logsvc.Service.Delete", params=["ctx context.Context <- ctx else c", "..."], uncalled=true).`) {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		for p, want := range map[string][]string{

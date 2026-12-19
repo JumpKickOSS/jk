@@ -111,8 +111,9 @@ func A(n int) { _ = reason; I.Reserve(n) }
 
 func B(n int) { A(n) }
 `, decls: chain, refs: chainRefs, params: auto, levels: 1,
-			want:  []string{`func A(n int) { _ = reason; I.Reserve(n, "auto") }`, `func B(n int) { A(n) }`},
-			lines: []string{"Kept their parameters, their calls passing what was stated: shop.A (it already declares or reads a name reason, which the new parameter would shadow)."},
+			want: []string{`func A(n int) { _ = reason; I.Reserve(n, "auto") }`, `func B(n int) { A(n) }`},
+			lines: []string{"Kept their parameters, their calls passing what was stated: shop.A (it already declares or reads a name reason, which the new parameter would shadow).",
+				`Left: 1 function that calls inv.Inv.Reserve still passes "auto": it already uses the name reason, and renaming that lets this call give it the parameter.`},
 			lacks: []string{"Threaded through"}},
 		// The bench's ladder (tks-ab): its callers' callers, past the one level asked, were kept as
 		// uncalled and offered to be threaded, which the asker had not asked.
@@ -180,7 +181,7 @@ func Handle(n int) { I.Reserve(n) }
 			params: auto, levels: 1,
 			want: []string{`func Handle(n int) { I.Reserve(n, "auto") }`},
 			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Handle (nothing in the workspace calls it).",
-				"Left: the 1 function kept (1 that nothing in the workspace calls) passes what was stated", `signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""], uncalled=true)`},
+				`Left: 1 function that calls inv.Inv.Reserve still passes "auto" itself; it kept its parameters because nothing in the workspace calls it. To give it the parameter: signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""], uncalled=true)`},
 			lacks: []string{"Threaded through", "Nothing is left"}},
 		// The critical one: an argument reading an old parameter means what the call passed there.
 		// Threaded, B's callers would read their own argument for B's n.
@@ -197,8 +198,9 @@ func C() { B(1, 5) }
 `, decls: []thDecl{{symB, graph.KindFunction, "B", "func B", ""}, {symC, graph.KindFunction, "C", "func C", ""}},
 			refs:   []thRef{{symB, chRes, graph.RelCall, "func B", "Reserve", 0}, {symC, symB, graph.RelCall, "func C", "B", 0}},
 			params: []string{"...", "twice int <- n*2"}, levels: 1,
-			want:  []string{`func B(n int, m int) { I.Reserve(m, m*2) }`, `func C() { B(1, 5) }`},
-			lines: []string{"shop.B (the argument there (n*2) reads what the call sees, so it is passed as written)"},
+			want: []string{`func B(n int, m int) { I.Reserve(m, m*2) }`, `func C() { B(1, 5) }`},
+			lines: []string{"shop.B (the argument there (n*2) reads what the call sees, so it is passed as written)",
+				"Left: 1 function that calls inv.Inv.Reserve passes a value of its own there, as written, and keeps its parameters: only an edit by hand gives it the new parameter."},
 			lacks: []string{"Threaded through"}},
 		{name: "a cycle of callers: each is threaded once, and threading ends",
 			src: `package shop

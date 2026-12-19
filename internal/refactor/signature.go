@@ -1776,9 +1776,7 @@ func (p *sigPlan) done() string {
 			}
 		}
 	}
-	if line := p.leftThreading(); line != "" {
-		left = append(left, line)
-	}
+	left = append(left, p.leftThreading()...)
 	if len(left) == 0 {
 		return nothing + unsearched
 	}
@@ -1786,49 +1784,115 @@ func (p *sigPlan) done() string {
 }
 
 // leftThreading is what propagate did not reach within the levels asked: the functions it kept,
-// by kind, which pass what was stated where they call the change's functions, with the call that
-// gives the uncalled ones the new parameters where it would: this call again with uncalled, which
-// on the changed code continues where it is (sigItem.declared). "" for none. Those past the levels
-// asked are not left: their calls pass what was stated, as asked.
-func (p *sigPlan) leftThreading() string {
+// one entry per kind, each saying plainly what they still pass and what would change it, if
+// anything can; the uncalled ones last, with the call that gives them the new parameters (this
+// call again with uncalled, which on the changed code continues where it is: sigItem.declared).
+// None for none. Those past the levels asked are not left: their calls pass what was stated, as
+// asked.
+func (p *sigPlan) leftThreading() []string {
 	if len(p.kept) == 0 {
-		return ""
+		return nil
 	}
-	kinds := map[string]int{}
-	var order []string
-	open := 0
+	const (
+		kUncalled = iota
+		kOwn
+		kClash
+		kRunner
+		kOutside
+		kOther
+	)
+	type group struct {
+		n              int
+		callees, texts []string
+		name           string
+	}
+	var groups [kOther + 1]group
 	for _, k := range p.kept {
-		kind := "that cannot change, as said above"
+		kind := kOther
 		switch {
 		case k.why == uncalledWhy:
-			kind = "that nothing in the workspace calls"
-			open++
-		case strings.HasPrefix(k.why, "the argument there"):
-			kind = "whose argument reads their own names"
+			kind = kUncalled
+		case strings.HasPrefix(k.why, "the argument there") || k.why == "a call in it passes its own value":
+			kind = kOwn
 		case strings.HasPrefix(k.why, "it already declares or reads"):
-			kind = "that already use the parameter's name"
+			kind = kClash
+			if name, _, ok := strings.Cut(strings.TrimPrefix(k.why, "it already declares or reads a name "), ","); ok && groups[kind].name == "" {
+				groups[kind].name = name
+			}
 		case k.why == "called by name" || strings.HasPrefix(k.why, "annotated @"):
-			kind = "that a runner or framework calls"
+			kind = kRunner
 		case strings.Contains(k.why, "overrides or implements"):
-			kind = "that override or implement code outside the workspace"
+			kind = kOutside
 		}
-		if kinds[kind] == 0 {
-			order = append(order, kind)
+		g := &groups[kind]
+		g.n++
+		for _, c := range p.choices {
+			if c.encl != k.address || !p.targets[c.t].items[c.item].isNew() {
+				continue
+			}
+			if a := p.targets[c.t].address; !slices.Contains(g.callees, a) {
+				g.callees = append(g.callees, a)
+			}
+			if (c.how == howFallback || c.how >= 0 && c.constant) && !slices.Contains(g.texts, c.text) {
+				g.texts = append(g.texts, c.text)
+			}
 		}
-		kinds[kind]++
 	}
-	var ks []string
-	for _, k := range order {
-		ks = append(ks, fmt.Sprintf("%d %s", kinds[k], k))
+	params := "parameter"
+	if len(p.newNames()) > 1 {
+		params = "parameters"
 	}
-	line := fmt.Sprintf("the %d function%s kept (%s) %s what was stated, so the new parameter reaches neither %s nor %s callers, which may not be what was asked",
-		len(p.kept), plural(len(p.kept)), strings.Join(ks, ", "), map[bool]string{true: "passes", false: "pass"}[len(p.kept) == 1],
-		map[bool]string{true: "it", false: "them"}[len(p.kept) == 1], map[bool]string{true: "its", false: "their"}[len(p.kept) == 1])
-	if open > 0 && !p.uncalled {
-		line += fmt.Sprintf("; if outside code does not call the %d nothing in the workspace calls (an application's, not a library's): %s",
-			open, p.form.SignatureThreaded(p.addressAsked, p.asked, p.levels, true))
+	var out []string
+	for _, kind := range []int{kOwn, kClash, kRunner, kOutside, kOther, kUncalled} {
+		g := groups[kind]
+		if g.n == 0 {
+			continue
+		}
+		one := g.n == 1
+		pick := func(single, many string) string {
+			if one {
+				return single
+			}
+			return many
+		}
+		callee := "the functions changed"
+		if len(g.callees) == 1 {
+			callee = g.callees[0]
+		}
+		who := fmt.Sprintf("%d function%s that %s %s", g.n, plural(g.n), pick("calls", "call"), callee)
+		stated := "what was stated"
+		if len(g.texts) > 0 {
+			stated = strings.Join(firstN(g.texts, 3), " or ")
+		}
+		still := fmt.Sprintf("%s still %s %s", who, pick("passes", "pass"), stated)
+		switch kind {
+		case kUncalled:
+			line := fmt.Sprintf("%s %s; %s parameters because nothing in the workspace calls %s",
+				still, pick("itself", "themselves"), pick("it kept its", "they kept their"), pick("it", "them"))
+			if !p.uncalled {
+				line += fmt.Sprintf(". To give %s the %s: %s", pick("it", "them"), params, p.form.SignatureThreaded(p.addressAsked, p.asked, p.levels, true))
+			}
+			out = append(out, line)
+		case kOwn:
+			out = append(out, fmt.Sprintf("%s %s a value of %s own there, as written, and %s parameters: only an edit by hand gives %s the new %s",
+				who, pick("passes", "pass"), pick("its", "their"), pick("keeps its", "keep their"), pick("it", "them"), params))
+		case kClash:
+			name := "of the new parameter"
+			if g.name != "" {
+				name = g.name
+			}
+			out = append(out, fmt.Sprintf("%s: %s already %s the name %s, and renaming that lets this call give %s the %s",
+				still, pick("it", "they"), pick("uses", "use"), name, pick("it", "them"), params))
+		case kRunner:
+			out = append(out, fmt.Sprintf("%s: a runner or framework calls %s, so %s parameters stay as they are", still, pick("it", "them"), pick("its", "their")))
+		case kOutside:
+			out = append(out, fmt.Sprintf("%s: %s or %s code outside the workspace, so %s parameters cannot change",
+				still, pick("it overrides", "they override"), pick("implements", "implement"), pick("its", "their")))
+		default:
+			out = append(out, fmt.Sprintf("%s: %s %s parameters, for the reasons above", still, pick("it keeps", "they keep"), pick("its", "their")))
+		}
 	}
-	return line
+	return out
 }
 
 // notDoneLines lists the uses the change did not edit, under head.

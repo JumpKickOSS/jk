@@ -232,10 +232,15 @@ from the design below:
   parameter the calls passed as their function's own parameter of the name (a threading undone at
   the target alone) says how many functions still declare it and pass it, and leaves them as
   what is left: jk has no undo of a threading. An answer
-  that kept a function ends `Left:`, never `Nothing is left`: how many still pass what was stated,
-  of which kinds, that the parameter reaches neither them nor their callers, and, where uncalled
-  ones were kept without `uncalled`, the call that threads them: the first call again with
-  `uncalled`, whatever their number. With `propagate`, a function given a new parameter passes it
+  that kept a function ends `Left:`, never `Nothing is left`: one entry per kind, saying plainly
+  how many functions still pass what was stated (the value itself, such as `"auto"`), why they
+  kept their parameters, and what would change that, if anything can (an edit by hand for one
+  passing its own value, a rename for one already using the name; nothing for a runner's or an
+  outside override's); the uncalled ones last, where they were kept without `uncalled`, with the
+  call that gives them the parameter: the first call again with `uncalled`, whatever their
+  number. No hedge: the asker decides from the state. The card and the `code` skill page say to
+  change the parameters before editing the body, then use them: a body edited first does not
+  build, and a workspace that does not build gives no exact facts. With `propagate`, a function given a new parameter passes it
   on where its body passed the stated constant to a parameter of that name and type of a function
   the change does not edit, so a function asked afterwards is threaded as propagate would have
   threaded it.
