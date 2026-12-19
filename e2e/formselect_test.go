@@ -79,8 +79,8 @@ func selectHome(t *testing.T, current string, o selectOptions) (*updateHome, *at
 		t.Fatalf("the release of the next form: %v", selectReleaseErr)
 	}
 	unpacked := t.TempDir()
-	if out, err := combinedLimited(exec.Command("tar", "-xf", filepath.Join(selectReleaseDir, selectVersion, release.ArchiveName(selectVersion, runtime.GOOS, runtime.GOARCH)), "-C", unpacked), time.Minute); err != nil {
-		t.Fatalf("unpacking %s: %v\n%s", selectVersion, err, out)
+	if err := release.UnpackFile(filepath.Join(selectReleaseDir, selectVersion, release.ArchiveName(selectVersion, runtime.GOOS, runtime.GOARCH)), unpacked); err != nil {
+		t.Fatalf("unpacking %s: %v", selectVersion, err)
 	}
 	if got := builtForm(t, filepath.Join(unpacked, "bin", exe("jk"))); got != next {
 		t.Fatalf("%s, built of form %d, reads form %d: its overlay replaced nothing", selectVersion, next, got)
