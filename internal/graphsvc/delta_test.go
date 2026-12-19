@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/graph"
 )
 
 func readTable(t *testing.T, s *Service, root string) table {
@@ -297,6 +299,79 @@ func TestOneWarmPerContents(t *testing.T) {
 	}
 	if n := st().warms.Load(); n != 3 {
 		t.Errorf("after a wide change merged into a new base: %d warm-ups, want 3", n)
+	}
+	waitPersisted(t, s)
+}
+
+// A merge's write, on its thread at the lowest priority, holds no lock the next edit or a
+// question needs: while it runs the state reads as on disk (onDisk, under every question's
+// st.mu), the next edit's delta is written and committed, and the merge, overtaken, commits
+// nothing and leaves no file behind. Held across the write, the persist lock made questions
+// wait on a thread a busy machine starves (a 3,000-file tree's merge held it 280 to 380 ms at a
+// load of 46 on 24 CPUs).
+func TestMergeWriteHoldsNoLock(t *testing.T) {
+	oldMin := mergeMin
+	mergeMin = 64
+	t.Cleanup(func() { mergeMin = oldMin })
+	entered, release := make(chan string, 1), make(chan struct{})
+	oldWrite := writeMerge
+	writeMerge = func(path string, g *graph.Graph) error {
+		entered <- path
+		<-release
+		return oldWrite(path, g)
+	}
+	t.Cleanup(func() { writeMerge = oldWrite })
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, deltaTree(300))
+	s := newService(t, state, &fakeSource{root: root}, nil)
+	mustGraph(t, s, root)
+	waitWritten(t, s, root)
+	base := readTable(t, s, root).Snapshot
+
+	for i := 0; i < 300; i += 3 {
+		writeFile(t, root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\nfunc F%d() {\n\tK()\n}\n", i%7, i))
+	}
+	mustGraph(t, s, root)
+	var merging string
+	select {
+	case merging = <-entered:
+	case <-time.After(hungAfter):
+		close(release)
+		t.Fatalf("no merge after a wide change in %v: hung%s", hungAfter, loadNote())
+	}
+	st := wsOf(s, root)
+	onDisk := make(chan bool, 1)
+	go func() { onDisk <- st.onDisk() }()
+	select {
+	case ok := <-onDisk:
+		if !ok {
+			t.Error("the delta the merge started from is not on disk")
+		}
+	case <-time.After(hungAfter):
+		close(release)
+		t.Fatalf("onDisk waited %v on the merge's write%s", hungAfter, loadNote())
+	}
+
+	// The next edit is persisted while the merge's write is held.
+	writeFile(t, root, "p3/f0003.go", "package p3\n\nfunc F3() {\n\tH()\n}\n\nfunc H() {}\n")
+	mustGraph(t, s, root)
+	waitOnDisk(t, s, root)
+	tb := readTable(t, s, root)
+	if tb.Delta == "" || tb.Snapshot != base {
+		t.Errorf("the edit beside the merge: table %q / %q, want a delta over %q", tb.Snapshot, tb.Delta, base)
+	}
+
+	// The edit's generation, still over the old base, merges for itself once the held write
+	// lets go; the overtaken one commits nothing and leaves nothing.
+	close(release)
+	waitWritten(t, s, root)
+	tb = readTable(t, s, root)
+	if _, err := os.Stat(merging); !os.IsNotExist(err) || filepath.Base(tb.Snapshot) == filepath.Base(merging) {
+		t.Errorf("the overtaken merge's %s: left (%v), table %q / %q", filepath.Base(merging), err, tb.Snapshot, tb.Delta)
+	}
+	want := mustGraph(t, newService(t, t.TempDir(), &fakeSource{root: root}, nil), root).Graph
+	if got := mustGraph(t, s, root).Graph; !sameContents(got, want) {
+		t.Error("after the merges: differs from a fresh index")
 	}
 	waitPersisted(t, s)
 }

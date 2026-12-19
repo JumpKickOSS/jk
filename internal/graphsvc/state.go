@@ -1610,6 +1610,9 @@ var (
 	mergeMin   = 1 << 16
 )
 
+// writeMerge writes a merge's snapshot (tests hold it).
+var writeMerge = graph.WriteSnapshotFile
+
 // mergeDue reports whether g's overlay is large enough to merge into its base.
 func (st *wsState) mergeDue(g *graph.Graph) bool {
 	_, edges := g.Overlay()
@@ -1623,28 +1626,41 @@ func (st *wsState) mergeDue(g *graph.Graph) bool {
 // commits the table naming it with no delta and adopts it: unless a newer generation was
 // persisted meanwhile (it decides for itself). Caller holds no lock; it runs on the persisting
 // goroutine.
+//
+// The low-priority write holds no lock: st.pmu is taken by the next edit's write and by
+// onDisk, which every question's refresh, status and unload calls under st.mu. Held across a
+// merge on a thread at nice 19, it made them wait on that thread, which a busy machine starves
+// (beside 3 busy threads a CPU it gets ~0.5% of one): a question waited behind work that yields
+// to everything. Only the commit takes it, at the persisting goroutine's own priority.
 func (st *wsState) mergeLater(gen uint64, g *graph.Graph, t []byte) {
-	lowPriority(func() {
-		st.pmu.Lock()
-		if st.persisted != gen {
-			st.pmu.Unlock()
-			return
-		}
-		name := fmt.Sprintf("snapshot-%d.bin", gen)
-		snap := filepath.Join(st.dir, name)
-		if err := graph.WriteSnapshotFile(snap, g); err != nil {
-			st.pmu.Unlock()
-			st.svc.log.Warn("graph: merging the delta", "err", err)
-			return
-		}
-		if !st.commit(snap, "", t) {
-			st.pmu.Unlock()
-			return
-		}
-		st.merges++
+	st.pmu.Lock()
+	due := st.persisted == gen
+	st.pmu.Unlock()
+	if !due {
+		return
+	}
+	snap := filepath.Join(st.dir, fmt.Sprintf("snapshot-%d.bin", gen))
+	var err error
+	lowPriority(func() { err = writeMerge(snap, g) })
+	if err != nil {
+		st.svc.log.Warn("graph: merging the delta", "err", err)
+		return
+	}
+	st.pmu.Lock()
+	if st.persisted != gen {
+		// A newer generation was committed while this one was written (its commit may have
+		// removed this file already): it decides for itself.
 		st.pmu.Unlock()
-		st.adoptSnapshot(g, gen, snap)
-	})
+		os.Remove(snap)
+		return
+	}
+	if !st.commit(snap, "", t) {
+		st.pmu.Unlock()
+		return
+	}
+	st.merges++
+	st.pmu.Unlock()
+	st.adoptSnapshot(g, gen, snap)
 }
 
 // dropColdLinker drops a linker a background refresh built once the state is on disk, unless
