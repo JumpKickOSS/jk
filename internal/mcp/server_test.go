@@ -450,3 +450,14 @@ func TestMarshalKeepsAnglesAndOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The postscript ends the answer after its cut: a notice it tells is never cut away.
+func TestPostscriptAfterTheCut(t *testing.T) {
+	ps := func(dir, text string) string { return "notice: rewrote AGENTS.md\n" }
+	transports(t, mcp.Options{MaxTextBytes: 3000, Postscript: ps}, func(t *testing.T, _ *harness, c *mcptest.Client) {
+		c.Initialize(nil)
+		if r := c.Tool("big", nil); !strings.HasPrefix(r.Text, "[!] TRUNCATED") || !strings.HasSuffix(r.Text, "\nnotice: rewrote AGENTS.md\n") {
+			t.Errorf("big answer: %d bytes, ends %q", len(r.Text), r.Text[max(0, len(r.Text)-80):])
+		}
+	})
+}

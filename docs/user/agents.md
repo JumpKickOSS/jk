@@ -91,11 +91,13 @@ that still hold jk's entry and says so in one notice line, whether it ran from t
 MCP. So `jk agents` never needs running again after an update, a fresh clone or on another
 machine; only to write a file someone deleted, or to wire another agent. The one exception: with
 updates switched off (`JK_AUTO_UPDATE=0`, `[config] auto-update = false`) jobs write nothing by
-themselves, and each ends with one notice saying `jk agents` brings the wiring to this form; run it
-then. In CI (any of the usual CI variables: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`,
+themselves, and the first job (per daemon) ends with one notice saying `jk agents` brings the
+wiring to this form; run it then. In CI (any of the usual CI variables: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`,
 `TF_BUILD`, … listed in `docs/design/project-form.md`) nothing is written and nothing is said but an
-info fact. A rewrite keeps each file's indentation and line endings, and brings a `jk` server
-entry that differs to this jk's, keeping a `command` you set (`/opt/jk`). Markers taken out by hand mean the project is not wired, and
+info fact. A rewrite is all or nothing: a file jk cannot read (JSON with comments, a trailing
+comma) leaves every file and the form as they are, with a warning naming it. It keeps each file's
+indentation, line endings and spelling, and of a `jk` server entry changes only the arguments: a
+`command` you set (`/opt/jk`), `env` and your other keys stay. Markers taken out by hand mean the project is not wired, and
 nothing is rewritten; markers that are not one pair, a marker quoted in a code block, a form that
 is not a number, or a file that links outside the project are left as they are (`jk agents` says
 why; a job says it only under `-v` and to agents). An older jk updates itself first, and never

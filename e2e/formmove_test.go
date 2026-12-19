@@ -411,6 +411,7 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 			write(t, filepath.Join(e.home, "config.toml"), c.config)
 		}
 		r := e.with(c.exe, dir, c.extra, c.args...)
+		e.with(c.exe, dir, nil, "daemon", "stop") // the off switch's notice is a daemon's once per root
 		os.Remove(filepath.Join(e.home, "config.toml"))
 		if st := status(t, git, dir); st != "" || strings.Contains(r.stdout+r.stderr, "rewrote") {
 			t.Errorf("%s: wrote into a repository with no jk.toml where no job may write:\n%s%s", c.name, st, r)
@@ -550,6 +551,18 @@ func TestFormWiringWithoutLock(t *testing.T) {
 	if r := e.runEnv(dir, []string{"CI=true"}, "-u", "--no-ansi", "build"); strings.Contains(r.stdout+r.stderr, agents.GuideFile) {
 		t.Errorf("CI: a person was told of the wiring: %s", r)
 	}
+	// With updates off a person hears it once per daemon; the agents' channels every time.
+	offSaid := "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form "
+	if r := e.runEnv(dir, []string{"JK_AUTO_UPDATE=0"}, "-u", "--no-ansi", "build"); strings.Contains(r.stdout+r.stderr, offSaid) {
+		t.Errorf("off, a second time: a person was told again: %s", r)
+	}
+	if r := e.runEnv(dir, []string{"JK_AUTO_UPDATE=0"}, "-u", "-O", "jsonl", "build"); !strings.Contains(r.stdout, offSaid) || !strings.Contains(r.stdout, `"severity":"info"`) {
+		t.Errorf("off, -O jsonl: the fact is gone: %s", r)
+	}
+	// With CI set too, CI wins: nothing names jk agents.
+	if r := e.runEnv(dir, []string{"CI=true", "JK_AUTO_UPDATE=0"}, "-u", "-O", "jsonl", "build"); strings.Contains(r.stdout+r.stderr, "jk agents brings") || !strings.Contains(r.stdout, "writes nothing by itself here: auto-update is off") {
+		t.Errorf("CI and off: %s", r)
+	}
 
 	// A read-only AGENTS.md: one warning naming it, nothing written.
 	if err := os.Chmod(guide, 0o444); err != nil {
@@ -669,7 +682,7 @@ func TestFormWiringWithoutLock(t *testing.T) {
 		// The project by its real path, as jk names it (a Windows TEMP may be an 8.3 short name).
 		call := "jk -C " + osfile.RealPath(dir) + " " + strings.Join(args, " ") + ", which updates jk first"
 		r = e.jk(filepath.Dir(dir), append(append([]string{"-u"}, args...), filepath.Base(dir))...)
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "AGENTS.md is at form "+strconv.Itoa(release.Form+1)) || !strings.Contains(r.stdout+r.stderr, call) || status(t, git, dir) != "" {
+		if r.code != 2 || !strings.Contains(r.stdout+r.stderr, "AGENTS.md is at form "+strconv.Itoa(release.Form+1)) || !strings.Contains(r.stdout+r.stderr, call) || status(t, git, dir) != "" {
 			t.Errorf("an older jk %v named from outside a newer wiring: %s\n%s", args, r, status(t, git, dir))
 		}
 	}
@@ -865,6 +878,29 @@ func TestFormHomeWiringMovesWithTheDaemon(t *testing.T) {
 	if got, _ := os.ReadFile(rec); string(got) != string(held) {
 		t.Errorf("the record changed:\n%s", got)
 	}
+
+	// Whoever writes the record writes its form: a newer jk's jk agents -g in a home whose record
+	// has none (or none yet) stamps it, so an older jk's -g -R, -g and daemon leave it.
+	f := newEnv(t)
+	if r := f.with(jk2, dir, nil, "-u", "agents", "-g"); r.code != 0 {
+		t.Fatalf("the next form's jk agents -g: %s", r)
+	}
+	f.with(jk2, dir, nil, "daemon", "stop")
+	rec = filepath.Join(f.home, agents.RecordFile)
+	if back, err := agents.LoadRecord(rec); err != nil || back.Form != release.Form+1 {
+		t.Fatalf("the newer jk's record: form %d (%v)", back.Form, err)
+	}
+	held, _ = os.ReadFile(rec)
+	for _, args := range [][]string{{"agents", "-g", "-R"}, {"agents", "-g"}} {
+		r := f.jk(dir, append([]string{"-u", "--no-ansi"}, args...)...)
+		if r.code != 2 || !strings.Contains(r.stdout+r.stderr, "agents.json is at form "+strconv.Itoa(release.Form+1)) {
+			t.Errorf("an older jk %v over a newer record: %s", args, r)
+		}
+	}
+	f.jk(dir, "daemon", "stop")
+	if got, _ := os.ReadFile(rec); string(got) != string(held) {
+		t.Errorf("an older jk's daemon or -g changed the newer record:\n%s", got)
+	}
 }
 
 // refreshesSettled waits until the AGENTS.md refresh jkd runs after each build job has ended for
@@ -1003,15 +1039,13 @@ func TestFormPomAloneMovesInOneJob(t *testing.T) {
 	if r.code != 0 || strings.Count(out, "notice: ") != 1 || !strings.Contains(out, "rewrote AGENTS.md") {
 		t.Fatalf("the first build: %s", r)
 	}
+	// The Maven pack locks nothing: no lock appears (a pack that does is TestFirstPackLockWithoutJkTomlIsAtThisForm's).
 	if fileExists(lock) {
-		if form, _, _ := workspace.ReadForm(lock); form != release.Form {
-			got, _ := os.ReadFile(lock)
-			t.Errorf("the first lock is at form %d:\n%s", form, got)
-		}
+		got, _ := os.ReadFile(lock)
+		t.Errorf("a lock appeared:\n%s", got)
 	}
 	refreshesSettled(t, e)
 	if r := e.jk(dir, "-u", "--no-ansi", "build", "--offline"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "notice: ") {
 		t.Errorf("the second build: %s", r)
 	}
-	t.Logf("lock written: %v", fileExists(lock))
 }

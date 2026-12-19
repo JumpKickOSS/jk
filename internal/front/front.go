@@ -710,9 +710,7 @@ var elevatedToken = struct {
 // gets it, and the job tracker folds it into the progress an MCP call reports.
 func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 	f.jobs.fold(j.ID, j.Verb, eventType, raw)
-	if eventType == protocol.EvDiagnostic && j.Origin == "mcp" {
-		f.formTold.heard(j.Dir, raw)
-	}
+	f.heardForm(j, eventType, raw)
 	if f.graphs != nil && j.Dir != "" && slices.Contains(buildVerbs, j.Verb) {
 		// A background exact pass yields to the workspace's builds (graphsvc yield.go).
 		switch eventType {

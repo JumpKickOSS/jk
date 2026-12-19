@@ -2,6 +2,7 @@ package front
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -149,7 +151,7 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	defer a.mu.Unlock()
 	rec, recErr := a.record()
 	if why := a.newerWiring(root, p.Global, p.Remove, rec, a.f.cfg.Daemon.Version()); why != "" {
-		return protocol.AgentsSetupResult{}, tools.Invalid(why)
+		return protocol.AgentsSetupResult{}, formRefusal(why)
 	}
 	var r agents.Result
 	var err error
@@ -165,7 +167,15 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(used), Packs: a.workspacePacks(used)})
 		rec.Note(false, root, mode, r.Dirs)
 	}
+	var left interface{ LeftByForm() }
+	if errors.As(err, &left) {
+		return protocol.AgentsSetupResult{}, formRefusal(err.Error())
+	}
 	if recErr == nil && err == nil {
+		// Whoever writes the record writes its form: this jk's, which its daemon brought the
+		// user-level wirings to when it started (homeForm). A record left without one would be
+		// taken by an older jk for its own.
+		rec.Form = release.Form
 		if e := a.saveRecord(rec); e != nil {
 			a.f.log.Warn("agents record", "err", e)
 		}
@@ -264,6 +274,12 @@ func (a *agentsService) rewire(_ context.Context, dir string) ([]string, []strin
 		files = append(files, c.File)
 	}
 	return files, r.Facts, err
+}
+
+// formRefusal is jk agents' refusal of a wiring of a form it does not write over: the same error
+// code (release.FormCode) and exit as every refusal over a project's form, wherever it is said.
+func formRefusal(why string) error {
+	return rpc.Errorf(rpc.CodeInvalidParams, "%s", why).WithData(map[string]string{"code": release.FormCode})
 }
 
 func (a *agentsService) saveRecord(r agents.Record) error {

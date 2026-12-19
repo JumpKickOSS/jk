@@ -85,6 +85,10 @@ type Pipeline struct {
 	log   *slog.Logger
 	sched *sched.Scheduler
 
+	// offTold is the roots whose older wiring this daemon told a person of once with updates
+	// off (wiringNote): later jobs say it at info level, for the agents' channels alone.
+	offTold sync.Map
+
 	// git is the cache of git repositories members build projects from (gitStore).
 	git     *gitsrc.Store
 	gitOnce sync.Once

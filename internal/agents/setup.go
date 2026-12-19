@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -160,6 +161,11 @@ func (r *Result) step(file string, f func() (Change, error)) {
 		r.left = left
 		return
 	}
+	if fact := (*factError)(nil); errors.As(err, &fact) {
+		r.Facts = append(r.Facts, fact.fact)
+		r.Notes = append(r.Notes, fact.fact)
+		return
+	}
 	for _, d := range missing {
 		if exists(r.root, d) {
 			r.Dirs = appendOnce(r.Dirs, d)
@@ -213,8 +219,32 @@ func Wanted(root string, mode Mode, present []string) []string {
 // Install writes jk's section of AGENTS.md, then each wanted agent's MCP registration, hook and
 // rules. A second run with nothing new changes no file.
 // It never writes over a wiring a newer jk wrote, read again before each write (installGuard).
+//
+// A form it would not read as it is (newer, or not a number) is refused before anything is
+// written. A file it cannot read as it expects is left alone with a note, the others written, as
+// asked; but the section's marker then keeps the form it had (0 for a new one), never this jk's:
+// a form the files do not all carry is never stamped, and the next job says what stops it.
 func Install(root string, o Options) (Result, error) {
-	r, err := install(root, writer{guard: installGuard(root)}, o, Wanted(root, o.Mode, o.Present), nil)
+	m := ReadMarker(root)
+	switch {
+	case m.Form > release.Form:
+		return Result{}, &leftError{NewerFact(m.Form)}
+	case m.Wired && m.Form < 0:
+		data, _ := os.ReadFile(filepath.Join(root, GuideFile))
+		_, raw, _ := markerForm(string(data))
+		return Result{}, &leftError{formFault(string(data), raw)}
+	}
+	hosts := Wanted(root, o.Mode, o.Present)
+	w := writer{guard: installGuard(root)}
+	if dry, _ := install(root, writer{dry: map[string]string{}}, o, hosts, nil); len(dry.errs) > 0 || dry.left != nil {
+		switch {
+		case m.Wired && m.Form < release.Form:
+			w.begin = BeginAt(m.Form)
+		case !m.Wired:
+			w.begin = BeginAt(0)
+		}
+	}
+	r, err := install(root, w, o, hosts, nil)
 	if err == nil && r.left != nil {
 		err = r.left
 	}
@@ -248,6 +278,15 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 	if outside(root, GuideFile) {
 		return Result{Facts: []string{outsideFact(GuideFile)}}, nil
 	}
+	// One regeneration of a root at a time, whichever jk and home runs it: two jks of two forms
+	// racing each other's re-reads (the guards) would otherwise leave the older form's last file
+	// in a window of microseconds. One under way elsewhere is waited for (the guards then read
+	// what it wrote); one kept past the bound is left to it, and the next job finds its form.
+	unlock, ok := lockRegeneration(root)
+	if !ok {
+		return Result{Facts: []string{BusyFact}}, nil
+	}
+	defer unlock()
 	hosts := WiredHosts(root)
 	var facts []string
 	only := map[string]bool{}
@@ -279,7 +318,14 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 			return Result{}, fmt.Errorf("%s cannot be written (%w)", f, err)
 		}
 	}
-	r, err := install(root, writer{guard: regenGuard(root)}, Options{Caps: caps, Packs: packs}, hosts, only)
+	// All or nothing: every file is read and edited first, in memory. One that cannot be read as
+	// jk expects (JSON with comments, a trailing comma, a key twice, an array for an object)
+	// leaves them all, the form with them, and the error names it.
+	o := Options{Caps: caps, Packs: packs}
+	if dry, err := install(root, writer{dry: map[string]string{}}, o, hosts, only); err != nil || len(dry.errs) > 0 {
+		return Result{Facts: facts}, errors.Join(append([]error{err}, dry.errs...)...)
+	}
+	r, err := install(root, writer{guard: regenGuard(root)}, o, hosts, only)
 	var left *leftError
 	if errors.As(err, &left) || r.left != nil {
 		if left == nil {
@@ -295,32 +341,22 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 	if err != nil {
 		return r, err
 	}
-	r.Facts = facts
+	r.Facts = append(facts, r.Facts...)
 	return r, errors.Join(r.errs...)
 }
 
-// outside reports whether root/rel is a symlink to a file outside root: a job does not write
-// through it (git would show nothing to commit); jk agents, asked, does.
+// outside reports whether root/rel resolves to a file outside root, through a link anywhere on
+// its path (the file, or a directory: .claude -> /elsewhere): a job does not write through it (git
+// would show nothing to commit); jk agents, asked, does.
 func outside(root, rel string) bool {
-	path := filepath.Join(root, filepath.FromSlash(rel))
-	if !isSymlink(path) {
-		return false
-	}
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return true
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return true
-	}
-	r, err := filepath.Rel(realRoot, target)
+	target := osfile.RealPath(filepath.Join(root, filepath.FromSlash(rel)))
+	r, err := filepath.Rel(osfile.RealPath(root), target)
 	return err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r)
 }
 
-// outsideFact is the fact of a file left because it links out of the project.
+// outsideFact is the fact of a file left because it resolves outside the project.
 func outsideFact(rel string) string {
-	return rel + " is a symlink to a file outside the project, and jk leaves it as it is (jk agents writes through it)"
+	return rel + " leads outside the project through a symlink, and jk leaves it as it is (jk agents writes through it)"
 }
 
 // hostFiles is, per agent, the project files jk writes for it (Install).
@@ -488,44 +524,44 @@ func putServer(o *object, table string, server *object) error {
 		return err
 	}
 	held, ok := t.get(Server)
-	if h, isObj := held.(*object); isObj {
-		server = keepCommand(h, server)
-	}
-	if !ok || string(compact(held)) != string(compact(server)) {
+	h, isObj := held.(*object)
+	if !ok || !isObj {
 		t.set(Server, server)
+		return nil
 	}
+	ourArgs(h, server)
 	return nil
 }
 
-// keepCommand is server with the command of held, the entry called jk already there, where it
-// names one: a person's path to a jk (/opt/jk) is deliberate, so regeneration brings the arguments
-// and the other fields to this jk's and leaves the command as written. A command written as an
-// array (the program, then its arguments) keeps its first element.
-func keepCommand(held, server *object) *object {
-	hc, _ := held.get("command")
+// ourArgs brings the entry called jk already there (held) to this jk's server where it is jk's:
+// its arguments, and its command only where it names none. Everything else in it is the person's
+// and stays as written: a command naming a jk of their own (/opt/jk), env, another tool's keys.
+// A command written as an array (the program, then its arguments: opencode) keeps its program and
+// takes this jk's arguments. An entry whose command and arguments are this jk's already is not
+// touched.
+func ourArgs(held, server *object) {
 	sc, _ := server.get("command")
-	var cmd any
-	switch s := sc.(type) {
-	case string:
-		if h, ok := hc.(string); ok && h != "" {
-			cmd = h
+	hc, hasCmd := held.get("command")
+	if s, isList := sc.([]any); isList {
+		h, ok := hc.([]any)
+		if !hasCmd || !ok || len(h) == 0 {
+			held.set("command", sc)
+			return
 		}
-	case []any:
-		if h, ok := hc.([]any); ok && len(h) > 0 && len(s) > 0 {
-			if first, ok := h[0].(string); ok && first != "" {
-				cmd = append([]any{first}, s[1:]...)
-			}
+		want := append([]any{h[0]}, s[1:]...)
+		if string(compact(want)) != string(compact(h)) {
+			held.set("command", want)
+		}
+		return
+	}
+	if c, ok := hc.(string); !hasCmd || !ok || c == "" {
+		held.set("command", sc)
+	}
+	if sa, ok := server.get("args"); ok {
+		if ha, ok := held.get("args"); !ok || string(compact(ha)) != string(compact(sa)) {
+			held.set("args", sa)
 		}
 	}
-	if cmd == nil {
-		return server
-	}
-	out := newObject()
-	for _, k := range server.keys {
-		out.set(k, server.vals[k])
-	}
-	out.set("command", cmd)
-	return out
 }
 
 // claudeWire allows jk's MCP tools and its read, build and test verbs, makes the outward and

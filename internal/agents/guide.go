@@ -93,10 +93,12 @@ func MarkerOf(text string) Marker {
 	if !wired {
 		return w
 	}
-	if _, _, _, err := span(text); err != nil {
+	if line := quotedMarker(text); line > 0 {
+		w.Fault = fmt.Sprintf("%s quotes jk's marker at line %d, in a code block or inside a line: fix it by hand, and jk leaves the wiring as it is", GuideFile, line)
+	} else if _, _, _, err := span(text); err != nil {
 		w.Fault = err.Error() + ", and jk leaves the wiring as it is"
 	} else if form < 0 {
-		w.Fault = fmt.Sprintf("%s's begin marker names form %q, which no jk writes, and jk leaves the wiring as it is", GuideFile, raw)
+		w.Fault = formFault(text, raw) + ", and jk leaves the wiring as it is"
 	}
 	return w
 }
@@ -126,9 +128,30 @@ const (
 	Deleted   Change = "deleted" // the file held only jk's part
 )
 
-// block is the section between its markers, LF-terminated.
-func block(section string) string {
-	return Begin + "\n" + strings.TrimRight(section, "\n") + "\n" + End + "\n"
+// block is the section between its markers (begin, "" for this jk's), LF-terminated.
+func block(begin, section string) string {
+	if begin == "" {
+		begin = Begin
+	}
+	return begin + "\n" + strings.TrimRight(section, "\n") + "\n" + End + "\n"
+}
+
+// formFault is what is wrong with a begin marker whose form attribute (raw) is not one jk writes.
+func formFault(text, raw string) string {
+	line := strings.Count(text[:strings.Index(text, BeginPrefix)], "\n") + 1
+	return fmt.Sprintf("%s's begin marker at line %d names form %q, which no jk writes: fix it by hand", GuideFile, line, raw)
+}
+
+// beginLine is the begin marker as text writes it, to the end of its "-->" (else of its line).
+func beginLine(text string) string {
+	rest := text[strings.Index(text, BeginPrefix):]
+	if i := strings.IndexAny(rest, "\r\n"); i >= 0 {
+		rest = rest[:i]
+	}
+	if i := strings.Index(rest, "-->"); i >= 0 {
+		rest = rest[:i+len("-->")]
+	}
+	return rest
 }
 
 // eol is the file's line ending: CRLF when it holds one.
@@ -147,16 +170,13 @@ func withEOL(text, nl string) string {
 }
 
 // span is where jk's block is in text: from its Begin line to after its End line. ok is false
-// when there is none; an error when the markers are unpaired or twice, or one is quoted: in a code
-// block (a fence of ``` or ~~~) or not at its line's start, where it is text about jk's section,
-// not the section.
+// when there is none; an error when the markers are unpaired, twice, or the end comes first. This
+// is jk agents' reading, and a write's: a marker quoted in a code block is the jobs' concern
+// (quotedMarker), which leave such a file; jk agents, asked, writes where the one pair is.
 func span(text string) (from, to int, ok bool, err error) {
 	b, e := strings.Count(text, BeginPrefix), strings.Count(text, End)
 	if b == 0 && e == 0 {
 		return 0, 0, false, nil
-	}
-	if line := quotedMarker(text); line > 0 {
-		return 0, 0, false, fmt.Errorf("%s quotes jk's marker at line %d, in a code block or inside a line: fix it by hand", GuideFile, line)
 	}
 	if b != 1 || e != 1 {
 		return 0, 0, false, fmt.Errorf("%s holds %d %s and %d %s markers: fix them by hand", GuideFile, b, BeginPrefix+" -->", e, End)
@@ -164,7 +184,7 @@ func span(text string) (from, to int, ok bool, err error) {
 	from = strings.Index(text, BeginPrefix)
 	end := strings.Index(text, End)
 	if end < from {
-		return 0, 0, false, fmt.Errorf("%s has %s before %s: fix it by hand", GuideFile, End, Begin)
+		return 0, 0, false, fmt.Errorf("%s has %s before %s: fix it by hand", GuideFile, End, beginLine(text))
 	}
 	to = end + len(End)
 	if strings.HasPrefix(text[to:], "\r\n") {
@@ -175,17 +195,40 @@ func span(text string) (from, to int, ok bool, err error) {
 	return from, to, true, nil
 }
 
-// quotedMarker is the first line (from 1) holding a marker of jk's that is not at the line's start
-// outside a code block, 0 when none is.
+// quotedMarker is the first line (from 1) holding a marker of jk's as text about the section
+// rather than the section: inside a code block, or after other text on its line (indentation is
+// no text). A code block is a fence of ``` or ~~~ and the next fence of the same kind; a fence
+// that is never closed opens no block (as Markdown renders it, the rest would be code, but a stray
+// fence above jk's section is more likely a typo than a quote of it). 0 when no marker is quoted.
 func quotedMarker(text string) int {
-	code := false
-	for i, line := range strings.Split(text, "\n") {
+	lines := strings.Split(text, "\n")
+	fence := func(line string) byte {
 		t := strings.TrimLeft(line, " \t")
 		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			code = !code
+			return t[0]
 		}
+		return 0
+	}
+	inBlock := make([]bool, len(lines))
+	for i := 0; i < len(lines); i++ {
+		f := fence(lines[i])
+		if f == 0 {
+			continue
+		}
+		for j := i + 1; j < len(lines); j++ {
+			if fence(lines[j]) == f {
+				for k := i + 1; k < j; k++ {
+					inBlock[k] = true
+				}
+				i = j
+				break
+			}
+		}
+	}
+	for i, line := range lines {
+		t := strings.TrimLeft(line, " \t")
 		for _, m := range []string{BeginPrefix, End} {
-			if n := strings.Count(line, m); n > 0 && (code || n > 1 || !strings.HasPrefix(line, m)) {
+			if n := strings.Count(line, m); n > 0 && (inBlock[i] || n > 1 || !strings.HasPrefix(t, m)) {
 				return i + 1
 			}
 		}
@@ -201,14 +244,14 @@ func syncGuide(w writer, root, section string) (Change, error) {
 	path := filepath.Join(root, GuideFile)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Created, w.write(path, "# AGENTS.md\n\n"+block(section))
+		return Created, w.write(path, "# AGENTS.md\n\n"+block(w.begin, section))
 	}
 	if err != nil {
 		return "", err
 	}
 	text := string(data)
 	nl := eol(text)
-	blk := withEOL(block(section), nl)
+	blk := withEOL(block(w.begin, section), nl)
 	from, to, ok, err := span(text)
 	if err != nil {
 		return "", err
@@ -313,12 +356,23 @@ func writeFile(path, text string) error { return writer{}.write(path, text) }
 // each write lands (the rename, cas.WriteFileAtomicIf): an error leaves the file as it was. A job's
 // regeneration guards every write with the marker read again (regenGuard), so two jks meeting one
 // project never leave an older form over a newer one.
-type writer struct{ guard func(path string) error }
+type writer struct {
+	guard func(path string) error
+	// dry, when set, takes each write's text instead of the file: a run that only finds what
+	// would fail (Regenerate's and Install's first pass).
+	dry map[string]string
+	// begin is the begin marker the section is written with, "" for this jk's (Begin).
+	begin string
+}
 
 func (w writer) write(file, text string) error {
 	path, _, err := resolve(file)
 	if err != nil {
 		return err
+	}
+	if w.dry != nil {
+		w.dry[path] = text
+		return nil
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
@@ -391,6 +445,9 @@ func sameFile(root, a, b string) bool {
 func dropFile(w writer, path, empty string) (Change, error) {
 	if isSymlink(path) {
 		return Removed, w.write(path, empty)
+	}
+	if w.dry != nil {
+		return Deleted, nil
 	}
 	return Deleted, os.Remove(path)
 }

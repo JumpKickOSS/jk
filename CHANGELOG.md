@@ -122,8 +122,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   rewritten (a file holding jk's entry): no file appears for an agent the project was not wired
   for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` gets no
   lock, and its wiring is rewritten alone by its next job, on the same notice line, its `AGENTS.md`
-  marker the record. A rewrite keeps each file's indentation and line endings, reads the marker
-  again just before each write (another jk's newer section stops it), and leaves markers that are
+  marker the record. A rewrite is all or nothing (a file jk cannot parse leaves every file and the
+  form, with a warning naming it); it keeps each file's indentation, line endings and spelling,
+  changes only the arguments of jk's server entry (your `command`, `env` and other keys stay),
+  reads the marker again just before each write and takes a machine-wide lock per project (another
+  jk's newer section stops it), and leaves markers that are
   not one pair, a marker quoted in a code block, a form that is not a number and a file linking out
   of the project as they are, saying why under `-v`. Over MCP the answer of whichever tool ran the
   job ends with the notice. An older jk never rewrites a newer form's wiring: `jk agents` (and

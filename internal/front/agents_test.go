@@ -15,10 +15,12 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/protocol"
 )
 
 // packsOnly is a pipeline that knows the workspace's member packs and nothing a pack host says.
@@ -368,5 +370,20 @@ func TestFormNoticesReachEveryTool(t *testing.T) {
 	}
 	if got := n.postscript("/w/p", "x"); got != "" {
 		t.Errorf("held after build's verdict told it: %q", got)
+	}
+}
+
+// A shell's job told its own person: its notice is never held for an MCP answer (N17).
+func TestFormNoticesOnlyOfMCPJobs(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{"type": "diagnostic", "diagnostic": map[string]any{"severity": "notice", "code": release.FormCode, "message": "rewrote AGENTS.md"}})
+	for _, tc := range []struct {
+		origin string
+		want   string
+	}{{"cli", ""}, {"mcp", "notice: rewrote AGENTS.md\n"}} {
+		f := &Front{}
+		f.heardForm(&daemon.Job{Origin: tc.origin, Dir: "/w"}, protocol.EvDiagnostic, raw)
+		if got := f.formTold.postscript("/w", ""); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.origin, got, tc.want)
+		}
 	}
 }

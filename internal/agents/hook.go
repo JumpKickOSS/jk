@@ -109,6 +109,6 @@ func deny(prog, host string) string {
 		v = obj("hookSpecificOutput", obj("hookEventName", "PreToolUse", "permissionDecision", "deny", "permissionDecisionReason", reason))
 	}
 	var b bytes.Buffer
-	writeValue(&b, v)
+	writeValue(&b, v, nil)
 	return b.String()
 }

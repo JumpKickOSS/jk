@@ -16,6 +16,10 @@ import (
 type object struct {
 	keys []string
 	vals map[string]any // string, json.Number, bool, nil, *object, []any
+	// spell, on a file's root object, is each string the file holds (key or value) as the file
+	// spells it, by its decoded text: a member jk does not change is written back byte for byte,
+	// escapes and all (\u003c, a lone surrogate's \ud83d), not as encoding/json would spell it.
+	spell map[string]string
 }
 
 func newObject() *object { return &object{vals: map[string]any{}} }
@@ -94,7 +98,8 @@ func parseObject(data []byte) (*object, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	v, err := readValue(dec)
+	spell := map[string]string{}
+	v, err := readValue(dec, data, spell)
 	if err != nil {
 		return nil, fmt.Errorf("not strict JSON (%v)", err)
 	}
@@ -105,11 +110,27 @@ func parseObject(data []byte) (*object, error) {
 	if !ok {
 		return nil, errors.New("not a JSON object")
 	}
+	o.spell = spell
 	return o, nil
 }
 
-func readValue(dec *json.Decoder) (any, error) {
+// token is dec's next token; a string's spelling in data is noted in spell.
+func token(dec *json.Decoder, data []byte, spell map[string]string) (json.Token, error) {
+	from := dec.InputOffset()
 	t, err := dec.Token()
+	if s, ok := t.(string); ok && err == nil {
+		raw := data[from:dec.InputOffset()]
+		if i := bytes.IndexByte(raw, '"'); i >= 0 {
+			if _, seen := spell[s]; !seen {
+				spell[s] = string(raw[i:])
+			}
+		}
+	}
+	return t, err
+}
+
+func readValue(dec *json.Decoder, data []byte, spell map[string]string) (any, error) {
+	t, err := token(dec, data, spell)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +140,7 @@ func readValue(dec *json.Decoder) (any, error) {
 		case '{':
 			o := newObject()
 			for dec.More() {
-				kt, err := dec.Token()
+				kt, err := token(dec, data, spell)
 				if err != nil {
 					return nil, err
 				}
@@ -127,7 +148,7 @@ func readValue(dec *json.Decoder) (any, error) {
 				if !ok {
 					return nil, errors.New("an object key is not a string")
 				}
-				v, err := readValue(dec)
+				v, err := readValue(dec, data, spell)
 				if err != nil {
 					return nil, err
 				}
@@ -141,7 +162,7 @@ func readValue(dec *json.Decoder) (any, error) {
 		case '[':
 			l := []any{}
 			for dec.More() {
-				v, err := readValue(dec)
+				v, err := readValue(dec, data, spell)
 				if err != nil {
 					return nil, err
 				}
@@ -159,7 +180,7 @@ func readValue(dec *json.Decoder) (any, error) {
 // compact is v as one line, for comparing what a merge changed.
 func compact(v any) []byte {
 	var b bytes.Buffer
-	writeValue(&b, v)
+	writeValue(&b, v, nil)
 	return b.Bytes()
 }
 
@@ -199,7 +220,9 @@ func layoutOf(data []byte) layout {
 // pretty is o as the file is written, in l.
 func pretty(o *object, l layout) []byte {
 	var out bytes.Buffer
-	if err := json.Indent(&out, compact(o), "", l.indent); err != nil {
+	var flat bytes.Buffer
+	writeValue(&flat, o, o.spell)
+	if err := json.Indent(&out, flat.Bytes(), "", l.indent); err != nil {
 		panic(err) // writeValue writes valid JSON
 	}
 	b := out.Bytes()
@@ -212,7 +235,8 @@ func pretty(o *object, l layout) []byte {
 	return b
 }
 
-func writeValue(b *bytes.Buffer, v any) {
+// writeValue writes v as one line; a string spell holds is written as the file spelled it.
+func writeValue(b *bytes.Buffer, v any, spell map[string]string) {
 	switch t := v.(type) {
 	case *object:
 		b.WriteByte('{')
@@ -220,9 +244,9 @@ func writeValue(b *bytes.Buffer, v any) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			writeString(b, k)
+			writeString(b, k, spell)
 			b.WriteByte(':')
-			writeValue(b, t.vals[k])
+			writeValue(b, t.vals[k], spell)
 		}
 		b.WriteByte('}')
 	case []any:
@@ -231,7 +255,7 @@ func writeValue(b *bytes.Buffer, v any) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			writeValue(b, x)
+			writeValue(b, x, spell)
 		}
 		b.WriteByte(']')
 	case []string:
@@ -239,9 +263,9 @@ func writeValue(b *bytes.Buffer, v any) {
 		for i, s := range t {
 			l[i] = s
 		}
-		writeValue(b, l)
+		writeValue(b, l, spell)
 	case string:
-		writeString(b, t)
+		writeString(b, t, spell)
 	case json.Number:
 		b.WriteString(t.String())
 	case bool:
@@ -257,7 +281,11 @@ func writeValue(b *bytes.Buffer, v any) {
 	}
 }
 
-func writeString(b *bytes.Buffer, s string) {
+func writeString(b *bytes.Buffer, s string, spell map[string]string) {
+	if raw, ok := spell[s]; ok {
+		b.WriteString(raw)
+		return
+	}
 	var enc bytes.Buffer
 	e := json.NewEncoder(&enc)
 	e.SetEscapeHTML(false)

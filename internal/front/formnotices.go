@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/protocol"
 )
@@ -71,4 +72,12 @@ func related(a, b string) bool {
 		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 	}
 	return inside(a, b) || inside(b, a)
+}
+
+// heardForm keeps the form notice of a job an MCP call started; a shell's job told its own
+// person, and no MCP answer repeats it.
+func (f *Front) heardForm(j *daemon.Job, eventType string, raw json.RawMessage) {
+	if eventType == protocol.EvDiagnostic && j.Origin == "mcp" {
+		f.formTold.heard(j.Dir, raw)
+	}
 }

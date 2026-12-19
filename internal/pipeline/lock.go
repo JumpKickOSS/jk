@@ -63,6 +63,7 @@ type lockState struct {
 	form                 int
 	exists, owned, stale bool
 	frozen               string
+	ci                   bool // the job's environment is a CI's (release.CISet), whatever frozen names
 	explicit             bool
 }
 
@@ -93,9 +94,11 @@ func (ls *lockState) wiringAlone() bool { return !ls.exists && !ls.owned }
 
 // wiringNote is what a job that may not write (frozen) says of an older wiring it leaves (a
 // well-formed marker of an older form, read where the lock does not vouch for it), "" for
-// nothing. With the off switch (not CI) it is a notice naming jk agents, the one case where a
-// person brings the wiring current by hand; in CI, where the wiring is a root's only record
-// (wiringAlone), an info fact (in a root with a lock, the lock's absentNote says it).
+// nothing. With the off switch off CI it is a notice naming jk agents, the one case where a
+// person brings the wiring current by hand (the caller says it to a person once per daemon and
+// root: offNotice); in CI, the switch set or not, nothing reads the wiring, and where it is a
+// root's only record (wiringAlone) it is an info fact (in a root with a lock, the lock's
+// absentNote says it).
 func (ls *lockState) wiringNote(root string) (msg string, notice bool) {
 	if ls.mayWrite() || !ls.wiringAlone() && !ls.needsForm() {
 		return "", false
@@ -104,7 +107,7 @@ func (ls *lockState) wiringNote(root string) (msg string, notice bool) {
 	if !m.Older() {
 		return "", false
 	}
-	if !release.CICause(ls.frozen) {
+	if !ls.ci {
 		return fmt.Sprintf("%s is at form %d and %s: jk agents brings the wiring to form %d", agents.GuideFile, m.Form, ls.frozen, release.Form), true
 	}
 	if !ls.wiringAlone() {
@@ -189,6 +192,18 @@ func readLockState(home string, w *workspace.Workspace, freshen bool, frozen str
 // FormFrozen is why a job whose client environment is env may not write the project's files by
 // itself, "" when it may: the one reading of the off switch and CI (release.UpdatesOff) over env,
 // then jkd's environment, and the jk home's config.toml.
+// onCI reports whether a job's environment (else jkd's) is a CI's.
+func (p *Pipeline) onCI(env map[string]string) bool {
+	_, ci := release.CISet(func(k string) string {
+		if v, ok := env[k]; ok {
+			return v
+		}
+		v, _ := p.cfg.LookupEnv(k)
+		return v
+	})
+	return ci
+}
+
 func (p *Pipeline) FormFrozen(env map[string]string) string {
 	why, _ := release.UpdatesOff(p.cfg.Home, func(k string) (string, bool) {
 		if v, ok := env[k]; ok {
@@ -459,4 +474,14 @@ func cloneLock(l *workspace.Lock) *workspace.Lock {
 	c.Packs = maps.Clone(l.Packs)
 	c.Toolchains = slices.Clone(l.Toolchains)
 	return &c
+}
+
+// offNotice is the severity of the updates-off notice of root's older wiring: a notice the first
+// time this daemon says it for root, info after it. The severity decides, never the renderer: a
+// person hears it once (info is -v), the agents' channels (-O jsonl, the details) every time.
+func (p *Pipeline) offNotice(root string) protocol.Severity {
+	if _, told := p.offTold.LoadOrStore(root, true); told {
+		return protocol.SeverityInfo
+	}
+	return protocol.SeverityNotice
 }

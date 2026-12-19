@@ -230,9 +230,9 @@ func TestInstallKeepsTheProjectsKeys(t *testing.T) {
 		strings.Count(s, `"matcher"`) != 2 || !strings.Contains(s, `"command": "lint"`) {
 		t.Errorf("settings:\n%s", s)
 	}
-	// The jk key is jk's own: an earlier entry (stale arguments, another field) is brought to this
-	// jk's, its command (a person's path to a jk) kept; every other server stays.
-	if m := read(t, root, mcpJSON); !strings.Contains(m, `"command": "/opt/jk"`) || strings.Contains(m, `"serve"`) || strings.Contains(m, `"X"`) ||
+	// Of the jk entry only the arguments are jk's: stale ones are brought to this jk's; its command
+	// (a person's path to a jk) and its env stay, and so does every other server.
+	if m := read(t, root, mcpJSON); !strings.Contains(m, `"command": "/opt/jk"`) || strings.Contains(m, `"serve"`) || !strings.Contains(m, `"X": "1"`) ||
 		!strings.Contains(m, "\"args\": [\n        \"mcp\"\n      ]") || !strings.Contains(m, `"other"`) {
 		t.Errorf("jk's entry, the other server:\n%s", m)
 	}
@@ -563,7 +563,7 @@ func TestRegenerate(t *testing.T) {
 // wired file of the section's size and of a root with none.
 func BenchmarkReadGuideForm(b *testing.B) {
 	wired := b.TempDir()
-	text := "# AGENTS.md\n\n" + block(Section(Caps{Rename: true, Signature: true}, nil)) + "\n" + strings.Repeat("A project rule of the person's own.\n", 40)
+	text := "# AGENTS.md\n\n" + block("", Section(Caps{Rename: true, Signature: true}, nil)) + "\n" + strings.Repeat("A project rule of the person's own.\n", 40)
 	if err := os.WriteFile(filepath.Join(wired, GuideFile), []byte(text), 0o644); err != nil {
 		b.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/release"
 )
@@ -132,7 +133,7 @@ func TestRegenerateLeavesWhatIsNotJksToTouch(t *testing.T) {
 		}
 		held, _ := os.ReadFile(target)
 		r, err := Regenerate(root, Caps{}, nil)
-		if err != nil || len(r.Facts) != 1 || !strings.Contains(r.Facts[0], rel+" is a symlink to a file outside the project") {
+		if err != nil || len(r.Facts) != 1 || !strings.Contains(r.Facts[0], rel+" leads outside the project through a symlink") {
 			t.Errorf("%s out of the project: %v %q", rel, err, r.Facts)
 		}
 		if got, _ := os.ReadFile(target); string(got) != string(held) {
@@ -144,13 +145,37 @@ func TestRegenerateLeavesWhatIsNotJksToTouch(t *testing.T) {
 	}
 }
 
-// jk agents, asked, reports a fault of the markers as an error, and names no file twice.
-func TestInstallReportsMalformedMarkers(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, GuideFile, "# A\n\n```\n"+BeginPrefix+" -->\n```\n")
-	_, err := Install(root, Options{Mode: None})
-	if err == nil || !strings.Contains(err.Error(), "quotes jk's marker at line 4") || strings.Contains(err.Error(), GuideFile+": "+GuideFile) {
-		t.Errorf("install: %v", err)
+// jk agents, asked, reads the markers as it always did (one begin, one end, in that order:
+// span), reports a fault of them as an error naming no file twice, and refuses a form no jk
+// writes, naming its line; an indented marker, or a stray fence above the section, is no fault.
+func TestInstallReadsTheMarkers(t *testing.T) {
+	section := "x\n" + End + "\n"
+	for _, tc := range []struct {
+		name, guide, err string
+	}{
+		{"a begin without its end", "# A\n\n```\n" + BeginPrefix + " -->\n```\n", "holds 1 " + BeginPrefix + " --> and 0"},
+		{"the end first names the file's begin", "# A\n\n" + End + "\n" + BeginPrefix + " form=0 -->\n", "has " + End + " before " + BeginPrefix + " form=0 -->"},
+		{"form=abc", "# A\n\n" + BeginPrefix + " form=abc -->\n" + section, `begin marker at line 3 names form "abc", which no jk writes: fix it by hand`},
+		{"form=01", "# A\n\n" + BeginPrefix + " form=01 -->\n" + section, `names form "01"`},
+		{"a newer form", "# A\n\n" + BeginAt(release.Form+1) + "\n" + section, "newer than this jk's"},
+		{"an indented marker", "# A\n\n  " + BeginPrefix + " -->\n" + section, ""},
+		{"an unclosed fence above", "# A\n\n~~~\nnotes\n\n" + BeginPrefix + " -->\n" + section, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, GuideFile, tc.guide)
+			_, err := Install(root, Options{Mode: None})
+			if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err) || strings.Contains(err.Error(), GuideFile+": "+GuideFile)) {
+				t.Fatalf("install: %v, want %q", err, tc.err)
+			}
+			got := read(t, root, GuideFile)
+			if tc.err != "" && got != tc.guide {
+				t.Errorf("AGENTS.md changed:\n%s", got)
+			}
+			if tc.err == "" && !strings.Contains(got, Begin) {
+				t.Errorf("AGENTS.md not brought to this form:\n%s", got)
+			}
+		})
 	}
 }
 
@@ -206,26 +231,189 @@ func TestRegenerateKeepsTheFilesLayout(t *testing.T) {
 
 // jk agents, asked, also reads the marker again before each write: a newer jk's section written
 // meanwhile stops it, with an error naming the newer form, and the newer section stays.
+// Before AGENTS.md's write or a later file's, both are reported as the error (N25).
 func TestInstallStopsAtANewerSectionWrittenMeanwhile(t *testing.T) {
+	for _, at := range []string{GuideFile, mcpJSON} {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		newer := "# AGENTS.md\n\n" + BeginAt(release.Form+1) + "\nthe other jk's\n" + End + "\n"
+		done := false
+		SetBeforeWrite(func(path string, _ []byte) error {
+			if done || filepath.Base(path) != filepath.Base(at) {
+				return nil
+			}
+			done = true
+			return os.WriteFile(filepath.Join(root, GuideFile), []byte(newer), 0o644)
+		})
+		_, err := Install(root, Options{Mode: Detect})
+		SetBeforeWrite(nil)
+		if err == nil || !strings.Contains(err.Error(), "newer than this jk's") {
+			t.Errorf("%s: install: %v", at, err)
+		}
+		if got := read(t, root, GuideFile); got != newer {
+			t.Errorf("%s: AGENTS.md:\n%s", at, got)
+		}
+		if at == mcpJSON && exists(root, mcpJSON) {
+			t.Errorf(".mcp.json written after the newer section")
+		}
+	}
+}
+
+// All or nothing (X1): a file the regeneration cannot read as it expects leaves every file and the
+// form as they were, and the error names it; jk agents, asked, writes the rest but stamps no form
+// the files do not all carry.
+func TestRegenerateIsAllOrNothing(t *testing.T) {
+	for _, tc := range []struct{ name, mcp, why string }{
+		{"a comment", "{\n  // mine\n  \"mcpServers\": {\"jk\": {\"command\": \"jk\", \"args\": [\"serve\"]}}\n}\n", "not strict JSON"},
+		{"a trailing comma", "{\"mcpServers\": {\"jk\": {\"command\": \"jk\", \"args\": [\"serve\"]},}}\n", "not strict JSON"},
+		{"a key twice", "{\"mcpServers\": {\"jk\": {\"command\": \"jk\", \"args\": [\"serve\"]}}, \"mcpServers\": {}}\n", "twice"},
+		{"an array", "[{\"jk\": 1}]\n", "not a JSON object"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			olderWiring(t, root)
+			write(t, root, mcpJSON, tc.mcp)
+			guide := read(t, root, GuideFile)
+			settings := read(t, root, claudeSettings)
+			r, err := Regenerate(root, Caps{}, nil)
+			if err == nil || !strings.Contains(err.Error(), mcpJSON) || !strings.Contains(err.Error(), tc.why) || len(r.Changes) != 0 {
+				t.Fatalf("regenerate: %v %v", err, r.Changes)
+			}
+			if read(t, root, GuideFile) != guide || read(t, root, claudeSettings) != settings || read(t, root, mcpJSON) != tc.mcp {
+				t.Error("a file was written")
+			}
+			// jk agents, asked: the rest written, the file it left noted, the marker kept at the
+			// form it had.
+			if r, err := Install(root, Options{Mode: Detect}); err != nil || !slices.ContainsFunc(r.Notes, func(n string) bool { return strings.HasPrefix(n, "Left "+mcpJSON+" alone") }) {
+				t.Errorf("install: %v %q", err, r.Notes)
+			}
+			if m := ReadMarker(root); m.Form != 0 || !m.Wired {
+				t.Errorf("install stamped form %d with %s left behind", m.Form, mcpJSON)
+			}
+		})
+	}
+	// A fresh install with a file it cannot read: the section, at form 0.
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	newer := "# AGENTS.md\n\n" + BeginAt(release.Form+1) + "\nthe other jk's\n" + End + "\n"
-	done := false
+	write(t, root, mcpJSON, "{,}")
+	if r, err := Install(root, Options{Mode: Detect}); err != nil || !slices.ContainsFunc(r.Notes, func(n string) bool { return strings.HasPrefix(n, "Left "+mcpJSON+" alone") }) {
+		t.Errorf("install: %v %q", err, r.Notes)
+	}
+	if m := ReadMarker(root); m.Form != 0 || !m.Wired {
+		t.Errorf("fresh install stamped form %d", m.Form)
+	}
+}
+
+// A directory on the way that links out of the project leaves its files (X2).
+func TestRegenerateLeavesADirectoryLinkingOut(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	olderWiring(t, root)
+	if err := os.Rename(filepath.Join(root, ".claude"), filepath.Join(elsewhere, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, "claude"), filepath.Join(root, ".claude")); err != nil {
+		t.Skip("no symlinks here")
+	}
+	held, _ := os.ReadFile(filepath.Join(elsewhere, "claude", "settings.json"))
+	r, err := Regenerate(root, Caps{}, nil)
+	if err != nil || !slices.ContainsFunc(r.Facts, func(f string) bool { return strings.Contains(f, claudeSettings+" leads outside the project") }) {
+		t.Errorf("regenerate: %v %q", err, r.Facts)
+	}
+	if got, _ := os.ReadFile(filepath.Join(elsewhere, "claude", "settings.json")); string(got) != string(held) {
+		t.Error("written through the directory link")
+	}
+}
+
+// While another holder has the regeneration's lock, a job leaves the wiring to it (X7).
+func TestRegenerateLeavesItToAnotherHolder(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	unlock, ok := lockRegeneration(root)
+	if !ok {
+		t.Fatal("lock not taken")
+	}
+	wait := regenerationWait
+	regenerationWait = 30 * time.Millisecond
+	r, err := Regenerate(root, Caps{}, nil)
+	regenerationWait = wait
+	unlock()
+	if err != nil || len(r.Changes) != 0 || !slices.Contains(r.Facts, BusyFact) {
+		t.Errorf("regenerate while locked: %v %v %q", err, r.Changes, r.Facts)
+	}
+	if r, err := Regenerate(root, Caps{}, nil); err != nil || len(r.Changes) == 0 {
+		t.Errorf("regenerate after: %v %v", err, r.Changes)
+	}
+}
+
+// Every file after AGENTS.md is written only while the marker says this jk's form: one set back
+// to an older form meanwhile stops them (N2).
+func TestRegenerateStopsWhenTheMarkerGoesBack(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	held := read(t, root, mcpJSON)
 	SetBeforeWrite(func(path string, _ []byte) error {
-		if done || filepath.Base(path) != GuideFile {
-			return nil
+		if filepath.Base(path) == filepath.Base(mcpJSON) {
+			return os.WriteFile(filepath.Join(root, GuideFile), []byte("# A\n\n"+BeginPrefix+" -->\nx\n"+End+"\n"), 0o644)
 		}
-		done = true
-		return os.WriteFile(filepath.Join(root, GuideFile), []byte(newer), 0o644)
+		return nil
 	})
 	defer SetBeforeWrite(nil)
-	_, err := Install(root, Options{Mode: Detect})
-	if err == nil || !strings.Contains(err.Error(), "newer than this jk's") {
-		t.Errorf("install: %v", err)
+	r, err := Regenerate(root, Caps{}, nil)
+	if err != nil || read(t, root, mcpJSON) != held || len(r.Facts) != 1 || !strings.Contains(r.Facts[0], "at form 0 meanwhile") {
+		t.Errorf("regenerate: %v %q\n%s", err, r.Facts, read(t, root, mcpJSON))
 	}
-	if got := read(t, root, GuideFile); got != newer {
-		t.Errorf("AGENTS.md:\n%s", got)
+}
+
+// Of a JSON file only what jk changes is spelled anew: every other string comes back as the file
+// spelled it (escapes, a lone surrogate), and a file with no final newline gets none (X8, N7).
+func TestRegenerateKeepsTheFilesSpelling(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	before := "{\n  \"mcpServers\": {\n    \"o\": {\n      \"command\": \"caf\\u00e9/\\u003cx\\ud83d\",\n      \"args\": [\n        \"\\u0041\"\n      ]\n    },\n    \"jk\": {\n      \"command\": \"jk\",\n      \"args\": [\n        \"serve\"\n      ]\n    }\n  }\n}"
+	write(t, root, mcpJSON, before)
+	if _, err := Regenerate(root, Caps{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, mcpJSON), strings.Replace(before, `"serve"`, `"mcp"`, 1); got != want {
+		t.Errorf(".mcp.json:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// An entry whose command is written as an array (opencode) keeps its program and takes this jk's
+// arguments; the person's other keys stay (N9, X4).
+func TestPutServerKeepsTheProgram(t *testing.T) {
+	o, err := parseObject([]byte(`{"mcp":{"jk":{"type":"local","command":["/opt/jk","serve"],"environment":{"X":"1"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := putServer(o, "mcp", obj("type", "local", "command", strs("jk", "mcp"), "enabled", true)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(compact(o)), `{"mcp":{"jk":{"type":"local","command":["/opt/jk","mcp"],"environment":{"X":"1"}}}}`; got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+	// Already this jk's: nothing changes, keys jk would add included.
+	o, _ = parseObject([]byte(`{"mcp":{"jk":{"command":["jk","mcp"]}}}`))
+	_ = putServer(o, "mcp", obj("type", "local", "command", strs("jk", "mcp"), "enabled", true))
+	if got := string(compact(o)); got != `{"mcp":{"jk":{"command":["jk","mcp"]}}}` {
+		t.Errorf("an entry of this jk's was touched: %s", got)
+	}
+}
+
+// A holder that lets go within the bound is waited for, and the regeneration then runs.
+func TestRegenerateWaitsForAShortHolder(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	unlock, ok := lockRegeneration(root)
+	if !ok {
+		t.Fatal("lock not taken")
+	}
+	go func() { time.Sleep(50 * time.Millisecond); unlock() }()
+	if r, err := Regenerate(root, Caps{}, nil); err != nil || len(r.Changes) == 0 || slices.Contains(r.Facts, BusyFact) {
+		t.Errorf("regenerate: %v %v %q", err, r.Changes, r.Facts)
 	}
 }

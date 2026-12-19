@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -169,9 +172,25 @@ func (c *client) codeCall(ctx context.Context, inv *args.Invocation, title, meth
 	}
 	defer conn.Close()
 	if err := conn.Call(ctx, method, params(dir), result); err != nil {
+		if formRefused(err) {
+			// A refusal over the project's form reads as the check's and a job's: an error
+			// diagnostic coded core:form, exit 2.
+			con.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityError, Code: release.FormCode, Message: errText(err)}, c.boolSetting(inv, "verbose"))
+			return d, con, tui.ExitConfig, false
+		}
 		return d, con, c.fail(con, title, journalError(method, err)), false
 	}
 	return d, con, 0, true
+}
+
+// formRefused reports a daemon's refusal over a project's form (its data's code is core:form).
+func formRefused(err error) bool {
+	var re *rpc.Error
+	if !errors.As(err, &re) || len(re.Data) == 0 {
+		return false
+	}
+	var d struct{ Code string }
+	return json.Unmarshal(re.Data, &d) == nil && d.Code == release.FormCode
 }
 
 // printAnswer is the person's view: the rendered answer, then the note as a hint. A complete

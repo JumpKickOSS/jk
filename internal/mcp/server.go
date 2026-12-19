@@ -558,6 +558,10 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		}
 		return ErrorText(withNewline(err.Error())), nil
 	}
+	if len(res.Text) > s.opt.MaxTextBytes {
+		res.Text = cutText(res.Text, s.opt.MaxTextBytes)
+	}
+	// After the cut: a notice the postscript marks told is always in the answer.
 	if s.opt.Postscript != nil {
 		if ps := s.opt.Postscript(c.Dir(), res.Text); ps != "" {
 			if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {
@@ -565,9 +569,6 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 			}
 			res.Text += ps
 		}
-	}
-	if len(res.Text) > s.opt.MaxTextBytes {
-		res.Text = cutText(res.Text, s.opt.MaxTextBytes)
 	}
 	return res, nil
 }

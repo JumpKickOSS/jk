@@ -67,24 +67,11 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	nl := eol(text)
 	lines := strings.Split(text, nl)
 	if !remove {
-		command := heldTOMLCommand(servers[Server])
-		if defined && sameTOMLServer(servers[Server], command) {
-			return Unchanged, nil
-		}
 		if defined {
-			// An earlier jk's table (other arguments): taken out, then this jk's added.
-			// One defined inline (jk = { … } in [mcp_servers]) is not a table jk can cut by its
-			// lines: it stays.
-			cut, err := cutJKTables(lines, nl)
-			if err != nil {
-				return Unchanged, nil
-			}
-			text = cut
+			return editTOMLServer(w, p, rel, text, lines, nl, servers[Server])
 		}
-		block := strings.Join(tomlServerBlock(command), nl) + nl
+		block := strings.Join(tomlServerLines, nl) + nl
 		switch {
-		case strings.TrimSpace(text) == "" && defined:
-			return Updated, w.write(p, block)
 		case strings.TrimSpace(text) == "":
 			return Created, w.write(p, block)
 		case strings.HasSuffix(text, nl):
@@ -111,39 +98,64 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	return Removed, w.write(p, out)
 }
 
-// heldTOMLCommand is the command of a parsed [mcp_servers.jk] table when it names one other than
-// jk's ("" otherwise): a person's path to a jk, which regeneration keeps (keepCommand).
-func heldTOMLCommand(v any) string {
+// tomlArgsLine is the args line jk writes, and argsKey a line setting a table's args.
+var (
+	tomlArgsLine = tomlServerLines[2]
+	argsKey      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(\s*)args\s*=`) })
+	commandKey   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*command\s*=`) })
+)
+
+// editTOMLServer brings a jk table already in the file (v, as parsed) to this jk's where it is
+// jk's, by the smallest edit of its lines: the args line is replaced (or added after the command
+// line), and a command line added only where the table names none. Everything else stays where
+// and as it is written: the table's place, its comments, its sub-tables ([mcp_servers.jk.env]),
+// a command naming a jk of the person's own, the quoting of every other value. A table already
+// running jk with jk's arguments is not touched. One jk cannot edit by its lines (defined inline,
+// or args written over several lines) is left, with a fact.
+func editTOMLServer(w writer, p, rel, text string, lines []string, nl string, v any) (Change, error) {
 	t, _ := v.(map[string]any)
-	if c, ok := t["command"].(string); ok && c != "jk" {
-		return c
+	cmd, hasCmd := t["command"].(string)
+	hasCmd = hasCmd && cmd != ""
+	if hasCmd && fmt.Sprint(t["args"]) == fmt.Sprint([]any{"mcp"}) {
+		return Unchanged, nil
 	}
-	return ""
-}
-
-// tomlServerBlock is the [mcp_servers.jk] table this jk writes, with command in place of jk's
-// when it is not "".
-func tomlServerBlock(command string) []string {
-	lines := slices.Clone(tomlServerLines)
-	if command != "" {
-		b, err := toml.Marshal(map[string]string{"command": command})
-		if err != nil {
-			panic(err)
+	hdr := slices.IndexFunc(lines, func(l string) bool { return tableName(l) == tomlServer })
+	if hdr < 0 {
+		return Unchanged, &factError{rel + " defines jk's MCP server inline, which jk does not edit by its lines: jk leaves it as it is (args = [\"mcp\"] brings it to this jk's)"}
+	}
+	end := hdr + 1
+	for end < len(lines) && tableName(lines[end]) == "" {
+		end++
+	}
+	out := slices.Clone(lines)
+	argsAt, cmdAt := -1, -1
+	for i := hdr + 1; i < end; i++ {
+		switch {
+		case argsKey().MatchString(out[i]):
+			argsAt = i
+		case commandKey().MatchString(out[i]):
+			cmdAt = i
 		}
-		lines[1] = strings.TrimSpace(string(b))
 	}
-	return lines
-}
-
-// sameTOMLServer reports whether a parsed [mcp_servers.jk] table is the one this jk writes, with
-// command (tomlServerBlock).
-func sameTOMLServer(v any, command string) bool {
-	var want map[string]any
-	if err := toml.Unmarshal([]byte(strings.Join(tomlServerBlock(command), "\n")), &want); err != nil {
-		panic(err)
+	if argsAt >= 0 {
+		var one map[string]any
+		if toml.Unmarshal([]byte(strings.TrimRight(out[argsAt], "\r")), &one) != nil {
+			return Unchanged, &factError{rel + "'s jk table writes its args over several lines, which jk does not edit: jk leaves it as it is (args = [\"mcp\"] brings it to this jk's)"}
+		}
+		out[argsAt] = argsKey().FindStringSubmatch(out[argsAt])[1] + tomlArgsLine
+	} else {
+		at := hdr + 1
+		if cmdAt >= 0 {
+			at = cmdAt + 1
+		}
+		out = slices.Insert(out, at, tomlArgsLine)
 	}
-	wantJK := want["mcp_servers"].(map[string]any)[Server]
-	return fmt.Sprint(v) == fmt.Sprint(wantJK)
+	if !hasCmd && cmdAt < 0 {
+		out = slices.Insert(out, hdr+1, tomlServerLines[1])
+	} else if !hasCmd {
+		out[cmdAt] = tomlServerLines[1]
+	}
+	return Updated, w.write(p, strings.Join(out, nl))
 }
 
 // cutJKTables is lines without jk's table and its sub-tables, joined by nl.

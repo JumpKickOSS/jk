@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -139,9 +140,14 @@ func TestTOMLMerge(t *testing.T) {
 		{"no final newline", "model = \"o3\"", "model = \"o3\"\n\n" + block, Updated},
 		{"CRLF", "a = 1\r\n", "a = 1\r\n\r\n" + strings.ReplaceAll(block, "\n", "\r\n"), Updated},
 		{"this jk's already", "# mine\n" + block, "# mine\n" + block, Unchanged},
-		{"an earlier jk's table is brought to this one", "# mine\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"serve\"]\n\n[other]\nx = 1\n", "# mine\n\n[other]\nx = 1\n\n" + block, Updated},
+		{"an earlier jk's table is brought to this one in place", "# mine\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"serve\"]\n\n[other]\nx = 1\n", "# mine\n" + block + "\n[other]\nx = 1\n", Updated},
 		{"stale arguments with a person's command: the command stays", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"serve\"]\n",
-			"[mcp_servers.jk]\ncommand = '/opt/jk'\nargs = [\"mcp\"]\n", Updated},
+			"[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n", Updated},
+		{"comments, env and quoting stay; only args changes", "[mcp_servers.jk] # mine\n# the jk I build\ncommand = '/opt/jk'\n  args = [ 'serve' ] \nstartup_timeout_sec = 30\n\n[mcp_servers.jk.env]\nX = '1'\n",
+			"[mcp_servers.jk] # mine\n# the jk I build\ncommand = '/opt/jk'\n  args = [\"mcp\"]\nstartup_timeout_sec = 30\n\n[mcp_servers.jk.env]\nX = '1'\n", Updated},
+		{"no args: added after the command", "[mcp_servers.jk]\ncommand = \"jk\"\n", block, Updated},
+		{"no command: jk's added", "[mcp_servers.jk]\nargs = [\"x\"]\n", block, Updated},
+		{"args over several lines: left", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", Unchanged},
 		{"a person's command with this jk's arguments is this jk's", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n",
 			"[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n", Unchanged},
 		{"inline: not jk's to edit line by line", "[mcp_servers]\njk = { command = \"jk\" }\n", "[mcp_servers]\njk = { command = \"jk\" }\n", Unchanged},
@@ -152,6 +158,9 @@ func TestTOMLMerge(t *testing.T) {
 				write(t, root, "c.toml", tc.before)
 			}
 			c, err := mergeTOMLServer(writer{}, root, "c.toml", false)
+			if fe := (*factError)(nil); errors.As(err, &fe) && c == Unchanged {
+				err = nil // left with a fact: a job says it, jk agents notes it
+			}
 			if err != nil || c != tc.change {
 				t.Fatalf("install %v %v, want %v", c, err, tc.change)
 			}

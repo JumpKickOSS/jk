@@ -326,7 +326,8 @@ func TestLockStateForm(t *testing.T) {
 			warning: "AGENTS.md cannot be written (permission denied): the form stays"},
 		{name: "no lock, no jk.toml: on CI the wiring stays", guide: olderGuide, env: ci, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
 		{name: "no lock, no jk.toml: with updates off the wiring stays, and jk agents is named", guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
-		{name: "no lock, no jk.toml: CI with the off switch is the switch's", guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "jk agents brings", offNote: true},
+		{name: "no lock, no jk.toml: CI with the off switch is CI's: an info fact naming the switch", guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "writes nothing by itself here: auto-update is off (JK_AUTO_UPDATE)", notNote: "jk agents"},
+		{name: "jk.toml, CI with the off switch: nothing of the wiring", content: none, owned: true, guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "names no form", notNote: agents.GuideFile},
 		{name: "no lock, no jk.toml: another CI's variable freezes too", guide: olderGuide, env: map[string]string{"TF_BUILD": "True"}, note: "writes nothing by itself here: TF_BUILD=True"},
 		{name: "no lock, no jk.toml: a wiring of this form on CI says nothing", guide: thisGuide, env: ci},
 		{name: "no lock, no jk.toml: two begin markers are left, a fact", guide: twoBegins, fact: "holds 2 <!-- BEGIN:jumpkick --> and 1"},
@@ -361,7 +362,8 @@ func TestLockStateForm(t *testing.T) {
 				return []string{agents.GuideFile}, nil, nil
 			})
 			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
-			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen}
+			_, ci := release.CISet(func(k string) string { return c.env[k] })
+			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen, ci: ci}
 			ls.readFile()
 			err := ls.refusal("test")
 			if c.refused != "" {
@@ -492,5 +494,18 @@ func TestFirstPackLockWithoutJkTomlIsAtThisForm(t *testing.T) {
 		if want := map[bool]int{false: 0, true: 1}[wired]; len(notices) != want {
 			t.Errorf("wired %v: notices %q", wired, notices)
 		}
+	}
+}
+
+// The updates-off notice is said to a person once per daemon and root, then at info level.
+func TestOffNoticeOncePerRoot(t *testing.T) {
+	p := &Pipeline{}
+	for i, want := range []protocol.Severity{protocol.SeverityNotice, protocol.SeverityInfo, protocol.SeverityInfo} {
+		if got := p.offNotice("/w/a"); got != want {
+			t.Errorf("%d: %s, want %s", i, got, want)
+		}
+	}
+	if got := p.offNotice("/w/b"); got != protocol.SeverityNotice {
+		t.Errorf("another root: %s", got)
 	}
 }

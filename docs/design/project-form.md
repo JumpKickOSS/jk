@@ -86,25 +86,39 @@ import of `AGENTS.md`, jk's MCP server key, jk's hook command). Of those agents'
 ones holding jk's entry are rewritten: a deleted file stays deleted, and so does an entry a person
 took out; a directory or file of another agent with nothing of jk's in it (`.vscode/`, a
 teammate's `.cursor/`) is no consent, and no file appears for it: `jk agents` stays the one way a
-file appears. Before writing, every file it would rewrite must take a write, or nothing is written
-(a read-only `AGENTS.md`: one warning on each job, `AGENTS.md cannot be written (permission
-denied): the form stays`). A hand edit inside jk's markers is replaced with the section, as the
+file appears. **All or nothing**: before writing, every file it would rewrite must take a write,
+and every one is read, parsed and edited in memory first (a run that writes nothing); one that
+cannot be read as jk expects (JSON with `//` comments, a trailing comma, a key twice, an array or
+`null` where an object belongs) leaves every file as it is, the form with them, and the job warns,
+naming it and why: `.mcp.json: not strict JSON (…); edit it by hand: the form stays` (a read-only
+`AGENTS.md` the same: `AGENTS.md cannot be written (permission denied): the form stays`), on each
+job until it is fixed. `jk agents`, asked, keeps its contract: it writes the files it can and notes
+each it left (`Left .mcp.json alone: …`), but then writes the section's marker at the form it had
+(0 for a new section), never this jk's: no form is stamped that the files do not all carry, and
+the next job says what stops it. A hand edit inside jk's markers is replaced with the section, as the
 section's own text says it will be; nothing says so (see "Open").
 
 Regeneration keeps each file's own layout: a JSON file keeps its indentation unit (the first
 indented line's: tabs, two or four spaces), its line endings (CRLF stays CRLF) and its final
-newline, and a rule jk adds back goes after the rule before it in jk's order, so a person's removed
-rule comes back as a one-line diff. What it cannot keep: an object or array written on one line is
-written out one entry per line once jk changes something in it (key order is kept); JSON with
-comments or trailing commas does not parse and is not rewritten at all (the job warns, naming the
-file: edit it by hand). A
-TOML file (`.codex/config.toml`) is edited line by line: an earlier jk's `[mcp_servers.jk]` table
-(and its subtables) is cut and this jk's appended, the rest of the file untouched; a jk server
-defined inline (`mcp_servers = { jk = … }`) is not jk's to edit line by line and is left. A jk
-server entry that differs from this jk's (older arguments, another field) is brought to this jk's,
-in JSON and TOML alike: the entry named `jk` is jk's, except its `command`, which a person may have
-set on purpose (`/opt/jk`) and which stays as written (of a command written as an array, its first
-element).
+newline (or its absence), and a rule jk adds back goes after the rule before it in jk's order, so a
+person's removed rule comes back as a one-line diff. Every string jk does not change is written as
+the file spelled it, escapes included (`\u003c`, a lone surrogate's `\ud83d`, which a decoder would
+turn into U+FFFD), and numbers as written. What it cannot keep: the white space inside a line (`"a"
+: 1` comes back `"a": 1`), and an object or array written on one line is written out one entry per
+line once jk changes the file (key order is kept).
+
+**jk's server entry.** Of the entry named `jk` only its arguments are jk's: regeneration and `jk
+agents` bring stale arguments to this jk's (and set a command only where the entry names none).
+The rest of the entry is the person's and stays as written: a command naming a jk of their own
+(`/opt/jk`), `env`, opencode's `environment`, any key jk does not set. A command written as an
+array (opencode: the program, then its arguments) keeps its program and takes this jk's arguments.
+An entry whose command and arguments are this jk's already is not touched at all, even where jk
+would write more keys into a new one. A TOML file (`.codex/config.toml`) gets the smallest edit of
+its lines: the `args` line of `[mcp_servers.jk]` is replaced in place (or added after the command
+line), the table stays where it is, its comments, sub-tables (`[mcp_servers.jk.env]`) and the
+quoting of every other value with it. Where even that is not possible it is left, with an info
+fact (a note for `jk agents`): a jk server defined inline (`mcp_servers = { jk = … }`), or `args`
+written over several lines.
 
 What a job leaves, each with an info fact (`-v`, `-O jsonl`, the details: never a person's screen,
 and said once, naming the file once) and nothing written, where `jk agents` asked reports the same
@@ -119,10 +133,24 @@ as an error:
   writes`. It is left as a newer form is: no jk wrote it, so none may assume it is older;
 - a newer form (`AGENTS.md is at form 3, newer than this jk's (2), and jk leaves the wiring as it
   is`);
-- a file that is a symlink to a file outside the project (`AGENTS.md is a symlink to a file outside
-  the project, and jk leaves it as it is (jk agents writes through it)`): `AGENTS.md` leaves the
-  whole wiring; another agent's file is skipped and the rest regenerated. `jk agents` writes
-  through such a link, as asked.
+- a file whose path leads outside the project through a symlink, on the file or on any directory
+  above it (`.claude -> /elsewhere`): the whole path is resolved and compared with the resolved
+  root (`.claude/settings.json leads outside the project through a symlink, and jk leaves it as it
+  is (jk agents writes through it)`). `AGENTS.md` leaves the whole wiring; another agent's file is
+  skipped and the rest regenerated. `jk agents` writes through such a link, as asked.
+
+A marker is quoted, for a job, when it is not at its line's start (indentation does not count) or
+when it sits inside a code block: a fence of ``` or `~~~` and the next fence of the same kind. A
+fence never closed opens no block (Markdown would render the rest as code, but a stray fence above
+jk's section is likelier a typo than a quote of it). **`jk agents`, asked, reads the markers as it
+always did**: one begin and one end, in that order, wherever they are; an indented marker or an
+unbalanced fence above the section is no fault. The end before the begin names what the file
+says (`AGENTS.md has <!-- END:jumpkick --> before <!-- BEGIN:jumpkick form=0 -->: fix it by hand`).
+A form that is not a non-negative integer is refused with the line it is on (`AGENTS.md's begin
+marker at line 3 names form "abc", which no jk writes: fix it by hand`), and so is a newer form.
+Both refusals are form errors: an error diagnostic coded `core:form` and exit 2, as the check's and
+a job's (the daemon's refusal carries the code in its error's data; the client's call path renders
+any such refusal the same way).
 
 **Two jks at once.** A job decides from the marker it read when the job began, and another jk (a
 newer one in another shell, another job of this one) may write the wiring meanwhile. So every
@@ -132,10 +160,25 @@ at this jk's form means another job did it (nothing to do, nothing said); a newe
 one, or markers taken out, leave the file and every later one with the usual fact; a file other
 than `AGENTS.md` is written only while the marker says this jk's form (`AGENTS.md` is written
 first, so a newer jk's section stops the rest). `jk agents` and the post-build refresh do the same
-against their own rule (never over a newer form; only over a section of this form). What remains
-is the time between that read and the rename, microseconds, with no lock between processes: a
-regeneration interleaved inside it can leave one file of the older jk's beside a newer section,
-which the newer jk's next job regenerates.
+against their own rule (never over a newer form; only over a section of this form).
+
+The re-read narrows the race to the time between that read and the rename; under load that window
+is real (a second review saw the older form win 1 of 200 jobs started 0-250 ms apart). So the
+regeneration of one root is also serialised across processes and homes: an advisory lock on a file
+in the machine's temporary directory named by a digest of the root's real path
+(`jk-wiring-<digest>.lock`; never a file in the project, never under a jk home, since two jks of
+two forms have two homes), taken through `cas.TryLockFile` (flock; LockFileEx on Windows) and held
+from the first read of the files to the last rename. A holder is waited for, up to two seconds
+(tried every 10 ms), and then the guards read what it wrote; one kept past that leaves this job's
+regeneration to it, with an info fact (`another jk is rewriting the agent wiring here; the next job
+finds the form it wrote`). The regeneration runs inside the job, before the build (`settleLock`),
+not after its answer: the wait is the job's, and it is only ever paid where two jks regenerate one
+root at once (a holder keeps the lock for the milliseconds a regeneration takes); every other job
+takes a free lock at once. A lock that cannot be taken for another reason (a
+temporary directory jk cannot write) is no lock, and the re-reads still hold. What remains: two
+processes whose temporary directories differ (`TMPDIR` set differently for each) do not see each
+other's lock, and fall back to the re-reads' window; and `jk agents`, asked, takes no lock (a
+person runs it, and its guard still refuses a newer section). With the lock, the reviewer's `race.sh` (200 trials, a form-1 and a form-2 jk, 0-250 ms apart) ended at form 2 in 200 of 200, one section each (without the bounded wait, skipping at once when busy, it was 198: the newer jk skipped while the older held the lock).
 
 **Which workspaces hold a lock.** Every root with a `jk.toml` (a Go-only or node workspace
 included: its first job writes a lock of the header and the form line alone), and every root
@@ -154,7 +197,10 @@ from nothing there. Where jk may not write, a CI runs from it as it is with an i
 the off switch the job ends with one notice instead, since the person set it on their own machine
 and nothing else will ever bring the wiring forward: `AGENTS.md is at form 1 and auto-update is off
 (JK_AUTO_UPDATE): jk agents brings the wiring to form 2`. That is the one case `jk agents` is run by
-hand to move a form. The same notice ends a job in a `jk.toml` workspace with updates off whose lock
+hand to move a form. A person hears it once per daemon and root; later jobs say it at info level
+(`-v`), and the agents' channels (`-O jsonl`, the details) carry it on every job: the severity
+decides (`Pipeline.offNotice`), never the renderer's mode. With CI set as well, CI wins: nothing
+reads the wiring there, and the job says the CI's info fact, naming the switch as the cause. The same notice ends a job in a `jk.toml` workspace with updates off whose lock
 is not at this form and whose wiring is older. The cost is one read of `AGENTS.md` per job in such a root
 (`BenchmarkReadGuideForm`: 1.2 µs when there is none, 6.3 µs for a wired one), none where a lock
 of this form vouches. Writing a lock there instead would break the promise that zero-configuration
@@ -240,7 +286,8 @@ writes the wiring; a job does, whatever started it: a build over MCP regenerates
 the shell does, and the answer of whichever tool ran the job carries the notice (the agent is who
 commits the files): `build`'s verdict says it, and for any other tool (`rename` with its check, a
 graph answer that compiled first) the MCP server ends the answer with the same `notice: …` line
-(`mcp.Options.Postscript`, fed by the front from the form notices of jobs MCP calls started, keyed
+(`mcp.Options.Postscript`, appended after the answer is cut to its byte limit, so a notice marked
+told is always in it; fed by the front from the form notices of jobs MCP calls started, keyed
 by directory, each told once). An MCP session that never runs a job regenerates nothing: its
 wiring moves at the next job, from the shell or a tool.
 That is not the update `jk mcp` never makes mid-session: the binary stays; the session's MCP
@@ -592,7 +639,9 @@ agents -g`), once, when it starts, and stamps the record; nothing is printed (no
 changed). A record of a newer form is left alone by an older daemon, and an older jk's `jk agents
 -g` (and `-g -R`) refuses it (`…/agents.json is at form 2 and this jk (0.74.0) reads form 1 at
 most: update jk (jk self update) and run jk agents -g again`), so the newer daemon's stamp always describes what
-is there. This replaces `jk self update`'s re-application of every recorded project and home and
+is there. Whoever writes the record writes its form: every `jk agents` (project or `-g`, removing
+or not) stamps this jk's form in it, so a newer jk's first `jk agents -g` in a home whose record had
+none leaves no record an older jk or daemon could take for its own. This replaces `jk self update`'s re-application of every recorded project and home and
 the hidden `jk agents --reapply`: one mechanism, which also covers installer, Homebrew and Scoop
 upgrades and other machines. Stale state a former jk kept in the home (0.73.0's
 `~/.jk/agent-hook/`) is not listed anywhere: a list of what earlier releases wrote is the
