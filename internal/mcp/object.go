@@ -96,7 +96,10 @@ func (o Object) MarshalJSON() ([]byte, error) {
 // says as little as a card can: a type, an enum, a description only where the
 // name does not say it all.
 type Schema struct {
-	Type        string
+	Type string
+	// Or is a second type a value may have ("integer" beside "boolean"): the schema's type is
+	// the pair, and a value of neither, a string among them, is refused.
+	Or          string
 	Description string
 	Enum        []string
 	Items       *Schema
@@ -118,6 +121,9 @@ type Prop struct {
 // from [AnyObject] has none.
 func (s Schema) MarshalJSON() ([]byte, error) {
 	o := Obj("type", s.Type)
+	if s.Or != "" {
+		o = Obj("type", []string{s.Type, s.Or})
+	}
 	if s.Description != "" {
 		o = o.With("description", s.Description)
 	}
@@ -182,6 +188,12 @@ func Integer(description ...string) Schema {
 // Boolean is a boolean argument.
 func Boolean(description ...string) Schema {
 	return Schema{Type: "boolean", Description: first(description)}
+}
+
+// BooleanOrInteger is an argument either true or false or a whole number: a switch that also
+// takes a count.
+func BooleanOrInteger(description ...string) Schema {
+	return Schema{Type: "boolean", Or: "integer", Description: first(description)}
 }
 
 // Strings is a string-array argument.

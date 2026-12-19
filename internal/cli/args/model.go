@@ -60,6 +60,9 @@ type Opt struct {
 	// HasFallback makes the value optional: present without a value yields Fallback.
 	HasFallback bool
 	Fallback    string
+	// Attached takes the value only written onto the option ("--levels=2"): the option alone
+	// takes Fallback and leaves the next token to the command (a positional, never its value).
+	AttachedOnly bool
 	// Check, when set, validates the option's value after the parse; a non-empty return is the
 	// whole usage-error message.
 	Check func(value string) string
@@ -95,6 +98,10 @@ func (o Opt) SplitOn(delim string) Opt { o.Repeatable = true; o.Split = delim; r
 
 // WithFallback makes the value optional.
 func (o Opt) WithFallback(v string) Opt { o.HasFallback = true; o.Fallback = v; return o }
+
+// Attached makes the value optional and written only onto the option ("--name=v"); the option
+// alone takes v.
+func (o Opt) Attached(v string) Opt { o.AttachedOnly = true; return o.WithFallback(v) }
 
 // Validate sets the value check.
 func (o Opt) Validate(check func(string) string) Opt { o.Check = check; return o }

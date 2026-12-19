@@ -157,39 +157,60 @@ from the design below:
   Else the pack's placeholder for the type (`RefactorRules.Placeholders`; Go's `context.Context`
   is `context.TODO()`, the value Go documents for "not yet threaded") is passed and the answer
   lists those calls by function; a type with no placeholder refuses before any edit, naming the
-  calls and the call to copy with `else` and the type's zero (`""`, `0`, `false`, `nil`, `null`, `[]`), or
-  `<expression they see>` for a type with none. Every refusal's `Try:` is a call that applies as
-  written: a new parameter given by its name alone is declared there with its argument's type (a
-  literal's, or the old parameter's it passes), one given no argument is offered its type's zero;
-  it is never dropped. A new parameter written without
-  `<-` is its own name when the pack has a placeholder for its type. The answer says which calls
-  got which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
+  calls and the call to copy with `else` and the type's zero (`""`, `0`, `false`, `nil`, `null`,
+  `[]`, `0n`, `Optional.empty()`, `new T[0]`). A type with no honest zero (a function type, a rest
+  or varargs parameter, a boxed number, a class) gets `<expression>`, and a call stating it is
+  refused, saying to write the value: jk never makes one up. Every refusal's `Try:` is a call that
+  applies as written, asserted by asking with it in each language: a new parameter given by its
+  name alone is declared there with its argument's type (a literal's, `1L` a `long`, `1n` a
+  `bigint`, or the old parameter's it passes), one given no argument keeps its name and is
+  offered its type's zero; it is never dropped nor renamed after an old one. `x <- ...` keeps an
+  old parameter as its calls passed it; for a new one the dots stand for nothing its calls passed,
+  so it is refused, offering the declaration alone when the pack has a placeholder for its type
+  (`ctx context.Context`) and `decl <- zero` otherwise. A new parameter written without `<-` is
+  its own name when the pack has a placeholder for its type. The answer says which calls got
+  which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
   context.Context is in scope (below)`). Several addresses (`a, b`) change in one call, one
-  family each, the same list; `"..."` stands for the old parameters not named. `propagate`
-  threads the parameter up, levels deep (`true` the direct callers, a number that many levels;
-  CLI `--propagate=N`): the new parameter's own name becomes its first alternative, so a call
-  inside a function given it passes it on, and a function around a call that got a later
-  alternative as stated (`reason: string <- "auto"` passes `"auto"` where no `reason` is in scope)
-  or the pack's placeholder is given it too (same item, `"..."` for its own parameters); its
-  callers then choose theirs. Each function is given it once, so threading ends with no other
-  bound; where the levels end with callers left that could take it, the answer counts them,
-  names a few and gives the call with one level more. The answer names the threaded functions
-  past 8 by count, and those nothing in the workspace calls. It stops at what cannot take a
-  parameter without breaking its callers, each named in the answer: an entry point by the
-  pack's `Entry` patterns (main, init, Test*) or an annotation from outside the workspace that
-  the pack does not call inert (a test runner's `@Test`, a framework's handler), a function used
-  as a value (a handler table, a `go`/`defer` value, net/rpc's reflection), a call inside a
-  function literal (a goroutine, a callback: its signature is its caller's), generated files,
-  and, for the pack's placeholder only, a function nothing in the workspace calls (called by
-  name at run time, as net/rpc's server methods are); a stated argument threads such a function
-  too, as the asker said what callers with none pass (the agent bench's ladder: every direct
-  caller of `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call, 8 s). A function given the parameter passes it where its body passed the placeholder.
+  family each, the same list; `"..."` stands for the old parameters not named.
+
+  `propagate` threads the parameter up, levels deep (`true` or `1` the direct callers, a number
+  that many levels; a string, `0` or a negative is refused; CLI `--propagate` alone is one level,
+  `--propagate=N` N). A function around a call is given the new parameter (same item, `"..."` for
+  its own parameters), and that call passes it, only when what the call would pass means the same
+  in every caller: a constant (`"auto"`, no name but the language's globals) or the pack's
+  placeholder. An argument that reads an old parameter or any name the call sees (`twice int <-
+  n*2`, `<- ctx else c`) is passed as written, exactly as without `propagate`, and its function
+  keeps its parameters: threaded, its callers would read their own names for it. The new
+  parameter's name is the argument only in a function this call threaded; elsewhere a `reason`
+  in scope (a package variable, a local, a parameter of the name) is not taken for it, and a
+  function that already declares or reads the name is not given it (it would shadow or capture),
+  named. Kept too, each named with why in the first answer (never capped): a function nothing in
+  the workspace calls (its callers are outside: an exported function, a runtime's method by
+  name), one whose family has a member outside the workspace (an override of a library
+  interface; a family threads only when every member is in it, all changed together), an entry
+  point by the pack's `Entry` patterns (main, init, Test*) or an annotation from outside the
+  workspace that the pack does not call inert, a function used as a value, generated files. A
+  call inside a function literal (a goroutine, a callback: its signature is its caller's) keeps
+  the placeholder and does not stop its function's threading. One function that cannot be
+  threaded (a refusal of its own: its file not read, a use only by name) is kept and named; the
+  rest of its level is threaded. Each function is given it once, so a cycle ends; where the
+  levels end with callers left that could take it, the answer names them all and gives the call
+  with one level more. One call threads at most 1,000 functions: each level plans the change
+  again with the functions it adds, so the cost is the functions times the levels (a thousand
+  callers one level up plan in 0.1 s, a chain 500 deep in 4 s, 1,000 deep in 15 s), and a
+  change past it is better asked in parts, each proven; past it nothing is edited and the
+  refusal gives the counts and the call with the levels that fit. Each round honours a cancel.
+  The answer names every function threaded and kept and every edited file (grouped by
+  directory past a screen); on the agent bench's ladder every direct caller of
+  `Inventory.reserve` takes `reason`, 75 functions in 90 files, one call. A function given the
+  parameter passes it where its body passed the placeholder.
   The proof is the check build (every dependent package compiled, tests included, none run);
   `check` also runs the edited members' tests within 90 s, cancelled past it with what proves
   nothing said. A change of parameters may change behaviour, but no sound selection of the tests
   it reaches exists yet (the graph's impact knows no resource or name a test reads at run time), so
   without `check` the proof line ends "Tests not run: a change of parameters may change behaviour;
-  build() runs them." The answer ends `Nothing is left: … Not searched: …` or `Left: …`
+  build() runs them." The answer ends `Nothing is left: … Not searched: …` (with propagate,
+  `Nothing is left in the workspace`, callers outside it of the threaded functions too) or `Left: …`
   (placeholder calls in functions that could take the parameter; generated files to
   regenerate). Rejected: propagating by default (it rewrites handlers' and RPC methods'
   contracts the compiler accepts but a runtime calls by name); inferring interface

@@ -237,6 +237,17 @@ func fold(s string) string {
 // conform reads v as schema s declares it: fixed is v in its declared form, absent when v says
 // nothing (a blank for a non-string), bad the form expected when v cannot be read as it.
 func conform(s Schema, v any) (fixed any, absent bool, bad string) {
+	if s.Type == "boolean" && s.Or == "integer" {
+		switch t := v.(type) {
+		case bool:
+			return t, false, ""
+		case json.Number, float64, int, int64:
+			if n, _, b := conform(Schema{Type: "integer"}, v); b == "" {
+				return n, false, ""
+			}
+		}
+		return nil, false, "true, false or a whole number"
+	}
 	switch s.Type {
 	case "string":
 		switch t := v.(type) {

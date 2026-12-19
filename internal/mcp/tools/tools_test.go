@@ -103,8 +103,9 @@ var (
 	// (JK-R4V5D). Raised to 15,862 on 2026-12-17 by the 4 bytes past the headroom of rename's
 	// "Rename or move" (8; 15,454 to 15,462 bytes): on the agent bench (r73-lad-sonnet, go020-move)
 	// Sonnet asked skill how to move a type, never called rename, and moved it by hand (JK-FHSZG).
-	// Raised to 15,919 on 2026-12-19 by the 57 bytes of signature's propagate levels (41) and its
-	// positions' " (1 is the first)" (16) (15,462 to 15,519 bytes): on the agent bench (tks-base,
+	// Raised to 15,919 on 2026-12-19 by the 60 bytes of signature's propagate levels (43: its
+	// description, 31, and its type, boolean or integer, 12) and its positions' " (1 is the
+	// first)" (17) (15,459 to 15,519 bytes): on the agent bench (tks-base,
 	// lad-ts500-signature and lad-java500-signature, Sonnet) the agent passed propagate, which
 	// threaded nothing, then made 75 signature calls, one per caller, and scripted the rest;
 	// propagate now threads the stated argument through the callers in one call (JK-KMJDM).
@@ -675,17 +676,27 @@ func TestRefactorPassesThrough(t *testing.T) {
 			t.Errorf("signature request %+v", got)
 		}
 	}
-	// propagate: true is the direct callers, a number that many levels up (JK-KMJDM).
+	// propagate: true is the direct callers, a number of 1 or more that many levels up, false or
+	// absent none; a string, 0 or a negative is refused, saying what it takes (JK-KMJDM).
 	for _, tc := range []struct {
 		v    any
 		want int
-	}{{true, 1}, {false, 0}, {2, 2}, {"true", 1}, {0, 0}, {nil, 0}} {
+		bad  bool
+	}{{true, 1, false}, {false, 0, false}, {2, 2, false}, {nil, 0, false}, {json.Number("3"), 3, false},
+		{"true", 0, true}, {"2", 0, true}, {0, 0, true}, {-1, 0, true}, {1.5, 0, true}} {
 		n := len(f.reqs)
 		args := map[string]any{"address": "Shop.total", "params": []any{"..."}, "dir": r.dir}
 		if tc.v != nil {
 			args["propagate"] = tc.v
 		}
-		if res := c.Tool("signature", args); res.IsError || len(f.reqs) != n+1 {
+		res := c.Tool("signature", args)
+		if tc.bad {
+			if !res.IsError || len(f.reqs) != n || !strings.Contains(res.Text, "propagate") || !strings.Contains(res.Text, "true, false or a") {
+				t.Errorf("signature propagate %v: %+v, want a refusal saying what it takes", tc.v, res)
+			}
+			continue
+		}
+		if res.IsError || len(f.reqs) != n+1 {
 			t.Fatalf("signature propagate %v: %+v", tc.v, res)
 		}
 		if got := f.reqs[n].Propagate; got != tc.want {

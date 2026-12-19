@@ -2,11 +2,10 @@ package refactor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,8 +104,10 @@ type sigTarget struct {
 	names []string
 	// decls is, by file, the name offsets of its family's declarations there.
 	decls map[string][]int
-	// params is the new list asked of it.
-	params []string
+	// params is the new list asked of it; threaded, that propagate gives it the new parameters
+	// (not asked by name): a call in it passes them on.
+	params   []string
+	threaded bool
 }
 
 // newParams is the parameters the target's new list declares anew under a name, as a call inside
@@ -132,14 +133,18 @@ type sigChoice struct {
 	entry   bool   // that function is one a runtime or tool calls by name: it keeps its parameters
 	inPlan  bool   // that function is changed by this call too
 	fixed   string // why that function keeps its parameters ("" when it can take the new one)
-	local   bool   // the argument reads a name of the call's own scope: the caller had a value
-	// uncalled: that function keeps its parameters only as nothing in the workspace calls it.
-	uncalled bool
+	// constant: the argument reads nothing of the caller (no old parameter, no name of its scope:
+	// literals and the language's own constants), so a caller of the function around the call
+	// passing it means what the call passed (propagate).
+	constant bool
+	enclOff  int // the name offset of the function the call is in, in path; -1 for none
 }
 
 const (
 	howOwn      = -1 // the one value of the parameter's type the call sees
 	howFallback = -2 // the pack's value for a caller without one
+	// howThreaded: the new parameter itself, in a function this change threaded it through.
+	howThreaded = -3
 )
 
 // sigPlan is a change of parameters computed from exact facts, before anything is written.
@@ -174,17 +179,18 @@ type sigPlan struct {
 	// with is the addresses asked that another one's family holds (changed with it).
 	with    []string
 	choices []sigChoice
-	// threaded is the functions given the new parameters beyond the ones asked (propagate), and
-	// threadStop why threading stopped short, "" when it did not; unplaced, the places where a
+	// threaded is the functions given the new parameters beyond the ones asked (propagate); kept,
+	// those whose calls passed what was stated and that keep their parameters, with why; beyond,
+	// those the levels asked did not reach that could take it; unplaced, the places where a
 	// function given the parameter now passes it in place of the pack's placeholder.
-	threaded   []string
-	threadStop string
-	levels     int // how many levels of callers propagate asked for (0: none)
-	// uncalled is the functions threaded through that nothing in the workspace calls.
-	uncalled []string
+	threaded []string
+	kept     []sigKept
+	beyond   []string
+	levels   int // how many levels of callers propagate asked for (0: none)
 	unplaced []sigChoice
 	g        *graph.Graph
 	sc       *sigScope
+	pc       *planCache
 	rules    func(id string) *protocol.RefactorRules
 }
 
@@ -200,7 +206,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	if err != nil {
 		return "", err
 	}
-	p, err := planThreaded(v.Graph, v.Root, r.Address, r.Params, builtMembers(v), func(id string) *protocol.RefactorRules {
+	p, err := planThreaded(ctx, v.Graph, v.Root, r.Address, r.Params, builtMembers(v), func(id string) *protocol.RefactorRules {
 		return rulesFor(v.Refactor, id)
 	}, r.Propagate, callform.Of(ctx))
 	if err != nil {
@@ -273,6 +279,16 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 	return out.render(p.summaryLines(out.edited), nil, start, "", p.done()), nil
 }
 
+// refusalWhy is a refusal's first line, without its "Nothing was edited: ".
+func refusalWhy(err error) string {
+	msg := err.Error()
+	if ref, ok := err.(*refusal); ok {
+		msg = ref.msg
+	}
+	line, _, _ := strings.Cut(msg, "\n")
+	return strings.TrimSuffix(strings.TrimPrefix(line, "Nothing was edited: "), ".")
+}
+
 // sigAddresses is the functions an address names: one, or several separated by commas (outside
 // the parentheses of an overload's parameter types: "A.f(int,String), A.g").
 func sigAddresses(address string) []string {
@@ -299,104 +315,179 @@ func sigAddresses(address string) []string {
 	return out
 }
 
-// sigAsk is one function to change and its new list.
+// sigAsk is one function to change and its new list; threaded, one propagate gives the new
+// parameters (not asked by name).
 type sigAsk struct {
-	address string
-	params  []string
+	address  string
+	params   []string
+	threaded bool
 }
 
 // planSignature computes the change of address's parameters (each function it names) to params
 // from g's exact facts and the files under root. built reports whether the member holding a file
 // has exact facts; rules gives the rules of a declaration's language (nil: none known).
 func planSignature(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
-	return planThreaded(g, root, address, params, built, rules, 0, form)
+	return planThreaded(context.Background(), g, root, address, params, built, rules, 0, form)
 }
 
+// maxThreaded is the most functions one call threads new parameters through. Each level plans
+// the change again with the functions it adds (a file's syntax is read once, planCache), so a
+// call's cost is the functions threaded times the levels they take: a thousand callers one level
+// up plan in a tenth of a second, a chain of five hundred levels in some 4 s and of a thousand in
+// some 15 s (measured 2026-12-19), each round honouring a cancel. A thousand covers a wide change
+// in one call; past it nothing is edited, and the answer gives the counts and the levels that fit.
+const maxThreaded = 1000
+
+// sigKept is a function propagate did not give the new parameters, and why.
+type sigKept struct{ address, why string }
+
+// threadRefusal is the refusal of a change that is a function threaded through's alone: that
+// function keeps its parameters, and threading goes on without it.
+type threadRefusal struct{ address, why string }
+
+func (r *threadRefusal) Error() string { return r.address + ": " + r.why }
+
 // planThreaded is planSignature that, with levels above 0 (propagate), threads each new parameter
-// up the callers: a call inside a function given it passes the parameter itself (its name, as a
-// first alternative), and each function around a call that did not get it (the call got a later
-// alternative, as stated, or the pack's fallback) and can take it (named, called by the workspace
-// and only called, not passed as a value, not one a runtime calls by name, not generated) is
-// given it too, levels deep: 1 gives it the direct callers, whose own callers pass what was
-// stated. Each function is given it once, so threading ends. Where a round is refused, the plan
-// before it stands and the answer says why; where the levels end with callers left that could
+// up the callers: a function around a call that passed a constant as stated (a literal, nothing of
+// the caller's) or the pack's placeholder is given it too, and its calls of the function pass the
+// parameter itself; its own callers then pass what was stated, levels deep (1: the direct
+// callers). Each function is given it once, so threading ends. A function is not given it, and
+// is named with why, where that would change what a call means or what code outside sees: the
+// argument reads the caller's names (it is passed as written, as without propagate); the
+// function cannot take a parameter without breaking a caller the change does not see (an entry
+// point, a framework's, nothing in the workspace calls it, used as a value, generated, an
+// override of a declaration outside the workspace); it already declares or reads a name of a
+// new parameter; or its own change is refused. The levels ending with callers left that could
 // take it, the answer names them and the call that threads one level more.
-func planThreaded(g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, levels int, form callform.Form) (*sigPlan, error) {
+func planThreaded(ctx context.Context, g *graph.Graph, root, address string, params []string, built func(p string) bool, rules func(id string) *protocol.RefactorRules, levels int, form callform.Form) (*sigPlan, error) {
+	pc := newPlanCache(root)
 	var asks []sigAsk
 	for _, a := range sigAddresses(address) {
-		asks = append(asks, sigAsk{a, params})
+		asks = append(asks, sigAsk{address: a, params: params})
 	}
-	var prev *sigPlan
-	var threaded, uncalled []string
-	for round := 0; ; round++ {
-		p, err := planAsks(g, root, asks, built, rules, levels > 0, form)
+	tp := threadParams(params)
+	var threaded []string
+	var kept []sigKept
+	skip := map[string]bool{}
+	for level := 0; ; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		p, err := planAsks(pc, g, root, asks, built, rules, form)
 		if err != nil {
-			if prev == nil {
+			var tr *threadRefusal
+			if !errors.As(err, &tr) {
 				return nil, err
 			}
-			msg := err.Error()
-			if ref, ok := err.(*refusal); ok {
-				msg = ref.msg
-			}
-			prev.threadStop = fmt.Sprintf("Not threaded further through %s: %s", firstNJoined(threaded[len(prev.threaded):], 4), strings.TrimPrefix(strings.SplitN(msg, "\n", 2)[0], "Nothing was edited: "))
-			return prev, nil
+			asks = slices.DeleteFunc(asks, func(a sigAsk) bool { return a.address == tr.address })
+			threaded = slices.DeleteFunc(threaded, func(a string) bool { return a == tr.address })
+			kept = append(kept, sigKept{tr.address, tr.why})
+			skip[tr.address] = true
+			continue
 		}
-		p.threaded, p.uncalled = slices.Clone(threaded), slices.Clone(uncalled)
 		p.levels = levels
 		if levels <= 0 {
 			return p, nil
 		}
-		var next []string
-		for _, c := range p.choices {
-			if p.threadable(c) && !slices.ContainsFunc(asks, func(a sigAsk) bool { return a.address == c.encl }) && !slices.Contains(next, c.encl) {
-				next = append(next, c.encl)
-				if c.uncalled {
-					uncalled = append(uncalled, c.encl)
-				}
-			}
+		next, more := p.frontier(pc, skip)
+		for _, k := range more {
+			skip[k.address] = true
 		}
-		if len(next) == 0 {
+		kept = append(kept, more...)
+		p.threaded, p.kept = slices.Clone(threaded), slices.Clone(kept)
+		switch {
+		case len(next) == 0:
 			return p, nil
-		}
-		if round == levels {
-			p.threadStop = fmt.Sprintf("Threaded %d level%s up (propagate: %d): the calls in %d more function%s that could take it pass what was stated (%s); %s gives them it too.",
-				levels, plural(levels), levels, len(next), plural(len(next)), firstNJoined(next, 4), p.form.Propagate(levels+1))
+		case level == levels:
+			p.beyond = next
 			return p, nil
+		case len(threaded)+len(next) > maxThreaded:
+			try := form.SignatureThreaded(address, params, level)
+			return nil, refuse("Nothing was edited: %s threads the new parameter%s through more than the %d functions one call does: %d through %d level%s, %d more at level %d. Ask fewer levels, then thread the rest in parts.\nTry: %s",
+				form.Propagate(levels), plural(len(tp)-1), maxThreaded, len(threaded), level, plural(level), len(next), level+1, try)
 		}
-		tp := threadParams(params)
 		for _, a := range next {
-			asks = append(asks, sigAsk{a, tp})
+			asks = append(asks, sigAsk{address: a, params: tp, threaded: true})
 		}
 		threaded = append(threaded, next...)
-		prev = p
+		level++
 	}
 }
 
-// threadable reports whether propagate gives the function around the call c the new parameter:
-// the call did not get the parameter itself or a value of its own of the type (it got a stated
-// alternative after the first, or the pack's fallback), and the function can take it. A function
-// nothing in the workspace calls takes a stated one: the asker said what callers with none pass,
-// and the levels say which callers are meant; where the pack's placeholder was passed it keeps
-// it, as a runtime may call it by name.
-func (p *sigPlan) threadable(c sigChoice) bool {
-	stated := c.how > 0 && !c.local
-	return (stated || c.how == howFallback) && (c.fixed == "" || c.uncalled && stated) && !c.inPlan && c.encl != ""
-}
-
-// readsLocal reports whether the argument a, chosen at the call at site, reads a name the call's
-// own scope declares (a parameter or variable of the function around it), other than the old
-// parameters' names, which stand for what the call passed: then the caller had a value of its own.
-func readsLocal(a string, site sigCallSite, olds []string) bool {
-	if !site.scoped {
-		return false
+// frontier is the functions this plan's calls make the next level of threading (in the order of
+// the calls), and those that keep their parameters with why; skip holds the ones decided before.
+// A function is given the new parameters when every call in it chose a constant as stated or the
+// pack's placeholder: one passing the caller's own names or own value keeps them.
+func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, kept []sigKept) {
+	var order []string
+	byEncl := map[string][]sigChoice{}
+	for _, c := range p.choices {
+		if c.inPlan || c.encl == "" || skip[c.encl] {
+			continue
+		}
+		if c.fixed == literalWhy {
+			continue // keeps the placeholder whatever the function does
+		}
+		if _, ok := byEncl[c.encl]; !ok {
+			order = append(order, c.encl)
+		}
+		byEncl[c.encl] = append(byEncl[c.encl], c)
 	}
-	locals := lastByName(site.scope)
-	for _, n := range freeNames(a, nil) {
-		if _, ok := locals[n.name]; ok && !slices.Contains(olds, n.name) {
-			return true
+	names := p.newNames()
+	for _, encl := range order {
+		cs := byEncl[encl]
+		c := cs[0]
+		var wanted, reads []string
+		for _, x := range cs {
+			switch {
+			case x.how == howFallback || x.how >= 0 && x.constant:
+				wanted = append(wanted, x.text)
+			case x.how >= 0:
+				reads = append(reads, x.text)
+			}
+		}
+		switch {
+		case len(wanted) == 0 && len(reads) == 0:
+			// Every call in it passes its own value of the type: nothing to thread.
+		case len(reads) > 0:
+			kept = append(kept, sigKept{encl, fmt.Sprintf("the argument there (%s) reads what the call sees, so it is passed as written", reads[0])})
+		case len(wanted) < len(cs):
+			kept = append(kept, sigKept{encl, "a call in it passes its own value"})
+		case c.fixed != "":
+			kept = append(kept, sigKept{encl, c.fixed})
+		default:
+			if n := pc.clash(c.path, c.enclOff, names); n != "" {
+				kept = append(kept, sigKept{encl, n})
+				continue
+			}
+			next = append(next, encl)
 		}
 	}
-	return false
+	return next, kept
+}
+
+// newNames is the names of the new parameters the asked list declares.
+func (p *sigPlan) newNames() []string {
+	var out []string
+	for _, t := range p.targets {
+		for _, it := range t.items {
+			if it.from < 0 && it.d.Name != "" && !slices.Contains(out, it.d.Name) {
+				out = append(out, it.d.Name)
+			}
+		}
+	}
+	return out
+}
+
+// constantArg reports whether the argument a, in the file path, reads nothing of the caller: each
+// name it reads is one of the language's own (true, nil, undefined).
+func constantArg(path, a string) bool {
+	for _, n := range freeNames(a, nil) {
+		if !syntactic.Global(path, n.name) {
+			return false
+		}
+	}
+	return true
 }
 
 // threadParams is the list a function threaded through gets: the new parameters the asked list
@@ -423,32 +514,59 @@ func threadParams(params []string) []string {
 	return append(append(before, sigRest), after...)
 }
 
-// planAsks computes the change of each asked function's parameters to its list.
-//
-// With propagate, each new parameter's own name is its first alternative: a call inside a
-// function the change gives it passes it on.
-func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) bool, rules func(id string) *protocol.RefactorRules, propagate bool, form callform.Form) (*sigPlan, error) {
-	sc := newSigScope(root)
+// planAsks computes the change of each asked function's parameters to its list. A refusal that
+// is a threaded function's alone (its declaration, its family, a call of it the change cannot
+// edit) is a *threadRefusal naming it.
+func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built func(p string) bool, rules func(id string) *protocol.RefactorRules, form callform.Form) (*sigPlan, error) {
+	sc := pc.sc
 	var addrs []string
 	for _, a := range asks {
 		addrs = append(addrs, a.address)
 	}
 	p := &sigPlan{address: strings.Join(addrs, ", "), root: root, edits: map[string][]Edit{}, uses: map[string]map[string]int{},
-		siblings: map[string]map[string]int{}, g: g, sc: sc, rules: rules, form: form}
+		siblings: map[string]map[string]int{}, g: g, sc: sc, pc: pc, rules: rules, form: form}
 	if p.rules == nil {
 		p.rules = func(string) *protocol.RefactorRules { return nil }
+	}
+	// blame is err as the target ti's alone when it is a threaded one's; blamePath, err about the
+	// file path as the first threaded target's that reaches it, where no asked one does.
+	blame := func(ti int, err error) error {
+		if ti >= 0 && ti < len(p.targets) && p.targets[ti].threaded {
+			return &threadRefusal{p.targets[ti].address, refusalWhy(err)}
+		}
+		return err
+	}
+	pathTargets := map[string][]int{}
+	blamePath := func(path string, err error) error {
+		first := -1
+		for _, ti := range pathTargets[path] {
+			if !p.targets[ti].threaded {
+				return err
+			}
+			if first < 0 {
+				first = ti
+			}
+		}
+		return blame(first, err)
 	}
 	seen := map[string]bool{}
 	for _, a := range asks {
 		t, err := resolveTarget(g, sc, root, a.address, seen, rules != nil, p.rules, form)
 		if err != nil {
+			if a.threaded {
+				return nil, &threadRefusal{a.address, refusalWhy(err)}
+			}
 			return nil, err
 		}
 		if t == nil {
+			if a.threaded {
+				// Another target's family holds it: changed with that one.
+				continue
+			}
 			p.with = append(p.with, a.address)
 			continue
 		}
-		t.params = a.params
+		t.params, t.threaded = a.params, a.threaded
 		p.targets = append(p.targets, t)
 		p.family = append(p.family, t.family...)
 	}
@@ -474,28 +592,32 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		uses  []tagged
 	}
 	work := map[string]*fileWork{}
-	get := func(path string) *fileWork {
+	get := func(path string, ti int) *fileWork {
 		if work[path] == nil {
 			work[path] = &fileWork{}
+		}
+		if !slices.Contains(pathTargets[path], ti) {
+			pathTargets[path] = append(pathTargets[path], ti)
 		}
 		return work[path]
 	}
 	var blind []string
+	blindBy := map[int]bool{}
 	primaryDecl := make([]graph.Edge, len(p.targets))
 	for ti, t := range p.targets {
 		for _, n := range t.family {
 			ds := declSpans(g, n)
 			if len(ds) == 0 {
-				return nil, refuse("Nothing was edited: the facts give no position for %s's declaration.", n.Label())
+				return nil, blame(ti, refuse("Nothing was edited: the facts give no position for %s's declaration.", n.Label()))
 			}
 			if n.ID == t.primary.ID {
 				primaryDecl[ti] = ds[0]
 			}
 			for _, d := range ds {
 				if !exactFile(g, d.File) {
-					blind = append(blind, d.File)
+					blind, blindBy[ti] = append(blind, d.File), true
 				}
-				get(d.File).decls = append(get(d.File).decls, tagged{ti, d})
+				get(d.File, ti).decls = append(get(d.File, ti).decls, tagged{ti, d})
 			}
 			p.uses[n.ID] = map[string]int{}
 			for _, oc := range g.Occurrences(n.ID) {
@@ -504,24 +626,40 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 				}
 				if oc.Grade != graph.Bound {
 					if !exactFile(g, oc.File) && built(oc.File) {
-						blind = append(blind, oc.File)
+						blind, blindBy[ti] = append(blind, oc.File), true
 						continue
+					}
+					if t.threaded {
+						return nil, blame(ti, refuse("Nothing was edited: %s:%d uses it by name only, which the change would not edit.", oc.File, oc.Span.Start.Line))
 					}
 					p.notDone = append(p.notDone, sigSite{path: oc.File, line: oc.Span.Start.Line, why: "matched by name only"})
 					continue
 				}
 				if !exactFile(g, oc.File) {
-					blind = append(blind, oc.File)
+					blind, blindBy[ti] = append(blind, oc.File), true
 					continue
 				}
 				p.uses[n.ID][oc.File]++
-				get(oc.File).uses = append(get(oc.File).uses, tagged{ti, oc})
+				get(oc.File, ti).uses = append(get(oc.File, ti).uses, tagged{ti, oc})
 			}
 		}
 	}
 	if len(blind) > 0 {
 		slices.Sort(blind)
 		blind = slices.Compact(blind)
+		blamed := -1
+		for ti := range p.targets {
+			if blindBy[ti] && !p.targets[ti].threaded {
+				blamed = -1
+				break
+			}
+			if blindBy[ti] && blamed < 0 {
+				blamed = ti
+			}
+		}
+		if blamed >= 0 {
+			return nil, blame(blamed, refuse("Nothing was edited: a file that uses it has no exact facts (%s).", strings.Join(firstN(blind, 5), ", ")))
+		}
 		return nil, refuse("Nothing was edited: %d file%s that may use %s %s no exact facts for %s content (%s): it did not compile, or changed since the build. Fix or build it, then ask again.",
 			len(blind), plural(len(blind)), p.address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
 	}
@@ -533,13 +671,13 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 	slices.Sort(paths)
 	srcs := map[string][]byte{}
 	for _, path := range paths {
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		b, err := pc.src(path)
 		if err != nil {
 			return nil, err
 		}
 		srcs[path] = b
 		if !syntactic.SignatureLanguage(path) {
-			return nil, refuse("Nothing was edited: %s uses %s, and jkd does not read the parameter and argument lists of that file's language yet; change it by hand.", path, p.address)
+			return nil, blamePath(path, refuse("Nothing was edited: %s uses %s, and jkd does not read the parameter and argument lists of that file's language yet; change it by hand.", path, p.address))
 		}
 	}
 	type read struct {
@@ -567,9 +705,9 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			o, _ := offsetOf(src, starts, u.e.Span.Start)
 			uOff = append(uOff, o)
 		}
-		lists, calls, err := syntactic.SignatureSyntax(path, src, dOff, uOff)
+		lists, calls, err := pc.signatureSyntax(path, src, dOff, uOff)
 		if err != nil {
-			return nil, refuse("Nothing was edited: %s was not read whole: %v.", path, err)
+			return nil, blamePath(path, refuse("Nothing was edited: %s was not read whole: %v.", path, err))
 		}
 		reads[path] = read{lists, calls, w.decls, w.uses}
 	}
@@ -583,7 +721,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			}
 		}
 		if !t.old.Found {
-			return nil, refuse("Nothing was edited: %s: %s.", t.address, t.old.Why)
+			return nil, blame(ti, refuse("Nothing was edited: %s: %s.", t.address, t.old.Why))
 		}
 		path := primaryDecl[ti].File
 		t.primaryFile = path
@@ -632,22 +770,18 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 	for _, path := range paths {
 		sc.learn(path, srcs[path])
 	}
-	for _, t := range p.targets {
+	for ti, t := range p.targets {
 		items, err := parseSigItems(t.params, t.o, p.placeholder(t, sc))
 		if err != nil {
+			if t.threaded {
+				return nil, blame(ti, err)
+			}
 			if len(p.targets) > 1 {
 				if ref, ok := err.(*refusal); ok {
 					return nil, refuse("%s\n(The list is each function's: %s.)", ref.msg, p.address)
 				}
 			}
 			return nil, err
-		}
-		if propagate {
-			for i, it := range items {
-				if it.from < 0 && it.d.Name != "" && it.hasArg && !it.own && it.alts[0] != it.d.Name {
-					items[i].alts = append([]string{it.d.Name}, it.alts...)
-				}
-			}
 		}
 		t.items = items
 	}
@@ -672,6 +806,9 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 				docs = append(docs, call{c, rd.uses[i]})
 			case syntactic.UseValue:
 				site := sigSite{path: path, line: rd.uses[i].e.Span.Start.Line, why: c.Why}
+				if p.targets[rd.uses[i].t].threaded {
+					return nil, blame(rd.uses[i].t, refuse("Nothing was edited: %s:%d: %s.", path, site.line, c.Why))
+				}
 				if c.Fixed && !p.targets[rd.uses[i].t].keepsPlaces() {
 					p.fixed = append(p.fixed, site)
 					continue
@@ -696,6 +833,9 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 				continue
 			}
 			if why != "" {
+				if t.threaded {
+					return nil, blame(c.u.t, refuse("Nothing was edited: a call of it at %s:%d %s.", path, c.u.e.Span.Start.Line, why))
+				}
 				p.notDone = append(p.notDone, sigSite{path: path, line: c.u.e.Span.Start.Line, why: why})
 				continue
 			}
@@ -725,7 +865,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			d := rd.decls[i]
 			t := p.targets[d.t]
 			if !l.Found {
-				return nil, refuse("Nothing was edited: %s:%d: %s.", path, d.e.Span.Start.Line, l.Why)
+				return nil, blame(d.t, refuse("Nothing was edited: %s:%d: %s.", path, d.e.Span.Start.Line, l.Why))
 			}
 			if l.Unnamed != "" {
 				p.unnamed = append(p.unnamed, sigSite{path: path, line: d.e.Span.Start.Line, why: l.Unnamed})
@@ -737,7 +877,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 				return fe.text(prm.Range)
 			}, func(r syntactic.Range) string { return string(src[r.Start:r.End]) }, path, d.e.Span.Start.Line)
 			if err != nil {
-				return nil, err
+				return nil, blame(d.t, err)
 			}
 			if syntactic.Generated(src) {
 				o, _ := offsetOf(src, lineStarts(src), d.e.Span.Start)
@@ -758,7 +898,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 			continue // refused below: no edit is needed for that
 		}
 		if err := p.fixImports(path, src, fe, sc); err != nil {
-			return nil, err
+			return nil, blamePath(path, err)
 		}
 		if es := fe.edits(path); len(es) > 0 {
 			p.edits[path] = es
@@ -768,7 +908,7 @@ func planAsks(g *graph.Graph, root string, asks []sigAsk, built func(p string) b
 		return nil, p.fixedRefusal()
 	}
 	if len(unseen) > 0 {
-		return nil, p.unseenRefusal(p.targets[unseen[0].t].params, unseen)
+		return nil, blame(unseen[0].t, p.unseenRefusal(p.targets[unseen[0].t].params, unseen))
 	}
 	slices.SortFunc(p.notDone, func(a, b sigSite) int {
 		if c := strings.Compare(a.path, b.path); c != 0 {
@@ -1004,7 +1144,7 @@ func (p *sigPlan) newArgs(ti int, old syntactic.ParamList, c syntactic.Call, arg
 			return nil, "", &sigUnseen{t: ti, item: it, path: site.path, line: site.line, encl: site.enclLabel}
 		}
 		chosen = append(chosen, sigChoice{t: ti, item: k, text: arg, how: how, path: site.path, line: site.line,
-			encl: site.enclLabel, entry: site.entry, inPlan: site.inPlan >= 0, fixed: site.fixed, uncalled: site.uncalled, local: readsLocal(arg, site, t.names)})
+			encl: site.enclLabel, entry: site.entry, inPlan: site.inPlan >= 0, fixed: site.fixed, constant: constantArg(site.path, arg), enclOff: site.enclOff})
 		if r := restAlone(arg, t.names, old); r >= 0 && !it.variadic {
 			// The rest parameter's arguments, alone where one value goes: them as one list.
 			var texts []string
@@ -1374,17 +1514,17 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	out = append(out, edited...)
 	if len(p.threaded) > 0 {
 		out = append(out, fmt.Sprintf("Threaded through %s: given the new parameters too, as calls in them had none to pass.", p.threadedList()))
-		if len(p.uncalled) > 0 {
-			out = append(out, fmt.Sprintf("Nothing in the workspace calls %s of them (%s): a caller outside it passes the new parameter now.",
-				map[bool]string{true: "one", false: strconv.Itoa(len(p.uncalled))}[len(p.uncalled) == 1], firstNJoined(p.uncalled, 4)))
-		}
+	}
+	if line := p.keptLine(); line != "" {
+		out = append(out, line)
 	}
 	if len(p.unplaced) > 0 {
 		out = append(out, fmt.Sprintf("Passing the new parameter in place of %s in the functions given it: %s.", p.unplaced[0].text, siteList(p.unplaced, 6)))
 	}
 	out = append(out, p.choiceLines()...)
-	if p.threadStop != "" {
-		out = append(out, p.threadStop)
+	if len(p.beyond) > 0 {
+		out = append(out, fmt.Sprintf("Threaded %d level%s up (%s): the calls in %d more function%s that could take it pass what was stated: %s; %s gives them it too.",
+			p.levels, plural(p.levels), p.form.Propagate(p.levels), len(p.beyond), plural(len(p.beyond)), strings.Join(p.beyond, ", "), p.form.Propagate(p.levels+1)))
 	}
 	out = append(out, p.importLines()...)
 	if len(p.generated) > 0 {
@@ -1399,7 +1539,14 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 // done is the closing line of a kept change: what is left, if anything, and what was not searched.
 // What was not run is said with the proof (testsNotRun).
 func (p *sigPlan) done() string {
-	const unsearched = " Not searched: calls by a name built at run time or through apply/bind, files jk does not read."
+	unsearched := " Not searched: calls by a name built at run time or through apply/bind, files jk does not read."
+	nothing := "Nothing is left: the compiler finds every declaration and call it found before, each edited."
+	if len(p.threaded) > 0 {
+		// A function threaded through may have callers the workspace does not hold (an exported
+		// one's): they must pass the new parameters too.
+		unsearched = " Not searched: callers outside the workspace (of the functions threaded through as well), calls by a name built at run time or through apply/bind, files jk does not read."
+		nothing = "Nothing is left in the workspace: the compiler finds every declaration and call it found before, each edited."
+	}
 	var left []string
 	if len(p.notDone) > 0 {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
@@ -1411,7 +1558,7 @@ func (p *sigPlan) done() string {
 		left = append(left, "regenerating the generated files above")
 	}
 	if len(left) == 0 {
-		return "Nothing is left: the compiler finds every declaration and call it found before, each edited." + unsearched
+		return nothing + unsearched
 	}
 	return "Left: " + strings.Join(left, "; ") + "." + unsearched
 }
@@ -1428,13 +1575,37 @@ func (p *sigPlan) notDoneLines(head string) []string {
 	return out
 }
 
-// threadedList names the functions threaded through: every one when they are few, else the count
-// and the first few (the edited files and a usages question name the rest).
+// threadedList names the functions threaded through, every one: past a few, after their count.
 func (p *sigPlan) threadedList() string {
 	if len(p.threaded) <= threadedShown {
 		return strings.Join(p.threaded, ", ")
 	}
-	return fmt.Sprintf("%d functions, %d level%s of callers (%s)", len(p.threaded), p.levels, plural(p.levels), firstNJoined(p.threaded, threadedShown))
+	return fmt.Sprintf("%d functions (%s)", len(p.threaded), strings.Join(p.threaded, ", "))
+}
+
+// keptLine names every function propagate left its parameters, with why: their calls pass what
+// was stated. "" for none.
+func (p *sigPlan) keptLine() string {
+	if len(p.kept) == 0 {
+		return ""
+	}
+	var whys []string
+	by := map[string][]string{}
+	for _, k := range p.kept {
+		if _, ok := by[k.why]; !ok {
+			whys = append(whys, k.why)
+		}
+		by[k.why] = append(by[k.why], k.address)
+	}
+	var parts []string
+	for _, w := range whys {
+		shown := w
+		if w == uncalledWhy && len(by[w]) > 1 {
+			shown = "nothing in the workspace calls them"
+		}
+		parts = append(parts, strings.Join(by[w], ", ")+" ("+shown+")")
+	}
+	return fmt.Sprintf("Kept their parameters, their calls passing what was stated: %s.", strings.Join(parts, "; "))
 }
 
 // threadedShown is how many threaded functions an answer names before it counts the rest.

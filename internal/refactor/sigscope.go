@@ -234,17 +234,21 @@ func (o *sigParams) meant(decl, arg string, has bool) []string {
 	return nil
 }
 
-// zero is the value of type typ a Try: line offers for every call to pass, so that the call it
-// offers applies as written (syntactic.ZeroOf: "" for a string, 0, false, nil or null); a
-// placeholder to fill in where the type has none that reads off its text.
-func (o *sigParams) zero(typ string) string {
-	if z := syntactic.ZeroOf(o.path, typ); z != "" {
+// zero is the value of the new parameter d a Try: line offers every call to pass, so that the
+// call it offers applies as written (syntactic.ZeroOf: "" for a string, 0, false, nil, an empty
+// list); where no value is honest (a function type, a rest parameter, a boxed number) it is
+// unknownArg, which a call asking with it is refused for, naming what to write there.
+func (o *sigParams) zero(d syntactic.ParamDecl) string {
+	if z := syntactic.ZeroOf(o.path, d); z != "" {
 		return z
 	}
-	return "<expression>"
+	return unknownArg
 }
 
-// valueFor is zero for the type decl declares, read in this language or written in another's.
+// unknownArg stands in a Try: line for the argument only the asker can say.
+const unknownArg = "<expression>"
+
+// valueFor is zero for the parameter decl declares, read in this language or written in another's.
 func (o *sigParams) valueFor(decl string) string {
 	d, ok, _ := syntactic.ReadParam(o.path, decl)
 	if !ok || d.Type == "" {
@@ -255,7 +259,7 @@ func (o *sigParams) valueFor(decl string) string {
 			}
 		}
 	}
-	return o.zero(d.Type)
+	return o.zero(d)
 }
 
 // declaredAs is the item a refused one (decl, neither an old parameter nor a declaration here)
@@ -292,7 +296,7 @@ func (o *sigParams) declaredAs(decl, arg string, has bool) []string {
 		return nil
 	}
 	if !has {
-		arg = o.zero(typ)
+		arg = o.zero(syntactic.ParamDecl{Name: name, Type: typ})
 	}
 	return []string{d + sigSpecSep + arg}
 }
@@ -366,10 +370,12 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 		decl, arg, has := strings.Cut(s, sigSpecSep)
 		decl = strings.TrimSpace(decl)
 		it.arg, it.hasArg = strings.TrimSpace(arg), has
-		if has && it.arg == sigRest {
+		dots := has && it.arg == sigRest
+		if dots {
 			// "x <- ...": what the calls passed for x, which is x kept (a rest parameter made a
 			// list, each call passing the list of what it passed); the agent bench wrote it for
-			// typeorm's buildAlias and the dots were spliced into every call.
+			// typeorm's buildAlias and the dots were spliced into every call. For a new parameter
+			// the calls passed nothing: refused below.
 			has, it.arg, it.hasArg = false, "", false
 		}
 		if has && it.arg == "" {
@@ -388,6 +394,13 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 					fix = decl + sigSpecSep + strings.Join(kept, sigElse)
 				}
 				return nil, refuse("Nothing was edited: %q has an empty alternative around %q.\nTry: %s", s, strings.TrimSpace(sigElse), o.try(params, at, fix))
+			}
+			for _, a := range it.alts {
+				if strings.HasPrefix(a, "<") && strings.HasSuffix(a, ">") {
+					// A placeholder of an answer (unknownArg) asked with as it was: only the asker
+					// knows the value.
+					return nil, refuse("Nothing was edited: %q still holds %s, which stands for what every call passes there: write that value (no zero value of the type is one jk can choose).", s, a)
+				}
 			}
 			for k, a := range it.alts {
 				named, err := o.spreadPositions(a)
@@ -439,6 +452,16 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 			}
 			if i := o.index(key); i >= 0 {
 				it.from = i
+			} else if dots {
+				// A new parameter's calls passed nothing for it: the dots stand for nothing. What
+				// is offered: its declaration alone where the pack has a value for its type (each
+				// call passes its caller's own, else that one), else its zero.
+				fix := decl
+				if fallback(d) == "" || d.Name == "" {
+					fix = decl + sigSpecSep + o.zero(d)
+				}
+				return nil, refuse("Nothing was edited: %s is a new parameter, so %q stands for nothing its calls passed; say what every call passes for it.\nTry: %s",
+					strings.TrimSpace(s), sigRest, o.try(params, at, fix))
 			} else if !has {
 				name := d.Name
 				if name == "" {
@@ -448,10 +471,13 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 					// Each call passes its caller's own value of the type, else the fallback.
 					it.own, it.hasArg, it.arg, it.alts = true, true, d.Name, []string{d.Name}
 				} else {
-					fix, restLine := decl+sigSpecSep+o.zero(d.Type), ""
-					if m := o.meant(name, "", false); m != nil {
+					// A declaration with its type is a new parameter, which stays in the call offered
+					// (a near name of an old one is said, never put in its place); a bare name is most
+					// likely an old one misspelt.
+					fix, restLine := decl+sigSpecSep+o.zero(d), ""
+					if m := o.meant(name, "", false); m != nil && d.Type == "" {
 						fix = m[0]
-					} else if r := o.unusedRest(params); r >= 0 && !d.Variadic {
+					} else if r := o.unusedRest(params); r >= 0 && !d.Variadic && m == nil {
 						fix, restLine = decl+sigSpecSep+o.names[r], o.restForm()
 					}
 					return nil, refuse("Nothing was edited: %s is a new parameter; say what every call passes for it: %q.%s If you meant one %s declares, keep it by its name or position.%s\n%s\nTry: %s",

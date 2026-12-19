@@ -102,7 +102,7 @@ func (c *client) codeCommand() *args.Command {
 		Params: []args.Param{{Name: "address", Help: "The function or method (several: separated by commas)", Arity: args.One},
 			{Name: "param", Help: "The new parameters in order: an old one's name or position, \"...\" for the rest, or a declaration, then \" <- \" and what calls pass (old names stand for their arguments; \"a else b\": the first a call sees) for a new or reshaped one; \"\" for none. A rest parameter redeclared without its dots (\"xs: T[]\") takes its arguments as one list", Arity: args.OneOrMore}},
 		Options: []args.Opt{
-			args.Value("<N>", "Give a new parameter to the callers that have none to pass, and they pass it on: N levels up (1: the direct callers)", "--propagate").WithFallback("1").Validate(func(v string) string {
+			args.Value("<N>", "Give a new parameter to the callers that have none to pass, and they pass it on: N levels up (alone: 1, the direct callers)", "--propagate").Attached("1").Validate(func(v string) string {
 				if n, err := strconv.Atoi(v); err != nil || n < 1 {
 					return "--propagate takes a number of levels of callers, 1 or more: " + v
 				}

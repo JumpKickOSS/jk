@@ -3,6 +3,7 @@ package refactor
 import (
 	"bytes"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,8 +22,10 @@ const shownClip = 120
 
 // editedLines is how a kept refactoring's answer lists the files edits and moves changed, written:
 // each changed line as it now reads ("  path:line  text", the path a moved file's new one) when
-// they fit in shownBudget, else each file with its changed lines' numbers ("  path:3,7,12"). A line
-// is numbered as the file now reads; a file that cannot be read, or no root, lists numbers.
+// they fit in shownBudget, else each file with its changed lines' numbers ("  path:3,7,12"), and
+// past the budget those of a directory on one line ("  dir/ a.go:3 b.go:7,9"): every file is
+// named, as agents get every fact. A line is numbered as the file now reads; a file that cannot be
+// read, or no root, lists numbers.
 func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 	moved := map[string]string{}
 	for _, m := range moves {
@@ -56,17 +59,33 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 
 	numbers := make([]string, 0, len(files))
 	size := 0
-	for i, f := range files {
+	at := func(f file) string {
 		ns := make([]string, len(f.lines))
 		for i, l := range f.lines {
 			ns[i] = strconv.Itoa(l)
 		}
-		s := "  " + f.path + ":" + strings.Join(ns, ",")
-		if size += len(s) + 1; size > shownBudget {
-			numbers = append(numbers, moreFiles(files[i:], func(f file) string { return f.path }))
-			break
-		}
+		return strings.Join(ns, ",")
+	}
+	for _, f := range files {
+		s := "  " + f.path + ":" + at(f)
+		size += len(s) + 1
 		numbers = append(numbers, s)
+	}
+	if size > shownBudget {
+		numbers = numbers[:0]
+		var dir string
+		for _, f := range files {
+			d, base := path.Split(f.path)
+			if d != dir || len(numbers) == 0 {
+				dir = d
+				shown := d
+				if shown == "" {
+					shown = "./"
+				}
+				numbers = append(numbers, "  "+shown)
+			}
+			numbers[len(numbers)-1] += " " + base + ":" + at(f)
+		}
 	}
 	if root == "" {
 		return numbers
@@ -95,26 +114,4 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) []string {
 		}
 	}
 	return shown
-}
-
-// moreFiles is the line that counts the edited files past the budget, by their top directory:
-// the -O jsonl record and the answer's new_sha carry them, and the files themselves show them.
-func moreFiles[F any](rest []F, path func(F) string) string {
-	var dirs []string
-	count := map[string]int{}
-	for _, f := range rest {
-		d, _, ok := strings.Cut(path(f), "/")
-		if !ok {
-			d = "."
-		}
-		if count[d] == 0 {
-			dirs = append(dirs, d)
-		}
-		count[d]++
-	}
-	var parts []string
-	for _, d := range dirs {
-		parts = append(parts, strconv.Itoa(count[d])+" in "+d+"/")
-	}
-	return "  and " + strconv.Itoa(len(rest)) + " more file" + map[bool]string{true: "", false: "s"}[len(rest) == 1] + ": " + strings.Join(parts, ", ")
 }

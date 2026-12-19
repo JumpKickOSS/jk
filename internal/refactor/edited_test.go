@@ -3,7 +3,9 @@ package refactor
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -90,30 +92,41 @@ func TestEditedLines(t *testing.T) {
 
 // Past the budget even as numbers (the agent bench's ladder threads a parameter through 90 files,
 // JK-KMJDM), the files past it are counted by their top directory.
-func TestEditedLinesCountsTheRest(t *testing.T) {
-	edits := map[string][]Edit{}
-	for i := range 150 {
-		p := fmt.Sprintf("src/pkg%03d/File%03d.ts", i, i)
-		if i%10 == 0 {
-			p = fmt.Sprintf("test/t%03d.test.ts", i)
-		}
-		edits[p] = []Edit{{Path: p, Span: graph.SpanOn(3, 1, 2), Old: "a", New: "b"}}
-	}
-	got := editedLines("", edits, nil)
-	size := 0
-	for _, l := range got[:len(got)-1] {
-		size += len(l) + 1
-		if !strings.HasSuffix(l, ":3") {
-			t.Errorf("line %q, want a file's numbers", l)
-		}
-	}
-	last := got[len(got)-1]
-	if size > shownBudget || !strings.HasPrefix(last, "  and ") || !strings.Contains(last, " more files: ") || !strings.Contains(last, " in src/") {
-		t.Errorf("%d bytes before the last line %q", size, last)
-	}
-	var n, inSrc, inTest int
-	fmt.Sscanf(last, "  and %d more files: %d in src/, %d in test/", &n, &inSrc, &inTest)
-	if n != 150-(len(got)-1) || inSrc+inTest != n || inTest == 0 {
-		t.Errorf("%q counts %d (%d+%d), want %d", last, n, inSrc, inTest, 150-(len(got)-1))
+// Past the budget every edited file is still named, a directory's on one line (agents get every
+// fact; the review of JK-KMJDM found the rest counted by directory only).
+func TestEditedLinesNamesEveryFile(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files int
+		dirs  int
+	}{
+		{"few files: one line each", 5, 5},
+		{"150 files in 15 directories, past the budget", 150, 15},
+		{"90 files each in its own directory", 90, 90},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edits := map[string][]Edit{}
+			var want []string
+			for i := range tc.files {
+				d := fmt.Sprintf("src/pkg%03d/", i%tc.dirs)
+				if i%10 == 0 {
+					d = "test/"
+				}
+				p := fmt.Sprintf("%sFile%03d.ts", d, i)
+				edits[p] = []Edit{{Path: p, Span: graph.SpanOn(3, 1, 2), Old: "a", New: "b"}}
+				want = append(want, p)
+			}
+			got := editedLines("", edits, nil)
+			text := strings.Join(got, "\n")
+			for _, p := range want {
+				d, base := path.Split(p)
+				if !strings.Contains(text, p+":3") && !regexp.MustCompile(`(?m)^  `+regexp.QuoteMeta(d)+`( \S+)* `+regexp.QuoteMeta(base)+`:3( |$)`).MatchString(text) {
+					t.Errorf("%s is not named:\n%s", p, text)
+				}
+			}
+			if size := len(text); size > shownBudget && len(got) >= tc.files {
+				t.Errorf("%d bytes on %d lines for %d files: not grouped", size, len(got), tc.files)
+			}
+		})
 	}
 }

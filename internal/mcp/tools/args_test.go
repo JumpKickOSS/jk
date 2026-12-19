@@ -157,6 +157,9 @@ func TestEveryToolRefusesAWrongType(t *testing.T) {
 			if p.Schema.Type == "array" && p.Schema.Items != nil && p.Schema.Items.Type == "string" {
 				want = "a list of strings"
 			}
+			if p.Schema.Or == "integer" {
+				want = "true, false or a whole number"
+			}
 			args := map[string]any{p.Name: v}
 			for _, req := range sp.Input.Required {
 				if req != p.Name {

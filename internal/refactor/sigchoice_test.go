@@ -198,7 +198,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := wpTree(t)
-			p, err := planThreaded(g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -230,7 +230,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 // change before wrote with the fallback is threaded by naming the function.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
-	p, err := planThreaded(g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,31 +423,41 @@ func TestSignatureThreadsLevels(t *testing.T) {
 	}{
 		{name: "no propagate: every call passes what was stated", params: params,
 			want:  []string{`func A(n int) { I.Reserve(n, "auto") }`, `func Run(reason string) { I.Reserve(2, "auto") }`, "func B(n int) { A(n) }", "A(3) }"},
-			lacks: []string{"Threaded"}},
-		{name: "one level: the direct caller takes it and passes it on; its callers pass what was stated", params: params, levels: 1,
+			lacks: []string{"Threaded", "Kept"}},
+		// A call passes the new parameter's name only where this change made it the new parameter:
+		// Run's own reason is not taken (the review of JK-KMJDM); a test, called by name, and Run,
+		// called by nothing in the workspace, keep their parameters, named.
+		{name: "one level: the direct caller takes it and passes it on; its callers pass what was stated; one with a parameter of the name passes what was stated", params: params, levels: 1,
 			want: []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`, "func C() { B(1) }",
-				`func Run(reason string) { I.Reserve(2, reason) }`, `A(3, "auto") }`},
+				`func Run(reason string) { I.Reserve(2, "auto") }`, `A(3, "auto") }`},
 			lines: []string{"Threaded through shop.A: given the new parameters too",
-				`Threaded 1 level up (propagate: 1): the calls in 1 more function that could take it pass what was stated (shop.B); propagate: 2 gives them it too.`}},
+				"Kept their parameters, their calls passing what was stated: shop.Run (nothing in the workspace calls it); shop.TestA (called by name).",
+				`Threaded 1 level up (propagate=true): the calls in 1 more function that could take it pass what was stated: shop.B; propagate=2 gives them it too.`,
+				"Nothing is left in the workspace", "Not searched: callers outside the workspace (of the functions threaded through as well)"}},
 		{name: "two levels", params: params, levels: 2,
 			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int, reason string) { A(n, reason) }`, `func C() { B(1, "auto") }`, `A(3, "auto") }`},
-			lines: []string{"Threaded through shop.A, shop.B", "propagate: 3 gives them it too."}},
-		{name: "past the last function that can take it, threading ends without a word; one nothing calls takes it", params: params, levels: 9,
-			want: []string{`func C(reason string) { B(1, reason) }`, `func D(reason string) { C(reason) }`},
-			lines: []string{"Threaded through shop.A, shop.B, shop.C, shop.D: given",
-				"Nothing in the workspace calls one of them (shop.D): a caller outside it passes the new parameter now."},
+			lines: []string{"Threaded through shop.A, shop.B", "propagate=3 gives them it too."}},
+		// A function nothing in the workspace calls keeps its parameters: its callers are outside.
+		{name: "past the last function that can take it, threading ends; one nothing calls keeps its parameters, named", params: params, levels: 9,
+			want: []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
+			lines: []string{"Threaded through shop.A, shop.B, shop.C: given",
+				"Kept their parameters, their calls passing what was stated: shop.Run, shop.D (nothing in the workspace calls them); shop.TestA (called by name)."},
 			lacks: []string{"level up"}},
 		{name: "one a framework may call (annotated from outside the workspace) keeps its parameters", params: params, levels: 9,
 			refs:  []graph.Ref{{From: chD, To: "go gomod ext v1 `ext/fw`/Handler#", Rel: graph.RelReference, Context: "annotation", Span: span(chShopSrc, lineOf(chShopSrc, "func D"), "D", 0)}},
 			want:  []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
-			lacks: []string{"Nothing in the workspace calls"}},
-		{name: "the parameter's own name alone threads it, as a stated else", params: []string{"...", `reason string <- reason else "auto"`}, levels: 1,
-			want: []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`}},
+			lines: []string{"shop.D (annotated @Handler, which may make a framework call it)"}},
+		// The name stated as the first alternative is what the asker said: a call that sees one
+		// passes it (Run its own reason), and that call reads the caller's names, so Run is not
+		// threaded.
+		{name: "the parameter's own name stated first: a call seeing one passes it; the others take the constant and thread", params: []string{"...", `reason string <- reason else "auto"`}, levels: 1,
+			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func B(n int) { A(n, "auto") }`, `func Run(reason string) { I.Reserve(2, reason) }`},
+			lines: []string{"shop.Run (the argument there (reason) reads what the call sees, so it is passed as written)"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := chainTree(t, tc.refs...)
-			p, err := planThreaded(g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

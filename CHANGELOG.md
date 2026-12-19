@@ -10,15 +10,19 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   result; a JVM that then does not exit is ended after a minute, green, with a warning saying so.
 - **`signature`'s `propagate` threads a parameter through the callers in one call.** The callers
   with none to pass take it and pass it on, `true` the direct callers, a number that many levels
-  (`jk code signature … --propagate=N`), whatever the argument: `reason: string <- "auto"` gives
-  every direct caller `reason` and their callers pass `"auto"`; past the levels the answer counts
-  the callers left and gives the call with one more. It no longer stops at 16 functions. A
-  function a framework may call (annotated from outside the workspace) keeps its parameters. A
-  wide change's answer counts the files and functions past a few instead of listing each.
+  (`jk code signature … --propagate=N`; `--propagate` alone is one), when what they would pass
+  is a constant or the placeholder: `reason: string <- "auto"` gives every direct caller `reason`
+  and their callers pass `"auto"`. An argument reading what the call sees is passed as written
+  and its function keeps its parameters; so do functions nothing in the workspace calls, ones
+  that already use the name, overrides of a library's interface and one that cannot be changed,
+  each named with why while the rest of the level is threaded. At most 1,000 functions a call.
+  The answer names every function and file. A string, 0 or a negative for `propagate` is refused.
 - **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript: a new
-  parameter named alone is declared with its argument's type, one given no argument is offered
-  its type's zero (`""`, `0`, `false`, `nil`), never dropped. `x <- ...` passes what the calls
-  passed for `x` instead of the dots. Its card says position 1 is the first.
+  parameter named alone is declared with its argument's type (`1L` a `long`), one given no
+  argument is offered its type's zero (`""`, `0`, `false`, `nil`, `Optional.empty()`), never
+  dropped nor renamed. A type with no honest zero (a function type, a rest parameter, a boxed
+  number) gets `<expression>`, which is refused if sent as is. `x <- ...` keeps what the calls
+  passed for an old `x`; for a new one it is refused. Its card says position 1 is the first.
 - **The first code-graph index of a busy machine is a third faster.** The code graph writes
   its cached facts two at a time: beside 24 busy loops the index of this repository took 5.4 s
   where it took 8 s, the idle one unchanged at 2 s.

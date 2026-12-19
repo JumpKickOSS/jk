@@ -62,6 +62,11 @@ func TestConform(t *testing.T) {
 		{"not in the enum", OneOf("start", "stop"), "go", "", "one of start, stop"},
 		{"object as JSON", AnyObject(), `{"a": 1}`, `{"a":1}`, ""},
 		{"not an object", AnyObject(), []any{}, "", "an object"},
+		{"true for a switch or a count", BooleanOrInteger(), true, "true", ""},
+		{"a count for a switch or a count", BooleanOrInteger(), json.Number("2"), "2", ""},
+		{"a whole float for a switch or a count", BooleanOrInteger(), 3.0, "3", ""},
+		{"a string for a switch or a count", BooleanOrInteger(), "true", "", "true, false or a whole number"},
+		{"a fraction for a switch or a count", BooleanOrInteger(), 1.5, "", "true, false or a whole number"},
 	} {
 		got, absent, bad := conform(tc.schema, tc.in)
 		if bad != tc.bad {

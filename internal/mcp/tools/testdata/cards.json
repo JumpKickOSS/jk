@@ -896,8 +896,11 @@
             }
           },
           "propagate": {
-            "type": "boolean",
-            "description": "Callers with none to pass take it and pass it on (true: direct callers; N: N levels)"
+            "type": [
+              "boolean",
+              "integer"
+            ],
+            "description": "Callers with none to pass take and pass it on, N≥1 levels up (true: 1)"
           },
           "check": {
             "type": "boolean",

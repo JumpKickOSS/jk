@@ -1040,7 +1040,7 @@ func (s *Set) signatureTool() mcp.Tool {
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("address", mcp.String()),
 			mcp.P("params", mcp.Strings(signatureParams)),
-			mcp.P("propagate", mcp.Boolean("Callers with none to pass take it and pass it on (true: direct callers; N: N levels)")),
+			mcp.P("propagate", mcp.BooleanOrInteger("Callers with none to pass take and pass it on, N≥1 levels up (true: 1)")),
 			mcp.P("check", mcp.Boolean("Also run tests, 90 s at most")),
 			mcp.P("dir", mcp.String()),
 		}, "address", "params")}
@@ -1067,20 +1067,33 @@ func (s *Set) signatureTool() mcp.Tool {
 		if len(params) == 0 {
 			params = []string{""}
 		}
-		return RefactorRequest{Address: address, Params: params, Propagate: propagateLevels(c), Check: c.Flag("check")}, nil
+		levels, err := propagateLevels(c)
+		if err != nil {
+			return RefactorRequest{}, err
+		}
+		return RefactorRequest{Address: address, Params: params, Propagate: levels, Check: c.Flag("check")}, nil
 	})
 }
 
 // propagateLevels is how many levels of callers signature's propagate threads a new parameter
-// through: true is the direct callers, a number that many levels, false or absent none.
-func propagateLevels(c *mcp.Call) int {
-	if n, ok := c.Int("propagate"); ok {
-		return int(max(0, min(n, math.MaxInt32)))
+// through: true is the direct callers, a number of 1 or more that many levels, false or absent
+// none. A number below 1 is refused: 0 is false said otherwise, and a call meaning none says
+// false.
+func propagateLevels(c *mcp.Call) (int, error) {
+	switch v := c.Args["propagate"].(type) {
+	case nil:
+		return 0, nil
+	case bool:
+		if v {
+			return 1, nil
+		}
+		return 0, nil
 	}
-	if c.Flag("propagate") {
-		return 1
+	n, ok := c.Int("propagate")
+	if !ok || n < 1 {
+		return 0, mcp.InvalidParams("propagate is true, false or a number of levels of callers, 1 or more: %v", c.Args["propagate"])
 	}
-	return 0
+	return int(min(n, math.MaxInt32)), nil
 }
 
 func (s *Set) extractInterfaceTool() mcp.Tool {

@@ -37,16 +37,37 @@ type sigCallSite struct {
 	entry     bool
 	// fixed is why the function the call is in keeps its parameters (it cannot be given the new
 	// one so that its callers pass theirs); "" when it can.
-	fixed string
-	// uncalled: fixed only as nothing in the workspace calls the function (uncalledWhy).
-	uncalled bool
-	imports  map[string]string // the file's imports: qualifier to package path
+	fixed   string
+	enclOff int               // the name offset of that function, -1 for none
+	imports map[string]string // the file's imports: qualifier to package path
 }
 
-// uncalledWhy is why a function nothing in the workspace calls keeps its parameters where the
-// pack's placeholder was passed in it: a runtime may call it by name. Threading a stated argument
-// gives it the parameter all the same (sigPlan.threadable).
-const uncalledWhy = "nothing in the workspace calls it"
+// uncalledWhy is why a function nothing in the workspace calls keeps its parameters: its callers
+// are outside it (an exported function, a server's method a runtime calls by name, a handler).
+// literalWhy is why a call in a function literal keeps the placeholder: the literal may run after
+// the function around it returns, so it is not given the function's new parameter.
+const (
+	uncalledWhy = "nothing in the workspace calls it"
+	literalWhy  = "in a function literal"
+)
+
+// familyIDs is id and every declaration it overrides or implements, or that overrides or
+// implements it, transitively.
+func (p *sigPlan) familyIDs(id string) []string {
+	out := []string{id}
+	for i := 0; i < len(out); i++ {
+		for _, ed := range append(p.g.Outgoing(out[i], graph.RelOverrides), p.g.Incoming(out[i], graph.RelOverrides)...) {
+			other := ed.To
+			if other == out[i] {
+				other = ed.From
+			}
+			if !slices.Contains(out, other) {
+				out = append(out, other)
+			}
+		}
+	}
+	return out
+}
 
 // sigUnseen is a call that sees nothing to pass for a new parameter.
 type sigUnseen struct {
@@ -58,15 +79,11 @@ type sigUnseen struct {
 
 // siteOf is what the call c in the file path (holding src) sees.
 func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) sigCallSite {
-	s := sigCallSite{path: path, src: src, line: line, scoped: c.Scoped, scope: c.Scope, inPlan: -1, imports: map[string]string{}}
-	if _, imps, ok := syntactic.Imports(path, src); ok {
-		for _, im := range imps {
-			s.imports[im.Name] = im.Path
-		}
-	}
+	s := sigCallSite{path: path, src: src, line: line, scoped: c.Scoped, scope: c.Scope, inPlan: -1, enclOff: -1, imports: p.pc.fileImports(path, src)}
 	if !c.Scoped || c.Encl < 0 {
 		return s
 	}
+	s.enclOff = c.Encl
 	for ti, t := range p.targets {
 		if slices.Contains(t.decls[path], c.Encl) {
 			s.inPlan = ti
@@ -98,25 +115,30 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 	case !resolved:
 		s.fixed = "no address names it alone"
 	case c.InLiteral:
-		s.fixed = "in a function literal"
+		s.fixed = literalWhy
 	default:
+		// Calls of it and of what it overrides or implements (a call through an interface reaches
+		// it), all in the workspace: a family one of whose members is outside it is refused whole
+		// (resolveTarget).
 		calls, values := 0, 0
-		for _, oc := range p.g.Occurrences(n.ID) {
-			if oc.Grade != graph.Bound {
-				continue
-			}
-			switch oc.Rel {
-			case graph.RelCall:
-				calls++
-			case graph.RelReference, graph.RelRead, graph.RelWrite:
-				values++
+		for _, id := range p.familyIDs(n.ID) {
+			for _, oc := range p.g.Occurrences(id) {
+				if oc.Grade != graph.Bound {
+					continue
+				}
+				switch oc.Rel {
+				case graph.RelCall:
+					calls++
+				case graph.RelReference, graph.RelRead, graph.RelWrite:
+					values++
+				}
 			}
 		}
 		switch {
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
 		case calls == 0:
-			s.fixed, s.uncalled = uncalledWhy, true
+			s.fixed = uncalledWhy
 		}
 	}
 	return s
@@ -164,6 +186,13 @@ func (p *sigPlan) choose(t *sigTarget, it sigItem, site sigCallSite) (string, in
 		}
 	}
 	key := p.newTypeKey(it)
+	if site.inPlan >= 0 && p.targets[site.inPlan].threaded && it.from < 0 && it.d.Name != "" {
+		// In a function this change threads the parameter through, the call passes it: the name
+		// is the new parameter there (the function declared and read no other, pc.clash).
+		if _, ok := lastByName(site.scope)[it.d.Name]; ok {
+			return it.d.Name, howThreaded, true
+		}
+	}
 	for k, a := range it.alts {
 		if p.seesAll(site, a, olds) {
 			return a, k, true
@@ -343,6 +372,7 @@ func (p *sigPlan) choiceLines() []string {
 			return b
 		}
 		typ := strings.Join(strings.Fields(g.it.d.Type), " ")
+		threads := slices.ContainsFunc(g.cs, func(c sigChoice) bool { return c.how == howThreaded })
 		for _, c := range g.cs {
 			how := ""
 			switch {
@@ -350,7 +380,7 @@ func (p *sigPlan) choiceLines() []string {
 				how = "the caller's " + typ
 			case c.how == howFallback:
 				how = "fallback"
-			case c.how > 0:
+			case c.how > 0, c.how == 0 && threads:
 				how = "stated"
 			}
 			b := find(c.text, how)
@@ -483,10 +513,10 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		arg = name
 	}
 	// What those calls pass: the type's zero, so that the call offered applies as written; else
-	// a placeholder to fill in.
-	last := syntactic.ZeroOf(u.path, u.item.d.Type)
+	// what only the asker can say, which a call asking with it is refused for (unknownArg).
+	last := syntactic.ZeroOf(u.path, u.item.d)
 	if last == "" {
-		last = "<expression they see>"
+		last = unknownArg
 	}
 	for i, s := range fixed {
 		if s == u.item.spec {

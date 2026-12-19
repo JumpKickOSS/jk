@@ -132,4 +132,11 @@ func TestTopNamesAndFuncBody(t *testing.T) {
 	if !ok || !strings.HasPrefix(tsF[body.Start:body.End], "{\n  g(") || len(lits) != 1 || tsF[lits[0].Start:lits[0].End] != "() => a" {
 		t.Errorf("ts FuncBody = %q, %v, %v", tsF[body.Start:body.End], lits, ok)
 	}
+	// Java's method body, its lambdas and anonymous classes the code that may run after it returns.
+	javaF := "class A {\n  int reason;\n  void m(int a) {\n    run(() -> a);\n    new Runnable() { public void run() {} };\n    use(reason);\n  }\n}\n"
+	body, lits, ok = FuncBody("A.java", []byte(javaF), at(javaF, "m", 0))
+	if text := javaF[body.Start:body.End]; !ok || !strings.HasPrefix(text, "{\n    run(") || !strings.Contains(text, "use(reason)") || len(lits) != 2 ||
+		javaF[lits[0].Start:lits[0].End] != "() -> a" || !strings.HasPrefix(javaF[lits[1].Start:lits[1].End], "{ public void run()") {
+		t.Errorf("java FuncBody = %q, %v, %v", text, lits, ok)
+	}
 }

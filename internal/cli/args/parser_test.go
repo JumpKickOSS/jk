@@ -157,6 +157,24 @@ func TestParseCollections(t *testing.T) {
 	if v := value(mustParse(t, tarball, "--tarball", "out.tar"), "tarball"); v != "out.tar" {
 		t.Fatalf("fallback given: %q", v)
 	}
+	// An attached value: the option alone takes its fallback and leaves the next token a
+	// positional; only "=" gives it another.
+	levels := cmd([]Opt{Value("<N>", "levels", "--levels").Attached("1")}, Param{Name: "args", Arity: ZeroOrMore})
+	for _, tc := range []struct {
+		argv []string
+		want string
+		pos  []string
+	}{
+		{[]string{"--levels"}, "1", nil},
+		{[]string{"--levels", "Shop.total", "a"}, "1", []string{"Shop.total", "a"}},
+		{[]string{"Shop.total", "--levels=3", "a"}, "3", []string{"Shop.total", "a"}},
+		{[]string{"a", "--levels"}, "1", []string{"a"}},
+	} {
+		in := mustParse(t, levels, tc.argv...)
+		if v := value(in, "levels"); v != tc.want || !reflect.DeepEqual(in.Positionals(), tc.pos) && len(tc.pos)+len(in.Positionals()) > 0 {
+			t.Errorf("attached %q: %q %q, want %q %q", tc.argv, v, in.Positionals(), tc.want, tc.pos)
+		}
+	}
 }
 
 func TestParsePositionals(t *testing.T) {

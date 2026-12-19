@@ -131,16 +131,28 @@ func parameterRows(params []Param, p Painter) string {
 func namePart(o *Opt) string { return strings.Join(o.Names, ", ") }
 
 func labelPart(o *Opt) string {
+	if o.TakesValue && o.AttachedOnly {
+		return "[=" + o.Label + "]"
+	}
 	if o.TakesValue {
 		return o.Label
 	}
 	return ""
 }
 
+// labelSep is what goes between an option's names and its label: nothing before an attached
+// value ("--levels[=<N>]"), a space otherwise.
+func labelSep(o *Opt) string {
+	if o.AttachedOnly {
+		return ""
+	}
+	return " "
+}
+
 func rowWidth(o *Opt) int {
 	w := width(namePart(o))
 	if l := labelPart(o); l != "" {
-		w += width(l) + 1
+		w += width(l) + width(labelSep(o))
 	}
 	return w
 }
@@ -169,7 +181,7 @@ func OptionRows(opts []Opt, p Painter) string {
 		desc := firstLine(o.Help)
 		b.WriteString("  " + p.Paint(RoleCommandName, namePart(o)))
 		if l := labelPart(o); l != "" {
-			b.WriteString(" " + p.Paint(RoleParamLabel, l))
+			b.WriteString(labelSep(o) + p.Paint(RoleParamLabel, l))
 		}
 		fits := descCol+width(desc) <= HelpColumns
 		lines := []string{desc}

@@ -143,9 +143,9 @@ func (f Form) Propagate(levels int) string {
 		return "--propagate=" + strconv.Itoa(levels)
 	}
 	if levels == 1 {
-		return "propagate: true"
+		return "propagate=true"
 	}
-	return "propagate: " + strconv.Itoa(levels)
+	return "propagate=" + strconv.Itoa(levels)
 }
 
 // Move moves address to the type to. The move tool is off the default list, so a tool call
@@ -174,6 +174,19 @@ func (f Form) Signature(address string, params []string) string {
 		return `code(verb="signature", address=` + strconv.Quote(address) + ", params=[" + strings.Join(qs, ", ") + "])"
 	}
 	return "signature(address=" + strconv.Quote(address) + ", params=[" + strings.Join(qs, ", ") + "])"
+}
+
+// SignatureThreaded is Signature that also threads the new parameters levels up the callers
+// (Propagate); with levels 0, Signature.
+func (f Form) SignatureThreaded(address string, params []string, levels int) string {
+	call := f.Signature(address, params)
+	switch {
+	case levels <= 0:
+		return call
+	case f == CLI:
+		return call + " " + f.Propagate(levels)
+	}
+	return strings.TrimSuffix(call, ")") + ", " + f.Propagate(levels) + ")"
 }
 
 // Rename renames address to to; a file: address moves the file to the path to.

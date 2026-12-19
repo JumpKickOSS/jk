@@ -134,8 +134,8 @@ func TestNodeTSSignature(t *testing.T) {
 	})
 
 	// The agent bench's ladder signature in small (JK-KMJDM): a parameter whose calls pass a stated
-	// value, threaded through the direct callers in one call over MCP; their callers pass the
-	// value, and the answer says one level more would give it them.
+	// value, threaded through the direct callers in one call over MCP; their caller passes the
+	// value, and, nothing in the workspace calling it, keeps its parameters, named.
 	t.Run("a stated argument threaded through the direct callers in one call over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "thread", `
@@ -154,8 +154,8 @@ export function plan(d: Desk): string {
 		c.notify("notifications/initialized")
 		out, isErr := c.tool("signature", map[string]any{"address": "greet", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of greet", "Threaded through Desk.open: given the new parameters too",
-			`"auto" (stated) at`, "Threaded 1 level up (propagate: 1): the calls in 1 more function that could take it pass what was stated (use.plan); propagate: 2 gives them it too.",
-			"Checked by JumpKick") {
+			"Kept their parameters, their calls passing what was stated: use.plan (nothing in the workspace calls it).", `"auto" (stated) at`,
+			"Checked by JumpKick", "Nothing is left in the workspace") {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"export function greet(name: string, unused: number, reason: string): string {"}, nil)
@@ -247,7 +247,7 @@ export function plan(d: Desk): string {
 		r = e.jk(dir, "code", "signature", "label", "opts: { max: number } <- opts", "bits: string[] <- [bits]")
 		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, `Nothing was edited: 1 call sees nothing to pass for opts: the argument "opts" reads opts, which it does not see, and no other value of type { max: number } is in scope there: src/use.ts:14.`,
 			// The call to copy, as the command line takes it (internal/callform): each parameter one word.
-			`jk code signature label 'opts: { max: number } <- opts else <expression they see>' 'bits: string[] <- [bits]'`) {
+			`jk code signature label 'opts: { max: number } <- opts else <expression>' 'bits: string[] <- [bits]'`) {
 			t.Fatalf("signature: %s", r)
 		}
 		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib {
@@ -256,7 +256,7 @@ export function plan(d: Desk): string {
 		// The line to copy runs as written, the placeholder filled in: its words reach the verb as
 		// the address and the parameters (the proof then refuses a body that read the old names).
 		copied := regexp.MustCompile(`jk code signature .*`).FindString(r.stdout + r.stderr)
-		words := shellWords(t, strings.Replace(copied, "<expression they see>", "{ max: 3 }", 1))
+		words := shellWords(t, strings.Replace(copied, "<expression>", "{ max: 3 }", 1))
 		if c := e.jk(dir, words[1:]...); c.code == 0 || !strings.Contains(c.stdout+c.stderr, "Nothing was kept: after the edits src/lib.ts:28 has an error it did not have: Cannot find name 'max'") {
 			t.Fatalf("the copied call %q: %s", words, c)
 		}

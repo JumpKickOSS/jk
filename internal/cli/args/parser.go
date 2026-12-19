@@ -176,7 +176,7 @@ func consume(out *Invocation, opt *Opt, args []string, i int, inline *string) (i
 	switch {
 	case inline != nil:
 		value = *inline
-	case i+1 < len(args) && !looksLikeOption(args[i+1]):
+	case i+1 < len(args) && !looksLikeOption(args[i+1]) && !opt.AttachedOnly:
 		value = args[i+1]
 		consumed = i + 1
 	case opt.HasFallback:

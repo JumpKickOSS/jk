@@ -234,7 +234,7 @@ new Plain().join(", ", "a", "b")
 				`Try: signature(address="Utils.build", params=["1", "alias"])`},
 		{name: "the bench's second mistake: the new parameter passed as its own argument", address: "Utils.build", params: []string{"driver: Driver <- driver", "alias"},
 			refused: "Nothing was edited: 4 calls see nothing to pass for driver: the argument \"driver\" reads driver, which they do not see, and no other value of type Driver is in scope there: src/use.ts:2,3,9. Parameter 1 `{ max }: Driver` has no name; to keep it, give 1.\n" +
-				`Say what they pass after "else", as the last alternative: signature(address="Utils.build", params=["driver: Driver <- driver else <expression they see>", "alias"])`},
+				`Say what they pass after "else", as the last alternative: signature(address="Utils.build", params=["driver: Driver <- driver else <expression>", "alias"])`},
 		{name: "an argument naming what the calls see", address: "Utils.build", params: []string{"1", "n: number <- x.length", "opts", "alias"},
 			lib: strings.Replace(sigLib, "    opts: { j?: string } | undefined,\n", "    n: number,\n    opts: { j?: string } | undefined,\n", 1),
 			use: `import { Utils, Plain } from "./lib"

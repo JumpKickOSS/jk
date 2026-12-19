@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"slices"
 
 	ts "github.com/odvcencio/gotreesitter"
 )
@@ -251,7 +252,7 @@ func (r *tsSig) scopeAt(call *ts.Node) ([]Local, int, bool) {
 // no function with a body is declared there or the language is not read.
 func FuncBody(p string, src []byte, decl int) (body Range, lits []Range, ok bool) {
 	switch l := sigLang(p); l {
-	case 0, langJava:
+	case 0:
 		return Range{}, nil, false
 	case langGo:
 		fset := token.NewFileSet()
@@ -291,7 +292,7 @@ func FuncBody(p string, src []byte, decl int) (body Range, lits []Range, ok bool
 			fn = v
 		}
 		b := r.field(fn, "body")
-		if b == nil || r.typ(b) != "statement_block" {
+		if b == nil || r.typ(b) != "statement_block" && r.typ(b) != "block" && r.typ(b) != "constructor_body" {
 			return Range{}, nil, false
 		}
 		stack := []*ts.Node{b}
@@ -300,13 +301,14 @@ func FuncBody(p string, src []byte, decl int) (body Range, lits []Range, ok bool
 			stack = stack[:len(stack)-1]
 			for i := 0; i < x.NamedChildCount(); i++ {
 				c := x.NamedChild(i)
-				if t := r.typ(c); tsFuncValues[t] || t == "arrow_function" || t == "function_declaration" {
+				if t := r.typ(c); tsFuncValues[t] || t == "arrow_function" || t == "function_declaration" || t == "lambda_expression" || t == "class_body" {
 					lits = append(lits, Range{int(c.StartByte()), int(c.EndByte())})
 					continue
 				}
 				stack = append(stack, c)
 			}
 		}
+		slices.SortFunc(lits, func(a, b Range) int { return a.Start - b.Start })
 		return Range{int(b.StartByte()), int(b.EndByte())}, lits, true
 	}
 }

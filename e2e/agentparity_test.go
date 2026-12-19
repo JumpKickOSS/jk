@@ -173,7 +173,10 @@ func shellForm(s string) string {
 		{regexp.MustCompile(`jk results -A \| skill\(tool="diagnostics", args=\{[^}]*\}\)`), func([]string) string { return "jk results -A" }},
 		{regexp.MustCompile(`usages\(address=("(?:[^"\\]|\\.)*")\)`), func(g []string) string { return "jk code usages " + word(list(g[1])[0]) }},
 		{regexp.MustCompile(`also=("(?:[^"\\]|\\.)*")`), func(g []string) string { return "--also " + word(list(g[1])[0]) }},
-		{regexp.MustCompile(`propagate: true`), func([]string) string { return "--propagate" }},
+		{regexp.MustCompile(`, propagate=true\)`), func([]string) string { return ") --propagate=1" }},
+		{regexp.MustCompile(`, propagate=(\d+)\)`), func(g []string) string { return ") --propagate=" + g[1] }},
+		{regexp.MustCompile(`propagate=true`), func([]string) string { return "--propagate=1" }},
+		{regexp.MustCompile(`propagate=(\d+)`), func(g []string) string { return "--propagate=" + g[1] }},
 		{regexp.MustCompile(`signature\(address=("(?:[^"\\]|\\.)*"), params=\[([^\]]*)\]\)`), func(g []string) string {
 			parts := []string{"jk code signature", word(list(g[1])[0])}
 			for _, p := range list(g[2]) {
