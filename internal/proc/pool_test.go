@@ -354,19 +354,24 @@ func TestTakeSharedWaitsForRoomWhenTheOfferHasNone(t *testing.T) {
 
 // An offer that says Alone (a workspace's one process) never starts a second worker of the
 // identity while one that fits takes runs: the run waits for its slot, room or not, and takes it
-// when it frees. One that does not fit the run, or retires, does not hold it back.
+// when it frees. One that does not fit the run, or retires, does not hold it back; one that fails
+// or is retired while a run waits wakes the run when its own run ends, and the run starts another.
 func TestTakeSharedAloneWaitsForTheOneWorker(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name   string
-		first  int64 // the size the first run started its worker at
-		retire bool  // the first lease is asked to retire before the second run comes
-		want   int64
-		starts int // workers started in all
+		first  int64  // the size the first run started its worker at
+		retire bool   // the first lease is asked to retire before the second run comes
+		want   int64  // the second run's size
+		waits  bool   // the second run waits for the first's slot
+		then   string // while it waits, the first run: "done", "failed" (Done(false): its worker died or failed), "retired" (Retire, then Done)
+		starts int    // workers started in all
 	}{
-		{"its slot taken: the run waits for it", GiB, false, GiB, 1},
-		{"too small for the run: a larger one starts", GiB, false, 2 * GiB, 2},
-		{"retiring: another starts", GiB, true, GiB, 2},
+		{"its slot taken: the run waits for it", GiB, false, GiB, true, "done", 1},
+		{"too small for the run: a larger one starts", GiB, false, 2 * GiB, false, "", 2},
+		{"retiring: another starts", GiB, true, GiB, false, "", 2},
+		{"failed while the run waits: another starts", GiB, false, GiB, true, "failed", 2},
+		{"retired while the run waits: another starts", GiB, false, GiB, true, "retired", 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -393,7 +398,7 @@ func TestTakeSharedAloneWaitsForTheOneWorker(t *testing.T) {
 				got <- l
 			}()
 			var b *Lease[*slottedWorker]
-			if c.starts == 1 {
+			if c.waits {
 				// It waits: held there until the first run gives its slot back.
 				for p.Waiting() == 0 {
 					select {
@@ -404,7 +409,15 @@ func TestTakeSharedAloneWaitsForTheOneWorker(t *testing.T) {
 					case <-time.After(time.Millisecond):
 					}
 				}
-				a.Done(true)
+				switch c.then {
+				case "failed":
+					a.Done(false)
+				case "retired":
+					a.Retire()
+					a.Done(true)
+				default:
+					a.Done(true)
+				}
 				b = <-got
 			} else {
 				b = <-got
