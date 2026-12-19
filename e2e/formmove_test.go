@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/workspace"
 )
@@ -665,7 +666,8 @@ func TestFormWiringWithoutLock(t *testing.T) {
 		t.Errorf("an older jk's build in a newer wiring: %s\n%s", r, status(t, git, dir))
 	}
 	for _, args := range [][]string{{"agents"}, {"agents", "-R"}} {
-		call := "jk -C " + dir + " " + strings.Join(args, " ") + ", which updates jk first"
+		// The project by its real path, as jk names it (a Windows TEMP may be an 8.3 short name).
+		call := "jk -C " + osfile.RealPath(dir) + " " + strings.Join(args, " ") + ", which updates jk first"
 		r = e.jk(filepath.Dir(dir), append(append([]string{"-u"}, args...), filepath.Base(dir))...)
 		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "AGENTS.md is at form "+strconv.Itoa(release.Form+1)) || !strings.Contains(r.stdout+r.stderr, call) || status(t, git, dir) != "" {
 			t.Errorf("an older jk %v named from outside a newer wiring: %s\n%s", args, r, status(t, git, dir))
