@@ -212,6 +212,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Pass as cursor for the following page; absent on the last page."
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Runs of the workspaces asked about that another version of jk recorded and this one does not read: left out of runs, whatever the filter. Absent when none."
         }
       },
       "additionalProperties": false
@@ -473,6 +478,11 @@
         "run": {
           "$ref": "#/$defs/RunSummary",
           "description": "Absent when the workspace has no settled run matching the filter."
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Runs of the workspace that another version of jk recorded and this one does not read: never the run returned. Absent when none."
         }
       },
       "additionalProperties": false

@@ -310,14 +310,28 @@ other at every switch); the catalog cache; a toolchain install whose marker it d
 taken out of the way and installed again, `toolchain.store.place`; before, the rename onto it
 failed the install). Ignore: the CAS (content-addressed, read by digest); `config.toml` (an unknown
 key is reported and skipped; no jk writes it); own-writes and `children/` (unknown lines skipped).
-Additive by rule, read leniently: the journal (`journal/model.go`). Lossy but harmless:
-`memory.json` (each version writes back only the fields it knows; the other's samples are lost
-and its leases fall back to the default). Neither version ever misreads the other's data into a
-wrong answer. Open (tickets): the CAS prune keeps only the roots the pruning version knows, so a
-blob root a newer jk adds goes after the grace period when an older jk prunes (a miss, not a
-corruption, while every reader treats a missing blob as one); a journal record whose field
-changed type fails `jk results N` for that run (the format is additive by rule, so none does);
-`memory.json` loses the other version's samples (above).
+Additive by rule, read leniently: the journal (`journal/model.go`); a run whose record this jk does
+not decode (a field whose type changed) is another version's, not corruption: every listing
+leaves it out and counts it (`unread` on `history/list` and `history/last`), `jk history`,
+`jk results` and `jk details` say so in one info line (`core:journal-unread`: `-v`, `-O jsonl`)
+and exit 0, `jk history show` of it says whose it is, and retention takes it by its directory's
+age (JK-0CM4Y). Kept as written: `memory.json` (each sample is stored as written; this jk recalls
+the ones it decodes and writes every other back untouched, unknown fields included, so neither
+version's leases lose the other's samples; one file rather than one per version, because a file
+per version would start every release with no samples). The rule for the CAS and the action
+cache, probed by `e2e/twoversions_test.go` (JK-VBE95): a missing blob is a miss that rebuilds,
+never an error, and the prune keeps what another version's records name. A record of another
+format (its `FORMAT` line names another) is neither read nor taken for junk, as it was until
+JK-VBE95 (the other version's whole cache went an hour after each prune): it goes by age alone,
+once unused for the longest window by its mtime, which its own version's hits refresh, and until
+then every 64-hex word it spells roots its blob or read set, found without reading its format
+(over-rooting is the safe error), outside the action budget. That is the simpler of the two sound
+designs: a shared root list every version writes would be a format all of them must read
+forever. A root a newer jk adds outside action records (a live set: the gocacheprog index, laid
+down packages, the graph's marks) an older prune does not know, so its blobs go after the grace:
+a miss for the action cache and the gocacheprog index (the test builds again with every blob
+gone), and a fragment extracted again for the graph. Neither version ever misreads the other's data into a
+wrong answer.
 
 **Retention.** Each choice writes `<home>/versions/<v>/selected` (its time). The cleanup keeps a
 version selected within 14 days (`selected <date>` in `jk self status`, `selected` in its `-O

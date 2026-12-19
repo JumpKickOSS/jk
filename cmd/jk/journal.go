@@ -200,6 +200,7 @@ func (c *client) cmdHistoryList(ctx context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, "History", journalError(methodHistoryList, err))
 	}
+	c.sayUnread(con, inv, res.Unread)
 	if d.Machine {
 		p := output.NewPrinter(c.stdout)
 		for _, r := range res.Runs {
@@ -231,6 +232,23 @@ func (c *client) cmdHistoryList(ctx context.Context, inv *args.Invocation) int {
 	}
 	con.Out(tb.Lines(t)...)
 	return tui.ExitOK
+}
+
+// unreadRunsCode is the info a journal verb gives when it skipped runs another version of jk
+// recorded (two versions share a home when CI runs the release a project's form chooses).
+const unreadRunsCode = "core:journal-unread"
+
+// sayUnread is that info, for n runs: operational (a person sees it under -v; -O jsonl carries it).
+func (c *client) sayUnread(con *tui.Console, inv *args.Invocation, n int) {
+	if n <= 0 {
+		return
+	}
+	runs := "runs"
+	if n == 1 {
+		runs = "run"
+	}
+	con.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: unreadRunsCode,
+		Message: fmt.Sprintf("skipped %d %s recorded by another version of jk, which this one does not read", n, runs)}, c.boolSetting(inv, "verbose"))
 }
 
 func joinNote(a, b string) string {
@@ -491,6 +509,7 @@ func (c *client) cmdResults(ctx context.Context, inv *args.Invocation) int {
 	_ = c.withJournal(ctx, func(j journalAPI) error {
 		res, err := j.HistoryLast(ctx, protocol.HistoryLastParams{Dir: dir})
 		latest = res.Run
+		c.sayUnread(con, inv, res.Unread)
 		return err
 	})
 	file := ""
@@ -615,6 +634,7 @@ func (c *client) cmdDetails(ctx context.Context, inv *args.Invocation) int {
 			if err != nil {
 				return err
 			}
+			c.sayUnread(con, inv, last.Unread)
 			if last.Run == nil {
 				return errNoRuns
 			}

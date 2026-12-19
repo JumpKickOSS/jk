@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,6 +134,10 @@ type wsState struct {
 	dir  string
 	mu   sync.Mutex // guards the workspace's shared files and build-number allocation
 	runs map[int64]*Summary
+	// unread are the runs whose record this journal does not read: another version of jk wrote
+	// them (two versions share a home when CI runs the release a project's form chooses). They
+	// are listed by no query, counted in each, and go by their directory's age.
+	unread map[int64]bool
 }
 
 // lock takes the workspace's shared-file lock: ws.mu in this process and the workspace's lock
@@ -259,7 +265,7 @@ func (j *Journal) workspace(dir string, create bool) (*wsState, error) {
 	if err := cas.WriteFileAtomic(filepath.Join(j.wsDir(key), workspaceFile), append(b, '\n'), 0o600); err != nil {
 		return nil, err
 	}
-	ws := &wsState{key: key, dir: dir, runs: map[int64]*Summary{}}
+	ws := &wsState{key: key, dir: dir, runs: map[int64]*Summary{}, unread: map[int64]bool{}}
 	j.workspaces[key] = ws
 	return ws, nil
 }
@@ -281,7 +287,7 @@ func (j *Journal) load() error {
 		if b, err := os.ReadFile(filepath.Join(j.wsDir(key), workspaceFile)); err != nil || json.Unmarshal(b, &id) != nil || id.Dir == "" {
 			continue
 		}
-		ws := &wsState{key: key, dir: id.Dir, runs: map[int64]*Summary{}}
+		ws := &wsState{key: key, dir: id.Dir, runs: map[int64]*Summary{}, unread: map[int64]bool{}}
 		j.workspaces[key] = ws
 		runs, _ := os.ReadDir(filepath.Join(j.wsDir(key), runsDir))
 		for _, r := range runs {
@@ -290,6 +296,10 @@ func (j *Journal) load() error {
 				continue
 			}
 			s, err := j.readSummary(key, n)
+			if errors.Is(err, ErrUnreadable) {
+				ws.unread[n] = true
+				continue
+			}
 			if err != nil {
 				continue // a directory reserved and never written: nothing to show
 			}
@@ -426,7 +436,7 @@ func (j *Journal) readRecord(key string, n int64) (*Record, error) {
 	}
 	var r Record
 	if err := json.Unmarshal(b, &r); err != nil {
-		return nil, fmt.Errorf("journal: %s: %w", filepath.Join(key, strconv.FormatInt(n, 10)), err)
+		return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, filepath.Join(key, strconv.FormatInt(n, 10)), err)
 	}
 	r.BuildNumber = n
 	return &r, nil
@@ -701,6 +711,15 @@ func (j *Journal) pruneWorkspace(ws *wsState) (int, error) {
 			keep--
 		}
 	}
+	// A run this journal does not read goes by its directory's age alone.
+	j.mu.Lock()
+	unread := slices.Collect(maps.Keys(ws.unread))
+	j.mu.Unlock()
+	for _, n := range unread {
+		if fi, err := os.Stat(j.runDir(ws.key, n)); err == nil && now-fi.ModTime().UnixMilli() > j.opts.MaxAge.Milliseconds() {
+			victims[n] = true
+		}
+	}
 	var firstErr error
 	removed := 0
 	for n := range victims {
@@ -713,6 +732,7 @@ func (j *Journal) pruneWorkspace(ws *wsState) (int, error) {
 		removed++
 		j.mu.Lock()
 		delete(ws.runs, n)
+		delete(ws.unread, n)
 		j.mu.Unlock()
 	}
 	return removed, firstErr

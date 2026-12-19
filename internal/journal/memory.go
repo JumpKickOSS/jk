@@ -48,7 +48,8 @@ func (j *Journal) RecallMemory(workspace, key string) []MemorySample {
 	ws.mu.Lock()
 	all := j.readMemory(ws)
 	ws.mu.Unlock()
-	return j.fresh(all[key])
+	raws, _ := all.samples(key)
+	return j.recall(raws)
 }
 
 // RememberMemory records s as key's newest sample in workspace, keeping MemorySamplesKept.
@@ -65,12 +66,54 @@ func (j *Journal) RememberMemory(workspace, key string, s MemorySample) error {
 	return j.writeMemory(filepath.Join(j.wsDir(ws.key), memoryFile), j.readMemory(ws), key, s)
 }
 
-func (j *Journal) fresh(in []MemorySample) []MemorySample {
+// memoryBook is a memory file as stored: each key's samples, newest first, each kept as written.
+// Two versions of jk share a home (CI runs the release a project's form chooses) and so this
+// file: a sample this one does not decode, a field it does not know, or a key whose value is not
+// a list of samples is another version's and is written back as it was, never dropped.
+type memoryBook map[string]json.RawMessage
+
+// samples is key's samples as stored; ok false when its value is not a list.
+func (b memoryBook) samples(key string) (raws []json.RawMessage, ok bool) {
+	v, there := b[key]
+	if !there {
+		return nil, true
+	}
+	return raws, json.Unmarshal(v, &raws) == nil
+}
+
+// sampleAt is when raw was taken, Unix ms; ok false when its at does not read, and then it is
+// kept, as its own version ages it.
+func sampleAt(raw json.RawMessage) (at int64, ok bool) {
+	var s struct {
+		At int64 `json:"at"`
+	}
+	if json.Unmarshal(raw, &s) != nil || s.At == 0 {
+		return 0, false
+	}
+	return s.At, true
+}
+
+// recall is the samples of raws this jk reads, none older than MemoryMaxAge.
+func (j *Journal) recall(raws []json.RawMessage) []MemorySample {
 	oldest := j.nowMs() - MemoryMaxAge.Milliseconds()
 	var out []MemorySample
-	for _, s := range in {
-		if s.At >= oldest {
-			out = append(out, s)
+	for _, raw := range raws {
+		var s MemorySample
+		if json.Unmarshal(raw, &s) != nil || s.At < oldest {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// fresh is raws without the samples older than MemoryMaxAge.
+func (j *Journal) fresh(raws []json.RawMessage) []json.RawMessage {
+	oldest := j.nowMs() - MemoryMaxAge.Milliseconds()
+	var out []json.RawMessage
+	for _, raw := range raws {
+		if at, ok := sampleAt(raw); !ok || at >= oldest {
+			out = append(out, raw)
 		}
 	}
 	return out
@@ -82,7 +125,8 @@ func (j *Journal) RecallProcessMemory(key string) []MemorySample {
 	j.procMu.Lock()
 	all := readMemoryFile(filepath.Join(j.root, memoryFile))
 	j.procMu.Unlock()
-	return j.fresh(all[key])
+	raws, _ := all.samples(key)
+	return j.recall(raws)
 }
 
 // RememberProcessMemory records s as key's newest sample in the daemon's book, keeping
@@ -101,43 +145,55 @@ func (j *Journal) RememberProcessMemory(key string, s MemorySample) error {
 }
 
 // writeMemory writes all, with s as key's newest sample and what aged out dropped, to path.
-func (j *Journal) writeMemory(path string, all map[string][]MemorySample, key string, s MemorySample) error {
-	kept := append([]MemorySample{s}, j.fresh(all[key])...)
-	if len(kept) > MemorySamplesKept {
-		kept = kept[:MemorySamplesKept]
-	}
-	all[key] = kept
-	for k, v := range all {
-		if v = j.fresh(v); len(v) == 0 {
-			delete(all, k)
-		} else {
-			all[k] = v
-		}
-	}
-	b, err := json.MarshalIndent(all, "", " ")
+func (j *Journal) writeMemory(path string, all memoryBook, key string, s MemorySample) error {
+	b, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	return cas.WriteFileAtomic(path, append(b, '\n'), 0o600)
+	// A key another version stores as something other than a list is replaced by this
+	// version's samples alone: the key is this version's to write.
+	raws, _ := all.samples(key)
+	kept := append([]json.RawMessage{b}, raws...)
+	if len(kept) > MemorySamplesKept {
+		kept = kept[:MemorySamplesKept]
+	}
+	if all[key], err = json.Marshal(kept); err != nil {
+		return err
+	}
+	for k := range all {
+		raws, ok := all.samples(k)
+		if !ok {
+			continue // not a list: another version's, kept as written
+		}
+		if raws = j.fresh(raws); len(raws) == 0 {
+			delete(all, k)
+		} else if all[k], err = json.Marshal(raws); err != nil {
+			return err
+		}
+	}
+	out, err := json.MarshalIndent(all, "", " ")
+	if err != nil {
+		return err
+	}
+	return cas.WriteFileAtomic(path, append(out, '\n'), 0o600)
 }
 
 // readMemory reads the workspace's memory file; empty when absent or unreadable. Caller holds
 // ws.mu.
-func (j *Journal) readMemory(ws *wsState) map[string][]MemorySample {
+func (j *Journal) readMemory(ws *wsState) memoryBook {
 	return readMemoryFile(filepath.Join(j.wsDir(ws.key), memoryFile))
 }
 
-// readMemoryFile reads a memory file; empty when absent or unreadable.
-func readMemoryFile(path string) map[string][]MemorySample {
-	out := map[string][]MemorySample{}
+// readMemoryFile reads a memory file; empty when absent or not a book of samples.
+func readMemoryFile(path string) memoryBook {
+	out := memoryBook{}
 	f, err := osfile.Open(path)
 	if err != nil {
 		return out
 	}
 	defer f.Close()
-	_ = json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&out)
-	if out == nil {
-		out = map[string][]MemorySample{}
+	if json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&out) != nil || out == nil {
+		return memoryBook{}
 	}
 	return out
 }

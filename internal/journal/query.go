@@ -20,6 +20,10 @@ import (
 // ErrNotFound is returned for a run the journal does not hold (never recorded, or pruned).
 var ErrNotFound = errors.New("journal: no such run")
 
+// ErrUnreadable is wrapped by the error for a run whose record this jk does not read: another
+// version of jk wrote it. It is skipped, never migrated; see Page.Unread.
+var ErrUnreadable = errors.New("journal: a run another version of jk recorded")
+
 // Filter selects runs for List. Empty fields match anything.
 type Filter struct {
 	Workspace string // exact workspace root
@@ -45,6 +49,9 @@ type Filter struct {
 type Page struct {
 	Runs []Summary
 	Next string
+	// Unread counts the runs of the workspaces asked about that this jk does not read (another
+	// version recorded them): left out of Runs, whatever the filter.
+	Unread int
 }
 
 func (f *Filter) match(s *Summary) bool {
@@ -112,8 +119,12 @@ func (j *Journal) List(f Filter) Page {
 	}
 	var rows []row
 	j.refreshForeign()
+	unread := 0
 	j.mu.Lock()
 	for key, ws := range j.workspaces {
+		if f.Workspace == "" || ws.key == WorkspaceKey(f.Workspace) {
+			unread += len(ws.unread)
+		}
 		for _, s := range ws.runs {
 			if f.match(s) {
 				rows = append(rows, row{cursor{s.BegunAt, key, s.BuildNumber}, *s})
@@ -129,7 +140,7 @@ func (j *Journal) List(f Filter) Page {
 			start++
 		}
 	}
-	var p Page
+	p := Page{Unread: unread}
 	for i := start; i < len(rows) && len(p.Runs) < f.Limit; i++ {
 		p.Runs = append(p.Runs, rows[i].s)
 	}
@@ -197,6 +208,11 @@ func (j *Journal) FindJob(job int64) (*Summary, bool) {
 	}
 	c := *best
 	return &c, true
+}
+
+// Unread is how many runs of workspace this jk does not read: another version recorded them.
+func (j *Journal) Unread(workspace string) int {
+	return j.List(Filter{Workspace: workspace, Limit: 1}).Unread
 }
 
 // Last returns the newest settled run of a workspace matching f (f.Workspace is set from the

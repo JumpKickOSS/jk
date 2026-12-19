@@ -477,3 +477,62 @@ func TestPruneKeepsWhatALiveSetHolds(t *testing.T) {
 		t.Error("a live set that cannot be read must stop the prune")
 	}
 }
+
+// A record of another format is another version's (two versions share a home when CI runs the
+// release a project's form chooses): never junk, kept with every blob and read set it spells
+// until unused for the longest window; one of this format that does not parse is junk.
+func TestRecordsOfAnotherFormatAgeOutAndRootWhatTheySpell(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		format    string // the FORMAT line, "" for none
+		age       time.Duration
+		kept      bool
+		junk      int
+		foreign   int
+		blobsStay bool
+	}{
+		{"another format, used lately", fmt.Sprint("FORMAT ", Format+1), 2 * time.Hour, true, 0, 0, true},
+		{"an older format, used lately", fmt.Sprint("FORMAT ", Format-1), 20 * day, true, 0, 0, true},
+		{"another format, unused past every window", fmt.Sprint("FORMAT ", Format+1), 91 * day, false, 0, 1, false},
+		{"this format, torn", fmt.Sprint("FORMAT ", Format), 2 * time.Hour, false, 1, 0, false},
+		{"no format line", "", 2 * time.Hour, false, 1, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newPruneFixture(t)
+			info, _ := p.store.PutBytes([]byte("named by " + c.name))
+			p.age(p.store.Path(info.Digest), 100*day)
+			reads := strings.Repeat("c", 64)
+			readSet := filepath.Join(p.cache.Local().Root(), "reads", reads[:2], reads+".json")
+			os.MkdirAll(filepath.Dir(readSet), 0o700)
+			os.WriteFile(readSet, []byte("{}"), 0o600)
+			p.age(readSet, 100*day)
+			dir := filepath.Join(p.cache.Local().Root(), "keys", "ab")
+			os.MkdirAll(dir, 0o700)
+			rec := filepath.Join(dir, "ab"+strings.Repeat("0", 62))
+			body := "TASK t\n"
+			if c.format != "" {
+				body += c.format + "\n"
+			}
+			// A line of a format this reader does not know, naming the blob and the read set.
+			body += "PRODUCED " + info.Digest.String() + "\nFROM " + reads + "\n"
+			os.WriteFile(rec, []byte(body), 0o600)
+			p.age(rec, c.age)
+
+			rep := p.prune(DefaultPolicy())
+			if _, err := os.Stat(rec); (err == nil) != c.kept {
+				t.Fatalf("record kept %v, want %v: %+v", err == nil, c.kept, rep)
+			}
+			if rep.JunkRecords != c.junk || rep.ForeignRecords != c.foreign || (c.kept && rep.SweptBlobs != 0) {
+				t.Fatalf("report %+v", rep)
+			}
+			// The pass after: what the record spelled stays while it does.
+			rep = p.prune(DefaultPolicy())
+			if p.store.Has(info.Digest) != c.blobsStay {
+				t.Fatalf("blob kept %v, want %v: %+v", !c.blobsStay, c.blobsStay, rep)
+			}
+			if _, err := os.Stat(readSet); (err == nil) != c.blobsStay {
+				t.Fatalf("read set kept %v, want %v", err == nil, c.blobsStay)
+			}
+		})
+	}
+}

@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **Two jk versions on one home keep each other's cache.** A cache prune no longer deletes another
+  version's action records (a record of another format) an hour after it ran, nor the blobs they
+  name: they go by age alone.
+- **A run another jk version recorded is skipped, and said.** `jk history`, `jk results` and
+  `jk details` list the readable runs with one info line (`-v`, `-O jsonl`); `jk history show` of
+  it names another version; `memory.json` keeps that version's samples instead of losing them.
 - **A rename's or signature change's `check` runs the tests that use what it changed**, not the
   whole suite: the test containers the code graph links to it, or the members' tests when it links
   none (said). It answers `N tests in M containers that use X passed in T s`; tests cut at the

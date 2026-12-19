@@ -34,10 +34,12 @@ type HistoryListParams struct {
 	Cursor   string    `json:"cursor,omitempty"`
 }
 
-// HistoryListResult is one page of runs; Next is the cursor of the following page.
+// HistoryListResult is one page of runs; Next is the cursor of the following page. Unread counts
+// the runs another version of jk recorded that this one does not read, left out of Runs.
 type HistoryListResult struct {
-	Runs []RunSummary `json:"runs,omitempty"`
-	Next string       `json:"next,omitempty"`
+	Runs   []RunSummary `json:"runs,omitempty"`
+	Next   string       `json:"next,omitempty"`
+	Unread int          `json:"unread,omitempty"`
 }
 
 // RunSummary is one run in a listing: the head of its record.
@@ -126,9 +128,11 @@ type HistoryLastParams struct {
 	SkipNoop bool      `json:"skipNoop,omitempty"`
 }
 
-// HistoryLastResult holds the run; absent when the workspace has none.
+// HistoryLastResult holds the run; absent when the workspace has none. Unread counts the runs
+// another version of jk recorded that this one does not read.
 type HistoryLastResult struct {
-	Run *RunSummary `json:"run,omitempty"`
+	Run    *RunSummary `json:"run,omitempty"`
+	Unread int         `json:"unread,omitempty"`
 }
 
 // RunOwner names the daemon instance writing a running record.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,7 +83,8 @@ type PruneReport struct {
 	FreedBytes     int64 // record plus blob bytes evicted
 	SweptBlobs     int   // blobs no record named
 	SweptBytes     int64
-	JunkRecords    int   // records that no longer parse, past the grace
+	JunkRecords    int   // records of this format that no longer parse, past the grace
+	ForeignRecords int   // records of another format unused for the longest window
 	SweptTemps     int   // staging files a killed writer left
 	FinalBytes     int64 // records, pointers and blobs left; may exceed the budget under the grace
 	ReadSets       int   // read-set files no record leads to any more (reads/), past the grace
@@ -152,6 +154,9 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		}
 	}
 
+	// Digests spelled by records of another format: their blobs and read sets stay.
+	foreign := map[cas.Digest]bool{}
+
 	pointers, pointerBytes := readPointers(c.local.tasksDir)
 	used += pointerBytes
 
@@ -199,6 +204,26 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		if kerr == nil {
 			r, _ = Parse(data, key)
 		}
+		if r == nil && otherFormat(data) {
+			// Another version's record (two versions share a home: CI runs the release a
+			// project's form chooses). It is neither read nor taken as junk: it goes only once
+			// unused for the longest window, by its mtime, which its own version's hits refresh,
+			// and until then every digest it spells stays rooted, blobs and read sets alike.
+			if window := max(p.ActionWindow, p.MemoWindow); window > 0 && now.Sub(fi.ModTime()) >= max(window, p.Grace) {
+				if !p.DryRun {
+					os.Remove(path)
+				}
+				rep.ForeignRecords++
+				used -= fi.Size()
+				return nil
+			}
+			for _, d := range spelledDigests(data) {
+				retain(d)
+				blobs[d].held++
+				foreign[d] = true
+			}
+			return nil
+		}
 		if r == nil {
 			// Not a record this cache reads: a miss for every reader, and gone once past the
 			// grace. Until then the blobs it seems to name stay rooted.
@@ -232,7 +257,8 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		return rep, err
 	}
 
-	// What only live sets hold is theirs to bound, not the action budget's.
+	// What only live sets and other versions' records hold is theirs to bound, not the action
+	// budget's.
 	for _, b := range blobs {
 		if b.held > 0 && b.refs == b.held && b.size > 0 {
 			used -= b.size
@@ -317,7 +343,7 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 			used -= ev.evict(e)
 		}
 	}
-	rep.ReadSets = ev.sweepReadSets(entries)
+	rep.ReadSets = ev.sweepReadSets(entries, foreign)
 	rep.LastRuns = ev.sweepLastRuns()
 	rep.FinalBytes = used
 	return rep, nil
@@ -325,10 +351,14 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 
 // sweepReadSets removes the read-set files (reads/<aa>/<key>.json) of stable keys no record left
 // names (Record.ReadsOf), and leaked staging files, each once past the grace: a read set leads
-// only to records stored over it, so it goes with the last of them. A run keeps its read set
-// before it stores its record, which the grace covers.
-func (ev *evictor) sweepReadSets(entries []*pruneEntry) int {
+// only to records stored over it, so it goes with the last of them. A record of another format
+// keeps every read set its digests name. A run keeps its read set before it stores its record,
+// which the grace covers.
+func (ev *evictor) sweepReadSets(entries []*pruneEntry, foreign map[cas.Digest]bool) int {
 	alive := map[string]bool{}
+	for d := range foreign {
+		alive[d.String()+".json"] = true
+	}
 	for _, e := range entries {
 		if !e.deleted && !e.readsOf.IsZero() {
 			alive[e.readsOf.String()+".json"] = true
@@ -563,6 +593,45 @@ func readPointers(dir string) (map[string]string, int64) {
 }
 
 func unescapeTask(name string) string { return unescapeField(name) }
+
+// otherFormat reports whether data declares a record format other than Format on a FORMAT line:
+// another version's record, which this one neither reads nor takes for junk.
+func otherFormat(data []byte) bool {
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		body, ok := bytes.CutPrefix(bytes.TrimSuffix(line, []byte{'\r'}), []byte("FORMAT "))
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(string(body))
+		return err == nil && n != Format
+	}
+	return false
+}
+
+// spelledDigests is every word of 64 hex digits in data: whatever another format's record names
+// (blobs, keys, read sets), found without reading the format, so its prune roots too much rather
+// than too little.
+func spelledDigests(data []byte) []cas.Digest {
+	var out []cas.Digest
+	isHex := func(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' }
+	for i := 0; i < len(data); {
+		if !isHex(data[i]) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(data) && isHex(data[j]) {
+			j++
+		}
+		if j-i == 64 {
+			if d, err := cas.ParseDigest(string(data[i:j])); err == nil {
+				out = append(out, d)
+			}
+		}
+		i = j
+	}
+	return out
+}
 
 // outputDigests finds the digests on OUTPUT lines of a file that does not parse.
 func outputDigests(data []byte) []cas.Digest {

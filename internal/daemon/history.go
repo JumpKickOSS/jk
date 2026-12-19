@@ -68,6 +68,9 @@ func historyErr(err error, what string) error {
 	if errors.Is(err, journal.ErrNotFound) {
 		return rpc.Errorf(rpc.CodeUnknownJob, "%s is not in the journal (never recorded, or pruned)", what)
 	}
+	if errors.Is(err, journal.ErrUnreadable) {
+		return rpc.Errorf(rpc.CodeRequestFailed, "%s was recorded by another version of jk, which this one does not read", what)
+	}
 	return rpc.Errorf(rpc.CodeRequestFailed, "%s: %v", what, err)
 }
 
@@ -105,7 +108,7 @@ func (h JournalHistory) HistoryList(_ context.Context, p protocol.HistoryListPar
 		f.Workspace = ws
 	}
 	page := h.J.List(f)
-	out := protocol.HistoryListResult{Next: page.Next}
+	out := protocol.HistoryListResult{Next: page.Next, Unread: page.Unread}
 	for _, s := range page.Runs {
 		out.Runs = append(out.Runs, wireSummary(s))
 	}
@@ -145,11 +148,12 @@ func (h JournalHistory) HistoryLast(_ context.Context, p protocol.HistoryLastPar
 		Verb: p.Verb, Status: p.Status, State: journal.RunState(p.State), Trigger: p.Trigger, Session: p.Session,
 		Origin: p.Origin, Since: p.Since, Until: p.Until, Failed: p.Failed, SkipNoop: p.SkipNoop,
 	})
+	unread := h.J.Unread(ws)
 	if !ok {
-		return protocol.HistoryLastResult{}, nil
+		return protocol.HistoryLastResult{Unread: unread}, nil
 	}
 	w := wireSummary(*s)
-	return protocol.HistoryLastResult{Run: &w}, nil
+	return protocol.HistoryLastResult{Run: &w, Unread: unread}, nil
 }
 
 func (h JournalHistory) TestsFlaky(_ context.Context, p protocol.TestsFlakyParams) (protocol.TestsFlakyResult, error) {

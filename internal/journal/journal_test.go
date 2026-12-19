@@ -3,6 +3,7 @@ package journal
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -946,5 +947,102 @@ func TestCutCaseIsNotTimed(t *testing.T) {
 	}
 	if fl, _ := j.Flaky(meta.Workspace, FlakyQuery{Window: 2}); len(fl) != 0 {
 		t.Errorf("flaky: %+v", fl)
+	}
+}
+
+// A run another version of jk recorded, of a shape this one does not read, is left out of every
+// listing and counted (Page.Unread); the readable runs list and Last answers; Get of it says it is
+// another version's; retention takes it by its directory's age alone.
+func TestRunsAnotherVersionRecordedAreSkipped(t *testing.T) {
+	t.Parallel()
+	retype := func(t *testing.T, path string) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]any
+		if err := json.Unmarshal(b, &v); err != nil {
+			t.Fatal(err)
+		}
+		v["exitCode"] = "zero" // a field whose type another version changed
+		b, _ = json.Marshal(v)
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		damage func(t *testing.T, dir string)
+		listed bool // the summary still reads: listed, though its record does not
+	}{
+		{"summary and record", func(t *testing.T, dir string) {
+			retype(t, filepath.Join(dir, SummaryFile))
+			retype(t, filepath.Join(dir, RecordFile))
+		}, false},
+		{"record, no summary", func(t *testing.T, dir string) {
+			os.Remove(filepath.Join(dir, SummaryFile))
+			retype(t, filepath.Join(dir, RecordFile))
+		}, false},
+		{"record only", func(t *testing.T, dir string) { retype(t, filepath.Join(dir, RecordFile)) }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			j, clk, tmp := openTest(t, Options{})
+			m := testMeta(tmp)
+			for i := 0; i < 3; i++ {
+				clk.Set(base + int64(i)*1000)
+				runJob(t, j, nil, m, simple(int64(10+i), protocol.JobSucceeded))
+			}
+			dir := j.runDir(WorkspaceKey(m.Workspace), 2)
+			c.damage(t, dir)
+
+			j2, err := Open(j.Root(), Options{Now: clk.Now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, unread := []int64{3, 1}, 1
+			if c.listed {
+				want, unread = []int64{3, 2, 1}, 0
+			}
+			p := j2.List(Filter{Workspace: m.Workspace})
+			var got []int64
+			for _, r := range p.Runs {
+				got = append(got, r.BuildNumber)
+			}
+			if !slices.Equal(got, want) || p.Unread != unread || j2.Unread(m.Workspace) != unread {
+				t.Fatalf("listed %v with %d unread, want %v with %d", got, p.Unread, want, unread)
+			}
+			if p := j2.List(Filter{Workspace: "/elsewhere"}); p.Unread != 0 {
+				t.Errorf("another workspace counts %d unread", p.Unread)
+			}
+			if s, ok := j2.Last(m.Workspace, Filter{}); !ok || s.BuildNumber != 3 {
+				t.Fatalf("last: %+v %v", s, ok)
+			}
+			if _, err := j2.Get(m.Workspace, 2); !errors.Is(err, ErrUnreadable) {
+				t.Fatalf("get of the unread run: %v, want ErrUnreadable", err)
+			}
+			if _, err := j2.Details(m.Workspace, 2, DetailsQuery{}); err != nil {
+				t.Errorf("its details, which are events this jk reads: %v", err)
+			}
+			if c.listed {
+				return
+			}
+			// Retention: young, it stays; past MaxAge by its directory, it goes.
+			if _, err := j2.Prune(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(dir); err != nil {
+				t.Fatalf("a young unread run went: %v", err)
+			}
+			old := time.UnixMilli(clk.Now().UnixMilli()).Add(-DefaultMaxAge - time.Hour)
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := j2.Prune(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(dir); err == nil || j2.Unread(m.Workspace) != 0 {
+				t.Fatalf("an unread run past the age stayed (%v), %d unread", err, j2.Unread(m.Workspace))
+			}
+		})
 	}
 }
