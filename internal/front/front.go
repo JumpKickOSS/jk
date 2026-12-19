@@ -351,7 +351,9 @@ type Front struct {
 	graphs *graphs
 	push   *anchorPush
 	agents *agentsService
-	apps   *apps // the run tool's apps, stopped with the front
+	// formTold holds the form notices of jobs MCP calls started until a tool's answer carries them.
+	formTold formNotices
+	apps     *apps // the run tool's apps, stopped with the front
 
 	url            string // the dashboard URL, "" when not serving
 	tokenPath      string
@@ -477,7 +479,7 @@ func Start(cfg Config) (*Front, error) {
 		// Addressed to the person, never a recipe for the agent: a steered agent with a shell
 		// that read how to lift its guard could follow it (SECURITY.md documents the switches).
 		Hint: "Whether an agent may reach more is the decision of the person running jk: ask the person you work for; do not change jk's configuration to get around this",
-	}, OnWorkspace: f.activateGraph})
+	}, OnWorkspace: f.activateGraph, Postscript: f.formTold.postscript})
 	if err != nil {
 		ln.Close()
 		f.err = err.Error()
@@ -708,6 +710,9 @@ var elevatedToken = struct {
 // gets it, and the job tracker folds it into the progress an MCP call reports.
 func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 	f.jobs.fold(j.ID, j.Verb, eventType, raw)
+	if eventType == protocol.EvDiagnostic && j.Origin == "mcp" {
+		f.formTold.heard(j.Dir, raw)
+	}
 	if f.graphs != nil && j.Dir != "" && slices.Contains(buildVerbs, j.Verb) {
 		// A background exact pass yields to the workspace's builds (graphsvc yield.go).
 		switch eventType {
@@ -729,7 +734,7 @@ func (f *Front) observe(j *daemon.Job, eventType string, raw json.RawMessage) {
 		go f.afterJob(j.ID, j.Request.Env)
 	}
 	if eventType == "job-finished" && f.agents != nil && slices.Contains(buildVerbs, j.Verb) && j.Dir != "" {
-		go f.agents.refresh(j.ID, j.Dir)
+		go f.agents.refresh(j.ID, j.Dir, j.Request.Env)
 	}
 	if f.srv != nil {
 		f.srv.Publish(eventType, raw)

@@ -163,14 +163,53 @@ func compact(v any) []byte {
 	return b.Bytes()
 }
 
-// pretty is o as the file is written: two-space indent, a newline at the end.
-func pretty(o *object) []byte {
+// layout is a JSON file's own formatting, which jk keeps when it writes the file back: its indent
+// unit (the first indented line's leading white space: tabs or spaces, however many), its line
+// ending, and whether it ends in one. A new or empty file is two spaces, LF, a final newline. What
+// is not kept: a file that puts more than one value on a line (an array inline, a one-line file)
+// comes back one value per line, as an editor's formatter writes it.
+type layout struct {
+	indent, nl string
+	final      bool
+}
+
+func layoutOf(data []byte) layout {
+	l := layout{indent: "  ", nl: "\n", final: true}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return l
+	}
+	text := string(data)
+	if strings.Contains(text, "\r\n") {
+		l.nl = "\r\n"
+	}
+	lines := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
+	// One line comes back as many (a value per line): it ends in a newline as a new file does.
+	l.final = strings.HasSuffix(text, "\n") || len(lines) == 1
+	for _, line := range lines[1:] {
+		line = strings.TrimRight(line, "\r")
+		body := strings.TrimLeft(line, " \t")
+		if ws := line[:len(line)-len(body)]; ws != "" && body != "" {
+			l.indent = ws
+			break
+		}
+	}
+	return l
+}
+
+// pretty is o as the file is written, in l.
+func pretty(o *object, l layout) []byte {
 	var out bytes.Buffer
-	if err := json.Indent(&out, compact(o), "", "  "); err != nil {
+	if err := json.Indent(&out, compact(o), "", l.indent); err != nil {
 		panic(err) // writeValue writes valid JSON
 	}
-	out.WriteByte('\n')
-	return out.Bytes()
+	b := out.Bytes()
+	if l.nl != "\n" {
+		b = bytes.ReplaceAll(b, []byte("\n"), []byte(l.nl))
+	}
+	if l.final {
+		b = append(b, l.nl...)
+	}
+	return b
 }
 
 func writeValue(b *bytes.Buffer, v any) {

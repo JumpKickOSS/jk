@@ -129,55 +129,57 @@ func installHost(r *Result, root, h string, o Options) {
 	text := func(front string) string { return front + hostRules(o.Caps, Deny(o.Packs)) }
 	switch h {
 	case Codex:
-		r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(root, codexConfig, false) })
+		r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(r.w, root, codexConfig, false) })
 		hook := HookCommand(o.Packs)
 		r.step(codexHooks, func() (Change, error) {
-			return mergeJSON(root, codexHooks, func(j *object) error { return putHook(j, "Bash", hook) })
+			return mergeJSON(r.w, root, codexHooks, func(j *object) error { return putHook(j, "Bash", hook) })
 		})
 		r.Notes = append(r.Notes, CodexTrustNote)
 	case Copilot:
 		hook := hostHook(Copilot, o.Packs)
 		r.step(copilotHooks, func() (Change, error) {
-			return mergeJSON(root, copilotHooks, func(j *object) error { return copilotWire(j, hook) })
+			return mergeJSON(r.w, root, copilotHooks, func(j *object) error { return copilotWire(j, hook) })
 		})
 		r.Notes = append(r.Notes, fmt.Sprintf(GlobalNote, "Copilot CLI"))
 	case Windsurf:
-		r.step(windsurfRulesF, func() (Change, error) { return owned(root, windsurfRulesF, text("---\ntrigger: always_on\n---\n")) })
+		r.step(windsurfRulesF, func() (Change, error) {
+			return owned(r.w, root, windsurfRulesF, text("---\ntrigger: always_on\n---\n"))
+		})
 		r.Notes = append(r.Notes, fmt.Sprintf(GlobalNote, "Windsurf"))
 	case Zed:
-		r.step(zedSettings, func() (Change, error) { return mergeJSON(root, zedSettings, zedWire) })
+		r.step(zedSettings, func() (Change, error) { return mergeJSON(r.w, root, zedSettings, zedWire) })
 	case Cline:
-		r.step(clineRulesF, func() (Change, error) { return owned(root, clineRulesF, text("")) })
+		r.step(clineRulesF, func() (Change, error) { return owned(r.w, root, clineRulesF, text("")) })
 		r.Notes = append(r.Notes, fmt.Sprintf(GlobalNote, "Cline"))
 	case Kilo:
 		r.step(kiloMCP, func() (Change, error) {
-			return mergeJSON(root, kiloMCP, func(j *object) error { return putServer(j, "mcpServers", stdioServer()) })
+			return mergeJSON(r.w, root, kiloMCP, func(j *object) error { return putServer(j, "mcpServers", stdioServer()) })
 		})
-		r.step(kiloRulesF, func() (Change, error) { return owned(root, kiloRulesF, text("")) })
+		r.step(kiloRulesF, func() (Change, error) { return owned(r.w, root, kiloRulesF, text("")) })
 	case Continue:
 		r.step(continueMCP, func() (Change, error) {
-			return mergeJSON(root, continueMCP, func(j *object) error { return putServer(j, "mcpServers", stdioServer()) })
+			return mergeJSON(r.w, root, continueMCP, func(j *object) error { return putServer(j, "mcpServers", stdioServer()) })
 		})
 		r.step(continueRulesF, func() (Change, error) {
-			return owned(root, continueRulesF, text("---\nname: JumpKick\nalwaysApply: true\n---\n"))
+			return owned(r.w, root, continueRulesF, text("---\nname: JumpKick\nalwaysApply: true\n---\n"))
 		})
 	case Kiro:
-		r.step(kiroMCP, func() (Change, error) { return mergeJSON(root, kiroMCP, kiroWire) })
-		r.step(kiroSteeringF, func() (Change, error) { return owned(root, kiroSteeringF, text("---\ninclusion: always\n---\n")) })
+		r.step(kiroMCP, func() (Change, error) { return mergeJSON(r.w, root, kiroMCP, kiroWire) })
+		r.step(kiroSteeringF, func() (Change, error) { return owned(r.w, root, kiroSteeringF, text("---\ninclusion: always\n---\n")) })
 	}
 }
 
 // removeHosts takes the newer hosts' entries back out of the project.
 func removeHosts(r *Result, root string, caps Caps, packs []Pack) {
-	r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(root, codexConfig, true) })
-	r.step(codexHooks, func() (Change, error) { return mergeJSON(root, codexHooks, dropHooks) })
-	r.step(copilotHooks, func() (Change, error) { return mergeJSON(root, copilotHooks, copilotUnwire) })
+	r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(r.w, root, codexConfig, true) })
+	r.step(codexHooks, func() (Change, error) { return mergeJSON(r.w, root, codexHooks, dropHooks) })
+	r.step(copilotHooks, func() (Change, error) { return mergeJSON(r.w, root, copilotHooks, copilotUnwire) })
 	r.step(zedSettings, func() (Change, error) {
-		return mergeJSON(root, zedSettings, func(o *object) error { return dropKey(o, "context_servers", Server) })
+		return mergeJSON(r.w, root, zedSettings, func(o *object) error { return dropKey(o, "context_servers", Server) })
 	})
 	for _, f := range []string{kiloMCP, continueMCP, kiroMCP} {
 		r.step(f, func() (Change, error) {
-			return mergeJSON(root, f, func(o *object) error { return dropKey(o, "mcpServers", Server) })
+			return mergeJSON(r.w, root, f, func(o *object) error { return dropKey(o, "mcpServers", Server) })
 		})
 	}
 	deny := Deny(packs)
@@ -454,10 +456,10 @@ func InstallGlobal(home string, o GlobalOptions) (Result, error) {
 		}
 		r.Wired = appendOnce(r.Wired, f.host)
 		if f.toml {
-			r.step(f.rel, func() (Change, error) { return mergeTOMLServer(home, f.rel, false) })
+			r.step(f.rel, func() (Change, error) { return mergeTOMLServer(r.w, home, f.rel, false) })
 			continue
 		}
-		r.step(f.rel, func() (Change, error) { return mergeJSON(home, f.rel, f.put) })
+		r.step(f.rel, func() (Change, error) { return mergeJSON(r.w, home, f.rel, f.put) })
 	}
 	for _, h := range []string{Cline, Kilo} {
 		if (o.Mode == All || slices.Contains(o.Present, h)) && !slices.Contains(r.Wired, h) {
@@ -479,9 +481,9 @@ func RemoveGlobal(home string, dirs ...string) (Result, error) {
 	}
 	for _, f := range globalFiles(home) {
 		if f.toml {
-			r.step(f.rel, func() (Change, error) { return mergeTOMLServer(home, f.rel, true) })
+			r.step(f.rel, func() (Change, error) { return mergeTOMLServer(r.w, home, f.rel, true) })
 		} else {
-			r.step(f.rel, func() (Change, error) { return mergeJSON(home, f.rel, f.drop) })
+			r.step(f.rel, func() (Change, error) { return mergeJSON(r.w, home, f.rel, f.drop) })
 		}
 		for _, ch := range r.Changes {
 			if ch.File == f.rel {

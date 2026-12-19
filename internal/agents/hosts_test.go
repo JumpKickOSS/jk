@@ -138,25 +138,26 @@ func TestTOMLMerge(t *testing.T) {
 			"# mine\nmodel = \"o3\" # pick\n\n[mcp_servers.other]\ncommand = \"o\"\n\n" + block, Updated},
 		{"no final newline", "model = \"o3\"", "model = \"o3\"\n\n" + block, Updated},
 		{"CRLF", "a = 1\r\n", "a = 1\r\n\r\n" + strings.ReplaceAll(block, "\n", "\r\n"), Updated},
-		{"already the user's", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\n", "[mcp_servers.jk]\ncommand = \"/opt/jk\"\n", Unchanged},
-		{"inline", "[mcp_servers]\njk = { command = \"jk\" }\n", "[mcp_servers]\njk = { command = \"jk\" }\n", Unchanged},
+		{"this jk's already", "# mine\n" + block, "# mine\n" + block, Unchanged},
+		{"an earlier jk's table is brought to this one", "# mine\n[mcp_servers.jk]\ncommand = \"/opt/jk\"\n\n[other]\nx = 1\n", "# mine\n\n[other]\nx = 1\n\n" + block, Updated},
+		{"inline: not jk's to edit line by line", "[mcp_servers]\njk = { command = \"jk\" }\n", "[mcp_servers]\njk = { command = \"jk\" }\n", Unchanged},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.before != "" {
 				write(t, root, "c.toml", tc.before)
 			}
-			c, err := mergeTOMLServer(root, "c.toml", false)
+			c, err := mergeTOMLServer(writer{}, root, "c.toml", false)
 			if err != nil || c != tc.change {
 				t.Fatalf("install %v %v, want %v", c, err, tc.change)
 			}
 			if got := read(t, root, "c.toml"); got != tc.installed {
 				t.Fatalf("installed %q, want %q", got, tc.installed)
 			}
-			if tc.change == Unchanged {
-				return
+			if tc.change == Unchanged || strings.Contains(tc.before, Server+"]") {
+				return // nothing to take back out, or no round trip: the earlier table is gone
 			}
-			if _, err := mergeTOMLServer(root, "c.toml", true); err != nil {
+			if _, err := mergeTOMLServer(writer{}, root, "c.toml", true); err != nil {
 				t.Fatal(err)
 			}
 			if tc.before == "" {
@@ -178,18 +179,18 @@ func TestTOMLMerge(t *testing.T) {
 	// Removal out of the middle keeps the next table's comment; sub-tables go with jk's.
 	root := t.TempDir()
 	write(t, root, "c.toml", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\n\n[mcp_servers.jk.env]\nX = \"1\"\n\n# next\n[tui]\nx = 2\n")
-	if c, err := mergeTOMLServer(root, "c.toml", true); err != nil || c != Removed {
+	if c, err := mergeTOMLServer(writer{}, root, "c.toml", true); err != nil || c != Removed {
 		t.Fatal(c, err)
 	}
 	if got := read(t, root, "c.toml"); got != "a = 1\n\n# next\n[tui]\nx = 2\n" {
 		t.Errorf("middle removal %q", got)
 	}
 	write(t, root, "bad.toml", "a = = 1\n")
-	if _, err := mergeTOMLServer(root, "bad.toml", false); err == nil || read(t, root, "bad.toml") != "a = = 1\n" {
+	if _, err := mergeTOMLServer(writer{}, root, "bad.toml", false); err == nil || read(t, root, "bad.toml") != "a = = 1\n" {
 		t.Errorf("a file that is not TOML: %v", err)
 	}
 	write(t, root, "inline.toml", "[mcp_servers]\njk = { command = \"jk\" }\n")
-	if _, err := mergeTOMLServer(root, "inline.toml", true); err == nil {
+	if _, err := mergeTOMLServer(writer{}, root, "inline.toml", true); err == nil {
 		t.Error("an inline jk server is not jk's to take out")
 	}
 }

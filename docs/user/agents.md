@@ -79,7 +79,8 @@ tool takes `dir`. Claude Code gets a note to run `claude mcp add --scope user` i
 **Removing.** `jk agents -R` (and `-g -R`) takes out everything jk wrote, created directories too;
 a test installs every host and removes them, then checks the tree is byte for byte as before
 (`TestRemoveRestoresTheTree`, e2e `TestAgentsRemoveLeavesNothing`). A JSON file of yours comes back
-with the same content, re-indented to two spaces if it was not.
+with the same content, in its own indentation and line endings (an object you wrote on one line
+comes back one entry per line).
 
 **Checking and updating.** `jk doctor` runs each installed hook (Claude Code, Codex, Copilot CLI) on
 a sample call and reports ok, skip (not wired) or a failure. jk's section of `AGENTS.md` opens
@@ -88,10 +89,20 @@ a newer jk (the one that writes `jk-lock.toml` at its form, or in a repository w
 and no lock any job, the marker being the record there) rewrites the files `jk agents` wrote there
 that still hold jk's entry and says so in one notice line, whether it ran from the shell or over
 MCP. So `jk agents` never needs running again after an update, a fresh clone or on another
-machine; only to write a file someone deleted, or to wire another agent. Markers taken out by hand
-mean the project is not wired, and nothing is rewritten. An older jk updates itself first, and
-never rewrites a newer form's wiring: `jk agents` refuses there. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its form and
-rewritten once by the first daemon of a newer form (`docs/design/project-form.md`).
+machine; only to write a file someone deleted, or to wire another agent. The one exception: with
+updates switched off (`JK_AUTO_UPDATE=0`, `[config] auto-update = false`) jobs write nothing by
+themselves, and each ends with one notice saying `jk agents` brings the wiring to this form; run it
+then. In CI (any of the usual CI variables: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`,
+`TF_BUILD`, … listed in `docs/design/project-form.md`) nothing is written and nothing is said but an
+info fact. A rewrite keeps each file's indentation and line endings, and replaces a `jk` server
+entry that differs from this jk's. Markers taken out by hand mean the project is not wired, and
+nothing is rewritten; markers that are not one pair, a marker quoted in a code block, a form that
+is not a number, or a file that links outside the project are left as they are (`jk agents` says
+why; a job says it only under `-v` and to agents). An older jk updates itself first, and never
+rewrites a newer form's wiring: `jk agents` (and `jk agents -R`) refuses there, naming the command
+that updates jk first. Over MCP, the answer of whichever tool ran the job that rewrote the wiring
+ends with the notice. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its
+form and rewritten once by the first daemon of a newer form (`docs/design/project-form.md`).
 
 ## The hook
 

@@ -11,21 +11,28 @@ import (
 // not, which a caller must recover from by recomputing (a torn record reads as a miss). A file
 // that is believed once it exists is written with WriteFileDurable.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, false, true)
+	return writeFileAtomic(path, data, perm, false, true, nil)
+}
+
+// WriteFileAtomicIf is WriteFileAtomic that asks ok right before the rename, once the new bytes are
+// staged: an error from it leaves path as it was and is returned. For a write that must not land
+// over what another process wrote meanwhile (ok reads the file again).
+func WriteFileAtomicIf(path string, data []byte, perm os.FileMode, ok func() error) error {
+	return writeFileAtomic(path, data, perm, false, true, ok)
 }
 
 // WriteFileAtomicExisting is WriteFileAtomic into a directory that must still exist: a missing
 // one is not made again (the error is fs.ErrNotExist). For a file written after the fact into a
 // directory someone may delete meanwhile (a build's output tree, which jk clean removes).
 func WriteFileAtomicExisting(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, false, false)
+	return writeFileAtomic(path, data, perm, false, false, nil)
 }
 
 // WriteFileDurable is WriteFileAtomic for a commit point: the data is synced before the rename
 // and the directory after it, so after a power loss path holds either the old bytes or the new.
 // About 2 ms a call; not for files written by the thousand.
 func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, true, true)
+	return writeFileAtomic(path, data, perm, true, true, nil)
 }
 
 // SyncWritten makes a file WriteFileAtomic wrote durable after the fact: its data, then its
@@ -43,7 +50,7 @@ func SyncWritten(path string) error {
 // read never blocks the next replace.
 func ReadFile(path string) ([]byte, error) { return readFile(path) }
 
-func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir bool) error {
+func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir bool, ok func() error) error {
 	dir := filepath.Dir(path)
 	f, tmp, err := createStagingIn(dir, "w", mkdir)
 	if err != nil {
@@ -58,6 +65,9 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir 
 	}
 	if werr == nil {
 		werr = chmodCreated(tmp, perm)
+	}
+	if werr == nil && ok != nil {
+		werr = ok()
 	}
 	if werr == nil {
 		werr = replaceFile(tmp, path)

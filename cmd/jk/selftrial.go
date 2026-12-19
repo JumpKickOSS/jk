@@ -259,8 +259,8 @@ func updatesOffBy(env func(string) string) string {
 			return "JK_AUTO_UPDATE=" + v
 		}
 	}
-	if v, ci := release.CISet(env); ci {
-		return "CI=" + v
+	if cause, ci := release.CISet(env); ci {
+		return cause
 	}
 	return ""
 }

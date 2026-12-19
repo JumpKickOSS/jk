@@ -83,12 +83,12 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 			f := &Front{cfg: Config{Pipeline: pl}, log: slog.New(slog.NewJSONHandler(&logged, nil))}
 			f.agents = &agentsService{f: f}
 			f.agents.set = tools.New(f.mcpBackends())
-			f.agents.refresh(7, filepath.Join(root, "sub"))
+			f.agents.refresh(7, filepath.Join(root, "sub"), nil)
 			if pl.asked != 1 {
 				t.Errorf("the workspace's packs were asked %d times, want 1", pl.asked)
 			}
 			b, _ := os.ReadFile(guide)
-			f.agents.refresh(8, filepath.Join(root, "sub"))
+			f.agents.refresh(8, filepath.Join(root, "sub"), nil)
 			// Each refresh ends with one line naming its job and what it did, so a reader can tell
 			// it is over.
 			var results []string
@@ -190,7 +190,7 @@ func TestRewireRegeneratesAnOlderWiring(t *testing.T) {
 			f := &Front{cfg: Config{Home: jkHome, Pipeline: &packsOnly{root: root}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 			f.agents = &agentsService{f: f}
 			f.agents.set = tools.New(f.mcpBackends())
-			files, err := f.agents.rewire(context.Background(), root)
+			files, _, err := f.agents.rewire(context.Background(), root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -261,17 +261,21 @@ func TestAgentsSetupLeavesANewerForm(t *testing.T) {
 		name        string
 		guide, lock string
 		global      bool
+		remove      bool
 		recForm     int
 		want        string // what the refusal says, "" for none
 	}{
 		{name: "nothing there"},
 		{name: "an older marker", guide: agents.BeginAt(0) + "\n" + agents.End + "\n"},
 		{name: "this form's marker", guide: agents.Begin + "\n" + agents.End + "\n"},
-		{name: "a newer marker", guide: agents.BeginAt(release.Form+1) + "\n" + agents.End + "\n", want: "AGENTS.md is at form " + newer},
+		{name: "a newer marker", guide: agents.BeginAt(release.Form+1) + "\n" + agents.End + "\n", want: "AGENTS.md is at form " + newer + " and this jk (9.9.9) reads form " + strconv.Itoa(release.Form) + " at most: run jk -C <root> agents, which updates jk first"},
+		{name: "a newer marker, taken out", guide: agents.BeginAt(release.Form+1) + "\n" + agents.End + "\n", remove: true, want: "run jk -C <root> agents -R, which updates jk first"},
+		{name: "an older marker, taken out", guide: agents.BeginAt(0) + "\n" + agents.End + "\n", remove: true},
 		{name: "a newer lock, no marker", lock: "# h\nform = " + newer + "\n", want: "jk-lock.toml is at form " + newer},
 		{name: "a lock of this form", lock: "# h\nform = " + strconv.Itoa(release.Form) + "\n"},
 		{name: "the home, a record of this form", global: true, recForm: release.Form},
-		{name: "the home, a record of a newer form", global: true, recForm: release.Form + 1, want: "agents.json is at form " + newer},
+		{name: "the home, a record of a newer form", global: true, recForm: release.Form + 1, want: "agents.json is at form " + newer + " and this jk (9.9.9) reads form " + strconv.Itoa(release.Form) + " at most: update jk (jk self update) and run jk agents -g again"},
+		{name: "the home, a record of a newer form, taken out", global: true, remove: true, recForm: release.Form + 1, want: "run jk agents -g -R again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -287,10 +291,82 @@ func TestAgentsSetupLeavesANewerForm(t *testing.T) {
 			}
 			f := &Front{cfg: Config{Home: t.TempDir()}, log: slog.New(slog.DiscardHandler)}
 			a := &agentsService{f: f}
-			got := a.newerWiring(root, tc.global, agents.Record{Form: tc.recForm}, "9.9.9")
-			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+			got := a.newerWiring(root, tc.global, tc.remove, agents.Record{Form: tc.recForm}, "9.9.9")
+			if tc.want == "" && got != "" || !strings.Contains(got, strings.ReplaceAll(tc.want, "<root>", root)) {
 				t.Errorf("refusal %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// frozenPacks is packsOnly that says a job's environment freezes the project when it sets CI.
+type frozenPacks struct{ packsOnly }
+
+func (*frozenPacks) FormFrozen(env map[string]string) string {
+	if env["CI"] != "" {
+		return "CI=" + env["CI"]
+	}
+	return ""
+}
+
+// The refresh after a build is an implicit write: where the job's environment freezes the
+// project (CI, the off switch) it writes nothing, a hand edit inside the section included.
+func TestAgentsRefreshWritesNothingFrozen(t *testing.T) {
+	edited := "# notes\n\n" + agents.Begin + "\nmy hand edit\n" + agents.End + "\n"
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		kept bool
+	}{
+		{"CI", map[string]string{"CI": "true"}, true},
+		{"a developer's machine", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			guide := filepath.Join(root, agents.GuideFile)
+			if err := os.WriteFile(guide, []byte(edited), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f := &Front{cfg: Config{Pipeline: &frozenPacks{packsOnly{root: root}}}, log: slog.New(slog.DiscardHandler)}
+			f.agents = &agentsService{f: f}
+			f.agents.set = tools.New(f.mcpBackends())
+			f.agents.refresh(1, root, tc.env)
+			b, _ := os.ReadFile(guide)
+			if (string(b) == edited) != tc.kept {
+				t.Errorf("kept %v, want %v:\n%s", string(b) == edited, tc.kept, b)
+			}
+		})
+	}
+}
+
+// A form notice of a job an MCP call started ends the answer of whichever tool ran it, once, in
+// the job's directory or one related to it; an answer that says it already (build's verdict) is
+// not told again; a notice of another code, or another severity, is never kept.
+func TestFormNoticesReachEveryTool(t *testing.T) {
+	ev := func(code, sev, msg string) json.RawMessage {
+		b, _ := json.Marshal(map[string]any{"type": "diagnostic", "diagnostic": map[string]any{"severity": sev, "code": code, "message": msg}})
+		return b
+	}
+	msg := "rewrote AGENTS.md for form 2 (jk 9.9.9): commit it"
+	var n formNotices
+	n.heard("/w/p", ev(release.FormCode, "notice", msg))
+	n.heard("/w/p", ev(release.FormCode, "notice", msg)) // once
+	n.heard("/w/p", ev("core:lock", "notice", "other"))
+	n.heard("/w/p", ev(release.FormCode, "info", "a fact"))
+	if got := n.postscript("/elsewhere", "answer"); got != "" {
+		t.Errorf("an unrelated directory was told %q", got)
+	}
+	if got := n.postscript("/w/p/sub", "Renamed a to b (check passed)\n"); got != "notice: "+msg+"\n" {
+		t.Errorf("rename's answer: %q", got)
+	}
+	if got := n.postscript("/w/p", "anything"); got != "" {
+		t.Errorf("told twice: %q", got)
+	}
+	n.heard("/w/p", ev(release.FormCode, "notice", msg))
+	if got := n.postscript("/w", "OK build p\nnotice: "+msg+"\n"); got != "" {
+		t.Errorf("build's verdict says it already: %q", got)
+	}
+	if got := n.postscript("/w/p", "x"); got != "" {
+		t.Errorf("held after build's verdict told it: %q", got)
 	}
 }

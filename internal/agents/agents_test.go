@@ -230,8 +230,10 @@ func TestInstallKeepsTheProjectsKeys(t *testing.T) {
 		strings.Count(s, `"matcher"`) != 2 || !strings.Contains(s, `"command": "lint"`) {
 		t.Errorf("settings:\n%s", s)
 	}
-	if m := read(t, root, mcpJSON); !strings.Contains(m, `"/opt/jk"`) || !strings.Contains(m, `"other"`) {
-		t.Errorf("an existing jk entry is the user's:\n%s", m)
+	// The jk key is jk's own: an earlier entry (another command or arguments) is brought to this
+	// jk's; every other server stays.
+	if m := read(t, root, mcpJSON); strings.Contains(m, `"/opt/jk"`) || !strings.Contains(m, `"command": "jk"`) || !strings.Contains(m, `"other"`) {
+		t.Errorf("jk's entry, the other server:\n%s", m)
 	}
 	if g := read(t, root, geminiSettings); !strings.Contains(g, "\"AGENTS.md\",\n      \"GEMINI.md\"") {
 		t.Errorf("gemini fileName:\n%s", g)
@@ -430,7 +432,12 @@ func TestGuideForm(t *testing.T) {
 		{"# x\n\n" + Begin + "\n" + End + "\n", release.Form, true},
 		{"<!-- BEGIN:jumpkick -->\n" + End, 0, true},
 		{"<!-- BEGIN:jumpkick form=7 -->\r\n" + End, 7, true},
-		{"<!-- BEGIN:jumpkick form=x -->", 0, true},
+		{"<!-- BEGIN:jumpkick form=x -->", -1, true},
+		{"<!-- BEGIN:jumpkick form= -->", -1, true},
+		{"<!-- BEGIN:jumpkick form=-3 -->", -1, true},
+		{"<!-- BEGIN:jumpkick form=2.1 -->", -1, true},
+		{"<!-- BEGIN:jumpkick form=01 -->", -1, true},
+		{"<!-- BEGIN:jumpkick form=0 -->", 0, true},
 		{"<!-- BEGIN:jumpkickers -->", 0, false},
 		{"<!-- BEGIN:jumpkick form=3", 0, false},
 		{"# no marker\n", 0, false},

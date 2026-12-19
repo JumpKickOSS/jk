@@ -122,12 +122,21 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   rewritten (a file holding jk's entry): no file appears for an agent the project was not wired
   for, and a deleted one stays deleted until `jk agents`; a repository with no `jk.toml` gets no
   lock, and its wiring is rewritten alone by its next job, on the same notice line, its `AGENTS.md`
-  marker the record. An older jk never rewrites a newer form's wiring: `jk agents` refuses a
-  project whose marker or lock is newer, and `jk agents -g` a home whose `agents.json` is. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
-  build warns, naming its first bad line and `jk lock`. On CI (or with updates
-  off: `JK_AUTO_UPDATE=0` or `[config] auto-update = false`) jk writes no project file by itself
-  and fetches no release; a build runs from any lock this jk reads as it is, a lock older than that
-  fails naming `jk lock`, and `jk lock`, `jk update` and `jk agents` write as always. Every workspace with a `jk.toml` now
+  marker the record. A rewrite keeps each file's indentation and line endings, reads the marker
+  again just before each write (another jk's newer section stops it), and leaves markers that are
+  not one pair, a marker quoted in a code block, a form that is not a number and a file linking out
+  of the project as they are, saying why under `-v`. Over MCP the answer of whichever tool ran the
+  job ends with the notice. An older jk never rewrites a newer form's wiring: `jk agents` (and
+  `-R`) refuses a project whose marker or lock is newer, and `jk agents -g` a home whose
+  `agents.json` is. A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
+  build warns, naming its first bad line and `jk lock`. On CI (`CI` or any of the usual services'
+  variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `BUILD_NUMBER`, `TF_BUILD`,
+  `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID`, …) or with updates off (`JK_AUTO_UPDATE=0` or
+  `[config] auto-update = false`) jk writes no project file by itself, `AGENTS.md`'s section after
+  a build included, and fetches no release; a build runs from any lock this jk reads as it is, a
+  lock older than that fails naming `jk lock`, and `jk lock`, `jk update` and `jk agents` write as
+  always. With updates off and an older wiring each job ends with a notice naming `jk agents`: the
+  one case it is run by hand after an update. Every workspace with a `jk.toml` now
   holds a lock (a Go-only or node one holds the form alone). `jk self update` no longer re-applies
   agent wirings and `jk agents --reapply` is gone: the form does it in every project, for every way
   jk was updated. After the first run, commit the rewritten `jk-lock.toml` and agent files; delete

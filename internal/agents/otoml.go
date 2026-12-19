@@ -49,7 +49,7 @@ func jkTable(name string) bool {
 // mergeTOMLServer adds jk's [mcp_servers.jk] table at the end of root/rel (creating the file)
 // unless the file already defines a jk server, or with remove takes jk's table and its
 // sub-tables out; a file left empty goes.
-func mergeTOMLServer(root, rel string, remove bool) (Change, error) {
+func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	p := filepath.Join(root, filepath.FromSlash(rel))
 	data, err := os.ReadFile(p)
 	missing := errors.Is(err, os.ErrNotExist)
@@ -66,23 +66,60 @@ func mergeTOMLServer(root, rel string, remove bool) (Change, error) {
 	nl := eol(text)
 	lines := strings.Split(text, nl)
 	if !remove {
-		if defined {
+		if defined && sameTOMLServer(servers[Server]) {
 			return Unchanged, nil
+		}
+		if defined {
+			// An earlier jk's table (other arguments): taken out, then this jk's added.
+			// One defined inline (jk = { … } in [mcp_servers]) is not a table jk can cut by its
+			// lines: it stays.
+			cut, err := cutJKTables(lines, nl)
+			if err != nil {
+				return Unchanged, nil
+			}
+			text = cut
 		}
 		block := strings.Join(tomlServerLines, nl) + nl
 		switch {
 		case strings.TrimSpace(text) == "":
-			return Created, writeFile(p, block)
+			return Created, w.write(p, block)
 		case strings.HasSuffix(text, nl):
 			text += nl + block
 		default:
 			text += nl + nl + block
 		}
-		return Updated, writeFile(p, text)
+		return Updated, w.write(p, text)
 	}
 	if !defined {
 		return Unchanged, nil
 	}
+	out, err := cutJKTables(lines, nl)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(out) == "" {
+		return dropFile(w, p, "")
+	}
+	var check map[string]any
+	if err := toml.Unmarshal([]byte(out), &check); err != nil {
+		return "", fmt.Errorf("taking %s out would leave TOML that does not read (%v); edit it by hand", tomlServer, err)
+	}
+	return Removed, w.write(p, out)
+}
+
+// sameTOMLServer reports whether a parsed [mcp_servers.jk] table is the one this jk writes.
+func sameTOMLServer(v any) bool {
+	var want map[string]any
+	if err := toml.Unmarshal([]byte(strings.Join(tomlServerLines, "\n")), &want); err != nil {
+		panic(err)
+	}
+	wantJK := want["mcp_servers"].(map[string]any)[Server]
+	return fmt.Sprint(v) == fmt.Sprint(wantJK)
+}
+
+// cutJKTables is lines without jk's table and its sub-tables, joined by nl.
+func cutJKTables(lines []string, nl string) (string, error) {
+	lines = append([]string(nil), lines...)
 	found := false
 	for i := 0; i < len(lines); {
 		if !jkTable(tableName(lines[i])) {
@@ -113,13 +150,5 @@ func mergeTOMLServer(root, rel string, remove bool) (Change, error) {
 	if !found {
 		return "", fmt.Errorf("%s is not a table jk wrote; edit it by hand", tomlServer)
 	}
-	out := strings.Join(lines, nl)
-	if strings.TrimSpace(out) == "" {
-		return dropFile(p, "")
-	}
-	var check map[string]any
-	if err := toml.Unmarshal([]byte(out), &check); err != nil {
-		return "", fmt.Errorf("taking %s out would leave TOML that does not read (%v); edit it by hand", tomlServer, err)
-	}
-	return Removed, writeFile(p, out)
+	return strings.Join(lines, nl), nil
 }

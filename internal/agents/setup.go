@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"jumpkick.build/jk/internal/release"
 )
 
 // The agents jk wires, by the name a client detects them under.
@@ -125,8 +127,14 @@ type Result struct {
 	// removal takes out again when they are empty.
 	Dirs []string `json:"dirs,omitempty"`
 
-	root string  // where step looks for the directories a write creates
-	errs []error // the files left alone, each error naming its file (Regenerate fails on them)
+	root string // where step looks for the directories a write creates
+	w    writer // how its files are written: Regenerate's guard every write with the marker
+	// left, when set, is a write the guard left (leftError): no step runs after it.
+	left *leftError
+	// Facts are what a job's regeneration left on purpose and says at info level (a file that is
+	// a symlink out of the project, a wiring a newer jk wrote meanwhile).
+	Facts []string `json:"-"`
+	errs  []error  // the files left alone, each error naming its file (Regenerate fails on them)
 	// only, when set, is the files a step may write (Regenerate: those holding jk's entry); a
 	// step for any other is skipped.
 	only map[string]bool
@@ -140,7 +148,7 @@ func (r *Result) add(file string, c Change) {
 
 // step runs one file's change; a file jk cannot read as it expects is left alone with a note.
 func (r *Result) step(file string, f func() (Change, error)) {
-	if r.only != nil && !r.only[file] {
+	if r.only != nil && !r.only[file] || r.left != nil {
 		return
 	}
 	var missing []string
@@ -148,6 +156,10 @@ func (r *Result) step(file string, f func() (Change, error)) {
 		missing = missingDirs(r.root, file)
 	}
 	c, err := f()
+	if left := (*leftError)(nil); errors.As(err, &left) {
+		r.left = left
+		return
+	}
 	for _, d := range missing {
 		if exists(r.root, d) {
 			r.Dirs = appendOnce(r.Dirs, d)
@@ -200,8 +212,13 @@ func Wanted(root string, mode Mode, present []string) []string {
 
 // Install writes jk's section of AGENTS.md, then each wanted agent's MCP registration, hook and
 // rules. A second run with nothing new changes no file.
+// It never writes over a wiring a newer jk wrote, read again before each write (installGuard).
 func Install(root string, o Options) (Result, error) {
-	return install(root, o, Wanted(root, o.Mode, o.Present), nil)
+	r, err := install(root, writer{guard: installGuard(root)}, o, Wanted(root, o.Mode, o.Present), nil)
+	if err == nil && r.left != nil {
+		err = r.left
+	}
+	return r, err
 }
 
 // Regenerate writes root's wiring again in this jk's form, touching only what is jk's already
@@ -210,19 +227,42 @@ func Install(root string, o Options) (Result, error) {
 // jk's, is not written: a deleted file stays deleted, and an agent the project has a directory or
 // a file for but no entry of jk's in is not wired. jk agents is the one way a file appears. A file
 // it would rewrite that cannot be written is an error naming it, and nothing is written.
+//
+// It is the job's write, which nobody asked for: only a well-formed marker of an older form is
+// regenerated; markers that are not one pair, or a form jk does not read, are left with a fact
+// (Result.Facts), as is a file that is a symlink to one outside root (git would show nothing to
+// commit). Each write lands only while the marker read again says so (regenGuard): what a newer jk
+// wrote meanwhile is left, with a fact, and what another job of this form wrote is nothing to do.
 func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
-	if _, wired := ReadGuideForm(root); !wired {
+	m := ReadMarker(root)
+	switch {
+	case !m.Wired:
 		return Result{}, nil // no section of jk's: nothing here is jk's to rewrite
+	case m.Fault != "":
+		return Result{Facts: []string{m.Fault}}, nil
+	case m.Form > release.Form:
+		return Result{Facts: []string{NewerFact(m.Form)}}, nil
+	case !m.Older():
+		return Result{}, nil
+	}
+	if outside(root, GuideFile) {
+		return Result{Facts: []string{outsideFact(GuideFile)}}, nil
 	}
 	hosts := WiredHosts(root)
+	var facts []string
 	only := map[string]bool{}
 	files := []string{GuideFile}
 	for _, h := range hosts {
 		for _, f := range hostFiles[h] {
-			if holdsJK(root, f) {
-				only[f] = true
-				files = append(files, f)
+			if !holdsJK(root, f) {
+				continue
 			}
+			if outside(root, f) {
+				facts = append(facts, outsideFact(f))
+				continue
+			}
+			only[f] = true
+			files = append(files, f)
 		}
 	}
 	// Every file there is to rewrite must take a write, or none is written: a read-only checkout,
@@ -239,11 +279,48 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 			return Result{}, fmt.Errorf("%s cannot be written (%w)", f, err)
 		}
 	}
-	r, err := install(root, Options{Caps: caps, Packs: packs}, hosts, only)
-	if err != nil {
-		return r, fmt.Errorf("%s: %w", GuideFile, err)
+	r, err := install(root, writer{guard: regenGuard(root)}, Options{Caps: caps, Packs: packs}, hosts, only)
+	var left *leftError
+	if errors.As(err, &left) || r.left != nil {
+		if left == nil {
+			left = r.left
+		}
+		// Left whole: the files a newer jk is writing are its own, and none is this job's to name.
+		out := Result{Facts: facts}
+		if left.fact != "" {
+			out.Facts = append(out.Facts, left.fact)
+		}
+		return out, nil
 	}
+	if err != nil {
+		return r, err
+	}
+	r.Facts = facts
 	return r, errors.Join(r.errs...)
+}
+
+// outside reports whether root/rel is a symlink to a file outside root: a job does not write
+// through it (git would show nothing to commit); jk agents, asked, does.
+func outside(root, rel string) bool {
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if !isSymlink(path) {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return true
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return true
+	}
+	r, err := filepath.Rel(realRoot, target)
+	return err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r)
+}
+
+// outsideFact is the fact of a file left because it links out of the project.
+func outsideFact(rel string) string {
+	return rel + " is a symlink to a file outside the project, and jk leaves it as it is (jk agents writes through it)"
 }
 
 // hostFiles is, per agent, the project files jk writes for it (Install).
@@ -289,13 +366,13 @@ func holdsJK(root, rel string) bool {
 }
 
 // install writes jk's section of AGENTS.md, then each of hosts' files.
-func install(root string, o Options, hosts []string, only map[string]bool) (Result, error) {
-	r := Result{root: root, only: only}
+func install(root string, w writer, o Options, hosts []string, only map[string]bool) (Result, error) {
+	r := Result{root: root, only: only, w: w}
 	r.Notes = append(r.Notes, TrustNote)
 	if slices.Contains(hosts, Claude) {
 		r.Notes = append(r.Notes, AllowNote)
 	}
-	c, err := SyncGuide(root, Section(o.Caps, o.Packs))
+	c, err := syncGuide(w, root, Section(o.Caps, o.Packs))
 	if err != nil {
 		return r, err
 	}
@@ -305,34 +382,34 @@ func install(root string, o Options, hosts []string, only map[string]bool) (Resu
 		r.Wired = append(r.Wired, h)
 		switch h {
 		case Claude:
-			r.step(claudeMD, func() (Change, error) { return importGuide(root) })
+			r.step(claudeMD, func() (Change, error) { return importGuide(r.w, root) })
 			r.step(mcpJSON, func() (Change, error) {
-				return mergeJSON(root, mcpJSON, func(o *object) error { return putServer(o, "mcpServers", stdioServer()) })
+				return mergeJSON(r.w, root, mcpJSON, func(o *object) error { return putServer(o, "mcpServers", stdioServer()) })
 			})
 			r.step(claudeSettings, func() (Change, error) {
-				return mergeJSON(root, claudeSettings, func(o *object) error { return claudeWire(o, hook) })
+				return mergeJSON(r.w, root, claudeSettings, func(o *object) error { return claudeWire(o, hook) })
 			})
 		case Cursor:
 			r.step(cursorMCP, func() (Change, error) {
-				return mergeJSON(root, cursorMCP, func(o *object) error { return putServer(o, "mcpServers", stdioServer()) })
+				return mergeJSON(r.w, root, cursorMCP, func(o *object) error { return putServer(o, "mcpServers", stdioServer()) })
 			})
-			r.step(cursorRulesF, func() (Change, error) { return owned(root, cursorRulesF, cursorRules(o.Caps)) })
+			r.step(cursorRulesF, func() (Change, error) { return owned(r.w, root, cursorRulesF, cursorRules(o.Caps)) })
 		case VSCode:
 			r.step(vscodeMCP, func() (Change, error) {
-				return mergeJSON(root, vscodeMCP, func(o *object) error {
+				return mergeJSON(r.w, root, vscodeMCP, func(o *object) error {
 					return putServer(o, "servers", obj("type", "stdio", "command", "jk", "args", strs("mcp")))
 				})
 			})
 		case Gemini:
 			linked := sameFile(root, geminiMD, GuideFile)
 			r.step(geminiSettings, func() (Change, error) {
-				return mergeJSON(root, geminiSettings, func(o *object) error { return geminiWire(o, linked) })
+				return mergeJSON(r.w, root, geminiSettings, func(o *object) error { return geminiWire(o, linked) })
 			})
 		case OpenCode:
 			file := opencodeFile(root)
-			r.step(file, func() (Change, error) { return mergeJSON(root, file, opencodeWire) })
+			r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeWire) })
 		case Agy:
-			r.step(agyRulesF, func() (Change, error) { return owned(root, agyRulesF, agyRules(o.Caps)) })
+			r.step(agyRulesF, func() (Change, error) { return owned(r.w, root, agyRulesF, agyRules(o.Caps)) })
 		default:
 			installHost(&r, root, h, o)
 		}
@@ -353,13 +430,13 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	r.step(claudeMD, func() (Change, error) { return dropImport(root) })
 	for _, f := range []struct{ file, table string }{{mcpJSON, "mcpServers"}, {cursorMCP, "mcpServers"}, {vscodeMCP, "servers"}} {
 		r.step(f.file, func() (Change, error) {
-			return mergeJSON(root, f.file, func(o *object) error { return dropKey(o, f.table, Server) })
+			return mergeJSON(r.w, root, f.file, func(o *object) error { return dropKey(o, f.table, Server) })
 		})
 	}
-	r.step(claudeSettings, func() (Change, error) { return mergeJSON(root, claudeSettings, claudeUnwire) })
-	r.step(geminiSettings, func() (Change, error) { return mergeJSON(root, geminiSettings, geminiUnwire) })
+	r.step(claudeSettings, func() (Change, error) { return mergeJSON(r.w, root, claudeSettings, claudeUnwire) })
+	r.step(geminiSettings, func() (Change, error) { return mergeJSON(r.w, root, geminiSettings, geminiUnwire) })
 	file := opencodeFile(root)
-	r.step(file, func() (Change, error) { return mergeJSON(root, file, opencodeUnwire) })
+	r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeUnwire) })
 	for _, f := range []struct{ file, text string }{{cursorRulesF, cursorRules(caps)}, {agyRulesF, agyRules(caps)}} {
 		r.step(f.file, func() (Change, error) { return dropOwned(root, f.file, f.text) })
 	}
@@ -403,13 +480,14 @@ func opencodeFile(root string) string {
 	return opencodeJSON
 }
 
-// putServer registers jk's server under table unless the file already names one called jk.
+// putServer registers jk's server under table, or brings an entry called jk that differs (an
+// earlier jk's arguments) to this one: the key is jk's own.
 func putServer(o *object, table string, server *object) error {
 	t, err := o.child(table)
 	if err != nil {
 		return err
 	}
-	if _, ok := t.get(Server); !ok {
+	if held, ok := t.get(Server); !ok || string(compact(held)) != string(compact(server)) {
 		t.set(Server, server)
 	}
 	return nil
@@ -428,22 +506,12 @@ func claudeWire(o *object, hook string) error {
 	if err != nil {
 		return fmt.Errorf("permissions.%w", err)
 	}
-	for _, a := range append([]any{"mcp__jk"}, bashRules(AllowedVerbs)...) {
-		if !slices.Contains(allow, a) {
-			allow = append(allow, a)
-		}
-	}
-	perms.set("allow", allow)
+	perms.set("allow", addInOrder(allow, append([]any{"mcp__jk"}, bashRules(AllowedVerbs)...)))
 	ask, err := perms.list("ask")
 	if err != nil {
 		return fmt.Errorf("permissions.%w", err)
 	}
-	for _, a := range bashRules(AskVerbs) {
-		if !slices.Contains(ask, a) {
-			ask = append(ask, a)
-		}
-	}
-	perms.set("ask", ask)
+	perms.set("ask", addInOrder(ask, bashRules(AskVerbs)))
 	enabled, err := o.list("enabledMcpjsonServers")
 	if err != nil {
 		return err
@@ -453,6 +521,26 @@ func claudeWire(o *object, hook string) error {
 	}
 	o.set("enabledMcpjsonServers", enabled)
 	return putHook(o, "Bash", hook)
+}
+
+// addInOrder is list with each of want it lacks added right after the nearest one before it in
+// want that list holds (at the end when none is): a rule a person took out comes back where jk
+// writes it, one line in the file's diff.
+func addInOrder(list, want []any) []any {
+	for i, w := range want {
+		if slices.Contains(list, w) {
+			continue
+		}
+		at := len(list)
+		for j := i - 1; j >= 0; j-- {
+			if k := slices.Index(list, want[j]); k >= 0 {
+				at = k + 1
+				break
+			}
+		}
+		list = slices.Insert(list, at, w)
+	}
+	return list
 }
 
 func isJKHook(cmd string) bool {
@@ -580,7 +668,7 @@ func dropKey(o *object, table, key string) error {
 
 // mergeJSON applies edit to the JSON object in root/rel (an empty one when the file is missing)
 // and writes it back only when that changed something; a file whose object ends empty goes.
-func mergeJSON(root, rel string, edit func(*object) error) (Change, error) {
+func mergeJSON(w writer, root, rel string, edit func(*object) error) (Change, error) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	data, err := os.ReadFile(path)
 	missing := errors.Is(err, os.ErrNotExist)
@@ -602,18 +690,18 @@ func mergeJSON(root, rel string, edit func(*object) error) (Change, error) {
 		if missing {
 			return Unchanged, nil
 		}
-		return dropFile(path, "{}\n")
+		return dropFile(w, path, "{}\n")
 	}
 	change := Updated
 	if missing {
 		change = Created
 	}
-	return change, writeFile(path, string(pretty(o)))
+	return change, w.write(path, string(pretty(o, layoutOf(data))))
 }
 
 // owned writes a file that is jk's alone whenever its text differs.
 // One the project made a symlink is the project's: writing through would replace its target's text.
-func owned(root, rel, text string) (Change, error) {
+func owned(w writer, root, rel, text string) (Change, error) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	if isSymlink(path) {
 		return "", errors.New("it is a symlink, and jk keeps its rules in a file of its own")
@@ -628,7 +716,7 @@ func owned(root, rel, text string) (Change, error) {
 	} else if err != nil {
 		return "", err
 	}
-	return change, writeFile(path, text)
+	return change, w.write(path, text)
 }
 
 // dropOwned deletes an owned file that still holds jk's text; an edited one is the project's.
@@ -646,14 +734,14 @@ const importLine = "@" + GuideFile
 // importGuide makes CLAUDE.md import AGENTS.md: a new file holds only the import; an existing one
 // gains it once, at its end, in its own line endings.
 // A CLAUDE.md that is AGENTS.md (a symlink either way) already reads the guide.
-func importGuide(root string) (Change, error) {
+func importGuide(w writer, root string) (Change, error) {
 	path := filepath.Join(root, claudeMD)
 	if sameFile(root, claudeMD, GuideFile) {
 		return Unchanged, nil
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Created, writeFile(path, importLine+"\n")
+		return Created, w.write(path, importLine+"\n")
 	}
 	if err != nil {
 		return "", err
@@ -669,7 +757,7 @@ func importGuide(root string) (Change, error) {
 	if text == "" || strings.HasSuffix(text, nl) {
 		sep = ""
 	}
-	return Updated, writeFile(path, text+sep+importLine+nl)
+	return Updated, w.write(path, text+sep+importLine+nl)
 }
 
 // dropImport takes the import line out of CLAUDE.md; a file left empty goes.
@@ -691,7 +779,7 @@ func dropImport(root string) (Change, error) {
 	}
 	out := strings.Join(kept, nl)
 	if strings.TrimSpace(out) == "" {
-		return dropFile(path, "")
+		return dropFile(writer{}, path, "")
 	}
 	for strings.HasSuffix(out, nl+nl) {
 		out = strings.TrimSuffix(out, nl)

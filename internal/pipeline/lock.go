@@ -91,17 +91,26 @@ func (ls *lockState) mayWrite() bool { return ls.frozen == "" || ls.explicit }
 // no lock is made to carry it (docs/design/project-form.md).
 func (ls *lockState) wiringAlone() bool { return !ls.exists && !ls.owned }
 
-// wiringNote is the info line of a job that may not write (frozen) in a root whose wiring is its
-// only record (wiringAlone) and is of an older form, or "": it runs from it as it is.
-func (ls *lockState) wiringNote(root string) string {
-	if !ls.wiringAlone() || ls.mayWrite() {
-		return ""
+// wiringNote is what a job that may not write (frozen) says of an older wiring it leaves (a
+// well-formed marker of an older form, read where the lock does not vouch for it), "" for
+// nothing. With the off switch (not CI) it is a notice naming jk agents, the one case where a
+// person brings the wiring current by hand; in CI, where the wiring is a root's only record
+// (wiringAlone), an info fact (in a root with a lock, the lock's absentNote says it).
+func (ls *lockState) wiringNote(root string) (msg string, notice bool) {
+	if ls.mayWrite() || !ls.wiringAlone() && !ls.needsForm() {
+		return "", false
 	}
-	form, wired := agents.ReadGuideForm(root)
-	if !wired || form >= release.Form {
-		return ""
+	m := agents.ReadMarker(root)
+	if !m.Older() {
+		return "", false
 	}
-	return fmt.Sprintf("%s is at form %d; jk reads it as it is and writes nothing by itself here: %s", agents.GuideFile, form, ls.frozen)
+	if !release.CICause(ls.frozen) {
+		return fmt.Sprintf("%s is at form %d and %s: jk agents brings the wiring to form %d", agents.GuideFile, m.Form, ls.frozen, release.Form), true
+	}
+	if !ls.wiringAlone() {
+		return "", false
+	}
+	return fmt.Sprintf("%s is at form %d; jk reads it as it is and writes nothing by itself here: %s", agents.GuideFile, m.Form, ls.frozen), false
 }
 
 // absentNote is the info line of a job that may not write (frozen) and runs from a record not at
@@ -140,7 +149,7 @@ type formRefusal string
 func (e formRefusal) Error() string { return string(e) }
 
 // readLockState reads the workspace's lock for a job; frozen is why it may not write the project's
-// files by itself (Pipeline.formFrozen; "" when it may).
+// files by itself (Pipeline.FormFrozen; "" when it may).
 func readLockState(home string, w *workspace.Workspace, freshen bool, frozen string) (*lockState, map[string]json.RawMessage, map[string]string) {
 	ls := &lockState{home: home, file: filepath.Join(w.Root, workspace.LockName), inputs: w.LockInputs(), packMembers: map[string][]string{},
 		frozen: frozen}
@@ -177,10 +186,10 @@ func readLockState(home string, w *workspace.Workspace, freshen bool, frozen str
 	return ls, locks, modes
 }
 
-// formFrozen is why a job whose client environment is env may not write the project's files by
+// FormFrozen is why a job whose client environment is env may not write the project's files by
 // itself, "" when it may: the one reading of the off switch and CI (release.UpdatesOff) over env,
 // then jkd's environment, and the jk home's config.toml.
-func (p *Pipeline) formFrozen(env map[string]string) string {
+func (p *Pipeline) FormFrozen(env map[string]string) string {
 	why, _ := release.UpdatesOff(p.cfg.Home, func(k string) (string, bool) {
 		if v, ok := env[k]; ok {
 			return v, true
@@ -268,8 +277,8 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 		return false, nil
 	}
 	srcs, srcsMoved := ls.sourcePins(plan)
-	if len(plan.Locks) == 0 && !srcsMoved && !stamp {
-		return false, nil
+	if len(plan.Locks) == 0 && !srcsMoved && (!stamp || ls.wiringAlone()) {
+		return false, nil // nothing to lock; where no jk.toml asks for a lock, the form makes none
 	}
 	if ls.foreign != nil && !ls.replace {
 		return false, nil // left as it is; the job's warning said so (brokenWarning)

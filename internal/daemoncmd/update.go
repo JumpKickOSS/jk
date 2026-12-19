@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -116,11 +115,11 @@ func (u *updates) switchOff() (string, bool) {
 	ok, why, ci := autoUpdate(u.home, u.lookup)
 	if ok {
 		if u.startedOff != "" {
-			return "started by a client with " + u.startedOff, strings.HasPrefix(u.startedOff, "CI=")
+			return "started by a client with " + u.startedOff, release.CICause(u.startedOff)
 		}
 		if d := u.daemon.Load(); d != nil {
 			if held := d.UpdatesHeldBy(); held != "" {
-				return "a connected client has " + held, strings.HasPrefix(held, "CI=")
+				return "a connected client has " + held, release.CICause(held)
 			}
 		}
 		return "", false

@@ -267,6 +267,9 @@ func TestLockStateForm(t *testing.T) {
 	thisGuide := "# notes\n\n" + agents.Begin + "\nx\n" + agents.End + "\n"
 	newerGuide := "# notes\n\n" + agents.BeginAt(release.Form+1) + "\nx\n" + agents.End + "\n"
 	unmarked := "# notes\n\nx\n"
+	twoBegins := olderGuide + agents.BeginPrefix + " -->\n"
+	fenced := "# notes\n\n```\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n```\n"
+	badForm := "# notes\n\n" + agents.BeginPrefix + " form=abc -->\nx\n" + agents.End + "\n"
 	ci := map[string]string{"CI": "true"}
 	off := map[string]string{"JK_AUTO_UPDATE": "0"}
 	type formCase struct {
@@ -279,6 +282,9 @@ func TestLockStateForm(t *testing.T) {
 		guide    string // AGENTS.md
 		rewire   error  // what the wiring's regeneration fails with
 		alone    bool   // the wiring is regenerated with no lock beside it
+		offNote  bool   // the note is the off switch's notice naming jk agents
+		notNote  string // what no note may say
+		fact     string // the info fact the job says of a wiring it leaves
 		wrote    bool   // the lock was written
 		stamped  bool   // at this jk's form
 		notice   string // the form notice names
@@ -308,17 +314,27 @@ func TestLockStateForm(t *testing.T) {
 		{name: "the wiring moves with the lock", content: none, owned: true, guide: olderGuide, wrote: true, stamped: true, notice: "rewrote jk-lock.toml, AGENTS.md for"},
 		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New("AGENTS.md cannot be written (permission denied)"),
 			warning: "AGENTS.md cannot be written (permission denied): the form stays"},
-		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: ci, note: "names no form"},
+		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: ci, note: "names no form", notNote: agents.GuideFile},
+		{name: "with updates off the wiring stays, and jk agents is named", content: none, owned: true, guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
+		{name: "a lock of this form vouches: an older marker beside it is not read", content: this, owned: true, guide: olderGuide},
+		{name: "with updates off a lock of this form vouches too: no notice of the marker", content: this, owned: true, guide: olderGuide, env: off},
+		{name: "no lock, jk.toml, on CI: the lock's note alone", owned: true, guide: olderGuide, env: ci, note: "is missing", notNote: agents.GuideFile},
 		// A root with no lock and no jk.toml (a go.mod or a package.json alone): the marker is the
 		// record, and an older wiring moves alone; no lock is made to carry the form.
 		{name: "no lock, no jk.toml: an older wiring moves alone", guide: olderGuide, alone: true, notice: "rewrote AGENTS.md for"},
 		{name: "no lock, no jk.toml: a wiring that cannot be written stays", guide: olderGuide, rewire: errors.New("AGENTS.md cannot be written (permission denied)"),
 			warning: "AGENTS.md cannot be written (permission denied): the form stays"},
 		{name: "no lock, no jk.toml: on CI the wiring stays", guide: olderGuide, env: ci, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
-		{name: "no lock, no jk.toml: with updates off the wiring stays", guide: olderGuide, env: off, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: auto-update is off (JK_AUTO_UPDATE)"},
+		{name: "no lock, no jk.toml: with updates off the wiring stays, and jk agents is named", guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
+		{name: "no lock, no jk.toml: CI with the off switch is the switch's", guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "jk agents brings", offNote: true},
+		{name: "no lock, no jk.toml: another CI's variable freezes too", guide: olderGuide, env: map[string]string{"TF_BUILD": "True"}, note: "writes nothing by itself here: TF_BUILD=True"},
+		{name: "no lock, no jk.toml: a wiring of this form on CI says nothing", guide: thisGuide, env: ci},
+		{name: "no lock, no jk.toml: two begin markers are left, a fact", guide: twoBegins, fact: "holds 2 <!-- BEGIN:jumpkick --> and 1"},
+		{name: "no lock, no jk.toml: a marker quoted in a code block is left, a fact", guide: fenced, fact: "quotes jk's marker at line 4"},
+		{name: "no lock, no jk.toml: a form that is not a number is left, a fact", guide: badForm, fact: `names form "abc"`},
+		{name: "no lock, no jk.toml: a newer wiring is left, a fact", guide: newerGuide, fact: "newer than this jk's"},
 		{name: "no lock, no jk.toml: jk lock moves the wiring on CI", guide: olderGuide, env: ci, explicit: true, alone: true, notice: "rewrote AGENTS.md for"},
 		{name: "no lock, no jk.toml: a wiring of this form stays", guide: thisGuide},
-		{name: "no lock, no jk.toml: a newer wiring is left alone", guide: newerGuide},
 		{name: "no lock, no jk.toml: a newer wiring is left alone on CI, unsaid", guide: newerGuide, env: ci},
 		{name: "no lock, no jk.toml: markers taken out are no wiring", guide: unmarked},
 	}
@@ -337,12 +353,12 @@ func TestLockStateForm(t *testing.T) {
 			}
 			p := &Pipeline{cfg: Config{Version: "test"}}
 			var rewired []string
-			p.SetRewire(func(_ context.Context, root string) ([]string, error) {
+			p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
 				rewired = append(rewired, root)
 				if c.rewire != nil {
-					return nil, c.rewire
+					return nil, nil, c.rewire
 				}
-				return []string{agents.GuideFile}, nil
+				return []string{agents.GuideFile}, nil, nil
 			})
 			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
 			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen}
@@ -357,8 +373,12 @@ func TestLockStateForm(t *testing.T) {
 			if err != nil {
 				t.Fatalf("refused: %v", err)
 			}
-			if n := ls.absentNote() + ls.wiringNote(dir); c.note == "" && n != "" || !strings.Contains(n, c.note) {
+			wn, notice := ls.wiringNote(dir)
+			if n := ls.absentNote() + wn; c.note == "" && n != "" || !strings.Contains(n, c.note) || c.notNote != "" && strings.Contains(n, c.notNote) {
 				t.Fatalf("note %q, want %q", n, c.note)
+			}
+			if notice != c.offNote {
+				t.Errorf("the wiring's note is a notice: %v, want %v", notice, c.offNote)
 			}
 			var diags []protocol.Diagnostic
 			first := false
@@ -366,14 +386,19 @@ func TestLockStateForm(t *testing.T) {
 			if wrote != c.wrote {
 				t.Fatalf("wrote %v, want %v (%v)", wrote, c.wrote, diags)
 			}
-			var notices, warnings []string
+			var notices, warnings, infos []string
 			for _, d := range diags {
 				switch d.Severity {
 				case protocol.SeverityNotice:
 					notices = append(notices, d.Message)
 				case protocol.SeverityWarning:
 					warnings = append(warnings, d.Message)
+				case protocol.SeverityInfo:
+					infos = append(infos, d.Message)
 				}
+			}
+			if c.fact == "" && len(infos) > 0 || c.fact != "" && (len(infos) != 1 || !strings.Contains(infos[0], c.fact) || strings.Contains(infos[0], "AGENTS.md: AGENTS.md")) {
+				t.Errorf("facts %q, want one saying %q", infos, c.fact)
 			}
 			if c.notice == "" && len(notices) > 0 || c.notice != "" && (len(notices) != 1 || !strings.Contains(notices[0], c.notice)) {
 				t.Errorf("notices %q, want one saying %q", notices, c.notice)
@@ -422,5 +447,50 @@ func TestRewireFailedFitsAHint(t *testing.T) {
 	msg := rewireFailed(errors.New("AGENTS.md cannot be written (permission denied)"))
 	if !tui.HintFits(msg) {
 		t.Errorf("%q is wider than a hint", msg)
+	}
+}
+
+// An IDE sync (settleLock without move) never regenerates the wiring, with or without a lock.
+func TestSettleLockWithoutMoveLeavesTheWiring(t *testing.T) {
+	for _, owned := range []bool{false, true} {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
+		p := &Pipeline{cfg: Config{Version: "test"}}
+		p.SetRewire(func(context.Context, string) ([]string, []string, error) {
+			t.Errorf("owned %v: rewired", owned)
+			return nil, nil, nil
+		})
+		ls := &lockState{file: filepath.Join(dir, workspace.LockName), owned: owned}
+		ls.readFile()
+		p.settleLock(context.Background(), dir, ls, &pack.Plan{}, false, func(d protocol.Diagnostic) { t.Errorf("diagnostic %+v", d) }, func() {})
+	}
+}
+
+// A root with no jk.toml whose pack locks something (a native project alone) gets its first lock at this
+// form in the job that regenerates its wiring: one job, one notice, no second move.
+func TestFirstPackLockWithoutJkTomlIsAtThisForm(t *testing.T) {
+	for _, wired := range []bool{false, true} {
+		dir := t.TempDir()
+		if wired {
+			writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
+		}
+		p := &Pipeline{cfg: Config{Version: "test"}}
+		p.SetRewire(func(context.Context, string) ([]string, []string, error) { return []string{agents.GuideFile}, nil, nil })
+		file := filepath.Join(dir, workspace.LockName)
+		ls := &lockState{file: file, inputs: map[string]string{"x": "in"}, packMembers: map[string][]string{}}
+		ls.readFile()
+		var notices []string
+		wrote := p.settleLock(context.Background(), dir, ls, &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}, true,
+			func(d protocol.Diagnostic) {
+				if d.Severity == protocol.SeverityNotice {
+					notices = append(notices, d.Message)
+				}
+			}, func() {})
+		if form, _, _ := workspace.ReadForm(file); !wrote || form != release.Form {
+			t.Errorf("wired %v: wrote %v at form %d", wired, wrote, form)
+		}
+		if want := map[bool]int{false: 0, true: 1}[wired]; len(notices) != want {
+			t.Errorf("wired %v: notices %q", wired, notices)
+		}
 	}
 }

@@ -16,7 +16,7 @@ import (
 // older than any this jk (version) reads as it is (ReadsSince): it would have to regenerate it.
 func FrozenRefusal(file string, form int, why, version string) string {
 	remedy := fmt.Sprintf("Run jk lock with jk %s (it writes here too), or turn updates on, and commit what it rewrites", version)
-	if strings.HasPrefix(why, ciWhy) {
+	if CICause(why) {
 		remedy = fmt.Sprintf("Run jk lock with jk %s on a developer's machine and commit what it rewrites", version)
 	}
 	return fmt.Sprintf("%s is at form %d, older than any this jk (%s) reads as it is (form %d on), and jk writes no project file by itself here: %s. %s",
@@ -30,13 +30,25 @@ func NewerRefusal(file string, form int, version string) string {
 		file, form, version, Form)
 }
 
+// AgentsNewerRefusal is jk agents' refusal of a wiring a newer jk wrote: file (a project's
+// AGENTS.md or lock, or the home's agents.json) at form, newer than this jk (version) reads. call
+// is the command asked (jk agents, with -R or -g); root, for a project, where it is run again so
+// that jk updates itself first (the client's check reads the project it runs in, -C included).
+func AgentsNewerRefusal(file string, form int, version, root, call string) string {
+	remedy := "update jk (jk self update) and run " + call + " again"
+	if root != "" {
+		remedy = "run jk -C " + root + strings.TrimPrefix(call, "jk") + ", which updates jk first"
+	}
+	return fmt.Sprintf("%s is at form %d and this jk (%s) reads form %d at most: %s", file, form, version, Form, remedy)
+}
+
 // NewerFrozen is the error of a form newer than this jk's (version) reads where jk does not update
 // itself (why: UpdatesOff's answer, "offline (…)", or why this jk may not update its home), each
 // cause with its own remedy.
 func NewerFrozen(file string, form int, version, why string) string {
 	var remedy string
 	switch {
-	case strings.HasPrefix(why, ciWhy):
+	case CICause(why):
 		// Reached only by a jk that cannot choose a release here (not installed in its home).
 		remedy = fmt.Sprintf("Install jk in the pipeline with its installer, which then runs the release that reads form %d, or pin a jk that reads it", form)
 	case strings.HasPrefix(why, "auto-update is off"):

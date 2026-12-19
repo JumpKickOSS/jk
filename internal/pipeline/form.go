@@ -27,8 +27,9 @@ func formNotice(version string, files []string) protocol.Diagnostic {
 }
 
 // Rewire regenerates the agent wiring of root (agents.Regenerate, with the texts jkd's tool set
-// and packs write), and is the files it rewrote, relative to root, slash-separated.
-type Rewire func(ctx context.Context, root string) ([]string, error)
+// and packs write): the files it rewrote, relative to root, slash-separated, and the facts of what
+// it left on purpose (agents.Result.Facts), which a job says at info level.
+type Rewire func(ctx context.Context, root string) (files, facts []string, err error)
 
 // SetRewire installs the wiring's regeneration, which jkd's front serves (the agent texts are its
 // tool set's). A job that needs it before the front installed it waits for it (rewireWait).
@@ -45,12 +46,21 @@ func (p *Pipeline) SetRewire(r Rewire) {
 // rewireWait bounds how long a job waits for the front to install Rewire.
 const rewireWait = 30 * time.Second
 
-// rewireAt regenerates root's wiring when it is of an older form than this jk's, and is the files
-// it rewrote; nothing for a root with no wiring of jk's, or one of this form. It waits for the
-// front's Rewire (a job can arrive before the front started); none in time is an error.
-func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, error) {
-	if form, wired := agents.ReadGuideForm(root); !wired || form >= release.Form {
-		return nil, nil
+// rewireAt regenerates root's wiring when it is a well-formed one of an older form than this
+// jk's (agents.Marker.Older), and is the files it rewrote and the facts of what it left; nothing
+// for a root with no wiring of jk's, or one of this form. Markers that are not one pair, a form it
+// does not read, or a newer one are left, each a fact. It waits for the front's Rewire (a job can
+// arrive before the front started); none in time is an error.
+func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, []string, error) {
+	switch m := agents.ReadMarker(root); {
+	case !m.Wired:
+		return nil, nil, nil
+	case m.Fault != "":
+		return nil, []string{m.Fault}, nil
+	case m.Form > release.Form:
+		return nil, []string{agents.NewerFact(m.Form)}, nil
+	case !m.Older():
+		return nil, nil, nil
 	}
 	p.mu.Lock()
 	rw := p.rewire
@@ -65,9 +75,9 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, error) 
 		select {
 		case <-set:
 		case <-t.C:
-			return nil, fmt.Errorf("the agent wiring's regeneration is not served by this jkd")
+			return nil, nil, fmt.Errorf("the agent wiring's regeneration is not served by this jkd")
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		p.mu.Lock()
 		rw = p.rewire
@@ -89,16 +99,21 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	move = move && ls.needsForm() && ls.mayWrite()
 	var wiring []string
 	if move || alone {
-		files, err := p.rewireAt(ctx, root)
+		files, facts, err := p.rewireAt(ctx, root)
+		for _, f := range facts {
+			diag(protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: FormCode, Message: f})
+		}
 		if err != nil {
 			diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: FormCode,
 				Message: rewireFailed(err)})
-			move = false
+			move, alone = false, false
 		}
 		wiring = files
 	}
 	regenerated := move && ls.exists
-	wrote, err := ls.write(plan, move)
+	// A first lock a pack wrote where no jk.toml asks for one (a native project alone) is written at this
+	// form in the same job: one job, one notice, never a lock without its form line to move next.
+	wrote, err := ls.write(plan, move || alone)
 	if err != nil {
 		diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
 	}

@@ -6,13 +6,9 @@ import (
 	"jumpkick.build/jk/internal/workspace"
 )
 
-// ciWhy begins UpdatesOff's answer when CI is the cause: the remedies of a form refusal differ by
-// cause.
-const ciWhy = "CI="
-
 // UpdatesOff is why jk may not update itself, "" when it may: the machine's off switch
 // (JK_AUTO_UPDATE, [config] auto-update in home's config.toml: "auto-update is off (<where>)"),
-// else CI set (CISet: "CI=<value>", ci true: a CI runs the release its project's form chooses,
+// else CI set (CISet: "<NAME>=<value>", ci true: a CI runs the release its project's form chooses,
 // SelectForForm, and never moves the home's current version). A
 // config.toml that does not load is its error. The one reading of the switch: the background
 // update's (docs/design/release.md, "Updates without asking"), and the project form's, where it
@@ -26,8 +22,8 @@ func UpdatesOff(home string, lookup func(string) (string, bool)) (why string, ci
 		s, _ := cfg.Lookup("auto-update")
 		return "auto-update is off (" + SettingSource(s) + ")", false
 	}
-	if v, ci := CISet(func(k string) string { v, _ := lookup(k); return v }); ci {
-		return ciWhy + v, true
+	if cause, ci := CISet(func(k string) string { v, _ := lookup(k); return v }); ci {
+		return cause, true
 	}
 	return "", false
 }

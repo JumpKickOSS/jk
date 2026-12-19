@@ -2,7 +2,6 @@ package front
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -149,10 +148,8 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	rec, recErr := a.record()
-	if !p.Remove {
-		if why := a.newerWiring(root, p.Global, rec, a.f.cfg.Daemon.Version()); why != "" {
-			return protocol.AgentsSetupResult{}, tools.Invalid(why)
-		}
+	if why := a.newerWiring(root, p.Global, p.Remove, rec, a.f.cfg.Daemon.Version()); why != "" {
+		return protocol.AgentsSetupResult{}, tools.Invalid(why)
 	}
 	var r agents.Result
 	var err error
@@ -182,21 +179,25 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 
 // newerWiring is why jk agents may not write root's wiring, "": a newer jk wrote what is there (an
 // AGENTS.md marker or a lock of a form newer than this jk's; for the home's user-level wiring, the
-// record's form), and an older jk never rewrites a newer form (docs/design/project-form.md).
-// Taking it out (jk agents -R) is not a rewrite and stays allowed.
-func (a *agentsService) newerWiring(root string, global bool, rec agents.Record, version string) string {
+// record's form), and an older jk never writes over a newer form (docs/design/project-form.md).
+// Taking it out (-R) is refused too: this jk knows only the files its own form wrote, and would
+// leave the rest. The refusal names the call that updates jk first, wherever it was run from.
+func (a *agentsService) newerWiring(root string, global, remove bool, rec agents.Record, version string) string {
+	flag := ""
+	if remove {
+		flag = " -R"
+	}
 	if global {
 		if rec.Form > release.Form {
-			return fmt.Sprintf("%s is at form %d and this jk (%s) writes form %d at most: run jk agents -g with the jk installed in this home",
-				filepath.Join(a.f.cfg.Home, agents.RecordFile), rec.Form, version, release.Form)
+			return release.AgentsNewerRefusal(filepath.Join(a.f.cfg.Home, agents.RecordFile), rec.Form, version, "", "jk agents -g"+flag)
 		}
 		return ""
 	}
 	if form, wired := agents.ReadGuideForm(root); wired && form > release.Form {
-		return release.NewerRefusal(agents.GuideFile, form, version)
+		return release.AgentsNewerRefusal(agents.GuideFile, form, version, root, "jk agents"+flag)
 	}
 	if form, ok, _ := workspace.ReadForm(filepath.Join(root, workspace.LockName)); ok && form > release.Form {
-		return release.NewerRefusal(workspace.LockName, form, version)
+		return release.AgentsNewerRefusal(workspace.LockName, form, version, root, "jk agents"+flag)
 	}
 	return ""
 }
@@ -252,8 +253,8 @@ func (a *agentsService) homeForm() {
 }
 
 // rewire is pipeline.Rewire: root's wiring regenerated in this jk's form (agents.Regenerate), only
-// what is jk's already.
-func (a *agentsService) rewire(_ context.Context, dir string) ([]string, error) {
+// what is jk's already, and the facts of what it left.
+func (a *agentsService) rewire(_ context.Context, dir string) ([]string, []string, error) {
 	root, used := a.root(dir)
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -262,7 +263,7 @@ func (a *agentsService) rewire(_ context.Context, dir string) ([]string, error) 
 	for _, c := range r.Changes {
 		files = append(files, c.File)
 	}
-	return files, err
+	return files, r.Facts, err
 }
 
 func (a *agentsService) saveRecord(r agents.Record) error {
@@ -279,14 +280,28 @@ func (a *agentsService) AgentsSkill(_ context.Context, p protocol.AgentsSkillPar
 	return out, nil
 }
 
+// formFrozen is a pipeline that says why a job of a client environment may not write the
+// project's files by itself (internal/pipeline FormFrozen: CI, the off switch), "" when it may.
+type formFrozen interface {
+	FormFrozen(env map[string]string) string
+}
+
 // refresh rewrites jk's section of the workspace's AGENTS.md after a build job, where the file
 // has one (as the earlier client did after every build), so it follows the tools and packs. The
-// packs come from the workspace itself: no pack host is asked. It ends with one line in jkd's log,
-// whatever it did (RefreshEnded), so a reader can tell the refresh after a job is over.
-func (a *agentsService) refresh(job int64, dir string) {
+// packs come from the workspace itself: no pack host is asked. It is an implicit write, so where
+// the job's environment freezes the project (CI, the off switch: env, the job's client's) it
+// writes nothing. It ends with one line in jkd's log, whatever it did (RefreshEnded), so a reader
+// can tell the refresh after a job is over.
+func (a *agentsService) refresh(job int64, dir string, env map[string]string) {
 	mp, ok := a.f.cfg.Pipeline.(memberPacks)
 	if !ok || a.f.cfg.Pipeline == nil {
 		return
+	}
+	if ff, ok := a.f.cfg.Pipeline.(formFrozen); ok {
+		if why := ff.FormFrozen(env); why != "" {
+			a.f.log.Info(RefreshEnded, "job", job, "dir", dir, "result", "frozen: "+why)
+			return
+		}
 	}
 	a.mu.Lock() // one writer of a root's wiring at a time: a job's regeneration, jk agents
 	result, root := a.refreshGuide(mp, dir)

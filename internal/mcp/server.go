@@ -53,6 +53,10 @@ type Options struct {
 	// OnWorkspace, when set, is told a session's workspace on the session's first tool call
 	// that has one (jkd marks the workspace graph-active). It runs on its own goroutine.
 	OnWorkspace func(root string)
+	// Postscript, when set, is asked after every tool's answer for the lines to end it with, given
+	// the call's directory and the answer's text: what a job the call ran did to the project that
+	// the agent must hear whichever tool ran it (jkd: the form notice, which the agent commits).
+	Postscript func(dir, text string) string
 }
 
 // Server is the MCP server: one method table behind two transports, an
@@ -553,6 +557,14 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 			return ErrorText(withNewline(e.Message)), nil
 		}
 		return ErrorText(withNewline(err.Error())), nil
+	}
+	if s.opt.Postscript != nil {
+		if ps := s.opt.Postscript(c.Dir(), res.Text); ps != "" {
+			if res.Text != "" && !strings.HasSuffix(res.Text, "\n") {
+				res.Text += "\n"
+			}
+			res.Text += ps
+		}
 	}
 	if len(res.Text) > s.opt.MaxTextBytes {
 		res.Text = cutText(res.Text, s.opt.MaxTextBytes)
