@@ -366,6 +366,10 @@ type wsState struct {
 	baseSum    uint32       // the checksum of snapshot, which a delta over it names
 	delta      string       // the delta over snapshot persisted with it, if any
 	merges     int          // overlays merged into a new snapshot on disk (tests)
+	merging    bool         // a merge runs (mergeLater): one at a time
+	mergeNext  *mergeReq    // the newest generation due a merge while one ran
+	mergeRuns  int          // merges started (tests)
+	starved    bool         // a merge was overtaken by a delta: the next write is whole
 	inFlight   flight       // persisting and warming goroutines running (tests)
 	warms      atomic.Int32 // query.Warm passes that computed (tests)
 	// searchReads and searchBuilds count the bases whose search index was read from beside the
@@ -437,6 +441,17 @@ func unitTier(unit string) graph.Tier {
 // load reads the table and snapshot of an earlier process, if any.
 func (st *wsState) load() {
 	st.loaded = true
+	// The table is read, its files mapped and the state set under st.pmu: a commit (a merge's,
+	// which runs on while the workspace is unloaded) landing between them removed the files read
+	// and left st.snapshot naming a deleted base, which the next delta was written over.
+	st.pmu.Lock()
+	st.loadLocked()
+	st.pmu.Unlock()
+	st.warmLater()
+}
+
+// loadLocked is load's reading. Caller holds st.mu and st.pmu.
+func (st *wsState) loadLocked() {
 	t0 := time.Now()
 	b, err := os.ReadFile(filepath.Join(st.dir, "table.json"))
 	if err != nil {
@@ -495,10 +510,8 @@ func (st *wsState) load() {
 	}
 	st.roots, st.filters, st.noBuildFiles, st.leftDirs = t.SourceRoots, t.SourceFilters, nil, nil
 	st.graph = g
-	st.warmLater()
 	st.gen = t.Gen
 	st.indexedAt, st.indexWall = t.IndexedAt, t.IndexWall
-	st.pmu.Lock()
 	st.persisted = t.Gen
 	if snap != "" {
 		st.snapshot, st.baseSum, st.delta = snap, sum, delta
@@ -506,7 +519,6 @@ func (st *wsState) load() {
 			st.snapshotAt = info.ModTime()
 		}
 	}
-	st.pmu.Unlock()
 }
 
 // hasGraph reports whether the workspace has a graph, in memory or on disk. Caller holds st.mu.
@@ -1215,8 +1227,8 @@ func (st *wsState) ensureLinker() []string {
 }
 
 // spill puts the linker's facts in a file under the workspace's state directory (the heap keeps
-// their indices; graph.Linker.SpillTo), and tells it the service merges and adopts its graphs. Files a crashed process left (where an open file cannot
-// be unnamed) are removed first; one a live linker holds cannot be.
+// their indices; graph.Linker.SpillTo), and tells it the service merges and adopts its graphs.
+// What a crashed process left is removed first (removeTorn).
 func (st *wsState) spill(l *graph.Linker) {
 	// Every graph a refresh publishes is written as a snapshot merged into its mapped base, and
 	// the linker adopts that as its base (persistLater): a compaction would build the same base a
@@ -1227,17 +1239,34 @@ func (st *wsState) spill(l *graph.Linker) {
 		st.svc.log.Warn("graph: linker facts stay in memory", "root", st.root, "err", err)
 		return
 	}
-	for _, pat := range []string{"spill-*.facts", "base-*.bin", ".segment-*.bin", ".base-*.tmp", ".search-*.tmp"} {
-		old, _ := filepath.Glob(filepath.Join(st.dir, pat))
-		for _, p := range old {
-			os.Remove(p)
-		}
-	}
+	st.removeTorn()
 	// A base built from nothing (a first index, or a linker that could not take the snapshot
 	// as its base) is built in segments on disk and merged there, not in the heap.
 	l.BuildOnDisk(st.dir)
 	if err := l.SpillTo(st.dir); err != nil {
 		st.svc.log.Warn("graph: linker facts stay in memory", "root", st.root, "err", err)
+	}
+}
+
+// removeTorn removes the files a crashed process left in the state directory (where an open
+// file cannot be unnamed; one a live linker holds cannot be): the linker's spill and segments,
+// and the temporary files of the snapshot, delta and search writes. Each of those is written
+// under st.pmu (write, writeSearch) or while st.merging (mergeOne), so with st.pmu held and no
+// merge running none is a live writer's. Caller holds st.mu.
+func (st *wsState) removeTorn() {
+	removeAll := func(pats ...string) {
+		for _, pat := range pats {
+			old, _ := filepath.Glob(filepath.Join(st.dir, pat))
+			for _, p := range old {
+				os.Remove(p)
+			}
+		}
+	}
+	removeAll("spill-*.facts", "base-*.bin", ".segment-*.bin", ".base-*.tmp")
+	st.pmu.Lock()
+	defer st.pmu.Unlock()
+	if !st.merging {
+		removeAll(".graph-*.tmp", ".delta-*.tmp", ".search-*.tmp")
 	}
 }
 
@@ -1621,18 +1650,63 @@ func (st *wsState) mergeDue(g *graph.Graph) bool {
 	return edges > max(mergeMin, baseEdges/mergeRatio)
 }
 
-// mergeLater writes g (generation gen, already persisted as a delta) as a new base snapshot,
-// merging its overlay into its mapped base section by section at the lowest CPU priority, then
-// commits the table naming it with no delta and adopts it: unless a newer generation was
-// persisted meanwhile (it decides for itself). Caller holds no lock; it runs on the persisting
-// goroutine.
+// mergeReq is a generation due a merge into a new base: its graph and its table.
+type mergeReq struct {
+	gen uint64
+	g   *graph.Graph
+	t   []byte
+}
+
+// mergeLater merges g (generation gen, already persisted as a delta) into a new base snapshot
+// (mergeOne), one merge at a time per workspace: while one runs, the newest generation due one
+// waits for the slot, and when the merge ends (committed or overtaken) that generation's starts,
+// unless a newer one was persisted meanwhile (its own persisting goroutine calls again). Edits
+// faster than a merge (an agent editing in a loop on a busy machine) so never run more than one
+// merge, a whole snapshot each, at once. Caller holds no lock; it runs on the persisting
+// goroutine, which runs the queued merges too (inFlight counts them).
+func (st *wsState) mergeLater(gen uint64, g *graph.Graph, t []byte) {
+	st.pmu.Lock()
+	if st.merging {
+		if st.mergeNext == nil || gen > st.mergeNext.gen {
+			st.mergeNext = &mergeReq{gen, g, t}
+		}
+		st.pmu.Unlock()
+		return
+	}
+	st.merging = true
+	st.pmu.Unlock()
+	for {
+		st.pmu.Lock()
+		st.mergeRuns++
+		st.pmu.Unlock()
+		st.mergeOne(gen, g, t)
+		st.pmu.Lock()
+		next := st.mergeNext
+		st.mergeNext = nil
+		if next == nil || next.gen != st.persisted {
+			st.merging = false
+			st.pmu.Unlock()
+			return
+		}
+		st.pmu.Unlock()
+		gen, g, t = next.gen, next.g, next.t
+	}
+}
+
+// mergeOne writes g (generation gen) as a new base snapshot, merging its overlay into its mapped
+// base section by section at the lowest CPU priority, then commits the table naming it with no
+// delta and adopts it: unless a newer generation was persisted meanwhile.
 //
 // The low-priority write holds no lock: st.pmu is taken by the next edit's write and by
 // onDisk, which every question's refresh, status and unload calls under st.mu. Held across a
 // merge on a thread at nice 19, it made them wait on that thread, which a busy machine starves
 // (beside 3 busy threads a CPU it gets ~0.5% of one): a question waited behind work that yields
 // to everything. Only the commit takes it, at the persisting goroutine's own priority.
-func (st *wsState) mergeLater(gen uint64, g *graph.Graph, t []byte) {
+//
+// A merge overtaken by a newer delta cannot commit (that delta names the old base), so a steady
+// stream of edits could overtake every merge while the delta grows: once one was, the next
+// write is a whole snapshot (write, st.starved), at its own priority, and lands.
+func (st *wsState) mergeOne(gen uint64, g *graph.Graph, t []byte) {
 	st.pmu.Lock()
 	due := st.persisted == gen
 	st.pmu.Unlock()
@@ -1649,7 +1723,8 @@ func (st *wsState) mergeLater(gen uint64, g *graph.Graph, t []byte) {
 	st.pmu.Lock()
 	if st.persisted != gen {
 		// A newer generation was committed while this one was written (its commit may have
-		// removed this file already): it decides for itself.
+		// removed this file already). Over the old base, it leaves the merge to the next write.
+		st.starved = st.delta != ""
 		st.pmu.Unlock()
 		os.Remove(snap)
 		return
@@ -1697,7 +1772,8 @@ func (st *wsState) write(gen uint64, g *graph.Graph, t []byte) (snap, delta stri
 		st.svc.log.Warn("graph: state directory", "err", err)
 		return "", "", false
 	}
-	if sum, has := g.BaseSum(); has && st.snapshot != "" && sum == st.baseSum {
+	// After a merge was overtaken (mergeOne), the overlay is written merged, whole.
+	if sum, has := g.BaseSum(); has && !st.starved && st.snapshot != "" && sum == st.baseSum {
 		if files, _ := g.Overlay(); files > 0 {
 			name := fmt.Sprintf("delta-%d.bin", gen)
 			delta = filepath.Join(st.dir, name)
@@ -1766,6 +1842,9 @@ func (st *wsState) commit(snap, delta string, t []byte) bool {
 				os.Remove(o)
 			}
 		}
+	}
+	if delta == "" {
+		st.starved = false
 	}
 	if snap != st.snapshot {
 		st.snapshot = snap

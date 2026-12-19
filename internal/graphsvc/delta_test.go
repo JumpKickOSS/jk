@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -303,75 +304,304 @@ func TestOneWarmPerContents(t *testing.T) {
 	waitPersisted(t, s)
 }
 
-// A merge's write, on its thread at the lowest priority, holds no lock the next edit or a
-// question needs: while it runs the state reads as on disk (onDisk, under every question's
-// st.mu), the next edit's delta is written and committed, and the merge, overtaken, commits
-// nothing and leaves no file behind. Held across the write, the persist lock made questions
-// wait on a thread a busy machine starves (a 3,000-file tree's merge held it 280 to 380 ms at a
-// load of 46 on 24 CPUs).
-func TestMergeWriteHoldsNoLock(t *testing.T) {
+// heldMerges holds every merge's write until the test lets it go, one at a time: entered names
+// each write as it starts. A write the test did not expect fails the test (none), never hangs
+// it: entered has room for every write a test could start, and stop lets every write go.
+type heldMerges struct {
+	entered chan string
+	tokens  chan struct{}
+	done    chan struct{}
+	once    sync.Once
+}
+
+// stop lets every held write go and no later one wait.
+func (h *heldMerges) stop() { h.once.Do(func() { close(h.done) }) }
+
+func holdMerges(t *testing.T) *heldMerges {
+	h := &heldMerges{entered: make(chan string, 64), tokens: make(chan struct{}), done: make(chan struct{})}
+	oldWrite := writeMerge
+	writeMerge = func(path string, g *graph.Graph) error {
+		select {
+		case h.entered <- path:
+		default:
+		}
+		select {
+		case <-h.tokens:
+		case <-h.done:
+		}
+		return oldWrite(path, g)
+	}
+	t.Cleanup(func() {
+		h.stop()
+		writeMerge = oldWrite
+	})
+	return h
+}
+
+// next is the next merge write to start.
+func (h *heldMerges) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case p := <-h.entered:
+		return p
+	case <-time.After(hungAfter):
+		t.Fatalf("no merge started in %v: hung%s", hungAfter, loadNote())
+		return ""
+	}
+}
+
+// release lets the oldest held write go.
+func (h *heldMerges) release(t *testing.T) {
+	t.Helper()
+	select {
+	case h.tokens <- struct{}{}:
+	case <-time.After(hungAfter):
+		t.Fatalf("no merge write held to release in %v%s", hungAfter, loadNote())
+	}
+}
+
+// none fails if a merge write started that the test did not read.
+func (h *heldMerges) none(t *testing.T) {
+	t.Helper()
+	select {
+	case p := <-h.entered:
+		t.Errorf("an unexpected merge started: %s", filepath.Base(p))
+	default:
+	}
+}
+
+// mergeRig is a 300-file tree whose merges are held, indexed and on disk.
+type mergeRig struct {
+	root, state string
+	s           *Service
+	held        *heldMerges
+	edits       int
+}
+
+func newMergeRig(t *testing.T) *mergeRig {
 	oldMin := mergeMin
 	mergeMin = 64
 	t.Cleanup(func() { mergeMin = oldMin })
-	entered, release := make(chan string, 1), make(chan struct{})
-	oldWrite := writeMerge
-	writeMerge = func(path string, g *graph.Graph) error {
-		entered <- path
-		<-release
-		return oldWrite(path, g)
-	}
-	t.Cleanup(func() { writeMerge = oldWrite })
-	root, state := t.TempDir(), t.TempDir()
-	writeTree(t, root, deltaTree(300))
-	s := newService(t, state, &fakeSource{root: root}, nil)
-	mustGraph(t, s, root)
-	waitWritten(t, s, root)
-	base := readTable(t, s, root).Snapshot
+	r := &mergeRig{root: t.TempDir(), state: t.TempDir(), held: holdMerges(t)}
+	writeTree(t, r.root, deltaTree(300))
+	r.s = newService(t, r.state, &fakeSource{root: r.root}, nil)
+	// After the service's Close in the order cleanups run, so before it: Close waits for the
+	// merges, which a failed test may have left held.
+	t.Cleanup(r.held.stop)
+	mustGraph(t, r.s, r.root)
+	waitWritten(t, r.s, r.root)
+	return r
+}
 
+func (r *mergeRig) st() *wsState { return wsOf(r.s, r.root) }
+
+// wide changes a third of the files: the delta written for it is due a merge.
+func (r *mergeRig) wide(t *testing.T) {
 	for i := 0; i < 300; i += 3 {
-		writeFile(t, root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\nfunc F%d() {\n\tK()\n}\n", i%7, i))
+		writeFile(t, r.root, fmt.Sprintf("p%d/f%04d.go", i%7, i), fmt.Sprintf("package p%d\n\nfunc F%d() {\n\tK()\n}\n", i%7, i))
 	}
-	mustGraph(t, s, root)
-	var merging string
-	select {
-	case merging = <-entered:
-	case <-time.After(hungAfter):
-		close(release)
-		t.Fatalf("no merge after a wide change in %v: hung%s", hungAfter, loadNote())
+	mustGraph(t, r.s, r.root)
+}
+
+// edit changes one file and waits for its generation on disk.
+func (r *mergeRig) edit(t *testing.T) {
+	r.edits++
+	writeFile(t, r.root, "p3/f0003.go", fmt.Sprintf("package p3\n\nfunc F3() {\n\tH%d()\n}\n\nfunc H%d() {}\n", r.edits, r.edits))
+	mustGraph(t, r.s, r.root)
+	waitOnDisk(t, r.s, r.root)
+}
+
+// counts are the merges started and committed.
+func (r *mergeRig) counts() (runs, merges int) {
+	st := r.st()
+	st.pmu.Lock()
+	defer st.pmu.Unlock()
+	return st.mergeRuns, st.merges
+}
+
+// table is the table on disk, every file it names present.
+func (r *mergeRig) table(t *testing.T) table {
+	t.Helper()
+	tb := readTable(t, r.s, r.root)
+	for _, f := range []string{tb.Snapshot, tb.Delta} {
+		if f == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(r.s.stateDirOf(r.root), f)); err != nil {
+			t.Errorf("the table names %s: %v", f, err)
+		}
 	}
-	st := wsOf(s, root)
+	return tb
+}
+
+// reopened closes the service and opens the state directory in a new one: what it reads from
+// disk answers as a fresh index of the tree does, from the snapshot the table names (no relink).
+func (r *mergeRig) reopened(t *testing.T) {
+	t.Helper()
+	r.table(t)
+	r.held.stop()
+	waitPersisted(t, r.s)
+	want := mustGraph(t, newService(t, t.TempDir(), &fakeSource{root: r.root}, nil), r.root).Graph
+	src := &fakeSource{root: r.root}
+	s2 := newService(t, r.state, src, nil)
+	if got := mustGraph(t, s2, r.root).Graph; !sameContents(got, want) {
+		t.Error("the state on disk, read by a new service, differs from a fresh index")
+	}
+	if n := src.callCount(); n != 0 {
+		t.Errorf("the state on disk was not read whole: %d extract calls", n)
+	}
+}
+
+// A merge's write, on its thread at the lowest priority, holds no lock the next edit or a
+// question needs: while it runs the state reads as on disk (onDisk, under every question's
+// st.mu) and the next edits' deltas are written and committed. One merge runs at a time: the
+// edits beside a held one start none, and once it lets go, overtaken, the newest generation's
+// merge runs and commits. Held across the write, the persist lock made questions wait on a
+// thread a busy machine starves (a 3,000-file tree's merge held it 280 to 380 ms at a load of
+// 46 on 24 CPUs).
+func TestMergeWriteHoldsNoLock(t *testing.T) {
+	r := newMergeRig(t)
+	base := r.table(t).Snapshot
+	r.wide(t)
+	first := r.held.next(t)
 	onDisk := make(chan bool, 1)
-	go func() { onDisk <- st.onDisk() }()
+	go func() { onDisk <- r.st().onDisk() }()
 	select {
 	case ok := <-onDisk:
 		if !ok {
 			t.Error("the delta the merge started from is not on disk")
 		}
 	case <-time.After(hungAfter):
-		close(release)
 		t.Fatalf("onDisk waited %v on the merge's write%s", hungAfter, loadNote())
 	}
-
-	// The next edit is persisted while the merge's write is held.
-	writeFile(t, root, "p3/f0003.go", "package p3\n\nfunc F3() {\n\tH()\n}\n\nfunc H() {}\n")
-	mustGraph(t, s, root)
-	waitOnDisk(t, s, root)
-	tb := readTable(t, s, root)
-	if tb.Delta == "" || tb.Snapshot != base {
-		t.Errorf("the edit beside the merge: table %q / %q, want a delta over %q", tb.Snapshot, tb.Delta, base)
+	for range 3 {
+		r.edit(t)
+	}
+	if tb := r.table(t); tb.Delta == "" || tb.Snapshot != base {
+		t.Errorf("the edits beside the merge: table %q / %q, want a delta over %q", tb.Snapshot, tb.Delta, base)
+	}
+	r.held.none(t)
+	if runs, _ := r.counts(); runs != 1 {
+		t.Errorf("%d merges started beside the held one, want 1 in all", runs)
 	}
 
-	// The edit's generation, still over the old base, merges for itself once the held write
-	// lets go; the overtaken one commits nothing and leaves nothing.
-	close(release)
-	waitWritten(t, s, root)
-	tb = readTable(t, s, root)
-	if _, err := os.Stat(merging); !os.IsNotExist(err) || filepath.Base(tb.Snapshot) == filepath.Base(merging) {
-		t.Errorf("the overtaken merge's %s: left (%v), table %q / %q", filepath.Base(merging), err, tb.Snapshot, tb.Delta)
+	r.held.release(t) // overtaken: the newest generation's merge starts
+	last := r.held.next(t)
+	r.held.release(t)
+	waitWritten(t, r.s, r.root)
+	r.held.none(t)
+	tb := r.table(t)
+	if runs, merges := r.counts(); runs != 2 || merges != 1 {
+		t.Errorf("%d merges started, %d committed; want 2 and 1", runs, merges)
 	}
-	want := mustGraph(t, newService(t, t.TempDir(), &fakeSource{root: root}, nil), root).Graph
-	if got := mustGraph(t, s, root).Graph; !sameContents(got, want) {
-		t.Error("after the merges: differs from a fresh index")
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Errorf("the overtaken merge left %s (%v)", filepath.Base(first), err)
 	}
-	waitPersisted(t, s)
+	if tb.Delta != "" || tb.Snapshot != filepath.Base(last) {
+		t.Errorf("after the newest generation's merge: table %q / %q, want %s alone", tb.Snapshot, tb.Delta, filepath.Base(last))
+	}
+	r.reopened(t)
+}
+
+// Edits that overtake every merge still land one: once a merge was overtaken, the next write
+// is a whole snapshot, at its own priority; the merge running beside it, overtaken in turn,
+// commits nothing and leaves no file.
+func TestOvertakenMergesStillLand(t *testing.T) {
+	r := newMergeRig(t)
+	r.wide(t)
+	first := r.held.next(t)
+	r.edit(t)         // a delta over the old base
+	r.held.release(t) // the first merge, overtaken; the edit's generation's starts
+	second := r.held.next(t)
+	r.edit(t) // written whole
+	tb := r.table(t)
+	if tb.Delta != "" || tb.Snapshot == filepath.Base(second) {
+		t.Errorf("the write after an overtaken merge: table %q / %q, want a whole snapshot of its own", tb.Snapshot, tb.Delta)
+	}
+	r.held.release(t)
+	waitWritten(t, r.s, r.root)
+	r.held.none(t)
+	if runs, merges := r.counts(); runs != 2 || merges != 0 {
+		t.Errorf("%d merges started, %d committed; want 2 and 0", runs, merges)
+	}
+	for _, p := range []string{first, second} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("an overtaken merge left %s (%v)", filepath.Base(p), err)
+		}
+	}
+	if st := r.st(); st.starved {
+		t.Error("still starved after the whole write")
+	}
+	// Edits after it are deltas over the new base again.
+	r.edit(t)
+	if tb2 := r.table(t); tb2.Delta == "" || tb2.Snapshot != tb.Snapshot {
+		t.Errorf("an edit after the whole write: table %q / %q, want a delta over %q", tb2.Snapshot, tb2.Delta, tb.Snapshot)
+	}
+	r.reopened(t)
+}
+
+// A workspace unloaded while its merge runs, and loaded again by a question before the merge
+// commits, keeps its table's files: the load reads the table under st.pmu, so the state it sets
+// names the files on disk after the commit, and the next edit is written over what is there.
+func TestMergeBesideAnUnload(t *testing.T) {
+	r := newMergeRig(t)
+	r.wide(t)
+	r.held.next(t)
+	r.s.unloadIdle(time.Now().Add(time.Hour), time.Minute)
+	if loadedNow(r.s, r.root) {
+		t.Fatal("the workspace was not unloaded beside its merge")
+	}
+	mustGraph(t, r.s, r.root) // loads the table the merge started from
+	r.held.release(t)
+	waitWritten(t, r.s, r.root)
+	if _, merges := r.counts(); merges != 1 {
+		t.Errorf("%d merges committed, want 1", merges)
+	}
+	r.edit(t)
+	waitWritten(t, r.s, r.root)
+	r.reopened(t)
+}
+
+// A crash mid-write leaves a snapshot's, delta's or search index's temporary file: the next
+// linker's spill removes them (removeTorn), unless a merge is writing.
+func TestSpillRemovesTornWrites(t *testing.T) {
+	r := newMergeRig(t)
+	dir := r.s.stateDirOf(r.root)
+	torn := []string{".graph-1.tmp", ".delta-1.tmp", ".search-1.tmp"}
+	put := func() {
+		for _, n := range torn {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte("torn"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	left := func() (n int) {
+		for _, f := range torn {
+			if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+				n++
+			}
+		}
+		return n
+	}
+	spill := func() {
+		st := r.st()
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.removeTorn()
+	}
+	put()
+	r.wide(t)
+	r.held.next(t)
+	spill()
+	if n := left(); n != len(torn) {
+		t.Errorf("a spill beside a running merge removed %d of the temporary files", len(torn)-n)
+	}
+	r.held.release(t)
+	waitWritten(t, r.s, r.root)
+	spill()
+	if n := left(); n != 0 {
+		t.Errorf("%d torn temporary files left after a spill", n)
+	}
+	r.held.stop()
+	waitPersisted(t, r.s)
 }

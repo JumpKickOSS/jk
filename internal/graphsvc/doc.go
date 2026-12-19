@@ -228,7 +228,9 @@
 // Windows) and become the graph and the linker's base and overlay ([graph.Linker.AdoptDelta],
 // [graph.Linker.AdoptBase]). A delta that grows past an eighth of its base's edges is merged
 // into a new snapshot from the mapped files on a thread at the lowest CPU priority (nice 19,
-// Linux), committed and adopted. On the first use after a restart the table, snapshot and delta
+// Linux), holding no lock, committed and adopted; one merge runs at a time, and once one was
+// overtaken by a newer delta the next write is a whole snapshot, so a stream of edits still
+// lands one. On the first use after a restart the table, snapshot and delta
 // load; if no file changed they are the graph and no linker is built. The first change thaws
 // the linker frozen beside them ([graph.ThawLinker], the units changed since put again) and
 // gives it the snapshot with its delta ([graph.Linker.AssumeBase]), then applies the change.
