@@ -28,7 +28,11 @@ import (
 // idle CPUs (taskset -c 0-3) and 1.9 s on 24, its parse spread over the CPUs and its link (half
 // of it) on at most 4. It slows with the load beside it: on those 4 CPUs 5.1–5.3 s with 4 busy
 // loops beside it and 10.8–11.0 s with 12. The CI runner's 4 slower vCPUs, the suite's other
-// tests beside it (two general and three JVM slots), took 24.3 and 26.8 s.
+// tests beside it (two general and three JVM slots), took 24.3 and 26.8 s. Both limits are held
+// against the machine as it is during the question: the share of a CPU a busy thread gets just
+// before and just after it (cpuShare), the lower of the two, divides them. A merge gate at a load
+// of 75 on 24 CPUs (a share of ~0.3) failed the unscaled 15 s; an index slower than its limit
+// on the machine as measured still fails, with the share and the load in the message.
 //
 // The copy leaves out what the cut of 2026-11-29 brought that this test is not about
 // (graphCopyLeaves): with the Java tree the same question indexes 8,400 files, an index
@@ -36,11 +40,24 @@ import (
 // measure).
 const answerSlack = 3 * time.Second
 
-// firstIndexLimit is the first index's limit on a machine of cpus: 45 s on 4 (the CI runner's
-// 24–27 s with room), less with more CPUs as the harness gives the suite's slots by CPUs
-// (generalSlotsFor), never under 15 s (a loaded 24-CPU host indexes in 2–5 s).
-func firstIndexLimit(cpus int) time.Duration {
-	return max(15*time.Second, 180*time.Second/time.Duration(max(cpus, 1)))
+// firstIndexLimit is the first index's limit on a machine of cpus where a busy thread gets share
+// of a CPU: on an idle machine 45 s on 4 (the CI runner's 24–27 s with room), less with more
+// CPUs as the harness gives the suite's slots by CPUs (generalSlotsFor), never under 15 s (a
+// loaded 24-CPU host indexes in 2–5 s); divided by the share on a busy one.
+func firstIndexLimit(cpus int, share float64) time.Duration {
+	idle := max(15*time.Second, 180*time.Second/time.Duration(max(cpus, 1)))
+	return time.Duration(float64(idle) / share)
+}
+
+// shareNow is cpuShare over a quarter second, 1 where it is not measured; logged with the load.
+func shareNow(t *testing.T, when string) float64 {
+	t.Helper()
+	share, ok := cpuShare(250 * time.Millisecond)
+	if !ok {
+		return 1
+	}
+	t.Logf("a busy thread's share of a CPU %s: %.2f (load %s)", when, share, loadNow())
+	return share
 }
 
 // graphCopyLeaves are the directories of this repository the graph test leaves out of its copy:
@@ -85,7 +102,9 @@ func TestCodeGraphOnRepository(t *testing.T) {
 	}
 
 	// The first question: answered from what is ready, tier and progress reported.
+	shareBefore := shareNow(t, "before the first question")
 	r = e.jk(dir, "-O", "jsonl", "code", "usages", "Store.PutBytes")
+	share := min(shareBefore, shareNow(t, "after it"))
 	sum := summaryOf(t, r, "graph-usages")
 	t.Logf("first usages on a never-indexed tree: %v, tier %v, %d sites, note %v", r.wall.Round(time.Millisecond), sum["tier"], sitesOf(t, r.stdout, ""), sum["note"])
 	firstWall := r.wall
@@ -99,15 +118,16 @@ func TestCodeGraphOnRepository(t *testing.T) {
 	}
 	// Did not wait for the exact pass: answered by the index's end or the service's look at
 	// the pass, whichever ended later, and the slack.
-	if limit := max(indexWall, graphsvc.DefaultAnswerWait) + answerSlack; firstWall > limit {
+	slack := time.Duration(float64(answerSlack) / share)
+	if limit := max(indexWall, graphsvc.DefaultAnswerWait) + slack; firstWall > limit {
 		passLog(t, e.home)
-		t.Errorf("the first question took %v, more than its index (%v) or the look at the exact pass (%v) and %v: it waited for the exact pass",
-			firstWall.Round(time.Millisecond), indexWall, graphsvc.DefaultAnswerWait, answerSlack)
+		t.Errorf("the first question took %v, more than its index (%v) or the look at the exact pass (%v) and %v (a busy thread's share of a CPU %.2f, load %s): it waited for the exact pass",
+			firstWall.Round(time.Millisecond), indexWall, graphsvc.DefaultAnswerWait, slack.Round(time.Millisecond), share, load)
 	}
-	if limit := firstIndexLimit(runtime.NumCPU()); indexWall > limit {
+	if limit := firstIndexLimit(runtime.NumCPU(), share); indexWall > limit {
 		passLog(t, e.home) // the index's phases (walk, link)
-		t.Errorf("the first syntactic index took %v (limit %v on %d CPUs, load %s): the index is slow, not the exact pass",
-			indexWall, limit, runtime.NumCPU(), load)
+		t.Errorf("the first syntactic index took %v (limit %v on %d CPUs at a busy thread's share of a CPU %.2f, load %s): the index is slow, not the exact pass",
+			indexWall, limit.Round(time.Millisecond), runtime.NumCPU(), share, load)
 	}
 	switch sum["tier"] {
 	case "exact":
