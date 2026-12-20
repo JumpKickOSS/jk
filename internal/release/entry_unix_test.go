@@ -81,7 +81,7 @@ func TestRunnableUnix(t *testing.T) {
 			if me == 0 && tc.euid == 0 {
 				t.Skip("runs as root")
 			}
-			home := filepath.Join(t.TempDir(), "home")
+			home := filepath.Join(realTemp(t), "home")
 			if err := os.Mkdir(home, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,11 @@ func TestAncestors(t *testing.T) {
 		{"root under a user's directory", 0, [2]int{me, dir}, "and this jk runs as root"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
+			// The real path: the checks walk it (a system's temporary directory may be a link).
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			parent := filepath.Join(root, "parent")
 			home := filepath.Join(parent, "home")
 			if err := os.Mkdir(parent, 0o755); err != nil {
@@ -177,7 +181,7 @@ func TestAncestors(t *testing.T) {
 				}
 			}
 			fakeStats(t, tc.euid, fake)
-			_, err := PrepareInstall(home)
+			_, err = PrepareInstall(home)
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatalf("PrepareInstall: %v", err)
@@ -219,7 +223,7 @@ func TestCheckConfig(t *testing.T) {
 		}, -1, "is not a regular file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
+			home := realTemp(t)
 			cfg := filepath.Join(home, "config.toml")
 			tc.lay(t, cfg)
 			if tc.owner >= 0 {
@@ -238,7 +242,11 @@ func TestCheckConfig(t *testing.T) {
 // and writes nothing into it.
 func TestPrepareInstallRefusesAnotherOwner(t *testing.T) {
 	for _, run := range []int{1000, 0} {
-		home := filepath.Join(t.TempDir(), "home")
+		tmp, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := filepath.Join(tmp, "home")
 		if err := os.Mkdir(home, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -252,7 +260,7 @@ func TestPrepareInstallRefusesAnotherOwner(t *testing.T) {
 			}
 		}
 		fakeStats(t, run, fake)
-		_, err := PrepareInstall(home)
+		_, err = PrepareInstall(home)
 		if err == nil || !strings.Contains(err.Error(), "belong to another user") || !strings.Contains(err.Error(), home) {
 			t.Errorf("euid %d: PrepareInstall of another's home: %v", run, err)
 		}
@@ -352,4 +360,15 @@ func readOnlyDir(t *testing.T) string {
 		t.Skip("modes are not enforced here: a file was made in a directory of mode 0555")
 	}
 	return ro
+}
+
+// realTemp is a temporary directory by its real path: the checks walk real paths, and a system's
+// temporary directory may be reached through a link.
+func realTemp(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }

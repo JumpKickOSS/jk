@@ -164,7 +164,7 @@ func TestEntryFirstRunInstalls(t *testing.T) {
 	if len(r.activated) != 1 || !slices.Equal(r.activated[0], []string{"PATH=/bin", "JK_HOME=" + r.home}) {
 		t.Errorf("the activation's environment: %v", r.activated)
 	}
-	if !strings.Contains(r.err.String(), "jk 1.1.0 installed in "+r.home+"; it updates itself there") || r.out.String() != "" {
+	if !strings.Contains(r.err.String(), "jk 1.1.0 installed in "+tildeHome(r.home)+"; it updates itself there") || r.out.String() != "" {
 		t.Errorf("stdout (the command's) %q, stderr %q", r.out.String(), r.err.String())
 	}
 }
@@ -251,7 +251,7 @@ func TestEntryInstallFails(t *testing.T) {
 	if _, done := r.check("build"); done {
 		t.Fatal("a failed install answered the command")
 	}
-	if !strings.Contains(r.err.String(), "jk could not install itself into "+r.home) || !strings.Contains(r.err.String(), "a command after an hour tries again") {
+	if !strings.Contains(r.err.String(), "jk could not install itself into "+tildeHome(r.home)) || !strings.Contains(r.err.String(), "a command after an hour tries again") {
 		t.Errorf("stderr %q", r.err.String())
 	}
 	if c := release.LastCheck(r.home, now); c.OK || c.At.IsZero() {
