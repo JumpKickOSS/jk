@@ -26,6 +26,12 @@ var statPath = func(p string) (uid int, mode os.FileMode, err error) {
 	return int(st.Uid), fi.Mode(), nil
 }
 
+// mkdirHome makes home and the directories above it that are missing (0755).
+func mkdirHome(home string) error { return os.MkdirAll(home, 0o755) }
+
+// GiveHomeToUser does nothing on Unix: what a process makes is its effective user's.
+func GiveHomeToUser(string) error { return nil }
+
 // checkHomeLink checks the home as it was named: nothing on Unix, where a home named through a
 // link is the directory it leads to (checked at its real path).
 func checkHomeLink(string) error { return nil }
@@ -50,13 +56,13 @@ func checkOwned(paths ...string) error {
 	}
 	switch {
 	case len(foreign) > 0 && me == 0:
-		return fmt.Errorf("%s belong to another user, and this jk runs as root: root never runs or installs into another user's jk home; run jk as that user, or set JK_HOME to a home root owns",
+		return refuse("%s belong to another user, and this jk runs as root: root never runs or installs into another user's jk home; run jk as that user, or set JK_HOME to a home root owns",
 			strings.Join(foreign, ", "))
 	case len(foreign) > 0:
-		return fmt.Errorf("%s belong to another user, not to this user (%d): jk runs only a home its user owns; run jk as its owner, or set JK_HOME to a home of your own",
+		return refuse("%s belong to another user, not to this user (%d): jk runs only a home its user owns; run jk as its owner, or set JK_HOME to a home of your own",
 			strings.Join(foreign, ", "), me)
 	case len(open) > 0:
-		return fmt.Errorf("%s writable by its group or by others: only its owner may change what jk runs; chmod go-w %s",
+		return refuse("%s writable by its group or by others: only its owner may change what jk runs; chmod go-w %s",
 			strings.Join(open, ", "), strings.Join(paths, " "))
 	}
 	return nil
@@ -75,11 +81,11 @@ func checkAncestors(dir, home string) error {
 		}
 		switch {
 		case uid != me && uid != 0 && me == 0:
-			return fmt.Errorf("%s, above the jk home %s, belongs to user %d, and this jk runs as root: root never makes or runs a home under a directory another user can change; run jk as that user, or set JK_HOME to a home under root's own directories", p, home, uid)
+			return refuse("%s, above the jk home %s, belongs to user %d, and this jk runs as root: root never makes or runs a home under a directory another user can change; run jk as that user, or set JK_HOME to a home under root's own directories", p, home, uid)
 		case uid != me && uid != 0:
-			return fmt.Errorf("%s, above the jk home %s, belongs to user %d: another user could put another home in its place; set JK_HOME to a home under directories only you (or root) can change", p, home, uid)
+			return refuse("%s, above the jk home %s, belongs to user %d: another user could put another home in its place; set JK_HOME to a home under directories only you (or root) can change", p, home, uid)
 		case mode.Perm()&0o022 != 0 && mode&os.ModeSticky == 0:
-			return fmt.Errorf("%s, above the jk home %s, is writable by its group or by others (mode %04o) and not sticky: another user could put another home in its place; chmod go-w %s, or set JK_HOME to a home under directories only you (or root) can change", p, home, mode.Perm(), p)
+			return refuse("%s, above the jk home %s, is writable by its group or by others (mode %04o) and not sticky: another user could put another home in its place; chmod go-w %s, or set JK_HOME to a home under directories only you (or root) can change", p, home, mode.Perm(), p)
 		}
 		up := filepath.Dir(p)
 		if up == p {

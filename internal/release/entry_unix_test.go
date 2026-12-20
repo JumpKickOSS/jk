@@ -260,3 +260,74 @@ func TestPrepareInstallRefusesAnotherOwner(t *testing.T) {
 		}
 	}
 }
+
+// PrepareInstall checks the home again once made: a directory swapped in between its first
+// checks and the making (here an intermediate directory becomes a link to one others can write)
+// is refused, and nothing is written through it.
+func TestPrepareInstallChecksAgainAfterMaking(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "parent")
+	if err := os.Mkdir(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	open := filepath.Join(root, "open")
+	if err := os.Mkdir(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(parent, "sub", "home")
+	was := beforeMake
+	beforeMake = func() {
+		if err := os.Symlink(open, filepath.Join(parent, "sub")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { beforeMake = was }()
+	_, err := PrepareInstall(home)
+	if err == nil || !IsHomeRefusal(err) || !strings.Contains(err.Error(), open+", above the jk home") {
+		t.Fatalf("PrepareInstall through a swapped directory: %v", err)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(open, "home")); len(ents) != 0 {
+		t.Errorf("wrote through the swapped directory: %v", ents)
+	}
+}
+
+// A home that cannot be read or made is no refusal (the entry point has no home and runs as
+// itself); a home failing a check is one.
+func TestHomeErrorsAreNotRefusals(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads and makes anything")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	_ = os.WriteFile(file, nil, 0o644)
+	locked := filepath.Join(dir, "locked")
+	_ = os.Mkdir(locked, 0o755)
+	_ = os.Mkdir(filepath.Join(locked, ".jk"), 0o755)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	open := filepath.Join(dir, "open")
+	_ = os.Mkdir(open, 0o755)
+	_ = os.Chmod(open, 0o777)
+	for _, tc := range []struct {
+		name    string
+		do      func() error
+		refusal bool
+	}{
+		{"a home under / (permission)", func() error { _, err := PrepareInstall("/.jk-entry-test"); return err }, false},
+		{"a home under a file", func() error { _, err := PrepareInstall(filepath.Join(file, ".jk")); return err }, false},
+		{"Runnable of a home under a file", func() error { _, err := Runnable(filepath.Join(file, ".jk")); return err }, false},
+		{"an unreadable home's parent", func() error { _, err := PrepareInstall(filepath.Join(locked, ".jk")); return err }, false},
+		{"Runnable of an unreadable home's parent", func() error { _, err := Runnable(filepath.Join(locked, ".jk")); return err }, false},
+		{"a home under a directory others can write", func() error { _, err := PrepareInstall(filepath.Join(open, ".jk")); return err }, true},
+	} {
+		err := tc.do()
+		if err == nil || IsHomeRefusal(err) != tc.refusal {
+			t.Errorf("%s: %v, a refusal: %v; want one: %v", tc.name, err, IsHomeRefusal(err), tc.refusal)
+		}
+	}
+}

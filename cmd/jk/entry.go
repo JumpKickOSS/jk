@@ -29,12 +29,15 @@ import (
 // into (release.EntryHome; "" when the environment names none: it runs as itself), the home's jk
 // to run (run, "" when the home has none installed), and why it may not run the home's jk nor
 // install one (refused: the home fails a check, release.Runnable; the command then fails with exit
-// 2, but --version, --help and jk self status answer). The home's jk is never an entry point
-// itself (Runnable refuses one), so a hand-over never comes back.
+// 2, but --version, --help, jk self status, completion and agent-hook answer as this jk). A home
+// that cannot be read (unusable: its error) is no refusal: this jk runs as itself, and an install
+// into it says why it failed. The home's jk is never an entry point itself (Runnable refuses one),
+// so a hand-over never comes back.
 type entryPoint struct {
 	exe, home string
 	run       string
 	refused   string
+	unusable  string
 }
 
 // findEntry is this jk as an entry point, nil when it is none. exe is the running executable
@@ -58,8 +61,12 @@ func findEntry(exe string, lookup func(string) (string, bool)) *entryPoint {
 		return e
 	}
 	run, err := release.Runnable(home)
-	if err != nil {
+	if err != nil && release.IsHomeRefusal(err) {
 		e.refused = err.Error() + " (nothing of " + home + " was run)"
+		return e
+	}
+	if err != nil {
+		e.unusable = err.Error()
 		return e
 	}
 	e.run = run
@@ -112,6 +119,10 @@ func exeBase() string {
 // which must stay fast and never fail. --version, --help, version and help answer as this jk too.
 var entryExempt = []string{"self", "completion", "agent-hook"}
 
+// entryNeverFails are the verbs that answer as this jk even from a refused home: the hook an
+// agent runs on every tool call, which must never fail, and the shell's completion on every Tab.
+var entryNeverFails = []string{"completion", "agent-hook"}
+
 // entryRetry is how long after a failed install an entry point runs as itself before it tries
 // again; entryMCPCap bounds the whole install under jk mcp, whose client waits for its first answer.
 var (
@@ -146,7 +157,7 @@ func (c *client) entryCheck(ctx context.Context, a *args.App, argv []string, glo
 		return 0, false
 	}
 	mcp := verb == "mcp"
-	if e.refused != "" && !(verb == "self" && firstArg(own[at+1:]) == "status") {
+	if e.refused != "" && !slices.Contains(entryNeverFails, verb) && !(verb == "self" && firstArg(own[at+1:]) == "status") {
 		return c.entryFail(globals, mcp, e.refused), true
 	}
 	if slices.Contains(entryExempt, verb) || c.entryNoInstall(globals) != "" {
@@ -183,10 +194,21 @@ const noEntryHome = "no home directory to install jk into (HOME is not set): set
 func (c *client) entryNoInstall(inv *args.Invocation) string {
 	home := c.entry.home
 	if home == "" {
-		if why := updatesOffBy(c.envLookup()); why != "" {
+		if why := updatesOffBy(c.getenv); why != "" {
 			return why
 		}
 		return noEntryHome
+	}
+	if c.entry.unusable != "" {
+		// Nothing of the home is read: only the environment can turn the install off, and the
+		// install (which fails, saying why) is tried.
+		if why := updatesOffBy(c.getenv); why != "" {
+			return why
+		}
+		if c.boolSetting(inv, "offline") {
+			return "offline (JK_OFFLINE, or [config] offline)"
+		}
+		return ""
 	}
 	if why, _ := release.UpdatesOff(home, c.env); why != "" {
 		return why
@@ -230,7 +252,7 @@ func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp boo
 	}
 	// The home is checked before its config.toml is read, and config.toml before the site and
 	// keys it names are trusted.
-	t, err := prepareEntryHome(e.home, true)
+	t, err := prepareEntryHome(e.home)
 	var v string
 	if err == nil {
 		site, keys, herr := release.HomeRelease(t.Dir())
@@ -252,6 +274,12 @@ func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp boo
 		con.Warn("Install", fmt.Sprintf("installing jk into %s took more than %s; jk mcp runs as %s, and its next start tries again",
 			tildeHome(e.home), entryMCPCap, e.exe))
 		return 0, false
+	case err != nil && t.IsZero():
+		// The home cannot be read or made: no record of the attempt can be kept there, so each
+		// command says it once.
+		con.Warn("Install", fmt.Sprintf("jk could not install itself into %s: %v; this command runs as %s",
+			tildeHome(e.home), err, e.exe))
+		return 0, false
 	case err != nil:
 		if ctx.Err() == nil {
 			t.RecordCheck(c.clock()(), err)
@@ -267,12 +295,16 @@ func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp boo
 			Message: "jk " + v + " installed in " + tildeHome(e.home) + "; it updates itself there"}, c.boolSetting(inv, "verbose"))
 	}
 	exe, err := release.Runnable(e.home)
+	if err != nil && release.IsHomeRefusal(err) {
+		con.Fail("Home", err.Error())
+		return tui.ExitConfig, true
+	}
 	if err == nil && exe == "" {
 		err = fmt.Errorf("%s has no jk after jk %s was made current there", e.home, v)
 	}
 	if err != nil {
-		con.Fail("Home", err.Error())
-		return tui.ExitConfig, true
+		con.Warn("Install", fmt.Sprintf("%v; this command runs as %s", err, e.exe))
+		return 0, false
 	}
 	con.Close()
 	c.closeProgress()
@@ -289,25 +321,33 @@ func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp boo
 }
 
 // homeRefusal is an entry point's home failing a check before an install wrote anything
-// (release.PrepareInstall): the command fails with exit 2, as for an installed home.
+// (release.PrepareInstall, release.CheckConfig; a release.HomeRefusal): the command fails with
+// exit 2, as for an installed home.
 type homeRefusal struct{ err error }
 
 func (r *homeRefusal) Error() string { return r.err.Error() + " (nothing was installed)" }
+func (r *homeRefusal) Unwrap() error { return r.err }
 
-// prepareEntryHome is the entry point's home ready for an install (release.PrepareInstall), and,
-// for an implicit install (implicit), its config.toml the user's own (release.CheckConfig): it
-// names the site and keys the install trusts. A home that fails is a homeRefusal; no home is an
-// error naming JK_HOME.
-func prepareEntryHome(home string, implicit bool) (release.Target, error) {
+// getenv is c.env as os.Getenv reads: "" when unset.
+func (c *client) getenv(k string) string { v, _ := c.env(k); return v }
+
+// prepareEntryHome is the entry point's home ready for an install (release.PrepareInstall), its
+// config.toml the user's own (release.CheckConfig): it names the site and keys the install
+// trusts. A home that fails a check is a homeRefusal; one that cannot be read or made is the file
+// system's error, the zero Target with it; no home is an error naming JK_HOME.
+func prepareEntryHome(home string) (release.Target, error) {
 	if home == "" {
 		return release.Target{}, errors.New(noEntryHome)
 	}
 	t, err := release.PrepareInstall(home)
-	if err == nil && implicit {
+	if err == nil {
 		err = release.CheckConfig(t.Dir())
 	}
-	if err != nil {
+	if err != nil && release.IsHomeRefusal(err) {
 		return release.Target{}, &homeRefusal{err}
+	}
+	if err != nil {
+		return release.Target{}, err
 	}
 	return t, nil
 }
@@ -317,8 +357,14 @@ func prepareEntryHome(home string, implicit bool) (release.Target, error) {
 // unpacked (release.InstallFiles), its progress on the command's sink, then made current by the
 // unpacked jk's own jk self activate, unless the home has a runnable jk by then (another first
 // run's). It returns the version.
-func (c *client) installEntry(ctx context.Context, t release.Target, cfg release.Config, explicit bool) (string, error) {
-	v, err := t.Resolve(ctx, cfg)
+func (c *client) installEntry(ctx context.Context, t release.Target, cfg release.Config, explicit bool) (v string, err error) {
+	// An elevated prompt's install is the user's (Windows): what it made, the user's own.
+	defer func() {
+		if gerr := release.GiveHomeToUser(t.Dir()); err == nil {
+			err = gerr
+		}
+	}()
+	v, err = t.Resolve(ctx, cfg)
 	if err != nil {
 		return "", err
 	}

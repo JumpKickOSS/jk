@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/release"
 )
@@ -90,15 +91,18 @@ func (p *entryPoint) version(t *testing.T) string {
 
 // freshEntry is an entry point of version v beside a home with nothing installed but a config.toml
 // naming a site of the shared release (LATEST naming latest) and its key, and the count of
-// requests that site answered.
-func freshEntry(t *testing.T, v, latest, config string) (*entryPoint, *atomic.Int64) {
+// requests that site answered. wrap, when given, stands between the site and its requests.
+func freshEntry(t *testing.T, v, latest, config string, wrap ...func(http.Handler) http.Handler) (*entryPoint, *atomic.Int64) {
 	t.Helper()
 	e := newEnv(t)
 	rel := sharedRelease(t)
 	site := rel.site(t)
 	rel.latest(t, site, latest, 0)
 	hits := new(atomic.Int64)
-	fsrv := http.FileServer(http.Dir(site))
+	var fsrv http.Handler = http.FileServer(http.Dir(site))
+	for _, w := range wrap {
+		fsrv = w(fsrv)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		fsrv.ServeHTTP(w, r)
@@ -260,9 +264,30 @@ func TestEntryOffline(t *testing.T) {
 	}
 }
 
-// TestEntryTwoFirstRuns: two first commands at once both run, on one install.
+// TestEntryTwoFirstRuns: two first commands at once both run, on one install. The site holds the
+// first request for the archive until the second arrives: both installs were under way together.
 func TestEntryTwoFirstRuns(t *testing.T) {
-	p, _ := freshEntry(t, "2.0.0", "2.0.1", "")
+	archive := release.ArchiveName("2.0.1", runtime.GOOS, runtime.GOARCH)
+	var asked atomic.Int32
+	second := make(chan struct{})
+	var overlapped atomic.Bool
+	p, _ := freshEntry(t, "2.0.0", "2.0.1", "", func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/"+archive) {
+				switch asked.Add(1) {
+				case 1:
+					select {
+					case <-second:
+						overlapped.Store(true)
+					case <-time.After(2 * time.Minute):
+					}
+				case 2:
+					close(second)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	var wg sync.WaitGroup
 	rs := make([]result, 2)
 	for i := range rs {
@@ -277,6 +302,9 @@ func TestEntryTwoFirstRuns(t *testing.T) {
 		if r.code != 0 {
 			t.Errorf("first run %d: %s", i, r)
 		}
+	}
+	if !overlapped.Load() {
+		t.Errorf("the two installs did not overlap: %d requests for the archive", asked.Load())
 	}
 	if st := release.State(p.e.home); st.Current != "2.0.1" {
 		t.Errorf("the home: %+v", st)

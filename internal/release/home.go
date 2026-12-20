@@ -131,7 +131,7 @@ func (h *homeFS) checkLayout() error {
 			if t, err := h.root.Readlink(d); err == nil {
 				what = "a link to " + t
 			}
-			return fmt.Errorf("%s is %s: jk changes only a home whose bin, versions, packs and pack-payloads are its own directories; make it one (or install again into a home of its own)", h.abs(d), what)
+			return refuse("%s is %s: jk changes only a home whose bin, versions, packs and pack-payloads are its own directories; make it one (or install again into a home of its own)", h.abs(d), what)
 		}
 	}
 	return nil

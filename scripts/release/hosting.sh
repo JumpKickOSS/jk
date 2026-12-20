@@ -50,10 +50,20 @@ if [ "$deploy" != 1 ]; then
   echo "hosting.sh: to deploy: (cd $stage && ${cmd[*]})   or run this again with --deploy"
   exit 0
 fi
-# The new installers verify LATEST with the built-in key: the site must already serve one it signs
-# (its pointers only: the archives are the release's, verified by the tree that built it).
+# The new installers verify LATEST with the built-in key: the site must already serve one it signs.
 JK_RELEASE_KEYS="$keys" go run ./internal/release/cmd/jk-dist verify -site "$base" -pointers ||
   die "$base does not serve a LATEST signed by the built-in key: run upload-site.sh first"
+# And the release LATEST names must be whole: every file its signed SHA256SUMS lists, as served,
+# checked by the jk-dist of the tag that made it (a tree checks what it builds, and an earlier
+# release lacks a later tree's files).
+latest="$(curl -fsSL "$base/latest/LATEST" | sed -n 's/^version //p')"
+[ -n "$latest" ] || die "$base/latest/LATEST names no version"
+git rev-parse -q --verify "refs/tags/v$latest" >/dev/null || die "no tag v$latest here: git fetch --tags, then run this again"
+tool="$(mktemp -d "${TMPDIR:-/var/tmp}/jk-hosting.XXXXXX")"
+trap 'git worktree remove --force "$tool" >/dev/null 2>&1 || rm -rf "$tool"' EXIT
+git worktree add -q --detach "$tool" "v$latest"
+(cd "$tool" && JK_RELEASE_KEYS="$keys" go run ./internal/release/cmd/jk-dist verify -site "$base" -version "$latest") ||
+  die "$base's $latest does not verify (by v$latest's jk-dist): the installers would install a release that fails"
 (cd "$stage" && "${cmd[@]}")
 for f in install.sh install.ps1; do
   curl -fsSL "${base%/releases}/$f?nocache=$RANDOM" | cmp - "$f" || die "${base%/releases}/$f is not this repository's $f after the deploy"

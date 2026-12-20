@@ -218,7 +218,7 @@ func TestEnter(t *testing.T) {
 }
 
 // A refused entry point fails every command with exit 2, saying why (on stderr; a record under
-// -O jsonl; never on jk mcp's stdout), but --version and --help answer.
+// -O jsonl; never on jk mcp's stdout), but --version, --help, agent-hook and completion answer.
 func TestEntryRefusal(t *testing.T) {
 	for _, tc := range []struct {
 		argv               []string
@@ -232,8 +232,14 @@ func TestEntryRefusal(t *testing.T) {
 		{[]string{"--version"}, 0, "jk " + version, "", false, true},
 		{[]string{"version"}, 0, "jk " + version, "", false, true},
 		{[]string{"build", "--help"}, 0, "build", "", false, true},
+		// The hook an agent runs on every tool call, and the shell's completion, never fail.
+		{[]string{"agent-hook", "--deny", "mk"}, 0, `{"hookSpecificOutput":`, "", false, true},
+		{[]string{"completion", "bash"}, 0, "Completion", "", false, true},
+		// An explicit update keeps the refusal.
+		{[]string{"self", "update"}, 2, "", "the home is not right", true, false},
 	} {
 		h := newHarness(t, nil)
+		h.c.stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"mk x"}}`)
 		h.c.entry = &entryPoint{exe: "/x/libexec/bin/jk", home: "/h", refused: "the home is not right"}
 		code := h.run(tc.argv...)
 		out, errs := h.out.String(), h.err.String()

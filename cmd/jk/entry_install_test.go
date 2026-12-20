@@ -407,3 +407,79 @@ func TestSelfStatusOfARefusedHome(t *testing.T) {
 		t.Errorf("self update: exit %d, stderr %q", code, r.err.String())
 	}
 }
+
+// A home that cannot be read or made is no refusal: the entry point runs as itself. With CI (or
+// the off switch) it tries nothing and says nothing; otherwise the install is tried and one
+// warning names the home and the cause. jk self update, asked for, fails naming the path.
+func TestEntryUnusableHome(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("Unix permissions, as a user")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	_ = os.WriteFile(file, nil, 0o644)
+	locked := filepath.Join(dir, "locked")
+	_ = os.Mkdir(locked, 0o755)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	l := layEntry(t, true)
+	for _, tc := range []struct {
+		name, user, cause string
+	}{
+		{"HOME=/", "/", "permission denied"},
+		{"an unreadable HOME", locked, "permission denied"},
+		{"HOME a file", file, "not a directory"},
+	} {
+		for _, ci := range []bool{true, false} {
+			env := map[string]string{"HOME": tc.user}
+			if ci {
+				env["CI"] = "true"
+			}
+			e := findEntry(l.prefixJk, lookupOf(env))
+			if e == nil || e.refused != "" || e.run != "" || e.home != filepath.Join(tc.user, ".jk") {
+				t.Fatalf("%s: findEntry = %+v", tc.name, e)
+			}
+			r := newEntryRig(t, env)
+			r.c.entry, r.c.homeDir = e, e.home
+			code, done := r.check("build")
+			out, errs := r.out.String(), r.err.String()
+			switch {
+			case done || code != 0 || out != "":
+				t.Errorf("%s (CI %v): exit %d %v, stdout %q", tc.name, ci, code, done, out)
+			case ci && errs != "":
+				t.Errorf("%s on CI said %q", tc.name, errs)
+			case !ci && (strings.Count(errs, "could not install itself") != 1 || !strings.Contains(errs, e.home) || !strings.Contains(errs, tc.cause) || strings.Contains(errs, "an hour")):
+				t.Errorf("%s: stderr %q", tc.name, errs)
+			}
+			if r.site.hits.Load() != 0 {
+				t.Errorf("%s (CI %v): %d requests", tc.name, ci, r.site.hits.Load())
+			}
+			r = newEntryRig(t, env)
+			r.c.entry, r.c.homeDir = e, e.home
+			if code := r.run("self", "update"); code == 0 || code == 2 || !strings.Contains(r.err.String(), filepath.Join(tc.user, ".jk")) {
+				t.Errorf("%s (CI %v): self update: exit %d, stderr %q", tc.name, ci, code, r.err.String())
+			}
+		}
+	}
+}
+
+// jk self update from an entry point checks the home's config.toml before it reads its keys: one
+// others can write is refused with exit 2, nothing fetched.
+func TestSelfUpdateChecksTheConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes")
+	}
+	r := newEntryRig(t, nil)
+	cfg := filepath.Join(r.home, "config.toml")
+	if err := os.Chmod(cfg, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if code := r.run("self", "update"); code != 2 || !strings.Contains(r.err.String(), cfg) || r.site.hits.Load() != 0 {
+		t.Errorf("exit %d, %d requests, stderr %q", code, r.site.hits.Load(), r.err.String())
+	}
+	if code := r.run("self", "update", "--check"); code != 2 || r.site.hits.Load() != 0 {
+		t.Errorf("--check: exit %d, %d requests", code, r.site.hits.Load())
+	}
+}

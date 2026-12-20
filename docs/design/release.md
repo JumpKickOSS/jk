@@ -507,13 +507,16 @@ It runs as itself, fetching and writing nothing, for `--version`, `--help`, `hel
 `completion`, `agent-hook` and `jk self`; on CI and with the off switch (as the background update:
 "The off switch"); offline; and for an hour after a failed install. `jk self update` from an entry
 point with nothing installed installs into the home, from the site and keys the environment names
-as for any `jk self update`; `jk self status` has an `Entry point` row saying what its next
+as for any `jk self update`, after the home and its `config.toml` pass the checks below (the keys
+`config.toml` names are trusted too); `jk self status` has an `Entry point` row saying what its next
 command does and why.
 
 **What a home must be before anything of it runs or is written** (`release.Runnable`,
-`release.PrepareInstall`, `release.CheckConfig`); a home that fails fails the command with exit 2
-and a message naming each path and the remedy, while `--version`, `--help` and `jk self status`
-(which says why) still answer:
+`release.PrepareInstall`, `release.CheckConfig`). A home that fails one of these checks is a
+refusal (`release.HomeRefusal`): every command fails with exit 2 and a message naming each path
+and the remedy, `jk self update` included, while `--version`, `--help`, `jk self status` (which
+says why), `completion` and `agent-hook` answer as the entry point: the shell's completion runs on
+every Tab and an agent's hook on every tool call, and neither may ever fail. The checks:
 - On Unix, every directory above the home's real path, up to the root, is owned by the effective
   user or root and writable by neither its group nor others unless sticky (ssh's `StrictModes`
   rule: `/tmp` passes, a group-writable parent does not). For a home not made yet the walk starts
@@ -533,7 +536,19 @@ and a message naming each path and the remedy, while `--version`, `--help` and `
 - On Windows the home, `bin`, `jk.exe`, `versions` and `config.toml` are no reparse point, and each
   is owned by the process token's user or by the token's default owner (for an elevated
   administrator `BUILTIN\Administrators`, which owns what such a process creates: the rule
-  `osfile.OwnedByMe` applies to jk's private files).
+  `osfile.OwnedByMe` applies to jk's private files). An entry point run from an elevated prompt
+  makes the user the owner of the directories it makes and, once the install is done, of
+  everything in the home its default owner owns (`release.GiveHomeToUser`), so the same user's jk
+  without elevation runs it. A home owned by anyone else is refused naming the owner found, with
+  `takeown` or `JK_HOME` as the remedy; nothing tells the person to delete it.
+
+**No home.** A home that cannot be read or made (permission denied, a read-only file system, a
+file where a directory must be, a parent that is missing and cannot be made: `HOME=/` for a user,
+an unreadable `HOME`, `HOME` naming a file) is no refusal: the entry point has no home and runs
+every command as itself. With CI, the off switch or offline it tries nothing and says nothing;
+otherwise each command tries the install and gives the one warning, naming the home and the
+cause (no record of the attempt can be kept in such a home, so it is not held back for an hour).
+`jk self update`, asked for, fails naming the path (exit 1).
 
 Limits: once these pass, only the effective user (or root, or an administrator on Windows) can
 change what runs before it starts. Windows checks no directory above the home and reads no ACL

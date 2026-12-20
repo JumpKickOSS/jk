@@ -511,3 +511,53 @@ func OwnerOnlyAdvice(path string) string {
 	}
 	return `icacls "` + path + `" /inheritance:r /grant:r "` + grant + `"`
 }
+
+// OwnerOf is path's owner as a person reads it ("DOMAIN\name (S-1-…)"), and whether OwnedByMe
+// accepts it: this user, or the owner this process's token gives what it makes.
+func OwnerOf(path string) (owner string, mine bool, err error) {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return "", false, err
+	}
+	o, _, err := sd.Owner()
+	if err != nil {
+		return "", false, err
+	}
+	if o == nil {
+		return principalName(nil), false, nil
+	}
+	me, err := currentUserSID()
+	if err != nil {
+		return "", false, err
+	}
+	if windows.EqualSid(o, me) {
+		return principalName(o), true, nil
+	}
+	if def, err := tokenDefaultOwner(); err == nil && windows.EqualSid(o, def) {
+		return principalName(o), true, nil
+	}
+	return principalName(o), false, nil
+}
+
+// GiveToMe makes this user path's owner when it is owned by the owner this process's token gives
+// what it makes and that is not the user: what an elevated administrator made belongs to
+// BUILTIN\Administrators, which the same user's jk without elevation refuses as another's. Any
+// other owner is left as it is.
+func GiveToMe(path string) error {
+	me, err := currentUserSID()
+	if err != nil {
+		return err
+	}
+	def, err := tokenDefaultOwner()
+	if err != nil || windows.EqualSid(def, me) {
+		return err
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	if o, _, err := sd.Owner(); err != nil || o == nil || !windows.EqualSid(o, def) {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, me, nil, nil, nil)
+}

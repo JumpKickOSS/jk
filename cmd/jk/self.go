@@ -192,6 +192,9 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 		case e.home == "":
 			why = c.entryNoInstall(inv)
 			entry = "this jk runs as itself (" + why + ")"
+		case e.unusable != "":
+			why = c.entryNoInstall(inv)
+			entry = "this jk runs as itself: " + e.home + " cannot be read (" + e.unusable + ")"
 		default:
 			why = c.entryNoInstall(inv)
 			entry = "this jk installs jk into " + e.home + " at its next command, then runs that one"
@@ -199,7 +202,7 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 				entry = "this jk runs as itself (" + why + "); jk self update installs jk into " + e.home
 			}
 		}
-		entryRecord = map[string]any{"executable": e.exe, "home": e.home, "noInstall": why, "refused": e.refused}
+		entryRecord = map[string]any{"executable": e.exe, "home": e.home, "noInstall": why, "refused": e.refused, "unusable": e.unusable}
 	}
 	if d.Machine {
 		type row struct {
@@ -344,6 +347,33 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
+	// From an entry point with nothing installed, the home is checked (and made, to install into)
+	// before its config.toml is read: the keys found there join the trusted set.
+	var entryHome release.Target
+	if e := c.entry; e != nil && e.refused != "" {
+		con.Fail("Update", e.refused)
+		return tui.ExitConfig
+	} else if e != nil && e.run == "" {
+		var err error
+		switch {
+		case e.home == "":
+			err = errors.New(noEntryHome)
+		case inv.IsSet("check"):
+			if err = release.CheckEntryHome(e.home); release.IsHomeRefusal(err) {
+				err = &homeRefusal{err}
+			}
+		default:
+			entryHome, err = prepareEntryHome(e.home)
+		}
+		var refused *homeRefusal
+		if errors.As(err, &refused) {
+			con.Fail("Update", refused.Error())
+			return tui.ExitConfig
+		}
+		if err != nil {
+			return c.fail(con, "Update", err.Error())
+		}
+	}
 	cfg, note, err := c.releaseConfig()
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
@@ -375,12 +405,8 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if cfg.Version != "" && !release.ValidVersion(cfg.Version) {
 		return c.fail(con, "Update", fmt.Sprintf("%q is not a release version", cfg.Version))
 	}
-	if e := c.entry; e != nil && e.refused != "" {
-		con.Fail("Update", e.refused)
-		return tui.ExitConfig
-	}
 	if e := c.entry; e != nil && e.run == "" {
-		return c.selfUpdateEntry(ctx, d.Machine, con, cfg)
+		return c.selfUpdateEntry(ctx, d.Machine, con, cfg, entryHome)
 	}
 	own, err := c.ownHome()
 	if err != nil {
@@ -433,13 +459,9 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 // install into the home, as the installers make one, from the site and keys a person's update
 // reads (JK_RELEASES_URL and JK_RELEASE_KEYS included: a person typed it), on CI and with the off
 // switch too. The next command runs the home's jk.
-func (c *client) selfUpdateEntry(ctx context.Context, machine bool, con *tui.Console, cfg release.Config) int {
+func (c *client) selfUpdateEntry(ctx context.Context, machine bool, con *tui.Console, cfg release.Config, t release.Target) int {
 	cfg.Installed = version
-	t, err := prepareEntryHome(c.entry.home, false)
-	var v string
-	if err == nil {
-		v, err = c.installEntry(ctx, t, cfg, true)
-	}
+	v, err := c.installEntry(ctx, t, cfg, true)
 	var refused *homeRefusal
 	if errors.As(err, &refused) {
 		con.Fail("Update", refused.Error())

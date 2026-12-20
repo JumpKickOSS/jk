@@ -51,7 +51,7 @@ func IsEntry(realExe string) bool {
 func EntryHome(lookup func(string) (string, bool)) (string, error) {
 	if v, ok := lookup("JK_HOME"); ok && v != "" {
 		if !filepath.IsAbs(v) {
-			return "", fmt.Errorf("JK_HOME (%s) is not an absolute path: a package manager's jk runs and installs only a home named by one; give JK_HOME as an absolute path", v)
+			return "", refuse("JK_HOME (%s) is not an absolute path: a package manager's jk runs and installs only a home named by one; give JK_HOME as an absolute path", v)
 		}
 		return filepath.Clean(v), nil
 	}
@@ -83,7 +83,7 @@ func EntryHome(lookup func(string) (string, bool)) (string, error) {
 // Only the effective user (or root) can then change what runs between this check and the start.
 func Runnable(home string) (string, error) {
 	if !filepath.IsAbs(home) {
-		return "", fmt.Errorf("the jk home %s is not an absolute path", home)
+		return "", refuse("the jk home %s is not an absolute path", home)
 	}
 	if err := checkHomeLink(home); err != nil {
 		return "", err
@@ -114,16 +114,34 @@ func Runnable(home string) (string, error) {
 		if t, err := os.Readlink(exe); err == nil {
 			what = "a link to " + t
 		}
-		return "", fmt.Errorf("%s is %s: a home's jk must be the file its activation placed; remove it and run jk self update (or the installer) to place it again", exe, what)
+		return "", refuse("%s is %s: a home's jk must be the file its activation placed; remove it and run jk self update (or the installer) to place it again", exe, what)
 	}
 	if IsEntry(exe) {
-		return "", fmt.Errorf("%s is itself a package manager's jk (%s is there, as in an unpacked release archive), so handing over to it would run it again: set JK_HOME to the home the installer made, or, if this directory is meant to be that home, move %s out of it",
+		return "", refuse("%s is itself a package manager's jk (%s is there, as in an unpacked release archive), so handing over to it would run it again: set JK_HOME to the home the installer made, or, if this directory is meant to be that home, move %s out of it",
 			exe, filepath.Join(real, EntryFile), filepath.Join(real, EntryFile))
 	}
 	if err := checkOwned(real, filepath.Join(real, "bin"), exe); err != nil {
 		return "", err
 	}
 	return exe, nil
+}
+
+// HomeRefusal is a home failing one of an entry point's checks: a directory above it others can
+// change, an owner or mode, a link where a file or directory must be, its bin/jk an entry point,
+// its config.toml. Any other error (a home that cannot be read or made: permission, a read-only
+// file system, a file where a directory would be) is no HomeRefusal: the entry point has no home then,
+// and runs as itself.
+type HomeRefusal struct{ err error }
+
+func (r *HomeRefusal) Error() string { return r.err.Error() }
+func (r *HomeRefusal) Unwrap() error { return r.err }
+
+func refuse(format string, a ...any) error { return &HomeRefusal{fmt.Errorf(format, a...)} }
+
+// IsHomeRefusal reports whether err is (or wraps) a HomeRefusal.
+func IsHomeRefusal(err error) bool {
+	var r *HomeRefusal
+	return errors.As(err, &r)
 }
 
 // Target is a home an install writes a version into: an entry point's (PrepareInstall), or the
@@ -153,48 +171,18 @@ func (o Owned) target() Target {
 }
 
 // PrepareInstall readies home (an absolute path) for an entry point's install. Before anything is
-// made, the nearest existing directory at or above the home and every directory above it must
-// pass checkAncestors (as root: be root's), and an existing home checkOwned. Then the home and its
-// versions directory are made when absent (0755) and checked as Runnable checks an installed home
-// (its layout its own; the home and versions the user's). Nothing else is written. The Target it
-// returns says, when the site's latest is older than c.Installed, that this entry point is newer.
+// made, the home passes CheckEntryHome's checks. Then the home and its versions directory are made when
+// absent (0755; on Windows this user their owner) and checked again as Runnable checks an
+// installed home (the directories above its real path, its layout its own; the home and versions
+// the user's): a directory swapped in meanwhile is refused before anything is written through it.
+// Nothing else is written. A home that fails a check is a HomeRefusal; one that cannot be read or
+// made is the file system's error.
 func PrepareInstall(home string) (Target, error) {
-	if !filepath.IsAbs(home) {
-		return Target{}, fmt.Errorf("the jk home %s is not an absolute path", home)
-	}
-	if err := checkHomeLink(home); err != nil {
+	if _, err := checkBeforeMake(home); err != nil {
 		return Target{}, err
 	}
-	near := home
-	for {
-		_, err := os.Lstat(near)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return Target{}, err
-		}
-		up := filepath.Dir(near)
-		if up == near {
-			return Target{}, err
-		}
-		near = up
-	}
-	realNear, err := filepath.EvalSymlinks(near)
-	if err != nil {
-		return Target{}, err
-	}
-	if near == home {
-		if err := checkAncestors(filepath.Dir(realNear), realNear); err != nil {
-			return Target{}, err
-		}
-		if err := checkOwned(realNear); err != nil {
-			return Target{}, err
-		}
-	} else if err := checkAncestors(realNear, home); err != nil {
-		return Target{}, err
-	}
-	if err := os.MkdirAll(home, 0o755); err != nil {
+	beforeMake()
+	if err := mkdirHome(home); err != nil {
 		return Target{}, err
 	}
 	real, err := RealHome(home)
@@ -229,10 +217,66 @@ func PrepareInstall(home string) (Target, error) {
 	if err := h.checkLayout(); err != nil {
 		return Target{}, err
 	}
-	if err := checkOwned(real, filepath.Join(real, "versions")); err != nil {
+	versions := filepath.Join(real, "versions")
+	if err := checkOwned(real, versions); err != nil {
+		return Target{}, err
+	}
+	if err := GiveHomeToUser(versions); err != nil {
 		return Target{}, err
 	}
 	return Target{dir: real, open: open, entry: true}, nil
+}
+
+// beforeMake runs between PrepareInstall's first checks and its making of the home (a test's
+// stand-in for another process changing a directory meanwhile).
+var beforeMake = func() {}
+
+// CheckEntryHome checks home (an absolute path) as PrepareInstall does before it makes anything, and
+// makes nothing: the nearest existing directory at or above the home and every directory above it
+// pass checkAncestors (as root: are root's), an existing home is the user's (checkOwned), and its
+// config.toml when there is one (CheckConfig).
+func CheckEntryHome(home string) error {
+	exists, err := checkBeforeMake(home)
+	if err != nil || !exists {
+		return err
+	}
+	return CheckConfig(home)
+}
+
+// checkBeforeMake is CheckEntryHome's checks but config.toml's, and whether the home exists.
+func checkBeforeMake(home string) (exists bool, err error) {
+	if !filepath.IsAbs(home) {
+		return false, refuse("the jk home %s is not an absolute path", home)
+	}
+	if err := checkHomeLink(home); err != nil {
+		return false, err
+	}
+	near := home
+	for {
+		_, err := os.Lstat(near)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		up := filepath.Dir(near)
+		if up == near {
+			return false, err
+		}
+		near = up
+	}
+	realNear, err := filepath.EvalSymlinks(near)
+	if err != nil {
+		return false, err
+	}
+	if near != home {
+		return false, checkAncestors(realNear, home)
+	}
+	if err := checkAncestors(filepath.Dir(realNear), realNear); err != nil {
+		return true, err
+	}
+	return true, checkOwned(realNear)
 }
 
 // CheckConfig fails unless home's config.toml, when there is one, is the user's own file: an entry
@@ -249,10 +293,13 @@ func CheckConfig(home string) error {
 		return err
 	}
 	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file: an install reads the release site and keys from it only when it is the user's own file; make it one", p)
+		return refuse("%s is not a regular file: an install reads the release site and keys from it only when it is the user's own file; make it one", p)
 	}
 	if err := checkOwned(p); err != nil {
-		return fmt.Errorf("an install reads the release site and keys from %s: %w", p, err)
+		if IsHomeRefusal(err) {
+			return refuse("an install reads the release site and keys from %s: %w", p, err)
+		}
+		return err
 	}
 	return nil
 }
