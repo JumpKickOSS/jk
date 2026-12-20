@@ -25,19 +25,28 @@ export JK_RELEASE_KEYS
 JK_RELEASE_KEYS="$(cat "$work/keys/release.pub")"
 export JK_RELEASES_URL="$BASE"
 
-# The fixture release: real archives, each naming itself, so every digest differs. A .tar.gz holds
-# one file; a .zip is an empty one (its end record alone) whose comment is its name: no zip tool.
+# The fixture release: real archives, each naming itself, so every digest differs, each with
+# ENTRY at its root (jk-dist verify refuses a platform archive without it). A .tar.gz holds bin/jk
+# and ENTRY; a .zip holds an empty ENTRY, stored, whose comment is its name: no zip tool.
 rel="$work/site/$V"
 for a in $archives; do
   case "$a" in
     *.tar.gz)
-      mkdir -p "$work/tree/bin" && printf 'fixture %s\n' "$a" >"$work/tree/bin/jk"
+      mkdir -p "$work/tree/bin" && printf 'fixture %s\n' "$a" >"$work/tree/bin/jk" && : >"$work/tree/ENTRY"
       # Through stdout: GNU tar reads "D:..." after -f (the Windows runner's temp) as a remote host.
-      (cd "$work/tree" && tar -czf - bin) >"$rel/$a"
+      (cd "$work/tree" && tar -czf - bin ENTRY) >"$rel/$a"
       ;;
     *.zip)
-      # shellcheck disable=SC2059 # the format is the comment's length, two bytes little-endian
-      { printf 'PK\005\006'; printf '\000%.0s' $(seq 16); printf "\\$(printf %03o ${#a})\\000"; printf '%s' "$a"; } >"$rel/$a"
+      # A local header (30 bytes and the name: version 20, nothing else but the name's length 5),
+      # the central directory's one entry (46 and the name), then the end record: one entry, the
+      # directory 51 bytes long at offset 35, and the comment's length, two bytes little-endian.
+      # shellcheck disable=SC2059
+      {
+        printf 'PK\003\004\024\000'; printf '\000%.0s' $(seq 20); printf '\005\000\000\000ENTRY'
+        printf 'PK\001\002\024\000\024\000'; printf '\000%.0s' $(seq 20); printf '\005\000'; printf '\000%.0s' $(seq 16); printf 'ENTRY'
+        printf 'PK\005\006\000\000\000\000\001\000\001\000\063\000\000\000\043\000\000\000'
+        printf "\\$(printf %03o ${#a})\\000"; printf '%s' "$a"
+      } >"$rel/$a"
       ;;
   esac
 done
@@ -79,7 +88,15 @@ for a in $archives; do
 done
 grep -qx '  version "'"$V"'"' "$rb" || fail "jk.rb does not say version $V"
 grep -qx '  "version": "'"$V"'"' "$js" || fail "jk.json does not say version $V"
-echo "ok: flat download: Formula/jk.rb (4 archives) and jk.json (2), the release's bytes, every digest the signed SHA256SUMS's"
+# The jk they install is an entry point: it installs jk into ~/.jk and that one updates itself; the
+# manager's upgrade changes only the entry point, and the formula's test runs in a home of its own.
+grep -qF "This jk installs jk into ~/.jk (JK_HOME to move it) at its first command" "$rb" || fail "jk.rb's caveats do not say the entry point installs jk into ~/.jk"
+grep -qF "brew upgrade changes only this entry point" "$rb" || fail "jk.rb's caveats do not say what brew upgrade changes"
+grep -qF 'ENV["JK_HOME"] = "#{testpath}/.jk"' "$rb" || fail "jk.rb's test does not run in a home of its own"
+grep -qF 'This jk installs jk into ~\\.jk (JK_HOME to move it) at its first command' "$js" || fail "jk.json's notes do not say the entry point installs jk into ~\\.jk"
+grep -qF "scoop update changes only this entry point" "$js" || fail "jk.json's notes do not say what scoop update changes"
+if grep -qF "not jk self update" "$rb" "$js"; then fail "the formula or the manifest still tells a person not to run jk self update"; fi
+echo "ok: flat download: Formula/jk.rb (4 archives) and jk.json (2), the release's bytes, every digest the signed SHA256SUMS's, the entry point's text"
 
 # A site directory (VERSION/ under DIR), the release's jk.rb and jk.json absent: written from
 # SHA256SUMS alone, and the same bytes.
@@ -115,7 +132,7 @@ rm "$rel/SHA256SUMS.sig"
 refused "no SHA256SUMS.sig" "no SHA256SUMS.sig" "$V" "$rel" "$work/out"
 reset
 
-sed 's/brew upgrade/brew reinstall/' "$rel/jk.rb" >"$work/rb" && mv "$work/rb" "$rel/jk.rb"
+sed 's/brew upgrade changes/brew reinstall changes/' "$rel/jk.rb" >"$work/rb" && mv "$work/rb" "$rel/jk.rb"
 refused "a release jk.rb other than SHA256SUMS gives" "the release's jk.rb differs" "$V" "$rel" "$work/out"
 reset
 

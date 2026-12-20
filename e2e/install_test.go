@@ -432,7 +432,8 @@ func withoutVar(vars []string, key string) []string {
 // (no JK_PACKS): the first use (jk new) fetches the pack's archive from the site and says so. A first use
 // with the site unreachable fails naming the command and the offline overrides. Then it lays the
 // same archive out as a package manager does (libexec/bin and libexec/packs, the executables
-// linked from elsewhere, a home with no packs) and builds again from the fetched pack.
+// linked from elsewhere) beside a home with nothing installed, and builds on CI, where the entry
+// point runs as itself, from the packs beside it and the pack fetched above, installing nothing.
 func TestReleaseShipsJavaPack(t *testing.T) {
 	slowTest(t)
 	if runtime.GOOS == "windows" {
@@ -522,8 +523,8 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 		t.Fatalf("daemon stop: %s", r)
 	}
 
-	// A package manager's layout: the archive in libexec, the executables linked into a prefix,
-	// the home without packs; the pack fetched above serves it.
+	// A package manager's layout: the archive in libexec (ENTRY at its root), the executables
+	// linked into a prefix, and a home with nothing installed but the pack fetched above.
 	libexec := filepath.Join(t.TempDir(), "libexec")
 	prefix := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(libexec, 0o755); err != nil {
@@ -538,12 +539,17 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(e.home, "packs")); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{"bin", "packs", "versions"} {
+		if err := os.RemoveAll(filepath.Join(e.home, d)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// The linked jk spawns its daemon from libexec/bin, links resolved, where the release's packs
-	// are beside it.
-	if r := e.run(fixture(t, "javaapp"), nil, filepath.Join(prefix, "jk"), "build", "-S"); r.code != 0 {
-		t.Fatalf("jk build from the package manager's layout: %s", r)
+	// On CI the entry point installs nothing and runs as itself: the linked jk spawns its daemon
+	// from libexec/bin, links resolved, where the release's packs are beside it.
+	if r := e.run(fixture(t, "javaapp"), []string{"CI=true"}, filepath.Join(prefix, "jk"), "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build from the package manager's layout on CI: %s", r)
+	}
+	if fileExists(filepath.Join(e.home, "bin")) || fileExists(filepath.Join(e.home, "versions")) {
+		t.Error("the entry point installed into the home on CI")
 	}
 }

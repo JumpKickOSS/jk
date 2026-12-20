@@ -50,8 +50,9 @@ if [ "$deploy" != 1 ]; then
   echo "hosting.sh: to deploy: (cd $stage && ${cmd[*]})   or run this again with --deploy"
   exit 0
 fi
-# The new installers verify LATEST with the built-in key: the site must already serve one it signs.
-JK_RELEASE_KEYS="$keys" go run ./internal/release/cmd/jk-dist verify -site "$base" ||
+# The new installers verify LATEST with the built-in key: the site must already serve one it signs
+# (its pointers only: the archives are the release's, verified by the tree that built it).
+JK_RELEASE_KEYS="$keys" go run ./internal/release/cmd/jk-dist verify -site "$base" -pointers ||
   die "$base does not serve a LATEST signed by the built-in key: run upload-site.sh first"
 (cd "$stage" && "${cmd[@]}")
 for f in install.sh install.ps1; do

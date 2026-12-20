@@ -36,6 +36,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Every release is verified by the scripts of the tag that made it.
+          fetch-depth: 0
+          fetch-tags: true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -57,10 +60,17 @@ jobs:
             echo "::notice::install.sh builds in no release key yet: nothing to verify"
             exit 0
           fi
+          # A release is verified by the tag that made it: a tree checks what it builds (an
+          # earlier release has none of a later tree's files, ENTRY among them).
+          verify_at() { # VERSION [latest]
+            local dir="$RUNNER_TEMP/verify-v$1"
+            [ -d "$dir" ] || git worktree add -q --detach "$dir" "v$1"
+            if [ "${2:-}" = latest ]; then (cd "$dir" && scripts/release/verify.sh); else (cd "$dir" && scripts/release/verify.sh "$1"); fi
+          }
           if [ -n "$VERSION" ]; then
-            scripts/release/verify.sh "$VERSION"
+            verify_at "${VERSION#v}"
             exit 0
           fi
-          scripts/release/verify.sh # LATEST
+          verify_at "$(curl -fsSL "${JK_RELEASES_URL%/}/latest/LATEST" | sed -n 's/^version //p')" latest
           gh release list --repo "$JK_RELEASE_REPO" --exclude-drafts --limit 200 --json tagName --jq '.[].tagName' |
-            while read -r tag; do scripts/release/verify.sh "${tag#v}"; done
+            while read -r tag; do verify_at "${tag#v}"; done

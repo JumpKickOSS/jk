@@ -21,7 +21,9 @@
 #   refused by the precondition), and a withdrawal onto an unserved successor refused; `jk self update` of home A from the previous release to the candidate (fetched, verified,
 #   swapped in), a Java project then made, locked, built, tested and guarded by the candidate,
 #   rollback refused (the previous release's installer recorded nothing it unpacked); a home that never used Java updated without
-#   fetching a pack; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
+#   fetching a pack; a package manager's jk (the archive in libexec, linked from a prefix)
+#   installing the candidate into a fresh home at its first command, then following that home's
+#   updates; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
 #   tampered archive, a LATEST signed by another key, a tampered pack archive, a first use with the
 #   site unreachable.
 #
@@ -29,14 +31,14 @@
 # have it:
 #   site    (default) its published files from JK_REHEARSE_PREVIOUS_SITE (default
 #           https://jumpkick.build/releases), mirrored into the local site and verified there by
-#           verify.sh (LATEST's and SHA256SUMS's signatures against the key that tag's install.sh
+#           that tag's own verify.sh (LATEST's and SHA256SUMS's signatures against the key that tag's install.sh
 #           builds in, every file against SHA256SUMS, every stub's pin of its pack archive; the
 #           Sigstore bundles too when cosign is on PATH), installed by that tag's install.sh. Home A
 #           trusts the throwaway key through JK_RELEASE_KEYS, as it would trust the real key built
 #           into it.
 #   source  JK_REHEARSE_PREVIOUS_FROM=source: built from the tag in a scratch clone (its Java pack
-#           assembled there, its build.sh, signed with the throwaway key): offline, or for a tag
-#           that was never published.
+#           assembled there, its build.sh, signed with the throwaway key, verified by its jk-dist):
+#           offline, or for a tag that was never published.
 #
 # Every home is private (HOME too); gh is a stub, so nothing reaches GitHub; nothing is uploaded
 # anywhere; the Java builds fetch their few packages from Maven Central into their private stores.
@@ -63,8 +65,7 @@
 # release proves".
 #
 # A previous release signed with raw ed25519 signatures (0.71.0 and earlier) cannot update to a
-# candidate that publishes SSH signatures, nor the candidate verify it. Then its files are verified
-# by its own tag's verify.sh (or jk-dist), its jk self update to the candidate is asserted refused,
+# candidate that publishes SSH signatures, nor the candidate verify it. Then its jk self update to the candidate is asserted refused,
 # home A is deleted and the candidate's installer run again (what the release notes tell a user),
 # and the candidate's own update and rollback run against the previous release's SHA256SUMS
 # re-signed in SSH form with the throwaway key: jk self update <previous> by name, then the previous
@@ -263,16 +264,14 @@ if [ "$PREV_FROM" = site ]; then
     done
   fi
   PREV_RAW=0; raw_sig "$R/$P/SHA256SUMS.sig" && PREV_RAW=1
-  verifier=scripts/release/verify.sh
-  if [ "$PREV_RAW" = 1 ]; then
-    # This tree verifies SSH signatures only: the previous release's own verify.sh checks its files.
-    git clone -q --shared "$WT" "$S/prevtool" || fail "no clone of $WT"
-    git -C "$S/prevtool" checkout -q "$PTAG" || fail "no checkout of $PTAG"
-    verifier=$S/prevtool/scripts/release/verify.sh
-  fi
+  # A release is verified by the tag that made it (its verify.sh and jk-dist): this tree's demands
+  # what this tree builds (ENTRY in every archive, SSH signatures), which an earlier tag's lacks.
+  git clone -q --shared "$WT" "$S/prevtool" || fail "no clone of $WT"
+  git -C "$S/prevtool" checkout -q "$PTAG" || fail "no checkout of $PTAG"
+  verifier=$S/prevtool/scripts/release/verify.sh
   JK_RELEASES_URL=$BASE JK_RELEASE_KEYS=$PREV_KEYS JK_RELEASE_REPO=JumpKickOSS/jk JK_VERIFY_COSIGN=$cosign JK_VERIFY_ATTESTATION=0 \
     "$verifier" "$P"
-  ok "$P: $(wc -l <"$R/$P/SHA256SUMS") files, verified against the key $PTAG's install.sh builds in$([ "$PREV_RAW" = 1 ] && echo " by $PTAG's own verify.sh (raw ed25519 signatures)")$([ $cosign = 1 ] && echo ', Sigstore bundles included' || echo ' (no cosign here: the Sigstore bundles not checked)')"
+  ok "$P: $(wc -l <"$R/$P/SHA256SUMS") files, verified against the key $PTAG's install.sh builds in by $PTAG's own verify.sh$([ $cosign = 1 ] && echo ', Sigstore bundles included' || echo ' (no cosign here: the Sigstore bundles not checked)')"
   PREV_ENV=(JK_RELEASE_KEYS="$pub") # the throwaway key, as the real key is built into the published binary
 else
   step "$P: built from $PTAG in a scratch clone, signed with the throwaway key"
@@ -288,11 +287,9 @@ else
   ) || fail "$P did not build from $PTAG"
   cp -r "$S/prevsite/$P" "$S/prevsite/latest" "$R/"
   PREV_RAW=0; raw_sig "$R/$P/SHA256SUMS.sig" && PREV_RAW=1
-  if [ "$PREV_RAW" = 1 ]; then # signed raw by its own jk-dist: verified by it too
-    (cd "$S/prevsrc" && JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -version "$P")
-  else
-    JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -version "$P"
-  fi
+  # Built and signed by $PTAG's own jk-dist: verified by it too (this tree's demands what this tree
+  # builds, ENTRY in every archive and SSH signatures).
+  (cd "$S/prevsrc" && JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$BASE" -version "$P")
   PREV_ENV=()
 fi
 # A LATEST naming $P signed by the throwaway key, issued before the candidate's: the replay the
@@ -635,6 +632,39 @@ ok "$P's jk self rollback returned home A to $V"
 (cd "$S/work/updapp" && run build) >"$S/work/after-rollback.log" 2>&1 || { tail -30 "$S/work/after-rollback.log"; fail "jk $V did not build its project after the rollback"; }
 ok "jk $V built its project after the rollback"
 fi
+
+step "a package manager's jk: $V's archive in libexec, linked from a prefix; a fresh home installed by its first command, then updated"
+# As Homebrew and Scoop lay it out: the archive unpacked whole (ENTRY at its root), jk linked into
+# a prefix. The home names only the site (a release's own is https://jumpkick.build/releases); the
+# key is the one built into $V.
+F=$S/homes/f; PM=$S/pm
+mkdir -p "$F" "$S/homes/f-user" "$PM/libexec" "$PM/prefix/bin"
+tar -xzf "$R/$V/jk-$V-linux-amd64.tar.gz" -C "$PM/libexec"
+[ -f "$PM/libexec/ENTRY" ] || fail "$V's archive has no ENTRY at its root"
+ln -s "$PM/libexec/bin/jk" "$PM/prefix/bin/jk"
+printf '[release]\nsite = "%s"\n' "$BASE" >"$F/config.toml"
+jkf() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASE_KEYS= "$PM/prefix/bin/jk" "$@"; }
+[ "$(jkf --version)" = "jk $V" ] || fail "the entry point's --version is not jk $V"
+jkf self status | grep -q "Entry point" || fail "the entry point's self status has no Entry point row"
+[ -e "$F/versions" ] && fail "--version or self status installed something"
+jkf config >/dev/null 2>"$S/work/entry-first.log" || { cat "$S/work/entry-first.log"; fail "the entry point's first command failed"; }
+grep -q "jk $V installed in" "$S/work/entry-first.log" || fail "the first command did not say it installed jk $V: $(cat "$S/work/entry-first.log")"
+[ "$(JK_HOME=$F HOME=$S/homes/f-user "$F/bin/jk" --version)" = "jk $V" ] || fail "home F does not run jk $V"
+jkf config >/dev/null 2>"$S/work/entry-second.log"
+grep -q "installed in" "$S/work/entry-second.log" && fail "the second command installed again"
+ok "a package manager's jk installed $V into a fresh home at its first command, and runs it there"
+# An update of the home, through the entry point: to $P by name and back to $V ($P's files are
+# signed by the key its tag built in when they are the published ones; $V's by the throwaway key).
+upkeys=$pub${PREV_KEYS:+,$PREV_KEYS}
+jkf_up() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASE_KEYS="$upkeys" "$PM/prefix/bin/jk" self update "$@"; }
+jkf_up "$P" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $P through the entry point"; }
+[ "$(jkf --version)" = "jk $P" ] || fail "the entry point does not run the home's jk $P after its update"
+if [ "$PREV_RAW" = 0 ]; then
+  jkf_up "$V" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $V through the entry point"; }
+  [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after its update"
+fi
+jkf daemon stop >/dev/null 2>&1 || true
+ok "the entry point runs whatever the home's updates make current"
 
 step "refusals: replayed LATEST, tampered SHA256SUMS, tampered archive, another key"
 cp -r "$R/latest" "$S/latest-$V"
