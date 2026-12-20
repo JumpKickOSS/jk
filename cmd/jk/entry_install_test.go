@@ -114,6 +114,14 @@ func newEntryRig(t *testing.T, env map[string]string, environ ...string) *entryR
 	}
 	r.c.runHome = func(exe string, argv []string) (int, error) {
 		r.handed = append(r.handed, exe)
+		// The home's jk has the interrupt: this process never exits first (on Windows that would
+		// end the child with it).
+		r.c.mu.Lock()
+		held := r.c.onSignal != nil
+		r.c.mu.Unlock()
+		if !held {
+			t.Error("the hand-over ran with no interrupt handler: an interrupt would end the entry point first")
+		}
 		return 5, nil
 	}
 	return r
@@ -142,7 +150,7 @@ func (r *entryRig) versions(t *testing.T) []string {
 func TestEntryFirstRunInstalls(t *testing.T) {
 	evil := newEntrySite(t, "9.9.9")
 	r := newEntryRig(t, map[string]string{"JK_RELEASES_URL": evil.url, "JK_RELEASE_KEYS": evil.key()},
-		"JK_RELEASES_URL="+evil.url, "JK_RELEASE_KEYS="+evil.key(), "JK_ENTRY=1", "JK_HOME=/elsewhere", "PATH=/bin")
+		"JK_RELEASES_URL="+evil.url, "JK_RELEASE_KEYS="+evil.key(), "JK_HOME=/elsewhere", "PATH=/bin")
 	code := r.run("build")
 	if code != 5 || len(r.handed) != 1 || r.handed[0] != filepath.Join(r.home, "bin", exeBase()) {
 		t.Fatalf("exit %d, handed over to %v\nstderr %s", code, r.handed, r.err.String())
@@ -266,7 +274,7 @@ func TestEntryInstallFails(t *testing.T) {
 	if _, done := r.check("build"); done {
 		t.Fatal("a LATEST below the entry point's version was installed")
 	}
-	if !strings.Contains(r.err.String(), "older than the installed 1.2.0") {
+	if !strings.Contains(r.err.String(), "the site's latest release (1.1.0) is older than this jk (1.2.0): nothing was installed") {
 		t.Errorf("stderr %q", r.err.String())
 	}
 	if vs := r.versions(t); slices.ContainsFunc(vs, func(v string) bool { return strings.HasPrefix(v, "1.") }) {
@@ -339,5 +347,63 @@ func TestSelfUpdateAndStatusFromAnEntryPoint(t *testing.T) {
 	}
 	if len(r.activated) != 1 || !slices.Contains(r.activated[0], "JK_RELEASE_KEYS="+other.key()) {
 		t.Errorf("the explicit activation's environment: %v", r.activated)
+	}
+}
+
+// The site and keys of an implicit install come from the home's config.toml only when it is the
+// user's own file, writable by no one else: one another user could write is refused, naming it,
+// before anything is fetched.
+func TestEntryRefusesAConfigOthersCanWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes")
+	}
+	r := newEntryRig(t, nil)
+	cfg := filepath.Join(r.home, "config.toml")
+	if err := os.Chmod(cfg, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	code, done := r.check("build")
+	if !done || code != 2 || !strings.Contains(r.err.String(), cfg) || !strings.Contains(r.err.String(), "writable by its group or by others") || r.site.hits.Load() != 0 {
+		t.Errorf("exit %d %v, %d requests, stderr %q", code, done, r.site.hits.Load(), r.err.String())
+	}
+	if vs := r.versions(t); len(vs) != 0 {
+		t.Errorf("wrote %v", vs)
+	}
+}
+
+// With neither HOME nor JK_HOME an entry point has no home: it runs every command as itself and
+// fetches nothing (CI or not); only jk self update fails, naming JK_HOME.
+func TestEntryWithoutAHome(t *testing.T) {
+	for _, env := range []map[string]string{{"CI": "true"}, nil} {
+		r := newEntryRig(t, env)
+		r.c.entry = &entryPoint{exe: "/prefix/libexec/bin/jk"}
+		if code, done := r.check("status"); done {
+			t.Errorf("%v: status: exit %d, stderr %q", env, code, r.err.String())
+		}
+		if code := r.run("self", "status"); code != 0 || !strings.Contains(r.out.String(), "runs as itself") {
+			t.Errorf("%v: self status: exit %d\n%s%s", env, code, r.out.String(), r.err.String())
+		}
+		if code := r.run("self", "update"); code == 0 || !strings.Contains(r.err.String(), "set JK_HOME to an absolute path") {
+			t.Errorf("%v: self update: exit %d, stderr %q", env, code, r.err.String())
+		}
+		if r.site.hits.Load() != 0 || len(r.handed) != 0 {
+			t.Errorf("%v: %d requests, handed %v", env, r.site.hits.Load(), r.handed)
+		}
+	}
+}
+
+// jk self status of an entry point whose home is refused says why (and exits 0); jk self update
+// fails with the same reason.
+func TestSelfStatusOfARefusedHome(t *testing.T) {
+	r := newEntryRig(t, nil)
+	r.c.entry.refused = "the home is not right"
+	if code := r.run("self", "status"); code != 0 || !strings.Contains(r.out.String(), "the home is not right") {
+		t.Errorf("self status: exit %d\n%s%s", code, r.out.String(), r.err.String())
+	}
+	if code := r.run("-O", "jsonl", "self", "status"); code != 0 || !strings.Contains(r.out.String(), `"refused":"the home is not right"`) {
+		t.Errorf("self status -O jsonl: exit %d\n%s", code, r.out.String())
+	}
+	if code := r.run("self", "update"); code != 2 || !strings.Contains(r.err.String(), "the home is not right") {
+		t.Errorf("self update: exit %d, stderr %q", code, r.err.String())
 	}
 }

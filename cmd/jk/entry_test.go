@@ -76,7 +76,8 @@ func lookupOf(env map[string]string) func(string) (string, bool) {
 
 // findEntry: a home's own jk and a binary without ENTRY are no entry points; an entry point hands
 // over to an installed home that passes its checks, installs into one with nothing installed, and
-// refuses a home that fails a check and the loop of an entry point started as a home's jk.
+// refuses a home that fails a check, a relative JK_HOME, and a home whose jk is an entry point
+// itself; with no home at all it runs as itself.
 func TestFindEntry(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -108,23 +109,25 @@ func TestFindEntry(t *testing.T) {
 			if err := os.Rename(l.home, filepath.Join(user, ".jk")); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("HOME", user)
-			t.Setenv("USERPROFILE", user)
-			return l.prefixJk, map[string]string{}
+			return l.prefixJk, map[string]string{"HOME": user, "USERPROFILE": user}
 		}, true, true, ""},
 		{"installed, JK_HOME relative", true, func(t *testing.T, l entryLayout) (string, map[string]string) {
 			l.install(t, "1.0.0")
 			t.Chdir(filepath.Dir(l.home))
 			return l.prefixJk, map[string]string{"JK_HOME": "home"}
-		}, true, true, ""},
+		}, true, false, "give JK_HOME as an absolute path"},
+		{"no HOME and no JK_HOME: runs as itself", true, func(t *testing.T, l entryLayout) (string, map[string]string) {
+			return l.prefixJk, map[string]string{}
+		}, true, false, ""},
 		{"bin/jk missing but current set: a first run", true, func(t *testing.T, l entryLayout) (string, map[string]string) {
 			_ = os.Remove(l.install(t, "1.0.0"))
 			return l.prefixJk, map[string]string{"JK_HOME": l.home}
 		}, true, false, ""},
-		{"the loop guard", true, func(t *testing.T, l entryLayout) (string, map[string]string) {
+		{"the home's jk an entry point itself", true, func(t *testing.T, l entryLayout) (string, map[string]string) {
 			l.install(t, "1.0.0")
-			return l.prefixJk, map[string]string{"JK_HOME": l.home, entryEnv: "1"}
-		}, true, false, "JK_ENTRY is set"},
+			_ = os.WriteFile(filepath.Join(l.home, release.EntryFile), nil, 0o644)
+			return l.prefixJk, map[string]string{"JK_HOME": l.home}
+		}, true, false, "is itself a package manager's jk"},
 		{"a home that fails a check", true, func(t *testing.T, l entryLayout) (string, map[string]string) {
 			exe := l.install(t, "1.0.0")
 			_ = os.Remove(exe)
@@ -158,8 +161,8 @@ func TestFindEntry(t *testing.T) {
 	}
 }
 
-// enter hands an entry point over with argv as given (jkx stays jkx), never a role, and the
-// home's own jk takes entryEnv out of its environment.
+// enter hands an entry point over with argv as given (jkx stays jkx), never a role; the home's own
+// jk is no entry point.
 func TestEnter(t *testing.T) {
 	l := layEntry(t, true)
 	homeJk := l.install(t, "1.0.0")
@@ -195,8 +198,7 @@ func TestEnter(t *testing.T) {
 		}
 	}
 
-	// The home's own jk: no entry point, and the mark goes.
-	t.Setenv(entryEnv, "1")
+	// The home's own jk: no entry point.
 	if e, _, done := enter(homeJk, nil, []string{"jk", "build"}, func(k string) (string, bool) {
 		if k == "JK_HOME" {
 			return l.home, true
@@ -204,9 +206,6 @@ func TestEnter(t *testing.T) {
 		return os.LookupEnv(k)
 	}, run); e != nil || done {
 		t.Fatalf("the home's jk: %+v, %v", e, done)
-	}
-	if _, ok := os.LookupEnv(entryEnv); ok {
-		t.Errorf("the home's jk kept %s", entryEnv)
 	}
 
 	// A start that fails is a refusal: nothing ran, and the command says why.
@@ -245,14 +244,14 @@ func TestEntryRefusal(t *testing.T) {
 	}
 }
 
-// runHome on Unix replaces the process with the home's jk, argv kept, JK_ENTRY set: the exit code
-// is the home's jk's.
+// runHome on Unix replaces the process with the home's jk, argv and the environment kept: the exit
+// code is the home's jk's.
 func TestRunHomeExecs(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix exec")
 	}
 	if os.Getenv("JK_TEST_RUNHOME") == "1" {
-		_, err := runHome("/bin/sh", []string{"sh", "-c", `[ "$JK_ENTRY" = 1 ] && [ "$0" = sh ] && exit 7; exit 3`})
+		_, err := runHome("/bin/sh", []string{"sh", "-c", `[ "$JK_TEST_RUNHOME" = 1 ] && [ "$0" = sh ] && exit 7; exit 3`})
 		t.Fatalf("runHome returned: %v", err)
 	}
 	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestRunHomeExecs$", "-test.count=1")

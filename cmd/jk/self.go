@@ -185,12 +185,21 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 	var entry string
 	var entryRecord any
 	if e := c.entry; e != nil {
-		why := c.entryNoInstall(inv)
-		entry = "this jk installs jk into " + e.home + " at its next command, then runs that one"
-		if why != "" {
-			entry = "this jk runs as itself (" + why + "); jk self update installs jk into " + e.home
+		why := ""
+		switch {
+		case e.refused != "":
+			entry = "this jk runs no home and installs none, and its commands fail: " + e.refused
+		case e.home == "":
+			why = c.entryNoInstall(inv)
+			entry = "this jk runs as itself (" + why + ")"
+		default:
+			why = c.entryNoInstall(inv)
+			entry = "this jk installs jk into " + e.home + " at its next command, then runs that one"
+			if why != "" {
+				entry = "this jk runs as itself (" + why + "); jk self update installs jk into " + e.home
+			}
 		}
-		entryRecord = map[string]any{"executable": e.exe, "home": e.home, "noInstall": why}
+		entryRecord = map[string]any{"executable": e.exe, "home": e.home, "noInstall": why, "refused": e.refused}
 	}
 	if d.Machine {
 		type row struct {
@@ -366,7 +375,11 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if cfg.Version != "" && !release.ValidVersion(cfg.Version) {
 		return c.fail(con, "Update", fmt.Sprintf("%q is not a release version", cfg.Version))
 	}
-	if e := c.entry; e != nil && e.run == "" && e.refused == "" {
+	if e := c.entry; e != nil && e.refused != "" {
+		con.Fail("Update", e.refused)
+		return tui.ExitConfig
+	}
+	if e := c.entry; e != nil && e.run == "" {
 		return c.selfUpdateEntry(ctx, d.Machine, con, cfg)
 	}
 	own, err := c.ownHome()
@@ -422,7 +435,11 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 // switch too. The next command runs the home's jk.
 func (c *client) selfUpdateEntry(ctx context.Context, machine bool, con *tui.Console, cfg release.Config) int {
 	cfg.Installed = version
-	t, v, err := c.installEntry(ctx, cfg, true)
+	t, err := prepareEntryHome(c.entry.home, false)
+	var v string
+	if err == nil {
+		v, err = c.installEntry(ctx, t, cfg, true)
+	}
 	var refused *homeRefusal
 	if errors.As(err, &refused) {
 		con.Fail("Update", refused.Error())

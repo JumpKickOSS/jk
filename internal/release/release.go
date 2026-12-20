@@ -333,6 +333,9 @@ func resolve(ctx context.Context, c Config, t Target) (string, error) {
 		return "", fmt.Errorf("LATEST was issued %s, before the one this jk already saw (%s): a stale or replayed LATEST; refusing it (jk self update <version> installs a version by name)",
 			l.Issued.UTC().Format(time.RFC3339), seen.UTC().Format(time.RFC3339))
 	}
+	if t.entry && c.Installed != "" && versionRE().MatchString(c.Installed) && CompareVersions(l.Version, c.Installed) < 0 {
+		return "", fmt.Errorf("the site's latest release (%s) is older than this jk (%s): nothing was installed", l.Version, c.Installed)
+	}
 	if c.Installed != "" && versionRE().MatchString(c.Installed) && CompareVersions(l.Version, c.Installed) < 0 {
 		return "", fmt.Errorf("LATEST names %s, older than the installed %s: refusing a downgrade from LATEST (jk self update %s installs it on purpose, jk self rollback returns to the version before)",
 			l.Version, c.Installed, l.Version)

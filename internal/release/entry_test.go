@@ -66,25 +66,31 @@ func TestIsEntry(t *testing.T) {
 	}
 }
 
-// EntryHome: JK_HOME, made absolute, else ~/.jk.
+// EntryHome: JK_HOME when absolute (a relative one is refused), else .jk in the user's home
+// directory; none: "" (the entry point runs as itself).
 func TestEntryHome(t *testing.T) {
 	user := t.TempDir()
-	t.Setenv("HOME", user)
-	t.Setenv("USERPROFILE", user)
-	wd, _ := os.Getwd()
+	homeVar := "HOME"
+	if runtime.GOOS == "windows" {
+		homeVar = "USERPROFILE"
+	}
 	for _, tc := range []struct {
-		name string
-		env  map[string]string
-		want string
+		name    string
+		env     map[string]string
+		want    string
+		wantErr string
 	}{
-		{"JK_HOME", map[string]string{"JK_HOME": filepath.Join(user, "h")}, filepath.Join(user, "h")},
-		{"JK_HOME relative", map[string]string{"JK_HOME": "rel"}, filepath.Join(wd, "rel")},
-		{"JK_HOME empty", map[string]string{"JK_HOME": ""}, filepath.Join(user, ".jk")},
-		{"unset", nil, filepath.Join(user, ".jk")},
+		{"JK_HOME", map[string]string{"JK_HOME": filepath.Join(user, "h")}, filepath.Join(user, "h"), ""},
+		{"JK_HOME relative", map[string]string{"JK_HOME": "rel", homeVar: user}, "", "not an absolute path"},
+		{"JK_HOME dot", map[string]string{"JK_HOME": ".jk"}, "", "not an absolute path"},
+		{"JK_HOME empty", map[string]string{"JK_HOME": "", homeVar: user}, filepath.Join(user, ".jk"), ""},
+		{"the user's home", map[string]string{homeVar: user}, filepath.Join(user, ".jk"), ""},
+		{"a relative user's home", map[string]string{homeVar: "u"}, "", ""},
+		{"neither", nil, "", ""},
 	} {
 		got, err := EntryHome(func(k string) (string, bool) { v, ok := tc.env[k]; return v, ok })
-		if err != nil || got != tc.want {
-			t.Errorf("%s: EntryHome = %q, %v; want %q", tc.name, got, err, tc.want)
+		if got != tc.want || (err == nil) != (tc.wantErr == "") || err != nil && !strings.Contains(err.Error(), tc.wantErr) {
+			t.Errorf("%s: EntryHome = %q, %v; want %q, %q", tc.name, got, err, tc.want, tc.wantErr)
 		}
 	}
 }
@@ -132,6 +138,12 @@ func TestRunnable(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(home, "versions", "current"), []byte("../x\n"), 0o644)
 			return home
 		}, "", ""},
+		{"bin/jk an entry point itself", func(t *testing.T, home string) string {
+			layHome(t, home, "1.0.0")
+			_ = os.WriteFile(filepath.Join(home, EntryFile), nil, 0o644)
+			return home
+		}, "", "is itself a package manager's jk"},
+		{"a relative home", func(t *testing.T, home string) string { return "rel" }, "", "not an absolute path"},
 		{"bin/jk a directory", func(t *testing.T, home string) string {
 			exe := layHome(t, home, "1.0.0")
 			_ = os.Remove(exe)
@@ -242,7 +254,7 @@ func TestInstallFiles(t *testing.T) {
 		cfg     Config
 		wantErr string
 	}{
-		{"LATEST below the entry point's version", nil, Config{Base: base, Keys: Keys{pub}, Installed: "1.2.0"}, "older than the installed 1.2.0"},
+		{"LATEST below the entry point's version", nil, Config{Base: base, Keys: Keys{pub}, Installed: "1.2.0"}, "the site's latest release (1.1.0) is older than this jk (1.2.0): nothing was installed"},
 		{"a replayed LATEST", func(home string) {
 			_ = os.MkdirAll(filepath.Join(home, "versions"), 0o755)
 			_ = os.WriteFile(filepath.Join(home, "versions", seenLatestFile), []byte("999999\n"), 0o644)
@@ -323,10 +335,14 @@ func TestPrepareInstallRefusesALinkedVersions(t *testing.T) {
 	if _, err := PrepareInstall(home); err == nil || !strings.Contains(err.Error(), "a link to") {
 		t.Fatalf("PrepareInstall of a home whose versions is a link: %v", err)
 	}
-	if _, err := Runnable(home); err == nil {
-		t.Fatal("Runnable of a home whose versions is a link: no error")
-	}
 	if ents, _ := os.ReadDir(elsewhere); len(ents) != 0 {
 		t.Errorf("wrote through the link: %v", ents)
+	}
+	// Installed through it: Runnable refuses to run it.
+	_ = os.WriteFile(filepath.Join(elsewhere, "current"), []byte("1.0.0\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(home, "bin"), 0o755)
+	_ = os.WriteFile(filepath.Join(home, "bin", exeName("jk")), nil, 0o755)
+	if _, err := Runnable(home); err == nil || !strings.Contains(err.Error(), "a link to") {
+		t.Fatalf("Runnable of a home whose versions is a link: %v", err)
 	}
 }

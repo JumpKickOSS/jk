@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// runHome runs the home's jk exe as a child, given argv (argv[0] kept: jkx stays jkx) and entryEnv,
+// runHome runs the home's jk exe as a child, given argv (argv[0] kept: jkx stays jkx) and this process's environment,
 // on this process's streams, and returns its exit code: Windows has no exec. The child is in a job
 // object that kills it when this process ends (the job's last handle is this process's, never
 // closed), and only it: a process it starts (its daemon) is not held by the job. A Ctrl-C reaches
@@ -18,7 +18,7 @@ import (
 func runHome(exe string, argv []string) (int, error) {
 	cmd := exec.Command(exe)
 	cmd.Args = append([]string{argv[0]}, argv[1:]...)
-	cmd.Env = entryEnviron()
+	cmd.Env = os.Environ()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	ints := make(chan os.Signal, 1)
 	signal.Notify(ints, os.Interrupt)

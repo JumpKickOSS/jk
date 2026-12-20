@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -43,36 +44,51 @@ func IsEntry(realExe string) bool {
 }
 
 // EntryHome is the home an entry point hands over to and installs into, as the installers choose
-// it: JK_HOME when set (made absolute), else ~/.jk.
+// it: JK_HOME when set, else .jk in the user's home directory (HOME; USERPROFILE on Windows), both
+// read through lookup. "" with no error when there is neither: the entry point has no home and
+// runs as itself. A relative JK_HOME is refused: it would name a home under whatever directory the
+// command runs in, and a repository could carry .jk/bin/jk.
 func EntryHome(lookup func(string) (string, bool)) (string, error) {
 	if v, ok := lookup("JK_HOME"); ok && v != "" {
-		return filepath.Abs(v)
+		if !filepath.IsAbs(v) {
+			return "", fmt.Errorf("JK_HOME (%s) is not an absolute path: a package manager's jk runs and installs only a home named by one; give JK_HOME as an absolute path", v)
+		}
+		return filepath.Clean(v), nil
 	}
-	h, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("no home directory to install jk into (%v): set JK_HOME", err)
+	name := "HOME"
+	if runtime.GOOS == "windows" {
+		name = "USERPROFILE"
 	}
-	return filepath.Join(h, ".jk"), nil
+	if h, ok := lookup(name); ok && filepath.IsAbs(h) {
+		return filepath.Join(h, ".jk"), nil
+	}
+	return "", nil
 }
 
 // Runnable is the home's jk an entry point hands over to: <real home>/bin/jk when the home is
 // installed (versions/current names a version and bin/jk is there), "" with no error when it is
 // not (no home, nothing current, or bin/jk missing: a first run installs it). An installed home
 // must pass every check, or the error says which failed and how to fix it, and nothing of the home
-// runs: bin, versions, packs and pack-payloads its own directories (CheckLayout); bin/jk a regular
-// file; on Unix the home, bin and bin/jk owned by the effective user (root never runs another user's
-// home) and writable by no one else; on Windows none of them a reparse point. Only the effective
-// user can then change what runs between this check and the start; the directories above the home
-// are not checked.
+// runs:
+//   - the directories above the home are each owned by the effective user or root and writable by
+//     no one else unless sticky (checkAncestors; ssh's StrictModes rule; nothing on Windows);
+//   - bin, versions, packs and pack-payloads are its own directories (CheckLayout);
+//   - bin/jk is a regular file, and not itself an entry point (EntryFile at the home's root: the
+//     entry point would run itself);
+//   - the home, bin and bin/jk are the user's (checkOwned): on Unix owned by the effective user
+//     (root never runs another user's home) and writable by no one else; on Windows owned by the
+//     process token's user (or its default owner, BUILTIN\Administrators for an elevated
+//     administrator) and no reparse point.
+//
+// Only the effective user (or root) can then change what runs between this check and the start.
 func Runnable(home string) (string, error) {
-	abs, err := filepath.Abs(home)
-	if err != nil {
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("the jk home %s is not an absolute path", home)
+	}
+	if err := checkHomeLink(home); err != nil {
 		return "", err
 	}
-	if err := checkHomeLink(abs); err != nil {
-		return "", err
-	}
-	real, err := RealHome(abs)
+	real, err := RealHome(home)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -90,6 +106,9 @@ func Runnable(home string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := checkAncestors(filepath.Dir(real), real); err != nil {
+		return "", err
+	}
 	if !fi.Mode().IsRegular() {
 		what := "not a regular file"
 		if t, err := os.Readlink(exe); err == nil {
@@ -97,10 +116,12 @@ func Runnable(home string) (string, error) {
 		}
 		return "", fmt.Errorf("%s is %s: a home's jk must be the file its activation placed; remove it and run jk self update (or the installer) to place it again", exe, what)
 	}
-	for _, p := range []string{real, filepath.Join(real, "bin"), exe} {
-		if err := checkEntryPath(p); err != nil {
-			return "", err
-		}
+	if IsEntry(exe) {
+		return "", fmt.Errorf("%s is itself a package manager's jk (%s is there, as in an unpacked release archive), so handing over to it would run it again: set JK_HOME to the home the installer made, or, if this directory is meant to be that home, move %s out of it",
+			exe, filepath.Join(real, EntryFile), filepath.Join(real, EntryFile))
+	}
+	if err := checkOwned(real, filepath.Join(real, "bin"), exe); err != nil {
+		return "", err
 	}
 	return exe, nil
 }
@@ -112,6 +133,9 @@ func Runnable(home string) (string, error) {
 type Target struct {
 	dir  string
 	open func() (*homeFS, error)
+	// entry is an entry point's home (PrepareInstall): a LATEST older than Config.Installed is
+	// older than the entry point, not than an installed version.
+	entry bool
 }
 
 // Dir is the home's real path ("" for the zero Target).
@@ -128,23 +152,59 @@ func (o Owned) target() Target {
 	return Target{dir: o.dir, open: func() (*homeFS, error) { return ownFS(o) }}
 }
 
-// PrepareInstall readies home for an entry point's install: the home and its versions directory
-// made when absent (0755), then checked as Runnable checks an installed home (its layout its own,
-// and on Unix the home and versions owned by the effective user and writable by no one else, on
-// Windows no reparse point). Nothing else is written.
+// PrepareInstall readies home (an absolute path) for an entry point's install. Before anything is
+// made, the nearest existing directory at or above the home and every directory above it must
+// pass checkAncestors (as root: be root's), and an existing home checkOwned. Then the home and its
+// versions directory are made when absent (0755) and checked as Runnable checks an installed home
+// (its layout its own; the home and versions the user's). Nothing else is written. The Target it
+// returns says, when the site's latest is older than c.Installed, that this entry point is newer.
 func PrepareInstall(home string) (Target, error) {
-	abs, err := filepath.Abs(home)
+	if !filepath.IsAbs(home) {
+		return Target{}, fmt.Errorf("the jk home %s is not an absolute path", home)
+	}
+	if err := checkHomeLink(home); err != nil {
+		return Target{}, err
+	}
+	near := home
+	for {
+		_, err := os.Lstat(near)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return Target{}, err
+		}
+		up := filepath.Dir(near)
+		if up == near {
+			return Target{}, err
+		}
+		near = up
+	}
+	realNear, err := filepath.EvalSymlinks(near)
 	if err != nil {
 		return Target{}, err
 	}
-	if err := checkHomeLink(abs); err != nil {
+	if near == home {
+		if err := checkAncestors(filepath.Dir(realNear), realNear); err != nil {
+			return Target{}, err
+		}
+		if err := checkOwned(realNear); err != nil {
+			return Target{}, err
+		}
+	} else if err := checkAncestors(realNear, home); err != nil {
 		return Target{}, err
 	}
-	if err := os.MkdirAll(abs, 0o755); err != nil {
+	if err := os.MkdirAll(home, 0o755); err != nil {
 		return Target{}, err
 	}
-	real, err := RealHome(abs)
+	real, err := RealHome(home)
 	if err != nil {
+		return Target{}, err
+	}
+	if err := checkAncestors(filepath.Dir(real), real); err != nil {
+		return Target{}, err
+	}
+	if err := checkOwned(real); err != nil {
 		return Target{}, err
 	}
 	open := func() (*homeFS, error) {
@@ -158,9 +218,6 @@ func PrepareInstall(home string) (Target, error) {
 		}
 		return h, nil
 	}
-	if err := checkEntryPath(real); err != nil {
-		return Target{}, err
-	}
 	h, err := open()
 	if err != nil {
 		return Target{}, err
@@ -172,10 +229,32 @@ func PrepareInstall(home string) (Target, error) {
 	if err := h.checkLayout(); err != nil {
 		return Target{}, err
 	}
-	if err := checkEntryPath(filepath.Join(real, "versions")); err != nil {
+	if err := checkOwned(real, filepath.Join(real, "versions")); err != nil {
 		return Target{}, err
 	}
-	return Target{dir: real, open: open}, nil
+	return Target{dir: real, open: open, entry: true}, nil
+}
+
+// CheckConfig fails unless home's config.toml, when there is one, is the user's own file: an entry
+// point's install takes the release site and the keys it trusts from it. On Unix it must be a
+// regular file owned by the effective user and writable by no one else; on Windows owned as the
+// home is, and no reparse point.
+func CheckConfig(home string) error {
+	p := filepath.Join(home, "config.toml")
+	fi, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file: an install reads the release site and keys from it only when it is the user's own file; make it one", p)
+	}
+	if err := checkOwned(p); err != nil {
+		return fmt.Errorf("an install reads the release site and keys from %s: %w", p, err)
+	}
+	return nil
 }
 
 // writeLine writes versions/name durably in t (nothing in the zero Target).

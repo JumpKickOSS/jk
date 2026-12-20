@@ -25,15 +25,12 @@ import (
 // arguments it was given. A home with no install yet is installed first, by the client
 // (entryInstall), when the command may; otherwise the entry point runs the command as itself.
 
-// entryEnv is set on the home's jk an entry point hands over to. An entry point that finds it set
-// was started by another as a home's jk: a loop, refused. The home's jk takes it out of its own
-// environment as it starts (main), so nothing it starts inherits it.
-const entryEnv = "JK_ENTRY"
-
 // entryPoint is this jk as an entry point: its real path, the home it hands over to or installs
-// into (release.EntryHome), the home's jk to run (run, "" when the home has none installed), and
-// why it may not run the home's jk nor install one (refused: the home fails a check, or the loop
-// guard; the command then fails with exit 2, but --version and --help answer).
+// into (release.EntryHome; "" when the environment names none: it runs as itself), the home's jk
+// to run (run, "" when the home has none installed), and why it may not run the home's jk nor
+// install one (refused: the home fails a check, release.Runnable; the command then fails with exit
+// 2, but --version, --help and jk self status answer). The home's jk is never an entry point
+// itself (Runnable refuses one), so a hand-over never comes back.
 type entryPoint struct {
 	exe, home string
 	run       string
@@ -45,7 +42,7 @@ type entryPoint struct {
 // by comparing two strings; any other is resolved and its archive root looked at (release.IsEntry).
 func findEntry(exe string, lookup func(string) (string, bool)) *entryPoint {
 	home, homeErr := release.EntryHome(lookup)
-	if homeErr == nil && filepath.Dir(exe) == filepath.Join(home, "bin") {
+	if homeErr == nil && home != "" && filepath.Dir(exe) == filepath.Join(home, "bin") {
 		return nil
 	}
 	real, err := filepath.EvalSymlinks(exe)
@@ -57,9 +54,7 @@ func findEntry(exe string, lookup func(string) (string, bool)) *entryPoint {
 		e.refused = homeErr.Error()
 		return e
 	}
-	if v, ok := lookup(entryEnv); ok && v != "" {
-		e.refused = fmt.Sprintf("%s is set: this jk (%s) was started as the jk of %s by an entry point, and is one itself, so %s is not the jk installed there; remove it and run the installer (or jk self update), or unset %s",
-			entryEnv, real, home, filepath.Join(home, "bin", exeBase()), entryEnv)
+	if home == "" {
 		return e
 	}
 	run, err := release.Runnable(home)
@@ -72,17 +67,14 @@ func findEntry(exe string, lookup func(string) (string, bool)) *entryPoint {
 }
 
 // enter is main's step for an entry point, after the roles (one is never handed over, nor an
-// entry point): this jk as an entry point (nil when it is none: then entryEnv, an entry point's mark on the home's jk it started, is taken out of the
-// environment), and done with the home's jk's exit code when that ran in this process's place.
+// entry point): this jk as an entry point (nil when it is none), and done with the home's jk's
+// exit code when that ran in this process's place.
 func enter(exe string, exeErr error, argv []string, lookup func(string) (string, bool), run func(exe string, argv []string) (int, error)) (e *entryPoint, code int, done bool) {
 	roleArgs := len(argv) > 0 && args.BaseName(argv[0]) != args.JkxName && isRole(argv[1:])
 	if exeErr == nil && !roleArgs {
 		e = findEntry(exe, lookup)
 	}
 	if e == nil {
-		if _, ok := lookup(entryEnv); ok {
-			_ = os.Unsetenv(entryEnv)
-		}
 		return nil, 0, false
 	}
 	code, done = handOver(e, argv, run)
@@ -90,7 +82,7 @@ func enter(exe string, exeErr error, argv []string, lookup func(string) (string,
 }
 
 // handOver runs the home's jk in this process's place with argv (argv[0] kept: jkx stays jkx) and
-// entryEnv set, when e has one to run (run: runHome, which on Unix makes this process the home's
+// this process's environment, when e has one to run (run: runHome, which on Unix makes this process the home's
 // jk, and on Windows runs it as a child whose exit code is code). done false: nothing ran (nothing
 // installed, or refused; a start that failed is a refusal).
 func handOver(e *entryPoint, argv []string, run func(exe string, argv []string) (int, error)) (code int, done bool) {
@@ -105,9 +97,6 @@ func handOver(e *entryPoint, argv []string, run func(exe string, argv []string) 
 	}
 	return code, true
 }
-
-// entryEnviron is this process's environment with entryEnv set, for the home's jk.
-func entryEnviron() []string { return append(os.Environ(), entryEnv+"=1") }
 
 // exeBase is jk's file name on this platform.
 func exeBase() string {
@@ -157,7 +146,7 @@ func (c *client) entryCheck(ctx context.Context, a *args.App, argv []string, glo
 		return 0, false
 	}
 	mcp := verb == "mcp"
-	if e.refused != "" {
+	if e.refused != "" && !(verb == "self" && firstArg(own[at+1:]) == "status") {
 		return c.entryFail(globals, mcp, e.refused), true
 	}
 	if slices.Contains(entryExempt, verb) || c.entryNoInstall(globals) != "" {
@@ -175,11 +164,30 @@ func (c *client) entryFail(inv *args.Invocation, mcp bool, msg string) int {
 	return tui.ExitConfig
 }
 
+// firstArg is the first of argv that is not a flag ("" when none).
+func firstArg(argv []string) string {
+	for _, a := range argv {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return ""
+}
+
+// noEntryHome is why an entry point has no home: the environment names none.
+const noEntryHome = "no home directory to install jk into (HOME is not set): set JK_HOME to an absolute path"
+
 // entryNoInstall is why the entry point does not install jk into its home now, "" when it may:
-// the off switch or CI (release.UpdatesOff: CI runs the jk it has, and fetches nothing), offline,
-// or an install that failed less than entryRetry ago.
+// no home, the off switch or CI (release.UpdatesOff: CI runs the jk it has, and fetches nothing),
+// offline, or an install that failed less than entryRetry ago.
 func (c *client) entryNoInstall(inv *args.Invocation) string {
 	home := c.entry.home
+	if home == "" {
+		if why := updatesOffBy(c.envLookup()); why != "" {
+			return why
+		}
+		return noEntryHome
+	}
 	if why, _ := release.UpdatesOff(home, c.env); why != "" {
 		return why
 	}
@@ -220,14 +228,20 @@ func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp boo
 		ctx, cancel = context.WithTimeout(ctx, entryMCPCap)
 		defer cancel()
 	}
-	site, keys, err := release.HomeRelease(e.home)
-	if err == nil && len(keys) == 0 {
-		err = errors.New("this jk has no release key to verify a release with")
-	}
-	var t release.Target
+	// The home is checked before its config.toml is read, and config.toml before the site and
+	// keys it names are trusted.
+	t, err := prepareEntryHome(e.home, true)
 	var v string
 	if err == nil {
-		t, v, err = c.installEntry(ctx, release.Config{Base: site, Keys: keys, Installed: version}, false)
+		site, keys, herr := release.HomeRelease(t.Dir())
+		switch {
+		case herr != nil:
+			err = herr
+		case len(keys) == 0:
+			err = errors.New("this jk has no release key to verify a release with")
+		default:
+			v, err = c.installEntry(ctx, t, release.Config{Base: site, Keys: keys, Installed: version}, false)
+		}
 	}
 	var refused *homeRefusal
 	switch {
@@ -263,6 +277,10 @@ func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp boo
 	con.Close()
 	c.closeProgress()
 	term.Shutdown()
+	// The home's jk has the interrupt (on Windows a child sharing the console): this process
+	// waits for its code and never exits first.
+	restore := c.handleSignals(func(os.Signal) {})
+	defer restore()
 	code, err := c.runHome(exe, os.Args)
 	if err != nil {
 		return c.entryFail(inv, mcp, fmt.Sprintf("could not start %s: %v", exe, err)), true
@@ -276,20 +294,33 @@ type homeRefusal struct{ err error }
 
 func (r *homeRefusal) Error() string { return r.err.Error() + " (nothing was installed)" }
 
-// installEntry installs a release into the entry point's home: cfg resolved (cfg.Installed is the
-// floor: a LATEST naming an older version is refused), fetched, verified and unpacked
-// (release.InstallFiles), its progress on the command's sink, then made current by the unpacked
-// jk's own jk self activate, unless the home has a runnable jk by then (another first run's). It
-// returns the home's Target (for a failure's record), and the version.
-func (c *client) installEntry(ctx context.Context, cfg release.Config, explicit bool) (release.Target, string, error) {
-	e := c.entry
-	t, err := release.PrepareInstall(e.home)
-	if err != nil {
-		return t, "", &homeRefusal{err}
+// prepareEntryHome is the entry point's home ready for an install (release.PrepareInstall), and,
+// for an implicit install (implicit), its config.toml the user's own (release.CheckConfig): it
+// names the site and keys the install trusts. A home that fails is a homeRefusal; no home is an
+// error naming JK_HOME.
+func prepareEntryHome(home string, implicit bool) (release.Target, error) {
+	if home == "" {
+		return release.Target{}, errors.New(noEntryHome)
 	}
+	t, err := release.PrepareInstall(home)
+	if err == nil && implicit {
+		err = release.CheckConfig(t.Dir())
+	}
+	if err != nil {
+		return release.Target{}, &homeRefusal{err}
+	}
+	return t, nil
+}
+
+// installEntry installs a release into the entry point's home t (prepareEntryHome): cfg resolved
+// (cfg.Installed is the floor: a LATEST naming an older version is refused), fetched, verified and
+// unpacked (release.InstallFiles), its progress on the command's sink, then made current by the
+// unpacked jk's own jk self activate, unless the home has a runnable jk by then (another first
+// run's). It returns the version.
+func (c *client) installEntry(ctx context.Context, t release.Target, cfg release.Config, explicit bool) (string, error) {
 	v, err := t.Resolve(ctx, cfg)
 	if err != nil {
-		return t, "", err
+		return "", err
 	}
 	cfg.Version = v
 	step, end := c.releaseProgress("jk-"+v, "jk "+v, false)
@@ -297,16 +328,16 @@ func (c *client) installEntry(ctx context.Context, cfg release.Config, explicit 
 	_, err = release.InstallFiles(ctx, cfg, t)
 	end(filepath.Join(t.Dir(), "versions", v), err)
 	if err != nil {
-		return t, v, err
+		return v, err
 	}
 	if exe, err := release.Runnable(t.Dir()); err == nil && exe != "" {
-		return t, v, nil
+		return v, nil
 	}
 	activate := c.activateEntry
 	if activate == nil {
 		activate = activateUnpacked
 	}
-	return t, v, activate(ctx, t.Dir(), v, entryActivateEnv(c.environ(), t.Dir(), explicit))
+	return v, activate(ctx, t.Dir(), v, entryActivateEnv(c.environ(), t.Dir(), explicit))
 }
 
 // activateUnpacked makes version v, unpacked under home, current: its own jk self activate <v>,
@@ -335,7 +366,7 @@ func activateUnpacked(ctx context.Context, home, v string, env []string) error {
 // also drops JK_RELEASES_URL and JK_RELEASE_KEYS: its release was verified by the binary's and the
 // home's keys alone, and so is its activation.
 func entryActivateEnv(environ []string, home string, explicit bool) []string {
-	drop := []string{"JK_HOME", entryEnv, staleReexecEnv, formRerunVar}
+	drop := []string{"JK_HOME", staleReexecEnv, formRerunVar}
 	if !explicit {
 		drop = append(drop, "JK_RELEASES_URL", "JK_RELEASE_KEYS")
 	}
