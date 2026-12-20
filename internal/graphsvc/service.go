@@ -544,6 +544,8 @@ type Service struct {
 	register func(r *graph.Registry) error
 	// tallyHook, in tests, is a loaded workspace's tally in place of measuring it.
 	tallyHook atomic.Pointer[func(st *wsState) Tally]
+	// answerWaits, in tests, is told each time [Service.Answer] starts waiting for a pending pass.
+	answerWaits atomic.Pointer[func()]
 
 	// envs is each workspace's last asker's environment, by root, as wsState.env holds it: read
 	// by the builds jkd starts for the graph (Env) without waiting for a refresh's lock.
@@ -829,6 +831,9 @@ func (s *Service) Answer(ctx context.Context, dir string) (View, error) {
 			return v, nil
 		}
 		t := time.NewTimer(left)
+		if h := s.answerWaits.Load(); h != nil {
+			(*h)()
+		}
 		select {
 		case <-idle:
 			t.Stop()

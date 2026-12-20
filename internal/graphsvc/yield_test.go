@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -163,12 +164,25 @@ func TestAnswerAfterABuildWaitsForThePass(t *testing.T) {
 				s.JobFinished(root, tt.passed)
 			}
 			// The tree indexed first (its pass then waits on the gate), so the question's own refresh
-			// is a walk: on CI's Windows runner the first index outlasted the 300 ms below, the pass
-			// landed before the question started waiting, and both cases failed.
+			// is a walk.
 			mustGraph(t, s, root)
-			// The pass lands when the gate opens, after the question started waiting on it.
-			release := time.AfterFunc(300*time.Millisecond, func() { close(gate) })
-			defer release.Stop()
+			// The pass lands when the gate opens, counted from when the question started waiting on
+			// it: afterBuildSaid after, where the question must wait for it, so the wait is long
+			// enough to be said; quick after where it must not, so a question that waited for it
+			// would see it land, and one that did not (AnswerWait's 40 ms) has long returned.
+			open := quick
+			if tt.exact {
+				open = afterBuildSaid
+			}
+			var once sync.Once
+			var release *time.Timer // set on this goroutine: Answer calls the hook on its caller's
+			waits := func() { once.Do(func() { release = time.AfterFunc(open, func() { close(gate) }) }) }
+			s.answerWaits.Store(&waits)
+			defer func() {
+				if release != nil {
+					release.Stop()
+				}
+			}()
 			start := time.Now()
 			v, err := s.Answer(ctx, root)
 			if err != nil {
