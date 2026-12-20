@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -96,10 +97,23 @@ func TestNodeTSGraphExact(t *testing.T) {
 	seed := tsHostSeed(t)
 	e := tsHostEnv(t, seed)
 	dir := tsGraphProject(t, seed, "shapes")
+	writeFile(t, filepath.Join(dir, "src", "short.ts"), "export const origin = \"o\";\nexport function pack(n: number) {\n  return { n, origin };\n}\n")
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 	}
-	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "total")
+	// A const read through a shorthand property is a use of it (a lead: renaming it would change
+	// the property).
+	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "origin")
+	var shorthand []string
+	for _, rec := range recs {
+		if rec["type"] == "graph-site" && rec["file"] == "src/short.ts" && fmt.Sprint(rec["line"]) == "3" {
+			shorthand = append(shorthand, fmt.Sprintf("%v %v", rec["target"], rec["grade"]))
+		}
+	}
+	if !slices.Contains(shorthand, "ts . . . `src/short`/origin. inferred") {
+		t.Errorf("usages of a const read through { origin }: %v\n%v", shorthand, recs)
+	}
+	_, recs = jsonlRecords(t, e, dir, 0, "code", "usages", "total")
 	const total = "ts . . . `src/shapes`/total()."
 	sites := map[string]string{} // file:line:col -> grade, of the sites of total()
 	var sum map[string]any

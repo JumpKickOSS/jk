@@ -88,6 +88,7 @@ const (
 	symUse    = "ts . . . `src/use`/"
 	symIndex  = "ts . . . `src/index`/"
 	symLegacy = "ts . . . `src/legacy`/"
+	symShort  = "ts . . . `src/short`/"
 )
 
 // extract asks the host for the exact facts of files under the project at dir (its workspace
@@ -238,12 +239,21 @@ func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string))
 	}
 }
 
+// shortFixture is a shorthand property reading a const, its object of a declared type.
+var shortFixture = map[string]string{"src/short.ts": `export const origin = "o";
+export interface Opts { n: number; origin: string }
+export function pack(n: number): Opts {
+  return { n, origin };
+}
+`}
+
 func testTSHostFacts(t *testing.T, dir, version string) {
 	write(t, dir, factsFixture)
+	write(t, dir, shortFixture)
 	h := startTSHost(t, 512)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	res, err := h.extract(ctx, dir, "package.json", "src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/holes.ts", "src/missing.ts")
+	res, err := h.extract(ctx, dir, "package.json", "src/shapes.ts", "src/index.ts", "src/use.ts", "src/legacy.js", "src/holes.ts", "src/short.ts", "src/missing.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +261,7 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 		t.Fatalf("diagnostics on a project that compiles: %+v", res.Diagnostics)
 	}
 	frags := decodeFacts(t, res)
-	if got := slices.Sorted(mapKeys(frags)); !slices.Equal(got, []string{"src/holes.ts", "src/index.ts", "src/legacy.js", "src/shapes.ts", "src/use.ts"}) {
+	if got := slices.Sorted(mapKeys(frags)); !slices.Equal(got, []string{"src/holes.ts", "src/index.ts", "src/legacy.js", "src/shapes.ts", "src/short.ts", "src/use.ts"}) {
 		t.Fatalf("fragments for %q", got)
 	}
 	shapes, use, index, legacy := frags["src/shapes.ts"], frags["src/use.ts"], frags["src/index.ts"], frags["src/legacy.js"]
@@ -330,6 +340,16 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 		if r.Span.Start.Line == 9 && r.Span.Start.Col > 60 && r.To == symShapes+"total()." {
 			t.Errorf("the string key binds to total(): %+v", r)
 		}
+	}
+
+	// A shorthand property reads its value (a lead: renaming the value changes the property) and
+	// sets the property of its contextual type.
+	short := frags["src/short.ts"]
+	if got := refsTo(short, symShort+"origin."); !slices.Equal(got, []string{"read@4:15 inferred"}) {
+		t.Errorf("the const read through { origin }: %q", got)
+	}
+	if got := refsTo(short, symShort+"Opts#origin."); !slices.Equal(got, []string{"write@4:15"}) {
+		t.Errorf("the property { origin } sets: %q", got)
 	}
 
 	// The unchecked JavaScript consumer: the call through the import is bound, the property

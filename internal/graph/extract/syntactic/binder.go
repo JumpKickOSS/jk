@@ -41,7 +41,7 @@ func NameBinder(p string, src []byte, decl int, name string) (b Binder, found bo
 		if n == nil || n.Parent() == nil {
 			return Binder{}, false
 		}
-		return r.binder(tree.RootNode(), n.Parent(), name, l == langJava)
+		return r.binder(tree.RootNode(), n.Parent(), name)
 	}
 }
 
@@ -119,16 +119,17 @@ func TopLevel(p string, src []byte, name string) (at int, pkg string, found bool
 }
 
 // scopeKinds are the nodes a name declared in them is seen through, in the tree-sitter grammars
-// read here: blocks, function-likes (their parameters), loops and catches, a type's body (Java's
-// fields), the file.
+// read here: blocks, function-likes (their parameters), loops and catches, a type's body (the
+// fields a grammar's methods name bare), the file.
 var scopeKinds = setOf("statement_block", "block", "program", "class_body", "enum_body", "for_statement",
 	"for_in_statement", "enhanced_for_statement", "catch_clause", "switch_body", "arrow_function", "function_declaration",
 	"function_expression", "function", "generator_function_declaration", "generator_function", "method_definition",
 	"method_declaration", "constructor_declaration", "lambda_expression")
 
 // binder is NameBinder over a tree-sitter tree: of every name declared outside fn whose scope
-// holds fn, the innermost. java says a field is named bare and a static import names a member.
-func (r *tsSig) binder(root, fn *ts.Node, name string, java bool) (Binder, bool) {
+// holds fn, the innermost. The node kinds decide, each a grammar's own: an import declaration that
+// names a member (a static import), a field declaration's or enum constant's name.
+func (r *tsSig) binder(root, fn *ts.Node, name string) (Binder, bool) {
 	fs, fe := int(fn.StartByte()), int(fn.EndByte())
 	best, bestSize := Binder{}, -1
 	consider := func(at int, scope *ts.Node, what string) {
@@ -146,7 +147,7 @@ func (r *tsSig) binder(root, fn *ts.Node, name string, java bool) (Binder, bool)
 		if same(x, fn) {
 			continue // what fn declares is its own (UndeclaredUse)
 		}
-		if java && r.typ(x) == "import_declaration" {
+		if r.typ(x) == "import_declaration" {
 			if at, ok := r.staticImport(x, name); ok {
 				consider(at, root, "import")
 			}
@@ -158,7 +159,7 @@ func (r *tsSig) binder(root, fn *ts.Node, name string, java bool) (Binder, bool)
 			if r.typ(c) != "identifier" || r.text(c) != name {
 				continue
 			}
-			what, from := r.declaresHere(x, c, java)
+			what, from := r.declaresHere(x, c)
 			if what == "" {
 				continue
 			}
@@ -183,7 +184,7 @@ func (r *tsSig) binder(root, fn *ts.Node, name string, java bool) (Binder, bool)
 // declaresHere says whether the identifier c, a child of x, declares a name, and what kind
 // ("import", "field", "local", or "" for none), with the node its scope is looked for from: the
 // declaration's parent for a function's or class's own name (it is seen beside it), else x.
-func (r *tsSig) declaresHere(x, c *ts.Node, java bool) (string, *ts.Node) {
+func (r *tsSig) declaresHere(x, c *ts.Node) (string, *ts.Node) {
 	switch r.typ(x) {
 	case "import_specifier", "namespace_import", "import_clause":
 		if r.typ(x) == "import_specifier" {
@@ -199,12 +200,12 @@ func (r *tsSig) declaresHere(x, c *ts.Node, java bool) (string, *ts.Node) {
 		}
 		return "", nil
 	case "enum_constant":
-		if java && same(c, r.field(x, "name")) {
+		if same(c, r.field(x, "name")) {
 			return "field", x
 		}
 		return "", nil
 	case "variable_declarator":
-		if java && x.Parent() != nil && (r.typ(x.Parent()) == "field_declaration" || r.typ(x.Parent()) == "constant_declaration") {
+		if x.Parent() != nil && (r.typ(x.Parent()) == "field_declaration" || r.typ(x.Parent()) == "constant_declaration") {
 			if same(c, r.field(x, "name")) {
 				return "field", x
 			}
@@ -217,7 +218,7 @@ func (r *tsSig) declaresHere(x, c *ts.Node, java bool) (string, *ts.Node) {
 	return "", nil
 }
 
-// staticImport is the offset of name in a Java import declaration x that imports a member of
+// staticImport is the offset of name in an import declaration x that imports a member of
 // that name (import static a.B.name;); ok is false for any other import, a wildcard's included.
 func (r *tsSig) staticImport(x *ts.Node, name string) (int, bool) {
 	text := r.text(x)

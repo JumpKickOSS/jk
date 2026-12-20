@@ -218,9 +218,27 @@ func TestUndeclaredUse(t *testing.T) {
 		{"a.go", "package a\n\nfunc Reserve(n int) { reason := 1; log(reason) }\n", "Reserve", "reason", ""},
 		{"a.go", "package a\n\nfunc (reason S) Reserve(n int) { log(reason) }\n", "Reserve", "reason", ""},
 		{"a.go", "package a\n\nfunc Reserve(n int) { x.reason = 1; log(\"reason\") }\n", "Reserve", "reason", ""},
+		// A declaration counts only where its scope holds the use: one in a nested block, closure
+		// or class leaves a use outside it undeclared; a closure's or a nested class's own use of
+		// its name is not.
+		{"a.ts", "import { version } from \"node:process\"\nfunction reserve(n: number) { const f = (version: string) => version; log(version + f(\"x\")) }\n", "reserve", "version", "version + f"},
+		{"a.ts", "function reserve(n: number) { const f = (version: string) => version; return f }\n", "reserve", "version", ""},
+		{"a.ts", "function reserve(n: number) { if (n) { const reason = 1; log(reason) } log(reason) }\n", "reserve", "reason", "reason) }\n"},
+		{"a.ts", "function reserve(n: number) { log(reason); function reason() {} }\n", "reserve", "reason", ""},
+		{"a.ts", "function reserve(n: number) { log(reason); const reason = 1 }\n", "reserve", "reason", "reason); const"},
+		{"a.ts", "function reserve(n: number) { log({ n, origin }) }\n", "reserve", "origin", "origin })"},
+		{"a.go", "package a\n\nimport . \"strings\"\n\nfunc Reserve(n int) string { if n > 0 { ToUpper := 1; _ = ToUpper }; return ToUpper(\"x\") }\n", "Reserve", "ToUpper", "ToUpper(\"x"},
+		{"a.go", "package a\n\nfunc Reserve(n int) func(int) int { return func(ToUpper int) int { return ToUpper } }\n", "Reserve", "ToUpper", ""},
+		{"a.go", "package a\n\nfunc Reserve(n int) { log(reason); reason := 1; _ = reason }\n", "Reserve", "reason", "reason); reason"},
+		{"a.go", "package a\n\nfunc Reserve(n int) { for _, reason := range xs { log(reason) }; log(reason) }\n", "Reserve", "reason", "reason) }\n"},
+		{"a.go", "package a\n\nfunc Reserve(n int) { type t struct{ reason int }; log(reason) }\n", "Reserve", "reason", "reason) }"},
+		{"A.java", "class A {\n  void reserve(int n) { Runnable r = new Runnable() { int reason = 1; public void run() { log(reason); } }; log(reason); }\n}\n", "reserve", "reason", "reason); }\n}"},
+		{"A.java", "class A {\n  void reserve(int n) { Runnable r = new Runnable() { public void run() { int reason = 1; log(reason); } }; }\n}\n", "reserve", "reason", ""},
+		{"A.java", "class A {\n  void reserve(int n) { class L { int f(int reason) { return reason; } } log(reason); }\n}\n", "reserve", "reason", "reason); }\n}"},
 	} {
 		off := strings.Index(tc.src, tc.fn+"(")
-		at, found, ok := UndeclaredUse(tc.path, []byte(tc.src), off, tc.name)
+		u, found, ok := UndeclaredUse(tc.path, []byte(tc.src), off, tc.name)
+		at := u.At
 		if !ok {
 			t.Errorf("UndeclaredUse(%s) in %q: not read", tc.fn, tc.src)
 			continue
@@ -231,6 +249,9 @@ func TestUndeclaredUse(t *testing.T) {
 		}
 		if found != (want >= 0) || found && at != want {
 			t.Errorf("UndeclaredUse(%s, %s) in %q = %d %v, want %d", tc.fn, tc.name, tc.src, at, found, want)
+		}
+		if shorthand := strings.Contains(tc.src, "{ n, origin }"); found && u.Shorthand != shorthand {
+			t.Errorf("UndeclaredUse(%s, %s) in %q: shorthand %v", tc.fn, tc.name, tc.src, u.Shorthand)
 		}
 	}
 }

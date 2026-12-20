@@ -214,9 +214,7 @@ type sigPlan struct {
 	// new parameter: the proof holds them, so a new parameter that took the place of a name a
 	// function read (a module's variable) fails it.
 	namesakes map[string]map[string]int
-	// unbound is a line for each name a new parameter now binds that named nothing before.
-	unbound []string
-	g       *graph.Graph
+	g         *graph.Graph
 	// rec is where a kept change's answer puts the names it cuts (nil: it cuts none).
 	rec   *record
 	sc    *sigScope
@@ -1146,13 +1144,15 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 }
 
 // takesNames refuses, before any edit, a change whose new parameter's name a declaration it
-// changes already reads as a name it does not declare (syntactic.UndeclaredUse) where that name
-// is bound to something outside the function (bindingOf): the new parameter would take its place
-// in the body and change what it reads. Where the name is bound to nothing (the function could
-// not compile before), the new parameter captures nothing: the change goes ahead and its answer
-// says so (p.unbound). Where jk cannot tell, it refuses with what jk does not know. A threaded
-// function's is its own refusal (it keeps its parameters). The count of each namesake's uses
-// (prove) is the second guard.
+// changes already reads where no declaration of its own is in scope (syntactic.UndeclaredUse):
+// the new parameter would take the place of what that use reads. The refusal names what binds it
+// where jk knows (bindingOf), and says jk cannot tell where it does not. It never goes ahead on
+// the ground that the use named nothing: that is a claim jk would have to prove, and no pack's
+// facts say "this use resolves to nothing" (an unresolved name leaves no fact, the same as a name
+// a pass did not reach; the compiler's error that says so is counted per member, not kept by
+// place), so a body that reads the name first is always refused, and the remedy is to take that
+// use out until the parameter is there. A threaded function's is its own refusal (it keeps its
+// parameters). The count of each namesake's uses (prove) is the second guard.
 func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 	for _, t := range p.targets {
 		for _, it := range t.items {
@@ -1166,16 +1166,12 @@ func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 			slices.Sort(paths)
 			for _, path := range paths {
 				for _, off := range t.decls[path] {
-					at, found, _ := syntactic.UndeclaredUse(path, srcs[path], off, it.d.Name)
+					use, found, _ := syntactic.UndeclaredUse(path, srcs[path], off, it.d.Name)
 					if !found {
 						continue
 					}
-					line := posOf(lineStarts(srcs[path]), at).Line
-					what, nothing := p.bindingOf(path, srcs[path], off, at, it.d.Name)
-					if nothing {
-						p.unbound = append(p.unbound, fmt.Sprintf("%s at %s:%d named nothing before; it now reads the new parameter.", it.d.Name, path, line))
-						continue
-					}
+					line := posOf(lineStarts(srcs[path]), use.At).Line
+					what := p.bindingOf(path, srcs[path], off, use, it.d.Name)
 					if t.threaded {
 						if what == "" {
 							return &threadRefusal{t.address, fmt.Sprintf("jk cannot tell what %s at %s:%d names, which the new parameter would take the place of", it.d.Name, path, line)}
@@ -1183,7 +1179,7 @@ func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 						return &threadRefusal{t.address, fmt.Sprintf("it reads %s, which names %s; the new parameter would take its place", it.d.Name, what)}
 					}
 					if what == "" {
-						return refuse("Nothing was edited: jk cannot tell what %s at %s:%d names (%s does not declare it, and no fact binds it), and the new parameter would take its place there. Take that use out and put it back after this call, or name the new parameter otherwise.",
+						return refuse("Nothing was edited: jk cannot tell what %s at %s:%d names (%s does not declare it there, and no fact binds it), and the new parameter would take its place there. Take that use out and put it back after this call, or name the new parameter otherwise.",
 							it.d.Name, path, line, t.address)
 					}
 					return refuse("Nothing was edited: %s reads %s at %s:%d, which names %s: the new parameter would take its place there. Name the new parameter otherwise.",
@@ -1195,45 +1191,62 @@ func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 	return nil
 }
 
-// bindingOf is what the name a function declared at off in path reads at at, without declaring
-// it, names: what (after "names ") when something outside the function binds it, nothing when
-// nothing does, neither when jk cannot tell. In order: the compiler's binding of that very use
-// (an exact reference there); a declaration the file shows in a scope around the function
+// bindingOf is what the name a function declared at off in path reads at use, without declaring
+// it there, names (after "names "), "" when jk cannot tell. In order: the compiler's binding of
+// that very use; a declaration the file shows in a scope around the function
 // (syntactic.NameBinder); another file of a package whose files share their names; a name the
-// language declares everywhere. Nothing binds it only where the compiler read the file, found it
-// in error (its facts are partial for that), read on past the use, and bound nothing there: a
-// compiler binds every name it resolves, a library's global included (its reference names the
-// library's symbol), so no reference at a name it resolved is a name it did not.
-func (p *sigPlan) bindingOf(path string, src []byte, off, at int, name string) (what string, nothing bool) {
+// language declares everywhere. The compiler's binding is a value read at the use's place, of
+// any grade (a shorthand property's value is a lead, as renaming it would change the property);
+// failing one, a bound write there (an assignment to it), except at a shorthand, where a write
+// is to the property the object literal sets, not what the name reads. A reference there of any
+// other kind leaves jk unable to say, as does a use none of these places.
+func (p *sigPlan) bindingOf(path string, src []byte, off int, use syntactic.Use, name string) string {
 	starts := lineStarts(src)
-	use := posOf(starts, at)
-	past := false
+	at := posOf(starts, use.At)
 	if p.g != nil {
+		var read, bound, write string
+		other := false
 		for _, e := range p.g.FileEdges(path) {
-			if e.Rel == graph.RelContains || e.Grade != graph.Bound {
+			if e.Rel == graph.RelContains || e.Span.Start != at {
 				continue
 			}
-			if e.Span.Start == use {
-				return p.namesWhat(e.To, name), false
+			switch {
+			case e.Rel == graph.RelRead || e.Rel == graph.RelCall:
+				if read == "" || e.Grade == graph.Bound && bound == "" {
+					read = e.To
+				}
+				if e.Grade == graph.Bound && bound == "" {
+					bound = e.To
+				}
+			case e.Rel == graph.RelWrite && e.Grade == graph.Bound && !use.Shorthand:
+				if write == "" {
+					write = e.To
+				}
+			default:
+				other = true
 			}
-			past = past || e.Span.Start.Line > use.Line
+		}
+		switch {
+		case bound != "":
+			return p.namesWhat(bound, name)
+		case read != "":
+			return p.namesWhat(read, name)
+		case write != "":
+			return p.namesWhat(write, name)
+		case other:
+			return ""
 		}
 	}
 	if b, ok := syntactic.NameBinder(path, src, off, name); ok {
-		return fmt.Sprintf("the %s at %s:%d", b.What, path, posOf(starts, b.At).Line), false
+		return fmt.Sprintf("the %s at %s:%d", b.What, path, posOf(starts, b.At).Line)
 	}
 	if q, at, ok := p.sc.packageBinder(path, src, name); ok {
-		return fmt.Sprintf("the top-level declaration at %s:%d", q, at), false
+		return fmt.Sprintf("the top-level declaration at %s:%d", q, at)
 	}
 	if syntactic.Global(path, name) {
-		return fmt.Sprintf("%s, which the language declares everywhere", name), false
+		return fmt.Sprintf("%s, which the language declares everywhere", name)
 	}
-	if p.g != nil {
-		if f, ok := p.g.Node(graph.FileID(path)); ok && f.Tier == graph.Exact && f.Partial && past {
-			return "", true
-		}
-	}
-	return "", false
+	return ""
 }
 
 // namesWhat is the declaration a reference names, as bindingOf says it: its kind, name and place
@@ -2059,11 +2072,6 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 			if line := fmt.Sprintf("%s declares %s already: kept as declared; the calls passing nothing there now pass what was stated, the others pass what they passed.", t.address, it.d.Name); it.declared && !t.threaded && !slices.Contains(out, line) {
 				out = append(out, line)
 			}
-		}
-	}
-	for _, l := range p.unbound {
-		if !slices.Contains(out, l) {
-			out = append(out, l)
 		}
 	}
 	out = append(out, edited...)

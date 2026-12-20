@@ -908,6 +908,20 @@ class FileFacts {
     // In a component, a name its generated code adds is no use of anything (and asks the checker
     // nothing).
     if (this.vm && !this.vm.range(n.getStart(this.sf), n.getEnd())) return;
+    if (ts.isShorthandPropertyAssignment(p) && p.name === n) {
+      // { x }: the property it names (declName: the contextual type's, which it sets) and the
+      // value it reads. Renaming either would change the other: the value's reference is a lead.
+      // Asked before isDeclName, which counts the name a declaration's: the read would be lost.
+      this.declName(n);
+      let v;
+      try {
+        v = this.checker.getShorthandAssignmentValueSymbol(p);
+      } catch {
+        return;
+      }
+      if (v) for (const id of this.idsOf(this.resolve(v))) this.ref(id, 'read', n, 'inferred');
+      return;
+    }
     if (isDeclName(ts, n)) {
       this.declName(n);
       return;
@@ -920,13 +934,6 @@ class FileFacts {
     }
     if (!s) return;
     let grade;
-    if (ts.isShorthandPropertyAssignment(p) && p.name === n) {
-      // { x }: the property it names and the value it reads. Renaming either would change the
-      // other: the value's reference is a lead.
-      const v = this.checker.getShorthandAssignmentValueSymbol(p);
-      for (const id of this.idsOf(this.resolve(v))) this.ref(id, 'read', n, 'inferred');
-      return;
-    }
     const property = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isQualifiedName(p) && p.right === n);
     if (property && !this.checked) grade = 'inferred';
     const rel = this.relOf(n, s);

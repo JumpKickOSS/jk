@@ -203,11 +203,12 @@ export function plan(d: Desk): string {
 	// declares (the project did not type-check) takes the new parameter of that name, and the
 	// answer says the use named nothing before; one reading an import of the name is refused,
 	// naming the import.
-	t.Run("a body reading the new name first: bound to nothing, changed and said; bound to an import, refused naming it", func(t *testing.T) {
+	t.Run("a body reading the new name first: refused, saying jk cannot tell or naming what binds it, a shorthand's value included", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "usedfirst")
 		// As the agent did: usages first (the graph is indexed), then the edit, then the change,
-		// which plans from the facts as they are (no build first).
+		// which plans from the facts as they are (no build first). A name the facts bind nowhere is
+		// not proven to name nothing: refused, with the remedy.
 		if r := e.jk(dir, "code", "usages", "greet"); r.code != 0 {
 			t.Fatalf("usages: %s", r)
 		}
@@ -215,17 +216,23 @@ export function plan(d: Desk): string {
 		writeFile(t, filepath.Join(dir, "src", "lib.ts"), lib)
 		r := e.jk(dir, "code", "signature", "greet", "...", `reason: string <- "auto"`)
 		line := strings.Count(lib[:strings.Index(lib, "+ reason;")], "\n") + 1
-		if r.code != 0 || !containsInOrder(r.stdout, "Changed the parameters of greet to (name: string, unused: number, reason: string)",
-			fmt.Sprintf("reason at src/lib.ts:%d named nothing before; it now reads the new parameter.", line), "Checked by JumpKick") {
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("Nothing was edited: jk cannot tell what reason at src/lib.ts:%d names (greet does not declare it there, and no fact binds it), and the new parameter would take its place there. Take that use out and put it back after this call, or name the new parameter otherwise.", line)) {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
-		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`}, nil)
+		if got := read(t, filepath.Join(dir, "src", "lib.ts")); got != lib {
+			t.Errorf("a refusal edited lib.ts:\n%s", got)
+		}
 
-		lib = "import { b as why } from \"./use.js\";\n" + strings.Replace(read(t, filepath.Join(dir, "src", "lib.ts")), "name + reason;", "name + reason + why;", 1)
+		// A shorthand property reading an import: the facts read its value, which the refusal
+		// names (not the property it sets).
+		lib = "import { b as origin } from \"./use.js\";\n" + strings.Replace(lib, "name + reason;", "name + JSON.stringify({ name, origin });", 1)
 		writeFile(t, filepath.Join(dir, "src", "lib.ts"), lib)
-		r = e.jk(dir, "code", "signature", "greet", "...", `why: string <- "auto"`)
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("Nothing was edited: greet reads why at src/lib.ts:%d, which names the constant src/use.b at src/use.ts:4: the new parameter would take its place there. Name the new parameter otherwise.", line+1)) {
-			t.Fatalf("signature over an import of the name: %s\n%s", r, e.jkdLogTail())
+		if r := e.jk(dir, "code", "usages", "greet"); r.code != 0 {
+			t.Fatalf("usages: %s", r)
+		}
+		r = e.jk(dir, "code", "signature", "greet", "...", `origin: string <- "auto"`)
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("Nothing was edited: greet reads origin at src/lib.ts:%d, which names the constant src/use.b at src/use.ts:4: the new parameter would take its place there. Name the new parameter otherwise.", line+1)) {
+			t.Fatalf("signature over a shorthand reading an import: %s\n%s", r, e.jkdLogTail())
 		}
 		if got := read(t, filepath.Join(dir, "src", "lib.ts")); got != lib {
 			t.Errorf("a refusal edited lib.ts:\n%s", got)

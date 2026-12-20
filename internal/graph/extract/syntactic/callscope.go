@@ -386,21 +386,34 @@ func FuncNames(p string, src []byte, decl int) (names map[string]bool, ok bool) 
 	}
 }
 
-// UndeclaredUse is where the function declared at the name offset decl in the file p holding src
-// writes name as a value (as FuncNames reads them) that nothing in the function declares: no
-// parameter, receiver, local, nested function or pattern of the name, so the name is a field, an
-// import, a package's or module's, or an outer function's. at is the offset of the first such
-// use, found false when there is none (or the function declares the name anywhere in it); ok is
-// false when no function is declared there or the language is not read.
-func UndeclaredUse(p string, src []byte, decl int, name string) (at int, found, ok bool) {
+// A Use is where a function reads a name it does not declare (UndeclaredUse).
+type Use struct {
+	At int
+	// Shorthand: the use is a shorthand property ({ origin }, a node kind of the grammar's): it
+	// names a property of the object as well as reading the value, so what binds it there is the
+	// value's binder, not the property.
+	Shorthand bool
+}
+
+// UndeclaredUse is the first place the function declared at the name offset decl in the file p
+// holding src writes name as a value (as FuncNames reads them) where no declaration in the
+// function is in scope: no parameter, receiver, local, nested function or pattern of the name
+// whose scope holds that use, so the name is a field, an import, a package's or module's, or an
+// outer function's there. A declaration's scope is its block's rest from the declaration on (a
+// nested function's name: its whole block; a parameter: its function; a loop's or a catch's
+// variable: the loop or the catch), as the grammar places it; a declaration whose scope the
+// syntax does not place counts as none, so a use beside it is reported. found is false when every
+// use is in a declaration's scope, or there is none; ok is false when no function is declared
+// there or the language is not read.
+func UndeclaredUse(p string, src []byte, decl int, name string) (u Use, found, ok bool) {
 	switch l := sigLang(p); l {
 	case 0:
-		return 0, false, false
+		return Use{}, false, false
 	case langGo:
 		fset := token.NewFileSet()
 		f, _ := parser.ParseFile(fset, p, src, goParseMode)
 		if f == nil {
-			return 0, false, false
+			return Use{}, false, false
 		}
 		tf := fset.File(f.Pos())
 		for _, d := range f.Decls {
@@ -408,91 +421,25 @@ func UndeclaredUse(p string, src []byte, decl int, name string) (at int, found, 
 			if !isFn || tf.Offset(fd.Name.Pos()) != decl {
 				continue
 			}
-			skip := map[*ast.Ident]bool{fd.Name: true}
-			declared := false
-			fields := func(fl *ast.FieldList) {
-				if fl == nil {
-					return
-				}
-				for _, fld := range fl.List {
-					for _, n := range fld.Names {
-						skip[n] = true
-						declared = declared || n.Name == name
-					}
-				}
-			}
-			declare := func(e ast.Expr) {
-				if id, isID := e.(*ast.Ident); isID {
-					skip[id] = true
-					declared = declared || id.Name == name
-				}
-			}
-			fields(fd.Recv)
-			fields(fd.Type.TypeParams)
-			fields(fd.Type.Params)
-			fields(fd.Type.Results)
-			ast.Inspect(fd, func(n ast.Node) bool {
-				switch x := n.(type) {
-				case *ast.SelectorExpr:
-					skip[x.Sel] = true
-				case *ast.FuncLit:
-					fields(x.Type.Params)
-					fields(x.Type.Results)
-				case *ast.AssignStmt:
-					if x.Tok == token.DEFINE {
-						for _, e := range x.Lhs {
-							declare(e)
-						}
-					}
-				case *ast.RangeStmt:
-					if x.Tok == token.DEFINE {
-						declare(x.Key)
-						if x.Value != nil {
-							declare(x.Value)
-						}
-					}
-				case *ast.ValueSpec:
-					for _, id := range x.Names {
-						declare(id)
-					}
-				case *ast.TypeSpec:
-					declare(x.Name)
-				case *ast.LabeledStmt:
-					skip[x.Label] = true
-				case *ast.BranchStmt:
-					if x.Label != nil {
-						skip[x.Label] = true
-					}
-				}
-				return true
-			})
-			if declared {
-				return 0, false, true
-			}
-			first := -1
-			ast.Inspect(fd, func(n ast.Node) bool {
-				if id, isID := n.(*ast.Ident); isID && !skip[id] && id.Name == name && first < 0 {
-					first = tf.Offset(id.Pos())
-				}
-				return first < 0
-			})
-			return first, first >= 0, true
+			at, found := goUndeclared(tf, fd, name)
+			return Use{At: at}, found, true
 		}
-		return 0, false, false
+		return Use{}, false, false
 	default:
 		tree, lang, release, err := parseFor(l, src)
 		if err != nil {
-			return 0, false, false
+			return Use{}, false, false
 		}
 		defer release()
 		r := &tsSig{src: src, lang: lang}
 		n := r.nameAt(tree.RootNode(), decl)
 		if n == nil || n.Parent() == nil {
-			return 0, false, false
+			return Use{}, false, false
 		}
 		fn := n.Parent()
 		valueKinds := setOf("identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern")
-		first := -1
+		var scopes []Range
+		var uses []Use
 		stack := []*ts.Node{fn}
 		for len(stack) > 0 {
 			x := stack[len(stack)-1]
@@ -507,15 +454,207 @@ func UndeclaredUse(p string, src []byte, decl int, name string) (at int, found, 
 					continue
 				}
 				if r.declares(x, c) {
-					return 0, false, true
+					if s, placed := r.declScope(x); placed {
+						scopes = append(scopes, s)
+					}
+					continue
 				}
-				if first < 0 || int(c.StartByte()) < first {
-					first = int(c.StartByte())
+				uses = append(uses, Use{At: int(c.StartByte()), Shorthand: shorthandKinds[r.typ(c)]})
+			}
+		}
+		slices.SortFunc(uses, func(a, b Use) int { return a.At - b.At })
+		for _, u := range uses {
+			if !inAny(scopes, u.At) {
+				return u, true, true
+			}
+		}
+		return Use{}, false, true
+	}
+}
+
+// shorthandKinds are the grammars' node kinds of a shorthand property that reads a value.
+var shorthandKinds = setOf("shorthand_property_identifier")
+
+// inAny reports whether offset at lies in one of rs.
+func inAny(rs []Range, at int) bool {
+	return slices.ContainsFunc(rs, func(r Range) bool { return r.Start <= at && at < r.End })
+}
+
+// goUndeclared is UndeclaredUse in the Go function fd: the offset of the first use of name no
+// declaration in fd is in scope at, by the language's rules (a short variable declaration's or a
+// var's scope begins at the end of its statement, a type's at its name, and ends with the
+// innermost block, clause or statement holding it; a parameter's is its function; a range's
+// variables are its body's).
+func goUndeclared(tf *token.File, fd *ast.FuncDecl, name string) (int, bool) {
+	skip := map[*ast.Ident]bool{fd.Name: true}
+	var scopes []Range
+	whole := Range{tf.Offset(fd.Pos()), tf.Offset(fd.End())}
+	params := func(fl *ast.FieldList, in Range, declare bool) {
+		if fl == nil {
+			return
+		}
+		for _, fld := range fl.List {
+			for _, id := range fld.Names {
+				skip[id] = true
+				if declare && id.Name == name {
+					scopes = append(scopes, in)
 				}
 			}
 		}
-		return first, first >= 0, true
 	}
+	params(fd.Recv, whole, true)
+	params(fd.Type.TypeParams, whole, true)
+	params(fd.Type.Params, whole, true)
+	params(fd.Type.Results, whole, true)
+	var stack []ast.Node // the ancestors of the node visited
+	blockEnd := func() int {
+		for i := len(stack) - 1; i >= 0; i-- {
+			switch stack[i].(type) {
+			case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt,
+				*ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.FuncLit, *ast.FuncDecl:
+				return tf.Offset(stack[i].End())
+			}
+		}
+		return whole.End
+	}
+	declare := func(e ast.Expr, from int) {
+		if id, isID := e.(*ast.Ident); isID {
+			skip[id] = true
+			if id.Name == name {
+				scopes = append(scopes, Range{from, blockEnd()})
+			}
+		}
+	}
+	ast.Inspect(fd, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			skip[x.Sel] = true
+		case *ast.FuncLit:
+			body := Range{tf.Offset(x.Body.Pos()), tf.Offset(x.Body.End())}
+			params(x.Type.Params, body, true)
+			params(x.Type.Results, body, true)
+		case *ast.FuncType:
+			params(x.Params, Range{}, false) // a function type's names declare nothing
+			params(x.Results, Range{}, false)
+		case *ast.StructType:
+			params(x.Fields, Range{}, false)
+		case *ast.InterfaceType:
+			params(x.Methods, Range{}, false)
+		case *ast.AssignStmt:
+			if x.Tok == token.DEFINE {
+				for _, e := range x.Lhs {
+					declare(e, tf.Offset(x.End()))
+				}
+			}
+		case *ast.RangeStmt:
+			if x.Tok == token.DEFINE {
+				body := Range{tf.Offset(x.Body.Pos()), tf.Offset(x.Body.End())}
+				for _, e := range []ast.Expr{x.Key, x.Value} {
+					if id, isID := e.(*ast.Ident); isID {
+						skip[id] = true
+						if id.Name == name {
+							scopes = append(scopes, body)
+						}
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for _, id := range x.Names {
+				declare(id, tf.Offset(x.End()))
+			}
+		case *ast.TypeSpec:
+			declare(x.Name, tf.Offset(x.Name.Pos()))
+		case *ast.LabeledStmt:
+			skip[x.Label] = true
+		case *ast.BranchStmt:
+			if x.Label != nil {
+				skip[x.Label] = true
+			}
+		}
+		stack = append(stack, n)
+		return true
+	})
+	first := -1
+	ast.Inspect(fd, func(n ast.Node) bool {
+		if id, isID := n.(*ast.Ident); isID && !skip[id] && id.Name == name && !inAny(scopes, tf.Offset(id.Pos())) {
+			first = tf.Offset(id.Pos())
+		}
+		return first < 0
+	})
+	return first, first >= 0
+}
+
+// tsBlockKinds are the nodes whose rest a declaration in them is seen through, in the tree-sitter
+// grammars read here; tsFuncKinds those whose parameters are seen through the whole node.
+var (
+	tsBlockKinds = setOf("statement_block", "block", "program", "class_body", "enum_body", "switch_body", "switch_block",
+		"switch_block_statement_group", "constructor_body", "for_statement")
+	tsFuncKinds = setOf("function_declaration", "generator_function_declaration", "function_expression", "function",
+		"generator_function", "arrow_function", "method_definition", "method_declaration", "constructor_declaration",
+		"lambda_expression")
+)
+
+// above is the nearest ancestor of x (not x) of one of kinds; nil for none.
+func (r *tsSig) above(x *ts.Node, kinds map[string]bool) *ts.Node {
+	for a := x.Parent(); a != nil; a = a.Parent() {
+		if kinds[r.typ(a)] {
+			return a
+		}
+	}
+	return nil
+}
+
+// declScope is where a name declared by x (declares) is seen, by the grammar's node kinds: a
+// variable's, from the end of its declarator to the end of its block (a type body's whole: a
+// field); a parameter's, its function; a catch's or a loop's variable, the catch or the loop; a
+// nested function's name, its whole block (it is hoisted); a class's, from it to the end of its
+// block. placed is false where the syntax does not say (a pattern in an assignment, say).
+func (r *tsSig) declScope(x *ts.Node) (Range, bool) {
+	whole := func(a *ts.Node) (Range, bool) { return Range{int(a.StartByte()), int(a.EndByte())}, true }
+	switch r.typ(x) {
+	case "function_declaration", "generator_function_declaration":
+		if b := r.above(x, tsBlockKinds); b != nil {
+			return whole(b)
+		}
+		return Range{}, false
+	case "class_declaration", "local_class_declaration":
+		if b := r.above(x, tsBlockKinds); b != nil {
+			return Range{int(x.StartByte()), int(b.EndByte())}, true
+		}
+		return Range{}, false
+	}
+	for a := x; a != nil; a = a.Parent() {
+		switch r.typ(a) {
+		case "variable_declarator":
+			b := r.above(a, tsBlockKinds)
+			if b == nil {
+				return Range{}, false
+			}
+			if r.typ(b) == "class_body" || r.typ(b) == "enum_body" {
+				return whole(b)
+			}
+			return Range{int(a.EndByte()), int(b.EndByte())}, true
+		case "formal_parameters", "formal_parameter", "required_parameter", "optional_parameter", "spread_parameter", "inferred_parameters":
+			if f := r.above(a, tsFuncKinds); f != nil {
+				return whole(f)
+			}
+			return Range{}, false
+		case "arrow_function", "lambda_expression", "catch_clause", "enhanced_for_statement", "for_in_statement":
+			return whole(a)
+		case "resource":
+			if t := r.above(a, setOf("try_with_resources_statement", "try_statement")); t != nil {
+				return whole(t)
+			}
+			return Range{}, false
+		case "assignment_expression", "expression_statement", "statement_block", "block", "program":
+			return Range{}, false
+		}
+	}
+	return Range{}, false
 }
 
 // declares reports whether the identifier c, a child of x, is a name x declares: a variable's,

@@ -227,16 +227,17 @@ from the design below:
   template's substitution and an object's shorthand do; a member after a dot does not), and the
   proof holds the uses, in the files edited, of every declaration named as a new parameter, so a
   module variable whose read the parameter took over fails it. The target's own body gets the same
-  reading: where it writes the new parameter's name as a value nothing in it declares (an
-  inherited field, an import, a package's or module's name, an outer function's local;
-  `syntactic.UndeclaredUse`), the change is refused before any edit only where that use names
-  something, saying what and where: an exact edge bound at the use, else the syntax tree's
-  binder (`syntactic.NameBinder`: an import, a field, a top-level declaration, an enclosing
-  function's local), a declaration of the same package in a sibling file, or a global the
-  language declares. Where none does, and the file's exact facts are partial (the compiler
-  reported it) yet run past the use, the use named nothing: the change goes ahead and the answer
-  says it now reads the new parameter. Otherwise jk cannot tell, says so, and refuses. The count
-  of the namesakes' uses stays as the second guard. A function nothing in the
+  reading: where it writes the new parameter's name as a value where no declaration of its own
+  is in scope (`syntactic.UndeclaredUse`: a declaration counts only where its scope, as the
+  grammar places it, holds the use; one in a nested block, closure or class does not cover a use
+  outside it), the change is refused before any edit, saying what the use reads where jk knows:
+  the compiler's reference at the use (a value read of any grade; a bound write, but not at a
+  shorthand property, where the write is the property it sets), else the syntax tree's binder
+  (`syntactic.NameBinder`: an import, a field, a top-level declaration, an enclosing function's
+  local), a declaration of the same package in a sibling file, or a global the language declares;
+  otherwise that jk cannot tell. It never goes ahead on the ground that the use named nothing: no
+  pack's facts record an unresolved name by place, so that is never proven. The count of the
+  namesakes' uses stays as the second guard. A function nothing in the
   workspace calls (its callers are outside: an exported function, a runtime's method by name) is
   threaded like any other, inner calls included (`uncalled`, true by default, applies with
   `propagate` only), and the answer names every one right after what it changed: "Outside

@@ -191,9 +191,10 @@ behaviour, but no selection of the tests it reaches is sound yet: the tests run 
 whose calls all get the stated value is said with what `propagate` would do instead (`Passed
 "auto" (stated) at 103 calls in 75 functions; propagate=true threads reason through them
 instead.`); the calls in tests are counted apart, with their places, where some are and some are
-not. A body that reads the new name before the change is refused only where it names something
-(`… reads why at src/lib.ts:5, which names the constant src/use.b at src/use.ts:4`); where the
-facts show it names nothing, the change goes ahead and says the use now reads the parameter. TypeScript and JavaScript
+not. A body that reads the new name, outside any declaration of its own that is in scope there,
+is refused, naming what the use reads where jk knows (`… reads why at src/lib.ts:5, which names
+the constant src/use.b at src/use.ts:4`), else saying jk cannot tell, with the remedy: take that
+use out and put it back after the call. TypeScript and JavaScript
 (`e2e/signature_test.go` `TestNodeTSSignature`) and Go (`TestGoSignature`); not Java yet.
 Constructors are refused, and documentation comments (`@param`) are not edited.
 

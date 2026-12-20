@@ -8,8 +8,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 - **Refactoring answers spare the turns agents spent checking them.** `check=true` runs the
   packs' default check steps after the proof's build (`passed, vet included`; findings that may
-  predate the change never fail it). `signature` refuses a body reading the new name only where
-  the name is bound, saying to what and where, and goes ahead where it named nothing; without
+  predate the change never fail it). `signature` refuses a body reading the new name outside a
+  declaration of its own in scope, saying what binds it and where, or that jk cannot tell; without
   `propagate` it says what the calls now pass and that `propagate=true` threads it instead,
   quotes a new parameter as the declaration reads (`final`), and answers a kept parameter retyped
   with an argument with the call that retypes it. A file move says what its edited lines read
