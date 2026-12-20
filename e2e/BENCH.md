@@ -15968,8 +15968,10 @@ main at 3ae4e9f5, alternated with after:
 - **Deleting the previous run's 7,000 files** on btrfs while the next index runs costs both arms
   about 1.5 s loaded: the series with deletions is slower throughout.
 - **Memory** (4 alternated idle runs): jkd's peak (VmHWM) 164-173 MiB before, 167-172 after; the
-  helper's 203-209 MiB before, 270-313 after. The helper holds no fragment until it is stored (they
-  are in the spool, read back per store into one buffer per writer); its higher peak is collector
-  slack of parsing faster than its stores used to let it: with `GOMEMLIMIT=150MiB` both arms
-  peaked at 146-165 MiB, and GOGC 25 in the helper cost 170 ms of the idle index for 40 MiB.
+  helper's 203-209 MiB before, 270-313 after: its peak rose by 60-100 MiB. It holds no fragment
+  until it is stored (they are in the spool, read back per store into one buffer per writer).
+  The likelier cause is that every core now parses at once, where the stores used to hold most
+  parse workers back, so more parses' arenas and garbage are live together; collector slack alone
+  is not shown. With `GOMEMLIMIT=150MiB` both arms peaked at 146-165 MiB, so most of it can be
+  collected; GOGC 25 in the helper cost 170 ms of the idle index for 40 MiB, and was not taken.
 - **Not measured**: ext4 (no ext4 mount here but `/boot`), NTFS, APFS; jk's Java tree.

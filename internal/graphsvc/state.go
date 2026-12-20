@@ -361,6 +361,9 @@ type wsState struct {
 	// parsers are the parse helpers this workspace's refreshes started whose fragments may not all
 	// be stored yet: no table is written before they are (persistLater).
 	parsers []*parser
+	// reread are files whose fragments were lost before they were stored (lostStores): read
+	// again by the next refresh, and no table is written until they are.
+	reread map[string]bool
 
 	pmu        sync.Mutex // persistence, and the fields below
 	persisted  uint64
@@ -798,6 +801,7 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		st.ahead = true
 	}
 	apply := func(r result) {
+		delete(st.reread, r.path)
 		st.extracted += r.extracted
 		st.hits += r.hits
 		if r.gone || r.changed {
@@ -1157,6 +1161,7 @@ func (st *wsState) failedFiles() []graph.UnreadFile {
 
 // removeFile drops a file and its facts.
 func (st *wsState) removeFile(p string) {
+	delete(st.reread, p)
 	rec := st.files[p]
 	if rec == nil {
 		return
@@ -1524,7 +1529,9 @@ func (st *wsState) warmLater() {
 // persistLater writes the table and snapshot of the current state on another goroutine; a write
 // overtaken by a newer one is skipped. Caller holds st.mu.
 func (st *wsState) persistLater() {
-	if st.graph == nil {
+	if st.graph == nil || len(st.reread) > 0 {
+		// Files whose fragments were lost before they were stored are read again by the next
+		// refresh (lostStores): until then no table may record them as read.
 		return
 	}
 	st.gen++
@@ -1567,20 +1574,30 @@ func (st *wsState) persistLater() {
 		return
 	}
 	g := st.graph
-	stores := st.unstored()
+	stores := slices.Clone(st.parsers)
+	var named map[string]bool // the blobs the table names, when a helper may not have stored them
+	if len(stores) > 0 {
+		named = map[string]bool{}
+		for _, rec := range t.Files {
+			for _, r := range rec.Syn {
+				if r.Blob != "" {
+					named[r.Blob] = true
+				}
+			}
+		}
+	}
 	st.inFlight.Add(1)
 	if !st.svc.goBackground(func() {
 		defer st.inFlight.Add(-1)
 		// The table names blobs: it is written once every one is stored.
 		for _, h := range stores {
 			<-h.stored
-			if !h.ok {
-				st.lostStores(h)
-				return
-			}
 		}
-		if hook := testHookStoresDone; hook != nil {
-			hook()
+		if len(stores) > 0 && st.settleStores(stores, named) {
+			return
+		}
+		if hook := st.svc.storesDone.Load(); hook != nil {
+			(*hook)()
 		}
 		defer st.svc.freeMemory(false) // the write's garbage, the heap copy a mapped file replaced
 		// Off the answer's path, so the collector may run more often: a merge's garbage would
@@ -1606,45 +1623,62 @@ func (st *wsState) persistLater() {
 	}
 }
 
-// unstored are the parse helpers whose fragments may not all be stored (persistLater waits for
-// them); those done storing are forgotten. Caller holds st.mu.
-func (st *wsState) unstored() []*parser {
-	var out []*parser
-	kept := st.parsers[:0]
-	for _, h := range st.parsers {
-		select {
-		case <-h.stored:
-			if h.ok {
-				continue
-			}
-		default:
-		}
-		out = append(out, h)
-		kept = append(kept, h)
-	}
-	clear(st.parsers[len(kept):])
-	st.parsers = kept
-	return slices.Clip(out)
-}
-
-// lostStores is a parse helper's fragments not all stored, here or by it (the disk is full): the
-// facts linked from them stay in memory, but no table may name them. The linker goes, so the next
-// refresh builds it from the cache and parses again the files whose blobs are not there
-// (ensureLinker), and writes the table then.
-func (st *wsState) lostStores(h *parser) {
+// settleStores forgets parse helpers done storing and deals with what they could not store
+// (lostStores). It reports whether the table about to be written names a blob that is not there.
+func (st *wsState) settleStores(done []*parser, named map[string]bool) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.svc.log.Warn("graph: fragments not stored; the next refresh parses their files again", "root", st.root)
-	st.parsers = slices.DeleteFunc(st.parsers, func(p *parser) bool { return p == h })
-	if st.loaded {
+	st.parsers = slices.DeleteFunc(st.parsers, func(p *parser) bool { return slices.Contains(done, p) })
+	lost, files := map[string]bool{}, map[string]bool{}
+	for _, h := range done {
+		for i, es := range h.got {
+			for _, e := range es {
+				if h.lost[e.blob] && !st.svc.blobs.has(e.blob) {
+					lost[e.blob], files[h.paths[i]] = true, true
+				}
+			}
+		}
+	}
+	if len(lost) == 0 {
+		return false
+	}
+	st.lostStores(lost, files)
+	for b := range lost {
+		if named[b] {
+			return true
+		}
+	}
+	return false
+}
+
+// lostStores is fragments a parse helper reported that neither it nor this process could store
+// (the disk is full): the facts linked from them stay in memory, but no table may name their
+// blobs. Each file the helper spooled one for, and each whose fragments name one, is read again
+// by the next refresh (its digest and stat are forgotten), and no table is written before
+// (st.reread): by the helper's own record, since a linker rebuilt meanwhile (ensureLinker, for an
+// exact pass) leaves such a file with no refs at all. The linker goes, so that refresh builds it
+// from the cache. Caller holds st.mu.
+func (st *wsState) lostStores(lost, files map[string]bool) {
+	if !st.loaded {
+		return
+	}
+	n := 0
+	for p, rec := range st.files {
+		if files[p] || slices.ContainsFunc(rec.Syn, func(r fragRef) bool { return lost[r.Blob] }) {
+			rec.Digest, rec.Mod = "", 0
+			if st.reread == nil {
+				st.reread = map[string]bool{}
+			}
+			st.reread[p] = true
+			n++
+		}
+	}
+	st.svc.log.Warn("graph: fragments not stored; the next refresh reads their files again", "root", st.root, "blobs", len(lost), "files", n)
+	if n > 0 {
 		st.dropLinker()
 		st.ahead = true
 	}
 }
-
-// testHookStoresDone, when set, runs in a persisting goroutine once every fragment its table names
-// is stored, before it writes (tests: the state on disk at that moment).
-var testHookStoresDone func()
 
 // adoptDelta maps the delta just written of g and makes it the graph (and the linker's overlay)
 // in place of g's heap copy, unless something newer took its place meanwhile.

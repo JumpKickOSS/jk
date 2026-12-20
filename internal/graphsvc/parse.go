@@ -181,14 +181,16 @@ func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, sp *spoolWri
 // parser is a running parse helper: which of a refresh's jobs it has finished, what it spooled
 // for each, and whether all of that is stored.
 type parser struct {
-	done []chan struct{}
-	got  [][]spooled // what the helper spooled for each job, set before its done closes
+	done  []chan struct{}
+	paths []string    // each job's file
+	got   [][]spooled // what the helper spooled for each job, set before its done closes
 	// detach stops the refresh's cancellation from ending the helper (it stores on after it).
 	detach func() bool
 	exited chan struct{}
-	// stored closes once every fragment the helper reported is in the cache (ok), or cannot be.
+	// stored closes once every fragment the helper reported is in the cache, or lost names the
+	// blobs that could not be stored.
 	stored chan struct{}
-	ok     bool
+	lost   map[string]bool
 
 	spool string
 	rmu   sync.Mutex
@@ -269,10 +271,11 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 		st.svc.log.Warn("graph: parse helper did not start; parsing here", "root", st.root, "err", err)
 		return nil
 	}
-	h := &parser{done: make([]chan struct{}, len(jobs)), got: make([][]spooled, len(jobs)), exited: make(chan struct{}),
+	h := &parser{done: make([]chan struct{}, len(jobs)), paths: make([]string, len(jobs)), got: make([][]spooled, len(jobs)), exited: make(chan struct{}),
 		stored: make(chan struct{}), spool: req.Spool}
 	for i := range h.done {
 		h.done[i] = make(chan struct{})
+		h.paths[i] = jobs[i].path
 	}
 	st.svc.pendMu.Lock()
 	if st.svc.spools == nil {
@@ -282,6 +285,7 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 	st.svc.pendMu.Unlock()
 	h.detach = context.AfterFunc(ctx, cancel)
 	if !st.svc.goBackground(func() { st.followParser(h, cmd, stdout, hctx, cancel) }) {
+		h.detach()
 		cancel()
 		_ = cmd.Wait()
 		st.svc.dropPending(h)
@@ -292,16 +296,26 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 }
 
 // followParser reads the helper's reports until it exits, then stores what it spooled and did
-// not store, and closes h.stored.
+// not store, and closes h.stored. A report that does not read whole (formatReport) ends the
+// helper: what it reported before stands, and the refresh parses the rest here. A line its end
+// cut off is no report.
 func (st *wsState) followParser(h *parser, cmd *exec.Cmd, stdout io.Reader, hctx context.Context, cancel context.CancelFunc) {
 	defer cancel()
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	r := bufio.NewReaderSize(stdout, 1<<20)
 	n := 0
-	for sc.Scan() {
-		i, es, ok := parseReport(sc.Text())
+	for {
+		line, err := r.ReadSlice('\n')
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				cancel() // a line past the buffer, or the pipe failed
+			}
+			break
+		}
+		i, es, ok := parseReport(string(line[:len(line)-1]))
 		if !ok || i >= len(h.done) {
-			continue
+			st.svc.log.Warn("graph: parse helper said what it cannot have; parsing the rest here", "root", st.root)
+			cancel()
+			break
 		}
 		select {
 		case <-h.done[i]:
@@ -312,23 +326,22 @@ func (st *wsState) followParser(h *parser, cmd *exec.Cmd, stdout io.Reader, hctx
 			n++
 		}
 	}
+	_, _ = io.Copy(io.Discard, r) // until the helper's end closes its side
 	err := cmd.Wait()
 	if err != nil && hctx.Err() == nil {
 		st.svc.log.Warn("graph: parse helper failed; parsing the rest here", "root", st.root, "done", n, "of", len(h.done), "err", err)
 	}
 	close(h.exited)
-	if hook := testHookHelperExited; hook != nil {
-		hook()
+	if hook := st.svc.helperExited.Load(); hook != nil {
+		(*hook)()
 	}
-	h.ok = err == nil || h.storeRest(st.svc)
+	if err != nil || hctx.Err() != nil {
+		h.lost = h.storeRest(st.svc)
+	}
 	st.svc.dropPending(h)
 	h.removeSpool()
 	close(h.stored)
 }
-
-// testHookHelperExited, when set, runs once a parse helper has exited, before this process stores
-// what it left (tests: the state on disk at that moment).
-var testHookHelperExited func()
 
 // lineLog hands each line written to it to log (a helper's standard error).
 type lineLog struct {

@@ -551,6 +551,12 @@ type Service struct {
 	tallyHook atomic.Pointer[func(st *wsState) Tally]
 	// answerWaits, in tests, is told each time [Service.Answer] starts waiting for a pending pass.
 	answerWaits atomic.Pointer[func()]
+	// In tests: helperExited runs once a parse helper has exited, before this process stores what
+	// it left; storesDone in a persisting goroutine once every fragment its table names is stored,
+	// before it writes (the state on disk at those moments); storeRestHook is storeRest's answer
+	// for each fragment before it stores it (a store that fails).
+	helperExited, storesDone atomic.Pointer[func()]
+	storeRestHook            atomic.Pointer[func() error]
 
 	// envs is each workspace's last asker's environment, by root, as wsState.env holds it: read
 	// by the builds jkd starts for the graph (Env) without waiting for a refresh's lock.

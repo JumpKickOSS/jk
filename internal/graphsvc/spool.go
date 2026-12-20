@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -63,12 +64,12 @@ func storeSpooled(blobs blobStore, keys keyIndex, r io.ReaderAt, e spooled, buf 
 	if _, err := r.ReadAt(data, e.off); err != nil {
 		return err
 	}
+	if h := cas.Sum(data).String(); h != e.blob {
+		return fmt.Errorf("spooled fragment %s: the spool holds %s", e.blob, h)
+	}
 	h, err := putBlob(blobs, data)
 	if err != nil {
 		return err
-	}
-	if h != e.blob {
-		return fmt.Errorf("spooled fragment %s: the spool holds %s", e.blob, h)
 	}
 	if hook := testHookStored; hook != nil {
 		hook()
@@ -83,7 +84,8 @@ func storeSpooled(blobs blobStore, keys keyIndex, r io.ReaderAt, e spooled, buf 
 }
 
 // testHookStored, when set, runs after each blob and each key storeSpooled writes (tests: a
-// helper killed between any two of them).
+// helper killed between any two of them). It and testHookStoreWait are set only in a test's
+// parse helper process, before ServeParse starts.
 var testHookStored func()
 
 // testHookStoreWait, when set, runs before a parse helper stores each spooled fragment (tests:
@@ -165,7 +167,13 @@ func formatReport(i int, es []spooled) string {
 	return b.String()
 }
 
-// parseReport reads a line formatReport wrote.
+// maxSpooled bounds the size a report may give one fragment (a source file is at most
+// MaxFileBytes; its fragment is a few times that at most).
+const maxSpooled = 256 << 20
+
+// parseReport reads a line formatReport wrote. A line that does not read whole as one (a
+// cut-off line, a size past maxSpooled or past the end of what a file can hold, a key or digest
+// that is not one) is refused.
 func parseReport(line string) (int, []spooled, bool) {
 	f := strings.Fields(line)
 	if len(f) == 0 || (len(f)-1)%4 != 0 {
@@ -179,10 +187,12 @@ func parseReport(line string) (int, []spooled, bool) {
 	for k := 1; k < len(f); k += 4 {
 		off, err1 := strconv.ParseInt(f[k+2], 10, 64)
 		n, err2 := strconv.ParseInt(f[k+3], 10, 64)
-		if err1 != nil || err2 != nil || off < 0 || n < 0 || !strings.HasPrefix(f[k], "sha256:") || !cas.IsDigest(f[k+1]) {
+		key, isKey := strings.CutPrefix(f[k], "sha256:")
+		if err1 != nil || err2 != nil || off < 0 || n < 0 || n > maxSpooled || off > math.MaxInt64-n || !isKey || !cas.IsDigest(key) || !cas.IsDigest(f[k+1]) {
 			return 0, nil, false
 		}
-		es = append(es, spooled{key: f[k], blob: f[k+1], off: off, n: n})
+		// Copies: the line itself is not kept.
+		es = append(es, spooled{key: strings.Clone(f[k]), blob: strings.Clone(f[k+1]), off: off, n: n})
 	}
 	return i, es, true
 }
@@ -297,36 +307,31 @@ func (p *parser) removeSpool() {
 }
 
 // storeRest stores every fragment p's helper spooled and reported that the cache lacks: the
-// helper died or was stopped before it stored them all. It reports whether every one is stored.
-func (p *parser) storeRest(s *Service) bool {
-	ok := true
+// helper died or was stopped before it stored them all. It returns the blobs it could not store
+// (nil when every one is).
+func (p *parser) storeRest(s *Service) map[string]bool {
+	var lost map[string]bool
 	var buf []byte
 	for _, es := range p.got {
 		for _, e := range es {
 			if blob, has := s.keys.get(e.key); has && blob == e.blob {
 				continue // a key is written after its blob
 			}
-			if err := testStoreRest(); err != nil {
-				s.log.Warn("graph: storing a spooled fragment", "blob", e.blob, "err", err)
-				ok = false
-				continue
+			err := error(nil)
+			if hook := s.storeRestHook.Load(); hook != nil {
+				err = (*hook)()
 			}
-			if err := storeSpooled(s.blobs, s.keys, p, e, &buf); err != nil {
+			if err == nil {
+				err = storeSpooled(s.blobs, s.keys, p, e, &buf)
+			}
+			if err != nil {
 				s.log.Warn("graph: storing a spooled fragment", "blob", e.blob, "err", err)
-				ok = false
+				if lost == nil {
+					lost = map[string]bool{}
+				}
+				lost[e.blob] = true
 			}
 		}
 	}
-	return ok
-}
-
-// testHookStoreRest, when set, is storeRest's answer for each fragment before it stores it
-// (tests: a store that fails).
-var testHookStoreRest func() error
-
-func testStoreRest() error {
-	if hook := testHookStoreRest; hook != nil {
-		return hook()
-	}
-	return nil
+	return lost
 }
