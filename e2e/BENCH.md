@@ -11676,6 +11676,115 @@ check before the pass. After each, the warm check and pass against a cold host's
 and read afresh): every fragment canonically equal, every error the same (typeorm 3,294-3,295
 files, ky 31).
 
+# Agent bench: how a cell is scored (2026-12-20)
+
+The goal is an agent that is faster, cheaper and reliably correct with jk than without it. This
+section says how a series is read from 2026-12-20 on. The entries before that date keep their own
+words; "Re-score under the 2026-12-20 definition", at the end of this file, reads their rows again
+under this one. `e2e/agentbench/ts/score.py` computes everything below from a series' rows.
+
+**A cell** is one task on one model in one series. Every arm in it is scored against plain in the
+same series.
+
+**Scored: correct, wall and cost.**
+- Correct: passed runs over runs.
+- Wall: `wall_s`, the median over the passed runs, with its range.
+- Cost: `cost_usd`, as billed, the median over the passed runs, with its range.
+
+jk wins a cell when none of the three is worse and at least one is better. It loses when any is
+worse. Otherwise the cell is even.
+
+**When a difference counts.** Wall or cost is better or worse when the ranges do not overlap
+("solid"), or when the medians differ by 20% of plain's median or more. Anything else is even.
+- The 20% is measured. Between adjacent series of the same cell, arm and host, with no cut run in
+  either, plain's median moved by a median of 8% (wall) and 5% (cost), and 90% of the moves were
+  under 19% (wall) and 20% (cost): 67 pairs, r74a to r81 (`score.py --drift`). From r80 to r81,
+  with nothing changed on plain's side, plain's java500-signature cost moved 21% and its tokens
+  in 26%. A move of that size is the day's spread, not a result.
+- Ranges apart is a strong test at 5 or 10 runs and a weak one at 3. With no real difference, two
+  arms of 3 runs have ranges apart 1 time in 10; of 5 runs, 1 in 126; of 10 runs, about 1 in
+  92,000.
+
+Correct is worse when jk passed fewer runs than plain and a one-sided Fisher exact test puts the
+chance of that gap below 5%. When jk passed fewer runs and chance explains it, correct is not
+worse, but the cell cannot be a win: it is at best even. Correct is better only when plain's
+shortfall is beyond chance.
+
+**Cost, twice.** Every table gives cost as billed and uncached at 1:5: every input token at the
+fresh input price, output at five times it. The verdict uses the billed cost. Where the uncached
+cost would change it, the table says so, because a result that holds only as billed rests on one
+provider's cache.
+
+The rows fit these prices exactly, in USD per million tokens of fresh input, cache read, cache
+write and output: Sonnet 2, 0.1, 4 and 10; Opus 4, 0.2, 8 and 20. Every row with a cost matches to
+its rounding. At those prices, over the rows of r74a to r81 (10th to 90th percentile of the runs):
+- Cache reads, the fixed prefix read again on each turn, are 81-93% of tokens in but 7-19% of cost.
+- Output is 9-42% of cost: a median of 18-23% for the jk arms, 24-34% for plain.
+- New input, cache writes plus fresh input, is 47-79% of cost. Fresh input is near zero.
+
+So input is cheap when it is the prefix read again, and not cheap when it is new: what tools
+return and the files read. The first request is mostly not new input. Its prefix is read from the
+cache an earlier run wrote: in r74 and r75, 792 of 814 jk-arm runs wrote less to the cache in the
+whole run than their first request held; from r77 on, about half did.
+
+**Diagnostics, never scored.** They explain a result and do not make one. Per arm:
+- turns;
+- cached input read (`tokens_cache_read`);
+- new input (`tokens_cache_write` + `tokens_in_fresh`);
+- output tokens (`tokens_out`);
+- double-checks: the built-in reads and searches in the unbroken stretch of `sequence` right after
+  a jk call that changed code (`rename`, `signature`, `move`, `call`). A read or search is Read,
+  Grep, Glob, or a shell line that starts with `cat`, `grep`, `rg`, `head`, `tail`, `find`, `ls`,
+  `wc` or `git`. On the CLI arm every `jk` shell line counts as such a call, because its label
+  does not name the verb, so the count there is an upper bound.
+- researched: the harness's count of searches whose pattern holds a name jk had answered about, at
+  any point after the answer. It covers the searches after `usages`, which double-checks leave
+  out because agents often send `usages` and their first Read in one request.
+
+The rows cannot give a double-check by file. `sequence` holds tool labels only: no path and no
+request boundary. So a double-check is "a read right after a change", not "a read of a file the
+change touched", and a read sent in the same request as the jk call is counted although it did not
+follow the answer. A shell line that starts with `cd` is not counted, whatever it ran: that is
+1,721 of the 7,744 recorded calls. Counting by file needs the transcripts, or the harness
+recording each call's path.
+
+**The fixed prefix.** The bytes of the AGENTS.md section and the tool descriptions stay tracked
+with their ceilings (`internal/mcp/tools`, and "The agent surface's fixed bytes" above). A ceiling
+is a tripwire. A larger prefix is never by itself a reason to call a cell lost; it counts through
+cost.
+
+**How many runs a correctness claim needs.** With equal true pass rates:
+- At 10 runs, 9/10 against 10/10 arises by chance half the time (p = 0.5); 7/10 against 10/10,
+  one time in ten (0.105). The smallest gap below 5% is 6/10 against 10/10 (0.043).
+- At 5 runs: 4/5 against 5/5, 0.5; 2/5, 0.083; 1/5, 0.024.
+- At 3 runs no gap gets below 5%: 0/3 against 3/3 is exactly 0.05.
+
+So 5 or 10 runs show a collapse and nothing finer. They cannot show that jk fails no more often
+than plain. 10 passes in 10 bound the failure rate only below 26% (the 95% upper bound,
+1 - 0.05^(1/n)); 5 in 5, below 45%. "Reliably correct" for a cell, read as failing in under 5% of
+runs, needs 59 passes with no failure (under 1%: 299). Telling a 99% pass rate from 95% between
+two arms needs about 220 runs an arm, and from 90% about 80 (one-sided 5%, power 80%). Until a
+series has those numbers, a correctness claim is "no failure in n runs", with n.
+
+**Carried from the entries.**
+- A filled row (`filled_from_transcript`) is a run cut by the wait cap whose turns, tokens and cost
+  come from its transcript; its wall is the cap. It stays in the medians and is marked (`f` in
+  `score.py`). Its cost is understated, because the cut stops it early. A verdict that rests on
+  filled rows says so. A cut run without a fill is marked `c`; a row with no tokens or cost, `-`.
+- Medians are over the passed runs, as the entries since r77 give them (`--all-runs` takes every
+  run).
+- The jk arms share one home across the runs of a series, so the runs after the first replay
+  build and test steps from the action cache, while plain's wall is cold. Where the answer is a
+  build or a test, part of a wall win is that cache.
+
+```
+python3 -I e2e/agentbench/ts/score.py e2e/agentbench/ts/results/r81-*.rows.jsonl
+python3 -I e2e/agentbench/ts/score.py --latest e2e/agentbench/ts/results/*.rows.jsonl
+python3 -I e2e/agentbench/ts/score.py --shares --latest e2e/agentbench/ts/results/*.rows.jsonl
+python3 -I e2e/agentbench/ts/score.py --drift e2e/agentbench/ts/results/*.rows.jsonl
+python3 -I e2e/agentbench/ts/score.py --self-test
+```
+
 ## Branch `tk-ts-agent-bench`: an agent on TypeScript with jk, with tsserver, and with neither (2026-12-13, JK-0QB7C)
 
 **Method.** `e2e/agentbench/ts/tsbench` (its own command beside `bench`: the earlier harness's
@@ -15975,3 +16084,332 @@ main at 3ae4e9f5, alternated with after:
   is not shown. With `GOMEMLIMIT=150MiB` both arms peaked at 146-165 MiB, so most of it can be
   collected; GOGC 25 in the helper cost 170 ms of the idle index for 40 MiB, and was not taken.
 - **Not measured**: ext4 (no ext4 mount here but `/boot`), NTFS, APFS; jk's Java tree.
+
+## Re-score under the 2026-12-20 definition
+
+Every rows file in `e2e/agentbench/ts/results` (61 files, 1,754 rows, r74a to r81) read again under
+"Agent bench: how a cell is scored": correct, wall and billed cost decide; the uncached cost at 1:5
+is shown beside; turns and tokens are diagnostics. No run was made for this. The tables come from
+`score.py` (`--latest`, `--shares`, `--drift`) over those files. A cell is one task on one model;
+each is read at the latest series that has plain and a jk arm.
+
+**First, where the new rule is harder on jk.**
+- **Uncached, jk's cost lead shrinks in 16 of the 22 jk-full cells, and in six it is gone or
+  reversed.** Opus lad-java001-rename: billed -34%, uncached +8%. Opus lad-ts001-rename: -46%, -3%.
+  Opus smoke-rename-field: +3%, +20% (19.9%, just under the line). Opus go1-edit-ask-bonus: +2%,
+  +14%. Sonnet lad-java005-rename: -25%, +9%. Sonnet go1-edit-ask-bonus: +7%, +17%. jk's fixed
+  prefix is about 1.9k tokens larger than plain's (r79's probe: the tool cards are 1,484 of it),
+  and it is read again on every turn. As billed, a cache read costs 0.05 of fresh input;
+  uncached, the full price. On the tiny cells and on Opus, jk's cost lead rests on the cache.
+- In the older series the uncached cost turns a billed even into a loss on go1-edit-ask-bonus in
+  every Sonnet series that had it (r74b, r75a, tkm, tka), and a billed win into a loss on
+  lad-ts500-signature in tks-r3 and kf-sig.
+- No cell lost a win to the 20% rule: every cell where the old reading found nothing worse is
+  still a win.
+
+**The verdicts.** The latest series of each cell; wall and cost are jk against plain, medians of
+the passed runs, "solid" where the ranges do not overlap. "Old" is what the entry said about that
+cell in that series.
+
+| model | cell | series | arm | passed jk / plain | wall s | USD billed | USD uncached 1:5 | verdict | old (the entry) |
+|---|---|---|---|---|---|---|---|---|---|
+| opus | go1-edit-ask-bonus | r75b-sm-opus | jk-full | 5/5 / 5/5 | 8.4 / 9.1 (-8%) | 0.070 / 0.069 (+2%) | 0.158 / 0.139 (+14%) | **even** | loss: tokens +15%, USD +2% |
+| opus | lad-java001-rename | r75b-lad-opus | jk-full | 5/5 / 5/5 | 4.4 / 8.4 (-48%, solid) | 0.039 / 0.059 (-34%, solid) | 0.170 / 0.157 (+8%) | **win** | decided on cost and wall; lost on tokens +11% |
+| opus | lad-java001-rename | r75b-lad-opus | jk-cli | 5/5 / 5/5 | 5.5 / 8.4 (-35%, solid) | 0.041 / 0.059 (-30%, solid) | 0.148 / 0.157 (-6%) | **win** | decided on cost and wall |
+| opus | lad-ts001-rename | r75b-lad-opus | jk-full | 5/5 / 5/5 | 4.6 / 8.5 (-46%, solid) | 0.037 / 0.070 (-46%, solid) | 0.166 / 0.171 (-3%) | **win** | decided on cost and wall |
+| opus | lad-ts001-rename | r75b-lad-opus | jk-cli | 5/5 / 5/5 | 4.6 / 8.5 (-46%, solid) | 0.035 / 0.070 (-50%, solid) | 0.141 / 0.171 (-17%) | **win** | decided on cost and wall |
+| opus | smoke-rename-field | r75b-sm-opus | jk-full | 5/5 / 5/5 | 6.1 / 9.4 (-35%) | 0.054 / 0.052 (+3%) | 0.184 / 0.153 (+20%) | **win** (wall alone) | loss: tokens +30%, USD +3% |
+| opus | smoke-rename-field | r75b-sm-opus | jk-cli | 5/5 / 5/5 | 6.9 / 9.4 (-27%) | 0.055 / 0.052 (+5%, solid) | 0.161 / 0.153 (+5%, solid) | **loss** | loss: tokens +9%, USD +5% |
+| opus | ts1-move | r74a-t3-opus | jk-full | 3/3 / 3/3 | 6.0 / 17.6 (-66%, solid) | 0.040 / 0.083 (-51%) | 0.087 / 0.202 (-57%, solid) | **win** | won |
+| opus | ts1-move | r74a-t3-opus | jk-cli | 3/3 / 3/3 | 18.9 / 17.6 (+7%) | 0.071 / 0.083 (-14%) | 0.190 / 0.202 (-6%) | **even** | not stated |
+| sonnet | go1-edit-ask-bonus | r80-edit | jk-full | 5/5 / 5/5 | 8.3 / 7.4 (+12%) | 0.034 / 0.032 (+7%, solid) | 0.100 / 0.085 (+17%, solid) | **loss** | loss: tokens +20%, USD +7% |
+| sonnet | lad-cl-rename | r76a-cl-sonnet | jk-full | 5/5 / 5/5 (c1, -1) | 2.9 / 196 (-99%, solid) | 0.020 / 0.064 (-69%, solid) | 0.044 / 0.146 (-70%, solid) | **win** | decided on turns, tokens, wall; cost not decided |
+| sonnet | lad-cl-signature | r81-sig5 | jk-full | 5/5 / 5/5 (f3) | 6.9 / 428 (-98%, solid) | 0.026 / 0.018 (+40%) | 0.071 / 0.068 (+3%) | **loss** on 3 filled plain rows; at 1:5 win | loss on turns +25%, USD +40%, called an artefact of the filled rows |
+| sonnet | lad-go020-move | r75a-big-sonnet | jk-full | 5/5 / 5/5 | 4.3 / 10.3 (-58%, solid) | 0.016 / 0.043 (-64%, solid) | 0.061 / 0.115 (-47%, solid) | **win** | decided |
+| sonnet | lad-go020-move | r75a-big-sonnet | jk-3tools | 5/5 / 5/5 | 4.2 / 10.3 (-59%, solid) | 0.015 / 0.043 (-64%, solid) | 0.058 / 0.115 (-49%, solid) | **win** | decided |
+| sonnet | lad-go020-move | r75a-big-sonnet | jk-cli | 5/5 / 5/5 | 5.9 / 10.3 (-43%, solid) | 0.029 / 0.043 (-33%, solid) | 0.082 / 0.115 (-29%, solid) | **win** | not stated |
+| sonnet | lad-go500-move | r80-move | jk-full | 5/5 / 5/5 | 7.0 / 19.9 (-65%, solid) | 0.017 / 0.086 (-81%, solid) | 0.060 / 0.238 (-75%, solid) | **win** | ahead on everything |
+| sonnet | lad-java001-rename | r75b-lad-sonnet | jk-full | 5/5 / 5/5 | 2.5 / 7.0 (-64%, solid) | 0.014 / 0.022 (-37%, solid) | 0.041 / 0.057 (-29%, solid) | **win** | decided |
+| sonnet | lad-java001-rename | r75b-lad-sonnet | jk-cli | 5/5 / 5/5 | 2.3 / 7.0 (-67%, solid) | 0.012 / 0.022 (-45%, solid) | 0.034 / 0.057 (-42%, solid) | **win** | decided |
+| sonnet | lad-java005-rename | r74a-lad-sonnet | jk-full | 3/3 / 3/3 | 3.6 / 7.3 (-51%, solid) | 0.017 / 0.023 (-25%, solid) | 0.064 / 0.058 (+9%) | **win** | won on cost; lost on tokens +17% |
+| sonnet | lad-java005-rename | r74a-lad-sonnet | jk-cli | 3/3 / 3/3 | 2.9 / 7.3 (-60%, solid) | 0.014 / 0.023 (-38%, solid) | 0.052 / 0.058 (-11%, solid) | **win** | won on cost |
+| sonnet | lad-java500-move | kf-move | jk-full | 5/5 / 5/5 | 3.7 / 15.6 (-76%, solid) | 0.013 / 0.038 (-66%, solid) | 0.041 / 0.106 (-62%, solid) | **win** | ahead on everything |
+| sonnet | lad-java500-signature | r81-sig | jk-full | 10/10 / 10/10 | 13.8 / 42 (-67%, solid) | 0.061 / 0.133 (-54%) | 0.161 / 0.370 (-56%) | **win** | ahead |
+| sonnet | lad-ts001-rename | r75b-lad-sonnet | jk-full | 5/5 / 5/5 | 2.6 / 5.7 (-54%, solid) | 0.012 / 0.021 (-41%, solid) | 0.039 / 0.056 (-30%, solid) | **win** | decided |
+| sonnet | lad-ts001-rename | r75b-lad-sonnet | jk-cli | 5/5 / 5/5 | 2.6 / 5.7 (-54%, solid) | 0.011 / 0.021 (-48%, solid) | 0.033 / 0.056 (-42%, solid) | **win** | decided |
+| sonnet | lad-ts005-rename | r74a-lad-sonnet | jk-full | 3/3 / 3/3 | 4.1 / 6.3 (-35%, solid) | 0.016 / 0.025 (-37%, solid) | 0.062 / 0.078 (-20%, solid) | **win** | won on cost |
+| sonnet | lad-ts005-rename | r74a-lad-sonnet | jk-cli | 3/3 / 3/3 | 3.9 / 6.3 (-38%, solid) | 0.014 / 0.025 (-45%, solid) | 0.051 / 0.078 (-34%, solid) | **win** | won on cost |
+| sonnet | lad-ts500-move | kf-move | jk-full | 5/5 / 5/5 | 4.3 / 12.9 (-67%, solid) | 0.015 / 0.031 (-50%, solid) | 0.061 / 0.100 (-38%, solid) | **win** | ahead on everything |
+| sonnet | lad-ts500-signature | r81-sig | jk-full | 10/10 / 9/10 | 15.0 / 31 (-52%, solid) | 0.060 / 0.083 (-28%) | 0.170 / 0.209 (-19%) | **win** | loss on turns +7% |
+| sonnet | lad-ts500-usages | r75a-big-sonnet | jk-full | 5/5 / 4/5 | 8.3 / 19.6 (-58%, solid) | 0.038 / 0.108 (-65%, solid) | 0.082 / 0.280 (-71%, solid) | **win** | decided |
+| sonnet | lad-ts500-usages | r75a-big-sonnet | jk-3tools | 5/5 / 4/5 | 9.7 / 19.6 (-51%, solid) | 0.041 / 0.108 (-62%, solid) | 0.098 / 0.280 (-65%, solid) | **win** | decided |
+| sonnet | lad-ts500-usages | r75a-big-sonnet | jk-cli | 5/5 / 4/5 | 6.7 / 19.6 (-66%, solid) | 0.033 / 0.108 (-69%, solid) | 0.107 / 0.280 (-62%, solid) | **win** | decided |
+| sonnet | smoke-rename-field | r75b-sm-sonnet | jk-full | 5/5 / 5/5 | 4.4 / 6.4 (-31%, solid) | 0.017 / 0.023 (-23%) | 0.063 / 0.074 (-15%, solid) | **win** | decided (turns -40%) |
+| sonnet | smoke-rename-field | r75b-sm-sonnet | jk-cli | 5/5 / 5/5 | 3.0 / 6.4 (-53%, solid) | 0.016 / 0.023 (-27%, solid) | 0.052 / 0.074 (-29%, solid) | **win** | decided (turns -40%) |
+| sonnet | ts1-move | r75a-ts1-sonnet | jk-full | 5/5 / 5/5 | 5.2 / 16.8 (-69%, solid) | 0.017 / 0.045 (-62%, solid) | 0.042 / 0.119 (-65%, solid) | **win** | decided |
+| sonnet | ts1-move | r75a-ts1-sonnet | jk-3tools | 5/5 / 5/5 | 5.2 / 16.8 (-69%, solid) | 0.017 / 0.045 (-62%, solid) | 0.040 / 0.119 (-67%, solid) | **win** | decided |
+| sonnet | ts1-move | r75a-ts1-sonnet | jk-cli | 5/5 / 5/5 | 5.5 / 16.8 (-67%, solid) | 0.019 / 0.045 (-57%, solid) | 0.054 / 0.119 (-55%, solid) | **win** | decided |
+| sonnet | ts1-signature | r81-sig5 | jk-full | 5/5 / 5/5 | 15.0 / 23 (-36%, solid) | 0.022 / 0.056 (-61%, solid) | 0.086 / 0.155 (-44%, solid) | **win** | ahead on everything |
+
+Of 37 arm-cells: 32 wins, 2 even, 3 losses. jk-full alone, 22 cells: 19 wins, 1 even, 2 losses. No
+jk arm passed fewer runs than plain in any of these series. The verdicts do not change with every
+run in the medians (`--all-runs`). At a 10% line, Opus ts1-move jk-cli becomes a win (cost -14%);
+at 30% nothing changes. Two verdicts rest on the 20% line alone: Opus smoke-rename-field jk-full
+(a win on wall, -35%) and lad-cl-signature (a loss on cost, +40%). Every other win and loss has a
+measure whose ranges are apart.
+
+**The losses that remain.**
+- **Sonnet go1-edit-ask-bonus, jk-full** (r80): cost +7%, ranges apart (0.034-0.036 against
+  0.032-0.033); +17% uncached. A 4-turn task that needs no jk call; jk-full's cached input is +22%,
+  its new input +8%. It is the fixed prefix.
+- **Opus smoke-rename-field, jk-cli** (r75b): cost +5%, ranges apart; new input +43% (the `jk`
+  shell output) against output -37%.
+- **Sonnet lad-cl-signature, jk-full** (r81): cost +40% against plain's median of three filled
+  rows (0.018). Against plain's two finished runs (0.037 and 0.032) jk-full's 0.026 is cheaper,
+  and uncached it is +3%, even. The loss is the cut runs' understated cost, as the entry said; the
+  rule still calls it a loss, because plain's figures are what the rows hold.
+
+**Called losses before, not now.** All five were token or turn losses, which are diagnostics now:
+- Opus go1-edit-ask-bonus jk-full (r75b): tokens +15%; cost +2% and wall -8%, both even.
+- Opus lad-java001-rename jk-full (r75b): tokens +11%; wall and cost solid wins. Uncached +8%.
+- Opus smoke-rename-field jk-full (r75b): tokens +30%, USD +3%; now a win on wall alone (-35%,
+  ranges overlapping), cost even, uncached +19.9%.
+- Sonnet lad-java005-rename jk-full (r74a, 3 runs): tokens +17%; wall and cost solid wins.
+  Uncached +9%.
+- Sonnet lad-ts500-signature jk-full (r81): turns +7%; wall solid, cost -28%. Uncached -19%, even.
+
+In the older series the same holds for most token-only losses: the Opus and Sonnet rename rungs of
+r74a to r75a, kf-sig and r80-sig's ts500 tokens (+42%, +17%), tks-r3's ts500 (+41%). Where jk
+passed fewer runs than plain (tks-review java500 4/5, tks-cde 3/5, tks-r1 ts500 3/5, tks-r3 java500
+3/5, tks-r4 ts500 4/5, tkm-sig java500 7/10 and ts500 9/10), the entries called a loss; under this rule none
+of those gaps is beyond chance (7/10 against 10/10 is p = 0.105), so they are even, never wins.
+
+**Losses now that nobody had flagged:** none on correctness, wall or billed cost in the latest
+series. The uncached cost, which no entry gave, is the new finding (first paragraph above).
+
+### Cost and wall per series, for the cells measured repeatedly
+
+jk-full and plain medians, wall s, USD billed and USD uncached, in each series that had plain.
+`f`/`c` as in `score.py`. tks-after is the build an independent review found unsound (r77's
+entry); it is listed, not read as a result.
+
+| model | cell | series | passed jk / plain | jk-full wall, USD, USD 1:5 | plain wall, USD, USD 1:5 | verdict |
+|---|---|---|---|---|---|---|
+| sonnet | lad-ts500-signature | tks-base | 3/3 / 3/3 | 56, 0.110, 0.379 | 42, 0.082, 0.206 | loss |
+| sonnet | lad-ts500-signature | tks-after | 5/5 / 5/5 | 15.0, 0.059, 0.184 | 39, 0.092, 0.252 | win |
+| sonnet | lad-ts500-signature | tks-review | 5/5 / 5/5 | 33, 0.123, 0.371 | 32, 0.103, 0.248 | even (1:5 loss) |
+| sonnet | lad-ts500-signature | tks-ab3 | 5/5 / 5/5 | 27, 0.123, 0.346 | 35, 0.089, 0.216 | loss |
+| sonnet | lad-ts500-signature | tks-cde | 5/5 / 4/5 | 23, 0.103, 0.297 | 34, 0.095, 0.251 | win |
+| sonnet | lad-ts500-signature | tks-r1 | 3/5 / 5/5 | 31, 0.108, 0.342 | 32, 0.081, 0.238 | loss |
+| sonnet | lad-ts500-signature | tks-r3 | 5/5 / 4/5 | 21, 0.078, 0.215 | 30, 0.085, 0.171 | win (1:5 loss) |
+| sonnet | lad-ts500-signature | tks-r4 | 4/5 c1 / 5/5 | 23, 0.088, 0.262 | 32, 0.083, 0.204 | even (1:5 loss) |
+| sonnet | lad-ts500-signature | tkm-sig | 9/10 / 10/10 | 23, 0.091, 0.229 | 37, 0.087, 0.225 | even |
+| sonnet | lad-ts500-signature | tka-sig | 10/10 / 10/10 | 16.4, 0.064, 0.196 | 35, 0.090, 0.226 | win |
+| sonnet | lad-ts500-signature | kf-sig | 10/10 / 9/10 | 18.0, 0.071, 0.243 | 31, 0.086, 0.190 | win (1:5 loss) |
+| sonnet | lad-ts500-signature | r80-sig | 10/10 / 9/10 | 16.9, 0.064, 0.218 | 30, 0.084, 0.205 | win |
+| sonnet | lad-ts500-signature | r81-sig | 10/10 / 9/10 | 15.0, 0.060, 0.170 | 31, 0.083, 0.209 | win |
+| sonnet | lad-java500-signature | tks-base | 3/3 / 3/3 | 56, 0.152, 0.508 | 60, 0.101, 0.261 | loss |
+| sonnet | lad-java500-signature | tks-after | 5/5 / 5/5 | 14.7, 0.064, 0.202 | 47, 0.136, 0.433 | win |
+| sonnet | lad-java500-signature | tks-review | 4/5 / 5/5 | 36, 0.139, 0.444 | 40, 0.124, 0.352 | even (1:5 loss) |
+| sonnet | lad-java500-signature | tks-ab3 | 5/5 / 5/5 | 38, 0.173, 0.425 | 39, 0.114, 0.288 | loss |
+| sonnet | lad-java500-signature | tks-cde | 3/5 / 4/5 | 31, 0.133, 0.377 | 44, 0.149, 0.446 | even |
+| sonnet | lad-java500-signature | tks-r1 | 5/5 / 5/5 | 27, 0.110, 0.269 | 39, 0.122, 0.354 | win |
+| sonnet | lad-java500-signature | tks-r3 | 3/5 / 5/5 | 21, 0.123, 0.317 | 53, 0.127, 0.338 | even |
+| sonnet | lad-java500-signature | tks-r4 | 5/5 / 5/5 | 17.3, 0.091, 0.231 | 52, 0.153, 0.487 | win |
+| sonnet | lad-java500-signature | tkm-sig | 7/10 / 10/10 | 25, 0.103, 0.294 | 52, 0.126, 0.337 | even |
+| sonnet | lad-java500-signature | tka-sig | 10/10 / 10/10 | 14.8, 0.072, 0.206 | 49, 0.106, 0.299 | win |
+| sonnet | lad-java500-signature | kf-sig | 10/10 / 10/10 | 16.2, 0.079, 0.244 | 38, 0.122, 0.311 | win |
+| sonnet | lad-java500-signature | r80-sig | 10/10 / 10/10 | 15.4, 0.075, 0.228 | 40, 0.110, 0.298 | win |
+| sonnet | lad-java500-signature | r81-sig | 10/10 / 10/10 | 13.8, 0.061, 0.161 | 42, 0.133, 0.370 | win |
+| sonnet | ts1-signature | tks-base | 3/3 / 3/3 | 17.1, 0.031, 0.114 | 29, 0.053, 0.149 | win |
+| sonnet | ts1-signature | tks-after | 5/5 / 5/5 | 16.4, 0.027, 0.091 | 19.4, 0.048, 0.122 | win |
+| sonnet | ts1-signature | tks-review | 5/5 / 5/5 | 15.0, 0.025, 0.089 | 22, 0.049, 0.123 | win |
+| sonnet | ts1-signature | tks-ab3 | 5/5 / 5/5 | 26, 0.048, 0.160 | 19.5, 0.048, 0.123 | loss |
+| sonnet | ts1-signature | tks-cde | 5/5 / 5/5 | 16.2, 0.027, 0.092 | 19.7, 0.049, 0.122 | win |
+| sonnet | ts1-signature | tks-r3 | 5/5 / 5/5 | 19.1, 0.031, 0.115 | 30, 0.066, 0.186 | win |
+| sonnet | ts1-signature | tks-r4 | 5/5 / 5/5 | 15.8, 0.028, 0.093 | 25, 0.047, 0.121 | win |
+| sonnet | ts1-signature | r80-sig5 | 5/5 / 5/5 | 15.3, 0.024, 0.088 | 20, 0.055, 0.126 | win |
+| sonnet | ts1-signature | r81-sig5 | 5/5 / 5/5 | 15.0, 0.022, 0.086 | 23, 0.056, 0.155 | win |
+| sonnet | lad-cl-signature | r74a-lad-sonnet | 3/3 / 3/3 f2 | 164, 0.030, 0.095 | 429, 0.021, 0.089 | loss (1:5 win) |
+| sonnet | lad-cl-signature | r75a-big-sonnet | 5/5 / 5/5 f3 | 122, 0.029, 0.114 | 430, 0.023, 0.090 | loss |
+| sonnet | lad-cl-signature | r75b-cl-sonnet | 5/5 / 5/5 f3 | 168, 0.027, 0.092 | 428, 0.022, 0.089 | loss (1:5 win) |
+| sonnet | lad-cl-signature | r80-sig5 | 5/5 / 5/5 f1 | 6.8, 0.026, 0.087 | 238, 0.033, 0.098 | win |
+| sonnet | lad-cl-signature | r81-sig5 | 5/5 / 5/5 f3 | 6.9, 0.026, 0.071 | 428, 0.018, 0.068 | loss (1:5 win) |
+| sonnet | lad-go500-move | r74a-lad-sonnet | 3/3 / 3/3 | 15.7, 0.062, 0.249 | 17.2, 0.073, 0.216 | even |
+| sonnet | lad-go500-move | r75a-big-sonnet | 5/5 / 5/5 | 5.2, 0.031, 0.076 | 19.2, 0.079, 0.235 | win |
+| sonnet | lad-go500-move | tkm-move | 5/5 / 5/5 | 6.0, 0.028, 0.074 | 24, 0.075, 0.235 | win |
+| sonnet | lad-go500-move | tka-move | 5/5 / 5/5 | 5.8, 0.014, 0.060 | 22, 0.080, 0.230 | win |
+| sonnet | lad-go500-move | kf-move | 5/5 / 5/5 | 6.1, 0.014, 0.060 | 25, 0.088, 0.254 | win |
+| sonnet | lad-go500-move | r80-move | 5/5 / 5/5 | 7.0, 0.017, 0.060 | 19.9, 0.086, 0.238 | win |
+| sonnet | lad-ts500-move | tkm-move | 5/5 / 5/5 | 5.0, 0.027, 0.072 | 11.2, 0.031, 0.098 | win |
+| sonnet | lad-ts500-move | tka-move | 5/5 / 5/5 | 5.3, 0.017, 0.062 | 12.5, 0.034, 0.102 | win |
+| sonnet | lad-ts500-move | kf-move | 5/5 / 5/5 | 4.3, 0.015, 0.061 | 12.9, 0.031, 0.100 | win |
+| sonnet | lad-java500-move | tkm-move | 5/5 / 5/5 | 4.7, 0.028, 0.048 | 13.6, 0.037, 0.108 | win |
+| sonnet | lad-java500-move | tka-move | 5/5 / 5/5 | 3.5, 0.013, 0.041 | 14.4, 0.037, 0.105 | win |
+| sonnet | lad-java500-move | kf-move | 5/5 / 5/5 | 3.7, 0.013, 0.041 | 15.6, 0.038, 0.106 | win |
+| sonnet | go1-edit-ask-bonus | r74a-t3-sonnet | 3/3 / 3/3 | 7.9, 0.035, 0.099 | 7.3, 0.032, 0.082 | loss |
+| sonnet | go1-edit-ask-bonus | r74b-sm-sonnet | 5/5 / 5/5 | 7.3, 0.035, 0.099 | 6.9, 0.032, 0.085 | even (1:5 loss) |
+| sonnet | go1-edit-ask-bonus | r75a-sm-sonnet | 5/5 / 5/5 | 7.5, 0.035, 0.100 | 7.6, 0.032, 0.085 | even (1:5 loss) |
+| sonnet | go1-edit-ask-bonus | r75b-sm-sonnet | 5/5 / 5/5 | 7.6, 0.034, 0.097 | 7.1, 0.031, 0.083 | loss |
+| sonnet | go1-edit-ask-bonus | tkm-edit | 5/5 / 5/5 | 8.3, 0.034, 0.100 | 8.1, 0.033, 0.086 | even (1:5 loss) |
+| sonnet | go1-edit-ask-bonus | tka-edit | 5/5 / 5/5 | 7.5, 0.033, 0.098 | 7.6, 0.032, 0.085 | even (1:5 loss) |
+| sonnet | go1-edit-ask-bonus | kf-edit | 5/5 / 5/5 | 7.9, 0.034, 0.099 | 8.3, 0.032, 0.085 | loss |
+| sonnet | go1-edit-ask-bonus | r80-edit | 5/5 / 5/5 | 8.3, 0.034, 0.100 | 7.4, 0.032, 0.085 | loss |
+| sonnet | smoke-rename-field | r74a-t3-sonnet | 3/3 / 3/3 | 3.5, 0.018, 0.064 | 7.5, 0.026, 0.076 | win |
+| sonnet | smoke-rename-field | r74b-sm-sonnet | 5/5 / 5/5 | 3.6, 0.018, 0.064 | 7.4, 0.024, 0.091 | win |
+| sonnet | smoke-rename-field | r75a-sm-sonnet | 5/5 / 5/5 | 4.1, 0.017, 0.063 | 8.0, 0.023, 0.073 | win |
+| sonnet | smoke-rename-field | r75b-sm-sonnet | 5/5 / 5/5 | 4.4, 0.017, 0.063 | 6.4, 0.023, 0.074 | win |
+| sonnet | lad-java001-rename | r74a-lad-sonnet | 3/3 / 3/3 | 2.1, 0.015, 0.042 | 6.6, 0.022, 0.057 | win |
+| sonnet | lad-java001-rename | r74b-lad-sonnet | 5/5 / 5/5 | 2.6, 0.015, 0.042 | 6.8, 0.022, 0.057 | win |
+| sonnet | lad-java001-rename | r75a-lad-sonnet | 5/5 / 5/5 | 2.5, 0.013, 0.040 | 6.7, 0.022, 0.057 | win |
+| sonnet | lad-java001-rename | r75b-lad-sonnet | 5/5 / 5/5 | 2.5, 0.014, 0.041 | 7.0, 0.022, 0.057 | win |
+| sonnet | lad-ts001-rename | r74a-lad-sonnet | 3/3 / 3/3 | 3.4, 0.015, 0.061 | 5.5, 0.021, 0.057 | win |
+| sonnet | lad-ts001-rename | r74b-lad-sonnet | 5/5 / 5/5 | 3.3, 0.015, 0.061 | 5.2, 0.020, 0.056 | win |
+| sonnet | lad-ts001-rename | r75a-lad-sonnet | 5/5 / 5/5 | 4.7, 0.015, 0.060 | 5.8, 0.021, 0.056 | win |
+| sonnet | lad-ts001-rename | r75b-lad-sonnet | 5/5 / 5/5 | 2.6, 0.012, 0.039 | 5.7, 0.021, 0.056 | win |
+| opus | go1-edit-ask-bonus | r74a-t3-opus | 3/3 / 3/3 | 10.4, 0.080, 0.209 | 8.4, 0.069, 0.139 | loss |
+| opus | go1-edit-ask-bonus | r74b-sm-opus | 5/5 / 5/5 | 9.6, 0.078, 0.208 | 8.8, 0.068, 0.138 | loss |
+| opus | go1-edit-ask-bonus | r75a-sm-opus | 5/5 / 5/5 | 7.4, 0.069, 0.155 | 8.8, 0.070, 0.140 | even (1:5 loss) |
+| opus | go1-edit-ask-bonus | r75b-sm-opus | 5/5 / 5/5 | 8.4, 0.070, 0.158 | 9.1, 0.069, 0.139 | even |
+| opus | smoke-rename-field | r74a-t3-opus | 3/3 / 3/3 | 10.2, 0.070, 0.249 | 10.4, 0.054, 0.155 | loss |
+| opus | smoke-rename-field | r74b-sm-opus | 5/5 / 5/5 | 9.5, 0.062, 0.280 | 10.9, 0.056, 0.156 | even (1:5 loss) |
+| opus | smoke-rename-field | r75a-sm-opus | 5/5 / 5/5 | 5.1, 0.043, 0.174 | 9.5, 0.053, 0.154 | win |
+| opus | smoke-rename-field | r75b-sm-opus | 5/5 / 5/5 | 6.1, 0.054, 0.184 | 9.4, 0.052, 0.153 | win |
+| opus | lad-java001-rename | r74b-lad-opus | 5/5 / 5/5 | 6.1, 0.049, 0.181 | 11.0, 0.069, 0.173 | win |
+| opus | lad-java001-rename | r75a-lad-opus | 5/5 / 5/5 | 5.5, 0.042, 0.172 | 9.3, 0.070, 0.169 | win |
+| opus | lad-java001-rename | r75b-lad-opus | 5/5 / 5/5 | 4.4, 0.039, 0.170 | 8.4, 0.059, 0.157 | win |
+| opus | lad-ts001-rename | r74b-lad-opus | 5/5 / 5/5 | 6.5, 0.043, 0.173 | 9.0, 0.059, 0.157 | win |
+| opus | lad-ts001-rename | r75a-lad-opus | 5/5 / 5/5 | 5.6, 0.038, 0.166 | 7.7, 0.058, 0.160 | win |
+| opus | lad-ts001-rename | r75b-lad-opus | 5/5 / 5/5 | 4.6, 0.037, 0.166 | 8.5, 0.070, 0.171 | win |
+
+What moved:
+- **Signature at 500 files** went from loss (tks-base, tks-ab3) to win from tka on, both cells.
+  jk-full's median cost fell from 0.110 to 0.060 (ts500) and from 0.152 to 0.061 (java500), its
+  wall from 56 s to 15 s and 14 s. Plain stayed at 0.08-0.10 (ts500) and 0.10-0.15 (java500).
+  Uncached, jk-full's ts500 cost was below plain's in tka (-13%) and r81 (-19%) and above it in
+  kf-sig (+28%, a loss at 1:5) and r80 (+6%).
+- **ts1-signature** won in every series but tks-ab3; jk-full's cost held at 0.022-0.031.
+- **lad-cl-signature** is a billed loss in every series with plain but r80, always against filled
+  plain rows (1 to 3 of them); jk-full's cost held at 0.026-0.032, its wall fell from 122-168 s
+  (r74a to r75b, other host) to 7 s with the replayed build.
+- **Move** won everywhere from r75a on. jk-full's go500 cost fell from 0.062 (r74a, even) to
+  0.028-0.031 (r75a, tkm) and 0.014-0.017 from tka on; java500 and ts500 from 0.027-0.028 (tkm) to
+  0.013-0.017.
+- **go1-edit-ask-bonus on Sonnet** did not move: jk-full 0.033-0.035, plain 0.031-0.033 in all
+  eight series; a loss where the ranges fell apart (r74a, r75b, kf, r80), even elsewhere, a loss
+  uncached in every one.
+- **On Opus** go1 went from loss (r74a, r74b) to even (r75a, r75b), and smoke-rename-field from
+  loss to win, after r75a's three-sentence section. The rename rungs won as billed in every series;
+  uncached jk-full was between 3% below and 10% above plain.
+
+### Cost by token class, new input, and double-checks
+
+Shares of the billed cost over the passed runs (cache read / new input / output; fresh input is
+under 1% everywhere), then the diagnostics: medians, jk against plain.
+
+| model | cell | series | arm | shares | turns | cache read | new input | output | double-checks (runs with any) | researched |
+|---|---|---|---|---|---|---|---|---|---|---|
+| opus | go1-edit-ask-bonus | r75b-sm-opus | plain | 8% / 66% / 26% | 3 | 24.7k | 5.8k | 0.9k | – | – |
+| opus |  |  | jk-full | 10% / 66% / 25% | 3 (+0%) | 29.3k (+19%) | 5.8k (-1%) | 0.9k (-1%) | 0 (0/5) | 0 |
+| opus | lad-java001-rename | r75b-lad-opus | plain | 11% / 71% / 18% | 4 | 31.5k | 5.3k | 0.5k | – | – |
+| opus |  |  | jk-full | 19% / 65% / 16% | 4 (+0%) | 37.8k (+20%) | 3.2k (-40%) | 0.3k (-42%) | 0 (0/5) | 0 |
+| opus |  |  | jk-cli | 17% / 62% / 21% | 4 (+0%) | 31.3k (-1%) | 3.0k (-43%) | 0.4k (-22%) | 0 (0/5) | 3 |
+| opus | lad-ts001-rename | r75b-lad-opus | plain | 10% / 71% / 19% | 4 | 32.7k | 6.4k | 0.6k | – | – |
+| opus |  |  | jk-full | 20% / 61% / 19% | 4 (+0%) | 36.9k (+13%) | 2.9k (-55%) | 0.4k (-42%) | 0 (0/5) | 2 |
+| opus |  |  | jk-cli | 17% / 65% / 17% | 4 (+0%) | 31.0k (-5%) | 2.8k (-56%) | 0.3k (-49%) | 0 (0/5) | 1 |
+| opus | smoke-rename-field | r75b-sm-opus | plain | 12% / 54% / 34% | 4 | 30.3k | 3.5k | 0.9k | – | – |
+| opus |  |  | jk-full | 13% / 70% / 17% | 4 (+0%) | 39.2k (+29%) | 4.6k (+34%) | 0.4k (-52%) | 3 (2/5) | 6 |
+| opus |  |  | jk-cli | 10% / 71% / 19% | 4 (+0%) | 32.7k (+8%) | 4.9k (+43%) | 0.6k (-37%) | 0 (0/5) | 0 |
+| opus | ts1-move | r74a-t3-opus | plain | 10% / 68% / 21% | 5 | 40.3k | 7.7k | 0.8k | – | – |
+| opus |  |  | jk-full | 5% / 88% / 7% | 2 (-60%) | 17.0k (-58%) | 3.9k (-49%) | 0.2k (-79%) | 0 (0/3) | 0 |
+| opus |  |  | jk-cli | 11% / 71% / 18% | 4 (-20%) | 37.0k (-8%) | 5.9k (-22%) | 0.7k (-17%) | 2 (1/3) | 4 |
+| sonnet | go1-edit-ask-bonus | r80-edit | plain | 10% / 66% / 24% | 4 | 33.4k | 5.3k | 0.8k | – | – |
+| sonnet |  |  | jk-full | 12% / 66% / 23% | 4 (+0%) | 40.7k (+22%) | 5.7k (+8%) | 0.7k (-1%) | 0 (0/5) | 0 |
+| sonnet | lad-cl-rename | r76a-cl-sonnet | plain | 9% / 71% / 20% | 6 | 55.2k | 11.5k | 1.3k | – | – |
+| sonnet |  |  | jk-full | 6% / 88% / 6% | 2 (-67%) | 17.0k (-69%) | 4.1k (-64%) | 0.2k (-88%) | 0 (0/5) | 0 |
+| sonnet | lad-cl-signature | r81-sig5 | plain | 13% / 68% / 19% | 4 | 30.2k | 3.6k | 0.1k | – | – |
+| sonnet |  |  | jk-full | 11% / 62% / 27% | 5 (+25%) | 27.9k (-8%) | 4.0k (+9%) | 0.7k (+880%) | 5 (5/5) | 3 |
+| sonnet | lad-go020-move | r75a-big-sonnet | plain | 11% / 60% / 29% | 6 | 45.0k | 6.6k | 1.3k | – | – |
+| sonnet |  |  | jk-full | 17% / 69% / 14% | 3 (-50%) | 26.7k (-41%) | 2.8k (-59%) | 0.2k (-84%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-3tools | 14% / 71% / 14% | 3 (-50%) | 25.2k (-44%) | 2.7k (-60%) | 0.2k (-81%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-cli | 14% / 70% / 16% | 5 (-17%) | 33.1k (-27%) | 5.0k (-25%) | 0.5k (-62%) | 1 (1/5) | 0 |
+| sonnet | lad-go500-move | r80-move | plain | 12% / 64% / 24% | 8 | 94.6k | 13.9k | 2.0k | – | – |
+| sonnet |  |  | jk-full | 14% / 72% / 15% | 3 (-62%) | 26.5k (-72%) | 2.3k (-83%) | 0.3k (-84%) | 0 (0/5) | 0 |
+| sonnet | lad-java001-rename | r75b-lad-sonnet | plain | 11% / 68% / 22% | 3 | 22.7k | 3.6k | 0.5k | – | – |
+| sonnet |  |  | jk-full | 12% / 77% / 11% | 2 (-33%) | 16.9k (-25%) | 2.6k (-28%) | 0.1k (-69%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-cli | 12% / 78% / 11% | 2 (-33%) | 13.8k (-39%) | 2.3k (-38%) | 0.1k (-71%) | 0 (0/5) | 0 |
+| sonnet | lad-java005-rename | r74a-lad-sonnet | plain | 11% / 63% / 26% | 3 | 22.7k | 3.8k | 0.6k | – | – |
+| sonnet |  |  | jk-full | 16% / 73% / 11% | 3 (+0%) | 27.8k (+22%) | 3.1k (-17%) | 0.2k (-68%) | 0 (0/3) | 0 |
+| sonnet |  |  | jk-cli | 16% / 75% / 9% | 3 (+0%) | 22.7k (-0%) | 2.7k (-29%) | 0.1k (-77%) | 0 (0/3) | 0 |
+| sonnet | lad-java500-move | kf-move | plain | 11% / 54% / 34% | 5 | 41.5k | 5.2k | 1.3k | – | – |
+| sonnet |  |  | jk-full | 13% / 73% / 14% | 2 (-60%) | 17.1k (-59%) | 2.4k (-55%) | 0.2k (-86%) | 0 (0/5) | 0 |
+| sonnet | lad-java500-signature | r81-sig | plain | 12% / 55% / 33% | 9.5 | 144.9k | 19.2k | 4.6k | – | – |
+| sonnet |  |  | jk-full | 11% / 68% / 22% | 8.5 (-11%) | 63.8k (-56%) | 10.2k (-47%) | 1.4k (-70%) | 2 (1/10) | 12 |
+| sonnet | lad-ts001-rename | r75b-lad-sonnet | plain | 11% / 66% / 23% | 3 | 22.4k | 3.4k | 0.5k | – | – |
+| sonnet |  |  | jk-full | 14% / 74% / 12% | 2 (-33%) | 16.7k (-26%) | 2.3k (-33%) | 0.1k (-69%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-cli | 13% / 80% / 8% | 2 (-33%) | 13.8k (-38%) | 2.2k (-36%) | 0.1k (-85%) | 0 (0/5) | 0 |
+| sonnet | lad-ts005-rename | r74a-lad-sonnet | plain | 13% / 63% / 24% | 4 | 31.8k | 3.9k | 0.6k | – | – |
+| sonnet |  |  | jk-full | 16% / 73% / 11% | 3 (-25%) | 27.2k (-15%) | 2.8k (-28%) | 0.2k (-71%) | 0 (0/3) | 0 |
+| sonnet |  |  | jk-cli | 16% / 74% / 10% | 3 (-25%) | 22.5k (-29%) | 2.6k (-34%) | 0.1k (-79%) | 0 (0/3) | 0 |
+| sonnet | lad-ts500-move | kf-move | plain | 12% / 59% / 29% | 5 | 41.1k | 4.6k | 0.9k | – | – |
+| sonnet |  |  | jk-full | 17% / 63% / 21% | 3 (-40%) | 26.7k (-35%) | 2.4k (-47%) | 0.3k (-68%) | 1 (1/5) | 0 |
+| sonnet | lad-ts500-signature | r81-sig | plain | 9% / 53% / 38% | 7 | 74.2k | 10.7k | 3.1k | – | – |
+| sonnet |  |  | jk-full | 12% / 65% / 23% | 7.5 (+7%) | 69.3k (-7%) | 9.7k (-10%) | 1.3k (-56%) | 3 (3/10) | 5 |
+| sonnet | lad-ts500-usages | r75a-big-sonnet | plain | 11% / 67% / 22% | 8 | 110.4k | 17.4k | 2.1k | – | – |
+| sonnet |  |  | jk-full | 8% / 60% / 32% | 3 (-62%) | 28.9k (-74%) | 5.8k (-67%) | 1.2k (-40%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-3tools | 8% / 58% / 34% | 4 (-50%) | 36.3k (-67%) | 5.9k (-66%) | 1.4k (-33%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-cli | 15% / 64% / 20% | 5 (-38%) | 45.0k (-59%) | 5.2k (-70%) | 0.7k (-67%) | 1 (1/5) | 0 |
+| sonnet | smoke-rename-field | r75b-sm-sonnet | plain | 12% / 55% / 33% | 5 | 29.8k | 2.9k | 0.8k | – | – |
+| sonnet |  |  | jk-full | 11% / 78% / 11% | 3 (-40%) | 27.1k (-9%) | 3.1k (+8%) | 0.2k (-71%) | 5 (5/5) | 5 |
+| sonnet |  |  | jk-cli | 13% / 73% / 14% | 3 (-40%) | 22.2k (-26%) | 2.9k (+1%) | 0.2k (-76%) | 2 (2/5) | 2 |
+| sonnet | ts1-move | r75a-ts1-sonnet | plain | 11% / 66% / 23% | 6 | 50.1k | 8.0k | 1.0k | – | – |
+| sonnet |  |  | jk-full | 10% / 82% / 8% | 2 (-67%) | 16.7k (-67%) | 3.5k (-57%) | 0.1k (-86%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-3tools | 9% / 83% / 8% | 2 (-67%) | 15.6k (-69%) | 3.5k (-56%) | 0.1k (-86%) | 0 (0/5) | 0 |
+| sonnet |  |  | jk-cli | 12% / 79% / 9% | 3 (-50%) | 22.1k (-56%) | 3.8k (-52%) | 0.2k (-82%) | 0 (0/5) | 0 |
+| sonnet | ts1-signature | r81-sig5 | plain | 11% / 55% / 35% | 6 | 60.5k | 7.7k | 1.8k | – | – |
+| sonnet |  |  | jk-full | 17% / 61% / 22% | 4 (-33%) | 37.7k (-38%) | 3.4k (-56%) | 0.4k (-76%) | 2 (2/5) | 2 |
+
+- **Output, the dearest class, is where jk saves most:** jk-full's output is 40% to 88% below
+  plain's in 19 of the 22 cells, and level on go1-edit-ask-bonus on both models (-1%).
+  lad-cl-signature is the exception (+880% against plain's cut runs, whose output stops early).
+- **New input larger for jk than for plain:** Opus smoke-rename-field (jk-full +34%, jk-cli +43%),
+  Sonnet smoke-rename-field (+8%, +1%), Sonnet go1-edit-ask-bonus (+8%), lad-cl-signature (+9%).
+  Elsewhere it is level (Opus go1-edit-ask-bonus, -1%) or 10% to 83% lower. The tools, from `jk_calls`: `rename`'s answer on
+  smoke-rename-field, 1,769 to 1,795 characters, followed by a `cat` or `grep`; on the Opus jk-cli
+  arm the `jk` shell answer, 2,500 characters and more; `signature`'s answer on lad-cl-signature,
+  1,650 characters, then a Grep. go1 has no jk call: its extra is the larger fixed prefix.
+- **Result sizes are not on the rows.** `jk_calls` keeps an answer's first 2,500 characters, so
+  every answer longer than that reads as 2,500: 245 of 278 `usages` answers, 275 of 718
+  `signature` answers. Built-in tools' results are not recorded at all. The full sizes need the
+  transcripts (r78's entry measured them there).
+- **Double-checks** (reads right after a change) in the latest series: every Sonnet
+  smoke-rename-field jk-full run (5 of 5: `rename`, then `grep` or `cat`), every lad-cl-signature
+  run (5 of 5: `signature`, then Grep, or Read in one), 3 of 10 lad-ts500-signature, 2 of 5 ts1-signature, 2 of 5
+  Opus smoke-rename-field, 1 of 10 lad-java500-signature, 1 of 5 lad-ts500-move; none on the other
+  jk-full cells. The jk-cli counts are upper bounds. `researched` (searches for a name jk had
+  answered about) is highest on lad-java500-signature (12 in 10 runs) and Opus smoke-rename-field
+  (6 in 5).
+
+### What the data cannot say
+
+- **Small n.** 3 runs an arm in r74a (ts1-move on Opus, the rung-5 renames); 5 in most cells; 10
+  only in the 500-file signature cells. No correctness difference in these rows is beyond chance,
+  and no cell has the runs for a "reliably correct" claim (59 passes with no failure for under 5%).
+- **Filled and cut rows.** lad-cl-signature's plain arm has filled rows in every series (r74a 2,
+  r75a 3, r75b 3, r80 1, r81 3); its cost verdict rests on them. lad-cl-rename's r76a plain run 5
+  was cut and its row has no tokens or cost; plain's cost there is over 4 runs. tks-r4's ts500
+  jk-full run 1 was cut and failed.
+- **Warm jk arms.** jk arms replay from one home's action cache after a cell's first run; plain is
+  cold. Wall wins on cells whose answer runs a build or test (lad-cl-*, the 500-file cells) are
+  partly that.
+- **Two hosts.** r74a to r75b ran in a VM on a 20-thread mini PC, r76a on a 24-thread desktop; the
+  drift that sets the 20% line uses same-host pairs only.
+- **Models.** Opus has rows only in r74a, r74b and r75a/b, on the small cells and rung 1; every
+  cell since r76a is Sonnet alone. Effort medium throughout.
+- **Fields.** Every row has the four token classes, `cost_usd`, `wall_s`, `turns`, `pass`, `calls`,
+  `sequence` and `jk_calls`. `uses` and `touched` are properties of the task (use sites and files
+  the reference touches), not of the run, and are absent on the go1, smoke and ts1 tasks. `sequence`
+  has no paths and no request boundaries, and is cut at 80 calls (2 rows reach it). `jk_calls`
+  answers are cut at 2,500 characters.
+- **The 1:5 view is a model of uncached billing,** not a price list: it prices every input token at
+  the fresh rate. A provider that caches differently falls between the two columns.

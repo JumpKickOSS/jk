@@ -251,7 +251,8 @@ never claim completeness the tier cannot give.
 ## 8. Phases
 
 Each phase ends on a gate. Java's scoreboard walls and the agent bench (tier 0, 1 and a sliver of
-2) must not regress at any gate.
+2) must not regress at any gate. An agent-bench cell is won, even or lost on correct, wall and cost
+(`e2e/BENCH.md`, "Agent bench: how a cell is scored").
 
 **Phase 0 — contracts and conformance** (in the Java tree; nothing ships differently)
 

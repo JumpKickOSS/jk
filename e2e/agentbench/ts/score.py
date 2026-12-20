@@ -1,0 +1,423 @@
+"""Score agent-bench rows under the 2026-12-20 definition (e2e/BENCH.md, "Agent bench: how a cell
+is scored"): per cell (task and model) and arm, correct (passed/runs), wall and cost, cost both as
+billed and uncached at 1:5, then the diagnostics that are never scored, and the verdict of every
+other arm against plain in the same series. Standard library only; reads rows, runs nothing.
+
+    python3 -I score.py results/r81-*.rows.jsonl          # every series in the files
+    python3 -I score.py --latest results/*.rows.jsonl     # each cell's latest series with plain
+    python3 -I score.py --shares results/r81-*.rows.jsonl # cost by token class, per cell and arm
+    python3 -I score.py --drift results/*.rows.jsonl      # one arm's median moving between series
+    python3 -I score.py --self-test
+
+Medians and ranges are over the passed runs, as the entries since r77 give them (`--all-runs`
+takes every run); a failed run counts under correct. Output is sorted and deterministic.
+
+Marks on an arm: `f` filled rows (`filled_from_transcript`: a run cut by the wait cap whose turns,
+tokens and cost were taken from its transcript; its wall is the cap), `c` other cut runs
+(`stop` not `exit`), `-` rows with no cost or tokens (left out of those measures).
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import math
+import statistics
+import sys
+
+# Per million tokens: fresh input, cache read, cache write, output. Fitted on the rows' own
+# `cost_usd` (every row of both models matches to the rounding of the cost); `check_prices` reports
+# a row that does not. Both models price cache reads at 0.05 and cache writes at 2 times fresh
+# input, output at 5 times.
+PRICES = {
+    "claude-sonnet-5-5": (2.0, 0.1, 4.0, 10.0),
+    "claude-opus-5-5": (4.0, 0.2, 8.0, 20.0),
+}
+# A median difference smaller than this share of plain's median is even unless the ranges are apart
+# (e2e/BENCH.md gives the drift it comes from).
+EVEN = 0.20
+# A pass-rate difference counts when a one-sided Fisher exact test puts it below this.
+ALPHA = 0.05
+# jk tools that change code; a read or search right after one is a double-check. A search after
+# `usages` is counted apart, by name (`researched`): `sequence` does not mark the requests, and an
+# agent often sends `usages` beside its first Read in one request.
+JK_CHANGES = {"rename", "signature", "move", "call"}
+# Built-in reads and searches, as `sequence` labels them (a shell line by its first word). A shell
+# line that starts with `cd` is not counted: its label does not say what ran.
+READS = {"Read", "Grep", "Glob", "Bash:cat", "Bash:grep", "Bash:rg", "Bash:head", "Bash:tail",
+         "Bash:find", "Bash:ls", "Bash:ls;", "Bash:wc", "Bash:git"}
+
+
+def load(paths: list[str]) -> list[dict]:
+    rows = []
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    rows.append(json.loads(line))
+    return rows
+
+
+def has_tokens(r: dict) -> bool:
+    return all(r.get(k) is not None for k in ("tokens_in_fresh", "tokens_cache_read", "tokens_cache_write", "tokens_out"))
+
+
+def class_costs(r: dict) -> tuple[float, float, float, float] | None:
+    """The billed cost of fresh input, cache read, cache write and output, in USD."""
+    p = PRICES.get(r.get("model") or "")
+    if p is None or not has_tokens(r):
+        return None
+    return (r["tokens_in_fresh"] * p[0] / 1e6, r["tokens_cache_read"] * p[1] / 1e6,
+            r["tokens_cache_write"] * p[2] / 1e6, r["tokens_out"] * p[3] / 1e6)
+
+
+def uncached(r: dict) -> float | None:
+    """Every input token at the fresh price, output at five times it."""
+    p = PRICES.get(r.get("model") or "")
+    if p is None or not has_tokens(r):
+        return None
+    tin = r["tokens_in_fresh"] + r["tokens_cache_read"] + r["tokens_cache_write"]
+    return (tin * p[0] + r["tokens_out"] * 5 * p[0]) / 1e6
+
+
+def new_input(r: dict) -> int | None:
+    if not has_tokens(r):
+        return None
+    return r["tokens_cache_write"] + r["tokens_in_fresh"]
+
+
+def double_checks(r: dict) -> int:
+    """Built-in reads and searches in the unbroken stretch of `sequence` right after a jk call that
+    changed code (JK_CHANGES; on the CLI arm any `jk` shell line, whose label does not name the verb,
+    so there it is an upper bound)."""
+    n, after = 0, False
+    for lb in r.get("sequence") or []:
+        if lb in JK_CHANGES or lb == "Bash:jk":
+            after = True
+        elif after and lb in READS:
+            n += 1
+        else:
+            after = False
+    return n
+
+
+def host(r: dict) -> str:
+    return "vm" if "win_cpu" in (r.get("host_start") or {}) else "native"
+
+
+MEASURES = [  # scored: name, value
+    ("wall_s", lambda r: r.get("wall_s")),
+    ("usd", lambda r: r.get("cost_usd")),
+    ("usd_1to5", uncached),
+]
+DIAG = [  # never scored
+    ("turns", lambda r: r.get("turns")),
+    ("cache_read", lambda r: r.get("tokens_cache_read")),
+    ("new_in", new_input),
+    ("out", lambda r: r.get("tokens_out")),
+    ("dchk", double_checks),
+    ("researched", lambda r: len(r.get("researched") or [])),
+]
+
+
+def stats(vals: list) -> tuple[float, float, float] | None:
+    v = [x for x in vals if x is not None]
+    if not v:
+        return None
+    return statistics.median(v), min(v), max(v)
+
+
+def compare(jk: tuple | None, plain: tuple | None, even: float) -> str:
+    """'+' better (lower), '-' worse, '=' even, '?' not measured. Solid when the ranges are apart;
+    otherwise a median difference of `even` or more of plain's median counts."""
+    if jk is None or plain is None:
+        return "?"
+    if jk[2] < plain[1]:
+        return "+"
+    if jk[1] > plain[2]:
+        return "-"
+    if plain[0] == 0:
+        return "="
+    d = (jk[0] - plain[0]) / plain[0]
+    return "+" if d <= -even else "-" if d >= even else "="
+
+
+def fisher_less(a_pass: int, a_n: int, b_pass: int, b_n: int) -> float:
+    """One-sided Fisher exact: the chance, with equal pass rates, that arm a passes a_pass or fewer
+    of its runs given the total passes."""
+    total, k = a_n + b_n, a_pass + b_pass
+    denom = math.comb(total, k)
+    return sum(math.comb(a_n, i) * math.comb(b_n, k - i) for i in range(0, a_pass + 1)
+               if 0 <= k - i <= b_n) / denom
+
+
+def correct(jk: tuple[int, int], plain: tuple[int, int]) -> tuple[str, float]:
+    """'-' when jk passed fewer and chance explains it below ALPHA; '~' when it passed fewer and
+    chance does explain it (the cell can then be no better than even); '+' only when plain's
+    shortfall is beyond chance."""
+    if jk[0] * plain[1] == plain[0] * jk[1]:
+        return "=", 1.0
+    if jk[0] * plain[1] < plain[0] * jk[1]:
+        p = fisher_less(jk[0], jk[1], plain[0], plain[1])
+        return ("-" if p < ALPHA else "~"), p
+    p = fisher_less(plain[0], plain[1], jk[0], jk[1])
+    return ("+" if p < ALPHA else "="), p
+
+
+def verdict(marks: list[str]) -> str:
+    """Loss when any is worse; win when none is worse, at least one better, and jk passed no fewer
+    runs than plain; otherwise even."""
+    if "-" in marks:
+        return "loss"
+    if "+" in marks and "~" not in marks:
+        return "win"
+    return "even"
+
+
+def group(rows: list[dict]) -> dict:
+    """(model, task) -> series -> arm -> rows."""
+    g: dict = collections.defaultdict(lambda: collections.defaultdict(lambda: collections.defaultdict(list)))
+    for r in rows:
+        g[(r.get("model") or "?", r["task"])][r["series"]][r["arm"]].append(r)
+    return g
+
+
+def series_date(arms: dict) -> str:
+    return max(r.get("date") or "" for rs in arms.values() for r in rs)
+
+
+def marks_of(rs: list[dict]) -> str:
+    f = sum(1 for r in rs if r.get("filled_from_transcript"))
+    c = sum(1 for r in rs if r.get("stop") not in (None, "exit") and not r.get("filled_from_transcript"))
+    m = sum(1 for r in rs if r.get("cost_usd") is None or not has_tokens(r))
+    return "".join(s for s in (f"f{f}" if f else "", f"c{c}" if c else "", f"-{m}" if m else "") if s)
+
+
+def fmt(name: str, x: float) -> str:
+    if name.startswith("usd"):
+        return f"{x:.3f}"
+    if name == "wall_s":
+        return f"{x:.0f}" if x >= 20 else f"{x:.1f}"
+    if name in ("cache_read", "new_in", "out"):
+        return f"{x / 1000:.1f}k"
+    return f"{x:g}"
+
+
+def cell_text(name: str, s: tuple | None) -> str:
+    return "–" if s is None else f"{fmt(name, s[0])} [{fmt(name, s[1])}-{fmt(name, s[2])}]"
+
+
+def pct(jk: tuple | None, plain: tuple | None) -> str:
+    if jk is None or plain is None or plain[0] == 0:
+        return ""
+    return f" ({(jk[0] - plain[0]) / plain[0] * 100:+.0f}%)"
+
+
+def score_cell(arms: dict, all_runs: bool, even: float) -> list[dict]:
+    """One dict per arm: its figures and, for an arm other than plain, the verdict against plain."""
+    out = []
+    plain = arms.get("plain")
+    base = None
+    for arm in sorted(arms, key=lambda a: (a != "plain", a)):
+        rs = sorted(arms[arm], key=lambda r: r.get("run") or 0)
+        used = rs if all_runs else [r for r in rs if r.get("pass")]
+        d = {"arm": arm, "passed": sum(1 for r in rs if r.get("pass")), "runs": len(rs), "marks": marks_of(rs),
+             "m": {n: stats([f(r) for r in used]) for n, f in MEASURES},
+             "diag": {n: stats([f(r) for r in used]) for n, f in DIAG},
+             "dchk_sum": sum(double_checks(r) for r in rs), "researched_sum": sum(len(r.get("researched") or []) for r in rs)}
+        if arm == "plain":
+            base = d
+        elif plain is not None and base is not None:
+            c, p = correct((d["passed"], d["runs"]), (base["passed"], base["runs"]))
+            ms = {n: compare(d["m"][n], base["m"][n], even) for n, _ in MEASURES}
+            d["vs"] = {"correct": c, "correct_p": p, **ms}
+            # The verdict uses wall and billed cost; the uncached cost is shown beside it and a
+            # disagreement is printed, never scored apart.
+            d["verdict"] = verdict([c, ms["wall_s"], ms["usd"]])
+            d["verdict_1to5"] = verdict([c, ms["wall_s"], ms["usd_1to5"]])
+        out.append(d)
+    return out
+
+
+def print_table(g: dict, keys: list, all_runs: bool, even: float) -> None:
+    print("| model | cell | series | arm | passed | wall s | USD billed | USD uncached 1:5 | verdict (correct/wall/USD) |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for (model, task), series in keys:
+        arms = g[(model, task)][series]
+        res = score_cell(arms, all_runs, even)
+        base = next((d for d in res if d["arm"] == "plain"), None)
+        for d in res:
+            m = d["m"]
+            cols = []
+            for n, _ in MEASURES:
+                t = cell_text(n, m[n])
+                if d["arm"] != "plain" and base:
+                    t += pct(m[n], base["m"][n])
+                cols.append(t)
+            v = ""
+            if "vs" in d:
+                vs = d["vs"]
+                v = f"**{d['verdict']}** ({vs['correct']}/{vs['wall_s']}/{vs['usd']})"
+                if d["verdict_1to5"] != d["verdict"]:
+                    v += f"; at 1:5 {d['verdict_1to5']}"
+            mk = f" {d['marks']}" if d["marks"] else ""
+            print(f"| {model.removeprefix('claude-')} | {task} | {series} | {d['arm']} | {d['passed']}/{d['runs']}{mk} | "
+                  + " | ".join(cols) + f" | {v} |")
+
+
+def print_diag(g: dict, keys: list, all_runs: bool, even: float) -> None:
+    print("| model | cell | series | arm | turns | cache read | new input | output | double-checks (runs with any) | researched |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for (model, task), series in keys:
+        arms = g[(model, task)][series]
+        res = score_cell(arms, all_runs, even)
+        base = next((d for d in res if d["arm"] == "plain"), None)
+        for d in res:
+            cols = []
+            for n in ("turns", "cache_read", "new_in", "out"):
+                t = cell_text(n, d["diag"][n])
+                if d["arm"] != "plain" and base:
+                    t += pct(d["diag"][n], base["diag"][n])
+                cols.append(t)
+            rs = arms[d["arm"]]
+            with_any = sum(1 for r in rs if double_checks(r))
+            dc = f"{d['dchk_sum']} ({with_any}/{len(rs)})" if d["arm"] != "plain" else "–"
+            print(f"| {model.removeprefix('claude-')} | {task} | {series} | {d['arm']} | " + " | ".join(cols)
+                  + f" | {dc} | {d['researched_sum'] if d['arm'] != 'plain' else '–'} |")
+
+
+def print_shares(g: dict, keys: list, all_runs: bool) -> None:
+    print("| model | cell | series | arm | fresh | cache read | cache write | output | cache read, share of tokens in |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for (model, task), series in keys:
+        arms = g[(model, task)][series]
+        for arm in sorted(arms, key=lambda a: (a != "plain", a)):
+            rs = [r for r in arms[arm] if all_runs or r.get("pass")]
+            cc = [c for c in (class_costs(r) for r in rs) if c]
+            tot = sum(sum(c) for c in cc)
+            tin = sum(r["tokens_in_fresh"] + r["tokens_cache_read"] + r["tokens_cache_write"] for r in rs if has_tokens(r))
+            crd = sum(r["tokens_cache_read"] for r in rs if has_tokens(r))
+            if not tot:
+                continue
+            sh = [sum(c[i] for c in cc) / tot * 100 for i in range(4)]
+            print(f"| {model.removeprefix('claude-')} | {task} | {series} | {arm} | " + " | ".join(f"{x:.0f}%" for x in sh)
+                  + f" | {crd / tin * 100:.0f}% |")
+
+
+def keys_all(g: dict) -> list:
+    return sorted(((mt, s) for mt, ss in g.items() for s in ss), key=lambda k: (k[0], series_date(g[k[0]][k[1]])))
+
+
+def keys_latest(g: dict) -> list:
+    out = []
+    for mt, ss in g.items():
+        both = [s for s, arms in ss.items() if "plain" in arms and len(arms) > 1]
+        if both:
+            out.append((mt, max(both, key=lambda s: series_date(ss[s]))))
+    return sorted(out)
+
+
+def drift(g: dict, all_runs: bool) -> None:
+    """For each cell and arm (plain and jk-full) measured in more than one series: the change of its
+    median between adjacent series, oldest first; then the spread of those changes."""
+    names = [("wall_s", MEASURES[0][1]), ("usd", MEASURES[1][1]), ("usd_1to5", MEASURES[2][1]),
+             ("turns", DIAG[0][1])]
+    changes: dict = collections.defaultdict(list)
+    print("| model | cell | arm | series a -> b | host | " + " | ".join(n for n, _ in names) + " |")
+    print("|---|---|---|---|---|" + "---|" * len(names))
+    for (model, task), ss in sorted(g.items()):
+        for arm in ("plain", "jk-full"):
+            seq = sorted((s for s in ss if arm in ss[s]), key=lambda s: series_date(ss[s]))
+            for a, b in zip(seq, seq[1:]):
+                ra = [r for r in ss[a][arm] if all_runs or r.get("pass")]
+                rb = [r for r in ss[b][arm] if all_runs or r.get("pass")]
+                ha, hb = host(ss[a][arm][0]), host(ss[b][arm][0])
+                cut = any(marks_of(ss[s][arm]) for s in (a, b))
+                cols = []
+                for n, f in names:
+                    sa, sb = stats([f(r) for r in ra]), stats([f(r) for r in rb])
+                    if not sa or not sb or not sa[0]:
+                        cols.append("–")
+                        continue
+                    c = (sb[0] - sa[0]) / sa[0]
+                    if ha == hb and not cut:
+                        changes[(arm, n)].append(abs(c))
+                    cols.append(f"{c * 100:+.0f}%")
+                where = ha if ha == hb else ha + "->" + hb
+                print(f"| {model.removeprefix('claude-')} | {task} | {arm} | {a} -> {b}{' (cut runs)' if cut else ''} | {where} | "
+                      + " | ".join(cols) + " |")
+    print()
+    print("Absolute change of the median between adjacent series on the same host, pairs with a cut or filled run left")
+    print("out: n, median, 75th and 90th percentile, max.")
+    print()
+    print("| arm | measure | n | median | p75 | p90 | max |")
+    print("|---|---|---|---|---|---|---|")
+    for (arm, n), v in sorted(changes.items()):
+        v = sorted(v)
+        q = statistics.quantiles(v, n=20, method="inclusive") if len(v) > 1 else v * 19
+        print(f"| {arm} | {n} | {len(v)} | {statistics.median(v) * 100:.0f}% | {q[14] * 100:.0f}% | {q[17] * 100:.0f}% | {v[-1] * 100:.0f}% |")
+
+
+def check_prices(rows: list[dict]) -> list[str]:
+    bad = []
+    for r in rows:
+        cc = class_costs(r)
+        if cc is None or r.get("cost_usd") in (None, 0):
+            continue
+        if abs(sum(cc) - r["cost_usd"]) / r["cost_usd"] > 0.005:
+            bad.append(f"{r['series']} {r['task']} {r['arm']} #{r.get('run')}: billed {r['cost_usd']:.5f}, prices give {sum(cc):.5f}")
+    return bad
+
+
+def self_test() -> None:
+    assert compare((10, 9, 11), (20, 18, 22), EVEN) == "+"          # ranges apart
+    assert compare((10, 5, 30), (11, 6, 30), EVEN) == "="           # inside the spread
+    assert compare((14, 5, 30), (10, 6, 30), EVEN) == "-"           # +40% median, ranges overlap
+    assert compare(None, (1, 1, 1), EVEN) == "?"
+    assert abs(fisher_less(9, 10, 10, 10) - 0.5) < 1e-9
+    assert abs(fisher_less(7, 10, 10, 10) - 120 / 1140) < 1e-9
+    assert correct((6, 10), (10, 10))[0] == "-" and correct((7, 10), (10, 10))[0] == "~"
+    assert correct((10, 10), (9, 10))[0] == "="
+    assert verdict(["~", "+", "+"]) == "even" and verdict(["=", "+", "="]) == "win" and verdict(["+", "-", "+"]) == "loss" and verdict(["=", "=", "="]) == "even"
+    r = {"model": "claude-sonnet-5-5", "tokens_in_fresh": 10, "tokens_cache_read": 52761, "tokens_cache_write": 16497,
+         "tokens_out": 1327, "cost_usd": 0.0845541,
+         "sequence": ["Read", "usages", "Read", "rename", "Read", "Grep", "Edit", "signature", "Bash:cd", "Read"]}
+    assert abs(sum(class_costs(r)) - r["cost_usd"]) < 1e-6
+    assert abs(uncached(r) - ((10 + 52761 + 16497) * 2 + 1327 * 10) / 1e6) < 1e-12
+    assert double_checks(r) == 2 and new_input(r) == 16507
+    print("self-test: ok")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("rows", nargs="*")
+    ap.add_argument("--latest", action="store_true", help="each cell's latest series that has plain and another arm")
+    ap.add_argument("--all-runs", action="store_true", help="medians over every run, not the passed ones")
+    ap.add_argument("--shares", action="store_true", help="cost by token class")
+    ap.add_argument("--drift", action="store_true", help="medians moving between adjacent series")
+    ap.add_argument("--even", type=float, default=EVEN, help=f"the median difference under which a measure is even (default {EVEN})")
+    ap.add_argument("--self-test", action="store_true")
+    a = ap.parse_args()
+    if a.self_test:
+        self_test()
+        return
+    if not a.rows:
+        ap.error("no rows files")
+    rows = load(a.rows)
+    g = group(rows)
+    for line in check_prices(rows):
+        print("price misfit:", line, file=sys.stderr)
+    if a.drift:
+        drift(g, a.all_runs)
+        return
+    keys = keys_latest(g) if a.latest else keys_all(g)
+    if a.shares:
+        print_shares(g, keys, a.all_runs)
+        return
+    print_table(g, keys, a.all_runs, a.even)
+    print()
+    print_diag(g, keys, a.all_runs, a.even)
+
+
+if __name__ == "__main__":
+    main()
