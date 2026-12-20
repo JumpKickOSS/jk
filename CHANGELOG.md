@@ -11,6 +11,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   its function, as before) or refuses the change, never another value of the same type it
   happens to see. The answer names every generated file edited (past eight, the rest in its
   record), and `signature`, `move` and `pull up` keep CRLF line endings in a CRLF file.
+- **The agent wiring is never written through a symlink put in place meanwhile.** Each write
+  resolves its path again right before the rename, and a job's regeneration stops at a file that
+  leads out of the project now.
+- **Regeneration lock files are swept.** A `jk-wiring-*.lock` in the temporary directory older
+  than a day that no process holds is removed, at most once an hour a process.
+- **A JSON agent file that begins with a byte-order mark is edited, and keeps it**, where it used
+  to stop the regeneration as not strict JSON.
 - **One reading of "this is CI".** Output modes, the cache budget, remote-cache writes and the
   format pass ahead of `jk guard` read CI as updates and implicit writes do: `CI` or a well-known
   CI's own variable (`GITHUB_ACTIONS`, `JENKINS_URL`, `TF_BUILD`, …), set to anything but empty,

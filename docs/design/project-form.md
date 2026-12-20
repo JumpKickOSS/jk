@@ -123,8 +123,9 @@ inside jk's markers is replaced with the section, as the section's own text says
 nothing says so (see "Open").
 
 Regeneration keeps each file's own layout: a JSON file keeps its indentation unit (the first
-indented line's: tabs, two or four spaces), its line endings (CRLF stays CRLF) and its final
-newline (or its absence), and a rule jk adds back goes after the rule before it in jk's order, so a
+indented line's: tabs, two or four spaces), its line endings (CRLF stays CRLF), its final
+newline (or its absence) and a UTF-8 byte-order mark at its start (read as no part of the JSON,
+written back), and a rule jk adds back goes after the rule before it in jk's order, so a
 person's removed rule comes back as a one-line diff. Every token jk does not change is written as
 the bytes it was read from, by its own place in the file: escapes included (`\u003c`, a lone
 surrogate's `\ud83d`, which a decoder turns into U+FFFD, beside a `\ufffd` and a raw U+FFFD
@@ -178,7 +179,15 @@ as an error:
   above it (`.claude -> /elsewhere`): the whole path is resolved and compared with the resolved
   root (`.claude/settings.json leads outside the project through a symlink, and jk leaves it as it
   is (jk agents writes through it)`). `AGENTS.md` leaves the whole wiring; another agent's file is
-  skipped and the rest regenerated. `jk agents` writes through such a link, as asked. This is the one
+  skipped and the rest regenerated. `jk agents` writes through such a link, as asked. A link put
+  at a file, or at a directory above it, after the regeneration found it inside the project is
+  not written through either: right before each rename the path is resolved again (a symlink put
+  at the file or changed since the write resolved it stops that write in every writer:
+  `.mcp.json cannot be written (a symlink was put at it or changed meanwhile)`), and the
+  regeneration's guard compares the whole resolved path with the root again (`.claude/settings.json
+  cannot be written (it leads outside the project through a symlink now)`); the regeneration stops
+  there as at any failed write. What remains is the microseconds between that check and the
+  rename. This is the one
 exception to all or nothing: the file is out of the project by the person's own choice, and no
 commit of the project would carry it.
 
@@ -220,7 +229,15 @@ root at once (a holder keeps the lock for the milliseconds a regeneration takes)
 takes a free lock at once. jkd does not hold its record's lock across the wait, so a root whose
 regeneration waits stalls no other root's and no `jk agents`. A lock that cannot be taken for
 another reason (a temporary directory jk cannot write, or none) is no lock: the regeneration runs,
-and the re-reads still hold. What remains: two
+and the re-reads still hold. A lock file stays after its unlock (removing it then would race a
+process that opened it meanwhile), so taking one sweeps the others: a `jk-wiring-*.lock` older than
+a day that no process holds is removed (`cas.RemoveLockFile`), at most 64 a sweep and one sweep an
+hour a process. It never lets two processes hold one root's lock: on Unix the sweep unlinks a file
+only while it holds its lock and the path still names it, and every locker, once it has a lock,
+checks that the path still names the file it locked, and opens the path again if not (a file
+opened before an unlink and locked after it is no lock); on Windows every locker keeps the file
+open, without delete sharing, from before its lock to its unlock, so the removal succeeds only
+while no process has the file open. What remains: two
 processes whose temporary directories differ (`TMPDIR` set differently for each) do not see each
 other's lock, and fall back to the re-reads' window; and `jk agents`, asked, takes no lock (a
 person runs it, and its guard still refuses a newer section). With the lock, the reviewer's `race.sh` (200 trials, a form-1 and a form-2 jk, 0-250 ms apart) ended at form 2 in 200 of 200, one section each (without the bounded wait, skipping at once when busy, it was 198: the newer jk skipped while the older held the lock; with the marker read before the lock instead of under it, 199: the newer jk, having waited, took the older's fresh stamp for a change by another jk and left it).

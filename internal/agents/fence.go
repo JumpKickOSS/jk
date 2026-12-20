@@ -3,6 +3,7 @@ package agents
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,7 +84,8 @@ func SetLockDir(dir string) {
 // guards still hold.
 func LockRegeneration(root string) (unlock func(), ok bool) {
 	sum := sha256.Sum256([]byte(osfile.RealPath(root)))
-	path := filepath.Join(lockDir(), "jk-wiring-"+hex.EncodeToString(sum[:12])+".lock")
+	path := filepath.Join(lockDir(), lockPrefix+hex.EncodeToString(sum[:12])+lockSuffix)
+	sweepLocks(lockDir(), time.Now())
 	deadline := time.Now().Add(regenerationWait)
 	for {
 		unlock, ok, err := cas.TryLockFile(path)
@@ -96,6 +98,52 @@ func LockRegeneration(root string) (unlock func(), ok bool) {
 			return nil, false
 		}
 		time.Sleep(regenerationPoll)
+	}
+}
+
+const (
+	lockPrefix = "jk-wiring-"
+	lockSuffix = ".lock"
+)
+
+// Each regenerated root leaves its lock file behind (removing it on unlock would race a process
+// that opened it meanwhile), so a regeneration sweeps the others: a lock file older than
+// sweepAge that no process holds is removed (cas.RemoveLockFile, sound against any locker), at
+// most sweepMax a sweep and one sweep a process per sweepEvery, so it costs a job nothing it
+// would notice.
+var (
+	sweepAge   = 24 * time.Hour
+	sweepEvery = time.Hour
+	sweepMax   = 64
+	lastSweep  atomic.Int64 // unix nanoseconds of this process's last sweep, 0 for none
+)
+
+// sweepLocks removes from dir the regeneration lock files older than sweepAge at now that no
+// process holds, unless this process swept less than sweepEvery ago.
+func sweepLocks(dir string, now time.Time) {
+	last := lastSweep.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < sweepEvery || !lastSweep.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	removed := 0
+	for _, e := range ents {
+		name := e.Name()
+		if !strings.HasPrefix(name, lockPrefix) || !strings.HasSuffix(name, lockSuffix) || !e.Type().IsRegular() {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil || now.Sub(fi.ModTime()) < sweepAge {
+			continue
+		}
+		if ok, _ := cas.RemoveLockFile(filepath.Join(dir, name)); ok {
+			if removed++; removed == sweepMax {
+				return
+			}
+		}
 	}
 }
 
@@ -115,9 +163,11 @@ func installGuard(root string) func(string) error {
 // regenGuard is a job's regeneration's guard: every file is written only while the marker read
 // again is the one the regeneration began from (start: well-formed, of an older form). AGENTS.md
 // is written last, so a marker of this form is another job's doing (nothing to do), and any other
-// change is another jk's, whose wiring is left to it.
+// change is another jk's, whose wiring is left to it. The file's path is resolved again too: one
+// that leads out of the project now (a symlink put at it, or at a directory on its way, since the
+// regeneration found it inside) is not written through, and stops the regeneration there.
 func regenGuard(root string, start Marker) func(string) error {
-	return func(string) error {
+	return func(file string) error {
 		m := ReadMarker(root)
 		switch {
 		case m.Form > release.Form:
@@ -130,6 +180,9 @@ func regenGuard(root string, start Marker) func(string) error {
 			return &leftError{}
 		case m.Form != start.Form:
 			return &leftError{fmt.Sprintf("%s is at form %d meanwhile, and jk leaves the wiring as it is", GuideFile, m.Form)}
+		}
+		if outside(root, relSlash(root, file)) {
+			return errors.New("it leads outside the project through a symlink now")
 		}
 		return nil
 	}

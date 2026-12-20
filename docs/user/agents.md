@@ -11,7 +11,8 @@
 | `-R`, `--remove` | Take jk's entries back out. A file that held only jk's part is deleted |
 
 A second run with nothing new changes no file. JSON files are merged: jk's keys only, everything
-else kept in order. A file jk cannot read as strict JSON is left alone, with a note.
+else kept in order, a byte-order mark at the start included. A file jk cannot read as strict JSON
+is left alone, with a note.
 
 ## What is written
 

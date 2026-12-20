@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -448,6 +449,67 @@ func TestRegenerateKeepsTheFilesSpelling(t *testing.T) {
 	}
 }
 
+// A JSON file that begins with a UTF-8 byte-order mark (Visual Studio and Notepad write one) is
+// edited as any other, and keeps its mark: the regeneration and jk agents change only jk's entry,
+// every other token spelled as the file spelled it, and the edit reads back as the file did. A
+// mark anywhere else is no JSON.
+func TestAByteOrderMarkIsKept(t *testing.T) {
+	const bom = "\ufeff"
+	before := bom + "{\r\n\t\"mcpServers\": {\r\n\t\t\"o\": {\r\n\t\t\t\"command\": \"caf\\u00e9/\\u003cx\"\r\n\t\t},\r\n\t\t\"jk\": {\r\n\t\t\t\"command\": \"jk\",\r\n\t\t\t\"args\": [\r\n\t\t\t\t\"serve\"\r\n\t\t\t]\r\n\t\t}\r\n\t}\r\n}\r\n"
+	want := strings.Replace(before, `"serve"`, `"mcp"`, 1)
+	for _, how := range []string{"regenerate", "jk agents"} {
+		t.Run(how, func(t *testing.T) {
+			root := t.TempDir()
+			olderWiring(t, root)
+			write(t, root, mcpJSON, before)
+			var err error
+			if how == "regenerate" {
+				var r Result
+				r, err = Regenerate(root, Caps{}, nil)
+				if form, _ := GuideForm(read(t, root, GuideFile)); err == nil && (form != release.Form || len(r.Facts) != 0) {
+					t.Errorf("form %d, facts %q", form, r.Facts)
+				}
+			} else {
+				_, err = Install(root, Options{Mode: Detect})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, root, mcpJSON); got != want {
+				t.Errorf(".mcp.json:\n%q\nwant\n%q", got, want)
+			}
+		})
+	}
+	// The settings file with a mark: one rule added back is a one-line diff, the mark kept.
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(root, Options{Mode: Detect}); err != nil {
+		t.Fatal(err)
+	}
+	set := bom + read(t, root, claudeSettings)
+	rule := "      \"Bash(jk build *)\",\n"
+	if !strings.Contains(set, rule) {
+		t.Fatalf("settings lack %q:\n%s", rule, set)
+	}
+	write(t, root, claudeSettings, strings.Replace(set, rule, "", 1))
+	write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), Begin, BeginPrefix+" -->", 1))
+	if _, err := Regenerate(root, Caps{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, claudeSettings); got != set {
+		t.Errorf("settings after regeneration:\n%q\nwant\n%q", got, set)
+	}
+	// The net under the writer holds for a marked file: an edit that changes more is refused.
+	if err := verifyJSON([]byte(bom+`{"a":1,"jk":2}`), []byte(bom+"{\n  \"a\": 2\n}\n"), func(o *object) error { o.del("jk"); return nil }); err == nil {
+		t.Error("an edit of a marked file that changes more was taken")
+	}
+	if _, err := parseObject([]byte(`{"a":` + bom + `1}`)); err == nil {
+		t.Error("a mark inside the value read as JSON")
+	}
+}
+
 // An entry whose command is written as an array (opencode) keeps its program and takes this jk's
 // arguments; the person's other keys stay (N9, X4).
 func TestPutServerKeepsTheProgram(t *testing.T) {
@@ -480,5 +542,157 @@ func TestRegenerateWaitsForAShortHolder(t *testing.T) {
 	go func() { time.Sleep(50 * time.Millisecond); unlock() }()
 	if r, err := Regenerate(root, Caps{}, nil); err != nil || len(r.Changes) == 0 || slices.Contains(r.Facts, BusyFact) {
 		t.Errorf("regenerate: %v %v %q", err, r.Changes, r.Facts)
+	}
+}
+
+// A symlink put at a wiring file, or at a directory on its way, between the regeneration's check
+// and its write is not written through: the file outside keeps its bytes, the regeneration stops
+// at that file with an error naming it, and the marker keeps its older form. Without the swap the
+// same regeneration writes every file.
+func TestRegenerateNeverWritesThroughASymlinkPutMeanwhile(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		at   string                                            // the file whose write the swap lands before
+		swap func(t *testing.T, root, elsewhere string) string // returns the outside file to watch
+		want string
+	}{
+		{"the file becomes a link out", mcpJSON, func(t *testing.T, root, elsewhere string) string {
+			outsideFile := filepath.Join(elsewhere, "mcp.json")
+			if err := os.WriteFile(outsideFile, []byte(read(t, root, mcpJSON)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, mcpJSON)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outsideFile, filepath.Join(root, mcpJSON)); err != nil {
+				t.Skipf("no symlinks here: %v", err)
+			}
+			return outsideFile
+		}, mcpJSON + " cannot be written (a symlink was put at it or changed meanwhile)"},
+		{"its directory becomes a link out", claudeSettings, func(t *testing.T, root, elsewhere string) string {
+			if err := os.Rename(filepath.Join(root, ".claude"), filepath.Join(elsewhere, "claude")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(elsewhere, "claude"), filepath.Join(root, ".claude")); err != nil {
+				t.Skipf("no symlinks here: %v", err)
+			}
+			return filepath.Join(elsewhere, "claude", "settings.json")
+		}, claudeSettings + " cannot be written (it leads outside the project through a symlink now)"},
+		{"no swap", "", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, elsewhere := t.TempDir(), t.TempDir()
+			olderWiring(t, root)
+			write(t, root, claudeSettings, strings.Replace(read(t, root, claudeSettings), HookPrefix, HookPrefix+" --old", 1))
+			guide := read(t, root, GuideFile)
+			var outsideFile string
+			var held []byte
+			landing = func(path string) {
+				if outsideFile != "" || tc.at == "" || filepath.Base(path) != filepath.Base(tc.at) {
+					return
+				}
+				outsideFile = tc.swap(t, root, elsewhere)
+				held, _ = os.ReadFile(outsideFile)
+			}
+			defer func() { landing = nil }()
+			r, err := Regenerate(root, Caps{}, nil)
+			if tc.at == "" {
+				if form, _ := GuideForm(read(t, root, GuideFile)); err != nil || form != release.Form {
+					t.Fatalf("no swap: %v, form %d", err, form)
+				}
+				return
+			}
+			if outsideFile == "" {
+				t.Fatalf("%s was never written: %v %v", tc.at, err, r.Changes)
+			}
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("regenerate: %v, want %q", err, tc.want)
+			}
+			if got, _ := os.ReadFile(outsideFile); string(got) != string(held) {
+				t.Errorf("the file outside the project was written:\n%s", got)
+			}
+			if read(t, root, GuideFile) != guide {
+				t.Error("AGENTS.md was written after the stop")
+			}
+			if len(r.Changes) != 0 {
+				t.Errorf("changes %v named", r.Changes)
+			}
+		})
+	}
+}
+
+// Taking a regeneration lock sweeps the lock files other roots left: one older than a day that no
+// process holds goes; one held, one younger, and a file of another name stay. A sweep runs at most
+// once an hour a process, and removes at most sweepMax files.
+func TestRegenerationLocksAreSwept(t *testing.T) {
+	dir := t.TempDir()
+	keep := lockDir()
+	t.Cleanup(func() { SetLockDir(keep) })
+	SetLockDir(dir)
+	keepMax := sweepMax
+	t.Cleanup(func() { sweepMax = keepMax; lastSweep.Store(0) })
+	old := time.Now().Add(-48 * time.Hour)
+	mk := func(name string, mtime time.Time) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	there := func(p string) bool { _, err := os.Stat(p); return err == nil }
+
+	free := mk(lockPrefix+"aa"+lockSuffix, old)
+	held := mk(lockPrefix+"bb"+lockSuffix, old)
+	unlockHeld, ok, err := cas.TryLockFile(held)
+	if !ok || err != nil {
+		t.Fatalf("hold: %v %v", ok, err)
+	}
+	defer unlockHeld()
+	young := mk(lockPrefix+"cc"+lockSuffix, time.Now().Add(-time.Hour))
+	other := mk("jk-other.lock", old)
+
+	lastSweep.Store(0)
+	unlock, ok := LockRegeneration(t.TempDir())
+	if !ok {
+		t.Fatal("lock not taken")
+	}
+	unlock()
+	for _, c := range []struct {
+		path  string
+		there bool
+	}{{free, false}, {held, true}, {young, true}, {other, true}} {
+		if there(c.path) != c.there {
+			t.Errorf("%s: there %v, want %v", filepath.Base(c.path), !c.there, c.there)
+		}
+	}
+
+	// Within the hour: no sweep.
+	again := mk(lockPrefix+"dd"+lockSuffix, old)
+	unlock, _ = LockRegeneration(t.TempDir())
+	unlock()
+	if !there(again) {
+		t.Error("swept twice within the hour")
+	}
+
+	// An hour on: swept again, at most sweepMax files.
+	sweepMax = 2
+	mk(lockPrefix+"ee"+lockSuffix, old)
+	mk(lockPrefix+"ff"+lockSuffix, old)
+	lastSweep.Store(time.Now().Add(-2 * sweepEvery).UnixNano())
+	unlock, _ = LockRegeneration(t.TempDir())
+	unlock()
+	ents, _ := filepath.Glob(filepath.Join(dir, lockPrefix+"*"+lockSuffix))
+	left := 0
+	for _, p := range ents {
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > sweepAge && p != held {
+			left++
+		}
+	}
+	if left != 1 {
+		t.Errorf("%d old free lock files left of 3, want 1 (sweepMax 2)", left)
 	}
 }

@@ -395,13 +395,17 @@ func (w writer) write(file, text string) error {
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	// Right before the rename, once the bytes are staged: the guard is asked, and only then is
-	// the write told of (beforeWrite), so what is told of is a write that lands; one whose rename
-	// fails anyway is untold (its undo).
+	// Right before the rename, once the bytes are staged: the path is resolved again (a symlink
+	// put at it, or changed, since it was resolved is not written through, nor replaced), the
+	// guard is asked, and only then is the write told of (beforeWrite), so what is told of is a
+	// write that lands; one whose rename fails anyway is untold (its undo).
 	var undo func()
 	ok := func() error {
 		if f := landing; f != nil {
 			f(file)
+		}
+		if now, _, err := resolve(file); err != nil || now != path {
+			return errors.New("a symlink was put at it or changed meanwhile")
 		}
 		if w.guard != nil {
 			if err := w.guard(file); err != nil {
@@ -429,7 +433,7 @@ func (w writer) write(file, text string) error {
 }
 
 // landing, when set (tests), is called with each file's path right before its write's last
-// checks (the guard): another process changing the tree in that moment.
+// checks (the path resolved again, the guard): another process changing the tree in that moment.
 var landing func(file string)
 
 // beforeWrite, when set (SetBeforeWrite), is told of every project file this package writes, with

@@ -101,8 +101,14 @@ func (o *object) list(k string) ([]any, error) {
 	return l, nil
 }
 
-// parseObject reads strict JSON whose root is an object; empty input is an empty object.
+// bom is the UTF-8 byte-order mark some editors begin a file with (Visual Studio, Notepad): no
+// part of its JSON, and kept as part of its layout.
+var bom = []byte{0xEF, 0xBB, 0xBF}
+
+// parseObject reads strict JSON whose root is an object, after a byte-order mark at its start;
+// empty input is an empty object.
 func parseObject(data []byte) (*object, error) {
+	data = bytes.TrimPrefix(data, bom)
 	if len(bytes.TrimSpace(data)) == 0 {
 		return newObject(), nil
 	}
@@ -209,16 +215,17 @@ func canon(v any) []byte {
 
 // layout is a JSON file's own formatting, which jk keeps when it writes the file back: its indent
 // unit (the first indented line's leading white space: tabs or spaces, however many), its line
-// ending, and whether it ends in one. A new or empty file is two spaces, LF, a final newline. What
+// ending, whether it ends in one, and whether it begins with a byte-order mark. A new or empty file is two spaces, LF, a final newline. What
 // is not kept: a file that puts more than one value on a line (an array inline, a one-line file)
 // comes back one value per line, as an editor's formatter writes it.
 type layout struct {
 	indent, nl string
-	final      bool
+	final, bom bool
 }
 
 func layoutOf(data []byte) layout {
-	l := layout{indent: "  ", nl: "\n", final: true}
+	l := layout{indent: "  ", nl: "\n", final: true, bom: bytes.HasPrefix(data, bom)}
+	data = bytes.TrimPrefix(data, bom)
 	if len(bytes.TrimSpace(data)) == 0 {
 		return l
 	}
@@ -243,6 +250,9 @@ func layoutOf(data []byte) layout {
 // pretty is o as the file is written, in l.
 func pretty(o *object, l layout) []byte {
 	var out bytes.Buffer
+	if l.bom {
+		out.Write(bom)
+	}
 	var flat bytes.Buffer
 	writeValue(&flat, o, nil, true)
 	if err := json.Indent(&out, flat.Bytes(), "", l.indent); err != nil {

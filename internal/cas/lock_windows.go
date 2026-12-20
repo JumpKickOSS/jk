@@ -2,6 +2,7 @@ package cas
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -33,6 +34,9 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
+	if h := testHookLockOpened; h != nil {
+		h(path)
+	}
 	h := windows.Handle(f.Fd())
 	ol := new(windows.Overlapped)
 	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, ol); err != nil {
@@ -46,6 +50,21 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 		_ = windows.UnlockFileEx(h, 0, 1, 0, ol)
 		f.Close()
 	}, true, nil
+}
+
+// RemoveLockFile removes the lock file at path when no holder has it (LockFile, TryLockFile):
+// removed is false, and the file stays, while one does. Every locker opens the file without
+// delete sharing and keeps it open while it holds the lock, so the removal succeeds only while no
+// process has it open: none holds it, and none has opened it to lock it next.
+func RemoveLockFile(path string) (removed bool, err error) {
+	err = os.Remove(path)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, windows.ERROR_SHARING_VIOLATION), errors.Is(err, windows.ERROR_ACCESS_DENIED):
+		return false, nil
+	}
+	return false, err
 }
 
 // TryLockOpen is TryLockFile on f, a file the caller opened where it checked it is: ok is false
