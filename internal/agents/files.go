@@ -69,41 +69,49 @@ func formatList(files []WiringFile) string {
 	return strings.Join(parts, ",")
 }
 
-// listOf is the list the begin marker in text names: nil for none. An entry jk would not write (a
-// path leading up or out of the project, into .git, at AGENTS.md itself, a digest of another
-// length) is no entry: a hand-edited list can name nothing for jk to take out but what jk could have
-// written.
-func listOf(text string) []WiringFile {
+// maxListed is the most files a list may name: every agent's wiring holds 21 today. A marker naming
+// more is malformed (Marker.Fault), and its wiring is left as it is.
+const maxListed = 64
+
+// listOf is the list the begin marker in text names: nil for none; n is how many entries it spells,
+// good or bad. An entry jk would not write is no entry, so a hand-edited list names nothing for jk to
+// take out but what jk could have written: a path leading up or out of the project, into .git, at
+// AGENTS.md itself, one a file system would read as another (a segment ending in a dot or a
+// space, a colon, an 8.3 short name's tilde), a digest of another length, a digest on a file not
+// named for jk, or a file named for jk without one.
+func listOf(text string) (out []WiringFile, n int) {
 	begin := beginOf(text)
 	if begin == "" {
-		return nil
+		return nil, 0
 	}
 	attrs := strings.TrimSuffix(strings.TrimPrefix(begin, BeginPrefix), "-->")
-	var out []WiringFile
 	for _, f := range strings.Fields(attrs) {
 		v, ok := strings.CutPrefix(f, filesAttr)
 		if !ok {
 			continue
 		}
 		for _, e := range strings.Split(v, ",") {
+			n++
 			p, sum, _ := strings.Cut(e, "#")
-			if listable(p) && (sum == "" || validSum(sum)) && !slices.ContainsFunc(out, func(w WiringFile) bool { return w.Path == p }) {
+			if listable(p) && (sum != "") == wholly(p) && (sum == "" || validSum(sum)) && !slices.ContainsFunc(out, func(w WiringFile) bool { return w.Path == p }) {
 				out = append(out, WiringFile{Path: p, Sum: sum})
 			}
 		}
 		break
 	}
-	return out
+	return out, n
 }
 
 // listable reports whether p is a path the list may name: relative, clean, slash-separated, inside
-// the project by its spelling, outside .git, and not AGENTS.md (the list's own file).
+// the project by its spelling, outside .git, not AGENTS.md (the list's own file), and spelled so
+// that no file system reads it as another path (Windows drops a segment's trailing dots and
+// spaces, a colon names a stream, a tilde an 8.3 short name): on every system alike.
 func listable(p string) bool {
-	if p == "" || strings.ContainsAny(p, "\\:#,<> \t") || path.IsAbs(p) || path.Clean(p) != p || strings.EqualFold(p, GuideFile) {
+	if p == "" || strings.ContainsAny(p, "\\:#,<> \t~") || path.IsAbs(p) || path.Clean(p) != p || strings.EqualFold(p, GuideFile) {
 		return false
 	}
 	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." || seg == "." || strings.EqualFold(seg, ".git") {
+		if seg == ".." || seg == "." || strings.HasSuffix(seg, ".") || strings.EqualFold(seg, ".git") {
 			return false
 		}
 	}
@@ -167,18 +175,22 @@ func (p *plan) final(root, rel string) ([]byte, bool) {
 }
 
 // retire takes out what old (the list the marker named) holds that this jk's wiring no longer
-// writes: a path no agent's wiring of this form has. A file wholly jk's goes while its bytes are
-// still the ones jk wrote (its digest), and the empty directories on its path with it; one edited
-// since is the project's now, left and named (Result.Left). jk's entry goes from a shared file by
-// the edits that take jk's entries out (jk agents -R's), the file staying unless it is left with
-// nothing (the rule every removal follows). A path already gone is nothing to do. Nothing is taken
-// out through a symlink, or from a path that leads outside the project. A file that does not read,
-// or that jk cannot edit, is an error (r.errs), as for any file of the wiring. An agent this run does
-// not wire is no reason: its files are this form's.
+// writes: a path that is no file of any agent's wiring of this form (by its spelling, or as the same
+// file: a case-insensitive file system's other spelling, a short name). A file wholly jk's goes
+// while its bytes are still the ones jk wrote (its digest), and the empty directories on its path
+// with it; one edited since, or a symlink there, is the project's now, left and named (Result.Left).
+// A shared file is touched only while it holds jk's own entry (sharedHoldsJK: jk's server, jk's
+// hook), and then loses jk's entries by the edits that take them out (jk agents -R's), the file
+// staying unless it is left with nothing (the rule every removal follows); one that holds none of
+// it has nothing of jk's to take out. A shared file that links to a file inside the project is
+// edited through the link, as the regeneration edits one. A path already gone is nothing to do.
+// Nothing is taken out from a path that leads outside the project. A file that does not read, or
+// that holds jk's entry but cannot be edited, is an error (r.errs), as for any file of the wiring.
+// An agent this run does not wire is no reason: its files are this form's.
 func (r *Result) retire(root string, old []WiringFile) {
 	known := formFiles()
 	for _, e := range old {
-		if slices.Contains(known, e.Path) {
+		if slices.Contains(known, e.Path) || sameAsAny(root, e.Path, known) {
 			continue
 		}
 		full := filepath.Join(root, filepath.FromSlash(e.Path))
@@ -200,9 +212,18 @@ func (r *Result) retire(root string, old []WiringFile) {
 			continue
 		}
 		if e.Sum == "" {
-			c, err := unwireShared(r.w, root, e.Path)
+			b, err := os.ReadFile(full)
 			if err != nil {
 				r.fail(e.Path, err)
+				continue
+			}
+			if !sharedHoldsJK(e.Path, b) {
+				continue // nothing of jk's in it: nothing to take out, and the next list names it not
+			}
+			c, err := unwireShared(r.w, root, e.Path)
+			if err != nil {
+				r.fail(e.Path, fmt.Errorf("it holds jk's entry, which jk cannot take out (%s); take jk's entry out by hand, then build",
+					strings.TrimSuffix(err.Error(), "; edit it by hand")))
 				continue
 			}
 			if c != Unchanged && c != "" {
@@ -227,10 +248,52 @@ func (r *Result) retire(root string, old []WiringFile) {
 	}
 }
 
-// isNotDir reports a path one of whose directories is a file: nothing is there.
-func isNotDir(err error) bool {
-	var pe *fs.PathError
-	return errors.As(err, &pe) && strings.Contains(pe.Err.Error(), "not a directory")
+// sameAsAny reports whether root/rel is the same file as one of files (relative to root).
+func sameAsAny(root, rel string, files []string) bool {
+	fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(files, func(f string) bool {
+		fo, err := os.Stat(filepath.Join(root, filepath.FromSlash(f)))
+		return err == nil && os.SameFile(fi, fo)
+	})
+}
+
+// sharedHoldsJK reports whether the shared file rel, holding b, holds jk's own entry: what only jk
+// writes, its server under a table an agent keeps servers in, or its hook command; in TOML its
+// [mcp_servers.jk] table. A context's file names holding AGENTS.md, a permission rule, an enabled
+// server's name or an import of AGENTS.md are no proof the file is jk's, and a file of another kind
+// holds no entry of jk's. JSON that does not parse holds it when its text spells jk's server key or
+// hook command.
+func sharedHoldsJK(rel string, b []byte) bool {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".toml":
+		return tomlHoldsJK(b)
+	case ".json", ".jsonc":
+	default:
+		return false
+	}
+	o, err := parseObject(b)
+	if err != nil {
+		return jkServerKey.Match(b) || strings.Contains(string(b), HookPrefix)
+	}
+	for _, t := range serverTables {
+		if tv, ok := o.vals[t].(*object); ok {
+			if _, ok := tv.get(Server); ok {
+				return true
+			}
+		}
+	}
+	if hooks, ok := o.vals["hooks"].(*object); ok {
+		if pre, ok := hooks.vals["PreToolUse"].([]any); ok && slices.ContainsFunc(pre, holdsJKHook) {
+			return true
+		}
+		if pre, ok := hooks.vals["preToolUse"].([]any); ok && slices.ContainsFunc(pre, func(e any) bool { eo, ok := e.(*object); return ok && copilotJK(eo) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // leave notes a file the list names that this jk no longer writes and leaves as it is: it is no
@@ -246,19 +309,17 @@ func (r *Result) fail(rel string, err error) {
 	r.errs = append(r.errs, fmt.Errorf("%s: %w", rel, err))
 }
 
-// unwireShared takes jk's entries out of a shared file this jk's wiring no longer writes, by its
-// kind: JSON (every entry jk's wiring writes into one: its server under any of the tables an agent
-// keeps servers in, its permission rules, its hooks, AGENTS.md in a context's file names), TOML (its
-// [mcp_servers.jk] table) and Markdown (CLAUDE.md's import line). Each edit is read back as any
-// edit of a shared file is. A file of another kind is one jk cannot edit.
+// unwireShared takes jk's entries out of a shared file this jk's wiring no longer writes and that
+// holds jk's entry (sharedHoldsJK), by its kind: JSON (every entry jk's wiring writes into one: its
+// server under any of the tables an agent keeps servers in, its permission rules, its hooks,
+// AGENTS.md in a context's file names), TOML (its [mcp_servers.jk] table). Each edit is read back as
+// any edit of a shared file is.
 func unwireShared(w writer, root, rel string) (Change, error) {
 	switch strings.ToLower(path.Ext(rel)) {
 	case ".json", ".jsonc":
 		return mergeJSON(w, root, rel, jkOut, jkOut)
 	case ".toml":
 		return mergeTOMLServer(w, root, rel, true)
-	case ".md", ".mdc":
-		return dropImportIn(w, root, rel)
 	}
 	return "", errors.New("jk does not know how to take its entry out of it; edit it by hand")
 }
@@ -357,6 +418,9 @@ func (w writer) retire(root, rel, sum string) error {
 // and the file is still as the list says; a file gone meanwhile is nothing to do.
 func retireNow(root, rel, sum string, guard func(string) error) error {
 	file := filepath.Join(root, filepath.FromSlash(rel))
+	if f := landing; f != nil {
+		f(file)
+	}
 	if guard != nil {
 		if err := guard(file); err != nil {
 			return err
@@ -398,8 +462,8 @@ func pruneUp(root, rel string) {
 	}
 }
 
-// dropImportIn takes the import of AGENTS.md out of a Markdown file other than CLAUDE.md: the
-// same edit as CLAUDE.md's (dropImport).
+// dropImportIn takes the import of AGENTS.md out of the Markdown file rel (CLAUDE.md's,
+// dropImport).
 func dropImportIn(w writer, root, rel string) (Change, error) {
 	p := filepath.Join(root, filepath.FromSlash(rel))
 	if sameFile(root, rel, GuideFile) {

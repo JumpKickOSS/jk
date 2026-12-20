@@ -38,10 +38,10 @@ func NewerFact(form int) string {
 	return fmt.Sprintf("%s is at form %d, newer than this jk's (%d), and jk leaves the wiring as it is", GuideFile, form, release.Form)
 }
 
-// WrittenFact is what a job says, as a fact, of the files it wrote before a write failed: they are
-// this jk's form as they are, and the marker, which it did not reach, keeps the older form.
+// WrittenFact is what a job says, as a fact, of the files it wrote or removed before a write failed:
+// they are this jk's form as they are, and the marker, which it did not reach, keeps the older form.
 func WrittenFact(files []string) string {
-	return fmt.Sprintf("jk wrote %s before the write that failed; they are this jk's form as they are, and the next job writes the rest", strings.Join(files, ", "))
+	return fmt.Sprintf("jk changed %s (wrote or removed) before the write that failed; they are this jk's form as they are, and the next job does the rest", strings.Join(files, ", "))
 }
 
 // BusyFact is what a job says when another jk kept the same root's regeneration past the wait.

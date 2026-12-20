@@ -320,7 +320,7 @@ func TestLockStateForm(t *testing.T) {
 		{name: "a wiring another jk held past the wait keeps the lock's form", content: none, owned: true, guide: olderGuide, busy: true, fact: agents.BusyFact},
 		{name: "no lock, no jk.toml: a wiring another jk held stays", guide: olderGuide, busy: true, fact: agents.BusyFact},
 		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
-			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk wrote .mcp.json before the write that failed"},
+			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk changed .mcp.json (wrote or removed) before the write that failed"},
 		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: onCI, note: "names no form", notNote: agents.GuideFile},
 		{name: "with updates off the wiring stays, and jk agents is named", content: none, owned: true, guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
 		{name: "a lock of this form vouches: an older marker beside it is not read", content: this, owned: true, guide: olderGuide},
@@ -330,7 +330,7 @@ func TestLockStateForm(t *testing.T) {
 		// record, and an older wiring moves alone; no lock is made to carry the form.
 		{name: "no lock, no jk.toml: an older wiring moves alone", guide: olderGuide, alone: true, notice: "rewrote AGENTS.md for"},
 		{name: "no lock, no jk.toml: a wiring that cannot be written stays", guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
-			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk wrote .mcp.json before the write that failed"},
+			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk changed .mcp.json (wrote or removed) before the write that failed"},
 		{name: "no lock, no jk.toml: on CI the wiring stays", guide: olderGuide, env: onCI, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
 		{name: "no lock, no jk.toml: with updates off the wiring stays, and jk agents is named", guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
 		{name: "no lock, no jk.toml: CI with the off switch is CI's: an info fact naming the switch", guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "writes nothing by itself here: auto-update is off (JK_AUTO_UPDATE)", notNote: "jk agents"},
@@ -583,6 +583,11 @@ func TestRewireStopWarnsOncePerCause(t *testing.T) {
 	two := errors.Join(errors.New(".mcp.json: not strict JSON (x); edit it by hand"), errors.New(".claude/settings.json: not strict JSON (y); edit it by hand"))
 	if msg := rewireFailed(two); msg != ".mcp.json: not strict JSON (x): fix it, then build\n.claude/settings.json: not strict JSON (y): fix it, then build" {
 		t.Errorf("two files: %q", msg)
+	}
+	// A message carrying its own remedy keeps it (a listed file holding jk's entry jk cannot take out).
+	own := "conf/x.jsonc: it holds jk's entry, which jk cannot take out (not strict JSON (x)); take jk's entry out by hand, then build"
+	if msg := rewireFailed(errors.New(own)); msg != own {
+		t.Errorf("own remedy: %q", msg)
 	}
 }
 

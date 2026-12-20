@@ -166,6 +166,9 @@ func rewireFailed(err error) string {
 	// own remedy, for jk agents' note) is what the ending says.
 	lines := strings.Split(err.Error(), "\n")
 	for i, l := range lines {
+		if strings.HasSuffix(l, ", then build") {
+			continue // its own remedy says what to do
+		}
 		lines[i] = strings.TrimSuffix(l, "; edit it by hand") + ": fix it, then build"
 	}
 	return strings.Join(lines, "\n")

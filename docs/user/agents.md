@@ -18,8 +18,8 @@ is left alone, with a note.
 
 Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick form=1 files=… -->` and
 `<!-- END:jumpkick -->`. Everything outside the markers is yours. The begin marker lists the files
-the wiring holds beside the section (`files=.claude/settings.json,.cursor/rules/jk.mdc#aefea5589b1c,
-.mcp.json,CLAUDE.md`, a file wholly jk's with a digest of what jk wrote); commit it with them. A build refreshes the section
+the wiring holds beside the section, a file wholly jk's with a digest of what jk wrote
+(`files=.mcp.json,.cursor/rules/jk.mdc#aefea5589b1c`); commit it with them. A build refreshes the section
 where `AGENTS.md` has one. The section is three sentences, each tool with the shell's verb in
 parentheses (for an agent without the MCP server):
 
@@ -115,7 +115,9 @@ ends with the notice.
 marker's list names, it takes it out: a file wholly jk's (`.cursor/rules/jk.mdc`) is deleted while
 it is still exactly what jk wrote, with the directories that leaves empty; one you edited stays,
 named (`left .cursor/rules/old.mdc (edited by hand)`), and is yours from then on. From a shared file
-(`.mcp.json`, `.claude/settings.json`, `.codex/config.toml`) only jk's entry goes. The notice names
+(`.mcp.json`, `.claude/settings.json`, `.codex/config.toml`) only jk's entry goes, and only while
+it holds jk's server or hook; one jk cannot parse (JSON with comments) stops the job until you take
+jk's entry out by hand. The notice names
 each (`rewrote AGENTS.md for form 2 (jk 0.75.0), removed .old/rules/jk.md, jk's entry in
 .old/mcp.json: commit them`). Nothing is taken out through a symlink or outside the project, and a
 marker without a list takes nothing out. No `jk agents` run un-wires one agent (none of detect, all

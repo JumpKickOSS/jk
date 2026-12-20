@@ -262,7 +262,8 @@ func Install(root string, o Options) (Result, error) {
 }
 
 // formRefused is why jk agents may not touch root's wiring at all (a leftError, a refusal over the
-// form): its marker names a newer form, or one that is not a non-negative integer.
+// form): its marker names a newer form, or one that is not a non-negative integer, or lists more
+// files than jk writes.
 func formRefused(root string) error {
 	switch m := ReadMarker(root); {
 	case m.Form > release.Form:
@@ -271,6 +272,12 @@ func formRefused(root string) error {
 		data, _ := os.ReadFile(filepath.Join(root, GuideFile))
 		_, raw, _ := markerForm(string(data))
 		return &leftError{formFault(string(data), raw)}
+	case m.Wired:
+		if data, err := os.ReadFile(filepath.Join(root, GuideFile)); err == nil {
+			if _, n := listOf(string(data)); n > maxListed {
+				return &leftError{listFault(n)}
+			}
+		}
 	}
 	return nil
 }
@@ -508,12 +515,16 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	if err := formRefused(root); err != nil {
 		return r, err
 	}
-	old := ReadMarker(root).Files
-	c, err := RemoveGuide(root)
-	if err != nil {
-		return r, err
+	// The listed files first, while AGENTS.md still names them: one that cannot be taken out keeps
+	// the section and its list, so the next -R finds it named.
+	r.retire(root, ReadMarker(root).Files)
+	if len(r.errs) == 0 {
+		c, err := RemoveGuide(root)
+		if err != nil {
+			return r, err
+		}
+		r.add(GuideFile, c)
 	}
-	r.add(GuideFile, c)
 	r.step(claudeMD, func() (Change, error) { return dropImport(root) })
 	for _, f := range []struct{ file, table string }{{mcpJSON, "mcpServers"}, {cursorMCP, "mcpServers"}, {vscodeMCP, "servers"}} {
 		r.step(f.file, func() (Change, error) {
@@ -529,7 +540,6 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 		r.step(f.file, func() (Change, error) { return dropOwned(root, f.file, f.text) })
 	}
 	removeHosts(&r, root, caps, packs)
-	r.retire(root, old)
 	prune(root, dirs)
 	for _, ch := range r.Changes {
 		if h, ok := hostOfFile[ch.File]; ok {

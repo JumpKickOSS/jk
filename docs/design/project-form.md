@@ -114,8 +114,8 @@ every time, and a stop on another file or for another cause is a warning again. 
 write that fails anyway (a disk filling, a file held open on Windows) stops there: nothing after it
 is written, the marker and the lock keep their older form, the warning names the file, and no
 notice names files for a form that was not reached. The files written before it stay written:
-they are valid content of the newer form, an info fact names them for agents (`jk wrote .mcp.json
-before the write that failed; …`), and the next job writes the rest. `jk agents`, asked, writes in
+they are valid content of the newer form, an info fact names them for agents (`jk changed .mcp.json
+(wrote or removed) before the write that failed; …`), and the next job does the rest. `jk agents`, asked, writes in
 the same order: a write that fails stops it with an error naming the file, and the marker is not
 written; a file it cannot read or edit is left with a note (`Left .mcp.json alone: …`) and the
 others are written, as asked, but the section's begin marker is then written with the bytes it had
@@ -134,7 +134,10 @@ Each entry is a path relative to the root, slash-separated, sorted; a file named
 file, `.continue/mcpServers/jk.json`, `.github/hooks/jk.json`) is wholly jk's and carries `#` and the
 first 12 hex digits of the SHA-256 of the bytes jk wrote; any other is shared (jk's entry or line
 beside the project's own). The list is every file of this form's wiring that holds jk's entry once
-the run is written, whichever agents that run wired; `AGENTS.md` itself is not in it. One place for
+the run is written, whichever agents that run wired; `AGENTS.md` itself is not in it. A list of
+more than 64 entries (every agent's wiring holds 21) is a malformed marker, as a form that is not a
+number: a job leaves the wiring with an info fact (`AGENTS.md's begin marker lists 65 files, more
+than jk writes (64): fix it by hand, …`), and `jk agents` refuses it. One place for
 both kinds of project: the marker is in every wired root, a lock only in some, and the marker is
 already the wiring's record and written last.
 
@@ -142,24 +145,39 @@ The digest answers "are these still the bytes jk wrote" against an accident (a h
 by chance: once in 2^48). It is no defence against a forged list and need not be: whoever can
 commit an entry can as well commit the deletion, and a digest names only bytes its writer already
 knew, so a file it matches loses nothing unknown. What bounds a forged list is what jk will take
-out at all: only a path in the list it read, relative and clean, never `..`, never under `.git`,
-never `AGENTS.md`, never a path whose resolved location leaves the project through a symlink (the
-regeneration's own rule), never a symlink itself; an entry that is not such a path is no entry.
+out at all, so that a list reaches no file a commit could not change: only a path in the list it
+read, relative and clean, never `..`, never under `.git`, never `AGENTS.md`, never a spelling a file
+system reads as another path (a segment ending in a dot or a space, which Windows drops; a colon, a
+Windows stream; a tilde, an 8.3 short name), on every system alike; a digest exactly on a file named
+for jk, never on another (so `build/cache/.lock#e3b0c44298fc`, an empty file's digest, is no entry),
+and no file named for jk without one; never a path whose resolved location leaves the project
+through a symlink (the regeneration's own rule). An entry that is not such a path is no entry. A
+shared file is touched only while it holds what only jk writes, below.
 
 **What the list takes out.** A path the list names that no agent's wiring of this form writes (the
-form's whole file set, not the agents this run wires) is taken out, by kind:
+form's whole file set, not the agents this run wires) is taken out, by kind. A path that is, on this
+file system, the same file as one this form writes (`.MCP.json` on a case-insensitive system, a
+short name, a link to it) is this form's file, and is not:
 
 - a file wholly jk's goes if and only if its bytes still match the digest, and then each directory
   on its path left empty, deepest first, stopping at the first that is not (never the root or
   above, never through a link). One edited since stays, and is named (`left .cursor/rules/old.mdc
-  (edited by hand)`); a symlink there stays too. Either is the project's now, and the new list does
-  not name it;
-- a shared file loses jk's entries by the edits that take jk's entries out, read back like every
-  edit of a shared file: in JSON jk's server under any table an agent keeps servers in, its
-  permission rules, its hooks, `AGENTS.md` in a context's file names; in TOML its `[mcp_servers.jk]`
-  table; in Markdown the import of `AGENTS.md`. The file stays, unless it is left with nothing,
-  the rule every removal of jk's entry follows (as `jk agents -R`). A file of another kind is one
-  jk cannot edit;
+  (edited by hand)`); a symlink there stays too, as `jk agents` never writes a file of jk's own
+  through a link. Either is the project's now, and the new list does not name it;
+- a shared file is touched only while it holds jk's own entry, what only jk writes: its server
+  under a table an agent keeps servers in, or its hook command (in TOML its `[mcp_servers.jk]`
+  table). A context's file names holding `AGENTS.md`, `jk` in `enabledMcpjsonServers`, a permission
+  rule such as `mcp__jk`, or an `@AGENTS.md` import are no proof the file is jk's, and a file of
+  any kind but JSON and TOML holds no entry of jk's: such a file is left as it is, and the new list
+  does not name it. One that holds jk's entry loses jk's entries by the edits that take them out,
+  read back like every edit of a shared file: in JSON jk's server under any such table, its
+  permission rules, its hooks, `AGENTS.md` in a context's file names; in TOML its table. The file
+  stays, unless it is left with nothing, the rule every removal of jk's entry follows (as `jk
+  agents -R`). A shared file that is a symlink to a file inside the project is edited through the
+  link, as the regeneration edits every shared file. One that holds jk's entry but does not parse
+  (JSON with comments) stops the job: `conf/x.jsonc: it holds jk's entry, which jk cannot take out
+  (not strict JSON (…)); take jk's entry out by hand, then build`; once it no longer holds jk's
+  entry, the next job finishes;
 - a path already gone is nothing to do. A marker with no list names nothing, and nothing is taken
   out; the next regeneration or `jk agents` writes one.
 
@@ -173,7 +191,8 @@ went: `rewrote AGENTS.md for form 2 (jk 0.75.0), removed .old/rules/jk.md, jk's 
 .old/mcp.json, left .older/jk.md (edited by hand): commit them` (each list cut at four), and an info
 fact names every one for agents (`AGENTS.md's marker named files this jk's wiring no longer writes:
 removed …; left …, no longer jk's`). `jk agents` does the same (each in its changes, `deleted` or
-`removed`; a file left, a note), and `jk agents -R` takes the listed files out with the rest.
+`removed`; a file left, a note), and `jk agents -R` takes the listed files out first, before the
+rest: one it cannot take out keeps the section and its list, so the next `-R` still finds it named.
 
 **The list is written last, with the form**: it is in the begin marker, in `AGENTS.md`, which the
 commit writes after every other write and every removal, in one rename. A job that stops before it

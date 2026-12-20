@@ -2,6 +2,7 @@ package agents
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,11 +76,15 @@ func TestTheMarkerListsTheWiring(t *testing.T) {
 	}{
 		{"", nil},
 		{" files=a/jk.md#0123456789ab,b.json", []WiringFile{{"a/jk.md", "0123456789ab"}, {"b.json", ""}}},
-		{" files=../x,/etc/passwd,a/../b,./a,.git/HEAD,sub/.GIT/config,AGENTS.md,c:\\x,a\\b,d.json#XYZ,e.json#0123,f.json", []WiringFile{{"f.json", ""}}},
+		{" files=../x,/etc/passwd,a/../b,./a,.git/HEAD,sub/.GIT/config,AGENTS.md,c:\\x,a\\b,d/jk.json#XYZ,e/jk.json#0123,f.json", []WiringFile{{"f.json", ""}}},
 		{" files=a.json,a.json#0123456789ab", []WiringFile{{"a.json", ""}}},
+		// A digest only on a file named for jk, and always there; no spelling a file system reads
+		// as another path (trailing dot or space, a stream's colon, a short name's tilde).
+		{" files=build/cache/.lock#e3b0c44298fc,x/jk.md,.git./hooks/jk.sample#e3b0c44298fc,a./jk.md#e3b0c44298fc,f.json:s,GIT~1/jk.md#e3b0c44298fc,y/jk.md#e3b0c44298fc",
+			[]WiringFile{{"y/jk.md", "e3b0c44298fc"}}},
 	} {
 		text := "# x\n\n" + BeginPrefix + " form=0" + tc.attr + " -->\n" + End + "\n"
-		if got := MarkerOf(text).Files; !slices.Equal(got, tc.want) {
+		if got := MarkerOf(text).Files; !slices.Equal(got, tc.want) || MarkerOf(text).Fault != "" {
 			t.Errorf("%q: %v, want %v", tc.attr, got, tc.want)
 		}
 	}
@@ -103,7 +108,7 @@ func TestRegenerateTakesOutWhatTheFormNoLongerWrites(t *testing.T) {
 		gone    = ".gone/jk.md"          // deleted by a person
 		linked  = ".linked/jk.md"        // a symlink a person put there
 		toml    = ".oldtool/config.toml" // an earlier form's TOML
-		mdImp   = "OLD.md"               // an earlier form's import of AGENTS.md
+		mdImp   = "OLD.md"               // an import of AGENTS.md: no proof of jk's
 	)
 	write(t, root, dropped, "jk's text\n")
 	write(t, root, edited, "jk's text\nmine\n")
@@ -134,7 +139,7 @@ func TestRegenerateTakesOutWhatTheFormNoLongerWrites(t *testing.T) {
 	if got := read(t, root, toml); strings.Contains(got, "mcp_servers") || !strings.Contains(got, "[other]") {
 		t.Errorf("%s:\n%s", toml, got)
 	}
-	if got := read(t, root, mdImp); got != "# Old\n" {
+	if got := read(t, root, mdImp); got != "# Old\n\n@AGENTS.md\n" {
 		t.Errorf("%s: %q", mdImp, got)
 	}
 	if !isSymlink(filepath.Join(root, linked)) {
@@ -146,7 +151,7 @@ func TestRegenerateTakesOutWhatTheFormNoLongerWrites(t *testing.T) {
 	if !exists(root, ".old") {
 		t.Error("a directory holding a file of the project's went")
 	}
-	wantRetired := []FileChange{{dropped, Deleted}, {shared, Updated}, {toml, Removed}, {mdImp, Removed}}
+	wantRetired := []FileChange{{dropped, Deleted}, {shared, Updated}, {toml, Removed}}
 	if !slices.Equal(r.Retired, wantRetired) {
 		t.Errorf("retired %v, want %v", r.Retired, wantRetired)
 	}
@@ -365,5 +370,195 @@ func TestJKOut(t *testing.T) {
 	write(t, root, "x.yaml", "jk: 1\n")
 	if _, err := unwireShared(writer{}, root, "x.yaml"); err == nil {
 		t.Error("a YAML file was edited")
+	}
+}
+
+// A list naming more files than jk writes is a malformed marker: a job leaves the wiring with a fact,
+// and jk agents refuses it, as a form that is not a number.
+func TestAListTooLongIsAMalformedMarker(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	var files []WiringFile
+	for i := range maxListed + 1 {
+		files = append(files, WiringFile{Path: fmt.Sprintf(".d%d/x.json", i)})
+	}
+	olderListing(t, root, files...)
+	guide := read(t, root, GuideFile)
+	want := listFault(maxListed+1) + ", and jk leaves the wiring as it is"
+	if m := ReadMarker(root); m.Fault != want {
+		t.Fatalf("fault %q", m.Fault)
+	}
+	r, err := Regenerate(root, Caps{}, nil)
+	if err != nil || !slices.Equal(r.Facts, []string{want}) || read(t, root, GuideFile) != guide {
+		t.Errorf("regenerate: %v %q", err, r.Facts)
+	}
+	if _, err := Install(root, Options{Mode: None}); err == nil || err.Error() != listFault(maxListed+1) {
+		t.Errorf("jk agents: %v", err)
+	}
+	olderListing(t, root, files[:maxListed]...)
+	if m := ReadMarker(root); m.Fault != "" {
+		t.Errorf("a list of %d: %q", maxListed, m.Fault)
+	}
+}
+
+// A listed shared file is touched only while it holds jk's own entry (its server, its hook): one
+// that holds none of it, whatever else it says of jk or AGENTS.md, or of a kind that holds no
+// entry, is left and drops out of the list, and the form moves. One that holds jk's entry but
+// does not parse stops the job with a warning saying to take jk's entry out by hand; once that is
+// done, the next job finishes.
+func TestASharedFileIsTouchedOnlyWhileItHoldsJKsEntry(t *testing.T) {
+	cases := map[string]string{
+		"local/settings.json":         `{"context":{"fileName":["AGENTS.md"]}}`,
+		"local/x.json":                `{"enabledMcpjsonServers":["jk"]}`,
+		"notes/NOTES.md":              "@AGENTS.md\n",
+		".claude/settings.local.json": `{"permissions":{"allow":["mcp__jk"]}}`,
+		"conf/x.jsonc":                "// mine\n{\"servers\": {\"other\": {}}}\n",
+		"conf/plain":                  "\"jk\": jk agent-hook\n",
+	}
+	root := t.TempDir()
+	olderWiring(t, root)
+	write(t, root, "build/cache/.lock", "")
+	write(t, root, ".git./hooks/x.sample", "")
+	var files []WiringFile
+	for f, text := range cases {
+		write(t, root, f, text)
+		files = append(files, WiringFile{Path: f})
+	}
+	files = append(files, WiringFile{"build/cache/.lock", sumOf(nil)}, WiringFile{".git./hooks/x.sample", sumOf(nil)})
+	olderListing(t, root, files...)
+	r, err := Regenerate(root, Caps{}, nil)
+	if err != nil || len(r.Retired)+len(r.Left) != 0 {
+		t.Fatalf("regenerate: %v %v %v", err, r.Retired, r.Left)
+	}
+	for f, text := range cases {
+		if read(t, root, f) != text {
+			t.Errorf("%s was edited", f)
+		}
+	}
+	if !exists(root, "build/cache/.lock") || !exists(root, ".git./hooks/x.sample") {
+		t.Error("a file a forged list named went")
+	}
+	if m := ReadMarker(root); m.Form != release.Form || slices.ContainsFunc(m.Files, func(f WiringFile) bool { _, ok := cases[f.Path]; return ok }) {
+		t.Errorf("marker %+v", m)
+	}
+
+	// JSONC holding jk's server: a warning naming what to do, nothing written; done by hand, the
+	// next job finishes.
+	root = t.TempDir()
+	olderWiring(t, root)
+	const jsonc = "// mine\n{\"servers\": {\"jk\": {\"command\": \"jk\"}, \"other\": {}}}\n"
+	write(t, root, "conf/x.jsonc", jsonc)
+	olderListing(t, root, WiringFile{Path: "conf/x.jsonc"})
+	guide := read(t, root, GuideFile)
+	_, err = Regenerate(root, Caps{}, nil)
+	if err == nil || !strings.HasPrefix(err.Error(), "conf/x.jsonc: it holds jk's entry, which jk cannot take out (not strict JSON") ||
+		!strings.HasSuffix(err.Error(), "; take jk's entry out by hand, then build") {
+		t.Fatalf("regenerate: %v", err)
+	}
+	if read(t, root, GuideFile) != guide || read(t, root, "conf/x.jsonc") != jsonc {
+		t.Error("a file was written")
+	}
+	write(t, root, "conf/x.jsonc", "// mine\n{\"servers\": {\"other\": {}}}\n")
+	if _, err := Regenerate(root, Caps{}, nil); err != nil || ReadMarker(root).Form != release.Form {
+		t.Fatalf("after the hand edit: %v", err)
+	}
+}
+
+// A listed path that is, on this file system, a file this form writes (another spelling on a
+// case-insensitive system, a link to it) is this form's file: never taken out.
+func TestAListedSpellingOfALiveFileIsKept(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	if err := os.Symlink(mcpJSON, filepath.Join(root, ".MCP.json")); err != nil {
+		t.Skip("no symlinks here")
+	}
+	mcp := read(t, root, mcpJSON)
+	olderListing(t, root, WiringFile{Path: ".MCP.json"})
+	r, err := Regenerate(root, Caps{}, nil)
+	if err != nil || len(r.Retired) != 0 {
+		t.Fatalf("regenerate: %v %v", err, r.Retired)
+	}
+	if got := read(t, root, mcpJSON); !strings.Contains(got, `"jk"`) || !holdsJK(root, mcpJSON) {
+		t.Errorf(".mcp.json lost jk's entry (was %q):\n%s", mcp, got)
+	}
+}
+
+// The removal's last checks, each pinned: only empty directories go (rmdir, never a tree); a
+// symlink put at the file between the plan and its removal is not removed through; a newer marker
+// landing before a removal stops it, nothing removed.
+func TestARemovalsLastChecks(t *testing.T) {
+	sum := sumOf([]byte("jk's text\n"))
+	t.Run("a sibling keeps its directory", func(t *testing.T) {
+		root := t.TempDir()
+		olderWiring(t, root)
+		write(t, root, ".a/b/jk.md", "jk's text\n")
+		write(t, root, ".a/mine.md", "mine\n")
+		olderListing(t, root, WiringFile{".a/b/jk.md", sum})
+		if _, err := Regenerate(root, Caps{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if exists(root, ".a/b") || read(t, root, ".a/mine.md") != "mine\n" {
+			t.Error("the emptied directory stays, or the sibling went")
+		}
+	})
+	t.Run("a symlink put meanwhile", func(t *testing.T) {
+		root := t.TempDir()
+		olderWiring(t, root)
+		write(t, root, ".a/jk.md", "jk's text\n")
+		write(t, root, ".a/target.md", "jk's text\n")
+		olderListing(t, root, WiringFile{".a/jk.md", sum})
+		landing = func(path string) {
+			if path == filepath.Join(root, ".a", "jk.md") {
+				os.Remove(path)
+				if err := os.Symlink("target.md", path); err != nil {
+					t.Skip("no symlinks here")
+				}
+			}
+		}
+		defer func() { landing = nil }()
+		_, err := Regenerate(root, Caps{}, nil)
+		if err == nil || !strings.Contains(err.Error(), ".a/jk.md cannot be removed (it is no file of jk's any more)") {
+			t.Fatalf("regenerate: %v", err)
+		}
+		if !isSymlink(filepath.Join(root, ".a", "jk.md")) || !exists(root, ".a/target.md") {
+			t.Error("the link or its target went")
+		}
+	})
+	t.Run("a newer marker meanwhile", func(t *testing.T) {
+		root := t.TempDir()
+		olderWiring(t, root)
+		write(t, root, ".a/jk.md", "jk's text\n")
+		olderListing(t, root, WiringFile{".a/jk.md", sum})
+		landing = func(path string) {
+			if path == filepath.Join(root, ".a", "jk.md") {
+				write(t, root, GuideFile, reBegin(read(t, root, GuideFile), BeginAt(release.Form+1)))
+			}
+		}
+		defer func() { landing = nil }()
+		r, err := Regenerate(root, Caps{}, nil)
+		if err != nil || !slices.Contains(r.Facts, NewerFact(release.Form+1)) {
+			t.Fatalf("regenerate: %v %q", err, r.Facts)
+		}
+		if !exists(root, ".a/jk.md") {
+			t.Error("removed under a newer marker")
+		}
+	})
+}
+
+// jk agents -R takes the listed files out first: one it cannot take out keeps the section and its
+// list, so the next -R finds it named.
+func TestRemoveKeepsTheListWhileARemovalFails(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Install(root, Options{Mode: None}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "conf/x.jsonc", "// mine\n{\"servers\": {\"jk\": {}}}\n")
+	write(t, root, GuideFile, reBegin(read(t, root, GuideFile), BeginWith(release.Form, []WiringFile{{Path: "conf/x.jsonc"}})))
+	r, err := Remove(root, Caps{}, nil)
+	if err != nil || r.Whole() {
+		t.Fatalf("remove: %v %v", err, r.Notes)
+	}
+	if got := ReadMarker(root).Files; !slices.Equal(got, []WiringFile{{Path: "conf/x.jsonc"}}) {
+		t.Errorf("the list went: %v", got)
 	}
 }

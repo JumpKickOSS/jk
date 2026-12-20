@@ -113,13 +113,16 @@ func MarkerOf(text string) Marker {
 	if !wired {
 		return w
 	}
-	w.Files = listOf(text)
+	files, n := listOf(text)
+	w.Files = files
 	if line := quotedMarker(text); line > 0 {
 		w.Fault = fmt.Sprintf("%s quotes jk's marker at line %d, in a code block or inside a line: fix it by hand, and jk leaves the wiring as it is", GuideFile, line)
 	} else if _, _, _, err := span(text); err != nil {
 		w.Fault = err.Error() + ", and jk leaves the wiring as it is"
 	} else if form < 0 {
 		w.Fault = formFault(text, raw) + ", and jk leaves the wiring as it is"
+	} else if n > maxListed {
+		w.Fault = listFault(n) + ", and jk leaves the wiring as it is"
 	}
 	return w
 }
@@ -155,6 +158,11 @@ func block(begin, section string) string {
 		begin = Begin
 	}
 	return begin + "\n" + strings.TrimRight(section, "\n") + "\n" + End + "\n"
+}
+
+// listFault is what is wrong with a begin marker whose list names n files, more than maxListed.
+func listFault(n int) string {
+	return fmt.Sprintf("%s's begin marker lists %d files, more than jk writes (%d): fix it by hand", GuideFile, n, maxListed)
 }
 
 // formFault is what is wrong with a begin marker whose form attribute (raw) is not one jk writes.
