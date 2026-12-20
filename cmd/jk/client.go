@@ -47,6 +47,12 @@ type client struct {
 	// jk recovers nothing, reads no trial, runs no home's binary and changes no home.
 	own    release.Owned
 	ownWhy string
+	// entry is this jk as an entry point that did not hand over (main): its home has no install
+	// (entryCheck installs one when the command may) or refused; nil for every other jk.
+	entry *entryPoint
+	// runHome runs the home's jk in this process's place after an entry point installed it
+	// (runHome); a test's stand-in.
+	runHome func(exe string, argv []string) (int, error)
 	// updatedNote is the update notice an agent's run said into lines a verdict may replace: the
 	// verdict carries it (once).
 	updatedNote string
@@ -257,6 +263,9 @@ func (c *client) run(ctx context.Context, argv []string) int {
 			fmt.Fprintln(c.stderr, "jk: refused: "+why)
 		}
 		return tui.ExitUsage
+	}
+	if code, done := c.entryCheck(a, argv, globals); done {
+		return code
 	}
 	if code, done := c.formCheck(ctx, a, argv, globals); done {
 		return code

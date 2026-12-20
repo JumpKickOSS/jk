@@ -53,11 +53,19 @@ func main() {
 			os.Exit(code)
 		}
 	}
+	// An entry point (a package manager's jk) runs the home's jk in its place; a home's own jk pays
+	// one string comparison for the question, and takes the entry point's mark out of its
+	// environment.
+	exe, exeErr := os.Executable()
+	entry, handed, done := enter(exe, exeErr, os.Args, os.LookupEnv, runHome)
+	if done {
+		os.Exit(handed)
+	}
 	start := time.Now()
 	term.Bootstrap()
 	defer term.RestoreOnPanic()
 	argv := args.RewriteForProgramName(os.Args[1:], prog)
-	c := newClient()
+	c := newClient(exe, exeErr, entry)
 	code := c.run(context.Background(), argv)
 	term.Shutdown()
 	phases.Mark("jk", start, "argv", strings.Join(argv, ","), "exit", code)
@@ -65,7 +73,7 @@ func main() {
 }
 
 // role runs the process as one of jk's roles that are not the client, when argv (the arguments
-// after the program) names one: the daemon (`jk daemon run`, `jk daemon supervise`, `jk daemon
+// after the program) names one, before an entry point's hand-over (a role is never handed over): the daemon (`jk daemon run`, `jk daemon supervise`, `jk daemon
 // graph-parse`: internal/daemoncmd), the go command's cache program (`jk gocacheprog`:
 // internal/gopack/cacheprog) or the watch a Go test action runs go test under (`jk gotest`:
 // internal/gopack/testwatch). jk is one executable: a client spawns the daemon, a service manager
@@ -85,8 +93,16 @@ func role(argv []string) (int, bool) {
 	return 0, false
 }
 
+// isRole reports whether argv names one of the roles role runs.
+func isRole(argv []string) bool {
+	return len(argv) >= 2 && argv[0] == transport.DaemonCommand && daemoncmd.IsRole(argv[1]) ||
+		len(argv) >= 1 && (argv[0] == cacheprog.Command || argv[0] == testwatch.Command)
+}
+
 // newClient is the client wired to the process: its streams, environment, terminal and daemon.
-func newClient() *client {
+// exe is the running executable (os.Executable, and its error), entry this jk as an entry point
+// (nil when it is none).
+func newClient(exe string, exeErr error, entry *entryPoint) *client {
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, term.CancelSignals()...)
 	c := &client{
@@ -102,6 +118,8 @@ func newClient() *client {
 		keys:       term.Controlling,
 		stops:      stopSignals,
 		pipes:      catchBrokenPipe,
+		entry:      entry,
+		runHome:    runHome,
 	}
 	c.dial = c.homeDial(c.trialDial(c.progressDial(dialDaemon)))
 	// A run again on Windows is a child: the parent waits for it and exits with its code, and an
@@ -124,10 +142,12 @@ func newClient() *client {
 	// the lock instead: what it asks for wins.
 	// All of it only in the home this jk is installed in (release.Own): a jk whose JK_HOME names
 	// another home acts on nothing of that home's versions, and runs as the binary it is.
-	if exe, err := executable(); err != nil {
+	if exeErr != nil {
+		c.ownWhy = exeErr.Error()
+	} else if own, err := release.Own(c.jkHome(), exe); err != nil {
 		c.ownWhy = err.Error()
-	} else if c.own, err = release.Own(c.jkHome(), exe); err != nil {
-		c.ownWhy = err.Error()
+	} else {
+		c.own = own
 	}
 	if !explicitActivation(os.Args[1:]) {
 		if r, err := release.Recover(c.own); err == nil {
