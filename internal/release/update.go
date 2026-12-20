@@ -512,13 +512,7 @@ func LastCheck(home string, now time.Time) CheckRecord {
 }
 
 // RecordCheck writes the last background check.
-func RecordCheck(o Owned, at time.Time, err error) {
-	line := strconv.FormatInt(at.Unix(), 10) + " ok"
-	if err != nil {
-		line = strconv.FormatInt(at.Unix(), 10) + " failed " + strings.Join(strings.Fields(err.Error()), " ")
-	}
-	_ = writeLine(o, lastCheckFile, line)
-}
+func RecordCheck(o Owned, at time.Time, err error) { o.target().RecordCheck(at, err) }
 
 // ChooseTarget is the version a home running running should move to ("" none), from LATEST's
 // version (latest, "" unknown), the index (nil unknown) and the refused versions: the running
@@ -734,7 +728,7 @@ func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 		res.Staged = target
 		return res, nil
 	}
-	if err := fetch(ctx, c, target); err != nil {
+	if err := fetch(ctx, c, c.Home.target(), target); err != nil {
 		return res, err
 	}
 	pre := u.PreFlight

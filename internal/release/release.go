@@ -294,9 +294,16 @@ func (c *Config) download(ctx context.Context, rel string, limit int64) ([]byte,
 	return b, err
 }
 
-// Resolve is the version to install: the one asked for, else LATEST's, verified.
+// Resolve is the version to install: the one asked for, else LATEST's, verified (the home c.Home
+// keeps the newest LATEST it accepted: a replayed one is refused).
 func Resolve(ctx context.Context, c Config) (string, error) {
 	c.fill()
+	return resolve(ctx, c, c.Home.target())
+}
+
+// resolve is Resolve with t keeping the newest LATEST accepted (versions/latest-issued; the zero
+// Target keeps none).
+func resolve(ctx context.Context, c Config, t Target) (string, error) {
 	if c.Version != "" {
 		if !versionRE().MatchString(c.Version) {
 			return "", fmt.Errorf("%q is not a version", c.Version)
@@ -321,7 +328,7 @@ func Resolve(ctx context.Context, c Config) (string, error) {
 	// Downgrade protection: LATEST is signed, but an old signed LATEST is still a valid one. One
 	// issued before the newest this home accepted, or naming a version older than the installed
 	// one, is refused.
-	seen := seenIssued(c.Home.dir)
+	seen := seenIssued(t.dir)
 	if l.Issued.Before(seen) {
 		return "", fmt.Errorf("LATEST was issued %s, before the one this jk already saw (%s): a stale or replayed LATEST; refusing it (jk self update <version> installs a version by name)",
 			l.Issued.UTC().Format(time.RFC3339), seen.UTC().Format(time.RFC3339))
@@ -330,8 +337,8 @@ func Resolve(ctx context.Context, c Config) (string, error) {
 		return "", fmt.Errorf("LATEST names %s, older than the installed %s: refusing a downgrade from LATEST (jk self update %s installs it on purpose, jk self rollback returns to the version before)",
 			l.Version, c.Installed, l.Version)
 	}
-	if !c.Home.IsZero() && l.Issued.After(seen) {
-		_ = writeLine(c.Home, seenLatestFile, strconv.FormatInt(l.Issued.Unix(), 10))
+	if l.Issued.After(seen) {
+		_ = t.writeLine(seenLatestFile, strconv.FormatInt(l.Issued.Unix(), 10))
 	}
 	return l.Version, nil
 }
@@ -417,11 +424,12 @@ func CompareVersions(a, b string) int {
 // it into <home>/versions/<v>, and makes it current. It returns the version installed.
 func Install(ctx context.Context, c Config) (string, error) {
 	c.fill()
-	v, err := Resolve(ctx, c)
+	t := c.Home.target()
+	v, err := resolve(ctx, c, t)
 	if err != nil {
 		return "", err
 	}
-	if err := fetch(ctx, c, v); err != nil {
+	if err := fetch(ctx, c, t, v); err != nil {
 		return "", err
 	}
 	if err := Activate(c.Home, v, c.Wait, c.Keys); err != nil {
@@ -431,10 +439,13 @@ func Install(ctx context.Context, c Config) (string, error) {
 }
 
 // fetch downloads version v, verifies its archive against the signed SHA256SUMS and unpacks it
-// into <home>/versions/<v> with the record of what it unpacked (INSTALLED), without making it
+// into t's versions/<v> with the record of what it unpacked (INSTALLED), without making it
 // current. One already there is kept only when its record names the same archive and digest and
 // its files still match it.
-func fetch(ctx context.Context, c Config, v string) error {
+func fetch(ctx context.Context, c Config, t Target, v string) error {
+	if t.IsZero() {
+		return errNotOwned
+	}
 	if !versionRE().MatchString(v) {
 		return fmt.Errorf("%q is not a version", v)
 	}
@@ -460,7 +471,7 @@ func fetch(ctx context.Context, c Config, v string) error {
 	}
 	// A version unpacked before is kept when it was unpacked from this very archive and its files
 	// are still the ones it was unpacked with; anything else is fetched and unpacked again.
-	if n, d := installedArchive(c.Home.dir, v); n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil {
+	if n, d := installedArchive(t.dir, v); n == name && d == want && VerifyInstalled(t.dir, v, c.Keys) == nil {
 		return nil
 	}
 	archive, err := c.download(ctx, v+"/"+name, 2<<30)
@@ -474,7 +485,7 @@ func fetch(ctx context.Context, c Config, v string) error {
 	}
 	// Unpacked through the home's root (no link in it leads the files out), beside its place, then
 	// renamed in.
-	h, err := ownFS(c.Home)
+	h, err := t.open()
 	if err != nil {
 		return err
 	}
@@ -499,8 +510,8 @@ func fetch(ctx context.Context, c Config, v string) error {
 	// goes aside: it may be the rollback target, never the running version (fetch is never asked
 	// for that one). A rename that loses to another fetcher's finds that one intact.
 	intact := func() bool {
-		n, d := installedArchive(c.Home.dir, v)
-		return n == name && d == want && VerifyInstalled(c.Home.dir, v, c.Keys) == nil
+		n, d := installedArchive(t.dir, v)
+		return n == name && d == want && VerifyInstalled(t.dir, v, c.Keys) == nil
 	}
 	for attempt := 0; ; attempt++ {
 		old := ""

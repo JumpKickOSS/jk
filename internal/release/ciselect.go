@@ -209,7 +209,7 @@ func SelectForForm(ctx context.Context, n int, o SelectOptions) (Selection, erro
 		return selected(pick, false), nil
 	}
 	if picked && o.Fetch && noFetch == "" {
-		err := fetch(ctx, c, pick)
+		err := fetch(ctx, c, c.Home.target(), pick)
 		if ctx.Err() != nil {
 			return Selection{}, ctx.Err()
 		}

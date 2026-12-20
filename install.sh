@@ -189,6 +189,9 @@ main() {
   [ "$(sha256 "$tmp/$name")" = "$want" ] || die "$name does not match SHA256SUMS"
 
   dest="$home/versions/$version"
+  # Writable by its owner alone, whatever the shell's umask: a package manager's jk runs the home's
+  # jk only when no one else can change it.
+  umask 022
   mkdir -p "$home/versions" "$home/bin"
   rm -rf "$dest.part"
   mkdir -p "$dest.part"
