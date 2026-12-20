@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/action/httpcache"
@@ -48,7 +47,7 @@ func remoteHome(t *testing.T, srv *cachetest.Server, write bool, golden string) 
 
 func flushUploads(t *testing.T, c *action.Cache) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	if err := c.FlushUploads(ctx); err != nil {
 		t.Fatal(err)

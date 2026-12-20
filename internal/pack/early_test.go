@@ -189,7 +189,7 @@ func TestEarlyRunsStopWhenTheResolveFails(t *testing.T) {
 		t.Fatalf("executions %q", got)
 	}
 	ea := j.early.actions["lib:toy:compile"]
-	if !ea.cancelled || j.stopped > 3*time.Second {
+	if !ea.cancelled || j.stopped > quick {
 		t.Fatalf("the early compile: cancelled %v, Stop took %v", ea.cancelled, j.stopped)
 	}
 	if ea := j.early.take("lib:toy:compile", ea.key); ea != nil {
@@ -235,7 +235,7 @@ func TestCancellingTheJobStopsItsEarlyRuns(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		// Cancel once the early compile runs.
-		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(hungAfter); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if b, _ := os.ReadFile(w.log); strings.Contains(string(b), "lib:toy:compile") {
 				break
 			}
@@ -247,7 +247,7 @@ func TestCancellingTheJobStopsItsEarlyRuns(t *testing.T) {
 		t.Fatalf("plan %v", j.planErr)
 	}
 	ea := j.early.actions["lib:toy:compile"]
-	if ea == nil || !ea.cancelled || j.stopped > 3*time.Second {
+	if ea == nil || !ea.cancelled || j.stopped > quick {
 		t.Fatalf("early compile %+v, Stop took %v", ea, j.stopped)
 	}
 }
@@ -401,16 +401,13 @@ func setFault(t *testing.T, f func(stage, member string)) {
 	t.Cleanup(func() { earlyFault.Store(nil) })
 }
 
-// within runs f and fails the test when it has not returned after d: a waiter left hanging.
-func within(t *testing.T, d time.Duration, f func()) {
+// within runs f and fails the test when it has not returned after hungAfter: a waiter left
+// hanging.
+func within(t *testing.T, f func()) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() { defer close(done); f() }()
-	select {
-	case <-done:
-	case <-time.After(d):
-		t.Fatalf("still waiting after %v", d)
-	}
+	waitRecv(t, done, "return of a job's plan and run")
 }
 
 // panicBinder panics binding the members in panics (each the first n times, n < 0: always) and
@@ -474,7 +471,7 @@ func TestAPanicOnAnEarlyGoroutineDropsThatMembersEarlyRun(t *testing.T) {
 				})
 			}
 			var j *earlyJob
-			within(t, 30*time.Second, func() {
+			within(t, func() {
 				j = w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib, app, other}, Bind: b}, true)
 			})
 			if fired.Load() == 0 {
@@ -498,7 +495,7 @@ func TestAPanicOnAnEarlyGoroutineDropsThatMembersEarlyRun(t *testing.T) {
 				t.Fatalf("lib bound %d times: the panicked bind is not remembered, the plan's own binds again", b.calls["lib"])
 			}
 			// Nothing is left held: a second job plans, binds and runs.
-			within(t, 30*time.Second, func() {
+			within(t, func() {
 				j = w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib, app, other}, Bind: b}, true)
 			})
 			if j.planErr != nil || !j.res.Success {
@@ -516,7 +513,7 @@ func TestABinderThatAlwaysPanicsFailsThePlan(t *testing.T) {
 	lib := w.member("lib", "toy", `{"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n"})
 	b := &panicBinder{panics: map[string]int{"lib": -1}, calls: map[string]int{}}
 	var j *earlyJob
-	within(t, 30*time.Second, func() {
+	within(t, func() {
 		j = w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib}, Bind: b}, true)
 	})
 	if j.planErr == nil || !strings.Contains(j.planErr.Error(), "toolchain binder panicked") {
@@ -534,7 +531,7 @@ func TestAnEarlyRunThatSawItsInputMoveIsNotTakenOver(t *testing.T) {
 	src := filepath.Join(lib.Dir, "src", "a.txt")
 	go func() {
 		// Once the early compile has keyed A and started, the source is B while it reads it.
-		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(hungAfter); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			if b, _ := os.ReadFile(w.log); strings.Contains(string(b), "lib:toy:compile") {
 				break
 			}
@@ -621,10 +618,7 @@ func TestEarlyRunsWorkersAreTrimmedWhenTheJobIsDone(t *testing.T) {
 			if tc.env != nil && j.planErr == nil {
 				t.Fatal("the plan did not fail")
 			}
-			deadline := time.Now().Add(5 * time.Second)
-			for log.count("toyc trimmed") == 0 && time.Now().Before(deadline) {
-				time.Sleep(10 * time.Millisecond)
-			}
+			waitUntil(t, "trim of the early runs' worker", func() bool { return log.count("toyc trimmed") > 0 })
 			if n := log.count("toyc trimmed"); n != 1 {
 				t.Fatalf("the early runs' worker was trimmed %d times, want once at once", n)
 			}

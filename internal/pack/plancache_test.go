@@ -85,13 +85,7 @@ func TestPlanCacheNoHostAfterIdleOut(t *testing.T) {
 	}
 	w.executed()
 	starts := w.m.Status()[0].Starts
-	deadline := time.Now().Add(10 * time.Second)
-	for w.m.Status()[0].Running {
-		if time.Now().After(deadline) {
-			t.Fatal("the idle host never exited")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitUntil(t, "exit of the idle host", func() bool { return !w.m.Status()[0].Running })
 	hostCalls(t, calls)
 
 	p = w.plan(lib)
@@ -276,9 +270,9 @@ func clockPast(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); !time.Now().After(st.Changed()); {
+	for deadline := time.Now().Add(hungAfter); !time.Now().After(st.Changed()); {
 		if time.Now().After(deadline) {
-			t.Fatalf("the clock did not pass %s's change time %v", path, st.Changed())
+			t.Fatalf("the clock did not pass %s's change time %v: %s", path, st.Changed(), hung("tick of the clock"))
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -313,7 +307,7 @@ func fsClockPast(t *testing.T, probeDir string, roots ...string) {
 		}
 	}
 	probe := filepath.Join(probeDir, "clock")
-	for deadline := time.Now().Add(5 * time.Second); ; {
+	for deadline := time.Now().Add(hungAfter); ; {
 		if err := os.WriteFile(probe, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +319,7 @@ func fsClockPast(t *testing.T, probeDir string, roots ...string) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the file system's clock did not pass %v", last)
+			t.Fatalf("the file system's clock did not pass %v: %s", last, hung("tick of the file system's clock"))
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -1395,13 +1389,7 @@ func TestReadMemberThroughThePlanCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	liveJSON, _ := json.Marshal(live)
-	deadline := time.Now().Add(10 * time.Second)
-	for w.m.Status()[0].Running {
-		if time.Now().After(deadline) {
-			t.Fatal("the idle host never exited")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitUntil(t, "exit of the idle host", func() bool { return !w.m.Status()[0].Running })
 	hostCalls(t, calls)
 	starts := w.m.Status()[0].Starts
 

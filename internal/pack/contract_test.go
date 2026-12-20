@@ -448,10 +448,7 @@ func TestReportTail(t *testing.T) {
 	_, _ = f.WriteString(`{"type":"test-case","result":{"test":{"container":["c"],"case":"one"},"outcome":"passed"}}` + "\n")
 	_, _ = f.WriteString(`not json` + "\n" + `{"type":"future-kind","x":1}` + "\n")
 	_, _ = f.WriteString(`{"type":"diagnostic","diagnostic":{"severity":"warning","message":"half`)
-	deadline := time.Now().Add(5 * time.Second)
-	for n() < 1 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "live case from the report", func() bool { return n() >= 1 })
 	if n() != 1 {
 		t.Fatalf("live: %v", got)
 	}
@@ -504,10 +501,7 @@ func TestWorkerRSSFromReports(t *testing.T) {
 	if r := w.run(context.Background(), w.plan(m)); !r.Success {
 		t.Fatal(statuses(r))
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for w.m.WorkerRSS() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitUntil(t, "worker resident set from its trim answer", func() bool { return w.m.WorkerRSS() != 0 })
 	if got := w.m.WorkerRSS(); got != 1<<20 {
 		t.Errorf("WorkerRSS = %d, want the toy worker's 1 MiB", got)
 	}
@@ -552,16 +546,15 @@ func TestWorkerRetiresWhenItKeepsNothing(t *testing.T) {
 		if r := w.run(context.Background(), w.plan(m)); !r.Success {
 			t.Fatal(statuses(r))
 		}
-		deadline := time.Now().Add(5 * time.Second)
-		for !answered.Load() {
-			if time.Now().After(deadline) {
-				t.Fatal("no idle trim was answered")
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		for settle := time.Now().Add(100 * time.Millisecond); time.Now().Before(settle); time.Sleep(5 * time.Millisecond) {
-			if idle, busy := w.m.Workers(); idle+busy == 0 {
-				break
+		waitUntil(t, "answer to an idle trim", answered.Load)
+		gone := func() bool { idle, busy := w.m.Workers(); return idle+busy == 0 }
+		if retire {
+			// The retiring worker ends on a reap pass after the answer; its idle-out is an hour.
+			waitUntil(t, "end of the worker that said it keeps nothing", gone)
+		} else {
+			// One that stays is still there five reap passes after the answer.
+			for settle := time.Now().Add(100 * time.Millisecond); time.Now().Before(settle) && !gone(); {
+				time.Sleep(5 * time.Millisecond)
 			}
 		}
 		idle, busy := w.m.Workers()

@@ -90,7 +90,7 @@ func TestExactAskDuringAPassWaitsForTheWorkspaceProcess(t *testing.T) {
 	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Pools = pools }),
 		withEnv("JK_TOY_GRAPH_WORKER=1", "JK_TOY_SCOPE=workspace", "JK_TOY_CONCURRENCY=1"))
 	w.member("lib", "toy", `{}`, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	gate := filepath.Join(t.TempDir(), "gate")
 	type answer struct {
@@ -108,7 +108,7 @@ func TestExactAskDuringAPassWaitsForTheWorkspaceProcess(t *testing.T) {
 		case a := <-pass:
 			t.Fatalf("the pass ended before its gate: %v", a.err)
 		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+			t.Fatal(hung("hold of the pass on its gate"))
 		case <-time.After(time.Millisecond):
 		}
 	}
@@ -123,7 +123,7 @@ func TestExactAskDuringAPassWaitsForTheWorkspaceProcess(t *testing.T) {
 			info, _ := extractDiag(t, a.r)
 			t.Fatalf("the question did not wait for the pass's process: answered %q (%v)", info, a.err)
 		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+			t.Fatal(hung("wait of the question for the pass's slot"))
 		case <-time.After(time.Millisecond):
 		}
 	}
@@ -193,7 +193,7 @@ func TestCancelledExactPassKeepsTheWorker(t *testing.T) {
 	if _, err := w.extract(ctx, "lib", "sleep"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a cancelled pass: %v", err)
 	}
-	if d := time.Since(began); d > 5*time.Second {
+	if d := time.Since(began); d > quick {
 		t.Fatalf("the cancelled pass took %v", d)
 	}
 	again, err := w.extract(context.Background(), "lib", "lib/a")
@@ -254,7 +254,7 @@ func TestExactPassAnswerPastTheLineBound(t *testing.T) {
 	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_GRAPH_WORKER=1"))
 	w.member("lib", "toy", `{}`, nil)
 	const n = 72 // fragments of 1 MiB: 72 MiB in all
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	r, err := w.extract(ctx, "lib", fmt.Sprintf("fragments:%d:1024", n))
 	if err != nil {
@@ -279,7 +279,7 @@ func TestExactPassAnswerPastTheLineBound(t *testing.T) {
 func TestExactPassMessagePastTheLineBoundFails(t *testing.T) {
 	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_GRAPH_WORKER=1"))
 	w.member("lib", "toy", `{}`, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	_, err := w.extract(ctx, "lib", "fragments:1:66560") // one fragment of 65 MiB
 	if err == nil || ctx.Err() != nil {

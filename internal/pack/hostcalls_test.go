@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
@@ -70,13 +69,8 @@ func TestCatalogWarmUpWaitsForTheJobsHostCall(t *testing.T) {
 				t.Fatalf("the warm-up began %v, want %v", fired.Load(), tc.wantWarm)
 			}
 			if tc.wantWarm {
-				select {
-				case err := <-warmed:
-					if err != nil {
-						t.Fatalf("the warm-up: %v", err)
-					}
-				case <-time.After(30 * time.Second):
-					t.Fatal("the warm-up did not end")
+				if err := waitRecv(t, warmed, "end of the warm-up"); err != nil {
+					t.Fatalf("the warm-up: %v", err)
 				}
 			}
 			cancel() // the job ends

@@ -55,13 +55,13 @@ func TestShutdownWaitsForItsTrims(t *testing.T) {
 			tc.start(m, &worker{label: "worker toy/compile", ep: ep})
 			select {
 			case <-logging:
-			case <-time.After(10 * time.Second):
+			case <-time.After(hungAfter):
 				close(release)
-				t.Fatal("the worker's answer was never logged")
+				t.Fatal(hung("log of the worker's answer"))
 			}
 			down := make(chan error, 1)
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 				defer cancel()
 				down <- m.Shutdown(ctx)
 			}()

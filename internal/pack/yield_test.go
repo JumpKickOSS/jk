@@ -69,11 +69,7 @@ func TestYieldAskedOfABusyHostTakesEffectWhenItGoesIdle(t *testing.T) {
 				defer mu.Unlock()
 				return strings.Contains(fmt.Sprint(lines), "asking ")
 			}
-			for deadline := time.Now().Add(10 * time.Second); !asked(); time.Sleep(5 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("the ledger never asked the busy host to yield")
-				}
-			}
+			waitUntil(t, "ask of the ledger that the busy host yield", asked)
 			for i, release := range releases {
 				select {
 				case <-granted:
@@ -92,8 +88,8 @@ func TestYieldAskedOfABusyHostTakesEffectWhenItGoesIdle(t *testing.T) {
 					return
 				}
 				t.Logf("granted %s after the host went idle", at.Sub(idle).Round(time.Millisecond))
-			case <-time.After(10 * time.Second):
-				t.Fatal("the lease still waits 10 s after the host asked to yield went idle (it waits for the idle-out)")
+			case <-time.After(hungAfter):
+				t.Fatal(hung("lease after the host asked to yield went idle") + " (it waits for the ten-minute idle-out)")
 			}
 			if host.Status().Running {
 				t.Error("the host asked to yield still runs")
@@ -146,13 +142,7 @@ func TestAPlanHoldsTheHostsItCalls(t *testing.T) {
 			}
 			holds.end()
 			if tc.plan {
-				deadline := time.Now().Add(10 * time.Second)
-				for host.Status().Running && time.Now().Before(deadline) {
-					time.Sleep(5 * time.Millisecond)
-				}
-				if host.Status().Running {
-					t.Error("the host asked to yield during the plan still runs after the plan ended")
-				}
+				waitUntil(t, "stop, after the plan ended, of the host asked to yield during it", func() bool { return !host.Status().Running })
 			}
 			if read(); host.Status().Inflight != 0 {
 				t.Errorf("a call after the plan ended left %d in flight", host.Status().Inflight)
@@ -197,11 +187,7 @@ func TestYieldAskedOfAStartingHostTakesEffectWhenItGoesIdle(t *testing.T) {
 				defer p.mu.Unlock()
 				return p.starting != nil
 			}
-			for deadline := time.Now().Add(10 * time.Second); !starting(); time.Sleep(time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("the host never started")
-				}
-			}
+			waitUntil(t, "start of the host", starting)
 			if tc.yield {
 				hostResident{host.current()}.Yield()
 			}
@@ -211,17 +197,17 @@ func TestYieldAskedOfAStartingHostTakesEffectWhenItGoesIdle(t *testing.T) {
 			if err := <-read; err != nil {
 				t.Fatal(err)
 			}
-			var stopped bool
-			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-				if stopped = !host.Status().Running; stopped {
-					break
-				}
-				if !tc.wantStop && time.Now().After(deadline.Add(-4500*time.Millisecond)) {
-					break // half a second still running is enough for the host not asked
+			stopped := func() bool { return !host.Status().Running }
+			if tc.wantStop {
+				waitUntil(t, "stop of the host asked to yield while it started", stopped)
+			} else {
+				// Half a second still running is enough for the host not asked.
+				for settle := time.Now().Add(500 * time.Millisecond); time.Now().Before(settle) && !stopped(); {
+					time.Sleep(5 * time.Millisecond)
 				}
 			}
-			if stopped != tc.wantStop {
-				t.Fatalf("after its first request ended the host stopped: %v, want %v", stopped, tc.wantStop)
+			if got := stopped(); got != tc.wantStop {
+				t.Fatalf("after its first request ended the host stopped: %v, want %v", got, tc.wantStop)
 			}
 		})
 	}
@@ -249,7 +235,7 @@ func TestShutdownWaitsForAHostStoppingAfterItsYield(t *testing.T) {
 		read <- err
 	}()
 	var p *hostProc
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(hungAfter); ; time.Sleep(time.Millisecond) {
 		if p = host.current(); p != nil {
 			p.mu.Lock()
 			starting := p.starting != nil
@@ -259,7 +245,7 @@ func TestShutdownWaitsForAHostStoppingAfterItsYield(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the host never started")
+			t.Fatal(hung("start of the host"))
 		}
 	}
 	hostResident{p}.Yield()
@@ -272,7 +258,7 @@ func TestShutdownWaitsForAHostStoppingAfterItsYield(t *testing.T) {
 	if host.Status().Running {
 		t.Fatal("the host asked to yield still runs after its request ended")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	if err := w.m.Shutdown(ctx); err != nil {
 		t.Fatal(err)

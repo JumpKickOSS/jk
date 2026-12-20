@@ -85,11 +85,7 @@ func TestCatalogWarmUpsOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T
 					done <- fmt.Sprintf("warm-up %d: %v", i, err)
 				}()
 			}
-			for deadline := time.Now().Add(10 * time.Second); leases.Snapshot().Queued == 0; time.Sleep(5 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("no warm-up's host waits for a lease")
-				}
-			}
+			waitUntil(t, "warm-up's host waiting for a lease", func() bool { return leases.Snapshot().Queued > 0 })
 			// Then the plans holding hosts bind: a select that reads the pack's catalog, after which
 			// the plan ends and lets go of its host.
 			for i := tc.workspaces - tc.room; i < tc.workspaces; i++ {
@@ -103,7 +99,7 @@ func TestCatalogWarmUpsOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T
 					done <- fmt.Sprintf("plan %d: %v", i, err)
 				}()
 			}
-			timeout := time.After(30 * time.Second)
+			timeout := time.After(hungAfter)
 			for range tc.workspaces {
 				select {
 				case got := <-done:
@@ -112,8 +108,8 @@ func TestCatalogWarmUpsOfManyWorkspacesUnderASmallLeaseBudgetFinish(t *testing.T
 					}
 				case <-timeout:
 					logMu.Lock()
-					t.Fatalf("the warm-ups and binds still wait after 30 s (the catalog lock held across a host start); ledger: %+v; log: %q",
-						leases.Snapshot(), lines)
+					t.Fatalf("%s (the catalog lock held across a host start); ledger: %+v; log: %q",
+						hung("end of every warm-up and bind"), leases.Snapshot(), lines)
 				}
 			}
 		})

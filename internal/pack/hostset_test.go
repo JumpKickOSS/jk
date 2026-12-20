@@ -44,10 +44,10 @@ func TestIdleHostsPastTheBoundRetireLeastRecentlyUsed(t *testing.T) {
 	}
 	waitFor := func(want [3]bool, what string) {
 		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(hungAfter)
 		for running() != want {
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: hosts running %v, want %v", what, running(), want)
+				t.Fatalf("%s: hosts running %v, want %v: %s", what, running(), want, hung("such hosts running"))
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -79,7 +79,7 @@ func TestIdleHostsPastTheBoundRetireLeastRecentlyUsed(t *testing.T) {
 	}
 
 	// A manager that shuts down leaves the set.
-	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	sctx, cancel := context.WithTimeout(ctx, hungAfter)
 	defer cancel()
 	_ = wss[0].m.Shutdown(sctx)
 	if n := len(hosts.all()); n != 2 {
@@ -164,7 +164,7 @@ func TestWorkspacesOfOneIdentityShareOneHostProcess(t *testing.T) {
 		t.Error("a fetch/get naming no workspace is not answered for the last one's")
 	}
 
-	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	sctx, cancel := context.WithTimeout(ctx, hungAfter)
 	defer cancel()
 	_ = a.m.Shutdown(sctx)
 	if !hb.Status().Running {

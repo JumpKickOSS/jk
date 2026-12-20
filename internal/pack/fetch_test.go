@@ -250,12 +250,7 @@ func TestSilentPlanSaysWhatItWaitsOn(t *testing.T) {
 				_, err := w.m.Plan(ctx, PlanRequest{Verb: "build", Members: []Member{m}, ResolveMode: protocol.ResolveLock})
 				done <- err
 			}()
-			var note string
-			select {
-			case note = <-notes:
-			case <-time.After(10 * time.Second):
-				t.Fatal("a silent deps/resolve said nothing")
-			}
+			note := waitRecv(t, notes, "note from a silent deps/resolve")
 			close(release)
 			if err := <-done; err != nil {
 				t.Fatal(err)

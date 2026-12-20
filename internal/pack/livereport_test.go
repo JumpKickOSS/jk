@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/protocol"
@@ -36,10 +35,7 @@ func TestWorkerFileReportIsReadWhileItRuns(t *testing.T) {
 	lib := w.member("lib", "toy", `{"liveTests":"pass a/one\npass a/two\npass b/three"}`, map[string]string{"src/a.txt": "pub fn a\n"})
 	done := make(chan bool, 1)
 	go func() { done <- w.run(context.Background(), w.plan(lib)).Success }()
-	deadline := time.Now().Add(20 * time.Second)
-	for len(w.caseNames()) < 3 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "three cases read while the worker runs", func() bool { return len(w.caseNames()) >= 3 })
 	select {
 	case <-done:
 		t.Fatal("the action ended before it was let go")

@@ -111,7 +111,7 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 // background logs through t, and its hosts run from t's directories.
 func shutDownAtEnd(t *testing.T, m func() *Manager) {
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 		defer cancel()
 		_ = m().Shutdown(ctx)
 	})

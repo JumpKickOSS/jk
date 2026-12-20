@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
@@ -146,7 +145,7 @@ func TestReplayPackDescribePlan(t *testing.T) {
 	if err := m.RegisterInProcess(InProcess{Pack: "java", Host: script(t, lines, "pack", nil)}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	h, _ := m.Host("java")
 	desc, err := h.Describe(ctx)
@@ -195,7 +194,7 @@ func TestReplayPackDescribePlan(t *testing.T) {
 func TestReplayWorkerExecute(t *testing.T) {
 	lines := transcript(t, "worker-execute")
 	read := make(chan int, len(lines))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	w, err := dialWorker(ctx, peerSpec{label: "worker java/javac", serve: script(t, lines, "worker", read)},
 		protocol.WorkerHelloParams{JkdVersion: "9.9.9", Pool: "javac", MemoryBudgetBytes: 805306368, Concurrency: 4, Offline: true},

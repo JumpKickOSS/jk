@@ -86,13 +86,17 @@ func TestWorkersWaitingForTheirExecutionsChildrenUnderASmallBudgetFinish(t *test
 				case tc.together:
 					select {
 					case <-both:
-					case <-time.After(10 * time.Second):
+					case <-time.After(hungAfter):
+						t.Error(hung("second worker lease"))
 					}
 				case n == 1:
 					// The other workspace's worker start waits for room this worker holds.
 					go run(1)
-					for deadline := time.Now().Add(10 * time.Second); leases.Queued() == 0 && time.Now().Before(deadline); {
-						time.Sleep(5 * time.Millisecond)
+					for deadline := time.Now().Add(hungAfter); leases.Queued() == 0; time.Sleep(5 * time.Millisecond) {
+						if time.Now().After(deadline) {
+							t.Error(hung("lease waiting for the room this worker holds"))
+							break
+						}
 					}
 				}
 			}
@@ -101,7 +105,7 @@ func TestWorkersWaitingForTheirExecutionsChildrenUnderASmallBudgetFinish(t *test
 			if tc.together {
 				go run(1)
 			}
-			timeout := time.After(30 * time.Second)
+			timeout := time.After(hungAfter)
 			for range 2 {
 				select {
 				case got := <-done:
@@ -110,8 +114,8 @@ func TestWorkersWaitingForTheirExecutionsChildrenUnderASmallBudgetFinish(t *test
 					}
 				case <-timeout:
 					logMu.Lock()
-					t.Fatalf("the workspaces' builds still wait after 30 s, each execution's processes behind room only it frees; ledger: %+v; log: %q",
-						leases.Snapshot(), lines)
+					t.Fatalf("%s, each execution's processes behind room only it frees; ledger: %+v; log: %q",
+						hung("end of the workspaces' builds"), leases.Snapshot(), lines)
 				}
 			}
 		})

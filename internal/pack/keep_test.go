@@ -32,7 +32,7 @@ func keptWS(t *testing.T, decl string, opts ...wsOpt) (*ws, string) {
 // registered from the descriptor on disk as it is. meanwhile runs while no daemon runs.
 func (w *ws) restart(meanwhile ...func()) {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	if err := w.m.Shutdown(ctx); err != nil {
 		w.t.Fatal(err)

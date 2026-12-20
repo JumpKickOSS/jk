@@ -345,24 +345,15 @@ func TestCancelMidAction(t *testing.T) {
 				r, _ := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: sink}, nil, sched.FailFast)
 				done <- r
 			}()
-			select {
-			case <-sleeping:
-			case <-time.After(20 * time.Second):
-				t.Fatal("the action never started sleeping")
-			}
+			waitRecv(t, sleeping, "start of the action's sleep")
 			start := time.Now()
 			cancel()
-			var r *sched.Result
-			select {
-			case r = <-done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("the run did not end after cancel")
-			}
+			r := waitRecv(t, done, "end of the run after cancel")
 			if !r.Cancelled || r.Nodes["lib:toy:compile"].Status != sched.CancelledStatus {
 				t.Fatalf("result %+v", r)
 			}
-			if d := time.Since(start); d > 5*time.Second {
-				t.Fatalf("cancel took %s", d)
+			if d := time.Since(start); d > quick {
+				t.Fatalf("cancel took %s%s", d, loadNote())
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -420,20 +411,14 @@ func TestHostIdleExitAndDrain(t *testing.T) {
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
 		t.Fatal("run failed")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for w.m.Status()[0].Running {
-		if time.Now().After(deadline) {
-			t.Fatal("idle host never exited")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitUntil(t, "exit of the idle host", func() bool { return !w.m.Status()[0].Running })
 	if st := w.m.Status()[0]; st.LastGone != "" {
 		t.Fatalf("an idle stop is not a crash: %+v", st)
 	}
 	if idle, _ := w.m.Workers(); idle != 1 {
 		t.Fatalf("the warm worker outlives an idle host: idle %d", idle)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	if err := w.m.Shutdown(ctx); err != nil {
 		t.Fatal(err)
@@ -799,10 +784,7 @@ func TestAnIdleWorkerIsTrimmedOncePerIdleSpell(t *testing.T) {
 	count := func() int { mu.Lock(); defer mu.Unlock(); return trims }
 	waitFor := func(n int) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for count() < n && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-		}
+		waitUntil(t, fmt.Sprintf("trim %d", n), func() bool { return count() >= n })
 		time.Sleep(150 * time.Millisecond) // and no second one for the same spell: three more trim waits
 		if got := count(); got != n {
 			t.Fatalf("%d trims, want %d", got, n)
@@ -911,10 +893,7 @@ func TestChildBytesAreLeasedForTheExecutionNotTheWorker(t *testing.T) {
 	done := make(chan bool)
 	go func() { done <- w.run(context.Background(), p).Success }()
 	charged := func() int64 { return w.m.cfg.Leases.Snapshot().Charged }
-	deadline := time.Now().Add(10 * time.Second)
-	for charged() < 1<<30 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "charge of 1 GiB on the ledger", func() bool { return charged() >= 1<<30 })
 	if got := charged(); got < 1<<30 || got > 1<<30+256<<20 {
 		t.Fatalf("while it runs the ledger charges %s, want the children's 1 GiB and a small worker", proc.FormatBytes(got))
 	}
@@ -950,10 +929,7 @@ func TestChildReserveAndALadderEndRemembered(t *testing.T) {
 	done := make(chan bool)
 	go func() { done <- w.run(context.Background(), p).Success }()
 	charged := func() int64 { return w.m.cfg.Leases.Snapshot().Charged }
-	deadline := time.Now().Add(10 * time.Second)
-	for charged() < 256<<20 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "charge of 256 MiB on the ledger", func() bool { return charged() >= 256<<20 })
 	if c := charged(); c < 256<<20 || c >= 1<<30 {
 		t.Fatalf("while it runs the ledger charges %s, want the children's expected 256 MiB and a small worker, not their 1 GiB ceiling", proc.FormatBytes(c))
 	}
@@ -1092,10 +1068,7 @@ func TestWorkerLeaseGrantsUnderTheExecution(t *testing.T) {
 	done := make(chan *sched.Result)
 	go func() { done <- w.run(context.Background(), p) }()
 	charged := func() int64 { return w.m.cfg.Leases.Snapshot().Charged }
-	deadline := time.Now().Add(10 * time.Second)
-	for charged() < 1<<30 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "charge of 1 GiB on the ledger", func() bool { return charged() >= 1<<30 })
 	if got := charged(); got < 1<<30 || got > 1<<30+256<<20 {
 		t.Fatalf("while the grant is held the ledger charges %s, want the 1 GiB asked for and a small worker", proc.FormatBytes(got))
 	}
@@ -1211,10 +1184,7 @@ func TestPoolWithNothingLeftIsTrimmedAfterTheRun(t *testing.T) {
 	if r := w.run(context.Background(), second); !r.Success {
 		t.Fatalf("second run: %v", statuses(r))
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for trimmed() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "trim of the pool's worker", func() bool { return trimmed() > 0 })
 	time.Sleep(RunTrimWait + 200*time.Millisecond) // the first run's trim, had it not been skipped
 	if n := trimmed(); n != 1 {
 		t.Fatalf("the pool's worker was trimmed %d times after two runs a moment apart, want once, after the second (the idle wait is an hour)", n)
@@ -1259,10 +1229,7 @@ func TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds(t *testing.T) {
 		}
 		return n
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for trimmed() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "trim of the pool's worker", func() bool { return trimmed() > 0 })
 	if n := trimmed(); n != 1 {
 		t.Fatalf("the pool's worker was trimmed %d times after a run that skipped its later actions, want once, RunTrimWait after it (the idle wait is an hour)", n)
 	}
@@ -1294,13 +1261,7 @@ func TestHeldHostDoesNotIdleOut(t *testing.T) {
 	}
 	release()
 	release() // a second release does nothing
-	deadline := time.Now().Add(10 * time.Second)
-	for w.m.Status()[0].Running {
-		if time.Now().After(deadline) {
-			t.Fatal("the released host never idled out")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitUntil(t, "idle-out of the released host", func() bool { return !w.m.Status()[0].Running })
 	if st := w.m.Status()[0]; st.Inflight != 0 {
 		t.Fatalf("released twice, counted once: %+v", st)
 	}

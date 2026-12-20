@@ -37,8 +37,8 @@ func TestEndpointStopDoesNotWaitOnItsConnection(t *testing.T) {
 			go func() { tc.stop(ep); close(stopped) }()
 			select {
 			case <-stopped:
-			case <-time.After(30 * time.Second):
-				t.Fatal("the stop waited on closing the peer's stdin, which waits on the peer")
+			case <-time.After(quick):
+				t.Fatal("the stop waited on closing the peer's stdin, which waits on the peer" + loadNote())
 			}
 			select {
 			case <-gone:
