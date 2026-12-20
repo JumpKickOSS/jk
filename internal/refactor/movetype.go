@@ -110,7 +110,7 @@ func (e *Engine) moveType(ctx context.Context, r tools.RefactorRequest, v graphs
 				return proof{fail: e.buildFailure(ctx, run, "the move")}, nil
 			}
 			failed = nil
-			return proof{ok: true, checked: e.buildPassed(run, " of "+strings.Join(orRootAll(ms), ", "))}, nil
+			return proof{ok: true, checked: e.buildPassed(ctx, r, run, " of "+strings.Join(orRootAll(ms), ", "))}, nil
 		}})
 	if err != nil {
 		var ref *refusal

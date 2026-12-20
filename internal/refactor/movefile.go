@@ -140,7 +140,7 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 				return proof{fail: e.buildFailure(ctx, run, "the move")}, nil
 			}
 			failed = nil
-			return proof{ok: true, checked: e.buildPassed(run, " of "+orRoot(own.Member))}, nil
+			return proof{ok: true, checked: e.buildPassed(ctx, r, run, " of "+orRoot(own.Member))}, nil
 		}})
 	if err != nil {
 		var ref *refusal
@@ -159,6 +159,15 @@ func (e *Engine) renameFile(ctx context.Context, r tools.RefactorRequest) (strin
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
 	body := moveSummary(from, to, into, isDir, edits, moves, out.edited)
+	if !isDir {
+		es := out.edits[from]
+		if es == nil {
+			es = out.edits[to]
+		}
+		if line := movedFileLine(root, from, to, es, out.edited); line != "" {
+			body = append(body, line)
+		}
+	}
 	if err := e.pend(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now(), Anchor: !build}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
@@ -485,6 +494,67 @@ func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, mov
 		head = fmt.Sprintf("%s: %d edit%s in %d file%s.", what, n, plural(n), len(edits), plural(len(edits)))
 	}
 	return append([]string{head}, edited...)
+}
+
+// movedShown is the most edited lines of a moved file movedFileLine quotes, and leftShown the most
+// files it names that stayed at the old place.
+const (
+	movedShown = 2
+	leftShown  = 5
+)
+
+// movedFileLine says, in one line, what a moved file's own edited lines now read (es, its edits,
+// by its old path: the pack's, such as the clause naming its package) where the answer's list of
+// edited lines (edited) does not show them, and which files stayed in its old directory, when any
+// did: what agents ran head and ls for after every move on the agent bench, though the move knew
+// both. "" when neither applies.
+func movedFileLine(root, from, to string, es []Edit, edited []string) string {
+	var parts []string
+	shown := slices.ContainsFunc(edited, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), to+":") })
+	if ls := changedLines(es); len(ls) > 0 && !shown {
+		if src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(to))); err == nil {
+			text := strings.Split(string(src), "\n")
+			var lines []string
+			for _, l := range ls {
+				if l >= 1 && l <= len(text) && strings.TrimSpace(text[l-1]) != "" {
+					lines = append(lines, fmt.Sprintf(":%d `%s`", l, clip(strings.TrimSpace(text[l-1]), shownClip)))
+				}
+			}
+			if len(lines) > 0 {
+				more := ""
+				if len(lines) > movedShown {
+					more = fmt.Sprintf(" (and %d more edited line%s)", len(lines)-movedShown, plural(len(lines)-movedShown))
+					lines = lines[:movedShown]
+				}
+				parts = append(parts, to+strings.Replace(strings.Join(lines, ", "), " `", " now reads `", 1)+more)
+			}
+		}
+	}
+	dir := path.Dir(from)
+	if ents, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir))); err == nil && dir != path.Dir(to) {
+		var left []string
+		for _, e := range ents {
+			if !e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+				left = append(left, e.Name())
+			}
+		}
+		if len(left) > 0 {
+			where := dir + "/"
+			if dir == "." {
+				where = "the workspace root"
+			}
+			more := ""
+			if len(left) > leftShown {
+				more = fmt.Sprintf(" and %d more", len(left)-leftShown)
+				left = left[:leftShown]
+			}
+			parts = append(parts, fmt.Sprintf("%s still holds %s%s", where, strings.Join(left, ", "), more))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "; ") + "."
 }
 
 // mentionLines lists the mentions of the old path a move did not edit, saying what they are: text

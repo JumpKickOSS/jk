@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -315,8 +316,10 @@ func TestWideChangeRecordNamesEveryFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Each changed line as it now reads, as its heading says (agents read it in place of
+			// the files).
 			for f := range edits {
-				if !strings.Contains(string(b), "\n"+f+":1\n") {
+				if !strings.Contains(string(b), "\n"+f+":1  value();\n") {
 					t.Errorf("the record lacks %s:\n%s", f, b)
 				}
 			}
@@ -328,7 +331,7 @@ func TestWideChangeRecordNamesEveryFile(t *testing.T) {
 // call that wrote it; where none can be written (no state directory, or one that cannot be
 // written), the answer keeps the cut lines whole. A directory keeps the newest 20.
 func TestAnswerRecord(t *testing.T) {
-	cut := []string{"Edited, each file with its changed lines as it now reads:", "src/a.ts:1", "src/b.ts:2,3"}
+	cut := []string{"Edited, each file with its changed lines as it now reads:", "src/a.ts:1  value();", "src/b.ts:2  value();", "src/b.ts:3  value();"}
 	req := tools.RefactorRequest{Op: "rename", Address: "Col.read", To: "value"}
 	at := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
@@ -439,7 +442,9 @@ func TestAnswerRecord(t *testing.T) {
 }
 
 // A proof's answer names the check steps of its packs that its build did not run, so "did vet
-// run?" has its answer; nothing when they ran, or for another pack's.
+// run?" has its answer; nothing when they ran, or for another pack's. Asked to check, the proof
+// runs them after its build (a check job over the same members, the other check kinds skipped)
+// and says they were included; their findings, which may predate the change, never fail it.
 func TestNotChecked(t *testing.T) {
 	steps := func(dir string) map[string]string {
 		if dir == "/off" { // a workspace that turned its check steps off ([a] vet = false)
@@ -447,26 +452,87 @@ func TestNotChecked(t *testing.T) {
 		}
 		return map[string]string{"a:vet": "vet", "b:format": "format", "b:guard": "guards"}
 	}
+	kinds := func() []string { return []string{"a:vet", "a:lint", "b:format", "b:guard", "b:audit"} }
 	for _, tc := range []struct {
 		name  string
 		steps func(string) map[string]string
 		ws    string
 		ran   []string
+		check bool
+		job   *tools.Run // the check job's record; nil: none expected
+		diags string
 		want  string
 	}{
-		{"its pack's check step did not run", steps, "/w", []string{"a:build", "a:test"}, "; check steps not run: vet"},
-		{"it ran", steps, "/w", []string{"a:build", "a:vet"}, ""},
-		{"two packs", steps, "/w", []string{"a:build", "b:compile", "b:guard"}, "; check steps not run: format, vet"},
-		{"the workspace turned it off", steps, "/off", []string{"a:build", "a:test"}, ""},
-		{"no steps known", steps, "/w", nil, ""},
-		{"no descriptors", nil, "/w", []string{"a:build"}, ""},
+		{"its pack's check step did not run", steps, "/w", []string{"a:build", "a:test"}, false, nil, "", "; check steps not run: vet"},
+		{"it ran", steps, "/w", []string{"a:build", "a:vet"}, false, nil, "", ""},
+		{"two packs", steps, "/w", []string{"a:build", "b:compile", "b:guard"}, false, nil, "", "; check steps not run: format, vet"},
+		{"the workspace turned it off", steps, "/off", []string{"a:build", "a:test"}, false, nil, "", ""},
+		{"no steps known", steps, "/w", nil, false, nil, "", ""},
+		{"no descriptors", nil, "/w", []string{"a:build"}, false, nil, "", ""},
+		{"asked to check: run after the build, and said", steps, "/w", []string{"a:build", "a:test"}, true,
+			&tools.Run{BuildNumber: 4, Status: "succeeded", Ran: []string{"a:build", "a:vet"}}, "0 diagnostics\n", ", vet included"},
+		{"asked to check, with findings: said, not failed", steps, "/w", []string{"a:build"}, true,
+			&tools.Run{BuildNumber: 4, Status: "succeeded", Ran: []string{"a:vet"}}, "W a.go:3:1 unreachable code\n", ", vet included (build #4 has findings, which may predate the change)"},
+		{"asked to check, the check did not pass: said with its verdict", steps, "/w", []string{"a:build"}, true,
+			&tools.Run{BuildNumber: 4, Status: "failed", Ran: []string{"a:vet"}}, "", "; vet did not pass (build #4), which may predate the change: FAIL check app · 1 error · 0.4s"},
+		{"asked to check, a step the check did not run is still named", steps, "/w", []string{"a:build", "b:compile"}, true,
+			&tools.Run{BuildNumber: 4, Status: "succeeded", Ran: []string{"a:vet", "b:format"}}, "0 diagnostics\n", ", format, vet included; check steps not run: guards"},
+		{"asked, nothing missed: no check job", steps, "/w", []string{"a:build", "a:vet"}, true, nil, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := New(Config{CheckSteps: tc.steps})
+			jobs := &checkJobs{t: t, run: tc.job}
+			e := New(Config{CheckSteps: tc.steps, CheckKinds: kinds, Jobs: jobs, Journal: checkJournal{run: tc.job, diags: tc.diags}})
+			e.proved = map[int64][]string{3: {"app"}}
+			r := tools.RefactorRequest{Dir: "/w", Check: tc.check}
 			// Every proof words its build so (buildPassed): rename, move, a file's and a type's.
-			if got, want := e.buildPassed(tools.Run{Workspace: tc.ws, BuildNumber: 3, Ran: tc.ran}, " of app"), "build #3 of app passed"+tc.want; got != want {
+			if got, want := e.buildPassed(context.Background(), r, tools.Run{Workspace: tc.ws, BuildNumber: 3, Ran: tc.ran}, " of app"), "build #3 of app passed"+tc.want; got != want {
 				t.Errorf("got %q, want %q", got, want)
+			}
+			if (tc.job != nil) != (jobs.spec != nil) {
+				t.Fatalf("check job %+v, want one: %v", jobs.spec, tc.job != nil)
+			}
+			if jobs.spec != nil {
+				if jobs.spec.Kind != "check" || !slices.Equal(jobs.spec.Members, []string{"app"}) || !jobs.spec.MembersOnly ||
+					slices.ContainsFunc(jobs.spec.SkipKinds, func(k string) bool { return k == "a:vet" }) || !slices.Contains(jobs.spec.SkipKinds, "b:audit") {
+					t.Errorf("check job %+v", *jobs.spec)
+				}
 			}
 		})
 	}
+}
+
+// checkJobs records the one job a proof's check steps submit.
+type checkJobs struct {
+	tools.Jobs
+	t    *testing.T
+	run  *tools.Run
+	spec *tools.JobSpec
+}
+
+func (j *checkJobs) Submit(_ context.Context, spec tools.JobSpec) (int64, error) {
+	if j.spec != nil {
+		j.t.Errorf("a second job: %+v", spec)
+	}
+	j.spec = &spec
+	return 9, nil
+}
+func (j *checkJobs) Wait(context.Context, int64) error { return nil }
+
+type checkJournal struct {
+	tools.Journal
+	run   *tools.Run
+	diags string
+}
+
+func (j checkJournal) FindJob(context.Context, int64) (tools.Run, bool, error) {
+	if j.run == nil {
+		return tools.Run{}, false, nil
+	}
+	return *j.run, true, nil
+}
+func (j checkJournal) Diagnostics(context.Context, tools.Run, string, int) (string, error) {
+	return j.diags, nil
+}
+func (j checkJournal) Verdict(context.Context, tools.Run) (string, error) {
+	return "FAIL check app · 1 error · 0.4s\nE a.go:1:1 vet: bad\n", nil
 }

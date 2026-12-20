@@ -46,6 +46,9 @@ type Config struct {
 	// may skip (the packs' checkDefault kinds the workspace has not turned off), each with its
 	// label: a proof's answer names those of its packs its build did not run (notChecked).
 	CheckSteps func(dir string) map[string]string
+	// CheckKinds are every step kind of the check stage (from the packs' descriptors): a proof's
+	// run of the check steps above skips the others.
+	CheckKinds func() []string
 	Logger     *slog.Logger
 	// NoBuild, when set, reports whether a workspace file is one a passing compile of the tests
 	// left without facts (no build compiles it): it does not keep the facts from being fresh.
@@ -68,6 +71,9 @@ type Engine struct {
 	// rec is what the answer of the refactoring in flight cut (under mu), written to its record
 	// file once the answer is made.
 	rec *record
+	// proved is, by build number, the members each build of the refactoring in flight built (nil:
+	// every one), for the check steps its proof runs after it (checks).
+	proved map[int64][]string
 }
 
 // keep records a write of the refactoring in flight.
@@ -96,8 +102,8 @@ func (e *Engine) Refactor(ctx context.Context, r tools.RefactorRequest) (tools.R
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.wrote, e.listed, e.rec = nil, nil, &record{}
-	defer func() { e.wrote, e.listed, e.rec = nil, nil, nil }()
+	e.wrote, e.listed, e.rec, e.proved = nil, nil, &record{}, map[int64][]string{}
+	defer func() { e.wrote, e.listed, e.rec, e.proved = nil, nil, nil, nil }()
 	// The graph passes it waits for and the proofs the packs give run in the caller's environment,
 	// as its check build and test run do (r.Env): the agent's, the one its build() ran in.
 	ctx = graphsvc.WithEnv(ctx, r.Env)
@@ -238,7 +244,11 @@ func (e *Engine) build(ctx context.Context, r tools.RefactorRequest, members []s
 	if e.cfg.TestKinds != nil {
 		skip = e.cfg.TestKinds()
 	}
-	return e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, MembersOnly: len(members) > 0, Session: r.Session, Goal: r.Goal, Env: r.Env})
+	run, err := e.job(ctx, tools.JobSpec{Kind: "build", Dir: r.Dir, Members: members, SkipKinds: skip, MembersOnly: len(members) > 0, Session: r.Session, Goal: r.Goal, Env: r.Env})
+	if err == nil && e.proved != nil {
+		e.proved[run.BuildNumber] = members
+	}
+	return run, err
 }
 
 func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error) {
@@ -554,20 +564,19 @@ func (e *Engine) stateDir(root string) string {
 
 func since(t time.Time) string { return time.Since(t).Round(100 * time.Millisecond).String() }
 
-// buildPassed is a proof's "build #N<scope> passed", with the check steps its packs' check plans
-// by default that the build did not run (notChecked): every refactoring's proof words it so.
-func (e *Engine) buildPassed(run tools.Run, scope string) string {
-	return fmt.Sprintf("build #%d%s passed%s", run.BuildNumber, scope, e.notChecked(run))
+// buildPassed is a proof's "build #N<scope> passed", with what of the check steps its packs'
+// check plans by default the proof ran or did not (checks): every refactoring's proof words it so.
+func (e *Engine) buildPassed(ctx context.Context, r tools.RefactorRequest, run tools.Run, scope string) string {
+	return fmt.Sprintf("build #%d%s passed%s", run.BuildNumber, scope, e.checks(ctx, r, run))
 }
 
-// notChecked says which check steps of the packs run's build used did not run, as a proof's
-// answer follows its "build #N passed" with it: "; check steps not run: vet". A build of the
-// build verb compiles without them unless the project turns them on, so an answer saying only
-// "passed" left agents asking whether a check ran (on the agent bench, 4 of 5 Go moves ran it
-// after, tk-measure 2026-12-19). "" when every one ran, or none is known.
-func (e *Engine) notChecked(run tools.Run) string {
+// missedChecks is the check steps of the packs run's build used that it did not run, by kind with
+// its label: those the workspace's full check plans by default (Config.CheckSteps). A build of the
+// build verb compiles without them unless the project turns them on (the whole go vet beside a
+// build cost a large Go module 1.7x the build's wall), so a proof's build skips them too.
+func (e *Engine) missedChecks(run tools.Run) map[string]string {
 	if e.cfg.CheckSteps == nil || len(run.Ran) == 0 {
-		return ""
+		return nil
 	}
 	packs := map[string]bool{}
 	for _, k := range run.Ran {
@@ -575,16 +584,89 @@ func (e *Engine) notChecked(run tools.Run) string {
 			packs[ns] = true
 		}
 	}
-	var labels []string
+	out := map[string]string{}
 	for kind, label := range e.cfg.CheckSteps(run.Workspace) {
-		ns, _, ok := strings.Cut(kind, ":")
-		if ok && packs[ns] && !slices.Contains(run.Ran, kind) && !slices.Contains(labels, label) {
+		if ns, _, ok := strings.Cut(kind, ":"); ok && packs[ns] && !slices.Contains(run.Ran, kind) {
+			out[kind] = label
+		}
+	}
+	return out
+}
+
+// checks follows a proof's "build #N passed" with the check steps its packs' check plans by
+// default that the build did not run (missedChecks). Asked to check (r.Check), the proof runs
+// them, after the build, as a job of the check verb over the same members with every other check
+// kind skipped: the static checks a pack declares the default of its check (vet), never tests,
+// which check runs on their own, nor the checks a project opts into (format, guards, audits).
+// Their findings are warnings that may predate the change: they never fail the proof, and the
+// answer says there are some, with the run that holds them; a check run that does not pass is
+// said with its verdict's first line, and is no proof the change is wrong either. Not asked, or
+// for a step that still did not run, the answer names them: "; check steps not run: vet". An
+// answer saying only "passed" left agents asking whether a check ran (on the agent bench, 4 of 5
+// Go moves ran go vet after, and 5 of 5 did when check=true still left it out). "" when every
+// one ran, or none is known.
+func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.Run) string {
+	missed := e.missedChecks(run)
+	if len(missed) == 0 {
+		return ""
+	}
+	var said string
+	if r.Check && ctx.Err() == nil {
+		kinds := make([]string, 0, len(missed))
+		for k := range missed {
+			kinds = append(kinds, k)
+		}
+		var skip []string
+		if e.cfg.CheckKinds != nil {
+			skip = slices.DeleteFunc(slices.Clone(e.cfg.CheckKinds()), func(k string) bool { return missed[k] != "" })
+		}
+		members := e.proved[run.BuildNumber]
+		cr, err := e.job(ctx, tools.JobSpec{Kind: "check", Dir: r.Dir, Members: members, MembersOnly: len(members) > 0, SkipKinds: skip,
+			Session: r.Session, Goal: r.Goal, Env: r.Env})
+		if err != nil {
+			e.log.Info("refactor: the proof's check steps did not run", "err", err)
+		} else {
+			var ran []string
+			for _, k := range kinds {
+				if slices.Contains(cr.Ran, k) {
+					ran = append(ran, missed[k])
+					delete(missed, k)
+				}
+			}
+			slices.Sort(ran)
+			ran = slices.Compact(ran)
+			switch {
+			case len(ran) == 0:
+			case !cr.Success():
+				said = fmt.Sprintf("; %s did not pass (build #%d), which may predate the change: %s", strings.Join(ran, ", "), cr.BuildNumber, firstLine(e.failText(ctx, cr)))
+			case e.hasFindings(ctx, cr):
+				said = fmt.Sprintf(", %s included (build #%d has findings, which may predate the change)", strings.Join(ran, ", "), cr.BuildNumber)
+			default:
+				said = fmt.Sprintf(", %s included", strings.Join(ran, ", "))
+			}
+		}
+	}
+	var labels []string
+	for _, label := range missed {
+		if !slices.Contains(labels, label) {
 			labels = append(labels, label)
 		}
 	}
 	if len(labels) == 0 {
-		return ""
+		return said
 	}
 	slices.Sort(labels)
-	return "; check steps not run: " + strings.Join(labels, ", ")
+	return said + "; check steps not run: " + strings.Join(labels, ", ")
+}
+
+// hasFindings reports whether run's record holds a problem (a check's warnings among them).
+func (e *Engine) hasFindings(ctx context.Context, run tools.Run) bool {
+	d, err := e.cfg.Journal.Diagnostics(ctx, run, "", 1)
+	return err == nil && strings.TrimSpace(d) != "" && !strings.HasPrefix(d, "0 diagnostics")
+}
+
+// firstLine is s's first line.
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(s, "\n")
+	return strings.TrimSpace(l)
 }

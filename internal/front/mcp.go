@@ -63,13 +63,14 @@ func (f *Front) mcpBackends() tools.Backends {
 		}
 	}
 	if f.graphs != nil && f.cfg.Pipeline != nil {
-		var testKinds func() []string
+		var testKinds, checkKinds func() []string
 		if sk, ok := f.cfg.Pipeline.(interface{ StageKinds(string) []string }); ok {
 			testKinds = func() []string { return sk.StageKinds("test") }
+			checkKinds = func() []string { return sk.StageKinds("check") }
 		}
 		checkSteps := checkStepsOf(f.cfg.Pipeline)
 		b.Signatures = f.signaturesAt
-		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, CheckSteps: checkSteps, Logger: f.log, NoBuild: f.graphs.tests.noBuild,
+		b.Refactor = refactor.New(refactor.Config{Graphs: f.graphs.svc, Jobs: m, Journal: m, StateDir: f.cfg.StateDir, TestKinds: testKinds, CheckSteps: checkSteps, CheckKinds: checkKinds, Logger: f.log, NoBuild: f.graphs.tests.noBuild,
 			TestDeadline: f.cfg.Settings.Agent.CheckLimit})
 	}
 	return b

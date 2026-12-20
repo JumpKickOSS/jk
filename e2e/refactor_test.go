@@ -346,6 +346,11 @@ func goMoveFile(t *testing.T, e *env) {
 	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/twice.go to calc/more/twice.go") || !strings.Contains(r.stdout, "cmd/tiny/main.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
 		t.Fatalf("move to another package: %s", r)
 	}
+	// The answer says what the moved file's edited lines now read and what stayed behind: the
+	// agents ran head and ls for these after every move.
+	if !strings.Contains(r.stdout, "calc/more/twice.go:1  package more") || !strings.Contains(r.stdout, "\ncalc/ still holds arith.go, calc_test.go.\n") {
+		t.Errorf("the move does not say what the file now reads and what stayed: %s", r)
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "calc", "more", "twice.go")); err != nil || !strings.Contains(string(b), "package more") || !strings.Contains(string(b), "return calc.Add(n, n)") {
 		t.Fatalf("calc/more/twice.go: %v\n%s", err, b)
 	}
@@ -369,8 +374,11 @@ func goMoveFile(t *testing.T, e *env) {
 	if _, err := os.Stat(filepath.Join(dir, "calc", "more", "twice.go")); err != nil {
 		t.Fatalf("a refused move moved the file: %v", err)
 	}
-	r = e.jk(dir, "code", "rename", "file:calc/more/twice.go", "example.com/tiny/stock")
-	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/more/twice.go into package example.com/tiny/stock: stock/twice.go") || !strings.Contains(r.stdout, "Checked by JumpKick: build #") {
+	// Asked to check, the proof runs the pack's default check steps after its build (vet), and
+	// says so: agents ran go vet after every move whose answer said it had not run.
+	r = e.jk(dir, "code", "rename", "file:calc/more/twice.go", "example.com/tiny/stock", "--check")
+	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/more/twice.go into package example.com/tiny/stock: stock/twice.go") ||
+		!regexp.MustCompile(`Checked by JumpKick: build #\d+ of the workspace root passed, vet included`).MatchString(r.stdout) || strings.Contains(r.stdout, "check steps not run") {
 		t.Fatalf("move to an import path: %s", r)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "stock", "twice.go")); err != nil || !strings.Contains(string(b), "package stock") {

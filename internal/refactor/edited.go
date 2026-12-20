@@ -26,10 +26,11 @@ const shownClip = 120
 // each changed line as it now reads ("  path:line  text", the path a moved file's new one) when
 // they fit in shownBudget, else each file with its changed lines' numbers ("  path:3,7,12"), those
 // of a directory on one line ("  dir/ a.go:3 b.go:7,9") when that fits; past it, a screenful,
-// the edited files and lines counted by directory (countedLines), and full is every file with its
-// numbers, one a line, for the record the answer names (record): no agent on the agent bench used
-// the 5 to 7 KB list of a 90- or 130-file change (tk-measure, 2026-12-19), and every fact stays
-// one read away. full is nil when nothing was cut. A line is numbered as the file now reads; a
+// the edited files and lines counted by directory (countedLines), and full is every changed line
+// as it now reads ("path:line  text"), for the record the answer names (record): no agent on the
+// agent bench used the 5 to 7 KB list of a 90- or 130-file change (tk-measure, 2026-12-19), and
+// every fact stays one read away, the lines themselves included (agents ran head on a moved file
+// to see what its edited lines read). full is nil when nothing was cut. A line is numbered as the file now reads; a
 // file that cannot be read, or no root, lists numbers.
 func editedLines(root string, edits map[string][]Edit, moves []Move) (lines, full []string) {
 	moved := map[string]string{}
@@ -42,23 +43,10 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) (lines, ful
 	}
 	var files []file
 	for p, es := range edits {
-		es = slices.Clone(es)
-		sortEdits(es)
-		var ls []int
-		delta := 0
-		for _, e := range es {
-			start := e.Span.Start.Line + delta
-			nl := strings.Count(e.New, "\n")
-			for l := start; l <= start+nl; l++ {
-				ls = append(ls, l)
-			}
-			delta += nl - (e.Span.End.Line - e.Span.Start.Line)
-		}
-		slices.Sort(ls)
 		if to, ok := moved[p]; ok {
 			p = to
 		}
-		files = append(files, file{p, slices.Compact(ls)})
+		files = append(files, file{p, changedLines(es)})
 	}
 	slices.SortFunc(files, func(a, b file) int { return strings.Compare(a.path, b.path) })
 
@@ -77,10 +65,6 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) (lines, ful
 		numbers = append(numbers, s)
 	}
 	if size > shownBudget {
-		full = make([]string, len(files))
-		for i, f := range files {
-			full[i] = f.path + ":" + at(f)
-		}
 		numbers = numbers[:0]
 		var dir string
 		for _, f := range files {
@@ -99,10 +83,10 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) (lines, ful
 			var counted []countedFile
 			for _, f := range files {
 				counted = append(counted, countedFile{f.path, len(f.lines)})
+				full = append(full, fileLines(root, f.path, f.lines, at(f))...)
 			}
 			return countedLines(counted), full
 		}
-		full = nil
 	}
 	if root == "" {
 		return numbers, nil
@@ -131,6 +115,45 @@ func editedLines(root string, edits map[string][]Edit, moves []Move) (lines, ful
 		}
 	}
 	return shown, nil
+}
+
+// changedLines is the numbers of the lines es changed in their file, as it reads after them.
+func changedLines(es []Edit) []int {
+	es = slices.Clone(es)
+	sortEdits(es)
+	var ls []int
+	delta := 0
+	for _, e := range es {
+		start := e.Span.Start.Line + delta
+		nl := strings.Count(e.New, "\n")
+		for l := start; l <= start+nl; l++ {
+			ls = append(ls, l)
+		}
+		delta += nl - (e.Span.End.Line - e.Span.Start.Line)
+	}
+	slices.Sort(ls)
+	return slices.Compact(ls)
+}
+
+// fileLines is the record's lines for the file at p (workspace-relative under root) and its
+// changed lines ls: each as it now reads ("p:3  text", clipped as an answer's are), a blank one
+// left out; where the file cannot be read, one line of its numbers (numbers).
+func fileLines(root, p string, ls []int, numbers string) []string {
+	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+	if root == "" || err != nil {
+		return []string{p + ":" + numbers}
+	}
+	text := bytes.Split(src, []byte("\n"))
+	var out []string
+	for _, l := range ls {
+		if l < 1 || l > len(text) {
+			return []string{p + ":" + numbers}
+		}
+		if line := strings.TrimSpace(string(text[l-1])); line != "" {
+			out = append(out, p+":"+strconv.Itoa(l)+"  "+clip(line, shownClip))
+		}
+	}
+	return out
 }
 
 // countedGroups is the most directories countedLines names: past it, the deepest are counted

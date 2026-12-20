@@ -447,3 +447,41 @@ func TestRenameFileDirectory(t *testing.T) {
 		t.Errorf("main.ts %q", b)
 	}
 }
+
+// A move says what its moved file's edited lines now read, where the list of edited lines does
+// not show them (a wide move counts them by directory), and what stayed in the old directory.
+func TestMovedFileLine(t *testing.T) {
+	root := t.TempDir()
+	for p, src := range map[string]string{
+		"stock/inventory.go":     "// Package stock is the stock ledger.\npackage stock\n\nfunc A() {}\n",
+		"inventory/restocker.go": "package inventory\n",
+		"inventory/a_test.go":    "package inventory\n",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	es := []Edit{{Span: graph.SpanOn(1, 12, 21), Old: "inventory", New: "stock"}, {Span: graph.SpanOn(2, 9, 18), Old: "inventory", New: "stock"}}
+	for _, tc := range []struct {
+		name     string
+		from, to string
+		es       []Edit
+		edited   []string
+		want     string
+	}{
+		{"cut from the answer: quoted; the old directory's files named", "inventory/inventory.go", "stock/inventory.go", es, []string{"  ./ 130 files, 844 lines"},
+			"stock/inventory.go:1 now reads `// Package stock is the stock ledger.`, :2 `package stock`; inventory/ still holds a_test.go, restocker.go."},
+		{"shown in the answer already: only what stayed", "inventory/inventory.go", "stock/inventory.go", es, []string{"  stock/inventory.go:1  // Package stock is the stock ledger."},
+			"inventory/ still holds a_test.go, restocker.go."},
+		{"no edits of its own, within its directory: nothing", "stock/old.go", "stock/inventory.go", nil, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := movedFileLine(root, tc.from, tc.to, tc.es, tc.edited); got != tc.want {
+				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}

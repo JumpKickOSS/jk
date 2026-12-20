@@ -300,7 +300,7 @@ func (e *Engine) signature(ctx context.Context, r tools.RefactorRequest) (string
 			}
 			// Every package the change reaches compiled, tests included, and every call was edited:
 			// that is the proof. Tests run only when asked (trial.tests).
-			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), e.notChecked(run), p.provenNames())}, nil
+			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), e.checks(ctx, r, run), p.provenNames())}, nil
 		}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {

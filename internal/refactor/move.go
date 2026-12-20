@@ -716,7 +716,7 @@ func (e *Engine) move(ctx context.Context, r tools.RefactorRequest) (string, err
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
 	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
-		e.buildPassed(run, ""), p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
+		e.buildPassed(ctx, r, run, ""), p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
 	return b.String(), nil
 }
 
