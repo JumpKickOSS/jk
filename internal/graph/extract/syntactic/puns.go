@@ -1,8 +1,7 @@
 package syntactic
 
 import (
-	"path"
-	"strings"
+	"sync"
 
 	ts "github.com/odvcencio/gotreesitter"
 )
@@ -20,7 +19,7 @@ type punKind struct {
 	pattern bool // the value is what the pattern declares or assigns, not a value it reads
 }
 
-// punKinds are the grammars' node kinds of a pun. The Go and Java grammars have none.
+// punKinds are the grammars' node kinds of a pun; a grammar with none of them has no puns.
 var punKinds = map[string]punKind{
 	"shorthand_property_identifier":         {sep: ": "},
 	"shorthand_property_identifier_pattern": {sep: ": ", pattern: true},
@@ -63,23 +62,43 @@ func (ps Puns) At(off int) (u Pun, pun, known bool) {
 }
 
 // MayPun reports whether the file p is of a grammar with puns, which ReadPuns reads.
-func MayPun(p string) bool {
-	switch sigLang(p) {
-	case langTS, langTSX, langJS:
-		return true
+func MayPun(p string) bool { return punLangs()[langOf(p)] }
+
+// punLangs are the languages whose grammar's table holds a pun's node kind (punKinds); a
+// component's, when one of its scripts' languages does. A language parsed without a tree-sitter
+// table has none to hold.
+var punLangs = sync.OnceValue(func() map[language]bool {
+	has := func(l language) bool {
+		if l == langGo || l == langVue {
+			return false
+		}
+		g := grammar(l)
+		for k := range punKinds {
+			if _, ok := g.SymbolByName(k); ok {
+				return true
+			}
+		}
+		return false
 	}
-	return strings.EqualFold(path.Ext(p), ".vue")
-}
+	out := map[language]bool{}
+	for _, e := range fileLangs {
+		out[e.lang] = has(e.lang)
+	}
+	for _, l := range sfcScriptLangs {
+		out[langVue] = out[langVue] || has(l)
+	}
+	return out
+})
 
 // ReadPuns reads the puns of the file p holding src. A file of a language this package does not
 // read, or whose grammar has no puns, has none; a file whose parse fails has every name unknown,
 // and the error says why.
 func ReadPuns(p string, src []byte) (Puns, error) {
-	if !MayPun(p) {
+	l := langOf(p)
+	if !punLangs()[l] {
 		return Puns{}, nil
 	}
-	l := sigLang(p)
-	if l == 0 {
+	if l == langVue {
 		scripts, sl, ok := sfcScripts(scanSFC(src))
 		if !ok {
 			return Puns{}, nil

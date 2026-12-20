@@ -52,8 +52,8 @@ the answer says why. The check steps the packs' check runs by default (Go's vet)
 proof's build, over the members it built: `build #2 of the workspace root passed, vet included`.
 What they find never fails the proof or undoes the change. The answer says which findings are in
 files the change edited, the first with its place (`vet included (build #3: 1 finding in a file
-this change edited, calc/twice.go:6 …)`), and how many are in files it did not edit, which
-predate it; a step that did not pass adds its verdict's first line, one cancelled says so. Without `check`
+this change edited, calc/twice.go:6 …)`), and how many are in files it did not edit (`2 in files
+this change did not edit`: jk does not say when those came); a step that did not pass adds its verdict's first line, one cancelled says so. Without `check`
 the answer names them as `check steps not run: vet`. The tests have 90 s inside the call (`[agent] check-limit` in
 `<home>/config.toml`); past it they are cancelled and the answer's first line is `Tests did NOT
 finish: …`, with how many had passed and the call that runs them. The rename is kept either way:

@@ -235,6 +235,24 @@ func TestUndeclaredUse(t *testing.T) {
 		{"A.java", "class A {\n  void reserve(int n) { Runnable r = new Runnable() { int reason = 1; public void run() { log(reason); } }; log(reason); }\n}\n", "reserve", "reason", "reason); }\n}"},
 		{"A.java", "class A {\n  void reserve(int n) { Runnable r = new Runnable() { public void run() { int reason = 1; log(reason); } }; }\n}\n", "reserve", "reason", ""},
 		{"A.java", "class A {\n  void reserve(int n) { class L { int f(int reason) { return reason; } } log(reason); }\n}\n", "reserve", "reason", "reason); }\n}"},
+		// An assignment through a pattern, and a loop's variable it does not declare, assign a name
+		// declared elsewhere: uses, never declarations.
+		{"a.js", "let x = 0\nfunction reserve(arr) { [x] = arr }\n", "reserve", "x", "x] = arr"},
+		{"a.js", "let x = 0\nfunction reserve(o) { ({ x } = o) }\n", "reserve", "x", "x } = o"},
+		{"a.js", "let x = 0\nfunction reserve(o) { ({ a: x } = o) }\n", "reserve", "x", "x } = o"},
+		{"a.js", "let x = 0\nfunction reserve(arr) { [x = 1] = arr }\n", "reserve", "x", "x = 1"},
+		{"a.js", "let x = 0\nfunction reserve(arr) { [...x] = arr }\n", "reserve", "x", "x] = arr"},
+		{"a.ts", "let x = 0\nfunction reserve(xs: number[][]) { for ([x] of xs) {} }\n", "reserve", "x", "x] of"},
+		{"a.ts", "let x = 0\nfunction reserve(xs: { x: number }[]) { for ({ x } of xs) { log(x) } }\n", "reserve", "x", "x } of"},
+		{"a.ts", "function reserve(xs: { x: number }[]) { for (const { x } of xs) { log(x) } }\n", "reserve", "x", ""},
+		// A nested function's plain parameter covers its function.
+		{"a.js", "function reserve(n) { function g(x) { return x } return g(n) }\n", "reserve", "x", ""},
+		{"a.ts", "function reserve(n: number) { const g = function (x) { return x }; return g(n) }\n", "reserve", "x", ""},
+		{"a.js", "function reserve(n) { function g(x) { return x } return x }\n", "reserve", "x", "x }\n"},
+		// A resource is seen by the try's body, not its catch or finally.
+		{"A.java", "class A {\n  void reserve(int n) { try (Res reason = open()) { log(reason); } }\n}\n", "reserve", "reason", ""},
+		{"A.java", "class A {\n  void reserve(int n) { try (Res reason = open()) { log(1); } finally { log(reason); } }\n}\n", "reserve", "reason", "reason); } }"},
+		{"A.java", "class A {\n  void reserve(int n) { try (Res reason = open()) { log(1); } catch (E e) { log(reason); } }\n}\n", "reserve", "reason", "reason); } }"},
 	} {
 		off := strings.Index(tc.src, tc.fn+"(")
 		u, found, ok := UndeclaredUse(tc.path, []byte(tc.src), off, tc.name)

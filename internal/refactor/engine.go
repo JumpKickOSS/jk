@@ -25,6 +25,7 @@ import (
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Graphs is the graph service as the engine reads it.
@@ -601,7 +602,7 @@ func (e *Engine) missedChecks(run tools.Run) map[string]string {
 // which check runs on their own, nor the checks a project opts into (format, guards, audits).
 // What they say never fails the proof (its build passed, and the edits stay): the answer says
 // what jk knows of their findings (findingsSaid: in a file the change edited, or in files it did
-// not, which predate it), a check run that does not pass with its verdict's first line, one
+// not), a check run that does not pass with its verdict's first line, one
 // cancelled or not run as such. Not asked, or for a step that still did not run, the answer names
 // them: "; check steps not run: vet". An answer saying only "passed" left agents asking whether a
 // check ran (on the agent bench, 4 of 5 moves ran the check by hand after, and 5 of 5 did when check=true
@@ -676,8 +677,10 @@ func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.
 
 // findingsSaid is what jk knows of a check run's findings, by the files this refactoring wrote
 // (e.wrote): those in a file it edited, with the first's place and message, and how many are in
-// files it did not edit, which were there before it ("1 finding in a file this change edited,
-// a.go:3 unreachable code; 2 in files it did not edit, which predate it"). "" for none.
+// files it did not edit ("1 finding in a file this change edited, a.go:3 unreachable code; 2 in
+// files this change did not edit"). It says nothing of when a finding came: one in a file the
+// change did not edit may still be its doing (a renamed method a check reads by name). Both sides
+// are compared by real path, so a workspace reached through a link still matches. "" for none.
 func (e *Engine) findingsSaid(cr tools.Run) string {
 	if len(cr.Findings) == 0 {
 		return ""
@@ -685,13 +688,13 @@ func (e *Engine) findingsSaid(cr tools.Run) string {
 	edited := map[string]string{} // absolute path -> as the answer names it
 	for _, u := range e.wrote {
 		for _, p := range u.written() {
-			edited[filepath.Clean(filepath.Join(u.root, filepath.FromSlash(p)))] = p
+			edited[osfile.RealPath(filepath.Join(u.root, filepath.FromSlash(p)))] = p
 		}
 	}
 	var in []tools.Finding
 	out := 0
 	for _, f := range cr.Findings {
-		if _, ok := edited[filepath.Clean(f.File)]; ok {
+		if _, ok := edited[osfile.RealPath(f.File)]; ok {
 			in = append(in, f)
 		} else {
 			out++
@@ -705,7 +708,7 @@ func (e *Engine) findingsSaid(cr tools.Run) string {
 			where = "files"
 		}
 		parts = append(parts, fmt.Sprintf("%s in %s this change edited, %s:%d %s", count(len(in), "finding"), where,
-			edited[filepath.Clean(first.File)], first.Line, clip(first.Message, shownClip)))
+			edited[osfile.RealPath(first.File)], first.Line, clip(first.Message, shownClip)))
 	}
 	if out > 0 {
 		what := count(out, "finding")
@@ -716,7 +719,7 @@ func (e *Engine) findingsSaid(cr tools.Run) string {
 		if out == 1 {
 			where = "a file"
 		}
-		parts = append(parts, fmt.Sprintf("%s in %s it did not edit, which predate%s it", what, where, map[bool]string{true: "s", false: ""}[out == 1]))
+		parts = append(parts, fmt.Sprintf("%s in %s this change did not edit", what, where))
 	}
 	return strings.Join(parts, "; ")
 }

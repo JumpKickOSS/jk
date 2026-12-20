@@ -230,13 +230,21 @@ from the design below:
   reading: where it writes the new parameter's name as a value where no declaration of its own
   is in scope (`syntactic.UndeclaredUse`: a declaration counts only where its scope, as the
   grammar places it, holds the use; one in a nested block, closure or class does not cover a use
-  outside it), the change is refused before any edit, saying what the use reads where jk knows:
+  outside it; a name whose scope the syntax does not place is a use, never a declaration: an
+  assignment through a pattern, `[x] = arr` or `({ x } = o)`, and a loop's variable it does not
+  declare, `for ({ x } of xs)`, assign a name declared elsewhere; a Java resource is seen by the try's
+  body, not its `catch` or `finally`), the change is refused before any edit, saying what the use reads where jk knows:
   the compiler's reference at the use (a value read of any grade; a bound write, but not at a
   shorthand property, where the write is the property it sets), else the syntax tree's binder
   (`syntactic.NameBinder`: an import, a field, a top-level declaration, an enclosing function's
   local), a declaration of the same package in a sibling file, or a global the language declares;
   otherwise that jk cannot tell. It never goes ahead on the ground that the use named nothing: no
-  pack's facts record an unresolved name by place, so that is never proven. The count of the
+  pack's facts record an unresolved name by place, so that is never proven. Known refusals the
+  syntax could avoid, left as they are because each costs a refusal, never a wrong edit: a `var`
+  read before its declaration in the function (hoisted, its scope taken from the declaration on);
+  a `let` or `const` read before its declaration (the temporal dead zone: the outer name is not
+  what it reads either); a Java pattern variable (`o instanceof String reason`), whose scope is not
+  placed; a Go composite literal's key (`T{reason: 1}`), read as a use. The count of the
   namesakes' uses stays as the second guard. A function nothing in the
   workspace calls (its callers are outside: an exported function, a runtime's method by name) is
   threaded like any other, inner calls included (`uncalled`, true by default, applies with
@@ -512,7 +520,8 @@ rewritten: a planned edit there refuses the rename before anything is written, a
 name only is not taken and is named under `Left as they are`. The TypeScript host reports both
 names of each form exactly: at `{ origin }` the value read and the contextual type's property set,
 at `const { origin } = o` the local declared and the property of `o`'s type read (graded inferred
-in a JavaScript file nothing checks). A member `move` lists a use at a pun as a hazard instead of
+in a JavaScript file nothing checks); an object literal's own property at `{ origin }` is declared
+there as a property, so renaming it is the property side (`{ start: origin }`). A member `move` lists a use at a pun as a hazard instead of
 qualifying it; `signature` edits parameter and argument lists only, never a name at a use.
 
 ## What the old engine does

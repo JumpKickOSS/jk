@@ -250,6 +250,7 @@ export function unpack(o: Opts): string {
   const { origin } = o;
   return origin;
 }
+export const lit = { origin };
 `}
 
 func testTSHostFacts(t *testing.T, dir, version string) {
@@ -351,7 +352,7 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 	// shorthand pattern reads the property and declares the local: each exact (a rename writes
 	// the two apart).
 	short := frags["src/short.ts"]
-	if got := refsTo(short, symShort+"origin."); !slices.Equal(got, []string{"read@4:15"}) {
+	if got := refsTo(short, symShort+"origin."); !slices.Equal(got, []string{"read@10:22", "read@4:15"}) {
 		t.Errorf("the const read through { origin }: %q", got)
 	}
 	if got := refsTo(short, symShort+"Opts#origin."); !slices.Equal(got, []string{"read@7:11", "write@4:15"}) {
@@ -365,6 +366,17 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 	}
 	if local == "" || !strings.HasPrefix(local, "variable@7:11") && !strings.HasPrefix(local, "constant@7:11") {
 		t.Errorf("the local const { origin } = o declares: %q", local)
+	}
+	// An untyped literal's own shorthand property is a property (a rename of it renames the
+	// property side), though one name with the const it reads.
+	own := ""
+	for _, d := range short.Decls {
+		if d.Name == "origin" && d.Span.Start.Line == 10 {
+			own = fmt.Sprintf("%s@%d:%d", d.Kind, d.Span.Start.Line, d.Span.Start.Col)
+		}
+	}
+	if own != "property@10:22" {
+		t.Errorf("the property { origin } declares: %q (%+v)", own, short.Decls)
 	}
 
 	// The unchecked JavaScript consumer: the call through the import is bound, the property

@@ -8,12 +8,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 - **A rename at a shorthand writes the property and the value apart.** Renaming a const read as
   `{ origin }` gives `{ origin: source }`, and renaming a property gives `{ start: origin }` in an
-  object literal and in a destructuring pattern, so the other name keeps its own; the TypeScript
-  host reports both names of each form exactly. A name whose parse cannot say is never rewritten:
+  object literal and in a destructuring pattern, so the other name keeps its own, an object
+  literal's own shorthand property included; the TypeScript host reports both names of each form
+  exactly. A name whose parse cannot say is never rewritten:
   the rename refuses, or lists it under `Left as they are`.
 - **Refactoring answers spare the turns agents spent checking them.** `check=true` runs the
   packs' default check steps after the proof's build (`passed, vet included`), naming the findings
-  in the files the change edited apart from those that predate it; they never fail the proof. `signature` refuses a body reading the new name outside a
+  in the files the change edited apart from those in files it did not edit; they never fail the proof. `signature` refuses a body reading the new name outside a
   declaration of its own in scope, saying what binds it and where, or that jk cannot tell; without
   `propagate` it says what the calls now pass and that `propagate=true` threads it instead,
   quotes a new parameter as the declaration reads (`final`), and answers a kept parameter retyped

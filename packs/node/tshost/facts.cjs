@@ -1234,7 +1234,7 @@ function isDeclarationNode(ts, n) {
     case NAMED: // a parameter, a variable, a binding element, a namespace: by an identifier
       // (the native compiler's hole in an array pattern, [, b], is a binding element with no name)
       return !!n.name && ts.isIdentifier(n.name);
-    case IN_LITERAL: // a property assignment: in an object literal
+    case IN_LITERAL: // a property assignment, a shorthand one included: in an object literal
       return !!n.parent && ts.isObjectLiteralExpression(n.parent);
     case IF_NAMED: // a function expression: with a name
       return !!n.name;
@@ -1262,6 +1262,7 @@ function declKinds(ts) {
     K.SetAccessor, K.Constructor, K.TypeParameter]) m.set(k, DECL);
   for (const k of [K.Parameter, K.VariableDeclaration, K.BindingElement, K.ModuleDeclaration]) m.set(k, NAMED);
   m.set(K.PropertyAssignment, IN_LITERAL);
+  m.set(K.ShorthandPropertyAssignment, IN_LITERAL); // { origin }: the literal's own property, as { origin: origin } declares it
   m.set(K.FunctionExpression, IF_NAMED);
   declKindsOf.set(K, m);
   return m;
@@ -1287,7 +1288,8 @@ function kindOf(ts, n) {
   if (ts.isConstructorDeclaration(n)) return ['constructor', ''];
   if (ts.isGetAccessorDeclaration(n)) return ['property', 'getter'];
   if (ts.isSetAccessorDeclaration(n)) return ['property', 'setter'];
-  if (ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isPropertyAssignment(n)) return ['property', ''];
+  // { origin }: the literal's own property, though one name with the value it reads.
+  if (ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) return ['property', ''];
   if (ts.isParameter(n)) return isParameterProperty(ts, n) ? ['property', 'parameter-property'] : ['parameter', ''];
   if (ts.isTypeParameterDeclaration(n)) return ['parameter', 'type-parameter'];
   if (ts.isModuleDeclaration(n)) return ['module', 'namespace'];

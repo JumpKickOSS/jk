@@ -254,3 +254,40 @@ func TestPunHazard(t *testing.T) {
 		}
 	}
 }
+
+// TestRenameALiteralsOwnShorthandProperty: the property an object literal declares at its
+// shorthand is the property side, in a checked file and in one nothing checks: renamed, it is
+// written { start: origin }, never { origin: start }.
+func TestRenameALiteralsOwnShorthandProperty(t *testing.T) {
+	for _, path := range []string{"src/lit.ts", "src/lit.js"} {
+		t.Run(path, func(t *testing.T) {
+			const src = "export const origin = \"o\";\nexport const lit = { origin };\nexport const got = lit.origin;\n"
+			const (
+				cOrigin = "lang . . . p/origin."
+				cLit    = "lang . . . p/lit."
+				cProp   = "lang . . . p/lit.origin."
+				cGot    = "lang . . . p/got."
+			)
+			tr := &tree{t: t, root: t.TempDir()}
+			f := tr.file(path, src, graph.Exact)
+			f.Decls = []graph.Decl{
+				{Symbol: cOrigin, Kind: graph.KindConstant, Name: "origin", Span: span(src, 1, "origin", 0)},
+				{Symbol: cLit, Kind: graph.KindConstant, Name: "lit", Span: span(src, 2, "lit", 0)},
+				{Symbol: cProp, Kind: graph.KindProperty, Name: "origin", Parent: cLit, Span: span(src, 2, "origin", 0)},
+				{Symbol: cGot, Kind: graph.KindConstant, Name: "got", Span: span(src, 3, "got", 0)},
+			}
+			f.Refs = []graph.Ref{
+				{From: cLit, To: cOrigin, Rel: graph.RelRead, Span: span(src, 2, "origin", 0)},
+				{From: cGot, To: cProp, Rel: graph.RelRead, Span: span(src, 3, "origin", 0)},
+			}
+			p, err := planRename(tr.graph(), tr.root, langRules, "lit.origin", "start", noneBuilt, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "export const origin = \"o\";\nexport const lit = { start: origin };\nexport const got = lit.start;\n"
+			if got := renamedText(t, p, path, src); got != want {
+				t.Errorf("after the rename:\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}

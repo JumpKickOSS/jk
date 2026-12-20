@@ -209,10 +209,10 @@ func TestProofKeepsTheEditsWhateverItsCheckSays(t *testing.T) {
 		{"passed", "succeeded", nil, nil, "build #8 passed, vet included; the compiler finds"},
 		{"findings in the edited file and another", "succeeded", func(root string) []tools.Finding {
 			return []tools.Finding{{File: filepath.Join(root, "p", "A.x"), Line: 3, Message: "walk is unused"}, {File: filepath.Join(root, "p", "B.x"), Line: 1, Message: "old"}}
-		}, nil, "build #8 passed, vet included (build #9: 1 finding in a file this change edited, p/A.x:3 walk is unused; 1 in a file it did not edit, which predates it)"},
+		}, nil, "build #8 passed, vet included (build #9: 1 finding in a file this change edited, p/A.x:3 walk is unused; 1 in a file this change did not edit)"},
 		{"failed", "failed", func(root string) []tools.Finding {
 			return []tools.Finding{{File: filepath.Join(root, "p", "B.x"), Line: 1, Message: "old"}}
-		}, nil, "build #8 passed; vet did not pass (build #9: 1 finding in a file it did not edit, which predates it): FAIL build app · 1 error"},
+		}, nil, "build #8 passed; vet did not pass (build #9: 1 finding in a file this change did not edit): FAIL build app · 1 error"},
 		{"not run", "", nil, errors.New("no daemon"), "build #8 passed; check steps not run: vet"},
 		{"cancelled", "cancelled", nil, nil, "build #8 passed; vet cancelled before it finished (build #9)"},
 	} {

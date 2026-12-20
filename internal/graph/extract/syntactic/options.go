@@ -239,24 +239,40 @@ func NewVue(o Options) graph.Extractor { return newExtractor(langVue, o) }
 // Register adds the Go, Java, TypeScript, TSX, JavaScript and component extractors to r with
 // their file rules.
 func Register(r *graph.Registry, o Options) error {
-	for _, e := range []struct {
-		x     graph.Extractor
-		globs []string
-	}{
-		{NewGo(o), []string{"*.go"}},
-		{NewJava(o), []string{"*.java"}},
-		{NewTypeScript(o), []string{"*.ts", "*.mts", "*.cts"}},
-		{NewTSX(o), []string{"*.tsx"}},
-		{NewJavaScript(o), []string{"*.js", "*.jsx", "*.mjs", "*.cjs"}},
-		{NewVue(o), []string{"*.vue"}},
-	} {
+	for _, e := range fileLangs {
 		rules := make([]graph.Rule, len(e.globs))
 		for i, g := range e.globs {
 			rules[i] = graph.Rule{Glob: g}
 		}
-		if err := r.Register(e.x, rules...); err != nil {
+		if err := r.Register(newExtractor(e.lang, o), rules...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// fileLangs are the languages read here and their files.
+var fileLangs = []struct {
+	lang  language
+	globs []string
+}{
+	{langGo, []string{"*.go"}},
+	{langJava, []string{"*.java"}},
+	{langTS, []string{"*.ts", "*.mts", "*.cts"}},
+	{langTSX, []string{"*.tsx"}},
+	{langJS, []string{"*.js", "*.jsx", "*.mjs", "*.cjs"}},
+	{langVue, []string{"*.vue"}},
+}
+
+// langOf is the language of the file p by fileLangs, 0 for one not read here.
+func langOf(p string) language {
+	base := strings.ToLower(path.Base(p))
+	for _, e := range fileLangs {
+		for _, g := range e.globs {
+			if ok, _ := path.Match(g, base); ok {
+				return e.lang
+			}
+		}
+	}
+	return 0
 }

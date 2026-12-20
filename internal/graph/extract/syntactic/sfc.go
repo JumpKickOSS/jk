@@ -219,6 +219,9 @@ func closesTag(src []byte, at int, name string) bool {
 	return e == len(src) || isSpace(src[e]) || src[e] == '>' || src[e] == '/'
 }
 
+// sfcScriptLangs are the languages a component's scripts are read in (sfcScripts).
+var sfcScriptLangs = []language{langJS, langTS, langTSX}
+
 // sfcScripts are a component's script blocks with code in the file (not src=), and the language
 // they are written in: TSX when one says tsx, TypeScript when one says ts, else JavaScript (JSX
 // included). ok is false when it has none, or one in another language (coffee, say).

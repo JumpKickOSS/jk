@@ -444,7 +444,7 @@ func TestAnswerRecord(t *testing.T) {
 // A proof's answer names the check steps of its packs that its build did not run, so "did vet
 // run?" has its answer; nothing when they ran, or for another pack's. Asked to check, the proof
 // runs them after its build (a check job over the same members, the other check kinds skipped)
-// and says they were included; their findings, which may predate the change, never fail it.
+// and says they were included; their findings, which jk cannot date, never fail it.
 func TestNotChecked(t *testing.T) {
 	steps := func(dir string) map[string]string {
 		if dir == "/off" { // a workspace that turned its check steps off ([a] vet = false)
@@ -473,7 +473,7 @@ func TestNotChecked(t *testing.T) {
 			&tools.Run{BuildNumber: 4, Status: "succeeded", Ran: []string{"a:build", "a:vet"}}, "0 diagnostics\n", ", vet included"},
 		{"asked to check, with a finding in a file the change did not edit: said, not failed", steps, "/w", []string{"a:build"}, true,
 			&tools.Run{BuildNumber: 4, Status: "succeeded", Ran: []string{"a:vet"}, Findings: []tools.Finding{{File: "/w/a.go", Line: 3, Message: "unreachable code"}}}, "",
-			", vet included (build #4: 1 finding in a file it did not edit, which predates it)"},
+			", vet included (build #4: 1 finding in a file this change did not edit)"},
 		{"asked to check, the check did not pass: said with its verdict", steps, "/w", []string{"a:build"}, true,
 			&tools.Run{BuildNumber: 4, Status: "failed", Ran: []string{"a:vet"}}, "", "; vet did not pass (build #4): FAIL check app · 1 error · 0.4s"},
 		{"asked to check, the check cancelled: said so", steps, "/w", []string{"a:build"}, true,
@@ -538,4 +538,33 @@ func (j checkJournal) Diagnostics(context.Context, tools.Run, string, int) (stri
 }
 func (j checkJournal) Verdict(context.Context, tools.Run) (string, error) {
 	return "FAIL check app · 1 error · 0.4s\nE a.go:1:1 vet: bad\n", nil
+}
+
+// findingsSaid tells a finding in a file the change edited from one in a file it did not, by real
+// path: a workspace reached through a link (a temporary directory behind one) still matches, and
+// a finding outside the edited files claims nothing of when it came.
+func TestFindingsSaidByRealPath(t *testing.T) {
+	real := t.TempDir()
+	if err := os.WriteFile(filepath.Join(real, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "ws")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	for _, tc := range []struct {
+		name, root, file string
+	}{
+		{"edited under the link, found under the real path", link, filepath.Join(real, "a.go")},
+		{"edited under the real path, found under the link", real, filepath.Join(link, "a.go")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := New(Config{})
+			e.wrote = []*undoRec{{root: tc.root, Files: []undoFile{{Path: "a.go"}}}}
+			run := tools.Run{Findings: []tools.Finding{{File: tc.file, Line: 3, Message: "unreachable code"}, {File: filepath.Join(real, "b.go"), Line: 1, Message: "x"}}}
+			if got, want := e.findingsSaid(run), "1 finding in a file this change edited, a.go:3 unreachable code; 1 in a file this change did not edit"; got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
 }

@@ -453,11 +453,13 @@ func UndeclaredUse(p string, src []byte, decl int, name string) (u Use, found, o
 				if l == langJava && (same(c, r.field(x, "field")) && r.typ(x) == "field_access" || same(c, r.field(x, "name")) && r.typ(x) == "method_invocation") {
 					continue
 				}
+				// A name counts as declared only where the syntax places its scope; any other (an
+				// assignment through a pattern, a loop's assigned variable) is a use.
 				if r.declares(x, c) {
 					if s, placed := r.declScope(x); placed {
 						scopes = append(scopes, s)
+						continue
 					}
-					continue
 				}
 				k, pun := punKinds[r.typ(c)]
 				uses = append(uses, Use{At: int(c.StartByte()), Shorthand: pun && !k.pattern})
@@ -610,7 +612,8 @@ func (r *tsSig) above(x *ts.Node, kinds map[string]bool) *ts.Node {
 // variable's, from the end of its declarator to the end of its block (a type body's whole: a
 // field); a parameter's, its function; a catch's or a loop's variable, the catch or the loop; a
 // nested function's name, its whole block (it is hoisted); a class's, from it to the end of its
-// block. placed is false where the syntax does not say (a pattern in an assignment, say).
+// block; a resource's, the resources after it and the try's body. placed is false where the syntax
+// does not say (a pattern in an assignment, a loop's variable it does not declare).
 func (r *tsSig) declScope(x *ts.Node) (Range, bool) {
 	whole := func(a *ts.Node) (Range, bool) { return Range{int(a.StartByte()), int(a.EndByte())}, true }
 	switch r.typ(x) {
@@ -641,11 +644,22 @@ func (r *tsSig) declScope(x *ts.Node) (Range, bool) {
 				return whole(f)
 			}
 			return Range{}, false
-		case "arrow_function", "lambda_expression", "catch_clause", "enhanced_for_statement", "for_in_statement":
+		case "arrow_function", "lambda_expression", "catch_clause", "enhanced_for_statement":
+			return whole(a)
+		case "for_in_statement":
+			if r.field(a, "kind") == nil {
+				return Range{}, false // for (x of xs), for ([x] of xs): an assignment to a name declared elsewhere
+			}
 			return whole(a)
 		case "resource":
-			if t := r.above(a, setOf("try_with_resources_statement", "try_statement")); t != nil {
-				return whole(t)
+			// A resource is seen by the resources after it and the try's body, not its catch or
+			// finally.
+			t := r.above(a, setOf("try_with_resources_statement", "try_statement"))
+			if t == nil {
+				return Range{}, false
+			}
+			if b := r.field(t, "body"); b != nil {
+				return Range{int(a.EndByte()), int(b.EndByte())}, true
 			}
 			return Range{}, false
 		case "assignment_expression", "expression_statement", "statement_block", "block", "program":
@@ -675,6 +689,8 @@ func (r *tsSig) declares(x, c *ts.Node) bool {
 		return is("parameters")
 	case "inferred_parameters", "array_pattern", "rest_pattern", "spread_parameter":
 		return true
+	case "formal_parameters":
+		return r.typ(c) == "identifier" // a plain parameter written without a type
 	case "assignment_pattern", "object_assignment_pattern":
 		return is("left")
 	case "pair_pattern":

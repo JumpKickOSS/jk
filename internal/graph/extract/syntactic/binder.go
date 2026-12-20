@@ -212,8 +212,12 @@ func (r *tsSig) declaresHere(x, c *ts.Node) (string, *ts.Node) {
 			return "", nil
 		}
 	}
+	// A name binds here only where the syntax places its scope: an assignment through a pattern
+	// binds nothing, it assigns a name declared elsewhere.
 	if r.declares(x, c) {
-		return "local", x
+		if _, placed := r.declScope(x); placed {
+			return "local", x
+		}
 	}
 	return "", nil
 }

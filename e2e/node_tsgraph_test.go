@@ -474,6 +474,29 @@ export function unpack(o: Opts): string { const { origin } = o; return origin; }
 		has(t, dir, "src/opts.ts", []string{"export interface Opts { start: string; n: number }", "return { n, start: source }; }",
 			"export function loose(n: number) { return { n, origin: source }; }", "const { start: origin } = o; return origin;"}, nil)
 		has(t, dir, "src/consume.js", []string{"return loose(1).origin;"}, nil)
+
+		// An object literal's own property declared at its shorthand, in a checked file and in a
+		// JavaScript file nothing checks: the property side, written { label: tag }.
+		writeFile(t, filepath.Join(dir, "src", "lits.ts"), "const tag = \"t\";\nexport const lit = { tag };\nexport const shown: string = lit.tag;\n")
+		writeFile(t, filepath.Join(dir, "src", "jlits.js"), "const tag = \"t\";\nexport const jlit = { tag };\nexport function shown() { return jlit.tag; }\n")
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		for _, c := range []struct{ address, file, want, wantUse string }{
+			{"src/lits.lit.tag", "src/lits.ts", "export const lit = { label: tag };", "lit.label;"},
+			{"src/jlits.jlit.tag", "src/jlits.js", "export const jlit = { label: tag };", ""},
+		} {
+			r := e.jk(dir, "code", "rename", c.address, "label")
+			t.Logf("rename %s:\n%s", c.address, r.stdout)
+			if r.code != 0 || !strings.Contains(r.stdout, "Renamed "+c.address+" to label:") {
+				t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+			}
+			want := []string{c.want, `const tag = "t";`}
+			if c.wantUse != "" {
+				want = append(want, c.wantUse)
+			}
+			has(t, dir, c.file, want, []string{"tag: label", "{ label }"})
+		}
 	})
 
 	t.Run("with no type-check step, the host's proof type-checks the change all the same: it refuses the edits without the key, so it is taken by name", func(t *testing.T) {
