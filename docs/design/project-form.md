@@ -23,7 +23,9 @@ only upward.
   ```
 
 - **In the agent wiring**: the begin marker of jk's `AGENTS.md` section carries the same number,
-  `<!-- BEGIN:jumpkick form=1 -->`. It stands for every file `jk agents` wrote in that root. It is
+  and the list of the files the wiring holds beside the section ("The list", below):
+  `<!-- BEGIN:jumpkick form=1 files=.claude/settings.json,.mcp.json,CLAUDE.md -->`. It stands for
+  every file `jk agents` wrote in that root. It is
   the same number, and the lock vouches for it: a job that writes a lock at this form regenerates
   an older wiring beside it in the same step, so where a lock names this jk's form the marker is
   not read. A root with no lock and no `jk.toml` (a go.mod, a package.json or a Maven `pom.xml`
@@ -121,6 +123,77 @@ others are written, as asked, but the section's begin marker is then written wit
 form is stamped that the files do not all carry, and the next job says what stops it. A hand edit
 inside jk's markers is replaced with the section, as the section's own text says it will be;
 nothing says so (see "Open").
+
+**The list.** A regeneration rewrites only what this form writes, so a file an earlier form wrote
+and this one does not would stay in the project, committed, going stale. So the begin marker names
+the project files the wiring holds, committed with the project (`internal/agents/files.go`):
+
+    <!-- BEGIN:jumpkick form=1 files=.claude/settings.json,.cursor/rules/jk.mdc#aefea5589b1c,.mcp.json,CLAUDE.md -->
+
+Each entry is a path relative to the root, slash-separated, sorted; a file named for jk (a rule
+file, `.continue/mcpServers/jk.json`, `.github/hooks/jk.json`) is wholly jk's and carries `#` and the
+first 12 hex digits of the SHA-256 of the bytes jk wrote; any other is shared (jk's entry or line
+beside the project's own). The list is every file of this form's wiring that holds jk's entry once
+the run is written, whichever agents that run wired; `AGENTS.md` itself is not in it. One place for
+both kinds of project: the marker is in every wired root, a lock only in some, and the marker is
+already the wiring's record and written last.
+
+The digest answers "are these still the bytes jk wrote" against an accident (a hand edit matching
+by chance: once in 2^48). It is no defence against a forged list and need not be: whoever can
+commit an entry can as well commit the deletion, and a digest names only bytes its writer already
+knew, so a file it matches loses nothing unknown. What bounds a forged list is what jk will take
+out at all: only a path in the list it read, relative and clean, never `..`, never under `.git`,
+never `AGENTS.md`, never a path whose resolved location leaves the project through a symlink (the
+regeneration's own rule), never a symlink itself; an entry that is not such a path is no entry.
+
+**What the list takes out.** A path the list names that no agent's wiring of this form writes (the
+form's whole file set, not the agents this run wires) is taken out, by kind:
+
+- a file wholly jk's goes if and only if its bytes still match the digest, and then each directory
+  on its path left empty, deepest first, stopping at the first that is not (never the root or
+  above, never through a link). One edited since stays, and is named (`left .cursor/rules/old.mdc
+  (edited by hand)`); a symlink there stays too. Either is the project's now, and the new list does
+  not name it;
+- a shared file loses jk's entries by the edits that take jk's entries out, read back like every
+  edit of a shared file: in JSON jk's server under any table an agent keeps servers in, its
+  permission rules, its hooks, `AGENTS.md` in a context's file names; in TOML its `[mcp_servers.jk]`
+  table; in Markdown the import of `AGENTS.md`. The file stays, unless it is left with nothing,
+  the rule every removal of jk's entry follows (as `jk agents -R`). A file of another kind is one
+  jk cannot edit;
+- a path already gone is nothing to do. A marker with no list names nothing, and nothing is taken
+  out; the next regeneration or `jk agents` writes one.
+
+A job does it in the regeneration, under the same lock and guards (each removal reads the marker
+again first, and a wholly-jk file is checked again right before it goes: still a file of its own in
+the project, with the digest's bytes, else the job stops there as at a failed write). A file it
+cannot read or edit, or whose directory takes no change (`.old/jk.md cannot be removed (its
+directory: permission denied)`), stops the regeneration before anything is written, as any file of
+the wiring does: one warning, the form not stamped, and the next job finishes. The notice names what
+went: `rewrote AGENTS.md for form 2 (jk 0.75.0), removed .old/rules/jk.md, jk's entry in
+.old/mcp.json, left .older/jk.md (edited by hand): commit them` (each list cut at four), and an info
+fact names every one for agents (`AGENTS.md's marker named files this jk's wiring no longer writes:
+removed …; left …, no longer jk's`). `jk agents` does the same (each in its changes, `deleted` or
+`removed`; a file left, a note), and `jk agents -R` takes the listed files out with the rest.
+
+**The list is written last, with the form**: it is in the begin marker, in `AGENTS.md`, which the
+commit writes after every other write and every removal, in one rename. A job that stops before it
+(a crash, a failed write or removal) leaves the old marker, so the old form and the old list: the
+next job regenerates again and computes the same removals from the same list, and a path already
+removed is nothing to do, a shared file whose entry went already is unchanged. A job that reaches it
+has done every removal. So no removal is forgotten, and none is done twice
+(`TestTheListIsWrittenLastWithTheForm`, e2e `TestFormMoveTakesOutWhatTheFormNoLongerWrites`). The
+refresh after a build rewrites the section and keeps the marker as it is, its list with it.
+
+**No selection un-wires an agent.** `jk agents` wires the agents detected (on the machine, or whose
+files the project holds), all, or none; none of these says "stop wiring this one" (a detect run
+after `-A` would otherwise take out Copilot's hook wherever its CLI is not installed). So only what
+this form no longer writes for any agent is taken out; to un-wire an agent, delete its files, or run
+`jk agents -R` and wire again.
+
+**Cost.** The list is an HTML comment on the marker's own line, the construct Claude Code leaves
+out of an agent's context (as the section's rewrite comment, measured on the agent bench): nothing
+there. An agent that reads `AGENTS.md` as it is (Codex, Cursor, the others) reads it: 48 bytes for
+Claude Code alone (three files), 531 for every agent (21 files, nine with a digest).
 
 Regeneration keeps each file's own layout: a JSON file keeps its indentation unit (the first
 indented line's: tabs, two or four spaces), its line endings (CRLF stays CRLF), its final
@@ -742,10 +815,6 @@ pack's layout lives in its JVM source); a pack contract test is the place for it
 
 ## Open
 
-- **A file an earlier form wrote that this one no longer writes** stays in the project: nothing
-  lists what earlier releases wrote (that list is the compatibility record AGENTS.md forbids), and
-  regeneration rewrites only files this jk writes. A project-level list like the home's (`dirs` in
-  `agents.json`, below) would need a committed record of jk's files; nothing asks for it yet.
 - **A hand edit inside jk's markers** is replaced without a word (the notice names `AGENTS.md`). Saying so needs to know what jk
   wrote there: in a form move the old section's text is whatever an earlier jk wrote, and at this
   form the section is rewritten only by the AGENTS.md refresh after a build, which runs once the

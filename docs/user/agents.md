@@ -16,8 +16,10 @@ is left alone, with a note.
 
 ## What is written
 
-Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick form=1 -->` and
-`<!-- END:jumpkick -->`. Everything outside the markers is yours. A build refreshes the section
+Always: jk's section of `AGENTS.md`, between `<!-- BEGIN:jumpkick form=1 files=… -->` and
+`<!-- END:jumpkick -->`. Everything outside the markers is yours. The begin marker lists the files
+the wiring holds beside the section (`files=.claude/settings.json,.cursor/rules/jk.mdc#aefea5589b1c,
+.mcp.json,CLAUDE.md`, a file wholly jk's with a digest of what jk wrote); commit it with them. A build refreshes the section
 where `AGENTS.md` has one. The section is three sentences, each tool with the shell's verb in
 parentheses (for an agent without the MCP server):
 
@@ -107,7 +109,17 @@ is not a number, or a file that links outside the project are left as they are (
 why; a job says it only under `-v` and to agents). An older jk updates itself first, and never
 rewrites a newer form's wiring: `jk agents` (and `jk agents -R`) refuses there, naming the command
 that updates jk first, and refuses a marker whose form is not a number until it is fixed. Over MCP, the answer of whichever tool ran the job that rewrote the wiring
-ends with the notice. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its
+ends with the notice.
+
+**A file jk no longer writes.** When a newer jk (or `jk agents`) no longer writes a file the
+marker's list names, it takes it out: a file wholly jk's (`.cursor/rules/jk.mdc`) is deleted while
+it is still exactly what jk wrote, with the directories that leaves empty; one you edited stays,
+named (`left .cursor/rules/old.mdc (edited by hand)`), and is yours from then on. From a shared file
+(`.mcp.json`, `.claude/settings.json`, `.codex/config.toml`) only jk's entry goes. The notice names
+each (`rewrote AGENTS.md for form 2 (jk 0.75.0), removed .old/rules/jk.md, jk's entry in
+.old/mcp.json: commit them`). Nothing is taken out through a symlink or outside the project, and a
+marker without a list takes nothing out. No `jk agents` run un-wires one agent (none of detect, all
+or none says to); `jk agents -R` takes out everything, the listed files included. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its
 form and rewritten once by the first daemon of a newer form (`docs/design/project-form.md`).
 
 ## The hook

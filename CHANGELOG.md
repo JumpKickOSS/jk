@@ -6,6 +6,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A file jk's agent wiring no longer writes is taken out.** The begin marker of jk's `AGENTS.md`
+  section lists the files the wiring holds (`files=…`, a file of jk's alone with a digest of what
+  jk wrote). A job that brings the wiring to a newer form, and `jk agents`, delete a listed file
+  of jk's it no longer writes while it is unedited, take jk's entry out of a listed shared file,
+  and name each in the notice; an edited file stays, named.
 - **A Homebrew or Scoop jk installs jk into `~/.jk` and runs it there.** Its first command installs
   the latest release the way the installers do (site and keys from the binary and `~/.jk/config.toml`
   only, never older than itself), and that jk updates itself; `brew upgrade` and `scoop update`
