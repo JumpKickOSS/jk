@@ -351,8 +351,9 @@ func (o *sigParams) spreadPositions(a string) (string, error) {
 // parameter's name or pattern (its calls pass what they passed), a declaration with what calls
 // pass after " <- " (alternatives separated by " else "), or "..." for every old parameter the
 // list does not name otherwise, in order. A new parameter declared with no argument passes, at
-// each call, the caller's own value of its type, where fallback (the pack's value for a caller
-// without one) gives one for the type; else it is refused with the call to ask instead.
+// each call, its own name where the call sees it, else fallback (the pack's value for a caller
+// without one), where fallback gives one for the type; else it is refused with the call to ask
+// instead.
 func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamDecl) string) ([]sigItem, error) {
 	if len(params) == 1 && strings.TrimSpace(params[0]) == "" {
 		params = nil
@@ -481,7 +482,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 			} else if dots {
 				// A new parameter's calls passed nothing for it: the dots stand for nothing. What
 				// is offered: its declaration alone where the pack has a value for its type (each
-				// call passes its caller's own, else that one), else its zero.
+				// call passes its name where it sees it, else that one), else its zero.
 				fix := decl + sigSpecSep + unknownArg // what only the asker can say
 				elided := sigRest
 				if it.elided != "" {
@@ -495,7 +496,7 @@ func parseSigItems(params []string, o *sigParams, fallback func(syntactic.ParamD
 					name = d.Pattern
 				}
 				if fb := fallback(d); fb != "" && d.Name != "" {
-					// Each call passes its caller's own value of the type, else the fallback.
+					// Each call passes the parameter's name where it sees it, else the fallback.
 					it.own, it.hasArg, it.arg, it.alts = true, true, d.Name, []string{d.Name}
 				} else {
 					// A declaration with its type is a new parameter, which stays in the call offered

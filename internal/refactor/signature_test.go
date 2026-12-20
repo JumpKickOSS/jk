@@ -233,7 +233,7 @@ new Plain().join(", ", "a", "b")
 			refused: "driver is a new parameter; say what every call passes for it: \"driver <- <expression>\". Parameter 1 `{ max }: Driver` has no name; to keep it, give 1. If you meant one Utils.build declares, keep it by its name or position.\nUtils.build declares (keep one by its name or position):\n  1  { max }: Driver  (no name: give 1 or { max })\n  2  opts: { j?: string } | undefined\n  3  ...alias: string[]\n" +
 				`Try: signature(address="Utils.build", params=["1", "alias"])`},
 		{name: "the bench's second mistake: the new parameter passed as its own argument", address: "Utils.build", params: []string{"driver: Driver <- driver", "alias"},
-			refused: "Nothing was edited: 4 calls see nothing to pass for driver: the argument \"driver\" reads driver, which they do not see, and no other value of type Driver is in scope there: src/use.ts:2,3,9. Parameter 1 `{ max }: Driver` has no name; to keep it, give 1.\n" +
+			refused: "Nothing was edited: 4 calls see nothing to pass for driver: the argument \"driver\" reads driver, which they do not see: src/use.ts:2,3,9. Parameter 1 `{ max }: Driver` has no name; to keep it, give 1.\n" +
 				`Say what they pass after "else", as the last alternative: signature(address="Utils.build", params=["driver: Driver <- driver else <expression>", "alias"])`},
 		{name: "an argument naming what the calls see", address: "Utils.build", params: []string{"1", "n: number <- x.length", "opts", "alias"},
 			lib: strings.Replace(sigLib, "    opts: { j?: string } | undefined,\n", "    n: number,\n    opts: { j?: string } | undefined,\n", 1),
@@ -631,9 +631,14 @@ func TestPlanSignatureGo(t *testing.T) {
 		{name: "a new parameter with no argument, of a type with no placeholder: Try offers its zero",
 			address: "Service.Append", params: []string{"...", "n int"},
 			refused: `Try: signature(address="Service.Append", params=["...", "n int <- 0"])`},
+		// The call sees st, the one other *model.Step there: never passed for again by its type.
+		{name: "an argument the call does not see by its name: refused, never another value of its type",
+			address: "Service.Append", params: []string{"ctx", "step", "again *model.Step <- again"},
+			refused: "Nothing was edited: 1 call sees nothing to pass for again: the argument \"again\" reads again, which it does not see: use/use.go:11 (in use.Run).\n" +
+				`Say what they pass after "else", as the last alternative: signature(address="Service.Append", params=["ctx", "step", "again *model.Step <- again else nil"])`},
 		{name: "an argument naming a package no file imports",
 			address: "Service.Append", params: []string{"ctx", "step", "n int <- nowhere.N"},
-			refused: "Nothing was edited: 1 call sees nothing to pass for n: the argument \"nowhere.N\" reads nowhere, which it does not see, and no other value of type int is in scope there: use/use.go:11 (in use.Run).\n" +
+			refused: "Nothing was edited: 1 call sees nothing to pass for n: the argument \"nowhere.N\" reads nowhere, which it does not see: use/use.go:11 (in use.Run).\n" +
 				`Say what they pass after "else", as the last alternative: signature(address="Service.Append", params=["ctx", "step", "n int <- nowhere.N else 0"])`},
 	}
 	for _, tc := range tests {
@@ -672,6 +677,52 @@ func TestPlanSignatureGo(t *testing.T) {
 			for _, l := range tc.lines {
 				if !strings.Contains(out, l) {
 					t.Errorf("answer lacks %q:\n%s", l, out)
+				}
+			}
+		})
+	}
+}
+
+// A file whose lines end in CRLF keeps CRLF on every line a change of parameters writes: the
+// lists, the calls, and an import added or dropped.
+func TestSignatureKeepsCRLF(t *testing.T) {
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	tests := []struct {
+		name   string
+		params []string
+		want   map[string]string // the files after, with LF; the test reads them with CRLF
+	}{
+		{name: "an import added", params: []string{"ctx", "step", "now time.Time <- time.Now()"}, want: goNowAdded()},
+		{name: "an import dropped", params: []string{"2"},
+			want: map[string]string{
+				"svc/log/service.go": strings.NewReplacer("Append(context.Context, *model.Step) error", "Append(*model.Step) error", "\t\"context\"\n\n", "\n").Replace(goSvcSrc),
+				"file/file.go":       strings.NewReplacer("Append(_ context.Context, step *model.Step) error", "Append(step *model.Step) error", "\t\"context\"\n\n", "\n").Replace(goFileSrc),
+				"mocks/mock_Service.go": strings.NewReplacer("Append(ctx context.Context, step *model.Step) error", "Append(step *model.Step) error",
+					"(func(context.Context, *model.Step) error)", "(func(*model.Step) error)", "f(ctx, step)", "f(step)", "\t\"context\"\n\n", "\n").Replace(goMockSrc),
+				"use/use.go": strings.Replace(goUseSrc, "s.Append(ctx, st)", "s.Append(st)", 1),
+			}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, g := goSigTree(t)
+			for _, f := range []string{"svc/log/service.go", "file/file.go", "mocks/mock_Service.go", "use/use.go"} {
+				fn := filepath.Join(tr.root, filepath.FromSlash(f))
+				b, err := os.ReadFile(fn)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(fn, []byte(crlf(string(b))), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err := planSignature(g, tr.root, "service_log.Service.Append", tc.params, noneBuilt, nil, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := sigApplied(t, tr.root, p)
+			for path, want := range tc.want {
+				if got[path] != crlf(want) {
+					t.Errorf("%s:\n%q\nwant:\n%q", path, got[path], crlf(want))
 				}
 			}
 		})

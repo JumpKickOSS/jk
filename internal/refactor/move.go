@@ -337,10 +337,15 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	text := map[string][]string{}
+	eol := map[string]string{} // how each file ends its lines: the lines written end so too
 	for _, f := range paths {
 		b, err := read(f)
 		if err != nil {
 			return err
+		}
+		eol[f] = "\n"
+		if allCRLF(b) {
+			eol[f] = "\r\n"
 		}
 		b, err = spliced(b, edits[f])
 		if err != nil {
@@ -371,11 +376,11 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 	to := memberIndent(destLines, p.dest, closing, from, indentOf(srcLines[max(0, p.src.Span.Start.Line-1):p.src.Span.Start.Line]))
 	var landed []string
 	if prev := strings.TrimSpace(destLines[closing-2]); closing >= 2 && prev != "" && !strings.HasSuffix(prev, "{") {
-		landed = append(landed, "\n")
+		landed = append(landed, eol[p.dest.File])
 	}
 	for _, l := range block {
 		if strings.TrimSpace(l) == "" {
-			landed = append(landed, "\n")
+			landed = append(landed, eol[p.dest.File])
 			continue
 		}
 		landed = append(landed, to+strings.TrimPrefix(l, from))
@@ -386,15 +391,15 @@ func (p *movePlan) render(fs *files, root string, mv *protocol.RefactorMoves, ed
 		for _, imp := range p.removed[f] {
 			ls = slices.DeleteFunc(ls, func(l string) bool { return strings.TrimSpace(l) == imp })
 		}
-		ls = withImports(ls, p.imports[f], mv)
+		ls = withImports(ls, p.imports[f], mv, eol[f])
 		p.contents[f] = []byte(strings.Join(ls, ""))
 	}
 	return nil
 }
 
 // withImports is lines with each import line added in order among the file's imports (after the
-// namespace line when it has none).
-func withImports(lines, add []string, mv *protocol.RefactorMoves) []string {
+// namespace line when it has none), each line it writes ended by eol.
+func withImports(lines, add []string, mv *protocol.RefactorMoves, eol string) []string {
 	prefix, _, _ := strings.Cut(mv.Import, "{name}")
 	for _, imp := range add {
 		at, lastImport, pkg := -1, -1, -1
@@ -417,15 +422,15 @@ func withImports(lines, add []string, mv *protocol.RefactorMoves) []string {
 		case pkg >= 0:
 			// The file's first import: a blank line on either side.
 			if pkg+1 < len(lines) && strings.TrimSpace(lines[pkg+1]) == "" {
-				lines = slices.Insert(lines, pkg+2, imp+"\n", "\n")
+				lines = slices.Insert(lines, pkg+2, imp+eol, eol)
 			} else {
-				lines = slices.Insert(lines, pkg+1, "\n", imp+"\n", "\n")
+				lines = slices.Insert(lines, pkg+1, eol, imp+eol, eol)
 			}
 			continue
 		default:
 			at = 0
 		}
-		lines = slices.Insert(lines, at, imp+"\n")
+		lines = slices.Insert(lines, at, imp+eol)
 	}
 	return lines
 }

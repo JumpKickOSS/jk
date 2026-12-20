@@ -155,9 +155,9 @@ func goRules(string) *protocol.RefactorRules {
 		Placeholders: []protocol.RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}}}
 }
 
-// Each call passes the first alternative it sees, else the one value of the type it sees, else
-// the pack's placeholder; with propagate, the functions around the placeholder's calls that can
-// take the parameter get it too and their own callers pass theirs.
+// Each call passes the first alternative it sees, else the pack's placeholder, never another value
+// of the type it sees; with propagate, the functions around the placeholder's calls that can take
+// the parameter get it too and their own callers pass theirs.
 func TestSignatureArgumentPerCall(t *testing.T) {
 	update := lineOf(wpAPISrc, "func Update") + 1
 	tests := []struct {
@@ -168,20 +168,23 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 		lines     []string // in the answer
 		refused   string
 	}{
-		{name: "the new parameter's own name: the caller's one value of its type, else the placeholder",
+		{name: "the new parameter's own name, which no call sees: the placeholder, never the caller's other value of its type",
 			params: []string{"ctx context.Context <- ctx", "..."},
-			want: []string{"func Update(c context.Context, st *model.Step) error {\n\treturn S.Find(c, st)",
+			want: []string{"func Update(c context.Context, st *model.Step) error {\n\treturn S.Find(context.TODO(), st)",
 				"_ = S.Find(context.TODO(), c.Step)", "go func() { _ = S.Find(context.TODO(), st) }()\n\treturn S.Find(context.TODO(), st)",
 				"_ = S.Find(context.TODO(), nil)"},
-			lines: []string{"Passed for ctx: c (the caller's context.Context) at 1 call: api/api.go:" + strconv.Itoa(update),
-				"context.TODO() at 4 calls, where no context.Context is in scope (below).",
+			lines: []string{"Passed for ctx: context.TODO() at 5 calls, where ctx is not in scope (below).",
+				"api/api.go:" + strconv.Itoa(update) + " in api.Update (nothing in the workspace calls it)",
 				"api/api.go:" + strconv.Itoa(lineOf(wpAPISrc, "S.Find(c.Step)")) + " in api.Get (passed as a value: what it is passed to fixes its parameters)",
 				"in api.deleteAll\n",
 				"api/api_test.go:5 in api.TestFind (called by name)",
 				`To have the callers of api.deleteAll pass their own: signature(address="api.deleteAll", params=["ctx context.Context <- ctx", "..."])`}},
 		{name: "a new parameter declared alone, of a type the pack has a placeholder for, is the same",
 			params: []string{"ctx context.Context", "step"},
-			want:   []string{"return S.Find(c, st)", "_ = S.Find(context.TODO(), c.Step)"}},
+			want:   []string{"return S.Find(context.TODO(), st)", "_ = S.Find(context.TODO(), c.Step)"}},
+		{name: "several alternatives, none seen: the placeholder, said with them",
+			params: []string{"ctx context.Context <- ctx else cx", "..."},
+			lines:  []string{"Passed for ctx: context.TODO() at 5 calls, where none of ctx, cx is in scope (below)."}},
 		{name: "a stated alternative a call sees comes before the type's value: the handler passes its c",
 			params: []string{"ctx context.Context <- ctx else c", "..."},
 			want:   []string{"return S.Find(c, st)", "_ = S.Find(c, c.Step)", "return S.Find(context.TODO(), st)"},

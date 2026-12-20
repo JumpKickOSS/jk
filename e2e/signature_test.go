@@ -313,7 +313,7 @@ export function plan(d: Desk): string {
 			t.Fatalf("signature: %s", r)
 		}
 		r = e.jk(dir, "code", "signature", "label", "opts: { max: number } <- opts", "bits: string[] <- [bits]")
-		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, `Nothing was edited: 1 call sees nothing to pass for opts: the argument "opts" reads opts, which it does not see, and no other value of type { max: number } is in scope there: src/use.ts:14.`,
+		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, `Nothing was edited: 1 call sees nothing to pass for opts: the argument "opts" reads opts, which it does not see: src/use.ts:14.`,
 			// The call to copy, as the command line takes it (internal/callform): each parameter one word.
 			`jk code signature label 'opts: { max: number } <- opts else <expression>' 'bits: string[] <- [bits]'`) {
 			t.Fatalf("signature: %s", r)

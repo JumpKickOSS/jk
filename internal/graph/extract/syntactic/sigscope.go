@@ -224,11 +224,15 @@ func ImportEdits(p string, src []byte, add []Import, drop []string) []TextEdit {
 	for _, d := range drop {
 		dropped[d] = true
 	}
-	// lineOf widens [s, e) to its whole line when nothing else stands on it.
+	// lineOf widens [s, e) to its whole line, its end of line (LF or CRLF) included, when nothing
+	// else stands on it.
 	lineOf := func(s, e int) (int, int) {
 		ls := bytes.LastIndexByte(src[:s], '\n') + 1
 		le := e
 		for le < len(src) && (src[le] == ' ' || src[le] == '\t') {
+			le++
+		}
+		if le+1 < len(src) && src[le] == '\r' && src[le+1] == '\n' {
 			le++
 		}
 		if strings.TrimSpace(string(src[ls:s])) == "" && (le == len(src) || src[le] == '\n') {

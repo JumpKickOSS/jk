@@ -32,10 +32,8 @@ import (
 // What a call passes for a new parameter is chosen at each call, as an IDE's change of signature
 // does: the first of the argument's alternatives ("ctx else c else context.Background()") whose
 // names the call sees (a parameter or variable of the function around it, a new parameter the same
-// change gives that function, the package's or module's names, an importable package); else, when
-// the argument is one name, the one value of the new parameter's type the call sees (an "Update(c
-// context.Context, …)" passes c for ctx); else the value the language's pack gives for a type
-// whose caller has none (Go's context.TODO() for context.Context: what the call did before, the
+// change gives that function, the package's or module's names, an importable package); else the
+// value the language's pack gives for a type whose caller has none (Go's context.TODO() for context.Context: what the call did before, the
 // parameter not yet threaded). The answer lists which calls got which, and names the functions
 // around the calls that got the fallback, with the call that threads the parameter through them
 // too. A call that gets nothing refuses the change, with the call that says what to pass there.
@@ -77,7 +75,7 @@ type sigItem struct {
 	// decl writes in the file's.
 	respelled string
 	// own: the argument was not given and the pack has a value for the type where a caller has
-	// none: each call passes its own value of the type, else that one.
+	// none: each call passes the parameter's name where it sees it, else that one.
 	own bool
 	// declared: an old parameter the list states as new (its declaration, with what calls pass)
 	// that the function declares already, by that name and type at that place (a hand edit): its
@@ -144,7 +142,7 @@ func (t *sigTarget) newParams() []syntactic.Local {
 type sigChoice struct {
 	t, item int    // the target and its item
 	text    string // the argument chosen, before the old names were replaced
-	how     int    // the stated alternative's index, or howOwn or howFallback
+	how     int    // the stated alternative's index, or howFallback or howThreaded
 	path    string
 	line    int
 	encl    string // the function the call is in, by its address; "" for none
@@ -158,7 +156,6 @@ type sigChoice struct {
 }
 
 const (
-	howOwn      = -1 // the one value of the parameter's type the call sees
 	howFallback = -2 // the pack's value for a caller without one
 	// howThreaded: the new parameter itself, in a function this change threaded it through.
 	howThreaded = -3
@@ -379,8 +376,8 @@ const maxThreaded = 1000
 // sigKept is a function propagate did not give the new parameters, and why.
 type sigKept struct {
 	address, why string
-	// own: its calls pass their own values (an argument passed as written, their own value of
-	// the type), not what was stated.
+	// own: its calls pass their own values (an argument passed as written, the parameter itself
+	// where it was threaded), not what was stated.
 	own bool
 }
 
@@ -600,7 +597,7 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 		}
 		switch {
 		case len(wanted) == 0 && len(notLiteral) == 0 && len(later) == 0:
-			// Every call in it passes its own value of the type: nothing to thread.
+			// Every call in it passes the parameter it was threaded: nothing to thread.
 		case len(notLiteral) > 0:
 			kept = append(kept, sigKept{encl, fmt.Sprintf("its argument (%s) is not a literal, so it is passed as written", notLiteral[0]), true})
 		case len(later) > 0:
@@ -634,8 +631,8 @@ func (p *sigPlan) frontier(pc *planCache, skip map[string]bool) (next []string, 
 	return next, kept, open
 }
 
-// ownWhy is why a function keeps its parameters where a call in it passes its own value of the
-// new parameter's type.
+// ownWhy is why a function keeps its parameters where a call in it passes the new parameter it
+// was threaded and another passes the stated value.
 const ownWhy = "a call in it passes its own value"
 
 // threadable is why the function whose name is at off in the file path cannot take the new
@@ -2004,8 +2001,14 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 		out = append(out, line)
 	}
 	out = append(out, p.importLines()...)
-	if len(p.generated) > 0 {
-		out = append(out, fmt.Sprintf("Generated file%s edited (declarations and what forwards their parameters; regenerate to match the rest): %s.", plural(len(p.generated)), strings.Join(firstN(p.generated, 4), ", ")))
+	if n := len(p.generated); n > 0 {
+		// Each is a file to regenerate: every one is named, past a few in the record, as the
+		// functions threaded through are.
+		names := p.rec.names("Generated files edited, to regenerate", p.generated, threadedShown)
+		if n > threadedShown {
+			names = fmt.Sprintf("%d files (%s)", n, names)
+		}
+		out = append(out, fmt.Sprintf("Generated file%s edited (declarations and what forwards their parameters; regenerate to match the rest): %s.", plural(n), names))
 	}
 	if len(p.notDone) > 0 {
 		out = append(out, p.notDoneLines("Not done: edit these by hand")...)
@@ -2259,8 +2262,8 @@ func listed(fs []string) string {
 }
 
 // keptLine names every function propagate left its parameters, with why: those whose calls pass
-// what was stated, then those whose calls pass their own (an argument written as it is, their own
-// value of the type). A refusal says what would be kept: nothing was. "" for none.
+// what was stated, then those whose calls pass their own (an argument written as it is, the
+// parameter it was threaded). A refusal says what would be kept: nothing was. "" for none.
 func (p *sigPlan) keptLine(refused bool) string {
 	return keptLines(p.kept, refused)
 }

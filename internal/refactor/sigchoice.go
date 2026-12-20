@@ -16,9 +16,9 @@ import (
 )
 
 // What each call passes for a new parameter: the first of the argument's alternatives whose names
-// the call sees, else the one value of the parameter's type it sees (when the argument is one
-// name), else the pack's value for a caller without one. A call that gets nothing is listed in the
-// refusal with the call to ask instead.
+// the call sees, else the pack's value for a caller without one. A value is never chosen by its
+// type alone: another value of the type the call sees may mean something else, and would compile.
+// A call that gets nothing is listed in the refusal with the call to ask instead.
 
 // sigCallSite is what one call of the change sees.
 type sigCallSite struct {
@@ -192,7 +192,7 @@ func shortAddress(g *graph.Graph, n graph.Node) (string, bool) {
 }
 
 // choose is what the call at site passes for the target t's item it: the text (old names not yet
-// replaced) and how it was chosen (the alternative's index, howOwn or howFallback); ok is false
+// replaced) and how it was chosen (the alternative's index or howFallback); ok is false
 // when the call sees nothing to pass.
 func (p *sigPlan) choose(t *sigTarget, it sigItem, site sigCallSite) (string, int, bool) {
 	olds := map[string]bool{}
@@ -201,7 +201,6 @@ func (p *sigPlan) choose(t *sigTarget, it sigItem, site sigCallSite) (string, in
 			olds[n] = true
 		}
 	}
-	key := p.newTypeKey(it)
 	if site.inPlan >= 0 && p.targets[site.inPlan].threaded && it.isNew() && it.d.Name != "" {
 		// In a function this change threads the parameter through, the call passes it: the name
 		// is the new parameter there (the function declared and read no other, pc.clash).
@@ -212,17 +211,6 @@ func (p *sigPlan) choose(t *sigTarget, it sigItem, site sigCallSite) (string, in
 	for k, a := range it.alts {
 		if p.seesAll(site, a, olds) {
 			return a, k, true
-		}
-	}
-	if len(it.alts) > 0 && isBareName(it.alts[0]) && key != "" && site.scoped {
-		var found []string
-		for name, typ := range lastByName(site.scope) {
-			if typ != "" && typeKey(typ, func(q string) string { return site.imports[q] }) == key {
-				found = append(found, name)
-			}
-		}
-		if len(found) == 1 {
-			return found[0], howOwn, true
 		}
 	}
 	if fb := p.fallback(t, it); fb != "" && p.seesAll(site, fb, olds) {
@@ -390,13 +378,10 @@ func (p *sigPlan) choiceLines() []string {
 			bs = append(bs, b)
 			return b
 		}
-		typ := strings.Join(strings.Fields(g.it.d.Type), " ")
 		threads := slices.ContainsFunc(g.cs, func(c sigChoice) bool { return c.how == howThreaded })
 		for _, c := range g.cs {
 			how := ""
 			switch {
-			case c.how == howOwn:
-				how = "the caller's " + typ
 			case c.how == howFallback:
 				how = "fallback"
 			case c.how > 0, c.how == 0 && threads:
@@ -412,7 +397,7 @@ func (p *sigPlan) choiceLines() []string {
 			switch b.how {
 			case "fallback":
 				fb = b
-				n = fmt.Sprintf("%s at %d call%s, where no %s is in scope (below)", b.text, len(b.sites), plural(len(b.sites)), typ)
+				n = fmt.Sprintf("%s at %d call%s, where %s (below)", b.text, len(b.sites), plural(len(b.sites)), unseenAlts(g.it.alts))
 			case "":
 			default:
 				n = fmt.Sprintf("%s (%s) at %d call%s: %s", b.text, b.how, len(b.sites), plural(len(b.sites)), siteList(b.sites, 4))
@@ -472,6 +457,15 @@ func (p *sigPlan) choiceLines() []string {
 		}
 	}
 	return out
+}
+
+// unseenAlts says that a call sees none of an argument's alternatives: "ctx is not in scope",
+// "none of ctx, c is in scope".
+func unseenAlts(alts []string) string {
+	if len(alts) == 1 {
+		return alts[0] + " is not in scope"
+	}
+	return "none of " + strings.Join(alts, ", ") + " is in scope"
 }
 
 // firstNJoined is the first n of xs joined, with how many more.
@@ -557,13 +551,6 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		in = " (in " + firstNJoined(encls, 4) + ")"
 	}
 	what := "the argument " + strconv.Quote(u.item.arg)
-	if u.item.own {
-		what = "a value of its type"
-	}
-	typ := ""
-	if u.item.d.Type != "" {
-		typ = ", and no other value of type " + strings.Join(strings.Fields(u.item.d.Type), " ") + " is in scope there"
-	}
 	guess := ""
 	o := p.targets[u.t].o
 	if len(names) > 0 {
@@ -582,9 +569,9 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 		}
 	}
 	a := p.pc.asked
-	head := fmt.Sprintf("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see%s: %s%s.%s",
+	head := fmt.Sprintf("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see: %s%s.%s",
 		len(cs), plural(len(cs)), map[bool]string{true: "s", false: ""}[len(cs) == 1], name, what, strings.Join(names, ", "),
-		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], typ, siteList(cs, 6), in, guess)
+		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], siteList(cs, 6), in, guess)
 	if a.levels > 0 || a.uncalled != nil && *a.uncalled {
 		// Threading asked: the Try: keeps the asker's value first, so a call that sees it passes
 		// it; a call that does not passes the last alternative as written. Neither is a literal

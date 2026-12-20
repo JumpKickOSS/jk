@@ -137,7 +137,8 @@ from the design below:
   family though no fact links them (a mockery mock in a package that does not import the
   interface's); in a generated declaration a call passing exactly its old parameters and a function
   type of exactly its old types are rewritten too (mockery's `Called` and its `returnFunc`); the
-  answer names those files to regenerate for the rest (the expecter). An address written with an
+  answer names every one of those files to regenerate for the rest (the expecter): past eight, the
+  first eight and a count, every one in the answer's record. An address written with an
   import's name (`service_log.Service.LogAppend`) is read as the package's. On Woodpecker CI,
   `service_log.Service.LogAppend` gaining `now time.Time <- time.Now()` is one call: 7 declarations
   (two interfaces, one of types alone, four implementations, two of them mocks), 14 calls in 12
@@ -151,10 +152,10 @@ from the design below:
   first whose names the call sees taken; a name is seen when it is the call's own (the receiver,
   parameters and results of the function around it, variables declared before it in its blocks;
   `syntactic.Call.Scope`, read by the same parse), a top-level name of its package or file, an
-  import, a resolvable qualifier or a global of the language. When none is seen and the argument
-  is a bare name, the call's one local of the new parameter's type (by text, its qualifier mapped
-  to its package) is passed: `ctx context.Context <- ctx` passes a function's `c context.Context`.
-  Else the pack's placeholder for the type (`RefactorRules.Placeholders`; Go's `context.Context`
+  import, a resolvable qualifier or a global of the language. A value is never chosen by its type
+  alone: `ctx context.Context <- ctx` passes `ctx` only where the call sees `ctx`, never a
+  function's `c context.Context` (another value of the type may mean something else, and would
+  compile). When none is seen, the pack's placeholder for the type (`RefactorRules.Placeholders`; Go's `context.Context`
   is `context.TODO()`, the value Go documents for "not yet threaded") is passed and the answer
   lists those calls by function; a type with no placeholder refuses before any edit, naming the
   calls and the call to copy with `else` and the type's zero (`""`, `0`, `false`, `nil`, `null`,
@@ -177,8 +178,8 @@ from the design below:
   call that does not parse. A template string's substitutions (`${site}`) are code: their names
   are read where the call is, so one a call does not see refuses as any unseen name does. A new parameter written without `<-` is
   its own name when the pack has a placeholder for its type. The answer says which calls got
-  which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where no
-  context.Context is in scope (below)`). Several addresses (`a, b`) change in one call, one
+  which (`Passed for ctx: c (stated) at 2 calls …; context.TODO() at 3 calls, where none of
+  ctx, c is in scope (below)`). Several addresses (`a, b`) change in one call, one
   family each, the same list; `"..."` stands for the old parameters not named.
 
   `propagate` threads the parameter up, levels deep (`true` or `1` the direct callers, a number

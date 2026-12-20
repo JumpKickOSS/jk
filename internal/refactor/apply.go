@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -180,11 +181,13 @@ func applyFiles(root, state string, edits map[string][]Edit, moves []Move, creat
 	return u, nil
 }
 
-// spliced is b with edits (byte columns; an edit may span lines) applied.
+// spliced is b with edits (byte columns; an edit may span lines) applied. In a file whose lines all
+// end in CRLF, a line an edit writes ends in CRLF too.
 func spliced(b []byte, edits []Edit) ([]byte, error) {
 	if len(edits) == 0 {
 		return b, nil
 	}
+	crlf := allCRLF(b)
 	starts := lineStarts(b)
 	type at struct {
 		s, t int
@@ -209,9 +212,34 @@ func spliced(b []byte, edits []Edit) ([]byte, error) {
 		if i > 0 && x.t > es[i-1].s {
 			return nil, fmt.Errorf("line %d: overlapping edits", x.e.Span.Start.Line)
 		}
-		out = append(out[:x.s:x.s], append([]byte(x.e.New), out[x.t:]...)...)
+		text := x.e.New
+		if crlf {
+			text = toCRLF(text)
+		}
+		out = append(out[:x.s:x.s], append([]byte(text), out[x.t:]...)...)
 	}
 	return out, nil
+}
+
+// allCRLF reports whether b has lines and every one of them ends in CRLF.
+func allCRLF(b []byte) bool {
+	n := bytes.Count(b, []byte("\n"))
+	return n > 0 && bytes.Count(b, []byte("\r\n")) == n
+}
+
+// toCRLF is s with each LF that ends a line without CR ending it in CRLF.
+func toCRLF(s string) string {
+	if !strings.Contains(s, "\n") {
+		return s
+	}
+	var sb strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' && (i == 0 || s[i-1] != '\r') {
+			sb.WriteByte('\r')
+		}
+		sb.WriteByte(s[i])
+	}
+	return sb.String()
 }
 
 // lineStarts is the byte offset each line of b starts at.

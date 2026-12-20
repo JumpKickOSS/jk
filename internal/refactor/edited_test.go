@@ -218,3 +218,42 @@ func TestRecordNames(t *testing.T) {
 		})
 	}
 }
+
+// The generated files a change of parameters edited are each named, as files to regenerate: a few
+// in the answer and the rest counted, the record keeping every one; with no record, all in the
+// answer. None is ever dropped.
+func TestSignatureNamesEveryGeneratedFile(t *testing.T) {
+	gen := func(n int) []string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf("mocks/mock_%02d.go", i))
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name  string
+		files []string
+		rec   *record
+		line  string
+		kept  []string
+	}{
+		{"a few: every one in the answer", gen(5), &record{},
+			"Generated files edited (declarations and what forwards their parameters; regenerate to match the rest): mocks/mock_00.go, mocks/mock_01.go, mocks/mock_02.go, mocks/mock_03.go, mocks/mock_04.go.", nil},
+		{"many: the first in the answer, every one in the record", gen(10), &record{},
+			"Generated files edited (declarations and what forwards their parameters; regenerate to match the rest): 10 files (mocks/mock_00.go, mocks/mock_01.go, mocks/mock_02.go, mocks/mock_03.go, mocks/mock_04.go, mocks/mock_05.go, mocks/mock_06.go, mocks/mock_07.go and 2 more).",
+			[]string{"Generated files edited, to regenerate: " + strings.Join(gen(10), ", ")}},
+		{"many, no record: every one in the answer", gen(10), nil,
+			"Generated files edited (declarations and what forwards their parameters; regenerate to match the rest): 10 files (" + strings.Join(gen(10), ", ") + ").", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &sigPlan{generated: tc.files, rec: tc.rec}
+			out := p.summaryLines(nil)
+			if !slices.Contains(out, tc.line) {
+				t.Errorf("answer lacks %q:\n%s", tc.line, strings.Join(out, "\n"))
+			}
+			if tc.rec != nil && !slices.Equal(tc.rec.parts, tc.kept) {
+				t.Errorf("kept %q, want %q", tc.rec.parts, tc.kept)
+			}
+		})
+	}
+}

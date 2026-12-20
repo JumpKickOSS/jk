@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -88,6 +90,60 @@ func TestPlanMoveStatic(t *testing.T) {
 	}
 	if p.newIDs[sUtilTwice] != "lang . . . q/Dest#twice(int)." {
 		t.Errorf("new id %q", p.newIDs[sUtilTwice])
+	}
+}
+
+// A move and a pull up in files whose lines end in CRLF write CRLF on every line: the moved text,
+// the blank line before it and the imports added.
+func TestPlanMoveKeepsCRLF(t *testing.T) {
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	tests := []struct {
+		name string
+		tree func(*testing.T) (*tree, *graph.Graph)
+		plan func(*graph.Graph, string) (*movePlan, error)
+		want map[string]string // with LF; the files are read with CRLF
+	}{
+		{name: "move", tree: moveTree,
+			plan: func(g *graph.Graph, root string) (*movePlan, error) {
+				return planMove(g, root, moveRules, "Util.twice", "Dest", noneBuilt)
+			},
+			want: map[string]string{
+				"p/Util.x":   "package p\n\nimport q.Dest\n\nclass Util {\n  public static int k = 2;\n  static int use() { return Dest.twice(1); }\n  int inst() { return 0; }\n}\n",
+				"q/Dest.x":   "package q\n\nimport p.Util\n\nclass Dest {\n  int other() { return 1; }\n\n  /** Twice. */\n  static int twice(int x) { return x * Util.k; }\n}\n",
+				"p/Caller.x": "package p\n\nimport q.Dest\n\nclass Caller {\n  int run() { return Dest.twice(3); }\n}\n",
+			}},
+		{name: "pull up", tree: pullTree,
+			plan: func(g *graph.Graph, root string) (*movePlan, error) {
+				return planPullUp(g, root, moveRules, "Sub.twice", "", noneBuilt)
+			},
+			want: map[string]string{
+				"p/Base.x": "package p\n\nimport q.Helper\n\nclass Base {\n  int unit() { return 1; }\n\n  int twice() { return Helper.two() * unit(); }\n}\n",
+				"p/Sub.x":  "package p\nclass Sub extends Base {\n  int own = 3;\n  int mine() { return own; }\n}\n",
+			}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tr, g := tc.tree(t)
+			for _, f := range tr.frags {
+				fn := filepath.Join(tr.root, filepath.FromSlash(f.Unit))
+				b, err := os.ReadFile(fn)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(fn, []byte(crlf(string(b))), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err := tc.plan(g, tr.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for f, w := range tc.want {
+				if got := string(p.contents[f]); got != crlf(w) {
+					t.Errorf("%s:\n%q\nwant:\n%q", f, got, crlf(w))
+				}
+			}
+		})
 	}
 }
 

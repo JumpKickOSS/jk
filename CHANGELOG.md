@@ -6,6 +6,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **`signature` never passes a value chosen by its type.** A new parameter's argument is passed
+  where the call sees it by name; a call that does not gets the pack's placeholder (listed with
+  its function, as before) or refuses the change, never another value of the same type it
+  happens to see. The answer names every generated file edited (past eight, the rest in its
+  record), and `signature`, `move` and `pull up` keep CRLF line endings in a CRLF file.
 - **`signature` with `uncalled=false` says what it kept.** The functions kept because nothing in
   the workspace calls them are named on their own line (they call the change directly, still take
   their old parameters and pass the stated value) and counted in `Left:`, never "Nothing is left".
