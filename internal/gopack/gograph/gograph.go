@@ -51,10 +51,11 @@
 // uses of functions), import (an import spec, from the file).
 //
 // Relations: implements (a named type, or its pointer, to every non-empty interface declared in
-// the package, its direct imports, the other packages of the run and error, that it satisfies;
-// Member decides the other packages of the run by exported method signatures, which also finds
-// pairs go/packages' types.Implements misses when two packages see different instances of a
-// shared dependency),
+// the package, its direct imports, the other packages of the run, every package the run depends
+// on (the standard library included: encoding/json's Marshaler, fmt's Stringer, which a library
+// checks only at run time) and error, that it satisfies; Member decides the packages it does not
+// import by exported method signatures, which also finds pairs go/packages' types.Implements
+// misses when two packages see different instances of a shared dependency),
 // overrides (the method that satisfies an interface method, to that method), embeds (a struct or
 // interface to a type it embeds) and promotes (a type to a method its method set gains through
 // embedding).

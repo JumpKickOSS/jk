@@ -1,10 +1,10 @@
 package refactor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"jumpkick.build/jk/internal/callform"
 	"maps"
 	"os"
 	pathpkg "path"
@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
@@ -1341,6 +1342,10 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 	t := &sigTarget{address: address, read: readAs, primary: primary}
 	seen[primary.ID] = true
 	t.family = []graph.Node{primary}
+	// member is the first of the family related to declarations outside the workspace, outside
+	// those declarations.
+	var member string
+	var outside []string
 	for i := 0; i < len(t.family); i++ {
 		id := t.family[i].ID
 		for _, ed := range append(g.Outgoing(id, graph.RelOverrides), g.Incoming(id, graph.RelOverrides)...) {
@@ -1354,7 +1359,11 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 			seen[other] = true
 			n, ok := g.Node(other)
 			if !ok || !n.Declared() {
-				return nil, refuse("Nothing was edited: %s overrides or implements %s, which is outside the workspace; its parameters cannot change with it.", labelOf(g, id), other)
+				if member == "" {
+					member = id
+				}
+				outside = append(outside, other)
+				continue
 			}
 			t.family = append(t.family, n)
 		}
@@ -1364,7 +1373,59 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 			t.family = append(t.family, generatedImpls(g, root, t.family, seen)...)
 		}
 	}
+	if len(outside) > 0 {
+		// A library may call it through its interface after a check made only at run time
+		// (where the pack says interfaces are implicit): the change would compile, and the
+		// library would stop calling it.
+		which, are := outsideLabels(outside), "is"
+		if len(outside) > 1 {
+			are = "are"
+		}
+		return nil, refuse("Nothing was edited: %s overrides or implements %s, which %s outside the workspace; its parameters cannot change with it. Code there that calls it through that type would stop calling it, and where that is checked only at run time (an interface a type implements without naming it), nothing fails to build. If that is meant, change it by hand at each use:\nTry: %s",
+			labelOf(g, member), which, are, form.Usages(address))
+	}
 	return t, nil
+}
+
+// outsideLabels names the declarations outside the workspace that ids are, shortest name first
+// (the more general), at most three and a count of the rest.
+func outsideLabels(ids []string) string {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = outsideLabel(id)
+	}
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b)) })
+	names = slices.Compact(names)
+	if len(names) > 3 {
+		return strings.Join(names[:3], ", ") + fmt.Sprintf(" and %d more", len(names)-3)
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// outsideLabel is a symbol outside the workspace by its namespace and its display
+// ("encoding/json.Marshaler.MarshalJSON()"), else id as it is.
+func outsideLabel(id string) string {
+	s, err := graph.ParseSymbol(id)
+	if err != nil || s.Local != "" {
+		return id
+	}
+	var ns []string
+	i := 0
+	for i < len(s.Descriptors) && s.Descriptors[i].Kind == graph.Namespace {
+		ns = append(ns, s.Descriptors[i].Name)
+		i++
+	}
+	if i == len(s.Descriptors) {
+		return strings.Join(ns, ".")
+	}
+	rest := graph.Symbol{Scheme: s.Scheme, Descriptors: s.Descriptors[i:]}.Display()
+	if len(ns) == 0 {
+		return rest
+	}
+	return strings.Join(ns, ".") + "." + rest
 }
 
 // newDecl is the new list's items' texts at declaration l, whose own parameters' texts text

@@ -144,9 +144,21 @@ from the design below:
   (two interfaces, one of types alone, four implementations, two of them mocks), 14 calls in 12
   files, `time` imported in 9, `go build` and `go vet` clean, 11.5 s on a warm daemon. Not built:
   a new parameter whose TypeScript type needs an import where it is declared, Java (its ids carry the parameter types, so the proof
-  needs the old id to vanish and the new one to take every site), constructors, `@param` tags,
-  methods satisfying an interface outside the workspace (Go's `String()` for `fmt.Stringer`: no
-  fact says so unless the method's package imports the interface's, and nothing else refuses it).
+  needs the old id to vanish and the new one to take every site), constructors, `@param` tags.
+  A function whose family reaches a declaration outside the workspace is refused before any edit,
+  naming what is outside, shortest name first (at most three and a count), with the `usages` of
+  the address to change it by hand where that is meant: code outside that calls it through that
+  type would stop calling it, and where the check is made only at run time nothing fails to build.
+  For Go the facts relate a method to every named interface of the packages the workspace depends
+  on, the standard library included, not only those its package imports (`T.MarshalJSON` to
+  `encoding/json.Marshaler.MarshalJSON()`, `String` to `fmt.Stringer.String()`, in a package that
+  imports neither). The Go pack's graph pass keeps each dependency's interfaces by its export
+  data's identity; it reads them from the closure it loads to type-check anyway, so on this
+  repository the pass's wall time did not move and its peak heap stayed within its run-to-run
+  spread (about 3%), with 106 more overrides edges (1,015) and 113 more implements (735). Not
+  related: an interface written in place in a type assertion (`errors.Is`'s `Is`), a call by name
+  through reflection (`text/template`), a generic interface's instances, and a file only another
+  platform builds.
 - **The argument per call (JK-51V6Y, `internal/refactor/sigchoice.go`).** Each call passes what
   it sees, as an IDE's change signature does. `decl <- a else b else …` gives alternatives, the
   first whose names the call sees taken; a name is seen when it is the call's own (the receiver,
@@ -228,9 +240,9 @@ from the design below:
   Kept whatever is asked: a method, called in the workspace or not, in a language whose types
   implement interfaces without naming them (the pack's `implicitInterfaces`: Go, whose
   `encoding/json`, `fmt` and others check `MarshalJSON`, `String`, `Error`, `ServeHTTP` only at run
-  time, and whose facts link a method only to the interfaces of its package, its direct imports
-  and the workspace), which may satisfy one the facts cannot rule out (plain functions thread as
-  ever); a function that takes a variable number of arguments (a parameter after the rest cannot
+  time, and whose facts relate a method to the named interfaces of the workspace and its
+  dependencies but not to one written in place in a type assertion or a call by name through
+  reflection), which may satisfy one the facts cannot rule out (plain functions thread as ever); a function that takes a variable number of arguments (a parameter after the rest cannot
   be passed); one whose body reads `arguments`, which counts what a call passes; one whose file
   does not see a type of the new parameter as written (no type is written where it does not
   resolve); one in a file whose calls no type checker binds (the pack's `looseCalls`: JavaScript,

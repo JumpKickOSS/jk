@@ -58,10 +58,12 @@ import (
 // cgo sources are checked in the host pass through the files cgo writes for them (their //line
 // directives give the sources' positions), where cgo runs; elsewhere with import "C" opaque.
 //
-// Facts: as the package documentation says, except implements to interfaces of packages of the run that the type's
-// package does not import, which are computed from per-package method-set summaries (exported
-// methods, by signature) so a package checked earlier keeps its share without being checked
-// again. Platform and tag passes relate to their packages' own and imported interfaces only.
+// Facts: as the package documentation says, except implements to interfaces of packages the
+// type's package does not import (the run's, and those of every package of the host pass's
+// dependency closure), which are computed from per-package method-set summaries (exported methods,
+// by signature) so a package checked earlier keeps its share without being checked again; a
+// dependency's interfaces are kept by its export data's identity. Platform and tag passes relate
+// to their packages' own and imported interfaces only.
 //
 // Type-checker state is dropped when a call returns; the Member keeps per target its key, its
 // fragment in binary form and its summary.
@@ -782,8 +784,9 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		}
 		need = append(need, j)
 	}
+	var ld *exportLoader
 	if len(need) > 0 {
-		ld := newExportLoader(rd.fset)
+		ld = newExportLoader(rd.fset)
 		for _, j := range need {
 			for _, ip := range j.t.pkg.Imports {
 				ld.load(ip)
@@ -827,7 +830,8 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			sums = append(sums, j.sum)
 		}
 	}
-	cross := crossRelations(sums)
+	deps := m.depInterfaces(mod, envKey, targets, byPath, rd, ld)
+	cross := crossRelations(append(sums, deps...))
 	var out []*graph.Fragment
 	var diags []protocol.Diagnostic
 	read := map[string]bool{}
@@ -1816,31 +1820,7 @@ func (e *emitter) summarize() *summary {
 	for _, imp := range pkg.Imports() {
 		s.imports[imp.Path()] = true
 	}
-	for _, tn := range interfacesOf(pkg) {
-		iface := tn.Type().Underlying().(*types.Interface)
-		isym, ok := e.rs.symbolOf(tn)
-		if !ok {
-			continue
-		}
-		is := ifaceSum{sym: isym.String(), pkg: pkg.Path()}
-		exported := true
-		for i := 0; i < iface.NumMethods(); i++ {
-			im := iface.Method(i)
-			if !im.Exported() {
-				exported = false
-				break
-			}
-			ms, ok := e.rs.symbolOf(im)
-			if !ok {
-				exported = false
-				break
-			}
-			is.methods = append(is.methods, ifaceMethod{name: im.Name(), sig: sigString(im), sym: ms.String()})
-		}
-		if exported && len(is.methods) > 0 {
-			s.ifaces = append(s.ifaces, is)
-		}
-	}
+	s.ifaces = ifaceSums(e.rs, pkg)
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		tn, ok := scope.Lookup(name).(*types.TypeName)
@@ -1888,6 +1868,92 @@ func (e *emitter) summarize() *summary {
 	return s
 }
 
+// ifaceSums are pkg's interfaces whose methods are all exported: those a type of another package
+// can satisfy.
+func ifaceSums(rs *runState, pkg *types.Package) []ifaceSum {
+	var out []ifaceSum
+	for _, tn := range interfacesOf(pkg) {
+		iface := tn.Type().Underlying().(*types.Interface)
+		isym, ok := rs.symbolOf(tn)
+		if !ok {
+			continue
+		}
+		is := ifaceSum{sym: isym.String(), pkg: pkg.Path()}
+		exported := true
+		for i := 0; i < iface.NumMethods(); i++ {
+			im := iface.Method(i)
+			if !im.Exported() {
+				exported = false
+				break
+			}
+			ms, ok := rs.symbolOf(im)
+			if !ok {
+				exported = false
+				break
+			}
+			is.methods = append(is.methods, ifaceMethod{name: im.Name(), sig: sigString(im), sym: ms.String()})
+		}
+		if exported && len(is.methods) > 0 {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+// depInterfaces are the summaries, interfaces alone, of every package the targets depend on that
+// is not one of them, the standard library included: a library may check a value against one of
+// its interfaces only at run time (encoding/json's Marshaler, fmt's Stringer), so a type
+// satisfying one is related to it though the type's package imports none of the interface's.
+// Each package's are kept by its export data's identity and read again only when that changes;
+// a pass that type-checks has loaded its targets' dependency closures already (ld; nil when it
+// type-checked none).
+func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[string]*packages.Package, rd *reads, ld *exportLoader) []*summary {
+	own := map[string]bool{}
+	for _, t := range targets {
+		own[t.pkg.PkgPath] = true
+	}
+	paths := make([]string, 0, len(byPath))
+	for p := range byPath {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	rs := &runState{root: m.Root, byPath: byPath}
+	var out []*summary
+	for _, path := range paths {
+		p := byPath[path]
+		if own[path] || path == "unsafe" || p.ExportFile == "" || isTestMain(p) {
+			continue
+		}
+		h := newKey("deps", envKey, p.ID, p.ExportFile)
+		if p.Module != nil {
+			h.add(p.Module.Path, p.Module.Version)
+		}
+		st := rd.stat(p.ExportFile)
+		h.addInt(st.Size, st.Mtime, st.Ctime, int64(st.Dev), int64(st.Ino))
+		ck, key := "deps\x00"+mod+"\x00"+p.ID, h.sum()
+		if c := m.lookup(ck, key); c != nil {
+			if c.sum != nil {
+				out = append(out, c.sum)
+			}
+			continue
+		}
+		if ld == nil {
+			ld = newExportLoader(rd.fset)
+		}
+		tp, err := ld.get(p)
+		if err != nil {
+			continue // read again next time
+		}
+		c := &cached{key: key}
+		if is := ifaceSums(rs, tp); len(is) > 0 {
+			c.sum = &summary{pkg: path, ifaces: is}
+			out = append(out, c.sum)
+		}
+		m.store(ck, c)
+	}
+	return out
+}
+
 // crossRef is an edge crossRelations found, on the file at path.
 type crossRef struct {
 	ref  graph.Ref
@@ -1895,7 +1961,8 @@ type crossRef struct {
 }
 
 // crossRelations are, per unit, the implements and overrides edges from its types to interfaces
-// of the other summarized packages it does not import (those it imports are in its fragment).
+// of the other summarized packages it does not import (those it imports are in its fragment):
+// the run's and its dependencies'.
 func crossRelations(sums []*summary) map[string][]crossRef {
 	var ifaces []ifaceSum
 	for _, s := range sums {
@@ -1911,11 +1978,8 @@ func crossRelations(sums []*summary) map[string][]crossRef {
 	out := map[string][]crossRef{}
 	for _, s := range sums {
 		for _, ts := range s.types {
-			for first, idxs := range byFirst {
-				if _, ok := ts.methods[first]; !ok {
-					continue
-				}
-				for _, i := range idxs {
+			for first := range ts.methods {
+				for _, i := range byFirst[first] {
 					it := ifaces[i]
 					if it.pkg == s.pkg || s.imports[it.pkg] {
 						continue
