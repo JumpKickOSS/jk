@@ -180,6 +180,9 @@ func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys,
 			return c, fmt.Errorf("%s/%s: sha256 %s, SHA256SUMS says %s", version, n, got, table[n])
 		}
 		c.Archives = append(c.Archives, n)
+		if !platformArchive(version, n) {
+			continue
+		}
 		if err := checkPlatformArchive(n, b, table); err != nil {
 			return c, fmt.Errorf("%s/%s: %w", version, n, err)
 		}
@@ -231,14 +234,17 @@ func VerifyPointers(ctx context.Context, get Fetcher, keys release.Keys) (releas
 	return pl, ix, nil
 }
 
+// platformArchive says name is one of version's platform archives (release.ArchiveName's form),
+// not another file SHA256SUMS lists: a pack's archive, the plugin SDK's jk-repo-<version>.sha256.
+func platformArchive(version, name string) bool {
+	return strings.HasPrefix(name, "jk-"+version+"-") && (strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".zip"))
+}
+
 // checkPlatformArchive fails unless a platform archive carries ENTRY at its root (release.EntryFile:
 // without it a package manager's jk never installs into a home, nor updates) and the packs'
 // payload.json files in it each name an archive SHA256SUMS lists, with the digest it lists: a stub
 // that pins another payload than the one published would refuse it on every first use.
 func checkPlatformArchive(name string, data []byte, table map[string]string) error {
-	if strings.HasPrefix(name, "jk-pack-") || name == "SHA256SUMS" {
-		return nil
-	}
 	entry := false
 	var pins [][]byte
 	isPin := func(p string) bool {

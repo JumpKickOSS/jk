@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -221,6 +223,27 @@ func TestSignAndVerify(t *testing.T) {
 	}
 	if _, err := Verify(ctx, SiteFetcher(noEntry, nil), "1.2.3", keys, [][2]string{{"linux", "amd64"}}); err == nil || !strings.Contains(err.Error(), "no ENTRY") {
 		t.Errorf("an archive without ENTRY: %v", err)
+	}
+	// The other files SHA256SUMS lists (a pack's archive, the plugin SDK's manifest) are no
+	// platform archives: no ENTRY is asked of them.
+	extra := t.TempDir()
+	if err := release.Layout(extra, "1.2.3", priv, map[string][]release.Entry{
+		release.ArchiveName("1.2.3", "linux", "amd64"): {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
+		"jk-pack-java-1.2.3.tar.gz":                    {{Path: "lib/host.jar", Data: []byte("j"), Mode: 0o644}},
+	}, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sdk := []byte("0000000000000000000000000000000000000000000000000000000000000000  cc/jumpkick/jk-plugin-sdk/1.2.3/jk-plugin-sdk-1.2.3.jar\n")
+	_ = os.WriteFile(filepath.Join(extra, "1.2.3", "jk-repo-1.2.3.sha256"), sdk, 0o644)
+	h := sha256.Sum256(sdk)
+	sumsFile := filepath.Join(extra, "1.2.3", "SHA256SUMS")
+	sums, _ := os.ReadFile(sumsFile)
+	_ = os.WriteFile(sumsFile, append(sums, []byte(hex.EncodeToString(h[:])+"  jk-repo-1.2.3.sha256\n")...), 0o644)
+	if err := Sign(extra, "1.2.3", priv, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Verify(ctx, SiteFetcher(extra, nil), "1.2.3", keys, [][2]string{{"linux", "amd64"}}); err != nil || len(c.Archives) != 3 {
+		t.Errorf("a release with a pack archive and the SDK's manifest: %+v, %v", c, err)
 	}
 	// Signing again with the same key keeps SHA256SUMS.sig's bytes.
 	sig1, _ := os.ReadFile(filepath.Join(dir, "1.2.3", "SHA256SUMS.sig"))
