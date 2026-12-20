@@ -6,11 +6,14 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
-- **`signature` refuses a Go method a library may call through its interface.** The Go facts
-  relate a method to every interface of the packages the workspace depends on, not only those its
+- **`signature` and `rename` refuse a Go method a library may call through its interface.** The
+  Go facts relate a method to every interface with an exported name in the packages the workspace
+  depends on (built for this platform, outside `internal` and `vendor` trees), not only those its
   package imports, so `T.MarshalJSON` (`encoding/json.Marshaler`), `String` (`fmt.Stringer`) and
-  the like are refused before any edit, the interfaces named, where the change used to compile and
-  the library stopped calling the method; `rename` refuses them the same way.
+  the like are refused before any edit, where the change used to compile and the library stopped
+  calling the method. Both refusals name what is outside the workspace readably, shortest first,
+  and offer the `usages` to change it by hand. A Go module replaced by a local directory is named
+  by its source (version `.`), as its own extraction names it.
 - **`signature` never passes a value chosen by its type.** A new parameter's argument is passed
   where the call sees it by name; a call that does not gets the pack's placeholder (listed with
   its function, as before) or refuses the change, never another value of the same type it

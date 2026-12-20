@@ -33,9 +33,9 @@
 //	… `<import path>`/Name.                                      package-level var or const
 //
 // The module is the package's module path ("std" for the standard library), the version its
-// module version ("." for a workspace module, whose version is its source). The universe type
-// error is "go gomod std . builtin/error#". Go has no overloading, so methods carry no
-// disambiguator. Local variables, parameters and labels are not symbols.
+// module version ("." for a workspace module or one replaced by a directory, whose version is
+// its source). The universe type error is "go gomod std . builtin/error#". Go has no
+// overloading, so methods carry no disambiguator. Local variables, parameters and labels are not symbols.
 //
 // # Facts
 //
@@ -219,8 +219,13 @@ func (rs *runState) modulePrefix(pkg *types.Package) graph.Symbol {
 		if p.Module.Version != "" && !p.Module.Main {
 			ver = p.Module.Version
 		}
-		if p.Module.Replace != nil && p.Module.Replace.Version != "" {
-			ver = p.Module.Replace.Version
+		if r := p.Module.Replace; r != nil {
+			// A module replaced by a directory is its source there, as a workspace module is
+			// (a nested module's own extraction names its declarations so).
+			ver = r.Version
+			if ver == "" {
+				ver = "."
+			}
 		}
 	} else if p == nil && !isStd(path) {
 		mod = path // not listed: name it by its path

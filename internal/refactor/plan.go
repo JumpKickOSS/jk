@@ -342,6 +342,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		if rn.Kind != graph.KindMethod {
 			continue
 		}
+		var outside []string
 		for _, e := range append(g.Outgoing(rn.Old, graph.RelOverrides), g.Incoming(rn.Old, graph.RelOverrides)...) {
 			other := e.To
 			if other == rn.Old {
@@ -349,9 +350,14 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			}
 			n, ok := g.Node(other)
 			if !ok || !n.Declared() {
-				return nil, refuse("Nothing was edited: %s overrides %s, which is outside the workspace; renaming it would stop it overriding.", labelOf(g, rn.Old), other)
+				outside = append(outside, other)
+				continue
 			}
 			add(n, rn.To, "override")
+		}
+		if len(outside) > 0 {
+			return nil, refuse("Nothing was edited: %s overrides %s, which %s outside the workspace; renaming it would stop it overriding. Code there that calls it through that type would stop calling it, and where that is checked only at run time (an interface a type implements without naming it), nothing fails to build. If that is meant, rename it by hand at each use:\nTry: %s",
+				labelOf(g, rn.Old), outsideLabels(outside), isAre(len(outside)), form.Usages(address))
 		}
 	}
 	// A type's constructors take its name.

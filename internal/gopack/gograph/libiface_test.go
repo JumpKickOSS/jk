@@ -47,6 +47,12 @@ type L struct{}
 
 func (L) string() string { return "l" }
 
+// Q has a length: only unexported and internal interfaces of the standard library have Len
+// alone.
+type Q struct{}
+
+func (Q) Len() int { return 0 }
+
 // E gains J's MarshalJSON by embedding.
 type E struct{ J }
 
@@ -120,6 +126,7 @@ func TestMemberLibraryInterfaces(t *testing.T) {
 		{"an unexported method", "L#string().", ""},
 		{"methods of embedded interfaces", "RW#Write().", "io/Writer#Write()."},
 		{"methods of embedded interfaces, the other", "RW#Read().", "io/Reader#Read()."},
+		{"Len, which no exported interface of a dependency has alone", "Q#Len().", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -164,5 +171,121 @@ func TestMemberLibraryInterfaces(t *testing.T) {
 	}
 	if !equalFacts(byFile(t, res.Fragments), byFile(t, res2.Fragments)) {
 		t.Error("a cached answer differs")
+	}
+}
+
+// TestMemberDependencyInterfaces: of a dependency (a module replaced by a local directory),
+// only interfaces with exported names outside internal trees are related, though export data
+// carries an unexported one an exported function returns and an internal package's; a change of
+// the dependency behind the replace moves the edge at the next extract.
+func TestMemberDependencyInterfaces(t *testing.T) {
+	goBin := needGo(t)
+	base := t.TempDir()
+	root := base + "/main"
+	tree := map[string]string{
+		"main/go.mod": "module example.com/main\n\ngo 1.22\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
+		"main/kinds/kinds.go": `package kinds
+
+// F frobs: dep.Frobber's method.
+type F struct{}
+
+func (F) Frob() int { return 0 }
+
+// Q has a length: only an unexported interface of dep's has Len.
+type Q struct{}
+
+func (Q) Len() int { return 0 }
+
+// Z has a size: only an interface of dep's internal package has Size.
+type Z struct{}
+
+func (Z) Size() int { return 0 }
+`,
+		"main/app/main.go": `package main
+
+import (
+	"example.com/dep"
+	"example.com/main/kinds"
+)
+
+func main() { _, _, _, _ = dep.Unexported(), dep.Internal(), dep.Frobber(nil), kinds.F{} }
+`,
+		"dep/go.mod": "module example.com/dep\n\ngo 1.22\n",
+		"dep/dep.go": `package dep
+
+import "example.com/dep/internal/isize"
+
+type lenner interface{ Len() int }
+
+// Unexported returns an unexported interface: its export data carries it.
+func Unexported() lenner { return nil }
+
+// Internal returns an internal package's interface.
+func Internal() isize.Sizer { return nil }
+
+// Frobber frobs.
+type Frobber interface{ Frob() int }
+`,
+		"dep/internal/isize/isize.go": "package isize\n\n// Sizer has a size.\ntype Sizer interface{ Size() int }\n",
+	}
+	var files []string
+	for p, body := range tree {
+		if err := writeTo(base, p, body); err != nil {
+			t.Fatal(err)
+		}
+		if rel, ok := strings.CutPrefix(p, "main/"); ok && strings.HasSuffix(p, ".go") {
+			files = append(files, rel)
+		}
+	}
+	m := &Member{GoBin: goBin, Env: offlineEnv, Root: root, Dir: root, Platforms: []string{}}
+	kinds := "go gomod example.com/main . `example.com/main/kinds`/"
+	extract := func() map[string][]string {
+		t.Helper()
+		res, err := m.Extract(context.Background(), files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range res.Diagnostics {
+			t.Errorf("diagnostic: %+v", d)
+		}
+		out := map[string][]string{}
+		for _, f := range res.Fragments {
+			for _, r := range f.Refs {
+				if r.Rel == graph.RelOverrides {
+					out[strings.TrimPrefix(r.From, kinds)] = append(out[strings.TrimPrefix(r.From, kinds)], r.To)
+				}
+			}
+		}
+		return out
+	}
+	frob := "`example.com/dep`/Frobber#Frob()."
+	got := extract()
+	tests := []struct {
+		name, method string
+		want         bool // overrides dep.Frobber's Frob
+	}{
+		{"an exported interface of a dependency", "F#Frob().", true},
+		{"only an unexported interface of a dependency", "Q#Len().", false},
+		{"only an interface of a dependency's internal package", "Z#Size().", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			to := got[tc.method]
+			if tc.want {
+				if len(to) != 1 || to[0] != "go gomod example.com/dep . "+frob {
+					t.Errorf("%s overrides %v, want dep.Frobber.Frob alone, the replaced module named by its source (version .)", tc.method, to)
+				}
+			} else if len(to) > 0 {
+				t.Errorf("%s overrides %v, want nothing", tc.method, to)
+			}
+		})
+	}
+
+	// The dependency changes behind the replace: Frob no longer matches.
+	if err := writeTo(base, "dep/dep.go", strings.Replace(tree["dep/dep.go"], "Frob() int", "Frob() string", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if to := extract()["F#Frob()."]; len(to) > 0 {
+		t.Errorf("after the dependency changed, F.Frob overrides %v, want nothing", to)
 	}
 }

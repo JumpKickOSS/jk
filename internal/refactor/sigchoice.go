@@ -126,10 +126,10 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 		// (resolveTarget).
 		calls, values := 0, 0
 		family := p.familyIDs(n.ID)
-		outside := ""
+		var outside []string
 		for _, id := range family {
-			if m, ok := p.g.Node(id); (!ok || !m.Declared()) && outside == "" {
-				outside = id
+			if m, ok := p.g.Node(id); !ok || !m.Declared() {
+				outside = append(outside, id)
 			}
 		}
 		for _, id := range family {
@@ -146,9 +146,9 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 			}
 		}
 		switch {
-		case outside != "":
+		case len(outside) > 0:
 			// Its family is not all in the workspace: what is outside cannot change with it.
-			s.fixed = "it overrides or implements " + outside + ", which is outside the workspace"
+			s.fixed = "it overrides or implements " + outsideLabels(outside) + ", which " + isAre(len(outside)) + " outside the workspace"
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
 		case n.Kind == graph.KindMethod && r != nil && r.ImplicitInterfaces:

@@ -1820,7 +1820,7 @@ func (e *emitter) summarize() *summary {
 	for _, imp := range pkg.Imports() {
 		s.imports[imp.Path()] = true
 	}
-	s.ifaces = ifaceSums(e.rs, pkg)
+	s.ifaces = ifaceSums(e.rs, pkg, false)
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		tn, ok := scope.Lookup(name).(*types.TypeName)
@@ -1869,10 +1869,13 @@ func (e *emitter) summarize() *summary {
 }
 
 // ifaceSums are pkg's interfaces whose methods are all exported: those a type of another package
-// can satisfy.
-func ifaceSums(rs *runState, pkg *types.Package) []ifaceSum {
+// can satisfy; with exported, only those whose own names are exported.
+func ifaceSums(rs *runState, pkg *types.Package, exported bool) []ifaceSum {
 	var out []ifaceSum
 	for _, tn := range interfacesOf(pkg) {
+		if exported && !tn.Exported() {
+			continue
+		}
 		iface := tn.Type().Underlying().(*types.Interface)
 		isym, ok := rs.symbolOf(tn)
 		if !ok {
@@ -1904,6 +1907,9 @@ func ifaceSums(rs *runState, pkg *types.Package) []ifaceSum {
 // is not one of them, the standard library included: a library may check a value against one of
 // its interfaces only at run time (encoding/json's Marshaler, fmt's Stringer), so a type
 // satisfying one is related to it though the type's package imports none of the interface's.
+// Only interfaces with exported names, of packages outside internal and vendor trees: export
+// data keeps the others only where the compiler needed them, so relating them would answer by
+// chance (crypto/tls's transcriptHash kept, context's stringer not).
 // Each package's are kept by its export data's identity and read again only when that changes;
 // a pass that type-checks has loaded its targets' dependency closures already (ld; nil when it
 // type-checked none).
@@ -1921,12 +1927,16 @@ func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[
 	var out []*summary
 	for _, path := range paths {
 		p := byPath[path]
-		if own[path] || path == "unsafe" || p.ExportFile == "" || isTestMain(p) {
+		if own[path] || path == "unsafe" || p.ExportFile == "" || isTestMain(p) || internalPath(path) {
 			continue
 		}
+		// What the symbols are named by (modulePrefix): the module, its version and its replacement.
 		h := newKey("deps", envKey, p.ID, p.ExportFile)
-		if p.Module != nil {
-			h.add(p.Module.Path, p.Module.Version)
+		if mo := p.Module; mo != nil {
+			h.add(mo.Path, mo.Version, strconv.FormatBool(mo.Main))
+			if r := mo.Replace; r != nil {
+				h.add(r.Path, r.Version)
+			}
 		}
 		st := rd.stat(p.ExportFile)
 		h.addInt(st.Size, st.Mtime, st.Ctime, int64(st.Dev), int64(st.Ino))
@@ -1945,13 +1955,24 @@ func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[
 			continue // read again next time
 		}
 		c := &cached{key: key}
-		if is := ifaceSums(rs, tp); len(is) > 0 {
+		if is := ifaceSums(rs, tp, true); len(is) > 0 {
 			c.sum = &summary{pkg: path, ifaces: is}
 			out = append(out, c.sum)
 		}
 		m.store(ck, c)
 	}
 	return out
+}
+
+// internalPath says an import path has an internal or vendor element: its package is no
+// library's API.
+func internalPath(path string) bool {
+	for _, el := range strings.Split(path, "/") {
+		if el == "internal" || el == "vendor" {
+			return true
+		}
+	}
+	return false
 }
 
 // crossRef is an edge crossRelations found, on the file at path.

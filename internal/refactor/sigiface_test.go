@@ -43,18 +43,16 @@ func use() {
 `
 
 const (
-	goKinds        = "go gomod m . `m/kinds`/"
-	goJSONMarshal  = "go gomod std . `encoding/json`/Marshaler#MarshalJSON()."
-	goStringer     = "go gomod std . fmt/Stringer#String()."
-	goIOWriter     = "go gomod std . io/Writer#Write()."
-	goBisectWriter = "go gomod std . `internal/bisect`/Writer#Write()."
-	goTLSHash      = "go gomod std . `crypto/tls`/transcriptHash#Write()."
+	goKinds       = "go gomod m . `m/kinds`/"
+	goJSONMarshal = "go gomod std . `encoding/json`/Marshaler#MarshalJSON()."
+	goStringer    = "go gomod std . fmt/Stringer#String()."
+	goIOWriter    = "go gomod std . io/Writer#Write()."
 )
 
 // goKindsTree is a Go package whose methods satisfy interfaces of the standard library its
 // package does not import, as the exact facts relate them (overrides edges to interface methods
 // outside the workspace): MarshalJSON encoding/json's Marshaler, String fmt's Stringer, B's Write
-// three writers; W's Write (another signature) and Frobnicate nothing.
+// io's Writer; W's Write (another signature) and Frobnicate nothing.
 func goKindsTree(t *testing.T) (*tree, *graph.Graph) {
 	tr := &tree{t: t, root: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(tr.root, "go.mod"), []byte("module m\n\ngo 1.22\n"), 0o644); err != nil {
@@ -71,7 +69,7 @@ func goKindsTree(t *testing.T) (*tree, *graph.Graph) {
 		{"S", "String", 7, []string{goStringer}},
 		{"W", "Write", 11, nil},
 		{"N", "Frobnicate", 15, nil},
-		{"B", "Write", 19, []string{goTLSHash, goBisectWriter, goIOWriter}},
+		{"B", "Write", 19, []string{goIOWriter}},
 	} {
 		tsym, msym := goKinds+ty.name+"#", goKinds+ty.name+"#"+ty.method+"()."
 		f.Decls = append(f.Decls,
@@ -101,8 +99,8 @@ func TestPlanSignatureGoLibraryInterface(t *testing.T) {
 				"Code there that calls it through that type would stop calling it", "\nTry: usages(address=\"J.MarshalJSON\")"}},
 		{name: "String of a package not importing fmt", address: "S.String", params: []string{"verbose bool <- false"},
 			refused: []string{"S.String() overrides or implements fmt.Stringer.String(), which is outside the workspace"}},
-		{name: "several interfaces named, the shortest names first", address: "B.Write", params: []string{"p", "flush bool <- false"},
-			refused: []string{"B.Write() overrides or implements io.Writer.Write(), internal/bisect.Writer.Write() and crypto/tls.transcriptHash.Write(), which are outside the workspace"}},
+		{name: "Write of io.Writer's signature", address: "B.Write", params: []string{"p", "flush bool <- false"},
+			refused: []string{"B.Write() overrides or implements io.Writer.Write(), which is outside the workspace"}},
 		{name: "a method matching nothing", address: "N.Frobnicate", params: []string{"n int <- 0"},
 			want: "func (N) Frobnicate(n int) {}"},
 		{name: "a method of the same name and other parameters", address: "W.Write", params: []string{"s", "n int <- 0"},
@@ -129,6 +127,45 @@ func TestPlanSignatureGoLibraryInterface(t *testing.T) {
 			}
 			if got := sigApplied(t, tr.root, p)["kinds/kinds.go"]; !strings.Contains(got, tc.want) {
 				t.Errorf("got:\n%s\nwant a line %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A rename of a method that overrides or implements a declaration outside the workspace is
+// refused naming it, with the usages to rename it by hand.
+func TestPlanRenameLibraryInterface(t *testing.T) {
+	tr, g := goKindsTree(t)
+	_, err := planRename(g, tr.root, nil, "J.MarshalJSON", "ToJSON", noneBuilt, callform.MCP)
+	var ref *refusal
+	if !errors.As(err, &ref) {
+		t.Fatalf("got %v, want a refusal", err)
+	}
+	for _, w := range []string{"Nothing was edited: J.MarshalJSON() overrides encoding/json.Marshaler.MarshalJSON(), which is outside the workspace; renaming it would stop it overriding.",
+		"\nTry: usages(address=\"J.MarshalJSON\")"} {
+		if !strings.Contains(ref.msg, w) {
+			t.Errorf("refusal:\n%s\nwant it to say %q", ref.msg, w)
+		}
+	}
+}
+
+// What is outside the workspace is named readably, shortest first, three at most and a count.
+func TestOutsideLabels(t *testing.T) {
+	tests := []struct {
+		name string
+		ids  []string
+		want string
+	}{
+		{"one", []string{goJSONMarshal}, "encoding/json.Marshaler.MarshalJSON()"},
+		{"two, the shorter first", []string{goJSONMarshal, goIOWriter}, "io.Writer.Write() and encoding/json.Marshaler.MarshalJSON()"},
+		{"five: three and a count", []string{goJSONMarshal, goIOWriter, goStringer, "go gomod std . io/StringWriter#WriteString().", "go gomod std . `net/http`/Handler#ServeHTTP()."},
+			"io.Writer.Write(), fmt.Stringer.String(), net/http.Handler.ServeHTTP() and 2 more"},
+		{"not a symbol, as it is", []string{"not a symbol"}, "not a symbol"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := outsideLabels(tc.ids); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}

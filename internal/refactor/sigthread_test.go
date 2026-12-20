@@ -266,7 +266,7 @@ func Top() { Plain(2) }
 			params: auto, levels: 1,
 			want: []string{`func (W) Write(n int) { I.Reserve(n, "auto") }`, `func Plain(n int, reason string) { I.Reserve(n, reason) }`,
 				`func Use(w W) { w.Write(1) }`, `func Top() { Plain(2, "auto") }`},
-			lines: []string{"Threaded through shop.Plain:", "shop.W.Write (it overrides or implements " + extWrite + ", which is outside the workspace)"}},
+			lines: []string{"Threaded through shop.Plain:", "shop.W.Write (it overrides or implements ext/io.Writer.Write(), which is outside the workspace)"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -539,6 +539,25 @@ func TestGoSignature(t *testing.T) {
 		}
 	})
 
+	// The Go pack's facts relate MarshalJSON to encoding/json's Marshaler though calc imports
+	// neither encoding/json nor anything that does; only the program's main does.
+	t.Run("a method a library calls through its interface is refused, the interface named", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := start(t, map[string]string{
+			"calc/doc.go":       "package calc\n\n// Doc is a document.\ntype Doc struct{ N int }\n\n// MarshalJSON writes the document.\nfunc (d Doc) MarshalJSON() ([]byte, error) { return []byte(\"{}\"), nil }\n",
+			"cmd/other/json.go": "package main\n\nimport (\n\t\"encoding/json\"\n\n\t\"example.com/tiny/calc\"\n)\n\n// Encoded is a document's JSON.\nfunc Encoded() ([]byte, error) { return json.Marshal(calc.Doc{N: 1}) }\n",
+		})
+		before := src(t, dir, "calc/doc.go")
+		r := e.jk(dir, "code", "signature", "calc.Doc.MarshalJSON", "pretty bool <- false")
+		if r.code == 0 || !containsInOrder(r.stdout+r.stderr, "Nothing was edited: Doc.MarshalJSON() overrides or implements encoding/json", ".Marshaler.MarshalJSON(), which is outside the workspace",
+			"would stop calling it", "Try:", "usages") {
+			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
+		}
+		if src(t, dir, "calc/doc.go") != before {
+			t.Errorf("doc.go was edited")
+		}
+	})
+
 	t.Run("a function value is not done; the build fails and every file is restored", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := start(t, map[string]string{"cmd/other/value.go": "package main\n\nimport \"example.com/tiny/calc\"\n\nvar mul func(int, int) int = calc.Mul\n"})

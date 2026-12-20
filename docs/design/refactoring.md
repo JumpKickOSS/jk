@@ -149,16 +149,21 @@ from the design below:
   naming what is outside, shortest name first (at most three and a count), with the `usages` of
   the address to change it by hand where that is meant: code outside that calls it through that
   type would stop calling it, and where the check is made only at run time nothing fails to build.
-  For Go the facts relate a method to every named interface of the packages the workspace depends
-  on, the standard library included, not only those its package imports (`T.MarshalJSON` to
-  `encoding/json.Marshaler.MarshalJSON()`, `String` to `fmt.Stringer.String()`, in a package that
-  imports neither). The Go pack's graph pass keeps each dependency's interfaces by its export
-  data's identity; it reads them from the closure it loads to type-check anyway, so on this
+  For Go the facts relate a method to every interface with an exported name of the packages the
+  workspace depends on (built for this platform), the standard library included, not only those
+  its package imports (`T.MarshalJSON` to `encoding/json.Marshaler.MarshalJSON()`, `String` to
+  `fmt.Stringer.String()`, in a package that imports neither). The Go pack's graph pass keeps each
+  dependency's interfaces by its export data's identity and its module's name, version and
+  replacement; it reads them from the closure it loads to type-check anyway, so on this
   repository the pass's wall time did not move and its peak heap stayed within its run-to-run
-  spread (about 3%), with 106 more overrides edges (1,015) and 113 more implements (735). Not
-  related: an interface written in place in a type assertion (`errors.Is`'s `Is`), a call by name
-  through reflection (`text/template`), a generic interface's instances, and a file only another
-  platform builds.
+  spread (about 3%): 32 more of its methods are related to an interface outside it, with 941
+  overrides edges against 909 and 657 implements against 622. A `rename` of such a method is
+  refused alike, naming them, with the same `usages`. Not related: a dependency's interfaces with
+  unexported names and those of its `internal` or `vendor` packages (export data keeps them only
+  where the compiler needed them, so they would be related by chance; a library may still assert
+  one at run time), an interface written in place in a type assertion (`errors.Is`'s `Is`), a call
+  by name through reflection (`text/template`), a generic interface's instances, and a file only
+  another platform builds; the pack's `implicitInterfaces` rule below stays for them.
 - **The argument per call (JK-51V6Y, `internal/refactor/sigchoice.go`).** Each call passes what
   it sees, as an IDE's change signature does. `decl <- a else b else …` gives alternatives, the
   first whose names the call sees taken; a name is seen when it is the call's own (the receiver,

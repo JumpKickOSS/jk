@@ -1377,12 +1377,8 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 		// A library may call it through its interface after a check made only at run time
 		// (where the pack says interfaces are implicit): the change would compile, and the
 		// library would stop calling it.
-		which, are := outsideLabels(outside), "is"
-		if len(outside) > 1 {
-			are = "are"
-		}
 		return nil, refuse("Nothing was edited: %s overrides or implements %s, which %s outside the workspace; its parameters cannot change with it. Code there that calls it through that type would stop calling it, and where that is checked only at run time (an interface a type implements without naming it), nothing fails to build. If that is meant, change it by hand at each use:\nTry: %s",
-			labelOf(g, member), which, are, form.Usages(address))
+			labelOf(g, member), outsideLabels(outside), isAre(len(outside)), form.Usages(address))
 	}
 	return t, nil
 }
@@ -1403,6 +1399,14 @@ func outsideLabels(ids []string) string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// isAre is the verb for n declarations.
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }
 
 // outsideLabel is a symbol outside the workspace by its namespace and its display
