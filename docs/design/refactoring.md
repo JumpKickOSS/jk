@@ -229,8 +229,14 @@ from the design below:
   module variable whose read the parameter took over fails it. The target's own body gets the same
   reading: where it writes the new parameter's name as a value nothing in it declares (an
   inherited field, an import, a package's or module's name, an outer function's local;
-  `syntactic.UndeclaredUse`), the change is refused before any edit, naming that use; the count of
-  the namesakes' uses stays as the second guard. A function nothing in the
+  `syntactic.UndeclaredUse`), the change is refused before any edit only where that use names
+  something, saying what and where: an exact edge bound at the use, else the syntax tree's
+  binder (`syntactic.NameBinder`: an import, a field, a top-level declaration, an enclosing
+  function's local), a declaration of the same package in a sibling file, or a global the
+  language declares. Where none does, and the file's exact facts are partial (the compiler
+  reported it) yet run past the use, the use named nothing: the change goes ahead and the answer
+  says it now reads the new parameter. Otherwise jk cannot tell, says so, and refuses. The count
+  of the namesakes' uses stays as the second guard. A function nothing in the
   workspace calls (its callers are outside: an exported function, a runtime's method by name) is
   threaded like any other, inner calls included (`uncalled`, true by default, applies with
   `propagate` only), and the answer names every one right after what it changed: "Outside

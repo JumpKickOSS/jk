@@ -115,7 +115,12 @@ move changes no behaviour the compiler does not see, so the compile of every mem
 its proof and no test runs; the answer says so and names the call that runs them. While uses
 matched by name only remain, the edited members' tests run too (90 s at most), and the answer says
 why: when the build or the tests fail without those uses, it tries once more with them all and
-keeps that if it builds and its tests pass or fail less, naming each one it edited by name.
+keeps that if it builds and its tests pass or fail less, naming each one it edited by name
+(`Edited by name only (1): src/keys.ts:6 (inferred); without them …`: by place, its line among
+the edited lines as it now reads). A field's rename names the parameters and locals of its name it
+left (`Left as they are: owner in Statement.line(Account,Ledger) (named like it, outside
+Account).`). A file moved to another directory says what its edited lines now read when the list
+does not show them, and what stayed (`calc/ still holds arith.go, calc_test.go.`).
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept only when neither builds;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
 line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each
@@ -182,7 +187,13 @@ argument needs, a use matched by name only. The edits are proven as a rename's (
 passes and the compiler finds the function used, in each file, as often as before) or every file
 is restored, and the answer lists the not-done uses either way. A change of parameters may change
 behaviour, but no selection of the tests it reaches is sound yet: the tests run only with
-`--check` / `check=true`, and the answer says they did not. TypeScript and JavaScript
+`--check` / `check=true`, and the answer says they did not. Without `propagate`, a new parameter
+whose calls all get the stated value is said with what `propagate` would do instead (`Passed
+"auto" (stated) at 103 calls in 75 functions; propagate=true threads reason through them
+instead.`); the calls in tests are counted apart, with their places, where some are and some are
+not. A body that reads the new name before the change is refused only where it names something
+(`… reads why at src/lib.ts:5, which names the constant src/use.b at src/use.ts:4`); where the
+facts show it names nothing, the change goes ahead and says the use now reads the parameter. TypeScript and JavaScript
 (`e2e/signature_test.go` `TestNodeTSSignature`) and Go (`TestGoSignature`); not Java yet.
 Constructors are refused, and documentation comments (`@param`) are not edited.
 

@@ -48,7 +48,11 @@ hops (a test that uses it, or uses a declaration whose body the change edited) a
 source the change edited. The compile stays whole. The answer says what ran: `12 tests in 3
 containers that use StringUtils.isEmpty passed in 7.9 s (build #12); the rest of the suite did not
 run: build() runs it.` When the graph links no test to it, the edited members' tests run whole and
-the answer says why. The tests have 90 s inside the call (`[agent] check-limit` in
+the answer says why. The check steps the packs' check runs by default (Go's vet) run after the
+proof's build, over the members it built: `build #2 of the workspace root passed, vet included`.
+Their findings are warnings and may predate the change, so they never fail it; the answer says the
+run has findings, or names the verdict's first line when the step did not pass. Without `check`
+the answer names them as `check steps not run: vet`. The tests have 90 s inside the call (`[agent] check-limit` in
 `<home>/config.toml`); past it they are cancelled and the answer's first line is `Tests did NOT
 finish: …`, with how many had passed and the call that runs them. The rename is kept either way:
 the compile proved it.
