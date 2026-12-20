@@ -658,9 +658,9 @@ ok "a package manager's jk installed $V into a fresh home at its first command, 
 upkeys=$pub${PREV_KEYS:+,$PREV_KEYS}
 jkf_up() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASE_KEYS="$upkeys" "$PM/prefix/bin/jk" self update "$@"; }
 if ! tar -tzf "$R/$P/jk-$P-linux-amd64.tar.gz" | grep -qx FORM; then
-  # $P predates release forms: $V never installs it, so the home has no other release to follow
+  # $P's archive has no FORM: $V does not install it, so the home has no other release to follow
   # until the previous release carries FORM.
-  refused "jk self update $P through the entry point ($P's archive has no FORM)" "predates release forms" -- jkf_up "$P"
+  refused "jk self update $P through the entry point ($P's archive has no FORM)" "archive has no FORM" -- jkf_up "$P"
   [ -e "$F/versions/$P" ] && fail "the refused update to $P left versions/$P"
   [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after the refused update"
   ok "the home stays on $V; following its updates is rehearsed once the previous release carries FORM"

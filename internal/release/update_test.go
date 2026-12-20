@@ -196,7 +196,7 @@ func TestInstallRefusesAReleaseWithoutForm(t *testing.T) {
 	home := t.TempDir()
 	installed(t, home, "1.0.1")
 	v, err := Install(context.Background(), Config{Home: own(t, home), Base: srv.URL, Keys: Keys{pub}, Version: "1.0.0"})
-	if err == nil || !strings.Contains(err.Error(), "predates release forms") {
+	if err == nil || !strings.Contains(err.Error(), "archive has no "+FormFile+": this jk does not install it") {
 		t.Fatalf("Install 1.0.0 (no FORM) = %q, %v", v, err)
 	}
 	ents, _ := os.ReadDir(filepath.Join(home, "versions"))
