@@ -27,7 +27,7 @@ func TestGoRenameTakesTheTemplateItsTestNeeds(t *testing.T) {
 	t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
 	if r.code != 0 || !containsInOrder(r.stdout,
 		"Renamed Statement.Total to Balance:", "1 doc comment opening with the name",
-		"Edited by name only (1), as without them the tests of", "report/templates/statement.tmpl:3",
+		"Edited by name only (1): report/templates/statement.tmpl:3 (", "; without them the tests of",
 		"Checked by JumpKick:", "passed") || strings.Contains(r.stdout, "Not done") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
@@ -65,9 +65,16 @@ func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
 	r := e.jk(dir, "code", "rename", "Account.owner", "holder")
 	t.Logf("rename Account.owner (%d bytes):\n%s", len(r.stdout), r.stdout)
 	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "getHolder (accessor)",
-		"Edited by name only (1), each in a template read off a value named for its type:", "templates/statement.html:1",
+		"Left as they are: owner in Statement.line(Account,Ledger) (named like it, outside Account).",
+		`src/main/resources/templates/statement.html:1  <p th:text="${account.holder}">owner</p>`,
+		"Edited by name only (1): src/main/resources/templates/statement.html:1 (inferred template); each in a template read off a value named for its type.",
 		"Checked by JumpKick:") || strings.Contains(r.stdout, "Not done") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	}
+	// The template's line is listed once, as it now reads: listed again with the old text, the
+	// answer read as if the rename had left it.
+	if strings.Contains(r.stdout, "${account.owner}") {
+		t.Errorf("the answer quotes the template's old text:\n%s", r.stdout)
 	}
 	if b := read(t, src("resources/templates/statement.html")); !strings.Contains(b, "${account.holder}") || !strings.Contains(b, "#{owner.label}") {
 		t.Errorf("statement.html:\n%s", b)

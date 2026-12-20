@@ -192,3 +192,44 @@ func TestPlanFieldTakesTheLocalItsNameDeclares(t *testing.T) {
 		t.Errorf("answer:\n%s", lines)
 	}
 }
+
+const stmtSrc = `package p
+class Stmt {
+  String render(Acct a) {
+    String owner = a.owner;
+    String other = a.owner;
+    return owner + other;
+  }
+}
+`
+
+// TestPlanFieldNamesNamesakesElsewhere: a local outside the field's type named as the field, on a
+// line the rename edits (read from the field), is left as it is and said so: agents grepped for
+// the old name after the rename to find it. One of another name is not named.
+func TestPlanFieldNamesNamesakesElsewhere(t *testing.T) {
+	tr, _ := acct(t)
+	const field = "lang . . . p/Acct#owner."
+	s := tr.file("p/Stmt.x", stmtSrc, graph.Exact)
+	const st, render = "lang . . . p/Stmt#", "lang . . . p/Stmt#render(Acct)."
+	s.Decls = []graph.Decl{
+		{Symbol: st, Kind: graph.KindType, Name: "Stmt", Span: span(stmtSrc, 2, "Stmt", 0), Extent: graph.Span{Start: graph.Pos{Line: 2, Col: 1}, End: graph.Pos{Line: 8, Col: 2}}},
+		{Symbol: render, Kind: graph.KindMethod, Name: "render", Parent: st, Span: span(stmtSrc, 3, "render", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 3}, End: graph.Pos{Line: 7, Col: 4}}},
+		{Symbol: "local 1", Kind: graph.KindVariable, Name: "owner", Parent: render, Span: span(stmtSrc, 4, "owner", 0)},
+		{Symbol: "local 2", Kind: graph.KindVariable, Name: "other", Parent: render, Span: span(stmtSrc, 5, "other", 0)},
+	}
+	s.Refs = []graph.Ref{
+		{From: render, To: field, Rel: graph.RelRead, Span: span(stmtSrc, 4, "owner", 1)},
+		{From: render, To: field, Rel: graph.RelRead, Span: span(stmtSrc, 5, "owner", 0)},
+	}
+	p, err := planRename(tr.graph(), tr.root, assignedRules, "Acct.owner", "holder", noneBuilt, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(p.Edits["p/Stmt.x"]); n != 2 {
+		t.Fatalf("Stmt's edits: %d, want 2:\n%s", n, strings.Join(editLines(p), "\n"))
+	}
+	lines := strings.Join(p.summaryLines(nil), "\n")
+	if !strings.Contains(lines, ", owner in Stmt.render(Acct) (named like it, outside Acct).") || strings.Contains(lines, "other in") {
+		t.Errorf("answer does not name the local left, alone:\n%s", lines)
+	}
+}

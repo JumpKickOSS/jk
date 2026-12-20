@@ -169,7 +169,7 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
 		if r.code != 0 || !containsInOrder(r.stdout,
 			"Renamed env:APP_TIMEOUT_MS to APP_HTTP_TIMEOUT_MS: 3 edits in 3 files",
-			"Edited by name only (2), as without them the tests of svc failed (build #", "svc/settings/settings.go:10", "svc/settings/settings_test.go:9",
+			"Edited by name only (2): svc/settings/settings.go:10 (", "svc/settings/settings_test.go:9 (", "; without them the tests of svc failed (build #",
 			"Checked by JumpKick: the graph after the edits", "Tests of svc: 1 passed") || strings.Contains(r.stdout, "Not done") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
@@ -186,7 +186,7 @@ func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
 		write(t, filepath.Join(settings(dir), "red_test.go"), red)
 		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
 		if r.code != 0 || !containsInOrder(r.stdout,
-			"Edited by name only (2), as without them the tests of svc failed (build #", "Checked by JumpKick: the graph after the edits",
+			"Edited by name only (2): ", "; without them the tests of svc failed (build #", "Checked by JumpKick: the graph after the edits",
 			"The tests of svc failed (the rename is kept", "TestRed", "run the tests again") ||
 			strings.Contains(r.stdout, "TestTimeout") || strings.Contains(r.stdout, "same call") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())

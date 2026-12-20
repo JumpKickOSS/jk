@@ -375,6 +375,11 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	if err := p.sites(g, fs, nodes[0], built); err != nil {
 		return nil, err
 	}
+	if r != nil && len(nodes) == 1 {
+		if parent, ok := g.Node(nodes[0].Parent); ok {
+			p.namesakesElsewhere(g, nodes[0], parent, r)
+		}
+	}
 	if err := p.importClash(g); err != nil {
 		return nil, err
 	}

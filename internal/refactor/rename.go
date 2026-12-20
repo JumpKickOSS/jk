@@ -299,11 +299,27 @@ func (p *Plan) summaryLines(edited []string) []string {
 		out = append(out, "Moved "+m.From+" to "+m.To+".")
 	}
 	if len(p.named) > 0 {
-		lines := candidateLines(p.named)
-		lines[0] = fmt.Sprintf("Edited by name only (%d), each in a template read off a value named for its type:", len(p.named))
-		out = append(out, lines...)
+		out = append(out, byNameLine(p.named, "each in a template read off a value named for its type"))
 	}
 	return append(out, p.candidateLines()...)
+}
+
+// byNameShown is the most sites byNameLine names.
+const byNameShown = 6
+
+// byNameLine names the sites a kept rename edited by name only, and why: by place and grade, not
+// by text. Their lines are among the edited lines, as they now read; listed here again with the
+// text they had, the answer read as if the old name were still there.
+func byNameLine(cs []Candidate, why string) string {
+	var sites []string
+	for i, c := range cs {
+		if i == byNameShown {
+			sites = append(sites, fmt.Sprintf("and %d more", len(cs)-i))
+			break
+		}
+		sites = append(sites, fmt.Sprintf("%s:%d (%s)", c.Path, c.Span.Start.Line, candidateGrade(c)))
+	}
+	return fmt.Sprintf("Edited by name only (%d): %s; %s.", len(cs), strings.Join(sites, ", "), strings.TrimSuffix(why, "."))
 }
 
 // candidateLines lists the uses matched by name only, which the rename did not edit.
@@ -403,21 +419,27 @@ func idRange(cs []Candidate) string {
 }
 
 // candidateItems is one line for each of cs.
+// candidateGrade is how sure a match by name is, with where it is: "inferred template", "text",
+// "comment", "string".
+func candidateGrade(c Candidate) string {
+	grade := c.Grade.String()
+	switch {
+	case c.Text:
+		grade = "text"
+	case c.Where == inTemplate:
+		grade += " template"
+	case c.Where == inComment:
+		grade = "comment"
+	case c.Where == inString:
+		grade = "string"
+	}
+	return grade
+}
+
 func candidateItems(cs []Candidate) []string {
 	out := make([]string, 0, len(cs))
 	for _, c := range cs {
-		grade := c.Grade.String()
-		switch {
-		case c.Text:
-			grade = "text"
-		case c.Where == inTemplate:
-			grade += " template"
-		case c.Where == inComment:
-			grade = "comment"
-		case c.Where == inString:
-			grade = "string"
-		}
-		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, grade, c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
+		out = append(out, fmt.Sprintf("  %s %s %s:%d  %s", c.ID, candidateGrade(c), c.Path, c.Span.Start.Line, strings.TrimSpace(clip(c.Line, 100))))
 	}
 	return out
 }

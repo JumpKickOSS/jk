@@ -530,9 +530,7 @@ func (o outcome) takenLines() []string {
 	if len(o.taken) == 0 {
 		return nil
 	}
-	lines := candidateLines(o.taken)
-	lines[0] = fmt.Sprintf("Edited by name only (%d), as without them %s:", len(o.taken), o.first)
-	return lines
+	return []string{byNameLine(o.taken, "without them "+o.first)}
 }
 
 // render is a kept refactoring's answer: the body lines, the sites taken by name, what proved it,

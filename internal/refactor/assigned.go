@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"jumpkick.build/jk/internal/graph"
@@ -84,6 +85,43 @@ func (p *Plan) assigned(g *graph.Graph, fs *files, f, parent graph.Node, rules *
 			p.Left = append(p.Left, LeftLocal{Name: n.Name, In: in, Why: r.now + " is declared there already"})
 		default:
 			take(n, r.now, in, "assigned to it")
+		}
+	}
+}
+
+// namesakesElsewhere names, as left as they are (p.Left), the parameters and locals outside parent
+// named as field f is, of the kinds the rules' Assigned companions take, declared on a line the
+// rename edits: String owner = account.getHolder(). The rename takes none of them (their names are
+// their scopes' own), and an answer that did not say so left agents grepping for the old name
+// after every field rename on the agent bench (smoke-rename-field, r75b).
+func (p *Plan) namesakesElsewhere(g *graph.Graph, f, parent graph.Node, rules *protocol.RefactorRules) {
+	kinds := map[graph.DeclKind]string{}
+	for _, c := range rules.Companions {
+		if c.Of == string(f.Kind) && c.Assigned != "" && (c.ParentSubkind == "" || c.ParentSubkind == parent.Subkind) {
+			kinds[graph.DeclKind(c.Kind)] = companionName(c.Name, f.Name)
+		}
+	}
+	if len(kinds) == 0 {
+		return
+	}
+	var files []string
+	for file := range p.Edits {
+		if file != parent.File {
+			files = append(files, file)
+		}
+	}
+	slices.Sort(files)
+	for _, file := range files {
+		lines := map[int]bool{}
+		for _, e := range p.Edits[file] {
+			lines[e.Span.Start.Line] = true
+		}
+		decls := g.FileDecls(file)
+		for _, n := range decls {
+			if want, ok := kinds[n.Kind]; !ok || n.Name != want || !lines[n.Span.Start.Line] {
+				continue
+			}
+			p.Left = append(p.Left, LeftLocal{Name: n.Name, In: enclosing(g, decls, n).Label(), Why: "named like it, outside " + parent.Label()})
 		}
 	}
 }

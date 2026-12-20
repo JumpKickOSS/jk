@@ -382,7 +382,7 @@ export const n = new Col().read() + ctx.read();
 		// The second proof comes from the workspace's one TypeScript host, warm from the first try,
 		// also when the graph's refresh of the restored tree holds its slot (it waits for it).
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
-			"Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:", "c1 inferred src/keys.ts:6",
+			"Edited by name only (1): src/keys.ts:6 (inferred); without them after the edits src/keys.ts:6 has an error it did not have:",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
 			strings.Contains(r.stdout, "Not done") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
@@ -430,7 +430,7 @@ export const n = new Col().read() + ctx.read();
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
-		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1), as without them after the edits src/keys.ts:6 has an error it did not have:") {
+		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1): src/keys.ts:6 (inferred); without them after the edits src/keys.ts:6 has an error it did not have:") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/keys.ts", []string{`return c.amount + c["amount"];`}, []string{"count"})
