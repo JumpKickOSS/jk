@@ -33,13 +33,7 @@ func TestHousekeepingRunsWhenIdleAndYieldsToJobs(t *testing.T) {
 	c := h.dial()
 	wait := func(what string) context.Context {
 		t.Helper()
-		select {
-		case ctx := <-started:
-			return ctx
-		case <-time.After(5 * time.Second):
-			t.Fatalf("no housekeeping pass %s", what)
-		}
-		return nil
+		return recv(t, started, "housekeeping pass "+what)
 	}
 	for i := 0; i < maintainYields; i++ {
 		wait(fmt.Sprintf("%d after the daemon went idle", i))
@@ -94,19 +88,11 @@ func TestHousekeepingPassSlowToYieldIsTheOnlyPass(t *testing.T) {
 	c := h.dial()
 	next := func(what string) {
 		t.Helper()
-		select {
-		case <-started:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("no housekeeping pass %s", what)
-		}
+		recv(t, started, "housekeeping pass "+what)
 	}
 	yields := func(what string) {
 		t.Helper()
-		select {
-		case <-ended:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("the pass %s did not yield to the job", what)
-		}
+		recv(t, ended, "yield to the job of the pass "+what)
 	}
 	next("after the daemon went idle")
 	call[protocol.JobOutcome](t, c, "job/submit", selftest("m", SelftestArgs{Steps: 1}, false))

@@ -160,11 +160,7 @@ func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
 		}
 		attached <- out
 	}()
-	for deadline := time.Now().Add(5 * time.Second); h.d.active.Load() != 1; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the attach never reached the daemon")
-		}
-	}
+	waitUntil(t, "attach reaching the daemon", func() bool { return h.d.active.Load() == 1 })
 	res := call[protocol.ShutdownResult](t, c, "daemon/shutdown", protocol.ShutdownParams{Mode: ModeDrain})
 	if !res.Draining || res.Jobs != 1 {
 		t.Fatalf("shutdown %+v", res)
@@ -190,7 +186,7 @@ func TestDrainLetsJobsFinishAndFreesTheHome(t *testing.T) {
 	if out := <-attached; out.Status != protocol.JobSucceeded {
 		t.Fatalf("drained job outcome %+v", out)
 	}
-	h.waitDone(5 * time.Second)
+	h.waitDone()
 	// The predecessor's exit did not remove the successor's files.
 	if _, err := os.Stat(transport.Paths(h.home).PID); err != nil {
 		t.Fatalf("successor pid file gone: %v", err)
@@ -277,7 +273,7 @@ func TestShutdownWaitAndForce(t *testing.T) {
 					t.Errorf("outcome error %q, want %q", why, tt.why)
 				}
 			}
-			h.waitDone(5 * time.Second)
+			h.waitDone()
 		})
 	}
 }
@@ -333,7 +329,7 @@ func TestIdleExit(t *testing.T) {
 		t.Fatalf("idle countdown %s, want 1h", idle.d)
 	}
 	idle.fire()
-	h.waitDone(3 * time.Second)
+	h.waitDone()
 }
 
 // A daemon that still holds something a successor could not read back (Config.Holds: a running
@@ -375,7 +371,7 @@ func TestIdleExitWaitsForWhatIsHeld(t *testing.T) {
 	held = nil
 	mu.Unlock()
 	third.fire()
-	h.waitDone(3 * time.Second)
+	h.waitDone()
 }
 
 // A connection stops the countdown and its close starts a fresh one; a countdown that fires after
@@ -391,11 +387,7 @@ func TestIdleTimerRearms(t *testing.T) {
 		c := h.dial()
 		// The dial returns once the transport answered; the daemon stops the countdown when
 		// it has the session, a moment later on a busy machine.
-		for deadline := time.Now().Add(5 * time.Second); armed.live(); time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatal("a connection left the idle countdown running")
-			}
-		}
+		waitUntil(t, "stop of the idle countdown by a connection", func() bool { return !armed.live() })
 		clock.fireAll()
 		select {
 		case <-h.d.Stopping():
@@ -409,7 +401,7 @@ func TestIdleTimerRearms(t *testing.T) {
 		}
 	}
 	armed.fire()
-	h.waitDone(3 * time.Second)
+	h.waitDone()
 }
 
 func TestServeContextForces(t *testing.T) {
@@ -427,13 +419,8 @@ func TestServeContextForces(t *testing.T) {
 	c := h.dial()
 	job := call[protocol.JobOutcome](t, c, "job/submit", selftest("x", SelftestArgs{Steps: 1, Block: true}, true)).Job
 	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return")
+	if err := recv(t, done, "return of Serve"); err != nil {
+		t.Fatal(err)
 	}
 	if out, _ := d.job(job).Outcome(); out.Status != protocol.JobCancelled {
 		t.Fatalf("outcome %+v", out)
@@ -456,7 +443,7 @@ func TestTCPTransport(t *testing.T) {
 	if err := os.WriteFile(p.Token, []byte("wrong\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	_, _, err := transport.Dial(ctx, transport.DialOptions{Home: home, Version: testVersion, Transport: "tcp"})
 	if !errors.Is(err, transport.ErrNoDaemon) {
@@ -498,11 +485,11 @@ func TestSilentConnectionDoesNotBlockIdleExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer nc.Close()
-	_ = nc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = nc.SetReadDeadline(time.Now().Add(hungAfter))
 	if _, err := nc.Read(make([]byte, 1)); err == nil {
 		t.Fatal("the daemon wrote to a connection that said nothing")
 	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
-		t.Fatal("the silent connection was never closed")
+		t.Fatal(hung("close of the silent connection"))
 	}
-	h.waitDone(3 * time.Second)
+	h.waitDone()
 }

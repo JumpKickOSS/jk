@@ -45,13 +45,7 @@ func TestPrefetchPackagesFetchesWhatTheStoreLacks(t *testing.T) {
 	f := &packageFetcher{p: p}
 	p.prefetchPackages(context.Background(), plan(t1), f)
 	p.prefetchPackages(context.Background(), plan(o1), &packageFetcher{p: p, offline: true})
-	deadline := time.Now().Add(10 * time.Second)
-	for !f.inStore(t1) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !f.inStore(t1) {
-		t.Fatal("the package the store lacked was not fetched in the background")
-	}
+	waitUntil(t, "background fetch of the package the store lacked", func() bool { return f.inStore(t1) })
 	if f.inStore(o1) {
 		t.Error("an offline job's plan fetched a package")
 	}

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
@@ -318,15 +317,11 @@ func TestABindWaitingForItsHostToStartHoldsNoOtherBind(t *testing.T) {
 		return h
 	}
 	slow, ready := host("a"), host("b")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	r := protocol.ToolchainRequest{Kind: "acmert", Request: "3", Level: "3"}
 	go func() { _, _ = (&binder{p: p}).bind(ctx, slow, r, nil, true) }()
-	select {
-	case <-starting:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the first host never started")
-	}
+	waitRecv(t, starting, "start of the first host")
 	done := make(chan error, 1)
 	go func() {
 		bt, err := (&binder{p: p}).bind(ctx, ready, r, nil, true)
@@ -335,13 +330,9 @@ func TestABindWaitingForItsHostToStartHoldsNoOtherBind(t *testing.T) {
 		}
 		done <- err
 	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the bind on a running host still waits after 5 s for a bind whose host has not started")
+	// The first host finishes starting only when the test ends: a bind that waited for it would not end before.
+	if err := waitRecv(t, done, "bind on a running host beside a bind whose host has not started"); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -210,8 +210,8 @@ func TestRegistryFetchSilence(t *testing.T) {
 			if err == nil || err.Error() != srv.URL+tc.path+tc.want {
 				t.Fatalf("fetch of a silent registry: %v, want %q", err, srv.URL+tc.path+tc.want)
 			}
-			if d := time.Since(start); d > 5*time.Second {
-				t.Errorf("the fetch took %v to give up", d)
+			if d := time.Since(start); d > quick {
+				t.Errorf("the fetch took %v to give up%s", d, loadNote())
 			}
 			mu.Lock()
 			defer mu.Unlock()

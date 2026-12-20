@@ -50,13 +50,8 @@ func TestWorkspaceRunAcrossDaemons(t *testing.T) {
 	default:
 	}
 	a.Unlock()
-	select {
-	case err := <-got:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("never took the workspace once the other daemon's job ended")
+	if err := waitRecv(t, got, "taking of the workspace once the other daemon's job ended"); err != nil {
+		t.Fatal(err)
 	}
 	if n := said.Load(); n != 1 {
 		t.Errorf("said it waits %d times, want once", n)

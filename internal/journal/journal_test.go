@@ -572,17 +572,10 @@ func TestDetailsAreWrittenLiveAndCapped(t *testing.T) {
 	events := streamSpec{job: 1, member: ".", order: []string{"compile"}, outputs: 100, status: protocol.JobSucceeded}.events()
 	r.Consume(events[0])
 	r.Consume(&protocol.Output{EventHeader: protocol.EventHeader{Job: 1, Seq: 2, Type: protocol.EvOutput}, Line: "one line"})
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	waitUntil(t, "transcript in the file mid-run", func() bool {
 		b, _ := os.ReadFile(r.DetailsPath())
-		if bytes.Contains(b, []byte("job-started")) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the transcript did not reach the file mid-run")
-		}
-		time.Sleep(time.Millisecond)
-	}
+		return bytes.Contains(b, []byte("job-started"))
+	})
 	for _, e := range events[1:] {
 		r.Consume(e)
 	}

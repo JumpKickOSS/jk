@@ -163,7 +163,7 @@ func (r *replayer) run(lines []tline) {
 		}
 		got := make([][]byte, 0, k-i)
 		for range k - i {
-			_ = r.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_ = r.conn.SetReadDeadline(time.Now().Add(hungAfter))
 			b, err := r.rd.ReadBytes('\n')
 			if err != nil {
 				t.Fatalf("lines %d..%d: reading jkd's line %d: %v (have %s)", i, k-1, len(got), err, got)
@@ -340,7 +340,7 @@ func TestConformanceReplay(t *testing.T) {
 		for i, l := range lines {
 			if l.From == protocol.PartyJkd && bytes.Contains(l.Msg, []byte(`"method":"ping"`)) {
 				r.hooks[i] = func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 					defer cancel()
 					h.d.pingSessions(ctx)
 				}

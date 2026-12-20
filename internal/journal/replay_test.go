@@ -75,9 +75,9 @@ func TestSettleDoesNotWaitForTheSync(t *testing.T) {
 	var r *Recorder
 	select {
 	case r = <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(hungAfter):
 		close(release)
-		t.Fatal("the run's settle waited for its record's sync")
+		t.Fatalf("the run's settle waited for its record's sync: %s", hung("settle"))
 	}
 	rec, err := j.Get(meta.Workspace, r.BuildNumber())
 	if err != nil || rec.State != StateFinished {

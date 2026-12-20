@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -40,7 +39,7 @@ func TestLocalFace(t *testing.T) {
 	if h.d.Job(j.ID) != j {
 		t.Fatal("Job does not find the submitted job")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	var after int64
 	done := false

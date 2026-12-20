@@ -28,13 +28,7 @@ func TestAtIdle(t *testing.T) {
 			return stop.Load()
 		}
 	})
-	deadline := time.Now().Add(5 * time.Second)
-	for runs.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if runs.Load() == 0 {
-		t.Fatal("AtIdle did not run at the first idle boundary")
-	}
+	waitUntil(t, "AtIdle run at the first idle boundary", func() bool { return runs.Load() > 0 })
 	c := h.dial()
 	// A job that blocks: RunAtIdle does not run AtIdle beside it.
 	before := runs.Load()
@@ -47,9 +41,7 @@ func TestAtIdle(t *testing.T) {
 		t.Error("AtIdle ran beside a job")
 	}
 	call[protocol.CancelResult](t, c, "job/cancel", protocol.CancelParams{Job: sub.Job})
-	for h.d.live() > 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "end of the cancelled job", func() bool { return h.d.live() == 0 })
 	inJob.Store(false)
 	if overlapped.Load() != 0 {
 		t.Errorf("AtIdle overlapped a job %d times", overlapped.Load())
@@ -60,11 +52,9 @@ func TestAtIdle(t *testing.T) {
 		t.Fatal("a daemon with a session stopped at AtIdle's request")
 	}
 	c.conn.Close()
-	for h.d.sessionCount() > 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "end of the closed session", func() bool { return h.d.sessionCount() == 0 })
 	h.d.RunAtIdle()
-	h.waitDone(5 * time.Second)
+	h.waitDone()
 }
 
 func (d *Daemon) live() int {
@@ -123,13 +113,7 @@ func TestUpdatesHeldBy(t *testing.T) {
 	}
 	a.conn.Close()
 	b.conn.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for h.d.UpdatesHeldBy() != "" && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if got := h.d.UpdatesHeldBy(); got != "" {
-		t.Errorf("the clients that held it left: %q", got)
-	}
+	waitUntil(t, "release of the switch by the clients that left", func() bool { return h.d.UpdatesHeldBy() == "" })
 
 	// A job holds its client's switch until it ends, the client gone or not.
 	c := h.dial(off("JK_AUTO_UPDATE=0"))
@@ -141,9 +125,7 @@ func TestUpdatesHeldBy(t *testing.T) {
 	}
 	other := h.dial(off(""))
 	call[protocol.CancelResult](t, other, "job/cancel", protocol.CancelParams{Job: sub.Job})
-	for h.d.live() > 0 && time.Now().Before(deadline.Add(5*time.Second)) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, "end of the cancelled job", func() bool { return h.d.live() == 0 })
 	if got := h.d.UpdatesHeldBy(); got != "" {
 		t.Errorf("the job ended: %q", got)
 	}

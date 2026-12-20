@@ -22,7 +22,7 @@ func pipeConn(t *testing.T) (conn *rpc.Conn, peer net.Conn) {
 	return conn, theirs
 }
 
-// waitSettled fails unless j settles within the bound (cancelled, its runner blocked until then).
+// waitSettled fails unless j settles (cancelled, its runner blocked until then).
 func waitSettled(t *testing.T, j *Job, what string) {
 	t.Helper()
 	select {
@@ -30,8 +30,8 @@ func waitSettled(t *testing.T, j *Job, what string) {
 		if out, _ := j.Outcome(); out.Status != protocol.JobCancelled {
 			t.Fatalf("%s: the job ended %+v, want cancelled", what, out)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("%s: the job still runs 10 s later: nothing cancelled it", what)
+	case <-time.After(hungAfter):
+		t.Fatalf("%s: %s: nothing cancelled it", what, hung("end of the job"))
 	}
 }
 
@@ -58,11 +58,7 @@ func TestSubmitWhoseConnectionClosesFirstCancelsItsJob(t *testing.T) {
 	}()
 	j := <-got
 	peer.Close() // the client is killed: jkd's reader sees EOF and closes the Conn
-	select {
-	case <-returned:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the submit did not return when its connection closed")
-	}
+	recv(t, returned, "return of the submit whose connection closed")
 	cancel() // what rpc did next, too late for the old submit
 	waitSettled(t, j, "a submit whose connection closed before its context ended")
 }

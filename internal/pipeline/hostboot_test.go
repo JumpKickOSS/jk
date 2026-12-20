@@ -271,7 +271,7 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 				w.(http.Flusher).Flush()
 				select {
 				case <-r.Context().Done():
-				case <-time.After(5 * time.Second):
+				case <-time.After(hungAfter):
 				}
 			}, stall: 30 * time.Millisecond, want: []string{"nothing received for", "nothing was installed"}, fetches: true},
 		{name: "offline job", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
@@ -307,8 +307,8 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatal("resolved")
 			}
-			if took := time.Since(start); took > 5*time.Second {
-				t.Errorf("took %s", took)
+			if took := time.Since(start); took > quick {
+				t.Errorf("took %s%s", took, loadNote())
 			}
 			for _, w := range tt.want {
 				if !strings.Contains(err.Error(), w) {
@@ -368,8 +368,8 @@ func TestHostToolchainBootstrapConcurrent(t *testing.T) {
 	f.serve = func(w http.ResponseWriter, r *http.Request, b []byte) {
 		select {
 		case <-waiting:
-		case <-time.After(10 * time.Second):
-			t.Error("no other caller waited on the install lock during the download")
+		case <-time.After(hungAfter):
+			t.Error(hung("other caller waiting on the install lock during the download"))
 		}
 		http.ServeContent(w, r, "a", time.Unix(0, 0), bytes.NewReader(b))
 	}

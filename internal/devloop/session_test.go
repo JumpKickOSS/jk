@@ -124,12 +124,12 @@ func (h *harness) config(spec Spec) Config {
 // waitFor polls until cond holds.
 func (h *harness) waitFor(what string, cond func() bool) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(hungAfter)
 	for !cond() {
 		if time.Now().After(deadline) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			h.t.Fatalf("timed out waiting for %s; log %q; events %s", what, h.log, h.describe())
+			h.t.Fatalf("%s; log %q; events %s", hung(what), h.log, h.describe())
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -191,7 +191,7 @@ func program() *protocol.RunCommand {
 }
 
 func patternCar(name, pat string, before bool) Sidecar {
-	return Sidecar{Name: name, Argv: []string{name + "-server"}, Dir: "/w", Probe: Probe{Pattern: regexp.MustCompile(pat), Timeout: 5 * time.Second}, Before: before, Restart: RestartNever}
+	return Sidecar{Name: name, Argv: []string{name + "-server"}, Dir: "/w", Probe: Probe{Pattern: regexp.MustCompile(pat), Timeout: hungAfter}, Before: before, Restart: RestartNever}
 }
 
 func run(h *harness, ctx context.Context, c Config) chan error {
@@ -208,9 +208,9 @@ func TestSessionStartsInOrderAndStopsInReverse(t *testing.T) {
 	h := newHarness(t)
 	spec := Spec{Sidecars: []Sidecar{
 		patternCar("db", "listening", true),
-		{Name: "web", Argv: []string{"vite"}, Dir: "/w/web", Probe: Probe{Pattern: regexp.MustCompile("ready"), Timeout: 5 * time.Second}, Front: true, Env: map[string]string{"PORT": "5173"}},
+		{Name: "web", Argv: []string{"vite"}, Dir: "/w/web", Probe: Probe{Pattern: regexp.MustCompile("ready"), Timeout: hungAfter}, Front: true, Env: map[string]string{"PORT": "5173"}},
 	}}
-	spec.Sidecars[1].Probe = Probe{Pattern: regexp.MustCompile("VITE ready"), Timeout: 5 * time.Second, URL: ""}
+	spec.Sidecars[1].Probe = Probe{Pattern: regexp.MustCompile("VITE ready"), Timeout: hungAfter, URL: ""}
 	c := h.config(spec)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := run(h, ctx, c)

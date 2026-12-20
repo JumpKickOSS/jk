@@ -39,7 +39,7 @@ func TestMappedPagesStayWithinBudget(t *testing.T) {
 	for i := 0; i < len(data); i += 4096 {
 		sum += int(data[i]) // every page, as a scan across the base's tables would
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(hungAfter)
 	var over int64
 	for {
 		r, _ := fileResident()
@@ -49,7 +49,7 @@ func TestMappedPagesStayWithinBudget(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if over > MappedBudget+(4<<20) {
-		t.Fatalf("after a read of every page, %d MiB of the mapping stayed resident (budget %d MiB)", over>>20, MappedBudget>>20)
+		t.Fatalf("after a read of every page, %d MiB of the mapping stayed resident (budget %d MiB) for %v%s", over>>20, MappedBudget>>20, hungAfter, loadNote())
 	}
 	if trimCount() == 0 {
 		t.Fatal("the trimmer never let pages go")
@@ -86,7 +86,7 @@ func TestTrimmerStopsWithNoMapping(t *testing.T) {
 		_ = data[len(data)-1]
 		release()
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(hungAfter)
 	for {
 		runtime.GC() // graphs earlier tests mapped and dropped release their mappings when collected
 		maps.mu.Lock()
@@ -96,7 +96,7 @@ func TestTrimmerStopsWithNoMapping(t *testing.T) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("trimmer running %v with %d live mappings after every release", running, live)
+			t.Fatalf("trimmer running %v with %d live mappings after every release for %v%s", running, live, hungAfter, loadNote())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

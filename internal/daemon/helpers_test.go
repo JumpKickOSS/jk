@@ -46,28 +46,24 @@ func startDaemonOn(t *testing.T, home, kind string, edit func(*Config)) *harness
 	go func() { h.done <- d.Serve(context.Background()) }()
 	select {
 	case <-d.Ready():
-	case <-time.After(5 * time.Second):
-		t.Fatal("daemon not ready")
+	case <-time.After(hungAfter):
+		t.Fatal(hung("daemon ready"))
 	}
 	t.Cleanup(func() {
 		d.Shutdown(ModeNow, 0)
 		select {
 		case <-d.Done():
-		case <-time.After(10 * time.Second):
-			t.Error("daemon did not stop")
+		case <-time.After(hungAfter):
+			t.Error(hung("daemon stop"))
 		}
 	})
 	return h
 }
 
 // waitDone waits for Serve to return.
-func (h *harness) waitDone(within time.Duration) {
+func (h *harness) waitDone() {
 	h.t.Helper()
-	select {
-	case <-h.d.Done():
-	case <-time.After(within):
-		h.t.Fatalf("daemon still running after %s", within)
-	}
+	recv(h.t, h.d.Done(), "end of Serve")
 }
 
 // client is a connected test client recording every job event it receives.
@@ -89,7 +85,7 @@ func (h *harness) dial(opts ...func(*transport.DialOptions)) *client {
 	for _, f := range opts {
 		f(&o)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	conn, _, err := transport.Dial(ctx, o)
 	if err != nil {
@@ -148,7 +144,7 @@ func (c *client) events(job int64) []protocol.JobEvent {
 // waitEvent waits until the client has an event of job matching pred.
 func (c *client) waitEvent(t *testing.T, job int64, pred func(protocol.JobEvent) bool) protocol.JobEvent {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(hungAfter)
 	for {
 		for _, e := range c.events(job) {
 			if pred(e) {
@@ -158,7 +154,7 @@ func (c *client) waitEvent(t *testing.T, job int64, pred func(protocol.JobEvent)
 		select {
 		case <-c.got:
 		case <-deadline:
-			t.Fatalf("no matching event for job %d; have %s", job, types(c.events(job)))
+			t.Fatalf("%s; job %d has %s", hung("matching event"), job, types(c.events(job)))
 		}
 	}
 }
@@ -177,9 +173,7 @@ func types(evs []protocol.JobEvent) []string {
 
 func call[R any](t *testing.T, c *client, method string, params any) R {
 	t.Helper()
-	// A minute, not ten seconds: under the race detector on a small CI runner a job that emits
-	// tens of thousands of cases takes longer than ten, and a real hang still fails the test.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	r, err := rpc.CallResult[R](ctx, c.conn, method, params)
 	if err != nil {
@@ -290,13 +284,7 @@ func (c *fakeClock) anyLive() bool {
 // nextArmed waits for the next countdown the daemon starts.
 func (c *fakeClock) nextArmed(t *testing.T) *fakeTimer {
 	t.Helper()
-	select {
-	case ft := <-c.armed:
-		return ft
-	case <-time.After(5 * time.Second):
-		t.Fatal("no countdown started")
-		return nil
-	}
+	return recv(t, c.armed, "countdown started")
 }
 
 // sessions counts the daemon's connections.
@@ -309,9 +297,9 @@ func (h *harness) sessions() int {
 // waitSessions waits until the daemon holds n connections.
 func (h *harness) waitSessions(n int) {
 	h.t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); h.sessions() != n; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(hungAfter); h.sessions() != n; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			h.t.Fatalf("sessions = %d, want %d", h.sessions(), n)
+			h.t.Fatalf("sessions = %d, want %d after %v: hung%s", h.sessions(), n, hungAfter, loadNote())
 		}
 	}
 }
@@ -328,17 +316,4 @@ func blockingRunner(started chan<- int64, release <-chan struct{}) JobRunner {
 			return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
 		}
 	})
-}
-
-// recv takes one value from ch, failing the test after five seconds.
-func recv[T any](t *testing.T, ch <-chan T, what string) T {
-	t.Helper()
-	select {
-	case v := <-ch:
-		return v
-	case <-time.After(5 * time.Second):
-		t.Fatalf("no %s", what)
-		var zero T
-		return zero
-	}
 }

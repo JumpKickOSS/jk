@@ -88,7 +88,7 @@ func newHistoryEnv(t *testing.T) historyEnv {
 // callErr calls method and returns the rpc error code, or 0.
 func callErr(t *testing.T, c *client, method string, params any) rpc.Code {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	var out json.RawMessage
 	err := c.conn.Call(ctx, method, params, &out)

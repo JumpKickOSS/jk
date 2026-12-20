@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
@@ -34,7 +33,7 @@ func TestHandshake(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 			defer cancel()
 			conn, hr, err := transport.Dial(ctx, transport.DialOptions{Home: h.home, Version: tt.version, Purpose: tt.purpose})
 			if tt.wantSkew {

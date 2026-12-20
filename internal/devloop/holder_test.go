@@ -95,7 +95,7 @@ func TestAppPortTakenIsNotReady(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	spec := Spec{App: Probe{URL: fmt.Sprintf("http://localhost:%d/", port), Timeout: 5 * time.Second}}
+	spec := Spec{App: Probe{URL: fmt.Sprintf("http://localhost:%d/", port), Timeout: hungAfter}}
 	c := h.config(spec)
 	c.lookup = lookup
 	done := run(h, ctx, c)
@@ -133,7 +133,7 @@ func TestAppReadyBesideTheHolder(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := h.config(Spec{App: Probe{URL: fmt.Sprintf("http://localhost:%d/", port), Timeout: 5 * time.Second}})
+	c := h.config(Spec{App: Probe{URL: fmt.Sprintf("http://localhost:%d/", port), Timeout: hungAfter}})
 	var looks func() int64
 	c.lookup, looks = countLooks(func(int, bool) ([]listener, error) {
 		mu.Lock()

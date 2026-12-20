@@ -34,13 +34,13 @@ func TestMemoryControlsAreSwitchedOn(t *testing.T) {
 	line := func(bytes int64) {
 		t.Helper()
 		var f []string
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(hungAfter); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 			b, _ := os.ReadFile(filepath.Join(home, "daemon", proc.HostLeaseFile))
 			if f = strings.Fields(string(b)); len(f) >= 5 && f[0] == strconv.Itoa(os.Getpid()) && f[4] == strconv.FormatInt(bytes, 10) {
 				return
 			}
 		}
-		t.Fatalf("lease file never said %d bytes for this process: %q", bytes, f)
+		t.Fatalf("lease file never said %d bytes for this process: %q: %s", bytes, f, hung("line"))
 	}
 	line(64 << 20)
 	g.Release()
@@ -91,7 +91,7 @@ func TestMachineAdmissionIsWired(t *testing.T) {
 			}
 			defer p.Close(context.Background())
 			// A wait ends when it says so: the note is the sign it waits, the cancel ends it.
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 			defer cancel()
 			var notes []string
 			_, err = p.machine.Wait(ctx, p.shedIdle, func(s string) {

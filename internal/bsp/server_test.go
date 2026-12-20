@@ -119,7 +119,7 @@ func (s *session) request(method string, params any) int {
 // await reads to the answer of id, returning it and the notifications before it.
 func (s *session) await(id int) (map[string]any, []map[string]any) {
 	var notes []map[string]any
-	timeout := time.After(10 * time.Second)
+	timeout := time.After(hungAfter)
 	for {
 		select {
 		case m, ok := <-s.msgs:
@@ -134,7 +134,7 @@ func (s *session) await(id int) (map[string]any, []map[string]any) {
 				return m, notes
 			}
 		case <-timeout:
-			s.t.Fatalf("no answer to %d", id)
+			s.t.Fatal(hung(fmt.Sprintf("answer to %d", id)))
 		}
 	}
 }

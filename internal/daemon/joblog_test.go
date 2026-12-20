@@ -225,28 +225,21 @@ func TestSlowFollowerHoldsTheRunBack(t *testing.T) {
 	c2 := h.dial()
 	var once sync.Once
 	c2.pace = func() { once.Do(func() { <-stop }) }
-	t0 := time.Now()
 	done := make(chan protocol.JobOutcome, 1)
 	go func() {
 		var o protocol.JobOutcome
 		_ = c2.conn.Call(context.Background(), "job/submit", protocol.SubmitParams{Origin: "o", Verb: "build", Dir: "/w"}, &o)
 		done <- o
 	}()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		if j := jobRef.Load(); j != nil && j.ID != out.Job {
-			if _, settled := j.Outcome(); settled {
-				break
-			}
+	// The follower stays stopped until the run settled: one it held would never settle.
+	waitUntil(t, "end of the run past its stopped follower's stall", func() bool {
+		j := jobRef.Load()
+		if j == nil || j.ID == out.Job {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("a stopped follower held the run past its stall")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if took := time.Since(t0); took > 10*time.Second {
-		t.Errorf("a stopped follower held the run %v", took)
-	}
+		_, settled := j.Outcome()
+		return settled
+	})
 	close(stop)
 	<-done
 }
