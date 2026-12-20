@@ -467,7 +467,7 @@ func (p *sigPlan) choiceLines() []string {
 // threading asked), what the calls now pass and where it came from, and that propagate threads
 // the parameter through the functions around them instead, where any could take it: an answer
 // that said only how many calls it changed left agents threading the callers by hand (4 turns on
-// the agent bench's java500, r81). "" for a parameter no call was given a value for.
+// one agent bench task, r81). "" for a parameter no call was given a value for.
 func (p *sigPlan) statedLine(name string, cs []sigChoice) string {
 	if p.levels > 0 || len(cs) == 0 {
 		return ""

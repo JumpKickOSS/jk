@@ -573,8 +573,8 @@ func (e *Engine) buildPassed(ctx context.Context, r tools.RefactorRequest, run t
 
 // missedChecks is the check steps of the packs run's build used that it did not run, by kind with
 // its label: those the workspace's full check plans by default (Config.CheckSteps). A build of the
-// build verb compiles without them unless the project turns them on (the whole go vet beside a
-// build cost a large Go module 1.7x the build's wall), so a proof's build skips them too.
+// build verb compiles without them unless the project turns them on (one pack's whole static check
+// beside a build cost a large module 1.7x the build's wall), so a proof's build skips them too.
 func (e *Engine) missedChecks(run tools.Run) map[string]string {
 	if e.cfg.CheckSteps == nil || len(run.Ran) == 0 {
 		return nil
@@ -604,7 +604,7 @@ func (e *Engine) missedChecks(run tools.Run) map[string]string {
 // not, which predate it), a check run that does not pass with its verdict's first line, one
 // cancelled or not run as such. Not asked, or for a step that still did not run, the answer names
 // them: "; check steps not run: vet". An answer saying only "passed" left agents asking whether a
-// check ran (on the agent bench, 4 of 5 Go moves ran go vet after, and 5 of 5 did when check=true
+// check ran (on the agent bench, 4 of 5 moves ran the check by hand after, and 5 of 5 did when check=true
 // still left it out). "" when every one ran, or none is known.
 func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.Run) string {
 	missed := e.missedChecks(run)
