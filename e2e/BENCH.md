@@ -15696,3 +15696,124 @@ jk-full against plain, turns / tokens / USD / wall, this series (`kf`) beside r7
   beside the first Read in 41 of 50 and 18 of 20) and the tool cards (about 1,500 tokens of the
   fixed context, of which `call` is the only one that could go and is needed). Both need a change
   of behaviour, not of wording.
+
+## Series r80: after the signature, interface and line-ending fixes (2026-12-20)
+
+Why: main changed behaviour after r79's `kf` series (measured on 9642ad72) that can move these
+cells: `signature` no longer passes an argument chosen by type alone (a call passes a name it
+sees, else the pack's placeholder, else the change is refused naming the calls); the Go graph
+links methods to every exported interface in the dependency closure, and `signature` and
+`rename` refuse such methods; CRLF and generated-file naming fixes. This series repeats `kf` on
+the current tip, and adds r77's two other signature cells (ts1, commons-lang).
+
+Host: the 24-thread Linux desktop of r77 to r79, one run at a time, Sonnet (claude-sonnet-5-5,
+effort medium), plain and jk-full interleaved run by run, fresh jk home (a new base), setup with
+`--project ladder --javago`, then prep and warm on every measured cell, the 1-minute load below 3
+before each cell (2.46, 2.24, 1.56, 1.76). jk built from **e541f954**; the Java pack's lib from
+the main checkout, unchanged since the last `packs/java/jvm` change (d93b2188). Series and runs
+per arm: `r80-move` (lad-go500-move, 5), `r80-edit` (go1-edit-ask-bonus, 5), `r80-sig`
+(lad-ts500-signature and lad-java500-signature, 10), `r80-sig5` (ts1-signature and
+lad-cl-signature, 5). Rows: `e2e/agentbench/ts/results/r80-<series>.rows.jsonl`, copied from the
+series' `rows.jsonl`; `r80-sig5` is the filled file: plain lad-cl-signature run 4 was cut by the
+wait cap (`stop: wait-cap`, a `sleep` beside the Maven test run) after its change graded green,
+and takes its turns, tokens and cost from the transcript (`filled_from_transcript`, cost at the
+per-token prices the other 79 rows fit exactly), its wall the cap (428 s). The jk section of
+AGENTS.md is 670 bytes against r79's 661 (main changed its text), about 8 tokens more in each
+request.
+
+### r80 against plain, Sonnet
+
+Median [min-max]; percentages are jk-full against plain in the same series (`pct.py`).
+
+| cell | arm | passed | turns | tokens in | USD | wall s |
+|---|---|---|---|---|---|---|
+| lad-ts500-signature | plain | 9/10 | 7.5 [6-10] | 87k [71k-137k] | 0.085 [0.071-0.101] | 32 [24-51] |
+|  | jk-full | 10/10 | 8 [6-8] (+7%) | 102k [69k-109k] (+17%) | 0.064 [0.049-0.069] (-25%) | 17 [13-18] (-48%) |
+| lad-java500-signature | plain | 10/10 | 8.5 [6-14] | 131k [77k-318k] | 0.110 [0.084-0.208] | 40 [34-67] |
+|  | jk-full | 10/10 | 8.5 [6-17] (+0%) | 107k [62k-250k] (-18%) | 0.075 [0.045-0.138] (-32%) | 15 [12-42] (-62%) |
+| ts1-signature | plain | 5/5 | 6 [5-13] | 54k [52k-190k] | 0.055 [0.044-0.134] | 20 [19-66] |
+|  | jk-full | 5/5 | 5 [4-5] (-17%) | 41k [40k-52k] (-23%) | 0.024 [0.021-0.025] (-56%) | 15 [9-17] (-24%) |
+| lad-cl-signature | plain | 5/5 | 5 [4-6] | 45k [34k-46k] | 0.033 [0.018-0.038] | 238 [191-428] |
+|  | jk-full | 5/5 | 5 [5-5] (+0%) | 40k [32k-42k] (-10%) | 0.026 [0.025-0.042] (-20%) | 7 [6-108] (-97%) |
+| lad-go500-move | plain | 5/5 | 8 [7-9] | 109k [82k-125k] | 0.086 [0.065-0.103] | 20 [16-21] |
+|  | jk-full | 5/5 | 3 [3-4] (-62%) | 29k [29k-39k] (-74%) | 0.017 [0.014-0.044] (-81%) | 7 [6-7] (-65%) |
+| go1-edit-ask-bonus | plain | 5/5 | 4 [4-5] | 39k [39k-39k] | 0.032 [0.032-0.033] | 7 [7-8] |
+|  | jk-full | 5/5 | 4 [4-4] (+0%) | 46k [45k-47k] (+20%) | 0.034 [0.034-0.036] (+7%) | 8 [8-10] (+12%) |
+
+jk-full against plain, turns / tokens / USD / wall, this series beside r79's `kf` (ts1 beside
+r77's `tks-r4`, the last series with that cell; commons-lang had no plain arm in r77):
+
+| cell | r80 | r79 kf (or r77 tks-r4) |
+|---|---|---|
+| lad-ts500-signature | +7% / +17% / -25% / -48% | +0% / +42% / -17% / -43% |
+| lad-java500-signature | +0% / -18% / -32% / -62% | +6% / -19% / -35% / -58% |
+| ts1-signature | -17% / -23% / -56% / -24% | -17% / -19% / -40% / -37% (tks-r4) |
+| lad-cl-signature | +0% / -10% / -20% / -97% | no plain arm; jk-full alone 6 turns, 45k, 0.032, 14 s (tks-r4-cl) |
+| lad-go500-move | -62% / -74% / -81% / -65% | -67% / -76% / -84% / -75% |
+| go1-edit-ask-bonus | +0% / +20% / +7% / +12% | +0% / +19% / +6% / -5% |
+
+jk-full's own medians against kf: ts500 8 turns, 102k, 0.064, 17 s (kf 8, 112k, 0.071, 18 s);
+java500 8.5, 107k, 0.075, 15 s (kf 9, 113k, 0.079, 16 s); go500 3, 29k, 0.017, 7 s (kf 3, 29k,
+0.014, 6 s); go1 4, 46k, 0.034, 8 s (kf 4, 46k, 0.034, 8 s).
+
+### The first `signature` call, from the transcripts
+
+Recomputed with r79's scripts (`refusal.py`, `usfirst.py`) and a per-run reading of the first
+answer's head:
+
+| cell | runs | first call refused: the `uncalled` question | "sees nothing to pass" | other refusal | accepted | `usages` before `signature` |
+|---|---|---|---|---|---|---|
+| lad-ts500-signature | 10 | 8 | 0 | 0 | 2 | 9 (all in the request of the first Read) |
+| lad-java500-signature | 10 | 6 | 0 | 1 (workspace does not build) | 3 | 9 (all in the request of the first Read) |
+| ts1-signature | 5 | 0 | 0 | 2 | 3 | 0 (no `usages` call) |
+| lad-cl-signature | 5 | 0 | 0 | 0 | 5 | 0 (no `usages` call) |
+
+- **The 500-file cells are where r79 left them:** the `uncalled` question in 14 of 20 runs (8
+  and 6, the same split as `kf-sig`), and every one of the 14 made a second `signature` call (one
+  turn each). The other refusal is java500 run 2: the agent edited `Inventory.reserve`'s body
+  before calling, and `signature` refused because the workspace did not build; `kf-sig`'s one
+  other was a name not declared (ts500 run 9). `usages` came first in 18 of 20 (r79: 19), all 18
+  in the same request as another call, so it costs its answer's tokens and no turn.
+- **"Sees nothing to pass" did not occur** in any of the 30 signature runs: every call of these
+  tasks gets a value the agent stated (`reason <- "auto"`, `force <- true`) or a parameter the
+  caller declares, so the new rule never had a call without one.
+- ts1's two refusals: run 3, `buildOptions` stated as optional and in a new position, which the
+  function already declares otherwise; run 4, `driver` taken for a new parameter with no value
+  (r77's `tks-r4` had this second one in 1 of 5). commons-lang's first call was accepted in all 5
+  (r77's `tks-r4-cl`: 4 accepted, 1 run without a `signature` call).
+- java500 jk-full run 5 (17 turns, 250k, the cell's maximum) was not refused: its first call
+  changed one level (`reserve` and its direct calls only), and the agent then threaded the new
+  argument by hand with `perl` and four builds.
+- **Go:** every lad-go500-move jk-full run moved the function with one `rename` call that
+  succeeded first time; no refusal for a method that implements an interface showed in either Go
+  cell.
+
+**Reading** (5 runs per arm, 10 in the 500-file signature cells):
+- **move (go500): ahead on everything** (turns -62%, tokens -74%, cost -81%, wall -65%), a little
+  less than kf on each. Two jk-full runs took a fourth turn (a `head` of the test output after
+  the rename) and run 1 paid a larger cache write (9.8k tokens against about 2.1k), while plain's
+  median fell from 9 turns to 8. Not a change of jk's answer: the same single `rename`.
+- **go1-edit-ask-bonus: tokens still a loss (+20%, 46k against 39k), cost +7%,** turns even, wall
+  +12% (8.3 s against 7.4 s, under a second). Unchanged from kf: the fixed context of jk's tool
+  list.
+- **signature java500: ahead on tokens (-18%), cost (-32%) and wall (-62%), even on turns** (8.5
+  against 8.5). The same as kf within the spread.
+- **signature ts500: ahead on cost (-25%) and wall (-48%), behind on tokens (+17%, 102k against
+  87k) and on turns (+7%, 8 against 7.5).** The token loss is smaller than kf's +42%: jk-full's
+  median fell from 112k to 102k (its range now 69k to 109k, kf's 84k to 132k) and plain's rose
+  from 79k to 87k. The refusals and `usages` habits are the same as kf's, so why jk-full's tokens
+  fell is not known; read it as spread, not as the build's. Plain failed 1 run (run 6, TS2554 in
+  the hidden test; kf also had one plain failure), jk-full none.
+- **signature ts1: ahead on everything** (turns -17%, tokens -23%, cost -56%, wall -24%), as in
+  r77. Plain's cost includes one 13-turn run (190k tokens).
+- **signature commons-lang: even on turns (5 against 5), ahead on tokens (-10%) and cost (-20%),
+  and on wall by far (-97%)**, the first plain control since r75b. The wall is not like for
+  like: plain runs commons-lang's Maven test suite (190 to 240 s), and jk-full's first run built
+  and tested in 108 s, the later ones replaying from the shared home's action cache (6 to 7 s).
+- **What the new `signature` rule changed here: nothing visible.** No run met the "nothing to
+  pass" case, and the `uncalled` question still costs a turn in 14 of 20 runs at 500 files.
+
+Caveats: 5 or 10 runs per arm; a few runs started above load 3 (go500 plain runs 3 and 4 at 5
+and 4, commons-lang plain run 1 at 4), inside a cell that started below 3; jk arms share
+one home across runs, so the later runs replay from the action cache; plain lad-cl-signature run
+4 is a filled row (above), so plain's wall and cost there are understated.
