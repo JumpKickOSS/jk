@@ -15817,3 +15817,124 @@ Caveats: 5 or 10 runs per arm; a few runs started above load 3 (go500 plain runs
 and 4, commons-lang plain run 1 at 4), inside a cell that started below 3; jk arms share
 one home across runs, so the later runs replay from the action cache; plain lad-cl-signature run
 4 is a filled row (above), so plain's wall and cost there are understated.
+
+## Series r81: after the uncalled default and the wiring's file list (2026-12-20)
+
+Why: main changed after r80 (jk built from e541f954) in two ways that can move the signature
+cells: `signature`'s `uncalled` is now a plain boolean that defaults to true, so the functions
+nothing in the workspace calls are threaded without asking (in r80 the first call was refused
+with that question in 14 of 20 runs at 500 files), and the begin marker of jk's AGENTS.md section
+carries a `files=` list of the wiring's files. This series repeats r80's two signature series on
+the current tip; the move and edit cells were not run.
+
+Host: the 24-thread Linux desktop of r77 to r80, one run at a time, Sonnet (claude-sonnet-5-5,
+effort medium), plain and jk-full interleaved run by run, fresh jk home (a new base: r80's
+toolchains, Maven repository, npm, Go and project caches copied in, no jk home, runs or results;
+a base without them fails setup offline at `npm ci`), setup with `--project ladder --javago`, then
+prep and warm on the four measured cells, the 1-minute load below 3 before each cell (2.91,
+1.79). jk built from **3ae4e9f5**; the Java pack's lib, plugins and describe.json identical to
+the main checkout's (built after d93b2188, still the last `packs/java/jvm` change). Series and
+runs per arm: `r81-sig` (lad-ts500-signature and lad-java500-signature, 10), `r81-sig5`
+(ts1-signature and lad-cl-signature, 5). Rows: `e2e/agentbench/ts/results/r81-<series>.rows.jsonl`;
+`r81-sig5` is the filled file: plain lad-cl-signature runs 1, 2 and 4 were cut by the wait cap
+(`stop: wait-cap`, a `sleep 400` beside the Maven test run, r80's run 4 again) after their change
+graded green, and take turns, tokens and cost from the transcript (`filled_from_transcript`, cost
+at the per-token prices the other 57 rows fit exactly: 2, 0.1, 4 and 10 USD per million fresh,
+cache-read, cache-write and output tokens), their wall the cap (428 s).
+
+AGENTS.md: the jk section is 874 bytes against r80's 670 (+204, the `files=` list in the begin
+marker; 1426 against 1222 for the Java projects, which have their own AGENTS.md). The agent's
+first request did not grow: jk-full's median first request is 9,335 tokens on ts500 (r80 9,343),
+9,570 on java500 (9,580), 9,331 on ts1 (9,338), 9,479 on commons-lang (9,487), so the marker, an
+HTML comment, appears not to reach the model, and the tool list is a few tokens smaller.
+
+### r81 against plain, Sonnet
+
+Median [min-max] of passed runs; percentages are jk-full against plain in the same series
+(`table2.py`, the same medians as `pct.py`).
+
+| cell | arm | passed | turns | tokens in | USD | wall s |
+|---|---|---|---|---|---|---|
+| lad-ts500-signature | plain | 9/10 | 7 [5-9] | 88k [52k-132k] | 0.083 [0.062-0.104] | 31 [25-37] |
+|  | jk-full | 10/10 | 7.5 [6-13] (+7%) | 78k [67k-141k] (-10%) | 0.060 [0.049-0.094] (-28%) | 15 [13-24] (-52%) |
+| lad-java500-signature | plain | 10/10 | 9.5 [8-18] | 165k [113k-390k] | 0.133 [0.094-0.225] | 42 [34-78] |
+|  | jk-full | 10/10 | 8.5 [7-11] (-11%) | 74k [71k-183k] (-55%) | 0.061 [0.056-0.159] (-54%) | 14 [11-31] (-67%) |
+| ts1-signature | plain | 5/5 | 6 [5-8] | 68k [52k-80k] | 0.056 [0.048-0.060] | 23 [18-25] |
+|  | jk-full | 5/5 | 4 [4-5] (-33%) | 41k [41k-52k] (-40%) | 0.022 [0.020-0.026] (-61%) | 15 [14-17] (-36%) |
+| lad-cl-signature | plain | 5/5 | 4 [4-5] | 34k [34k-46k] | 0.018 [0.018-0.037] | 428 [189-428] |
+|  | jk-full | 5/5 | 5 [5-7] (+25%) | 32k [32k-44k] (-6%) | 0.026 [0.025-0.035] (+40%) | 7 [6-107] (-98%) |
+
+Plain's commons-lang medians are three filled rows: a cut run stops before its last turns, so
+its turns, tokens and cost are understated. Plain's two finished runs took 5 and 4 turns, 46k and
+35k tokens, 0.037 and 0.032 USD; against those jk-full's 5 turns, 32k and 0.026 are even on turns
+and ahead on tokens and cost.
+
+### r80 to r81, per cell
+
+Medians, r80 → r81: turns / tokens in / USD / wall s.
+
+| cell | jk-full | plain |
+|---|---|---|
+| lad-ts500-signature | 8 → 7.5 / 102k → 78k / 0.064 → 0.060 / 17 → 15 | 7.5 → 7 / 87k → 88k / 0.085 → 0.083 / 32 → 31 |
+| lad-java500-signature | 8.5 → 8.5 / 107k → 74k / 0.075 → 0.061 / 15 → 14 | 8.5 → 9.5 / 131k → 165k / 0.110 → 0.133 / 40 → 42 |
+| ts1-signature | 5 → 4 / 41k → 41k / 0.024 → 0.022 / 15 → 15 | 6 → 6 / 54k → 68k / 0.055 → 0.056 / 20 → 23 |
+| lad-cl-signature | 5 → 5 / 40k → 32k / 0.026 → 0.026 / 7 → 7 | 5 → 4 / 45k → 34k / 0.033 → 0.018 / 238 → 428 (1 → 3 filled rows) |
+
+jk-full against plain, turns / tokens / USD / wall:
+
+| cell | r81 | r80 |
+|---|---|---|
+| lad-ts500-signature | +7% / -10% / -28% / -52% | +7% / +17% / -25% / -48% |
+| lad-java500-signature | -11% / -55% / -54% / -67% | +0% / -18% / -32% / -62% |
+| ts1-signature | -33% / -40% / -61% / -36% | -17% / -23% / -56% / -24% |
+| lad-cl-signature | +25% / -6% / +40% / -98% (3 filled plain rows) | +0% / -10% / -20% / -97% (1 filled) |
+
+### The first `signature` call, from the transcripts
+
+`refusal.py`, `answers.py` and a per-run reading of each answer:
+
+| cell | runs | the `uncalled` question | other refusal first | accepted first | `uncalled` passed |
+|---|---|---|---|---|---|
+| lad-ts500-signature | 10 | 0 | 1 | 9 | never |
+| lad-java500-signature | 10 | 0 | 0 | 10 | never |
+| ts1-signature | 5 | 0 | 1 | 4 | never |
+| lad-cl-signature | 5 | 0 | 0 | 5 | never |
+
+- **The question is gone:** 0 of 20 runs at 500 files (r80: 14 of 20). No call in the 30 jk-full
+  runs passed `uncalled`; every run ended on the default (true). 18 of the 20 large runs got the
+  new line "Outside callers must change: 46 functions nothing in the workspace calls now take
+  reason: …"; no agent remarked on it, undid it or asked `uncalled=false`, and none spent a call
+  on it. The other two called `signature` without `propagate` and threaded by hand (below).
+- The one large refusal is ts500 run 8: the agent edited `reserve`'s body to read `reason` before
+  calling, and `signature` refused because the body reads a name it does not declare; the agent
+  put the body back, called again (accepted) and re-applied its edit, which then duplicated a
+  method it had added (one more turn to fix the type error): 13 turns, the cell's maximum. ts500
+  run 10 also edited the declaration by hand first, then undid it and called `signature` (12
+  turns). ts1 run 4: `buildOptions` stated as a new parameter that the function already declares
+  (r80 had this in run 3).
+- Calls without `propagate`: java500 run 8 changed `reserve` alone (one level), then threaded the
+  callers by hand with three more `signature` calls naming 20 to 30 methods each and a `sed` (11
+  turns, 183k, the cell's maximum; r80's run 5 did the same with `perl`). ts500 run 9 named the
+  callers in its first call, then `reserve`; its second call was refused because 11 test calls
+  "see nothing to pass for reason", and the third, `reason else "test"`, was accepted.
+- java500 jk-full's 74k median against r80's 107k is mostly the missing question: each refused
+  first call cost r80 a request carrying 10k to 20k tokens of context. ts500's median fell less in
+  turns (8 to 7.5) because runs 8 to 10 spent their turns on the hand edits above.
+- Plain lost one ts500 run (run 3, TS2554 in the hidden test, as r80's run 6).
+
+**Where jk-full still loses to plain:**
+- **signature ts500: turns** (+7%, 7.5 against 7), as in r80. Its median run is `usages` with
+  the first Read, one `signature`, then a `grep` and `sed` of the tests' placeholder argument
+  and the final answer; plain's median is one turn shorter. Tokens are now ahead (-10%, r80 +17%).
+- **signature commons-lang: turns (+25%) and cost (+40%) against plain's filled medians**, an
+  artefact of three plain runs cut by the wait cap; against plain's two finished runs jk-full is
+  even on turns and ahead on tokens and cost.
+- Nothing else: java500, ts1 and the other categories of ts500 and commons-lang are ahead.
+
+Caveats: 5 or 10 runs per arm; a few runs started above load 3 (commons-lang plain run 1 at 5
+and run 5 at 4, ts1 jk-full run 5 at 4), inside a cell that started below 3; jk arms share one
+home across runs, so the later runs replay from the action cache (commons-lang jk-full runs 1
+and 4, 105 and 107 s, built and tested; the others replayed in 6 to 7 s); plain lad-cl-signature
+has three filled rows (above). Plain's drift between r80 and r81 is large on java500 (131k to
+165k) and ts1 (54k to 68k) with the same prompts and project, so read a single cell's change
+under about 20% as the day's spread.
