@@ -66,10 +66,17 @@ macOS and Linux, from the tap `JumpKickOSS/homebrew-tap`:
 brew install jumpkickoss/tap/jk
 ```
 
-The formula installs `jk` from the same archives as the installers,
-checked against the digests it pins. Homebrew owns those files: update with `brew upgrade jk`, not
-`jk self update`. jk keeps its state in `~/.jk` (`JK_HOME` moves it), and fetches the Java pack's
-files there as above.
+The formula installs `jk` from the same archives as the installers, checked against the digests it
+pins. That `jk` is an entry point: its first command installs jk into `~/.jk` (`JK_HOME` moves it)
+the way the installers do, and from then on every `jk` runs the one in `~/.jk`, which updates itself
+there. `brew upgrade jk` changes only the entry point, not the jk you run; `brew uninstall jk`
+leaves `~/.jk` (delete it to remove jk entirely). The Java pack's files go to `~/.jk` as above.
+
+The entry point installs nothing and runs as itself for `--version` and `--help`, on CI, with
+`JK_AUTO_UPDATE=0` (or `auto-update = false`), offline, and for an hour after an install failed.
+It refuses (exit 2, saying how to fix it) a home that others could change: one owned by another
+user, writable by its group or others, under a directory another user can rename, or whose `bin/jk`
+is a link.
 
 ## Scoop
 
@@ -81,8 +88,9 @@ scoop install jumpkick/jk
 ```
 
 The manifest installs the Windows archive, checked against the digest it pins, and puts `jk` on
-`PATH` through a Scoop shim. Scoop owns those files: update with
-`scoop update jk`, not `jk self update`. State and the Java pack's files go to `~\.jk` as above.
+`PATH` through a Scoop shim. That `jk` is an entry point, as Homebrew's: its first command installs
+jk into `~\.jk`, which updates itself; `scoop update jk` changes only the entry point and `scoop
+uninstall jk` leaves `~\.jk`.
 
 ## `jk self`
 
@@ -92,8 +100,9 @@ The manifest installs the Windows archive, checked against the digest it pins, a
 | `jk self rollback` | Make the version before the last update current again |
 | `jk self status` | Which version is installed, and the one rollback returns to |
 
-`jk self` reads `JK_RELEASES_URL` and `JK_RELEASE_KEYS` like the installers. It is for an install
-made by the installers; a Homebrew or Scoop install is updated by its package manager.
+`jk self` reads `JK_RELEASES_URL` and `JK_RELEASE_KEYS` like the installers. It acts on the jk in
+`~/.jk` (`JK_HOME`), however it was installed; from a Homebrew or Scoop jk with nothing installed
+yet, `jk self update` installs it there.
 
 ## `jk wrapper`
 
@@ -126,10 +135,10 @@ pwsh and powershell.
 
 - Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
 - The formula was tried with 0.72.0 on macOS arm64 (install, `brew test`); the manifest was last
-  tried on Windows amd64 with an earlier release's files (`scoop install`); neither was installed
-  from at 0.73.1. Linux, Intel Macs,
-  Windows arm64 and upgrades through either have not been tried. The formula has no `livecheck`
-  block.
+  tried on Windows amd64 with an earlier release's files (`scoop install`); neither has been
+  installed from since their jk became an entry point, and the entry point has not been run on
+  Windows. Linux, Intel Macs, Windows arm64 and upgrades through either have not been tried. The
+  formula has no `livecheck` block.
 - The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
   and Homebrew are not). On Windows the user service (`jk daemon install-service`, a Task
   Scheduler task) does not restart a daemon that was killed.

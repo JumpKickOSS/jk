@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A Homebrew or Scoop jk installs jk into `~/.jk` and runs it there.** Its first command installs
+  the latest release the way the installers do (site and keys from the binary and `~/.jk/config.toml`
+  only, never older than itself), and that jk updates itself; `brew upgrade` and `scoop update`
+  change only the entry point. It runs as itself on CI, with the off switch, offline and for
+  `--version`, and refuses a home others could change. A Homebrew or Scoop install upgrades to
+  0.74.0 and its next command installs into `~/.jk`.
 - **`signature` and `rename` refuse a Go method a library may call through its interface.** The
   Go facts relate a method to every interface with an exported name in the packages the workspace
   depends on (built for this platform, outside `internal` and `vendor` trees), not only those its

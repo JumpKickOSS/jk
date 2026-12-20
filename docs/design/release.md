@@ -96,7 +96,8 @@ Two things about the jars are not covered:
 2. the `packs/` beside the `bin/` its own executable is in, through symlinks;
 3. `<home>/packs`.
 
-The second is how a package manager's install, which owns its files, reaches its pack:
+The second is how a package manager's jk reaches its pack when it runs as itself (on CI, with the
+off switch, offline: "Package managers: the entry point" below):
 - Homebrew keeps the archive in `libexec/` and links `bin/` into the prefix.
 - Scoop shims `bin\*.exe` and keeps `packs\` beside it.
 
@@ -158,7 +159,7 @@ build, the e2e suites and a developer's tree never fetch.
   `internal/release/packpayload_test.go` (`TestPackPayloadFirstUse`, `…NoNetwork`,
   `…DigestMismatch`, `…Interrupted`, `…Race`); `TestReleaseShipsJavaPack` (slow) builds and tests a
   Java project through a first-use fetch from a served release, after a refused offline first use,
-  and again from a package manager's layout.
+  and again from a package manager's layout on CI, where its jk runs as itself.
 - **Upgrades.** A binary loads only the payload its own stub names. `jk self update` installs the
   new version and, when the home holds a payload of another version of a pack (it uses that pack),
   fetches the new version's at once (a failure only says the first build will); it then removes the
@@ -436,9 +437,9 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
   before). A path holding `%` takes the pipe instead, where the OpenSSH Client's copy times out
   after 20 s and the next candidate is tried.
 - **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin each archive's digest from the
-  verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`.
-- `jk self update` refuses to run from a package manager's install and names that manager's update
-  command, or the installer to install into a home of its own.
+  verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`. The jk they
+  install is an entry point: it installs jk into a home the way the installers do, and runs that
+  one, which updates itself (below).
 
 Under the jk home:
 
@@ -466,13 +467,89 @@ A client refuses a daemon of another version, and the next command starts the ne
 The daemon can also run as a user service (`jk daemon install-service`,
 `docs/design/daemon-service.md`).
 
+### Package managers: the entry point
+
+Every platform archive carries `ENTRY` at its root (`jk-dist verify` refuses one without it). A jk
+whose real path is `<root>/bin/jk` (or `jkx`, `.exe` on Windows), with `<root>/ENTRY` a regular file
+and `<root>` not a home's `versions/<v>`, is an entry point (`release.IsEntry`): the jk Homebrew
+keeps in `libexec` and Scoop in its app directory. A binary without `ENTRY` beside it (a test's, a
+development build, a home's) is never one, and a home's own jk is told apart by comparing two
+strings (its directory is `<home>/bin`), so it pays nothing on start. The roles (`jk daemon run`,
+`supervise`, `graph-parse`, `jk gocacheprog`) are never handed over.
+
+**Its home** is the one the installers choose: `JK_HOME`, else `.jk` in the user's home directory
+(`HOME`; `USERPROFILE` on Windows). A relative `JK_HOME` is refused (a repository could carry
+`.jk/bin/jk`). With neither variable set the entry point has no home: it runs every command as
+itself, and only `jk self update` fails, naming `JK_HOME`.
+
+**An installed home** (`versions/current` names a version and `bin/jk` is there) is run in the entry
+point's place, before anything else, with the same arguments (`jkx` stays `jkx`) and environment:
+on Unix by `exec`; on Windows as a child in a job object that ends it when the entry point ends,
+whose own children (its daemon) break away, on the same console (Ctrl-C reaches the child, and the
+entry point waits for its exit code). The home's jk is whatever its updates made current, older or
+newer than the entry point.
+
+**A home with nothing installed** is installed by the first command, as the installers install:
+`LATEST` resolved and verified, `SHA256SUMS` and the archive verified, the archive unpacked into
+`versions/<v>` with its `INSTALLED` record, then made current by the unpacked jk's own `jk self
+activate <v>`, the one activation; then the command runs there. The site and keys come only from
+the binary and the home's `config.toml`, never the environment. A `LATEST` naming a version older
+than the entry point is refused ("the site's latest release (v) is older than this jk (X): nothing
+was installed"), and so is a replayed one (`versions/latest-issued`). The entry point writes
+nothing but `versions/<v>`, `versions/latest-issued` and `versions/last-check`; two first runs at
+once share one install. A person sees the download and one notice on stderr ("jk <v> installed in
+~/.jk; it updates itself there"); `-O jsonl` gets a `download` and a `self-installed` record; under
+`jk mcp` stdout carries nothing of it and the whole install takes at most 20 s (past that the relay
+runs as the entry point, and its next start tries again). A failure is one warning, recorded in
+`versions/last-check`, and the command runs as the entry point.
+
+It runs as itself, fetching and writing nothing, for `--version`, `--help`, `help`, `version`,
+`completion`, `agent-hook` and `jk self`; on CI and with the off switch (as the background update:
+"The off switch"); offline; and for an hour after a failed install. `jk self update` from an entry
+point with nothing installed installs into the home, from the site and keys the environment names
+as for any `jk self update`; `jk self status` has an `Entry point` row saying what its next
+command does and why.
+
+**What a home must be before anything of it runs or is written** (`release.Runnable`,
+`release.PrepareInstall`, `release.CheckConfig`); a home that fails fails the command with exit 2
+and a message naming each path and the remedy, while `--version`, `--help` and `jk self status`
+(which says why) still answer:
+- On Unix, every directory above the home's real path, up to the root, is owned by the effective
+  user or root and writable by neither its group nor others unless sticky (ssh's `StrictModes`
+  rule: `/tmp` passes, a group-writable parent does not). For a home not made yet the walk starts
+  at its nearest existing directory, before anything is made. Run as root, only root's directories
+  pass, so `sudo -E` with a user's `HOME` neither makes a root-owned home under the user's
+  directory nor runs a jk by a path the user can rename.
+- `bin`, `versions`, `packs` and `pack-payloads` are real directories inside the home
+  (`CheckLayout`); `bin/jk` is a regular file, not a link, and not itself an entry point (`ENTRY` at
+  the home's root would make the hand-over run itself: the message says to set `JK_HOME` to the
+  installed home or move `ENTRY` out).
+- On Unix the home, `bin` and `bin/jk` (before an install, the home and `versions`) are owned by the
+  effective user and writable by no one else; one message lists every path that is not, with one
+  remedy, `chmod go-w <home> <home>/bin <home>/bin/jk`. Root never runs or installs into another
+  user's home.
+- Before an implicit install reads its site and keys, `config.toml`, when present, is a regular
+  file owned by the effective user and writable by no one else.
+- On Windows the home, `bin`, `jk.exe`, `versions` and `config.toml` are no reparse point, and each
+  is owned by the process token's user or by the token's default owner (for an elevated
+  administrator `BUILTIN\Administrators`, which owns what such a process creates: the rule
+  `osfile.OwnedByMe` applies to jk's private files).
+
+Limits: once these pass, only the effective user (or root, or an administrator on Windows) can
+change what runs before it starts. Windows checks no directory above the home and reads no ACL
+beyond the owner. Unix modes are the check; a POSIX ACL granting another user write is not read.
+
+The package manager's upgrade replaces only the entry point: the home keeps its version and
+updates itself; its uninstall leaves the home.
+
 ## Updates without asking
 
 jk updates itself as coding agents do (epic JK-PDQQ5, JK-EFKH0): upgrade only, in the background,
 and the next invocation runs the new release. Nothing waits on the network, nothing is swapped
 while a job runs, and a new release that cannot reach its daemon is rolled back by itself. It
-applies to an installer's home only; a package manager's install keeps being told to use its
-manager, and a development build never updates.
+applies to a home's jk, whichever installed it: an installer, or a package manager's entry point,
+which never updates itself and runs the home's jk ("Package managers: the entry point"). A
+development build never updates.
 
 **The home an update belongs to is the binary's, never the environment's.** The real path of the
 running executable must be `<H>/bin/jk` (or `jkx`, `.exe` on Windows; the daemon's
@@ -1007,9 +1084,13 @@ jk's. (The 0.70.0 and 0.70.1 SDK POMs lost that edge, JK-SKECW: a plugin on them
 
 `jk-dist manifests` writes `jk.rb` (a formula: macOS and Linux, arm and intel, each archive's URL
 under the release site and its SHA-256 from the verified `SHA256SUMS`; the archive kept in
-`libexec`, the executables linked into the prefix; `brew test` runs `jk --version`) and `jk.json`
-(a Scoop manifest: amd64 and arm64, hashes pinned, `checkver` reading `LATEST`, `autoupdate` reading
-the next version's `SHA256SUMS`). `build.sh` makes them; the publish job makes them again after the
+`libexec`, `ENTRY` included, the executables linked into the prefix; `brew test` runs `jk --version`
+in a `JK_HOME` of its own, which installs nothing) and `jk.json` (a Scoop manifest: amd64 and arm64,
+hashes pinned, `checkver` reading `LATEST`, `autoupdate` reading the next version's `SHA256SUMS`).
+The jk either installs is an entry point ("Package managers: the entry point"): the caveats and
+notes say it installs jk into `~/.jk` at its first command, that jk updates itself there, the
+manager's upgrade changes only the entry point and its uninstall leaves `~/.jk`.
+`build.sh` makes them; the publish job makes them again after the
 Authenticode swap, before the signature, so they pin the signed Windows archives. They are release
 files, published with the version, and committed into the tap and the bucket below.
 
