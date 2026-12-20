@@ -3,15 +3,17 @@ package front
 import (
 	"context"
 	"maps"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
 
-// A run's Ran is the kinds of its steps that ran or came from the cache, once each, in the
-// record's order: what a refactoring's proof says it ran (and so which check steps it did not).
+// A run's Ran is the kinds of its steps that ran (passed or failed) or came from the cache, once
+// each, in the record's order: what a refactoring's proof says it ran (and so which check steps it did not).
 func TestRanKinds(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -22,9 +24,9 @@ func TestRanKinds(t *testing.T) {
 			{Steps: []journal.StepRecord{{Kind: "a:build", Status: "succeeded"}, {Kind: "a:test", Status: "cached"}}},
 			{Steps: []journal.StepRecord{{Kind: "a:build", Status: "succeeded"}}}},
 			[]string{"a:build", "a:test"}},
-		{"skipped, failed and unstarted are not ran", []journal.MemberRecord{
+		{"skipped and unstarted are not ran; failed is", []journal.MemberRecord{
 			{Steps: []journal.StepRecord{{Kind: "a:vet", Status: "skipped"}, {Kind: "a:link", Status: "failed"}, {Kind: "a:x"}, {Status: "succeeded"}}}},
-			nil},
+			[]string{"a:link"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ranKinds(&journal.Record{Members: tc.members}); !slices.Equal(got, tc.want) {
@@ -42,8 +44,9 @@ type journalOnly struct {
 
 func (p *journalOnly) Journal() *journal.Journal { return p.j }
 
-// FindJob's run says which kinds its steps ran: a proof reads it to name the check steps its
-// build did not run.
+// FindJob's run says which kinds its steps ran, and its located errors and warnings once each,
+// their files absolute: a proof reads them to name the check steps its build did not run and the
+// findings in the files it edited.
 func TestFindJobSaysWhatRan(t *testing.T) {
 	ws := t.TempDir()
 	j, err := journal.Open(t.TempDir(), journal.Options{})
@@ -68,6 +71,15 @@ func TestFindJobSaysWhatRan(t *testing.T) {
 		add(&protocol.StepStarted{StepRef: protocol.StepRef{Member: ".", Step: st.step}, Kind: st.kind})
 		add(&protocol.StepFinished{StepRef: protocol.StepRef{Member: ".", Step: st.step}, Status: st.status})
 	}
+	for _, d := range []protocol.Diagnostic{
+		{Severity: protocol.SeverityWarning, Message: "unreachable code\nmore", Location: &protocol.Location{File: "a/a.go", Line: 3}},
+		{Severity: protocol.SeverityWarning, Message: "unreachable code\nmore", Location: &protocol.Location{File: "a/a.go", Line: 3}},
+		{Severity: protocol.SeverityError, Message: "bad", Location: &protocol.Location{File: filepath.Join(ws, "b.go"), Line: 1}},
+		{Severity: protocol.SeverityInfo, Message: "fyi", Location: &protocol.Location{File: "c.go", Line: 1}},
+		{Severity: protocol.SeverityWarning, Message: "nowhere"},
+	} {
+		add(&protocol.DiagnosticEvent{Member: ".", Step: "vet", Diagnostic: d})
+	}
 	add(&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: job, Status: protocol.JobSucceeded}})
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
@@ -79,6 +91,9 @@ func TestFindJobSaysWhatRan(t *testing.T) {
 	}
 	if !slices.Equal(run.Ran, []string{"a:build"}) {
 		t.Errorf("ran %v, want [a:build]", run.Ran)
+	}
+	if want := []tools.Finding{{File: filepath.Join(ws, "a", "a.go"), Line: 3, Message: "unreachable code"}, {File: filepath.Join(ws, "b.go"), Line: 1, Message: "bad"}}; !slices.Equal(run.Findings, want) {
+		t.Errorf("findings %+v, want %+v", run.Findings, want)
 	}
 }
 

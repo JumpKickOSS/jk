@@ -2,6 +2,7 @@ package refactor
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -167,5 +168,75 @@ func phases(before, after *graph.Graph) func(builds int) *graph.Graph {
 			return after
 		}
 		return before
+	}
+}
+
+// checkScripted is scriptedJobs whose check job (the proof's check steps) ends as asked: its
+// status, the findings it reports, or an error before it runs.
+type checkScripted struct {
+	*scriptedJobs
+	status   string
+	findings []tools.Finding
+	err      error
+}
+
+func (j *checkScripted) Submit(ctx context.Context, spec tools.JobSpec) (int64, error) {
+	if spec.Kind == "check" && j.err != nil {
+		return 0, j.err
+	}
+	id, err := j.scriptedJobs.Submit(ctx, spec)
+	if err == nil && spec.Kind == "check" {
+		r := &j.runs[id-1]
+		r.Status, r.Findings, r.Ran = j.status, j.findings, []string{"lang:vet"}
+		if j.status == "cancelled" {
+			r.Ran = nil
+		}
+	}
+	return id, err
+}
+
+// A proof's check steps never undo the change: whether they fail, report findings, cannot be run
+// or are cancelled, the edits are kept and the answer says what jk knows: a finding in a file the
+// change edited with its place and message, those in files it did not edit as predating it.
+func TestProofKeepsTheEditsWhateverItsCheckSays(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		status   string
+		findings func(root string) []tools.Finding
+		err      error
+		want     string
+	}{
+		{"passed", "succeeded", nil, nil, "build #8 passed, vet included; the compiler finds"},
+		{"findings in the edited file and another", "succeeded", func(root string) []tools.Finding {
+			return []tools.Finding{{File: filepath.Join(root, "p", "A.x"), Line: 3, Message: "walk is unused"}, {File: filepath.Join(root, "p", "B.x"), Line: 1, Message: "old"}}
+		}, nil, "build #8 passed, vet included (build #9: 1 finding in a file this change edited, p/A.x:3 walk is unused; 1 in a file it did not edit, which predates it)"},
+		{"failed", "failed", func(root string) []tools.Finding {
+			return []tools.Finding{{File: filepath.Join(root, "p", "B.x"), Line: 1, Message: "old"}}
+		}, nil, "build #8 passed; vet did not pass (build #9: 1 finding in a file it did not edit, which predates it): FAIL build app · 1 error"},
+		{"not run", "", nil, errors.New("no daemon"), "build #8 passed; check steps not run: vet"},
+		{"cancelled", "cancelled", nil, nil, "build #8 passed; vet cancelled before it finished (build #9)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, map[string]string{"p/A.x": renameSrc, "p/B.x": "package p\n"})
+			jobs := &checkScripted{scriptedJobs: &scriptedJobs{ran: []string{"lang:build"}}, status: c.status, err: c.err}
+			if c.findings != nil {
+				jobs.findings = c.findings(root)
+			}
+			g := &rebuilt{root: root, rules: langRules, jobs: jobs.scriptedJobs, index: func(int) *graph.Graph { return renameTree(t, root) }}
+			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs.scriptedJobs}, StateDir: t.TempDir(),
+				CheckSteps: func(string) map[string]string { return map[string]string{"lang:vet": "vet"} },
+				CheckKinds: func() []string { return []string{"lang:vet", "lang:format"} }})
+			res, err := e.Refactor(context.Background(), tools.RefactorRequest{Op: "rename", Dir: root, Address: "A.run", To: "walk", Check: true})
+			if err != nil || res.IsError {
+				t.Fatalf("%v\n%s", err, res.Text)
+			}
+			if !strings.Contains(res.Text, c.want) {
+				t.Errorf("lacks %q:\n%s", c.want, res.Text)
+			}
+			if src := readTree(t, root, "p/A.x"); !strings.Contains(src, "int walk()") || !strings.Contains(src, "return walk();") {
+				t.Errorf("the edits were not kept:\n%s", src)
+			}
+		})
 	}
 }

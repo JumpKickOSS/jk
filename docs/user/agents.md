@@ -50,8 +50,10 @@ containers that use StringUtils.isEmpty passed in 7.9 s (build #12); the rest of
 run: build() runs it.` When the graph links no test to it, the edited members' tests run whole and
 the answer says why. The check steps the packs' check runs by default (Go's vet) run after the
 proof's build, over the members it built: `build #2 of the workspace root passed, vet included`.
-Their findings are warnings and may predate the change, so they never fail it; the answer says the
-run has findings, or names the verdict's first line when the step did not pass. Without `check`
+What they find never fails the proof or undoes the change. The answer says which findings are in
+files the change edited, the first with its place (`vet included (build #3: 1 finding in a file
+this change edited, calc/twice.go:6 …)`), and how many are in files it did not edit, which
+predate it; a step that did not pass adds its verdict's first line, one cancelled says so. Without `check`
 the answer names them as `check steps not run: vet`. The tests have 90 s inside the call (`[agent] check-limit` in
 `<home>/config.toml`); past it they are cancelled and the answer's first line is `Tests did NOT
 finish: …`, with how many had passed and the call that runs them. The rename is kept either way:

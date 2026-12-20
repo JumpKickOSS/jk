@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -338,8 +339,31 @@ func (m *mcpBackends) FindJob(_ context.Context, id int64) (tools.Run, bool, err
 	r := m.run(*s)
 	if rec, err := m.j().Get(s.Workspace, s.BuildNumber); err == nil {
 		r.Ran = ranKinds(rec)
+		r.Findings = findingsOf(rec, s.Workspace)
 	}
 	return r, true, nil
+}
+
+// findingsOf is rec's errors and warnings that name a file, once each, the file absolute (a
+// relative one is the workspace root's, ws).
+func findingsOf(rec *journal.Record, ws string) []tools.Finding {
+	var out []tools.Finding
+	for _, d := range rec.Diagnostics {
+		loc := d.Diagnostic.Location
+		if loc == nil || loc.File == "" || d.Diagnostic.Severity != protocol.SeverityError && d.Diagnostic.Severity != protocol.SeverityWarning {
+			continue
+		}
+		file := loc.File
+		if !filepath.IsAbs(file) && ws != "" {
+			file = filepath.Join(ws, filepath.FromSlash(file))
+		}
+		msg, _, _ := strings.Cut(strings.TrimSpace(d.Diagnostic.Message), "\n")
+		f := tools.Finding{File: file, Line: loc.Line, Message: strings.TrimSpace(msg)}
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // checkStepsOf is the refactoring's CheckSteps from a pipeline that says which check kinds a
@@ -354,12 +378,13 @@ func checkStepsOf(p any) func(dir string) map[string]string {
 	return cs.CheckSteps
 }
 
-// ranKinds is the kinds of rec's steps that ran or were satisfied from the cache, once each.
+// ranKinds is the kinds of rec's steps that ran (passed or failed) or were satisfied from the
+// cache, once each.
 func ranKinds(rec *journal.Record) []string {
 	var out []string
 	for _, mr := range rec.Members {
 		for _, st := range mr.Steps {
-			if (st.Status == "succeeded" || st.Status == "cached") && st.Kind != "" && !slices.Contains(out, st.Kind) {
+			if (st.Status == "succeeded" || st.Status == "cached" || st.Status == "failed") && st.Kind != "" && !slices.Contains(out, st.Kind) {
 				out = append(out, st.Kind)
 			}
 		}

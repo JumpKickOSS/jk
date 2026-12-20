@@ -375,12 +375,20 @@ func goMoveFile(t *testing.T, e *env) {
 		t.Fatalf("a refused move moved the file: %v", err)
 	}
 	// Asked to check, the proof runs the pack's default check steps after its build (vet), and
-	// says so: agents ran go vet after every move whose answer said it had not run.
+	// says so: agents ran go vet after every move whose answer said it had not run. A finding in
+	// the moved file is said with its place (it is in a file the change edited), and fails
+	// nothing.
+	twice := read(t, filepath.Join(dir, "calc", "more", "twice.go"))
+	twice = strings.Replace(twice, "import \"example.com/tiny/calc\"", "import (\n\t\"fmt\"\n\n\t\"example.com/tiny/calc\"\n)", 1) + "\nfunc show() { fmt.Printf(\"%d\\n\", \"x\") }\n"
+	writeFile(t, filepath.Join(dir, "calc", "more", "twice.go"), twice)
 	r = e.jk(dir, "code", "rename", "file:calc/more/twice.go", "example.com/tiny/stock", "--check")
 	if r.code != 0 || !strings.Contains(r.stdout, "Moved calc/more/twice.go into package example.com/tiny/stock: stock/twice.go") ||
-		!regexp.MustCompile(`Checked by JumpKick: build #\d+ of the workspace root passed, vet included`).MatchString(r.stdout) || strings.Contains(r.stdout, "check steps not run") {
+		!regexp.MustCompile(`Checked by JumpKick: build #\d+ of the workspace root passed, vet included \(build #\d+: 1 finding in a file this change edited, stock/twice.go:\d+ `).MatchString(r.stdout) || strings.Contains(r.stdout, "check steps not run") {
 		t.Fatalf("move to an import path: %s", r)
 	}
+	// The finding out again: a build runs the tests, whose vet fails on it.
+	stock := read(t, filepath.Join(dir, "stock", "twice.go"))
+	writeFile(t, filepath.Join(dir, "stock", "twice.go"), strings.Replace(stock, "\nfunc show() { fmt.Printf(\"%d\\n\", \"x\") }\n", "\nfunc show() { fmt.Println(\"x\") }\n", 1))
 	if b, err := os.ReadFile(filepath.Join(dir, "stock", "twice.go")); err != nil || !strings.Contains(string(b), "package stock") {
 		t.Fatalf("stock/twice.go: %v\n%s", err, b)
 	}

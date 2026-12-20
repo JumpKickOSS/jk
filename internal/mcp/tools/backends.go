@@ -186,9 +186,20 @@ type Run struct {
 	Tests         *TestTotals `json:"counts"`
 	Session       string      `json:"session,omitempty"`
 	Noop          string      `json:"noop,omitempty"`
-	// Ran is the kinds of the steps that ran or were satisfied from the cache, once each, in the
-	// record's order: set by Journal.FindJob only (a refactoring's proof says what it ran).
+	// Ran is the kinds of the steps that ran (passed or failed) or were satisfied from the cache,
+	// once each, in the record's order: set by Journal.FindJob only (a refactoring's proof says
+	// what it ran).
 	Ran []string `json:"ran,omitempty"`
+	// Findings are the run's errors and warnings that name a file, once each: set by
+	// Journal.FindJob only (a refactoring's proof says which are in the files it edited).
+	Findings []Finding `json:"findings,omitempty"`
+}
+
+// A Finding is one located problem of a run: its file (absolute), line and message's first line.
+type Finding struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Message string `json:"message"`
 }
 
 // ID is the run's history id: its build number.

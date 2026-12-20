@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -598,13 +599,13 @@ func (e *Engine) missedChecks(run tools.Run) map[string]string {
 // them, after the build, as a job of the check verb over the same members with every other check
 // kind skipped: the static checks a pack declares the default of its check (vet), never tests,
 // which check runs on their own, nor the checks a project opts into (format, guards, audits).
-// Their findings are warnings that may predate the change: they never fail the proof, and the
-// answer says there are some, with the run that holds them; a check run that does not pass is
-// said with its verdict's first line, and is no proof the change is wrong either. Not asked, or
-// for a step that still did not run, the answer names them: "; check steps not run: vet". An
-// answer saying only "passed" left agents asking whether a check ran (on the agent bench, 4 of 5
-// Go moves ran go vet after, and 5 of 5 did when check=true still left it out). "" when every
-// one ran, or none is known.
+// What they say never fails the proof (its build passed, and the edits stay): the answer says
+// what jk knows of their findings (findingsSaid: in a file the change edited, or in files it did
+// not, which predate it), a check run that does not pass with its verdict's first line, one
+// cancelled or not run as such. Not asked, or for a step that still did not run, the answer names
+// them: "; check steps not run: vet". An answer saying only "passed" left agents asking whether a
+// check ran (on the agent bench, 4 of 5 Go moves ran go vet after, and 5 of 5 did when check=true
+// still left it out). "" when every one ran, or none is known.
 func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.Run) string {
 	missed := e.missedChecks(run)
 	if len(missed) == 0 {
@@ -623,9 +624,18 @@ func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.
 		members := e.proved[run.BuildNumber]
 		cr, err := e.job(ctx, tools.JobSpec{Kind: "check", Dir: r.Dir, Members: members, MembersOnly: len(members) > 0, SkipKinds: skip,
 			Session: r.Session, Goal: r.Goal, Env: r.Env})
-		if err != nil {
+		switch {
+		case err != nil:
 			e.log.Info("refactor: the proof's check steps did not run", "err", err)
-		} else {
+		case cr.Cancelled():
+			var labels []string
+			for _, k := range kinds {
+				labels = append(labels, missed[k])
+			}
+			slices.Sort(labels)
+			said = fmt.Sprintf("; %s cancelled before it finished (build #%d)", strings.Join(slices.Compact(labels), ", "), cr.BuildNumber)
+			return said
+		default:
 			var ran []string
 			for _, k := range kinds {
 				if slices.Contains(cr.Ran, k) {
@@ -635,12 +645,17 @@ func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.
 			}
 			slices.Sort(ran)
 			ran = slices.Compact(ran)
+			found := e.findingsSaid(cr)
 			switch {
 			case len(ran) == 0:
 			case !cr.Success():
-				said = fmt.Sprintf("; %s did not pass (build #%d), which may predate the change: %s", strings.Join(ran, ", "), cr.BuildNumber, firstLine(e.failText(ctx, cr)))
-			case e.hasFindings(ctx, cr):
-				said = fmt.Sprintf(", %s included (build #%d has findings, which may predate the change)", strings.Join(ran, ", "), cr.BuildNumber)
+				said = fmt.Sprintf("; %s did not pass (build #%d", strings.Join(ran, ", "), cr.BuildNumber)
+				if found != "" {
+					said += ": " + found
+				}
+				said += "): " + firstLine(e.failText(ctx, cr))
+			case found != "":
+				said = fmt.Sprintf(", %s included (build #%d: %s)", strings.Join(ran, ", "), cr.BuildNumber, found)
 			default:
 				said = fmt.Sprintf(", %s included", strings.Join(ran, ", "))
 			}
@@ -659,10 +674,51 @@ func (e *Engine) checks(ctx context.Context, r tools.RefactorRequest, run tools.
 	return said + "; check steps not run: " + strings.Join(labels, ", ")
 }
 
-// hasFindings reports whether run's record holds a problem (a check's warnings among them).
-func (e *Engine) hasFindings(ctx context.Context, run tools.Run) bool {
-	d, err := e.cfg.Journal.Diagnostics(ctx, run, "", 1)
-	return err == nil && strings.TrimSpace(d) != "" && !strings.HasPrefix(d, "0 diagnostics")
+// findingsSaid is what jk knows of a check run's findings, by the files this refactoring wrote
+// (e.wrote): those in a file it edited, with the first's place and message, and how many are in
+// files it did not edit, which were there before it ("1 finding in a file this change edited,
+// a.go:3 unreachable code; 2 in files it did not edit, which predate it"). "" for none.
+func (e *Engine) findingsSaid(cr tools.Run) string {
+	if len(cr.Findings) == 0 {
+		return ""
+	}
+	edited := map[string]string{} // absolute path -> as the answer names it
+	for _, u := range e.wrote {
+		for _, p := range u.written() {
+			edited[filepath.Clean(filepath.Join(u.root, filepath.FromSlash(p)))] = p
+		}
+	}
+	var in []tools.Finding
+	out := 0
+	for _, f := range cr.Findings {
+		if _, ok := edited[filepath.Clean(f.File)]; ok {
+			in = append(in, f)
+		} else {
+			out++
+		}
+	}
+	var parts []string
+	if len(in) > 0 {
+		first := in[0]
+		where := "a file"
+		if len(in) > 1 {
+			where = "files"
+		}
+		parts = append(parts, fmt.Sprintf("%s in %s this change edited, %s:%d %s", count(len(in), "finding"), where,
+			edited[filepath.Clean(first.File)], first.Line, clip(first.Message, shownClip)))
+	}
+	if out > 0 {
+		what := count(out, "finding")
+		if len(in) > 0 {
+			what = strconv.Itoa(out)
+		}
+		where := "files"
+		if out == 1 {
+			where = "a file"
+		}
+		parts = append(parts, fmt.Sprintf("%s in %s it did not edit, which predate%s it", what, where, map[bool]string{true: "s", false: ""}[out == 1]))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // firstLine is s's first line.
