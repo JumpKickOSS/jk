@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -26,8 +25,10 @@ import (
 )
 
 // parseRequest is what a parse helper is given on its standard input (one JSON object): the
-// files to parse, in order, and where the fragment cache is. It answers with one line per file
-// parsed or found cached ("<index>\n", in any order), then exits.
+// files to parse, in order, where the fragment cache is and the spool to create. It answers with
+// one line per file parsed or found cached, in any order (formatReport: the file's index, then
+// the key, blob digest and place in the spool of each fragment it spooled), stores what it
+// spooled, then exits: with an error when it could not store one.
 type parseRequest struct {
 	Root   string            `json:"root"`
 	Syntax syntactic.Options `json:"syntax"`
@@ -38,10 +39,12 @@ type parseRequest struct {
 	CompiledOnly []string `json:"compiledOnly,omitempty"`
 	// Store is the content-addressed store holding the blobs (Owned its markers), else Blobs a
 	// directory of them; Keys the key index.
-	Store string      `json:"store,omitempty"`
-	Owned string      `json:"owned,omitempty"`
-	Blobs string      `json:"blobs,omitempty"`
-	Keys  string      `json:"keys"`
+	Store string `json:"store,omitempty"`
+	Owned string `json:"owned,omitempty"`
+	Blobs string `json:"blobs,omitempty"`
+	Keys  string `json:"keys"`
+	// Spool is the file the helper creates and appends the fragments it parses to (spool.go).
+	Spool string      `json:"spool"`
 	Files []parseFile `json:"files"`
 }
 
@@ -55,8 +58,9 @@ type parseFile struct {
 // ServeParse is the parse helper's side ([Config.ParseCommand]): it reads a request from in,
 // registers the built-in extractors and then extra's (the asker's [Config.Extractors]; nil none),
 // parses every file whose fragments the cache lacks, on GOMAXPROCS goroutines in the request's
-// order, stores them as the refresh does (blob, then key, never the key of a partial parse),
-// and writes each file's index to out once it is done.
+// order, puts each fragment in the spool and reports the file to out once it is done. Behind
+// the reports it stores the fragments as the refresh does (blob, then key, never the key of a
+// partial parse), and returns once every one is stored.
 func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) error {
 	var req parseRequest
 	if err := json.NewDecoder(in).Decode(&req); err != nil {
@@ -96,6 +100,16 @@ func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) 
 		blobs = casBlobs{s: s, owned: req.Owned}
 	}
 	keys := keyIndex{dir: req.Keys}
+	if err := os.MkdirAll(filepath.Dir(req.Spool), 0o700); err != nil {
+		return err
+	}
+	spool, err := os.OpenFile(req.Spool, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("graph-parse: spool: %w", err)
+	}
+	defer spool.Close()
+	sp := &spoolWriter{f: spool}
+	stores := newStoreQueue(func(e spooled, buf *[]byte) error { return storeSpooled(blobs, keys, spool, e, buf) })
 	var mu sync.Mutex
 	w := bufio.NewWriter(out)
 	var next atomic.Int64
@@ -107,26 +121,34 @@ func ServeParse(in io.Reader, out io.Writer, extra func(*graph.Registry) error) 
 				if i >= len(req.Files) {
 					return
 				}
-				f := req.Files[i]
-				parseInto(r, blobs, keys, req.Root, f)
+				es := parseInto(r, blobs, keys, sp, req.Root, req.Files[i])
 				mu.Lock()
-				w.WriteString(strconv.Itoa(i))
-				w.WriteByte('\n')
+				w.WriteString(formatReport(i, es))
 				w.Flush()
 				mu.Unlock()
+				stores.add(es...)
 			}
 		})
 	}
 	wg.Wait()
-	return w.Flush()
+	ferr := w.Flush()
+	// The parses' memory goes back while the stores drain.
+	syntactic.ReleaseMemory()
+	debug.FreeOSMemory()
+	if err := stores.close(); err != nil {
+		return fmt.Errorf("graph-parse: storing a fragment: %w", err)
+	}
+	return ferr
 }
 
-// parseInto parses the file f into the cache, as readOne would, where a key is missing.
-func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, root string, f parseFile) {
+// parseInto parses the file f where a key is missing, as readOne would, and puts each fragment
+// in the spool; one the spool cannot take is stored in the cache now.
+func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, sp *spoolWriter, root string, f parseFile) []spooled {
 	src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Path)))
 	if err != nil || len(src) > MaxFileBytes {
-		return
+		return nil
 	}
+	var out []spooled
 	digest := graph.Digest(src)
 	for _, x := range reg.For(f.Path) {
 		if f.Exact != "" && f.Exact == digest && skipForExact(x, src) {
@@ -143,17 +165,35 @@ func parseInto(reg *graph.Registry, blobs blobStore, keys keyIndex, root string,
 		if err != nil || len(frag.Files) > 0 && frag.Files[0].Partial {
 			continue // the refresh parses it again and says why
 		}
-		if blob, err := encode(blobs, frag); err == nil {
+		data, err := frag.MarshalBinary()
+		if err != nil {
+			continue
+		}
+		if e, err := sp.add(key, data); err == nil {
+			out = append(out, e)
+		} else if blob, err := putBlob(blobs, data); err == nil {
 			_ = keys.put(key, blob)
 		}
 	}
+	return out
 }
 
-// parser is a running parse helper: which of a refresh's jobs it has finished.
+// parser is a running parse helper: which of a refresh's jobs it has finished, what it spooled
+// for each, and whether all of that is stored.
 type parser struct {
-	done   []chan struct{}
-	cancel context.CancelFunc
+	done []chan struct{}
+	got  [][]spooled // what the helper spooled for each job, set before its done closes
+	// detach stops the refresh's cancellation from ending the helper (it stores on after it).
+	detach func() bool
 	exited chan struct{}
+	// stored closes once every fragment the helper reported is in the cache (ok), or cannot be.
+	stored chan struct{}
+	ok     bool
+
+	spool string
+	rmu   sync.Mutex
+	rf    *os.File // the spool, open for reading once a fragment is read from it
+	gone  bool     // the spool was removed
 }
 
 // wait blocks until the helper has finished job i, or has stopped.
@@ -164,10 +204,29 @@ func (h *parser) wait(i int) {
 	}
 }
 
-// stop ends the helper (a refresh cancelled part way) and waits for it.
-func (h *parser) stop() {
-	h.cancel()
-	<-h.exited
+// spooledFor is what the helper spooled for job i, by key: a fragment and its blob digest.
+func (h *parser) spooledFor(i int) func(key string) (string, *graph.Fragment, bool) {
+	es := h.got[i]
+	if len(es) == 0 {
+		return nil
+	}
+	return func(key string) (string, *graph.Fragment, bool) {
+		for _, e := range es {
+			if e.key != key {
+				continue
+			}
+			data, err := h.read(e)
+			if err != nil || cas.Sum(data).String() != e.blob {
+				return "", nil, false
+			}
+			f, err := unmarshal(data)
+			if err != nil {
+				return "", nil, false
+			}
+			return e.blob, f, true
+		}
+		return "", nil, false
+	}
 }
 
 // startParser starts the parse helper for a bulk read's jobs, or returns nil: none configured,
@@ -177,7 +236,7 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 	if len(cmdline) == 0 || len(jobs) < bulkRead || st.svc.register != nil {
 		return nil
 	}
-	req := parseRequest{Root: st.root, Syntax: st.regOpts, Registry: st.regKey, CompiledOnly: st.regOnly, Keys: st.svc.keys.dir, Files: make([]parseFile, len(jobs))}
+	req := parseRequest{Root: st.root, Syntax: st.regOpts, Registry: st.regKey, CompiledOnly: st.regOnly, Keys: st.svc.keys.dir, Spool: st.svc.spoolPath(), Files: make([]parseFile, len(jobs))}
 	switch b := st.svc.blobs.(type) {
 	case casBlobs:
 		req.Store, req.Owned = b.s.Root(), b.owned
@@ -193,7 +252,9 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 	if err != nil {
 		return nil
 	}
-	hctx, cancel := context.WithCancel(ctx)
+	// The helper ends with the refresh while it parses, and with the service: then this process
+	// stores what it spooled and did not store (Close waits for that).
+	hctx, cancel := context.WithCancel(st.svc.ctx)
 	cmd := exec.CommandContext(hctx, cmdline[0], cmdline[1:]...)
 	cmd.Stdin = bytes.NewReader(body)
 	stdout, err := cmd.StdoutPipe()
@@ -208,30 +269,66 @@ func (st *wsState) startParser(ctx context.Context, jobs []job) *parser {
 		st.svc.log.Warn("graph: parse helper did not start; parsing here", "root", st.root, "err", err)
 		return nil
 	}
-	h := &parser{done: make([]chan struct{}, len(jobs)), cancel: cancel, exited: make(chan struct{})}
+	h := &parser{done: make([]chan struct{}, len(jobs)), got: make([][]spooled, len(jobs)), exited: make(chan struct{}),
+		stored: make(chan struct{}), spool: req.Spool}
 	for i := range h.done {
 		h.done[i] = make(chan struct{})
 	}
-	go func() {
-		defer close(h.exited)
-		sc := bufio.NewScanner(stdout)
-		n := 0
-		for sc.Scan() {
-			if i, err := strconv.Atoi(sc.Text()); err == nil && i >= 0 && i < len(h.done) {
-				select {
-				case <-h.done[i]:
-				default:
-					close(h.done[i])
-					n++
-				}
-			}
-		}
-		if err := cmd.Wait(); err != nil && hctx.Err() == nil {
-			st.svc.log.Warn("graph: parse helper failed; parsing the rest here", "root", st.root, "done", n, "of", len(jobs), "err", err)
-		}
-	}()
+	st.svc.pendMu.Lock()
+	if st.svc.spools == nil {
+		st.svc.spools = map[string]bool{}
+	}
+	st.svc.spools[h.spool] = true
+	st.svc.pendMu.Unlock()
+	h.detach = context.AfterFunc(ctx, cancel)
+	if !st.svc.goBackground(func() { st.followParser(h, cmd, stdout, hctx, cancel) }) {
+		cancel()
+		_ = cmd.Wait()
+		st.svc.dropPending(h)
+		h.removeSpool()
+		return nil
+	}
 	return h
 }
+
+// followParser reads the helper's reports until it exits, then stores what it spooled and did
+// not store, and closes h.stored.
+func (st *wsState) followParser(h *parser, cmd *exec.Cmd, stdout io.Reader, hctx context.Context, cancel context.CancelFunc) {
+	defer cancel()
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	n := 0
+	for sc.Scan() {
+		i, es, ok := parseReport(sc.Text())
+		if !ok || i >= len(h.done) {
+			continue
+		}
+		select {
+		case <-h.done[i]:
+		default:
+			h.got[i] = es
+			st.svc.addPending(h, es)
+			close(h.done[i])
+			n++
+		}
+	}
+	err := cmd.Wait()
+	if err != nil && hctx.Err() == nil {
+		st.svc.log.Warn("graph: parse helper failed; parsing the rest here", "root", st.root, "done", n, "of", len(h.done), "err", err)
+	}
+	close(h.exited)
+	if hook := testHookHelperExited; hook != nil {
+		hook()
+	}
+	h.ok = err == nil || h.storeRest(st.svc)
+	st.svc.dropPending(h)
+	h.removeSpool()
+	close(h.stored)
+}
+
+// testHookHelperExited, when set, runs once a parse helper has exited, before this process stores
+// what it left (tests: the state on disk at that moment).
+var testHookHelperExited func()
 
 // lineLog hands each line written to it to log (a helper's standard error).
 type lineLog struct {

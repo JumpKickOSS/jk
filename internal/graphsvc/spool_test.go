@@ -1,0 +1,385 @@
+package graphsvc
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/graph"
+)
+
+func TestReportLines(t *testing.T) {
+	key := "sha256:" + strings.Repeat("ab", 32)
+	blob := strings.Repeat("cd", 32)
+	for _, c := range []struct {
+		name string
+		i    int
+		es   []spooled
+	}{
+		{"nothing spooled", 7, nil},
+		{"one fragment", 0, []spooled{{key, blob, 0, 12}}},
+		{"two fragments", 2199, []spooled{{key, blob, 4096, 1}, {key, blob, 1 << 40, 0}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			line := formatReport(c.i, c.es)
+			if !strings.HasSuffix(line, "\n") || strings.Count(line, "\n") != 1 {
+				t.Fatalf("not one line: %q", line)
+			}
+			i, es, ok := parseReport(strings.TrimSuffix(line, "\n"))
+			if !ok || i != c.i || !slices.Equal(es, c.es) {
+				t.Errorf("%q read back as %d %v %v", line, i, es, ok)
+			}
+		})
+	}
+	for _, bad := range []string{
+		"", "x", "-1", "3 " + key, "3 " + key + " " + blob + " 0",
+		"3 nokey " + blob + " 0 1", "3 " + key + " notablob 0 1", "3 " + key + " " + blob + " -1 1", "3 " + key + " " + blob + " 0 x",
+	} {
+		if _, _, ok := parseReport(bad); ok {
+			t.Errorf("%q read as a report", bad)
+		}
+	}
+}
+
+// helperTree is a tree a first index hands to the parse helper, and its fragment count
+// (conf/app.yml makes two: the env and config scanner's, and its outline).
+func helperTree() (map[string]string, int) {
+	files := deltaTree(400)
+	files["conf/app.yml"] = "port: 8080\n"
+	return files, len(files) + 1
+}
+
+// freshGraph is the graph a service with no parse helper and an empty state links of root.
+func freshGraph(t *testing.T, root string) *graph.Graph {
+	t.Helper()
+	return mustGraph(t, newService(t, t.TempDir(), &fakeSource{root: root}, nil), root).Graph
+}
+
+// checkState holds the fragment cache and tables under a state directory to what any process
+// may find there: every table names only blobs that are there and read back whole, and every
+// key names a blob that is there (a key is written after its blob).
+func checkState(t *testing.T, state string) {
+	t.Helper()
+	base := filepath.Join(state, "graph")
+	blobs := dirBlobs{dir: filepath.Join(base, "blobs")}
+	tables, _ := filepath.Glob(filepath.Join(base, "*", "table.json"))
+	for _, p := range tables {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tb table
+		if err := json.Unmarshal(b, &tb); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		for _, rec := range tb.Files {
+			for _, r := range append(slices.Clip(rec.Syn), rec.Exact...) {
+				if r.Blob == "" {
+					continue
+				}
+				if _, err := decode(blobs, r.Blob); err != nil {
+					t.Errorf("the table names blob %s of %s, which does not read back: %v", r.Blob, rec.Path, err)
+				}
+			}
+		}
+	}
+	keys := keyIndex{dir: filepath.Join(base, "keys")}
+	_ = filepath.WalkDir(keys.dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasSuffix(p, ".tmp") {
+			return nil
+		}
+		rel, _ := filepath.Rel(keys.dir, p)
+		blob, ok := keys.get("sha256:" + strings.ReplaceAll(filepath.ToSlash(rel), "/", ""))
+		if !ok || !blobs.has(blob) {
+			t.Errorf("key %s names blob %q, which is not there", rel, blob)
+		}
+		return nil
+	})
+}
+
+// copyState copies what is under a state directory now, as a process started at this moment
+// would find it: the workspaces' tables and snapshots first, then the keys, then the blobs, so
+// whatever names a blob was written after it and is copied before it. Files that go meanwhile
+// are skipped.
+func copyState(t *testing.T, state string) string {
+	t.Helper()
+	dst := t.TempDir()
+	base := filepath.Join(state, "graph")
+	entries, _ := os.ReadDir(base)
+	var dirs []string
+	for _, e := range entries {
+		if n := e.Name(); e.IsDir() && n != "keys" && n != "blobs" && n != "owned" {
+			dirs = append(dirs, n)
+		}
+	}
+	for _, d := range append(dirs, "keys", "blobs") {
+		root := filepath.Join(base, d)
+		_ = filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+			if err != nil || de.IsDir() {
+				return nil
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return nil
+			}
+			rel, _ := filepath.Rel(state, p)
+			to := filepath.Join(dst, rel)
+			if os.MkdirAll(filepath.Dir(to), 0o700) == nil {
+				_ = os.WriteFile(to, b, 0o600)
+			}
+			return nil
+		})
+	}
+	return dst
+}
+
+// reopened is the graph a new process (no parse helper) answers with from state.
+func reopened(t *testing.T, state, root string) *graph.Graph {
+	t.Helper()
+	s := New(Config{StateDir: state}, &fakeSource{root: root})
+	defer s.Close()
+	return mustGraph(t, s, root).Graph
+}
+
+func countFiles(dir string) int {
+	n := 0
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	return n
+}
+
+// The answer of a first index does not wait for its fragments to be stored: with every store of
+// the parse helper held back, the graph is answered, a fragment the linker reads back comes from
+// the spool, and an edit is answered too; no table is written until the stores land, and then the
+// state reloads as a fresh index of the edited tree.
+func TestAnswerBeforeFragmentStores(t *testing.T) {
+	t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
+	release := filepath.Join(t.TempDir(), "release")
+	t.Setenv("JKD_GRAPHSVC_PARSE_HOLD", release)
+	files, fragments := helperTree()
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, files)
+	want := freshGraph(t, root)
+	s := New(Config{StateDir: state, ParseCommand: []string{os.Args[0]}}, &fakeSource{root: root})
+	t.Cleanup(func() { s.Close() })
+
+	v := mustGraph(t, s, root)
+	if !sameContents(v.Graph, want) {
+		t.Fatal("the graph linked from the spool differs from a fresh index")
+	}
+	if st := mustStatus(t, s, root); st.Extracted != 0 || st.CacheHits != int64(fragments) {
+		t.Errorf("%d parsed here, %d from the helper (want 0, %d)", st.Extracted, st.CacheHits, fragments)
+	}
+	graphDir := filepath.Join(state, "graph")
+	if n := countFiles(filepath.Join(graphDir, "keys")) + countFiles(filepath.Join(graphDir, "blobs")); n != 0 {
+		t.Fatalf("%d keys and blobs stored while the stores are held", n)
+	}
+	w := wsOf(s, root)
+	w.mu.Lock()
+	blob := w.units[synUnit(w.reg.For("conf/app.yml")[0], "conf/app.yml")]
+	w.mu.Unlock()
+	if s.blobs.has(blob) {
+		t.Fatal("a held blob is stored")
+	}
+	if _, err := s.decode(blob); err != nil {
+		t.Fatalf("a held blob does not read back from the spool: %v", err)
+	}
+
+	writeFile(t, root, "p0/f0000.go", "package p0\n\n// F0 is edited.\nfunc F0() {\n\tEdited()\n}\n\nfunc Edited() {}\n")
+	edited := freshGraph(t, root)
+	if v := mustGraph(t, s, root); !sameContents(v.Graph, edited) {
+		t.Fatal("the edit's answer differs from a fresh index of the edited tree")
+	}
+	if _, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a table was written before the blobs it names: %v", err)
+	}
+
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitWritten(t, s, root)
+	checkState(t, state)
+	if spools, _ := filepath.Glob(filepath.Join(graphDir, "spool-*")); len(spools) != 0 {
+		t.Errorf("spools left after the stores: %v", spools)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !sameContents(reopened(t, state, root), edited) {
+		t.Fatal("the state written after the stores reloads other than a fresh index")
+	}
+}
+
+// Closing the service while the helper's stores wait ends the helper, stores what it left from
+// the spool, and writes the table: the next process loads the index without parsing.
+func TestCloseStoresWhatTheHelperLeft(t *testing.T) {
+	t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
+	t.Setenv("JKD_GRAPHSVC_PARSE_HOLD", filepath.Join(t.TempDir(), "never"))
+	files, _ := helperTree()
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, files)
+	want := freshGraph(t, root)
+	s := New(Config{StateDir: state, ParseCommand: []string{os.Args[0]}}, &fakeSource{root: root})
+	mustGraph(t, s, root)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json")); err != nil {
+		t.Fatalf("no table after Close: %v", err)
+	}
+	checkState(t, state)
+	s2 := New(Config{StateDir: state}, &fakeSource{root: root})
+	defer s2.Close()
+	if !sameContents(mustGraph(t, s2, root).Graph, want) {
+		t.Fatal("the state Close wrote reloads other than a fresh index")
+	}
+	if st := mustStatus(t, s2, root); st.Extracted != 0 {
+		t.Errorf("the next process parsed %d fragments, want none", st.Extracted)
+	}
+}
+
+// A crash at any point between the answer and the table: the helper is killed after n of its
+// stores (each blob, each key) and the state directory copied at that moment, as this process
+// dying with it would leave it, and once more when every fragment is stored, before the table is
+// written. Every copy holds only tables and keys whose blobs are there, and loads as a fresh
+// index; so does the state this process goes on to write.
+func TestCrashBetweenAnswerAndStores(t *testing.T) {
+	t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
+	files, fragments := helperTree()
+	root := t.TempDir()
+	writeTree(t, root, files)
+	want := freshGraph(t, root)
+	steps := 2 * fragments
+	for _, n := range []int{0, 1, 2, 3, fragments, fragments + 1, steps - 1, steps} {
+		t.Run(fmt.Sprintf("killed after %d of %d stores", n, steps), func(t *testing.T) {
+			t.Setenv("JKD_GRAPHSVC_PARSE_KILL_AFTER", strconv.Itoa(n))
+			state := t.TempDir()
+			var mu sync.Mutex
+			var copies []string
+			at := func() {
+				c := copyState(t, state)
+				mu.Lock()
+				copies = append(copies, c)
+				mu.Unlock()
+			}
+			testHookHelperExited, testHookStoresDone = at, at
+			t.Cleanup(func() { testHookHelperExited, testHookStoresDone = nil, nil })
+			s := New(Config{StateDir: state, ParseCommand: []string{os.Args[0]}}, &fakeSource{root: root})
+			if !sameContents(mustGraph(t, s, root).Graph, want) {
+				t.Fatal("the answer differs from a fresh index")
+			}
+			waitWritten(t, s, root)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			testHookHelperExited, testHookStoresDone = nil, nil
+			if len(copies) < 2 {
+				t.Fatalf("%d copies, want one when the helper exited and one before the table", len(copies))
+			}
+			for i, c := range append(copies, state) {
+				checkState(t, c)
+				if !sameContents(reopened(t, c, root), want) {
+					t.Errorf("copy %d of %d loads other than a fresh index", i+1, len(copies)+1)
+				}
+			}
+		})
+	}
+}
+
+// Fragments neither the helper nor this process could store are never named by a table: the
+// state stays in memory, and the next question parses the files whose blobs are missing and
+// writes a table naming only blobs that are there.
+func TestLostStoresAreParsedAgain(t *testing.T) {
+	t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
+	t.Setenv("JKD_GRAPHSVC_PARSE_KILL_AFTER", "0")
+	testHookStoreRest = func() error { return errors.New("no space left on device") }
+	t.Cleanup(func() { testHookStoreRest = nil })
+	files, _ := helperTree()
+	root, state := t.TempDir(), t.TempDir()
+	writeTree(t, root, files)
+	want := freshGraph(t, root)
+	s := New(Config{StateDir: state, ParseCommand: []string{os.Args[0]}}, &fakeSource{root: root})
+	t.Cleanup(func() { s.Close() })
+	if !sameContents(mustGraph(t, s, root).Graph, want) {
+		t.Fatal("the answer differs from a fresh index")
+	}
+	w := wsOf(s, root)
+	waitState(t, w, "the lost stores told", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return len(w.parsers) == 0 && w.inFlight.Load() == 0
+	})
+	if _, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a table was written over lost blobs: %v", err)
+	}
+	checkState(t, state)
+
+	testHookStoreRest = nil
+	t.Setenv("JKD_GRAPHSVC_PARSE_KILL_AFTER", "")
+	if !sameContents(mustGraph(t, s, root).Graph, want) {
+		t.Fatal("the answer after lost stores differs from a fresh index")
+	}
+	waitWritten(t, s, root)
+	checkState(t, state)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !sameContents(reopened(t, state, root), want) {
+		t.Fatal("the state written after lost stores reloads other than a fresh index")
+	}
+}
+
+// Sweep removes a spool no running helper owns once it is older than the grace.
+func TestSweepRemovesLeftSpools(t *testing.T) {
+	state := t.TempDir()
+	s := New(Config{StateDir: state, SweepGrace: time.Minute, SweepEvery: -1}, &fakeSource{root: t.TempDir()})
+	defer s.Close()
+	base := filepath.Join(state, "graph")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	live := s.spoolPath()
+	s.spools = map[string]bool{live: true}
+	cases := []struct {
+		name    string
+		path    string
+		mod     time.Time
+		removed bool
+	}{
+		{"left, old", filepath.Join(base, "spool-1-x-1.tmp"), old, true},
+		{"left, young", filepath.Join(base, "spool-1-x-2.tmp"), time.Now(), false},
+		{"a running helper's", live, old, false},
+		{"not a spool", filepath.Join(base, "spooled.txt"), old, false},
+	}
+	for _, c := range cases {
+		if err := os.WriteFile(c.path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(c.path, c.mod, c.mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		_, err := os.Stat(c.path)
+		if gone := errors.Is(err, fs.ErrNotExist); gone != c.removed {
+			t.Errorf("%s: removed %v, want %v", c.name, gone, c.removed)
+		}
+	}
+}

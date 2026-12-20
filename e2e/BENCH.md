@@ -15938,3 +15938,38 @@ and 4, 105 and 107 s, built and tested; the others replayed in 6 to 7 s); plain 
 has three filled rows (above). Plain's drift between r80 and r81 is large on java500 (131k to
 165k) and ts1 (54k to 68k) with the same prompts and project, so read a single cell's change
 under about 20% as the day's spread.
+
+## Branch `tk-index-writes`: the first index's fragment stores off the answer's path (2026-12-20, JK-4SX4E)
+
+The parse helper (`jk daemon graph-parse`) stored every fragment in the cache (a blob with its
+owned mark, then a key: three creates, two renames, two mkdirs, two chmods and a utimensat, about
+19 calls) before it reported the file, and the daemon then read key and blob back (about 8 calls).
+Now the helper appends each fragment to one spool file and reports where it is; the daemon reads
+it from there, and the helper stores it behind the reports, two at a time. The table naming the
+blobs is written only once all are stored (`internal/graphsvc/spool.go`).
+
+The first index of this repository (2,200 files, about 2,250 fragments, `packs/java/jvm` left out, as
+`TestCodeGraphOnRepository` copies it), `jk code usages` against a fresh jkd and home, its
+`indexMs` from `jk code status`; the workstation (24 threads), `/var/tmp` on btrfs; before is
+main at 3ae4e9f5, alternated with after:
+
+| Arm | Before (ms) | After (ms) |
+|---|---|---|
+| Idle, 6 each (load 0.4 to 12 from the runs themselves) | 2,034 2,072 2,031 2,053 2,074 2,048: mean 2,052 | 2,053 2,043 2,043 2,042 2,048 2,052: mean 2,047 |
+| 24 busy loops, each run's home deleted before the next, 6 each | 9,462 9,474 9,246 9,271 9,780 9,436: mean 9,445 | 8,618 8,556 8,916 8,767 8,618 8,626: mean 8,684 |
+| 24 busy loops, homes kept, 3 each | 7,570 7,801 8,420: mean 7,930 | 6,364 6,470 6,767: mean 6,534 |
+
+- **Where the loaded index goes now** (homes kept): link 3.2-3.5 s in both arms (1.1 s idle); the
+  read phase 4.5-5.3 s before, 3.1-3.3 s after. In the read phase the helper reports its last file
+  at 1.8 s and the daemon's apply (one goroutine linking in path order) ends about 1 s after it;
+  the helper's stores end about 4.3 s after it starts, before the answer. Without its stores the
+  helper's parse of the same files took 1.2 s loaded against 4.2 s with them (0.36 s against
+  0.59 s idle).
+- **Deleting the previous run's 7,000 files** on btrfs while the next index runs costs both arms
+  about 1.5 s loaded: the series with deletions is slower throughout.
+- **Memory** (4 alternated idle runs): jkd's peak (VmHWM) 164-173 MiB before, 167-172 after; the
+  helper's 203-209 MiB before, 270-313 after. The helper holds no fragment until it is stored (they
+  are in the spool, read back per store into one buffer per writer); its higher peak is collector
+  slack of parsing faster than its stores used to let it: with `GOMEMLIMIT=150MiB` both arms
+  peaked at 146-165 MiB, and GOGC 25 in the helper cost 170 ms of the idle index for 40 MiB.
+- **Not measured**: ext4 (no ext4 mount here but `/boot`), NTFS, APFS; jk's Java tree.

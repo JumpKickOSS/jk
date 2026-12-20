@@ -6,6 +6,11 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **A busy machine's first code-graph answer no longer waits for the graph's cache files.** The
+  parse helper hands its facts over in one spool file and stores them in the cache after the
+  answer: beside 24 busy loops the first index of this repository took 6.5 s where it took 7.9 s
+  (8.7 s where it took 9.4 s with the previous run's files being deleted beside it), idle
+  unchanged at 2.05 s.
 - **A file jk's agent wiring no longer writes is taken out.** The begin marker of jk's `AGENTS.md`
   section lists the files the wiring holds (`files=…`, a file of jk's alone with a digest of what
   jk wrote). A job that brings the wiring to a newer form, and `jk agents`, delete a listed file

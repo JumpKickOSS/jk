@@ -358,6 +358,9 @@ type wsState struct {
 	coldLinker bool
 
 	thaws int // linkers thawed (tests)
+	// parsers are the parse helpers this workspace's refreshes started whose fragments may not all
+	// be stored yet: no table is written before they are (persistLater).
+	parsers []*parser
 
 	pmu        sync.Mutex // persistence, and the fields below
 	persisted  uint64
@@ -943,16 +946,19 @@ var readWindowPerProc = 4
 // On cancellation it returns ctx's error; the results applied before it stay applied.
 func (st *wsState) stream(ctx context.Context, jobs []job, apply func(result)) error {
 	reg := st.reg
-	read := func(j job) result { return st.readOne(reg, j) }
+	read := func(j job) result { return st.readOne(reg, j, nil) }
 	if h := st.startParser(ctx, jobs); h != nil {
-		defer h.stop()
+		// Cancelled, the refresh ends the helper; else it stores what it spooled after the answer.
+		defer h.detach()
+		st.parsers = append(st.parsers, h)
 		index := make(map[string]int, len(jobs))
 		for i, j := range jobs {
 			index[j.path] = i
 		}
 		read = func(j job) result {
-			h.wait(index[j.path])
-			return st.readOne(reg, j)
+			i := index[j.path]
+			h.wait(i)
+			return st.readOne(reg, j, h.spooledFor(i))
 		}
 	}
 	return streamOrdered(ctx, jobs, readWindow(), read, apply)
@@ -1011,7 +1017,9 @@ func streamOrdered[J, R any](ctx context.Context, jobs []J, window int, read fun
 	return ctx.Err()
 }
 
-func (st *wsState) readOne(reg *graph.Registry, j job) result {
+// readOne reads job j's file and its fragments: those spooled has (a parse helper's, by key; nil
+// none), else from the cache, else parsed here.
+func (st *wsState) readOne(reg *graph.Registry, j job, spooled func(key string) (string, *graph.Fragment, bool)) result {
 	r := result{job: j}
 	src, err := os.ReadFile(filepath.Join(st.root, filepath.FromSlash(j.path)))
 	if err != nil || len(src) > MaxFileBytes {
@@ -1032,8 +1040,16 @@ func (st *wsState) readOne(reg *graph.Registry, j job) result {
 			r.refs, r.frags = append(r.refs, ref), append(r.frags, nil)
 			continue
 		}
+		if spooled != nil {
+			if blob, f, ok := spooled(key); ok {
+				ref.Blob = blob
+				r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
+				r.hits++
+				continue
+			}
+		}
 		if blob, ok := st.svc.keys.get(key); ok {
-			if f, err := decode(st.svc.blobs, blob); err == nil {
+			if f, err := st.svc.decode(blob); err == nil {
 				ref.Blob = blob
 				r.refs, r.frags = append(r.refs, ref), append(r.frags, f)
 				r.hits++
@@ -1186,7 +1202,7 @@ func (st *wsState) ensureLinker() []string {
 	}
 	slices.Sort(paths)
 	put := func(ref fragRef) bool {
-		f, err := decode(st.svc.blobs, ref.Blob)
+		f, err := st.svc.decode(ref.Blob)
 		if err == nil {
 			f.Unit = ref.Unit
 			err = l.Put(st.mounted(f))
@@ -1416,7 +1432,7 @@ func (st *wsState) loadUnit(unit string, tier graph.Tier) (*graph.Fragment, erro
 	if !ok {
 		return nil, fmt.Errorf("graph: no blob for unit %s", unit)
 	}
-	f, err := decode(st.svc.blobs, blob)
+	f, err := st.svc.decode(blob)
 	if err != nil {
 		return nil, err
 	}
@@ -1551,9 +1567,21 @@ func (st *wsState) persistLater() {
 		return
 	}
 	g := st.graph
+	stores := st.unstored()
 	st.inFlight.Add(1)
 	if !st.svc.goBackground(func() {
 		defer st.inFlight.Add(-1)
+		// The table names blobs: it is written once every one is stored.
+		for _, h := range stores {
+			<-h.stored
+			if !h.ok {
+				st.lostStores(h)
+				return
+			}
+		}
+		if hook := testHookStoresDone; hook != nil {
+			hook()
+		}
 		defer st.svc.freeMemory(false) // the write's garbage, the heap copy a mapped file replaced
 		// Off the answer's path, so the collector may run more often: a merge's garbage would
 		// otherwise double jkd's heap while a build runs beside it.
@@ -1577,6 +1605,46 @@ func (st *wsState) persistLater() {
 		st.inFlight.Add(-1)
 	}
 }
+
+// unstored are the parse helpers whose fragments may not all be stored (persistLater waits for
+// them); those done storing are forgotten. Caller holds st.mu.
+func (st *wsState) unstored() []*parser {
+	var out []*parser
+	kept := st.parsers[:0]
+	for _, h := range st.parsers {
+		select {
+		case <-h.stored:
+			if h.ok {
+				continue
+			}
+		default:
+		}
+		out = append(out, h)
+		kept = append(kept, h)
+	}
+	clear(st.parsers[len(kept):])
+	st.parsers = kept
+	return slices.Clip(out)
+}
+
+// lostStores is a parse helper's fragments not all stored, here or by it (the disk is full): the
+// facts linked from them stay in memory, but no table may name them. The linker goes, so the next
+// refresh builds it from the cache and parses again the files whose blobs are not there
+// (ensureLinker), and writes the table then.
+func (st *wsState) lostStores(h *parser) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.svc.log.Warn("graph: fragments not stored; the next refresh parses their files again", "root", st.root)
+	st.parsers = slices.DeleteFunc(st.parsers, func(p *parser) bool { return p == h })
+	if st.loaded {
+		st.dropLinker()
+		st.ahead = true
+	}
+}
+
+// testHookStoresDone, when set, runs in a persisting goroutine once every fragment its table names
+// is stored, before it writes (tests: the state on disk at that moment).
+var testHookStoresDone func()
 
 // adoptDelta maps the delta just written of g and makes it the graph (and the linker's overlay)
 // in place of g's heap copy, unless something newer took its place meanwhile.

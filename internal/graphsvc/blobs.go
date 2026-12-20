@@ -130,6 +130,11 @@ func encode(b blobStore, f *graph.Fragment) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return putBlob(b, data)
+}
+
+// putBlob stores a fragment's binary form, in one of writeSlots, and returns its blob digest.
+func putBlob(b blobStore, data []byte) (string, error) {
 	defer writeSlot()()
 	return b.put(data)
 }
@@ -141,7 +146,8 @@ func encode(b blobStore, f *graph.Fragment) (string, error) {
 // idle machine, and on a busy one each lock holder lost its CPU to the load while the other
 // writers slept on its lock. Beside 24 busy loops on 24 CPUs those writes took 128
 // goroutine-seconds against 14 idle and 5 of the index's 7.5 s; two at a time took 6 and the
-// index 5.2 s, the idle index unchanged at 2.0 s (JK-7Q17C).
+// index 5.2 s, the idle index unchanged at 2.0 s. A parse helper's writes are behind its reports
+// (spool.go), on as many goroutines as there are slots.
 var writeSlots = make(chan struct{}, 2)
 
 // writeSlot waits for one of writeSlots and returns its release.
@@ -159,6 +165,11 @@ func decode(b blobStore, h string) (*graph.Fragment, error) {
 	if err != nil {
 		return nil, err
 	}
+	return unmarshal(data)
+}
+
+// unmarshal is the fragment whose binary form is data (which it keeps views of).
+func unmarshal(data []byte) (*graph.Fragment, error) {
 	f := &graph.Fragment{}
 	if err := f.UnmarshalBinary(data); err != nil {
 		return nil, err

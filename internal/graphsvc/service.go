@@ -536,10 +536,15 @@ type Service struct {
 	src       Source
 	blobs     blobStore
 	keys      keyIndex
-	log       *slog.Logger
-	ctx       context.Context
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
+	// pending are the blobs running parse helpers spooled and may not have stored yet, by digest;
+	// spools the spools of those helpers (spool.go).
+	pendMu  sync.Mutex
+	pending map[string]pendingBlob
+	spools  map[string]bool
+	log     *slog.Logger
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
 	// register, in tests, adds extractors after the built-in ones.
 	register func(r *graph.Registry) error
 	// tallyHook, in tests, is a loaded workspace's tally in place of measuring it.

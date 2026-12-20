@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/protocol"
@@ -20,9 +23,12 @@ func (c compiledOnlySource) Workspace(ctx context.Context, dir string) (Workspac
 	return w, err
 }
 
-// The test binary is its own parse helper when JKD_GRAPHSVC_PARSE_HELPER is set.
+// The test binary is its own parse helper when JKD_GRAPHSVC_PARSE_HELPER is set: one that kills
+// itself after JKD_GRAPHSVC_PARSE_KILL_AFTER stores (each blob, each key) when that is set, and
+// stores nothing until the file JKD_GRAPHSVC_PARSE_HOLD names exists when that is.
 func TestMain(m *testing.M) {
 	if os.Getenv("JKD_GRAPHSVC_PARSE_HELPER") == "1" {
+		helperHooks()
 		if err := ServeParse(os.Stdin, os.Stdout, nil); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -32,9 +38,37 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// A bulk read's files are parsed by the helper process into the fragment cache: this process
-// parses none of them, reads every one from the cache, and links the same graph as a process
-// that parsed them itself. A helper that fails leaves the files to this process.
+// helperHooks installs the stores' hooks the environment asks the test helper for.
+func helperHooks() {
+	var steps atomic.Int64
+	after, err := strconv.Atoi(os.Getenv("JKD_GRAPHSVC_PARSE_KILL_AFTER"))
+	killAt := func() {
+		if err == nil && steps.Load() >= int64(after) {
+			if p, err := os.FindProcess(os.Getpid()); err == nil {
+				p.Kill()
+			}
+			select {}
+		}
+	}
+	hold := os.Getenv("JKD_GRAPHSVC_PARSE_HOLD")
+	testHookStoreWait = func() {
+		for hold != "" {
+			if _, err := os.Stat(hold); err == nil {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		killAt()
+	}
+	testHookStored = func() {
+		steps.Add(1)
+		killAt()
+	}
+}
+
+// A bulk read's files are parsed by the helper process: this process parses none of them,
+// reads every one from what the helper reported, and links the same graph as a process that
+// parsed them itself. A helper that fails leaves the files to this process.
 func TestParseHelper(t *testing.T) {
 	t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
 	files := deltaTree(400)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,7 +28,8 @@ type SweepReport struct {
 // workspace in memory) refers to it. Workspaces this service knows only from disk count through
 // their table.json. Entries written within Config.SweepGrace are spared (a refresh that has not
 // written its table yet). In the daemon's CAS only blobs this service stored are candidates (it
-// marks each under StateDir/graph/owned); other blobs are never touched.
+// marks each under StateDir/graph/owned); other blobs are never touched. A parse helper's spool
+// no running helper owns is removed once older than the grace (a process that died left it).
 //
 // Every workspace's lock is held while the live set is read and the dead entries deleted, so a
 // refresh cannot start using an entry the sweep is deleting.
@@ -107,6 +109,21 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 	}
 
 	old := func(info fs.FileInfo) bool { return info.ModTime().Before(cutoff) }
+	// Spools a parse helper of a process that died left behind.
+	if entries, err := os.ReadDir(base); err == nil {
+		s.pendMu.Lock()
+		live := maps.Clone(s.spools)
+		s.pendMu.Unlock()
+		for _, e := range entries {
+			p := filepath.Join(base, e.Name())
+			if !isSpool(e.Name()) || live[p] {
+				continue
+			}
+			if info, err := e.Info(); err == nil && old(info) {
+				os.Remove(p)
+			}
+		}
+	}
 	// The key index.
 	keysDir := s.keys.dir
 	_ = filepath.WalkDir(keysDir, func(p string, d fs.DirEntry, err error) error {
