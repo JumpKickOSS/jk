@@ -49,6 +49,14 @@ func Note(home, file string, data []byte) error {
 	return cas.WriteFileAtomic(record(home, file), []byte(digest(data)+"\n"+filepath.Clean(abs)+"\n"), 0o600)
 }
 
+// Drop takes back the record Note made for file: the write it announced did not land.
+func Drop(home, file string) {
+	if home == "" {
+		return
+	}
+	_ = os.Remove(record(home, file))
+}
+
 // Mine reports whether file holds the bytes jk last noted for it: a write of jk's own, which
 // excuses one change. The record is consumed either way: once a watch has seen the file, a later
 // change is a person's, even one back to the bytes jk wrote (an edit reverted). A missing file

@@ -48,18 +48,20 @@ func TestRegenerateReadsTheMarkerBeforeEachWrite(t *testing.T) {
 			olderWiring(t, root)
 			heldMCP := read(t, root, mcpJSON)
 			done := false
-			SetBeforeWrite(func(path string, _ []byte) error {
+			landing = func(path string) {
 				if done || tc.at == "" || filepath.Base(path) != filepath.Base(tc.at) {
-					return nil
+					return
 				}
 				done = true
 				text := "# AGENTS.md\n\nmine\n"
 				if tc.marker != "" {
 					text = "# AGENTS.md\n\n" + tc.marker + "\nthe other jk's\n" + End + "\n"
 				}
-				return os.WriteFile(filepath.Join(root, GuideFile), []byte(text), 0o644)
-			})
-			defer SetBeforeWrite(nil)
+				if err := os.WriteFile(filepath.Join(root, GuideFile), []byte(text), 0o644); err != nil {
+					t.Error(err)
+				}
+			}
+			defer func() { landing = nil }()
 			r, err := Regenerate(root, Caps{}, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -241,15 +243,17 @@ func TestInstallStopsAtANewerSectionWrittenMeanwhile(t *testing.T) {
 		}
 		newer := "# AGENTS.md\n\n" + BeginAt(release.Form+1) + "\nthe other jk's\n" + End + "\n"
 		done := false
-		SetBeforeWrite(func(path string, _ []byte) error {
+		landing = func(path string) {
 			if done || filepath.Base(path) != filepath.Base(at) {
-				return nil
+				return
 			}
 			done = true
-			return os.WriteFile(filepath.Join(root, GuideFile), []byte(newer), 0o644)
-		})
+			if err := os.WriteFile(filepath.Join(root, GuideFile), []byte(newer), 0o644); err != nil {
+				t.Error(err)
+			}
+		}
 		_, err := Install(root, Options{Mode: Detect})
-		SetBeforeWrite(nil)
+		landing = nil
 		if err == nil || !strings.Contains(err.Error(), "newer than this jk's") {
 			t.Errorf("%s: install: %v", at, err)
 		}
@@ -411,9 +415,9 @@ func TestTheMarkerIsWrittenLast(t *testing.T) {
 			root := t.TempDir()
 			olderWiring(t, root)
 			var order []string
-			SetBeforeWrite(func(path string, _ []byte) error {
+			SetBeforeWrite(func(path string, _ []byte) (func(), error) {
 				order = append(order, filepath.Base(path))
-				return nil
+				return nil, nil
 			})
 			defer SetBeforeWrite(nil)
 			var err error

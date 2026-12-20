@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/workspace"
@@ -112,19 +113,19 @@ func (u *updates) inForce() string {
 // the home's config and this daemon's environment (read again at every check and swap, so turning
 // it off needs no restart), then every connected client's environment (HelloParams.UpdatesOff).
 func (u *updates) switchOff() (string, bool) {
-	ok, why, ci := autoUpdate(u.home, u.lookup)
+	ok, why, onCI := autoUpdate(u.home, u.lookup)
 	if ok {
 		if u.startedOff != "" {
-			return "started by a client with " + u.startedOff, release.CICause(u.startedOff)
+			return "started by a client with " + u.startedOff, ci.Cause(u.startedOff)
 		}
 		if d := u.daemon.Load(); d != nil {
 			if held := d.UpdatesHeldBy(); held != "" {
-				return "a connected client has " + held, release.CICause(held)
+				return "a connected client has " + held, ci.Cause(held)
 			}
 		}
 		return "", false
 	}
-	return why, ci
+	return why, onCI
 }
 
 // on reports whether the update may fetch, stage or swap now.

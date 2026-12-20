@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
@@ -63,7 +64,7 @@ type lockState struct {
 	form                 int
 	exists, owned, stale bool
 	frozen               string
-	ci                   bool // the job's environment is a CI's (release.CISet), whatever frozen names
+	ci                   bool // the job's environment is a CI's (ci.Detect), whatever frozen names
 	explicit             bool
 }
 
@@ -194,14 +195,14 @@ func readLockState(home string, w *workspace.Workspace, freshen bool, frozen str
 // then jkd's environment, and the jk home's config.toml.
 // onCI reports whether a job's environment (else jkd's) is a CI's.
 func (p *Pipeline) onCI(env map[string]string) bool {
-	_, ci := release.CISet(func(k string) string {
+	_, on := ci.Detect(func(k string) string {
 		if v, ok := env[k]; ok {
 			return v
 		}
 		v, _ := p.cfg.LookupEnv(k)
 		return v
 	})
-	return ci
+	return on
 }
 
 // FormFrozen is why a job whose client's environment is env may not write the project's files by
@@ -352,8 +353,9 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 // writeLockFile is the one writer of a lock file: never a lower form over a higher one, whoever
 // asks (a job, the IDE sync, jk toolchain pin), the file read again just before.
 //
-// The write is noted under the jk home first (ownwrite): a watch of the tree knows it for jk's own
-// and is not woken by it, while a person's edit of the lock still wakes it.
+// The write is noted under the jk home first (ownwrite), and the note dropped when the write
+// fails: a watch of the tree knows it for jk's own and is not woken by it, while a person's edit
+// of the lock still wakes it.
 func writeLockFile(home, file string, l *workspace.Lock) error {
 	if held, _, err := workspace.ReadForm(file); err == nil && held > l.Form && held > 0 {
 		return fmt.Errorf("%s is at form %d and this jk writes form %d at most: it is left as it is", workspace.LockName, held, release.Form)
@@ -365,7 +367,11 @@ func writeLockFile(home, file string, l *workspace.Lock) error {
 	if err := ownwrite.Note(home, file, data); err != nil {
 		return err
 	}
-	return cas.WriteFileDurable(file, data, 0o644)
+	if err := cas.WriteFileDurable(file, data, 0o644); err != nil {
+		ownwrite.Drop(home, file) // no write of jk's for a watch to excuse
+		return err
+	}
+	return nil
 }
 
 // sourcePins is the [[source]] rows the lock is to hold after the job, and whether they differ

@@ -3,6 +3,8 @@ package output
 import (
 	"os"
 	"strings"
+
+	"jumpkick.build/jk/internal/ci"
 )
 
 // Env looks up an environment variable, as os.LookupEnv does.
@@ -42,16 +44,16 @@ func (e Env) boolean(key string) (value, ok bool) { return parseBool(e.get(key))
 
 func (e Env) nonBlank(key string) bool { return strings.TrimSpace(e.get(key)) != "" }
 
-// IsCI is the one answer to "am I on CI": CI read as a boolean, off when absent or unrecognised.
-func IsCI(env Env) bool {
-	v, _ := env.boolean("CI")
-	return v
+// onCI reports whether env is a CI's (ci.Detect: CI or a well-known CI's own variable set).
+func onCI(env Env) bool {
+	_, on := ci.Detect(env.get)
+	return on
 }
 
-// ForcedNonInteractive reports whether no live region may draw anywhere: a truthy CI, a non-blank
-// JK_NONINTERACTIVE, or TERM=dumb.
+// ForcedNonInteractive reports whether no live region may draw anywhere: a CI's environment
+// (ci.Detect), a non-blank JK_NONINTERACTIVE, or TERM=dumb.
 func ForcedNonInteractive(env Env) bool {
-	return IsCI(env) || env.nonBlank("JK_NONINTERACTIVE") || env.get("TERM") == "dumb"
+	return onCI(env) || env.nonBlank("JK_NONINTERACTIVE") || env.get("TERM") == "dumb"
 }
 
 // MachineRequested reports whether -O (flag, else JK_OUTPUT) asks for JSON lines: "jsonl", any

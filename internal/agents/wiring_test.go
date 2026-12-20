@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -72,11 +73,11 @@ func TestRegenerateStopsAtAFailedWrite(t *testing.T) {
 	olderWiring(t, root)
 	write(t, root, claudeSettings, strings.Replace(read(t, root, claudeSettings), HookPrefix, HookPrefix+" --old", 1))
 	guide, settings := read(t, root, GuideFile), read(t, root, claudeSettings)
-	SetBeforeWrite(func(path string, _ []byte) error {
+	SetBeforeWrite(func(path string, _ []byte) (func(), error) {
 		if filepath.Base(path) == filepath.Base(claudeSettings) {
-			return errors.New("disk full")
+			return nil, errors.New("disk full")
 		}
-		return nil
+		return nil, nil
 	})
 	defer SetBeforeWrite(nil)
 	r, err := Regenerate(root, Caps{}, nil)
@@ -111,11 +112,11 @@ func TestAFailedWriteNamesTheFileNotItsStaging(t *testing.T) {
 	write(t, root, claudeSettings, strings.Replace(read(t, root, claudeSettings), HookPrefix, HookPrefix+" --old", 1))
 	dir := filepath.Join(root, ".claude")
 	t.Cleanup(func() { os.Chmod(dir, 0o755) })
-	SetBeforeWrite(func(path string, _ []byte) error {
+	SetBeforeWrite(func(path string, _ []byte) (func(), error) {
 		if filepath.Base(path) == filepath.Base(claudeSettings) {
-			return os.Chmod(dir, 0o555)
+			return nil, os.Chmod(dir, 0o555)
 		}
-		return nil
+		return nil, nil
 	})
 	defer SetBeforeWrite(nil)
 	_, err := Regenerate(root, Caps{}, nil)
@@ -133,11 +134,11 @@ func TestInstallNeverStampsAFormItLeft(t *testing.T) {
 		root := t.TempDir()
 		olderWiring(t, root)
 		guide := read(t, root, GuideFile)
-		SetBeforeWrite(func(path string, _ []byte) error {
+		SetBeforeWrite(func(path string, _ []byte) (func(), error) {
 			if filepath.Base(path) == filepath.Base(mcpJSON) {
-				return errors.New("held open")
+				return nil, errors.New("held open")
 			}
-			return nil
+			return nil, nil
 		})
 		defer SetBeforeWrite(nil)
 		_, err := Install(root, Options{Mode: Detect})
@@ -388,6 +389,72 @@ func TestRegenerateReadsCodexsTableByParsing(t *testing.T) {
 			}
 			if got := read(t, root, codexConfig); got != tc.after {
 				t.Errorf("%s:\n%s", codexConfig, got)
+			}
+		})
+	}
+}
+
+// A write is noted as jk's own (the record that keeps a watch of the tree from waking on it) only
+// when it lands: a write the last-moment guard refuses leaves no record, nor does one whose rename
+// fails after the note; a write that lands leaves its record.
+func TestOnlyALandedWriteIsNotedAsJks(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		meet   func(t *testing.T, root string) // what the write of .mcp.json meets right before it lands
+		told   int                             // the times the hook was told of .mcp.json
+		landed bool
+	}{
+		{"a newer jk's marker: the guard refuses", func(t *testing.T, root string) {
+			write(t, root, GuideFile, "# AGENTS.md\n\n"+BeginAt(release.Form+1)+"\nthe other jk's\n"+End+"\n")
+		}, 0, false},
+		{"the rename fails", func(t *testing.T, root string) {
+			p := filepath.Join(root, mcpJSON)
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(p, "in-the-way"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, 1, false},
+		{"nothing: the write lands", func(*testing.T, string) {}, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, home := t.TempDir(), t.TempDir()
+			olderWiring(t, root)
+			done := false
+			landing = func(path string) {
+				if !done && filepath.Base(path) == filepath.Base(mcpJSON) {
+					done = true
+					tc.meet(t, root)
+				}
+			}
+			defer func() { landing = nil }()
+			told := 0
+			SetBeforeWrite(func(path string, data []byte) (func(), error) {
+				if filepath.Base(path) == filepath.Base(mcpJSON) {
+					told++
+				}
+				return func() { ownwrite.Drop(home, path) }, ownwrite.Note(home, path, data)
+			})
+			defer SetBeforeWrite(nil)
+			_, err := Regenerate(root, Caps{}, nil)
+			if !done {
+				t.Fatalf(".mcp.json was never written: %v", err)
+			}
+			if told != tc.told {
+				t.Errorf("the hook was told of .mcp.json %d times, want %d", told, tc.told)
+			}
+			mcp := filepath.Join(root, mcpJSON)
+			recs, _ := os.ReadDir(filepath.Join(home, ownwrite.Dir))
+			if !tc.landed {
+				// The marker's file is never reached after the stop: no record at all.
+				if len(recs) != 0 {
+					t.Errorf("records left for a write that did not land: %d (err %v)", len(recs), err)
+				}
+				return
+			}
+			if err != nil || !ownwrite.Mine(home, mcp) || !ownwrite.Mine(home, filepath.Join(root, GuideFile)) {
+				t.Errorf("a landed write has no record: %v, %d records", err, len(recs))
 			}
 		})
 	}

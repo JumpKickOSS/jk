@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/ci"
+	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/tui"
@@ -270,7 +272,7 @@ func TestLockStateForm(t *testing.T) {
 	twoBegins := olderGuide + agents.BeginPrefix + " -->\n"
 	fenced := "# notes\n\n```\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n```\n"
 	badForm := "# notes\n\n" + agents.BeginPrefix + " form=abc -->\nx\n" + agents.End + "\n"
-	ci := map[string]string{"CI": "true"}
+	onCI := map[string]string{"CI": "true"}
 	off := map[string]string{"JK_AUTO_UPDATE": "0"}
 	type formCase struct {
 		name     string
@@ -301,16 +303,16 @@ func TestLockStateForm(t *testing.T) {
 		{name: "no lock, no jk.toml: nothing", owned: false},
 		{name: "newer form refuses", content: newer, owned: true, refused: "reads form " + cur + " at most"},
 		{name: "newer form past the head refuses", content: newerPast, owned: true, refused: "reads form " + cur + " at most"},
-		{name: "newer form refuses on CI too", content: newer, env: ci, refused: "at most"},
-		{name: "no form on CI: read as it is, nothing written", content: none, owned: true, env: ci, note: "names no form; jk reads it as it is and writes nothing by itself here: CI=true"},
+		{name: "newer form refuses on CI too", content: newer, env: onCI, refused: "at most"},
+		{name: "no form on CI: read as it is, nothing written", content: none, owned: true, env: onCI, note: "names no form; jk reads it as it is and writes nothing by itself here: CI=true"},
 		{name: "no form with updates off", content: none, owned: true, env: off, note: "auto-update is off (JK_AUTO_UPDATE)"},
 		{name: "no form with updates off in config.toml", content: none, owned: true, config: "[config]\nauto-update = false\n", note: "auto-update is off ("},
 		{name: "the environment turns config.toml's off switch on", content: none, owned: true, env: map[string]string{"JK_AUTO_UPDATE": "1"}, config: "[config]\nauto-update = false\n", wrote: true, stamped: true, notice: "jk-lock.toml"},
-		{name: "jk lock writes on CI", content: none, owned: true, env: ci, explicit: true, wrote: true, stamped: true, notice: "jk-lock.toml"},
+		{name: "jk lock writes on CI", content: none, owned: true, env: onCI, explicit: true, wrote: true, stamped: true, notice: "jk-lock.toml"},
 		{name: "jk lock writes with updates off", owned: true, env: off, explicit: true, wrote: true, stamped: true},
-		{name: "no lock on CI: nothing written", owned: true, env: ci, note: "is missing, and jk writes none by itself here: CI=true"},
-		{name: "this form on CI is fine", content: this, owned: true, env: ci},
-		{name: "no lock and no jk.toml on CI is fine", env: ci},
+		{name: "no lock on CI: nothing written", owned: true, env: onCI, note: "is missing, and jk writes none by itself here: CI=true"},
+		{name: "this form on CI is fine", content: this, owned: true, env: onCI},
+		{name: "no lock and no jk.toml on CI is fine", env: onCI},
 		{name: "foreign stays foreign", content: foreign, owned: true},
 		{name: "the wiring moves with the lock", content: none, owned: true, guide: olderGuide, wrote: true, stamped: true, notice: "rewrote jk-lock.toml, AGENTS.md for"},
 		// V1: a regeneration that left the marker older moved nothing: the lock keeps its form.
@@ -318,29 +320,29 @@ func TestLockStateForm(t *testing.T) {
 		{name: "no lock, no jk.toml: a wiring another jk held stays", guide: olderGuide, busy: true, fact: agents.BusyFact},
 		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
 			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk wrote .mcp.json before the write that failed"},
-		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: ci, note: "names no form", notNote: agents.GuideFile},
+		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: onCI, note: "names no form", notNote: agents.GuideFile},
 		{name: "with updates off the wiring stays, and jk agents is named", content: none, owned: true, guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
 		{name: "a lock of this form vouches: an older marker beside it is not read", content: this, owned: true, guide: olderGuide},
 		{name: "with updates off a lock of this form vouches too: no notice of the marker", content: this, owned: true, guide: olderGuide, env: off},
-		{name: "no lock, jk.toml, on CI: the lock's note alone", owned: true, guide: olderGuide, env: ci, note: "is missing", notNote: agents.GuideFile},
+		{name: "no lock, jk.toml, on CI: the lock's note alone", owned: true, guide: olderGuide, env: onCI, note: "is missing", notNote: agents.GuideFile},
 		// A root with no lock and no jk.toml (a go.mod or a package.json alone): the marker is the
 		// record, and an older wiring moves alone; no lock is made to carry the form.
 		{name: "no lock, no jk.toml: an older wiring moves alone", guide: olderGuide, alone: true, notice: "rewrote AGENTS.md for"},
 		{name: "no lock, no jk.toml: a wiring that cannot be written stays", guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
 			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk wrote .mcp.json before the write that failed"},
-		{name: "no lock, no jk.toml: on CI the wiring stays", guide: olderGuide, env: ci, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
+		{name: "no lock, no jk.toml: on CI the wiring stays", guide: olderGuide, env: onCI, note: "AGENTS.md is at form 0; jk reads it as it is and writes nothing by itself here: CI=true"},
 		{name: "no lock, no jk.toml: with updates off the wiring stays, and jk agents is named", guide: olderGuide, env: off, note: "AGENTS.md is at form 0 and auto-update is off (JK_AUTO_UPDATE): jk agents brings the wiring to form", offNote: true},
 		{name: "no lock, no jk.toml: CI with the off switch is CI's: an info fact naming the switch", guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "writes nothing by itself here: auto-update is off (JK_AUTO_UPDATE)", notNote: "jk agents"},
 		{name: "jk.toml, CI with the off switch: nothing of the wiring", content: none, owned: true, guide: olderGuide, env: map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, note: "names no form", notNote: agents.GuideFile},
 		{name: "no lock, no jk.toml: another CI's variable freezes too", guide: olderGuide, env: map[string]string{"TF_BUILD": "True"}, note: "writes nothing by itself here: TF_BUILD=True"},
-		{name: "no lock, no jk.toml: a wiring of this form on CI says nothing", guide: thisGuide, env: ci},
+		{name: "no lock, no jk.toml: a wiring of this form on CI says nothing", guide: thisGuide, env: onCI},
 		{name: "no lock, no jk.toml: two begin markers are left, a fact", guide: twoBegins, fact: "holds 2 <!-- BEGIN:jumpkick --> and 1"},
 		{name: "no lock, no jk.toml: a marker quoted in a code block is left, a fact", guide: fenced, fact: "quotes jk's marker at line 4"},
 		{name: "no lock, no jk.toml: a form that is not a number is left, a fact", guide: badForm, fact: `names form "abc"`},
 		{name: "no lock, no jk.toml: a newer wiring is left, a fact", guide: newerGuide, fact: "newer than this jk's"},
-		{name: "no lock, no jk.toml: jk lock moves the wiring on CI", guide: olderGuide, env: ci, explicit: true, alone: true, notice: "rewrote AGENTS.md for"},
+		{name: "no lock, no jk.toml: jk lock moves the wiring on CI", guide: olderGuide, env: onCI, explicit: true, alone: true, notice: "rewrote AGENTS.md for"},
 		{name: "no lock, no jk.toml: a wiring of this form stays", guide: thisGuide},
-		{name: "no lock, no jk.toml: a newer wiring is left alone on CI, unsaid", guide: newerGuide, env: ci},
+		{name: "no lock, no jk.toml: a newer wiring is left alone on CI, unsaid", guide: newerGuide, env: onCI},
 		{name: "no lock, no jk.toml: markers taken out are no wiring", guide: unmarked},
 	}
 	for _, c := range cases {
@@ -370,8 +372,8 @@ func TestLockStateForm(t *testing.T) {
 				return stampWiring(t, root), nil, nil
 			})
 			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
-			_, ci := release.CISet(func(k string) string { return c.env[k] })
-			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen, ci: ci}
+			_, onCI := ci.Detect(func(k string) string { return c.env[k] })
+			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen, ci: onCI}
 			ls.readFile()
 			err := ls.refusal("test")
 			if c.refused != "" {
@@ -448,6 +450,46 @@ func TestWriteLockFileKeepsAHigherForm(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(file); string(got) != higher {
 		t.Fatalf("the lock changed:\n%s", got)
+	}
+}
+
+// The lock's write is noted as jk's own (ownwrite) only when it lands: a refusal (a higher form)
+// and a write that fails leave no record for a watch to excuse a later edit with.
+func TestWriteLockFileNotesOnlyALandedWrite(t *testing.T) {
+	higher := "form = " + strconv.Itoa(release.Form+1) + "\n"
+	for _, tc := range []struct {
+		name   string
+		before func(t *testing.T, file string)
+		landed bool
+	}{
+		{"a higher form is left", func(t *testing.T, file string) {
+			if err := os.WriteFile(file, []byte(higher), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"the write fails", func(t *testing.T, file string) {
+			if err := os.MkdirAll(filepath.Join(file, "in-the-way"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"the write lands", func(*testing.T, string) {}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, dir := t.TempDir(), t.TempDir()
+			file := filepath.Join(dir, workspace.LockName)
+			tc.before(t, file)
+			err := writeLockFile(home, file, &workspace.Lock{Form: release.Form})
+			if (err == nil) != tc.landed {
+				t.Fatalf("write: %v", err)
+			}
+			recs, _ := os.ReadDir(filepath.Join(home, ownwrite.Dir))
+			if !tc.landed && len(recs) != 0 {
+				t.Errorf("%d records left for a write that did not land", len(recs))
+			}
+			if tc.landed && !ownwrite.Mine(home, file) {
+				t.Error("a landed write has no record")
+			}
+		})
 	}
 }
 

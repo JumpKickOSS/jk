@@ -43,10 +43,10 @@ plain parse error naming `jk lock`, as any lock it cannot read. There is no form
 
 "Frozen" is a CI, or the off switch (`auto-update`: `JK_AUTO_UPDATE=0` in the environment, or
 `[config] auto-update = false` in the jk home's `config.toml`; a project's `jk.toml` may not set
-it). A CI is any of the variables CI services set, `release.CIVars`: `CI`, `CONTINUOUS_INTEGRATION`,
+it). A CI is any of the variables CI services set, `ci.Vars`: `CI`, `CONTINUOUS_INTEGRATION`,
 `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `BITBUCKET_BUILD_NUMBER`, `DRONE`,
 `APPVEYOR`, `TF_BUILD` (Azure Pipelines), `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID` and
-`JENKINS_URL`, set to anything but empty, `0` or `false`; the cause names the first found
+`JENKINS_URL`, set to anything but empty, `0`, `false`, `no` or `off`; the cause names the first found
 (`TF_BUILD=True`). Jenkins' generic `BUILD_NUMBER` is not one: a local script sets it too. One function says which and where (`release.UpdatesOff`), the same
 that holds the background update (`docs/design/release.md`, "Updates without asking"); the switch
 is read first, so with both set the cause named is the switch. Every error and note names that
@@ -256,7 +256,10 @@ it.
 
 **`jk-lock.toml` is watched** (`jk watch`, `jk dev`): a person's edit of it starts a build, as an
 edit of any input does; jk's own writes of it and of the wiring do not. Each such write is noted
-under the jk home before it is made (`internal/ownwrite`: the file's digest), and the poller drops
+under the jk home right before it lands (`internal/ownwrite`: the file's digest): after every check
+that may still stop it (for the wiring, the marker read again before the rename), and the note is
+taken back when the write fails after all, so a write that did not happen leaves no record to
+excuse a person's later edit with. The poller drops
 a change whose bytes are jk's last noted write (`fswatch.Poller.Own`); the store's staging temps
 (`.put-…`), through which the lock and the agent files are written, are never watched
 (`cas.IsStaging`). So the rewrite a form move or a resolve makes inside the watch loop wakes no
@@ -674,8 +677,8 @@ a newer lock (an MCP build under an older daemon) fails naming it; it never writ
    the home, or install a jk that reads form 3, and run the command again`)
 
 Each is one error diagnostic coded `core:form` and exit 2 (`error: …` plainly), from the client's
-check and from a job alike. A CI is any variable of `release.CIVars` (above) set to anything but
-empty, `0` or `false` (`release.CISet`).
+check and from a job alike. A CI is any variable of `ci.Vars` (above) set to anything but
+empty, `0`, `false`, `no` or `off` (`ci.Detect`).
 
 ## The home
 

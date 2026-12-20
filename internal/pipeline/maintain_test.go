@@ -120,6 +120,11 @@ func TestCacheBudget(t *testing.T) {
 		{nil, 4 << 30},
 		{map[string]string{"CI": "true"}, 8 << 30},
 		{map[string]string{"JK_MAX_CACHE_SIZE_GB": "0.5", "CI": "1"}, 512 << 20},
+		{map[string]string{"CI": "yes"}, 8 << 30},
+		{map[string]string{"CI": "false"}, 4 << 30},
+		{map[string]string{"JENKINS_URL": "http://ci/"}, 8 << 30},
+		{map[string]string{"CI": "0", "GITLAB_CI": "true"}, 8 << 30},
+		{map[string]string{"BUILD_NUMBER": "17"}, 4 << 30},
 		{map[string]string{"JK_MAX_CACHE_SIZE_GB": "nonsense"}, 4 << 30},
 	} {
 		if got := CacheBudget(func(k string) string { return tc.env[k] }); got != tc.want {

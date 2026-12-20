@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/ownwrite"
@@ -65,15 +66,14 @@ type MaintainReport struct {
 }
 
 // CacheBudget is the action cache's byte budget from the environment: JK_MAX_CACHE_SIZE_GB
-// (fractions allowed), else 8 GiB under CI, else 4 GiB.
+// (fractions allowed), else 8 GiB under a CI (ci.Detect), else 4 GiB.
 func CacheBudget(getenv func(string) string) int64 {
 	if v := strings.TrimSpace(getenv("JK_MAX_CACHE_SIZE_GB")); v != "" {
 		if gb, err := strconv.ParseFloat(v, 64); err == nil && gb > 0 {
 			return int64(gb * (1 << 30))
 		}
 	}
-	switch strings.ToLower(getenv("CI")) {
-	case "1", "true":
+	if _, on := ci.Detect(getenv); on {
 		return defaultCICacheBudget
 	}
 	return defaultCacheBudget

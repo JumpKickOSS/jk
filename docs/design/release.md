@@ -812,7 +812,7 @@ that is intended (the person moves their projects with it), and only a CI runs a
 project's form.
 
 `CI` counts as set for any value but empty, `0` and `false` (any case): `CI=1`, `CI=yes` and
-`CI=true` alike (`release.CISet`, the one reading of it).
+`CI=true` alike (`ci.Detect`, the one reading of it).
 
 **Where updates come from.** The background update reads its site and keys only from what the
 binary was built with (`release.DefaultBase`, `release.BuiltinKeys`) and the home's

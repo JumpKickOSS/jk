@@ -8,6 +8,7 @@ import (
 	"runtime"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/release"
@@ -251,7 +252,7 @@ func (c *client) stale() bool {
 var executable = os.Executable
 
 // updatesOffBy is the setting of this environment that turns the background update off ("" none):
-// JK_AUTO_UPDATE false, or CI set (release.CISet: a CI's release is the project's form's, chosen per
+// JK_AUTO_UPDATE false, or CI set (ci.Detect: a CI's release is the project's form's, chosen per
 // invocation, never the background update's).
 func updatesOffBy(env func(string) string) string {
 	if v := env("JK_AUTO_UPDATE"); v != "" {
@@ -259,7 +260,7 @@ func updatesOffBy(env func(string) string) string {
 			return "JK_AUTO_UPDATE=" + v
 		}
 	}
-	if cause, ci := release.CISet(env); ci {
+	if cause, ci := ci.Detect(env); ci {
 		return cause
 	}
 	return ""

@@ -11,6 +11,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   its function, as before) or refuses the change, never another value of the same type it
   happens to see. The answer names every generated file edited (past eight, the rest in its
   record), and `signature`, `move` and `pull up` keep CRLF line endings in a CRLF file.
+- **One reading of "this is CI".** Output modes, the cache budget, remote-cache writes and the
+  format pass ahead of `jk guard` read CI as updates and implicit writes do: `CI` or a well-known
+  CI's own variable (`GITHUB_ACTIONS`, `JENKINS_URL`, `TF_BUILD`, …), set to anything but empty,
+  `0`, `false`, `no` or `off`. Jenkins, Azure Pipelines and TeamCity now count without `CI` set;
+  `CI=no` and `CI=off` no longer do.
+- **`jk watch` is not left excusing a write that never happened.** jk notes its own write of the
+  lock or the agent wiring only right before it lands, and takes the note back when it fails.
 - **`signature` with `uncalled=false` says what it kept.** The functions kept because nothing in
   the workspace calls them are named on their own line (they call the change directly, still take
   their old parameters and pass the stated value) and counted in `Left:`, never "Nothing is left".

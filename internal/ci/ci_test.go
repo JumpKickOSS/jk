@@ -1,11 +1,11 @@
-package release
+package ci
 
 import "testing"
 
-func TestCISet(t *testing.T) {
+func TestDetect(t *testing.T) {
 	for v, want := range map[string]bool{"": false, "0": false, "false": false, "FALSE": false, " False ": false,
-		"true": true, "1": true, "yes": true, "no": true, "TRUE": true, "github": true} {
-		if _, got := CISet(func(string) string { return v }); got != want {
+		"true": true, "1": true, "yes": true, "no": false, "OFF": false, "TRUE": true, "github": true} {
+		if _, got := Detect(func(string) string { return v }); got != want {
 			t.Errorf("CI=%q: %v, want %v", v, got, want)
 		}
 	}
@@ -33,17 +33,17 @@ func TestCISet(t *testing.T) {
 		{map[string]string{"CI": "true", "GITHUB_ACTIONS": "true"}, "CI=true"},
 		{map[string]string{"CI": "false", "GITHUB_ACTIONS": "true"}, "GITHUB_ACTIONS=true"},
 	} {
-		cause, ci := CISet(func(k string) string { return c.env[k] })
+		cause, ci := Detect(func(k string) string { return c.env[k] })
 		if cause != c.cause || ci != (c.cause != "") {
 			t.Errorf("%v: %q %v, want %q", c.env, cause, ci, c.cause)
 		}
-		if c.cause != "" && !CICause(cause) {
-			t.Errorf("CICause(%q) false", cause)
+		if c.cause != "" && !Cause(cause) {
+			t.Errorf("Cause(%q) false", cause)
 		}
 	}
 	for _, why := range []string{"", "auto-update is off (JK_AUTO_UPDATE)", "offline (JK_OFFLINE, or [config] offline)", "JK_AUTO_UPDATE=0"} {
-		if CICause(why) {
-			t.Errorf("CICause(%q) true", why)
+		if Cause(why) {
+			t.Errorf("Cause(%q) true", why)
 		}
 	}
 }

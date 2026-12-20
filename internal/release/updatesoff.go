@@ -3,17 +3,18 @@ package release
 import (
 	"path/filepath"
 
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/workspace"
 )
 
 // UpdatesOff is why jk may not update itself, "" when it may: the machine's off switch
 // (JK_AUTO_UPDATE, [config] auto-update in home's config.toml: "auto-update is off (<where>)"),
-// else CI set (CISet: "<NAME>=<value>", ci true: a CI runs the release its project's form chooses,
+// else CI set (ci.Detect: "<NAME>=<value>", ci true: a CI runs the release its project's form chooses,
 // SelectForForm, and never moves the home's current version). A
 // config.toml that does not load is its error. The one reading of the switch: the background
 // update's (docs/design/release.md, "Updates without asking"), and the project form's, where it
 // also means jk writes no project file by itself (docs/design/project-form.md).
-func UpdatesOff(home string, lookup func(string) (string, bool)) (why string, ci bool) {
+func UpdatesOff(home string, lookup func(string) (string, bool)) (why string, onCI bool) {
 	cfg, err := workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(home, "config.toml"), Env: lookup})
 	if err != nil {
 		return err.Error(), false
@@ -22,7 +23,7 @@ func UpdatesOff(home string, lookup func(string) (string, bool)) (why string, ci
 		s, _ := cfg.Lookup("auto-update")
 		return "auto-update is off (" + SettingSource(s) + ")", false
 	}
-	if cause, ci := CISet(func(k string) string { v, _ := lookup(k); return v }); ci {
+	if cause, on := ci.Detect(func(k string) string { v, _ := lookup(k); return v }); on {
 		return cause, true
 	}
 	return "", false

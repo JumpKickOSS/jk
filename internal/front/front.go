@@ -429,10 +429,13 @@ func Start(cfg Config) (*Front, error) {
 	set := tools.New(f.mcpBackends())
 	f.agents.set = set
 	cfg.Daemon.SetAgents(f.agents)
-	// Every project file jk writes for agents is noted as jk's own first: a watch of the tree
+	// Every project file jk writes for agents is noted as jk's own right before it lands (and the
+	// note dropped when the write fails after all): a watch of the tree
 	// (jk watch, jk dev) is not woken by it, while a person's edit of the same file still wakes it.
 	if home := cfg.Home; home != "" {
-		agents.SetBeforeWrite(func(path string, data []byte) error { return ownwrite.Note(home, path, data) })
+		agents.SetBeforeWrite(func(path string, data []byte) (func(), error) {
+			return func() { ownwrite.Drop(home, path) }, ownwrite.Note(home, path, data)
+		})
 	}
 	if rw, ok := cfg.Pipeline.(interface{ SetRewire(pipeline.Rewire) }); ok && cfg.Pipeline != nil {
 		rw.SetRewire(f.agents.rewire)

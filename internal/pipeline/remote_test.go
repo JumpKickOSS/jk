@@ -54,3 +54,45 @@ func TestRemoteKeySeedSettings(t *testing.T) {
 		t.Errorf("an unreadable seed file: off %v, err %v", s.SeedOff, err)
 	}
 }
+
+// TestRemoteWriteDefault: with neither JK_CACHE_REMOTE_WRITE nor [cache] remote-write, a machine
+// uploads under a CI (ci.Detect: CI or a well-known CI's own variable) and never for a pull or
+// merge request; the setting outranks the default either way.
+func TestRemoteWriteDefault(t *testing.T) {
+	remote := "https://cache.example/jk"
+	for _, c := range []struct {
+		name   string
+		env    map[string]string
+		config string
+		want   bool
+	}{
+		{"a developer's machine", nil, "", false},
+		{"CI=true", map[string]string{"CI": "true"}, "", true},
+		{"CI=false", map[string]string{"CI": "false"}, "", false},
+		{"CI=github", map[string]string{"CI": "github"}, "", true},
+		{"Jenkins sets no CI", map[string]string{"JENKINS_URL": "http://ci/"}, "", true},
+		{"Azure Pipelines", map[string]string{"TF_BUILD": "True"}, "", true},
+		{"BUILD_NUMBER is not a CI", map[string]string{"BUILD_NUMBER": "17"}, "", false},
+		{"a pull request on CI", map[string]string{"CI": "true", "GITHUB_EVENT_NAME": "pull_request"}, "", false},
+		{"remote-write false on CI", map[string]string{"CI": "true"}, "[cache]\nremote-write = false\n", false},
+		{"JK_CACHE_REMOTE_WRITE on a developer's machine", map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(c.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			env := map[string]string{"JK_CACHE_REMOTE": remote}
+			for k, v := range c.env {
+				env[k] = v
+			}
+			s, err := ReadRemote(home, func(k string) string { return env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Write != c.want {
+				t.Errorf("write %v, want %v", s.Write, c.want)
+			}
+		})
+	}
+}

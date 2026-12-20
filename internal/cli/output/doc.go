@@ -14,7 +14,7 @@
 //  1. --no-ansi, and agent mode (which implies it), turn everything off.
 //  2. A force switch (--color always, JK_FORCE_ANSI, force-ansi in config) keeps colour, chrome
 //     and hyperlinks on a non-terminal, never a live region.
-//  3. TERM=dumb or a truthy CI turns ANSI off.
+//  3. TERM=dumb or a CI (ci.Detect: CI or a well-known CI's own variable) turns ANSI off.
 //  4. Otherwise a stream carries ANSI exactly when it is a terminal.
 //
 // Colour additionally follows the --color choice (auto honours NO_COLOR); hyperlinks follow

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/ci"
 )
 
 // The project record's side of the form (docs/design/project-form.md): when a form move may write
@@ -16,7 +18,7 @@ import (
 // older than any this jk (version) reads as it is (ReadsSince): it would have to regenerate it.
 func FrozenRefusal(file string, form int, why, version string) string {
 	remedy := fmt.Sprintf("Run jk lock with jk %s (it writes here too), or turn updates on, and commit what it rewrites", version)
-	if CICause(why) {
+	if ci.Cause(why) {
 		remedy = fmt.Sprintf("Run jk lock with jk %s on a developer's machine and commit what it rewrites", version)
 	}
 	return fmt.Sprintf("%s is at form %d, older than any this jk (%s) reads as it is (form %d on), and jk writes no project file by itself here: %s. %s",
@@ -48,7 +50,7 @@ func AgentsNewerRefusal(file string, form int, version, root, call string) strin
 func NewerFrozen(file string, form int, version, why string) string {
 	var remedy string
 	switch {
-	case CICause(why):
+	case ci.Cause(why):
 		// Reached only by a jk that cannot choose a release here (not installed in its home).
 		remedy = fmt.Sprintf("Install jk in the pipeline with its installer, which then runs the release that reads form %d, or pin a jk that reads it", form)
 	case strings.HasPrefix(why, "auto-update is off"):

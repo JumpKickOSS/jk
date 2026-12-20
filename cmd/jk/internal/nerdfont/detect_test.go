@@ -65,6 +65,8 @@ func TestDetectTiers(t *testing.T) {
 		{name: "ci 1", env: kv("CI", "1"), caps: output.NerdNone, source: "ci"},
 		{name: "ci beats ghostty", env: kv("CI", "true", "TERM_PROGRAM", "ghostty"), caps: output.NerdNone, source: "ci"},
 		{name: "ci false is no gate", env: kv("CI", "false", "TERM_PROGRAM", "ghostty"), caps: output.NerdAll},
+		{name: "ci no is no gate", env: kv("CI", "no", "TERM_PROGRAM", "ghostty"), caps: output.NerdAll},
+		{name: "a CI's own variable", env: kv("JENKINS_URL", "http://ci/", "TERM_PROGRAM", "ghostty"), caps: output.NerdNone, source: "ci"},
 		{name: "dumb", env: kv("TERM", "dumb"), caps: output.NerdNone, source: "term-dumb"},
 
 		// Terminals that bundle or draw the glyphs.

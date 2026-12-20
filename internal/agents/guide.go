@@ -395,30 +395,52 @@ func (w writer) write(file, text string) error {
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	if note := beforeWrite.Load(); note != nil {
-		if err := (*note)(path, []byte(text)); err != nil {
-			return err
+	// Right before the rename, once the bytes are staged: the guard is asked, and only then is
+	// the write told of (beforeWrite), so what is told of is a write that lands; one whose rename
+	// fails anyway is untold (its undo).
+	var undo func()
+	ok := func() error {
+		if f := landing; f != nil {
+			f(file)
 		}
+		if w.guard != nil {
+			if err := w.guard(file); err != nil {
+				return err
+			}
+		}
+		if note := beforeWrite.Load(); note != nil {
+			u, err := (*note)(path, []byte(text))
+			if err != nil {
+				return err
+			}
+			undo = u
+		}
+		return nil
 	}
 	// Staged under the store's staging names, which no watch of the tree ever reports
 	// (fswatch.Skipped): the write is one rename, and its temp is no change.
-	var ok func() error
-	if w.guard != nil {
-		ok = func() error { return w.guard(file) }
-	}
 	if err := cas.WriteFileAtomicIf(path, []byte(text), mode, ok); err != nil {
+		if undo != nil {
+			undo()
+		}
 		return err
 	}
 	return os.Chmod(path, mode) // the umask may have narrowed it
 }
 
-// beforeWrite, when set (SetBeforeWrite), is told of every project file this package is about to
-// write, with its bytes.
-var beforeWrite atomic.Pointer[func(path string, data []byte) error]
+// landing, when set (tests), is called with each file's path right before its write's last
+// checks (the guard): another process changing the tree in that moment.
+var landing func(file string)
 
-// SetBeforeWrite has f told of every project file the package writes, before it is written: jkd
-// notes them as its own (ownwrite), so a watch of the tree is not woken by them. nil stops it.
-func SetBeforeWrite(f func(path string, data []byte) error) {
+// beforeWrite, when set (SetBeforeWrite), is told of every project file this package writes, with
+// its bytes, right before the write lands.
+var beforeWrite atomic.Pointer[func(path string, data []byte) (undo func(), err error)]
+
+// SetBeforeWrite has f told of every project file the package writes, right before it lands and
+// after every check that may stop it: jkd notes them as its own (ownwrite), so a watch of the tree
+// is not woken by them. An error from f stops the write; undo, when not nil, is called if the
+// write fails after f was told. nil stops it.
+func SetBeforeWrite(f func(path string, data []byte) (undo func(), err error)) {
 	if f == nil {
 		beforeWrite.Store(nil)
 		return

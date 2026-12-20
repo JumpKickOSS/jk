@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/output"
 )
 
@@ -123,7 +124,7 @@ func (s Sources) resolve() Sources {
 func Detect(s Sources) Result {
 	s = s.resolve()
 	e := env(s.Env)
-	if output.IsCI(output.Env(s.Env)) {
+	if _, on := ci.Detect(e.get); on {
 		return result(output.NerdNone, "ci", "CI environment", Known)
 	}
 	if e.get("TERM") == "dumb" {

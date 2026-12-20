@@ -16,9 +16,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
-	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
@@ -506,7 +506,7 @@ func (d *Daemon) armMaintainLocked() {
 
 // UpdatesHeldBy is what holds the background update off among the clients: the setting one of
 // them said at hello (HelloParams.UpdatesOff), while it is connected or a job it submitted runs;
-// a CI first (release.CICause); "" when none does.
+// a CI first (ci.Cause); "" when none does.
 func (d *Daemon) UpdatesHeldBy() string {
 	d.mu.Lock()
 	ss := make([]*session, 0, len(d.sessions))
@@ -526,7 +526,7 @@ func (d *Daemon) UpdatesHeldBy() string {
 	held := ""
 	for _, off := range offs {
 		switch {
-		case release.CICause(off):
+		case ci.Cause(off):
 			return off
 		case held == "":
 			held = off

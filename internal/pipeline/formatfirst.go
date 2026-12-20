@@ -1,15 +1,15 @@
 package pipeline
 
 import (
-	"strings"
-
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/protocol"
 )
 
 // formatsFirst says whether a job formats the workspace before its own verb, and whether that pass
 // only checks: a plain guard run (not explain, schema or freeze) of a workspace whose root sets
-// [format] enforce = true, checking under CI (the client's CI variable) and rewriting otherwise.
+// [format] enforce = true, checking under a CI (ci.Detect over the client's environment: a job's,
+// not jkd's own, as the daemon may outlive it) and rewriting otherwise.
 func (p *Pipeline) formatsFirst(job *daemon.Job, req *protocol.BuildRequest) (check, ok bool) {
 	if job.Verb != "guard" {
 		return false, false
@@ -33,17 +33,14 @@ func (p *Pipeline) formatsFirst(job *daemon.Job, req *protocol.BuildRequest) (ch
 		if enforce, _ := v["enforce"].(bool); !enforce {
 			return false, false
 		}
-		return CIRun(job.Request.Env), true
+		return jobOnCI(job.Request.Env), true
 	}
 	return false, false
 }
 
-// CIRun is true when the client's environment (a job's, not jkd's own: the daemon may outlive it)
-// says it is a CI run.
-func CIRun(env map[string]string) bool {
-	switch strings.ToLower(strings.TrimSpace(env["CI"])) {
-	case "", "0", "false", "no":
-		return false
-	}
-	return true
+// jobOnCI reports whether a job's client environment (not jkd's own: the daemon may outlive the
+// client) is a CI's (ci.Detect).
+func jobOnCI(env map[string]string) bool {
+	_, on := ci.Detect(func(k string) string { return env[k] })
+	return on
 }

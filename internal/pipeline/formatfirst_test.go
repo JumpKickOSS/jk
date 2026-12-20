@@ -6,17 +6,30 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-func TestCIRun(t *testing.T) {
+// TestJobOnCI: the format pass checks under any CI the job's environment names, CI or a
+// well-known CI's own variable, by ci.Detect's truthiness.
+func TestJobOnCI(t *testing.T) {
 	for _, c := range []struct {
-		v    string
+		env  map[string]string
 		want bool
-	}{{"", false}, {"0", false}, {"false", false}, {"No", false}, {"true", true}, {"1", true}, {"github", true}} {
-		if got := CIRun(map[string]string{"CI": c.v}); got != c.want {
-			t.Errorf("CI=%q: %v, want %v", c.v, got, c.want)
+	}{
+		{nil, false},
+		{map[string]string{"CI": ""}, false},
+		{map[string]string{"CI": "0"}, false},
+		{map[string]string{"CI": "false"}, false},
+		{map[string]string{"CI": "No"}, false},
+		{map[string]string{"CI": "off"}, false},
+		{map[string]string{"CI": "true"}, true},
+		{map[string]string{"CI": "1"}, true},
+		{map[string]string{"CI": "github"}, true},
+		{map[string]string{"JENKINS_URL": "http://ci/"}, true},
+		{map[string]string{"TF_BUILD": "True"}, true},
+		{map[string]string{"CI": "false", "GITHUB_ACTIONS": "true"}, true},
+		{map[string]string{"BUILD_NUMBER": "17"}, false},
+	} {
+		if got := jobOnCI(c.env); got != c.want {
+			t.Errorf("%v: %v, want %v", c.env, got, c.want)
 		}
-	}
-	if CIRun(nil) {
-		t.Error("no environment is not CI")
 	}
 }
 

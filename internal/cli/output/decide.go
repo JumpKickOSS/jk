@@ -207,7 +207,7 @@ func Decide(in Inputs) Decision {
 		d.Color = *cfg.Color
 	}
 	forced := on(cfg.ForceAnsi) || d.Color == ColorAlways
-	suppressed := env.get("TERM") == "dumb" || IsCI(env)
+	suppressed := env.get("TERM") == "dumb" || onCI(env)
 	colorChoice := func() bool {
 		switch d.Color {
 		case ColorAlways:
