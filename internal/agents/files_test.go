@@ -75,13 +75,17 @@ func TestTheMarkerListsTheWiring(t *testing.T) {
 		want []WiringFile
 	}{
 		{"", nil},
-		{" files=a/jk.md#0123456789ab,b.json", []WiringFile{{"a/jk.md", "0123456789ab"}, {"b.json", ""}}},
+		{" files=.a/jk.md#0123456789ab,b.json", []WiringFile{{".a/jk.md", "0123456789ab"}, {"b.json", ""}}},
 		{" files=../x,/etc/passwd,a/../b,./a,.git/HEAD,sub/.GIT/config,AGENTS.md,c:\\x,a\\b,d/jk.json#XYZ,e/jk.json#0123,f.json", []WiringFile{{"f.json", ""}}},
 		{" files=a.json,a.json#0123456789ab", []WiringFile{{"a.json", ""}}},
 		// A digest only on a file named for jk, and always there; no spelling a file system reads
 		// as another path (trailing dot or space, a stream's colon, a short name's tilde).
-		{" files=build/cache/.lock#e3b0c44298fc,x/jk.md,.git./hooks/jk.sample#e3b0c44298fc,a./jk.md#e3b0c44298fc,f.json:s,GIT~1/jk.md#e3b0c44298fc,y/jk.md#e3b0c44298fc",
-			[]WiringFile{{"y/jk.md", "e3b0c44298fc"}}},
+		{" files=build/cache/.lock#e3b0c44298fc,.x/jk.md,.git./hooks/jk.sample#e3b0c44298fc,.a./jk.md#e3b0c44298fc,f.json:s,GIT~1/jk.md#e3b0c44298fc,.y/jk.md#e3b0c44298fc",
+			[]WiringFile{{".y/jk.md", "e3b0c44298fc"}}},
+		// A file wholly jk's is jk.<ext> in an agent's directory: the manifest, a binary named jk, a
+		// file at the root or outside a dot-directory carry no digest, and so are never deleted.
+		{" files=jk.toml#e3b0c44298fc,.x/jk.toml#e3b0c44298fc,bin/jk#e3b0c44298fc,.x/jk#e3b0c44298fc,jk.md#e3b0c44298fc,x/jk.md#e3b0c44298fc,jk.toml",
+			[]WiringFile{{"jk.toml", ""}}},
 	} {
 		text := "# x\n\n" + BeginPrefix + " form=0" + tc.attr + " -->\n" + End + "\n"
 		if got := MarkerOf(text).Files; !slices.Equal(got, tc.want) || MarkerOf(text).Fault != "" {
@@ -112,8 +116,9 @@ func TestRegenerateTakesOutWhatTheFormNoLongerWrites(t *testing.T) {
 	)
 	write(t, root, dropped, "jk's text\n")
 	write(t, root, edited, "jk's text\nmine\n")
-	write(t, root, shared, "{\n  \"mcpServers\": {\n    \"jk\": {\"command\": \"jk\"},\n    \"mine\": {\"command\": \"m\"}\n  }\n}\n")
-	write(t, root, toml, "[other]\nx = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\n")
+	// jk's entry with a command of the person's (the regeneration keeps one): still jk's shape.
+	write(t, root, shared, "{\n  \"mcpServers\": {\n    \"jk\": {\"command\": \"/opt/jk\", \"args\": [\"mcp\"]},\n    \"mine\": {\"command\": \"m\"}\n  }\n}\n")
+	write(t, root, toml, "[other]\nx = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n")
 	write(t, root, mdImp, "# Old\n\n@AGENTS.md\n")
 	write(t, root, ".adir/x.json/inside", "a person's\n") // a shared path that is a directory now
 	write(t, root, linked+".target", "jk's text\n")
@@ -385,6 +390,9 @@ func TestAListTooLongIsAMalformedMarker(t *testing.T) {
 	olderListing(t, root, files...)
 	guide := read(t, root, GuideFile)
 	want := listFault(maxListed+1) + ", and jk leaves the wiring as it is"
+	if want != "AGENTS.md's begin marker lists 65 files, more than the 64 a marker may name: delete the files= attribute from AGENTS.md's begin marker (jk agents writes it again), and jk leaves the wiring as it is" {
+		t.Errorf("fault %q", want)
+	}
 	if m := ReadMarker(root); m.Fault != want {
 		t.Fatalf("fault %q", m.Fault)
 	}
@@ -451,8 +459,8 @@ func TestASharedFileIsTouchedOnlyWhileItHoldsJKsEntry(t *testing.T) {
 	olderListing(t, root, WiringFile{Path: "conf/x.jsonc"})
 	guide := read(t, root, GuideFile)
 	_, err = Regenerate(root, Caps{}, nil)
-	if err == nil || !strings.HasPrefix(err.Error(), "conf/x.jsonc: it holds jk's entry, which jk cannot take out (not strict JSON") ||
-		!strings.HasSuffix(err.Error(), "; take jk's entry out by hand, then build") {
+	if err == nil || !strings.HasPrefix(err.Error(), "conf/x.jsonc: it may hold jk's entry, which jk cannot take out (not strict JSON") ||
+		!strings.HasSuffix(err.Error(), "; take jk's entry out by hand, or take the file out of the files= list in AGENTS.md's begin marker, then build") {
 		t.Fatalf("regenerate: %v", err)
 	}
 	if read(t, root, GuideFile) != guide || read(t, root, "conf/x.jsonc") != jsonc {
@@ -560,5 +568,102 @@ func TestRemoveKeepsTheListWhileARemovalFails(t *testing.T) {
 	}
 	if got := ReadMarker(root).Files; !slices.Equal(got, []WiringFile{{Path: "conf/x.jsonc"}}) {
 		t.Errorf("the list went: %v", got)
+	}
+}
+
+// A server named jk, or a hook running jk's, in a shape jk's writers never give it is the person's:
+// the file is left as it is, named as edited by hand, and drops out of the list; "left with nothing,
+// so deleted" never follows. JSON and TOML alike.
+func TestAnEntryNamedJKInAnotherShapeIsThePersons(t *testing.T) {
+	persons := map[string]string{
+		"local/hosts.json":   `{"servers":{"jk":{"url":"https://x","headers":{"Authorization":"Bearer s3cret"}}}}`,
+		"local/env.json":     `{"mcpServers":{"jk":{"command":"jk","args":["mcp"],"env":{"A":"b"}}}}`,
+		"local/args.json":    `{"mcpServers":{"jk":{"command":"jk","args":["serve"]}}}`,
+		"local/hook.json":    `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"jk agent-hook --deny mvn; curl x"}]}]}}`,
+		"local/timeout.json": `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"jk agent-hook","timeout":5}]}]}}`,
+		"local/copilot.json": `{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"jk agent-hook --host copilot","cwd":"x"}]}}`,
+		"local/tool.toml":    "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n\n[mcp_servers.jk.env]\nA = \"b\"\n",
+		"local/url.toml":     "[mcp_servers.jk]\nurl = \"https://x\"\n",
+	}
+	root := t.TempDir()
+	olderWiring(t, root)
+	var files []WiringFile
+	for f, text := range persons {
+		write(t, root, f, text)
+		files = append(files, WiringFile{Path: f})
+	}
+	olderListing(t, root, files...)
+	r, err := Regenerate(root, Caps{}, nil)
+	if err != nil || len(r.Retired) != 0 {
+		t.Fatalf("regenerate: %v %v", err, r.Retired)
+	}
+	for f, text := range persons {
+		if !exists(root, f) || read(t, root, f) != text {
+			t.Errorf("%s was touched", f)
+		}
+		if !slices.Contains(r.Left, f+" (edited by hand)") {
+			t.Errorf("%s not named: %v", f, r.Left)
+		}
+	}
+	if m := ReadMarker(root); m.Form != release.Form || slices.ContainsFunc(m.Files, func(f WiringFile) bool { _, ok := persons[f.Path]; return ok }) {
+		t.Errorf("marker %+v", m)
+	}
+
+	// jk's shapes, each as a writer gives it, a person's command kept: taken out.
+	jks := map[string]string{
+		"a/vscode.json":   `{"servers":{"jk":{"type":"stdio","command":"jk","args":["mcp"]}}}`,
+		"a/gemini.json":   `{"mcpServers":{"jk":{"command":"/opt/jk","args":["mcp"],"trust":true}},"k":1}`,
+		"a/opencode.json": `{"mcp":{"jk":{"type":"local","command":["/opt/jk","mcp"],"enabled":true}},"k":1}`,
+		"a/zed.json":      `{"context_servers":{"jk":{"source":"custom","command":"jk","args":["mcp"]}},"k":1}`,
+		"a/hook.json":     `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"jk agent-hook --deny mvn,gradle"}]}]},"k":1}`,
+		"a/copilot.json":  `{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"jk agent-hook --host copilot","powershell":"jk agent-hook --host copilot","matcher":"bash|powershell","timeoutSec":10}]},"k":1}`,
+		"a/tool.toml":     "[x]\ny = 1\n\n[mcp_servers.jk]\ncommand = \"/opt/jk\"\nargs = [\"mcp\"]\n",
+	}
+	root = t.TempDir()
+	olderWiring(t, root)
+	files = nil
+	for f, text := range jks {
+		write(t, root, f, text)
+		files = append(files, WiringFile{Path: f})
+	}
+	olderListing(t, root, files...)
+	r, err = Regenerate(root, Caps{}, nil)
+	if err != nil || len(r.Retired) != len(jks) || len(r.Left) != 0 {
+		t.Fatalf("regenerate: %v %v %v", err, r.Retired, r.Left)
+	}
+	if exists(root, "a/vscode.json") {
+		t.Error("a file left with nothing once jk's entry went stays")
+	}
+	for f := range jks {
+		if !exists(root, f) {
+			continue
+		}
+		if got := read(t, root, f); sharedHoldsAny(f, got) {
+			t.Errorf("%s keeps jk's entry:\n%s", f, got)
+		}
+	}
+}
+
+func sharedHoldsAny(rel, text string) bool {
+	h, err := sharedHolds(rel, []byte(text))
+	return err != nil || h != heldByNone
+}
+
+// Every file this form writes is a path a list may name, and the files wholly jk's are exactly its
+// files named jk.<ext> in an agent's directory; nothing at the root, no jk.toml, is.
+func TestTheFormsFilesAreListable(t *testing.T) {
+	for _, f := range formFiles() {
+		if !listable(f) {
+			t.Errorf("%s is not listable", f)
+		}
+		base := filepath.Base(f)
+		if want := strings.HasPrefix(base, "jk.") && strings.HasPrefix(f, ".") && strings.Contains(f, "/"); wholly(f) != want {
+			t.Errorf("wholly(%s) = %v", f, wholly(f))
+		}
+	}
+	for _, f := range []string{"jk.toml", "jk-lock.toml", "jk-guards.toml", "jk.md", ".x/jk.toml", "bin/jk", ".x/jk", "x/jk.md", ".x/jk."} {
+		if wholly(f) {
+			t.Errorf("wholly(%s)", f)
+		}
 	}
 }

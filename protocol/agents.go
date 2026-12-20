@@ -26,6 +26,9 @@ type AgentsSetupResult struct {
 	// Wired is the agents wired (removing: unwired).
 	Wired []string `json:"wired,omitempty"`
 	Notes []string `json:"notes,omitempty"`
+	// Warnings is what a removal could not do and the person must act on, each with its remedy:
+	// the removal is not whole (jk agents -R fails).
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // AgentsFileChange is one file a setup touched, relative to the root: created, inserted, updated,

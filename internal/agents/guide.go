@@ -162,7 +162,7 @@ func block(begin, section string) string {
 
 // listFault is what is wrong with a begin marker whose list names n files, more than maxListed.
 func listFault(n int) string {
-	return fmt.Sprintf("%s's begin marker lists %d files, more than jk writes (%d): fix it by hand", GuideFile, n, maxListed)
+	return fmt.Sprintf("%s's begin marker lists %d files, more than the %d a marker may name: delete the files= attribute from %s's begin marker (jk agents writes it again)", GuideFile, n, maxListed, GuideFile)
 }
 
 // formFault is what is wrong with a begin marker whose form attribute (raw) is not one jk writes.

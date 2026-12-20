@@ -22,7 +22,8 @@
         "root": {"type": "string"},
         "changes": {"type": "array", "items": {"$ref": "#/$defs/AgentsFileChange"}},
         "wired": {"type": "array", "items": {"type": "string"}},
-        "notes": {"type": "array", "items": {"type": "string"}}
+        "notes": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}, "description": "What a removal could not do and the person must act on; the removal is not whole."}
       },
       "required": ["root"],
       "additionalProperties": false

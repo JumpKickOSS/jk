@@ -154,3 +154,38 @@ func TestFlagDisciplineHintsShow(t *testing.T) {
 
 // deepPath is an absolute path of three or more elements, with or without a drive letter.
 var deepPath = regexp.MustCompile("(?:[A-Za-z]:)?(?:[\\\\/][^\\s\\\\/:\"']+){3,}")
+
+// jk agents -R that could not take everything out is a warning the person acts on, in every mode:
+// a non-zero exit, a headline that does not say Removed, each warning with its remedy (kept under
+// -q); under -O jsonl the records carry it and stderr stays empty.
+func TestAgentsRemoveNotWholeWarns(t *testing.T) {
+	const w = "Left conf/x.jsonc alone: it may hold jk's entry, which jk cannot take out (not strict JSON (x)); take jk's entry out by hand, or take the file out of the files= list in AGENTS.md's begin marker, then run jk agents -R again"
+	for _, mode := range [][]string{{"--no-ansi"}, {"-q", "--no-ansi"}, {"-O", "jsonl"}} {
+		h := newHarness(t, nil)
+		h.d.answers = flagAnswers
+		h.d.agentWarnings = []string{w}
+		h.d.agentChanges = []protocol.AgentsFileChange{{File: ".mcp.json", Change: "removed"}}
+		ws := t.TempDir()
+		h.c.getwd = func() (string, error) { return ws, nil }
+		code := h.run(append([]string{"agents", "-R"}, mode...)...)
+		out, errs := h.out.String(), h.err.String()
+		if code == 0 {
+			t.Errorf("%v: exit 0", mode)
+		}
+		if strings.Contains(out+errs, "Removed jk's wiring") {
+			t.Errorf("%v: says Removed:\n%s%s", mode, out, errs)
+		}
+		if mode[0] == "-O" {
+			if errs != "" {
+				t.Errorf("-O jsonl wrote to stderr: %q", errs)
+			}
+			if !strings.Contains(out, `"type":"warning"`) || !strings.Contains(out, `"warnings":[`) || !strings.Contains(out, "then run jk agents -R again") {
+				t.Errorf("-O jsonl lacks the warning:\n%s", out)
+			}
+			continue
+		}
+		if !strings.Contains(errs, "then run jk agents -R again") || !strings.Contains(errs, "not all removed") {
+			t.Errorf("%v: no warning on stderr:\n%s\n%s", mode, out, errs)
+		}
+	}
+}

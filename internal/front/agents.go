@@ -162,9 +162,16 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 	var err error
 	switch {
 	case p.Remove && p.Global:
-		r, err = agents.RemoveGlobal(root, rec.Forget(true, root).Dirs...)
+		r, err = agents.RemoveGlobal(root, rec.Global[root].Dirs...)
+		if err == nil && r.Whole() {
+			rec.Forget(true, root)
+		}
 	case p.Remove:
-		r, err = agents.Remove(root, a.caps(used), a.workspacePacks(used), rec.Forget(false, root).Dirs...)
+		// The record keeps the directories until the removal is whole: the next -R takes them out.
+		r, err = agents.Remove(root, a.caps(used), a.workspacePacks(used), rec.Projects[root].Dirs...)
+		if err == nil && r.Whole() {
+			rec.Forget(false, root)
+		}
 	case p.Global:
 		r, err = agents.InstallGlobal(root, agents.GlobalOptions{Mode: mode, Present: p.Present})
 		rec.Note(true, root, mode, r.Dirs)
@@ -185,10 +192,30 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		}
 	}
 	out := protocol.AgentsSetupResult{Root: root, Wired: r.Wired, Notes: r.Notes}
+	if p.Remove && !r.Whole() {
+		out.Notes, out.Warnings = removalWarnings(r.Notes, r.Failures())
+	}
 	for _, c := range append(slices.Clone(r.Changes), r.Retired...) {
 		out.Changes = append(out.Changes, protocol.AgentsFileChange{File: c.File, Change: string(c.Change)})
 	}
 	return out, err
+}
+
+// removalWarnings splits a removal's notes: what it could not do is a warning, each ending with the
+// remedy that finishes it (a build does not take jk's section out; jk agents -R again does).
+func removalWarnings(notes, failed []string) (rest, warnings []string) {
+	const again = "then run jk agents -R again"
+	for _, n := range notes {
+		if !slices.Contains(failed, n) {
+			rest = append(rest, n)
+			continue
+		}
+		if !strings.HasSuffix(n, again) {
+			n = strings.TrimSuffix(n, "; edit it by hand") + "; edit it by hand, " + again
+		}
+		warnings = append(warnings, n)
+	}
+	return rest, warnings
 }
 
 // recordForm is the form a write of the home's record carries, the user-level wiring's: it only

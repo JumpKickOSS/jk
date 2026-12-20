@@ -83,7 +83,13 @@ tool takes `dir`. Claude Code gets a note to run `claude mcp add --scope user` i
 a test installs every host and removes them, then checks the tree is byte for byte as before
 (`TestRemoveRestoresTheTree`, e2e `TestAgentsRemoveLeavesNothing`). A JSON file of yours comes back
 with the same content, in its own indentation and line endings (an object you wrote on one line
-comes back one entry per line).
+comes back one entry per line). The files `AGENTS.md`'s marker lists that this jk no longer writes
+go too, on the list's rules (only a jk-shaped entry, only `jk.<ext>` in an agent's directory still
+as jk wrote it). When one cannot be taken out (a file jk cannot parse that may hold jk's entry,
+one it cannot write), `-R` warns with what to do and exits non-zero, its headline "not all removed":
+it keeps `AGENTS.md`'s section and list, and the record of what it made, so the next `jk agents -R`,
+once you fixed it, finishes (a build does not take the section out). The warning is on stderr, or a
+`warning` record and the result's `warnings` under `-O jsonl`.
 
 **Checking and updating.** `jk doctor` runs each installed hook (Claude Code, Codex, Copilot CLI) on
 a sample call and reports ok, skip (not wired) or a failure. jk's section of `AGENTS.md` opens

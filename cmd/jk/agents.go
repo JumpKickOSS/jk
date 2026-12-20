@@ -167,11 +167,30 @@ func (c *client) cmdAgents(ctx context.Context, inv *args.Invocation) int {
 	}
 	if d.Machine {
 		_ = output.NewPrinter(c.stdout).EmitObject("agents", r)
+		if len(r.Warnings) > 0 {
+			for _, w := range r.Warnings {
+				con.Warn("Agents", w)
+			}
+			return tui.ExitFailure
+		}
 		return tui.ExitOK
 	}
 	where := r.Root
 	if wd, err := c.jobDir(inv); err == nil {
 		where = relWithin(wd, r.Root)
+	}
+	if len(r.Warnings) > 0 {
+		// A removal that is not whole: the person acts, and runs it again.
+		msg := "jk's wiring is not all removed (" + fileCount(len(r.Changes)) + " changed)"
+		if where != "." {
+			msg += " in " + where
+		}
+		con.Warn("Agents", msg)
+		for _, w := range r.Warnings {
+			con.Warn("Agents", w)
+		}
+		con.Hint(r.Notes...)
+		return tui.ExitFailure
 	}
 	wired := strings.Join(r.Wired, ", ")
 	if wired == "" {

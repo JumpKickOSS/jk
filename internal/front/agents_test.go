@@ -388,3 +388,54 @@ func TestFormNoticesOnlyOfMCPJobs(t *testing.T) {
 		}
 	}
 }
+
+// jk agents -R that could not take a listed file out answers with a warning carrying its remedy
+// (run -R again), keeps AGENTS.md's section and list, and keeps the record's directories for the
+// next -R; once fixed, the next -R is whole and forgets them.
+func TestAgentsRemoveNotWholeWarnsAndKeepsTheRecord(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	f := &Front{cfg: Config{Home: home, Pipeline: &packsOnly{root: root}}, log: slog.New(slog.DiscardHandler)}
+	f.agents = &agentsService{f: f}
+	f.agents.set = tools.New(f.mcpBackends())
+	if _, err := f.agents.AgentsSetup(context.Background(), protocol.AgentsSetupParams{Dir: root, Mode: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := agents.LoadRecord(filepath.Join(home, agents.RecordFile))
+	rec.Note(false, root, agents.None, []string{".made"})
+	if err := rec.Save(filepath.Join(home, agents.RecordFile)); err != nil {
+		t.Fatal(err)
+	}
+	guide := filepath.Join(root, agents.GuideFile)
+	b, _ := os.ReadFile(guide)
+	text := strings.Replace(string(b), agents.Begin, agents.BeginWith(release.Form, []agents.WiringFile{{Path: "conf/x.jsonc"}}), 1)
+	if err := os.WriteFile(guide, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(root, "conf", "x.jsonc")
+	if err := os.MkdirAll(filepath.Dir(conf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conf, []byte("// mine\n{\"servers\": {\"jk\": {\"command\": \"jk\", \"args\": [\"mcp\"]}}}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.agents.AgentsSetup(context.Background(), protocol.AgentsSetupParams{Dir: root, Remove: true})
+	if err != nil || len(out.Warnings) != 1 || !strings.HasSuffix(out.Warnings[0], "then run jk agents -R again") || slices.Contains(out.Notes, out.Warnings[0]) {
+		t.Fatalf("-R: %v %+v", err, out)
+	}
+	if got, _ := os.ReadFile(guide); string(got) != text {
+		t.Errorf("AGENTS.md lost its section or list:\n%s", got)
+	}
+	if rec, _ := agents.LoadRecord(filepath.Join(home, agents.RecordFile)); !slices.Equal(rec.Projects[root].Dirs, []string{".made"}) {
+		t.Errorf("the record forgot the directories: %+v", rec)
+	}
+	if err := os.WriteFile(conf, []byte("// mine\n{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.agents.AgentsSetup(context.Background(), protocol.AgentsSetupParams{Dir: root, Remove: true}); err != nil || len(out.Warnings) != 0 {
+		t.Fatalf("-R again: %v %+v", err, out)
+	}
+	if rec, _ := agents.LoadRecord(filepath.Join(home, agents.RecordFile)); len(rec.Projects) != 0 {
+		t.Errorf("the record kept the root after a whole -R: %+v", rec)
+	}
+}

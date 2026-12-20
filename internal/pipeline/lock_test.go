@@ -585,7 +585,7 @@ func TestRewireStopWarnsOncePerCause(t *testing.T) {
 		t.Errorf("two files: %q", msg)
 	}
 	// A message carrying its own remedy keeps it (a listed file holding jk's entry jk cannot take out).
-	own := "conf/x.jsonc: it holds jk's entry, which jk cannot take out (not strict JSON (x)); take jk's entry out by hand, then build"
+	own := "conf/x.jsonc: it holds jk's entry, which jk cannot take out (not strict JSON (x)); take jk's entry out by hand, or take the file out of the files= list in AGENTS.md's begin marker, then build"
 	if msg := rewireFailed(errors.New(own)); msg != own {
 		t.Errorf("own remedy: %q", msg)
 	}

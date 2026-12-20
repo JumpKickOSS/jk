@@ -53,6 +53,8 @@ type fakeDaemon struct {
 	conns []*rpc.Conn
 	// agentNotes are the notes agents/setup answers with.
 	agentNotes []string
+	// agentWarnings are the warnings agents/setup answers with (a removal that is not whole).
+	agentWarnings []string
 	// answers, when set, answers every method the fake does not serve: the method's entry, else
 	// an empty object.
 	answers map[string]any
@@ -154,7 +156,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		if p.Global {
 			root = p.Home
 		}
-		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}, Notes: f.agentNotes, Changes: f.agentChanges}, nil
+		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}, Notes: f.agentNotes, Changes: f.agentChanges, Warnings: f.agentWarnings}, nil
 	})
 	for _, m := range []string{"deps/tree", "deps/why"} {
 		mux.Register(m, rpc.Typed(func(_ context.Context, p protocol.DepsParams) (protocol.DepsResult, error) {

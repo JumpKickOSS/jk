@@ -9,8 +9,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // The wiring's list (docs/design/project-form.md): the begin marker of jk's AGENTS.md section names
@@ -42,10 +45,16 @@ func sumOf(b []byte) string {
 	return hex.EncodeToString(s[:])[:sumLen]
 }
 
-// wholly reports whether the project file rel is jk's alone: a file named for jk.
+// wholly reports whether the project file rel is jk's alone: jk.<ext>, an extension required, in an
+// agent's directory (the path's first segment begins with a dot), as every rule file and hook file
+// jk's wiring writes is. A file at the project's root is never one, nor is jk.toml anywhere: the
+// project's own manifest, a binary named jk, jk-lock.toml and jk-guards.toml are never a list's to
+// delete.
 func wholly(rel string) bool {
 	base := path.Base(rel)
-	return strings.TrimSuffix(base, path.Ext(base)) == Server
+	ext := path.Ext(base)
+	first, _, nested := strings.Cut(rel, "/")
+	return nested && strings.HasPrefix(first, ".") && ext != "" && ext != "." && strings.TrimSuffix(base, ext) == Server && base != "jk.toml"
 }
 
 // BeginWith is the begin marker of form naming files; with none, BeginAt(form).
@@ -179,15 +188,20 @@ func (p *plan) final(root, rel string) ([]byte, bool) {
 // file: a case-insensitive file system's other spelling, a short name). A file wholly jk's goes
 // while its bytes are still the ones jk wrote (its digest), and the empty directories on its path
 // with it; one edited since, or a symlink there, is the project's now, left and named (Result.Left).
-// A shared file is touched only while it holds jk's own entry (sharedHoldsJK: jk's server, jk's
-// hook), and then loses jk's entries by the edits that take them out (jk agents -R's), the file
-// staying unless it is left with nothing (the rule every removal follows); one that holds none of
-// it has nothing of jk's to take out. A shared file that links to a file inside the project is
+// A shared file is touched only while it holds jk's own entry in the shape jk's writers give it
+// (sharedHolds: jk's server, jk's hook); one holding something named jk in another shape is the
+// person's, left and named "edited by hand"; otherwise it loses jk's entries by the edits that
+// take them out (jk agents -R's), the file staying unless it is left with nothing (the rule every
+// removal follows), which so only ever follows taking out what was jk's; one that holds none of it
+// has nothing of jk's to take out. A shared file that links to a file inside the project is
 // edited through the link, as the regeneration edits one. A path already gone is nothing to do.
 // Nothing is taken out from a path that leads outside the project. A file that does not read, or
 // that holds jk's entry but cannot be edited, is an error (r.errs), as for any file of the wiring.
 // An agent this run does not wire is no reason: its files are this form's.
-func (r *Result) retire(root string, old []WiringFile) {
+//
+// next is the run that finishes once the person fixed what stopped it ("build", "run jk agents
+// again"), for the remedy.
+func (r *Result) retire(root string, old []WiringFile, next string) {
 	known := formFiles()
 	for _, e := range old {
 		if slices.Contains(known, e.Path) || sameAsAny(root, e.Path, known) {
@@ -217,13 +231,21 @@ func (r *Result) retire(root string, old []WiringFile) {
 				r.fail(e.Path, err)
 				continue
 			}
-			if !sharedHoldsJK(e.Path, b) {
+			held, err := sharedHolds(e.Path, b)
+			switch {
+			case err != nil:
+				r.fail(e.Path, fmt.Errorf("it may hold jk's entry, which jk cannot take out (%v); take jk's entry out by hand, or take the file out of the files= list in %s's begin marker, then %s", err, GuideFile, next))
+				continue
+			case held == heldByPerson:
+				r.leave(e.Path, "edited by hand")
+				continue
+			case held == heldByNone:
 				continue // nothing of jk's in it: nothing to take out, and the next list names it not
 			}
 			c, err := unwireShared(r.w, root, e.Path)
 			if err != nil {
-				r.fail(e.Path, fmt.Errorf("it holds jk's entry, which jk cannot take out (%s); take jk's entry out by hand, then build",
-					strings.TrimSuffix(err.Error(), "; edit it by hand")))
+				r.fail(e.Path, fmt.Errorf("it holds jk's entry, which jk cannot take out (%s); take jk's entry out by hand, or take the file out of the files= list in %s's begin marker, then %s",
+					strings.TrimSuffix(err.Error(), "; edit it by hand"), GuideFile, next))
 				continue
 			}
 			if c != Unchanged && c != "" {
@@ -260,40 +282,162 @@ func sameAsAny(root, rel string, files []string) bool {
 	})
 }
 
-// sharedHoldsJK reports whether the shared file rel, holding b, holds jk's own entry: what only jk
-// writes, its server under a table an agent keeps servers in, or its hook command; in TOML its
-// [mcp_servers.jk] table. A context's file names holding AGENTS.md, a permission rule, an enabled
-// server's name or an import of AGENTS.md are no proof the file is jk's, and a file of another kind
-// holds no entry of jk's. JSON that does not parse holds it when its text spells jk's server key or
-// hook command.
-func sharedHoldsJK(rel string, b []byte) bool {
+// held is whose a listed shared file's entry named jk is.
+type held int
+
+const (
+	heldByNone   held = iota // no entry named jk, no hook of jk's
+	heldByJK                 // only entries in the shape jk's writers give them
+	heldByPerson             // an entry named jk, or a hook running jk's, in a shape jk never writes
+)
+
+// sharedHolds is whose entries the shared file rel, holding b, has: jk's when what only jk writes
+// is there, in the shape jk's writers give it (jkServer, jkHookEntry); the person's when something
+// named jk is there in another shape (a server named jk with a url and headers is not jk's, and
+// never taken out); none otherwise. A context's file names holding AGENTS.md, a permission rule, an
+// enabled server's name or an import of AGENTS.md are no proof, and a file of any kind but JSON and
+// TOML holds no entry of jk's. A file that does not parse is an error when its text spells jk's
+// server key or hook command: it may hold jk's entry, and jk cannot tell.
+func sharedHolds(rel string, b []byte) (held, error) {
 	switch strings.ToLower(path.Ext(rel)) {
 	case ".toml":
-		return tomlHoldsJK(b)
+		return tomlHolds(b)
 	case ".json", ".jsonc":
 	default:
-		return false
+		return heldByNone, nil
 	}
 	o, err := parseObject(b)
 	if err != nil {
-		return jkServerKey.Match(b) || strings.Contains(string(b), HookPrefix)
+		if jkServerKey.Match(b) || strings.Contains(string(b), HookPrefix) {
+			return heldByNone, err
+		}
+		return heldByNone, nil
+	}
+	h := heldByNone
+	mark := func(jk bool) {
+		switch {
+		case !jk:
+			h = heldByPerson
+		case h == heldByNone:
+			h = heldByJK
+		}
 	}
 	for _, t := range serverTables {
 		if tv, ok := o.vals[t].(*object); ok {
-			if _, ok := tv.get(Server); ok {
-				return true
+			if v, ok := tv.get(Server); ok {
+				mark(jkServer(v))
 			}
 		}
 	}
 	if hooks, ok := o.vals["hooks"].(*object); ok {
-		if pre, ok := hooks.vals["PreToolUse"].([]any); ok && slices.ContainsFunc(pre, holdsJKHook) {
-			return true
+		if pre, ok := hooks.vals["PreToolUse"].([]any); ok {
+			for _, e := range pre {
+				eo, _ := e.(*object)
+				if eo == nil {
+					continue
+				}
+				hs, _ := eo.vals["hooks"].([]any)
+				for _, x := range hs {
+					if ho, ok := x.(*object); ok {
+						if cmd, _ := ho.vals["command"].(string); isJKHook(cmd) {
+							mark(onlyKeys(ho, "type", "command") && ho.vals["type"] == "command" && jkHookCommand.MatchString(cmd))
+						}
+					}
+				}
+			}
 		}
-		if pre, ok := hooks.vals["preToolUse"].([]any); ok && slices.ContainsFunc(pre, func(e any) bool { eo, ok := e.(*object); return ok && copilotJK(eo) }) {
-			return true
+		if pre, ok := hooks.vals["preToolUse"].([]any); ok {
+			for _, e := range pre {
+				if eo, ok := e.(*object); ok && copilotJK(eo) {
+					mark(jkCopilotEntry(eo))
+				}
+			}
 		}
 	}
+	return h, nil
+}
+
+// jkServerKeys are the keys jk's writers put in its server entry, in any agent's file.
+var jkServerKeys = []string{"type", "command", "args", "trust", "enabled", "source", "disabled"}
+
+// jkServer reports whether v, an entry named jk under a servers table, has the shape jk's writers
+// give it: no key but theirs, and jk's arguments, the first mcp (a command as a string, the
+// person's to set, with args; or as an array, the program then mcp).
+func jkServer(v any) bool {
+	o, ok := v.(*object)
+	if !ok || !onlyKeys(o, jkServerKeys...) {
+		return false
+	}
+	switch c := o.vals["command"].(type) {
+	case string:
+		a, ok := o.vals["args"].([]any)
+		return ok && len(a) > 0 && a[0] == "mcp"
+	case []any:
+		_, args := o.vals["args"]
+		return !args && len(c) > 1 && c[1] == "mcp"
+	}
 	return false
+}
+
+// jkHookCommand is the hook command jk writes: jk agent-hook, a host, the programs it turns back.
+var jkHookCommand = regexp.MustCompile(`^jk agent-hook( --host [a-z]+)?( --deny [A-Za-z0-9._+-]+(,[A-Za-z0-9._+-]+)*)?$`)
+
+// jkCopilotEntry reports whether a Copilot CLI preToolUse entry has the shape copilotWire gives it.
+func jkCopilotEntry(eo *object) bool {
+	if !onlyKeys(eo, "type", "bash", "powershell", "command", "matcher", "timeoutSec") {
+		return false
+	}
+	for _, k := range []string{"bash", "powershell", "command"} {
+		if v, ok := eo.vals[k]; ok {
+			if s, ok := v.(string); !ok || !jkHookCommand.MatchString(s) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// onlyKeys reports whether o has no key but keys.
+func onlyKeys(o *object, keys ...string) bool {
+	for _, k := range o.keys {
+		if !slices.Contains(keys, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// tomlHolds is sharedHolds of a TOML file: jk's table [mcp_servers.jk] as jk writes it (command and
+// args, the first mcp, nothing else, no sub-table) is jk's; another table of that name the person's.
+func tomlHolds(b []byte) (held, error) {
+	var doc map[string]any
+	if err := toml.Unmarshal(b, &doc); err != nil {
+		if tomlHoldsJK(b) {
+			return heldByNone, fmt.Errorf("not TOML jk can read (%v)", err)
+		}
+		return heldByNone, nil
+	}
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	v, ok := servers[Server]
+	if !ok {
+		return heldByNone, nil
+	}
+	t, ok := v.(map[string]any)
+	if !ok {
+		return heldByPerson, nil
+	}
+	for k := range t {
+		if k != "command" && k != "args" {
+			return heldByPerson, nil
+		}
+	}
+	if _, ok := t["command"].(string); !ok {
+		return heldByPerson, nil
+	}
+	if a, ok := t["args"].([]any); !ok || len(a) == 0 || a[0] != "mcp" {
+		return heldByPerson, nil
+	}
+	return heldByJK, nil
 }
 
 // leave notes a file the list names that this jk no longer writes and leaves as it is: it is no
@@ -303,14 +447,17 @@ func (r *Result) leave(rel, why string) {
 	r.Notes = append(r.Notes, fmt.Sprintf("Left %s alone: %s; jk no longer writes it", rel, why))
 }
 
-// fail notes a file jk could not take its part out of, as step does a file it could not write.
+// fail notes a file jk could not do what was asked of (take its part out of, write), and keeps the
+// error: the setup is not whole.
 func (r *Result) fail(rel string, err error) {
-	r.Notes = append(r.Notes, fmt.Sprintf("Left %s alone: %v", rel, err))
+	note := fmt.Sprintf("Left %s alone: %v", rel, err)
+	r.Notes = append(r.Notes, note)
+	r.failed = append(r.failed, note)
 	r.errs = append(r.errs, fmt.Errorf("%s: %w", rel, err))
 }
 
 // unwireShared takes jk's entries out of a shared file this jk's wiring no longer writes and that
-// holds jk's entry (sharedHoldsJK), by its kind: JSON (every entry jk's wiring writes into one: its
+// holds jk's entry (sharedHolds), by its kind: JSON (every entry jk's wiring writes into one: its
 // server under any of the tables an agent keeps servers in, its permission rules, its hooks,
 // AGENTS.md in a context's file names), TOML (its [mcp_servers.jk] table). Each edit is read back as
 // any edit of a shared file is.

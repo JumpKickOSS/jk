@@ -139,6 +139,8 @@ type Result struct {
 	// a write failed).
 	Facts []string `json:"-"`
 	errs  []error  // the files left alone, each error naming its file (Regenerate fails on them)
+	// failed is the notes of those files (Failures).
+	failed []string
 	// only, when set, is the files a step may write (Regenerate: those holding jk's entry); a
 	// step for any other is skipped.
 	only map[string]bool
@@ -146,6 +148,10 @@ type Result struct {
 
 // Whole reports whether every file was written as asked: none was left alone.
 func (r Result) Whole() bool { return len(r.errs) == 0 }
+
+// Failures is the notes of the files left alone because jk could not do what was asked of them
+// (a subset of Notes): what the person must act on.
+func (r Result) Failures() []string { return r.failed }
 
 // keep is r's changes of the files written (a commit that stopped).
 func (r *Result) keep(written []string) {
@@ -166,8 +172,7 @@ func (r *Result) step(file string, f func() (Change, error)) {
 	}
 	c, err := f()
 	if err != nil {
-		r.Notes = append(r.Notes, fmt.Sprintf("Left %s alone: %v", file, err))
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", file, err))
+		r.fail(file, err)
 		return
 	}
 	r.add(file, c)
@@ -236,7 +241,7 @@ func Install(root string, o Options) (Result, error) {
 	if err != nil {
 		return r, err
 	}
-	r.retire(root, old)
+	r.retire(root, old, "run jk agents again")
 	begin := BeginWith(release.Form, wiringList(root, p))
 	if !r.Whole() {
 		begin = BeginAt(0)
@@ -248,7 +253,7 @@ func Install(root string, o Options) (Result, error) {
 	if r, err = install(root, writer{plan: p, begin: begin}, o, hosts, nil); err != nil {
 		return r, err
 	}
-	r.retire(root, old)
+	r.retire(root, old, "run jk agents again")
 	written, dirs, err := p.commit(root, installGuard(root))
 	r.Dirs = dirs
 	if err != nil {
@@ -350,7 +355,7 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 	p := &plan{}
 	r, err := install(root, writer{plan: p}, o, hosts, only)
 	if err == nil {
-		r.retire(root, m.Files)
+		r.retire(root, m.Files, "build")
 	}
 	if err != nil || !r.Whole() {
 		return Result{Facts: facts}, errors.Join(append([]error{err}, r.errs...)...)
@@ -361,7 +366,7 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 	if r, err = install(root, writer{plan: p, begin: begin}, o, hosts, only); err != nil {
 		return Result{Facts: facts}, err
 	}
-	r.retire(root, m.Files)
+	r.retire(root, m.Files, "build")
 	if !r.Whole() {
 		return Result{Facts: facts}, errors.Join(r.errs...)
 	}
@@ -517,7 +522,7 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	}
 	// The listed files first, while AGENTS.md still names them: one that cannot be taken out keeps
 	// the section and its list, so the next -R finds it named.
-	r.retire(root, ReadMarker(root).Files)
+	r.retire(root, ReadMarker(root).Files, "run jk agents -R again")
 	if len(r.errs) == 0 {
 		c, err := RemoveGuide(root)
 		if err != nil {
