@@ -503,6 +503,12 @@ func fetch(ctx context.Context, c Config, t Target, v string) error {
 		_ = h.removeAll(tmp)
 		return err
 	}
+	// A release from before forms (no FORM at its archive's root) is never made current (verify
+	// refuses its record): nothing of it is placed, and the refusal says why, not to fetch it again.
+	if !h.exists(tmp + "/" + FormFile) {
+		_ = h.removeAll(tmp)
+		return fmt.Errorf("jk %s predates release forms (its archive has no %s): this jk does not install it", v, FormFile)
+	}
 	if err := writeInstalledIn(h.root, tmp, name, want, sums, sig); err != nil {
 		_ = h.removeAll(tmp)
 		return err

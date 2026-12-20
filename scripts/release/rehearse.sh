@@ -23,7 +23,7 @@
 #   rollback refused (the previous release's installer recorded nothing it unpacked); a home that never used Java updated without
 #   fetching a pack; a package manager's jk (the archive in libexec, linked from a prefix)
 #   installing the candidate into a fresh home at its first command, then following that home's
-#   updates; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
+#   updates (when the previous release carries FORM; else its update to it refused); and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
 #   tampered archive, a LATEST signed by another key, a tampered pack archive, a first use with the
 #   site unreachable.
 #
@@ -657,14 +657,23 @@ ok "a package manager's jk installed $V into a fresh home at its first command, 
 # signed by the key its tag built in when they are the published ones; $V's by the throwaway key).
 upkeys=$pub${PREV_KEYS:+,$PREV_KEYS}
 jkf_up() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASE_KEYS="$upkeys" "$PM/prefix/bin/jk" self update "$@"; }
-jkf_up "$P" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $P through the entry point"; }
-[ "$(jkf --version)" = "jk $P" ] || fail "the entry point does not run the home's jk $P after its update"
-if [ "$PREV_RAW" = 0 ]; then
-  jkf_up "$V" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $V through the entry point"; }
-  [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after its update"
+if ! tar -tzf "$R/$P/jk-$P-linux-amd64.tar.gz" | grep -qx FORM; then
+  # $P predates release forms: $V never installs it, so the home has no other release to follow
+  # until the previous release carries FORM.
+  refused "jk self update $P through the entry point ($P's archive has no FORM)" "predates release forms" -- jkf_up "$P"
+  [ -e "$F/versions/$P" ] && fail "the refused update to $P left versions/$P"
+  [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after the refused update"
+  ok "the home stays on $V; following its updates is rehearsed once the previous release carries FORM"
+else
+  jkf_up "$P" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $P through the entry point"; }
+  [ "$(jkf --version)" = "jk $P" ] || fail "the entry point does not run the home's jk $P after its update"
+  if [ "$PREV_RAW" = 0 ]; then
+    jkf_up "$V" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $V through the entry point"; }
+    [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after its update"
+  fi
+  ok "the entry point runs whatever the home's updates make current"
 fi
 jkf daemon stop >/dev/null 2>&1 || true
-ok "the entry point runs whatever the home's updates make current"
 
 step "refusals: replayed LATEST, tampered SHA256SUMS, tampered archive, another key"
 cp -r "$R/latest" "$S/latest-$V"

@@ -182,6 +182,34 @@ func TestUpdaterCheck(t *testing.T) {
 	}
 }
 
+// A release from before forms (its archive has no FORM), asked for by name, is refused after its
+// download with the reason, and nothing of it is left under versions/.
+func TestInstallRefusesAReleaseWithoutForm(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	site := fakeRelease(t, priv, "1.0.1")
+	name := ArchiveName("1.0.0", runtime.GOOS, runtime.GOARCH)
+	if err := Layout(site, "1.0.0", priv, map[string][]Entry{name: {{Path: "bin/" + exeName("jk"), Data: []byte("jk 1.0.0"), Mode: 0o755}}}, false, time.Unix(900, 0)); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	defer srv.Close()
+	home := t.TempDir()
+	installed(t, home, "1.0.1")
+	v, err := Install(context.Background(), Config{Home: own(t, home), Base: srv.URL, Keys: Keys{pub}, Version: "1.0.0"})
+	if err == nil || !strings.Contains(err.Error(), "predates release forms") {
+		t.Fatalf("Install 1.0.0 (no FORM) = %q, %v", v, err)
+	}
+	ents, _ := os.ReadDir(filepath.Join(home, "versions"))
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "1.0.0") {
+			t.Errorf("versions/%s left behind", e.Name())
+		}
+	}
+	if st := State(home); st.Current != "1.0.1" {
+		t.Errorf("current after the refusal: %+v", st)
+	}
+}
+
 // A refusal holds until a newer release exists.
 func TestRefusalsPrunedByANewerRelease(t *testing.T) {
 	home := t.TempDir()
