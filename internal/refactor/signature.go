@@ -2003,6 +2003,9 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 			x := it.decl
 			if x == "" && it.from >= 0 && it.from < len(t.olds) {
 				x = t.olds[it.from]
+			} else if m := t.old.Modifiers; m != "" && !slices.Contains(strings.Fields(x), m) {
+				// As the declaration now reads (newDecl): every parameter there writes it.
+				x = m + " " + x
 			}
 			texts = append(texts, strings.Join(strings.Fields(x), " "))
 		}
@@ -2127,12 +2130,12 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 // done is the closing line of a kept change: what is left, if anything, and what was not searched.
 // What was not run is said with the proof (testsNotRun).
 func (p *sigPlan) done() string {
-	unsearched := " Not searched: calls by a name built at run time or through apply/bind, files jk does not read."
+	unsearched := " Not searched: calls by a name built at run time or through a value holding the function, files jk does not read."
 	nothing := "Nothing is left: the compiler finds every declaration and call it found before, each edited."
 	if len(p.threaded) > 0 {
 		// A function threaded through may have callers the workspace does not hold (an exported
 		// one's): they must pass the new parameters too.
-		unsearched = " Not searched: callers outside the workspace (of the functions threaded through as well), calls by a name built at run time or through apply/bind, files jk does not read."
+		unsearched = " Not searched: callers outside the workspace (of the functions threaded through as well), calls by a name built at run time or through a value holding the function, files jk does not read."
 		nothing = "Nothing is left in the workspace: the compiler finds every declaration and call it found before, each edited."
 	}
 	var left []string

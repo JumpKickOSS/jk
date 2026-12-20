@@ -362,6 +362,9 @@ func (p *sigPlan) choiceLines() []string {
 	var out []string
 	for _, g := range gs {
 		if !slices.ContainsFunc(g.cs, func(c sigChoice) bool { return c.how != 0 }) {
+			if line := p.statedLine(g.name, g.cs); line != "" {
+				out = append(out, line)
+			}
 			continue
 		}
 		type bucket struct {
@@ -401,7 +404,7 @@ func (p *sigPlan) choiceLines() []string {
 				n = fmt.Sprintf("%s at %d call%s, where %s (below)", b.text, len(b.sites), plural(len(b.sites)), unseenAlts(g.it.alts))
 			case "":
 			default:
-				n = fmt.Sprintf("%s (%s) at %d call%s: %s", b.text, b.how, len(b.sites), plural(len(b.sites)), siteList(b.sites, 4))
+				n = fmt.Sprintf("%s (%s) at %s", b.text, b.how, callsWhere(b.sites, 4))
 			}
 			parts = append(parts, n)
 		}
@@ -458,6 +461,54 @@ func (p *sigPlan) choiceLines() []string {
 		}
 	}
 	return out
+}
+
+// statedLine says, for a new parameter every call of which passes the first value stated (no
+// threading asked), what the calls now pass and where it came from, and that propagate threads
+// the parameter through the functions around them instead, where any could take it: an answer
+// that said only how many calls it changed left agents threading the callers by hand (4 turns on
+// the agent bench's java500, r81). "" for a parameter no call was given a value for.
+func (p *sigPlan) statedLine(name string, cs []sigChoice) string {
+	if p.levels > 0 || len(cs) == 0 {
+		return ""
+	}
+	var fns []string
+	for _, c := range cs {
+		if c.encl != "" && c.fixed == "" && !c.inPlan && !slices.Contains(fns, c.encl) {
+			fns = append(fns, c.encl)
+		}
+	}
+	split := slices.ContainsFunc(cs, func(c sigChoice) bool { return query.TestPath(c.path) }) &&
+		slices.ContainsFunc(cs, func(c sigChoice) bool { return !query.TestPath(c.path) })
+	switch {
+	case len(fns) == 0:
+		return fmt.Sprintf("Passed %s (stated) at %s.", cs[0].text, callsWhere(cs, 2))
+	case split:
+		return fmt.Sprintf("Passed %s (stated) at %s; %s threads %s through the %s around them instead.", cs[0].text, callsWhere(cs, 2), p.form.Propagate(1), name, count(len(fns), "function"))
+	}
+	return fmt.Sprintf("Passed %s (stated) at %d call%s in %s; %s threads %s through %s instead.", cs[0].text, len(cs), plural(len(cs)), count(len(fns), "function"), p.form.Propagate(1), name,
+		map[bool]string{true: "it", false: "them"}[len(fns) == 1])
+}
+
+// callsWhere is how many calls cs are and where, at most max files named: "47 calls: a.ts:3,
+// b.ts:9, 27 more files", or, where some are in tests and some not, each part apart, the tests
+// last (agents grepped the tests for the calls given a value, to pass them another): "20 calls in
+// main sources (a.ts:3, 16 more files) and 27 in tests (test/a.test.ts:21,23, 10 more files)".
+// Tests are told from main sources by path, as usages tells its holders (query.TestPath).
+func callsWhere(cs []sigChoice, max int) string {
+	var mains, tests []sigChoice
+	for _, c := range cs {
+		if query.TestPath(c.path) {
+			tests = append(tests, c)
+		} else {
+			mains = append(mains, c)
+		}
+	}
+	if len(mains) == 0 || len(tests) == 0 {
+		return fmt.Sprintf("%d call%s: %s", len(cs), plural(len(cs)), siteList(cs, max))
+	}
+	half := (max + 1) / 2
+	return fmt.Sprintf("%d call%s in main sources (%s) and %d in tests (%s)", len(mains), plural(len(mains)), siteList(mains, half), len(tests), siteList(tests, half))
 }
 
 // unseenAlts says that a call sees none of an argument's alternatives: "ctx is not in scope",

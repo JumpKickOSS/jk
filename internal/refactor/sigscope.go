@@ -574,8 +574,18 @@ func (o *sigParams) declaredAlready(it *sigItem, k int, params []string) error {
 	if k != it.from {
 		which = append(which, fmt.Sprintf("as parameter %d, where the list puts it %d", it.from+1, k+1))
 	}
-	return refuse("Nothing was edited: %s declares %s already, %s. Say it as declared, or keep it by its name and add the parameter under another.\n%s",
-		o.address, it.d.Name, strings.Join(which, " and "), o.declared())
+	at := slices.IndexFunc(params, func(s string) bool { return strings.TrimSpace(s) == it.spec })
+	if sameType || at < 0 {
+		return refuse("Nothing was edited: %s declares %s already, %s. Say it as declared, or keep it by its name and add the parameter under another.\n%s",
+			o.address, it.d.Name, strings.Join(which, " and "), o.declared())
+	}
+	// Another type (or optionality): what follows "<-" makes the item a new parameter, which the
+	// old one's name refuses. Without it, the item keeps that parameter, its calls' arguments with
+	// it, and retypes it: what an agent asking this wanted, and did by hand after the refusal.
+	_, arg, _ := strings.Cut(it.spec, strings.TrimSpace(sigSpecSep))
+	return refuse("Nothing was edited: %s declares %s already, %s; \"%s %s\" makes it a new parameter. To keep %s, with what calls pass for it, and declare it as `%s`, give the declaration alone.\nTry: %s\n%s",
+		o.address, it.d.Name, strings.Join(which, " and "), strings.TrimSpace(sigSpecSep), strings.TrimSpace(arg),
+		it.d.Name, it.decl, o.try(params, at, it.decl), o.declared())
 }
 
 // isOld reports whether decl names or redeclares one of the old parameters.

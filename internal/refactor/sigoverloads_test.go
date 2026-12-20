@@ -114,7 +114,7 @@ func TestPlanSignatureOverloads(t *testing.T) {
 		summary       string
 		refused       string
 	}{
-		{name: "a new last parameter: final where every parameter is, the documentation link, the lambda, the overload left",
+		{name: "a new last parameter: final where every parameter is (and quoted so), the documentation link, the lambda, the overload left",
 			address: "Store.hold(String,int)", params: []string{"...", `String reason <- why else "auto"`},
 			after: map[string]string{
 				"src/p/Store.java": strings.NewReplacer("{@link #hold(String, int)}", "{@link #hold(String, int, String)}",
@@ -123,7 +123,7 @@ func TestPlanSignatureOverloads(t *testing.T) {
 					"hold(sku, 1);", `hold(sku, 1, "auto");`).Replace(olShelfSrc),
 				"src/p/Desk.java": strings.NewReplacer(`s.hold("a", 2);`, `s.hold("a", 2, why);`, `s.hold("c", 3);`, `s.hold("c", 3, why);`).Replace(olDeskSrc),
 			},
-			summary: "Changed the parameters of Store.hold(String,int) to (final String sku, final int qty, String reason): 2 declarations, 1 documentation link and 3 calls in 3 files."},
+			summary: "Changed the parameters of Store.hold(String,int) to (final String sku, final int qty, final String reason): 2 declarations, 1 documentation link and 3 calls in 3 files."},
 		{name: "a new last parameter in TypeScript's form, read as this language's",
 			address: "Store.hold(String,int)", params: []string{"...", `reason: String <- why else "auto"`},
 			after: map[string]string{

@@ -149,6 +149,11 @@ Utils.build(d, [Utils.build(d, ["in"], undefined)], undefined)
 new Plain().join(", ", "a", "b")
 `,
 			notDone: []string{"src/use.ts:8 used as a value"}},
+		{name: "the bench's other mistake: a kept parameter made optional with an argument: refused with the call that keeps it, retyped",
+			address: "Utils.build", params: []string{"1", "alias: string[] <- [alias]", "opts?: { j?: string } <- 2"},
+			// The Try: is the bench's task above, which keeps opts and makes it optional.
+			refused: "Utils.build declares opts already, as `opts: { j?: string } | undefined`, not `opts?: { j?: string }` and as parameter 2, where the list puts it 3; \"<- 2\" makes it a new parameter. To keep opts, with what calls pass for it, and declare it as `opts?: { j?: string }`, give the declaration alone.\n" +
+				`Try: signature(address="Utils.build", params=["1", "alias: string[] <- [alias]", "opts?: { j?: string }"])`},
 		{name: "remove a parameter", address: "Utils.build", params: []string{"1", "alias"},
 			lib: strings.Replace(sigLib, "    { max }: Driver,\n    opts: { j?: string } | undefined,\n", "    { max }: Driver,\n", 1),
 			use: `import { Utils, Plain } from "./lib"
