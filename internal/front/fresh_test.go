@@ -119,8 +119,9 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 
 	// Inside the budget.
 	go func() {
-		waitFor(t, "the submit", func() bool { return len(jobs.submits()) == 1 })
-		jobs.open(1)
+		if waitUntilOrError(t, "the submit", func() bool { return len(jobs.submits()) == 1 }) {
+			jobs.open(1)
+		}
 	}()
 	v, line := ask(hex, map[string][]string{"a": {"a/A.x", "a/B.x"}})
 	if v.Tier != "exact" || line != "jkd compiled member a for this answer (build #41, "+strings.TrimPrefix(line, "jkd compiled member a for this answer (build #41, ") {
@@ -152,8 +153,9 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	write(t, filepath.Join(root, "a/A.x"), "hex() // broken\n")
 	j.failed[3] = true
 	go func() {
-		waitFor(t, "the third submit", func() bool { return len(jobs.submits()) == 3 })
-		jobs.open(3)
+		if waitUntilOrError(t, "the third submit", func() bool { return len(jobs.submits()) == 3 }) {
+			jobs.open(3)
+		}
 	}()
 	v, line = ask(hex, map[string][]string{"a": {"a/A.x"}})
 	if v.Tier != "mixed" || !strings.Contains(line, "the compile failed") || !strings.Contains(line, "cannot find symbol: hexOf") {
@@ -165,8 +167,9 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 
 	// A test source: its tests compiled, none run.
 	go func() {
-		waitFor(t, "the fourth submit", func() bool { return len(jobs.submits()) == 4 })
-		jobs.open(4)
+		if waitUntilOrError(t, "the fourth submit", func() bool { return len(jobs.submits()) == 4 }) {
+			jobs.open(4)
+		}
 	}()
 	if _, line = ask(graphask.Ask{Files: []string{filepath.Join(root, "a/src/test/AT.x")}}, map[string][]string{"a": {"a/A.x", "a/src/test/AT.x"}}); !strings.Contains(line, "build #44") {
 		t.Errorf("a test source: %q", line)

@@ -80,10 +80,11 @@ func openStream(t *testing.T, ts *httptest.Server, path string, hdr map[string]s
 	return s
 }
 
-// next returns the next event frame (skipping comments unless wantComment), or fails after d.
-func (s *sseReader) next(t *testing.T, d time.Duration) frame {
+// next returns the next event frame, skipping comments; the test fails if none comes before
+// hungAfter.
+func (s *sseReader) next(t *testing.T) frame {
 	t.Helper()
-	timer := time.NewTimer(d)
+	timer := time.NewTimer(hungAfter)
 	defer timer.Stop()
 	for {
 		select {
@@ -96,16 +97,16 @@ func (s *sseReader) next(t *testing.T, d time.Duration) frame {
 			}
 			return f
 		case <-timer.C:
-			t.Fatal("no frame in time")
+			t.Fatal(hung("frame"))
 		}
 	}
 }
 
 // ended waits for the stream to end.
-func (s *sseReader) ended(t *testing.T, d time.Duration) []frame {
+func (s *sseReader) ended(t *testing.T) []frame {
 	t.Helper()
 	var rest []frame
-	timer := time.NewTimer(d)
+	timer := time.NewTimer(hungAfter)
 	defer timer.Stop()
 	for {
 		select {
@@ -115,7 +116,7 @@ func (s *sseReader) ended(t *testing.T, d time.Duration) []frame {
 			}
 			rest = append(rest, f)
 		case <-timer.C:
-			t.Fatal("stream did not end")
+			t.Fatal(hung("end of the stream"))
 		}
 	}
 }
@@ -131,8 +132,8 @@ func TestJobStream(t *testing.T) {
 	if st.resp.Header.Get("X-Accel-Buffering") != "no" || !strings.Contains(st.resp.Header.Get("Cache-Control"), "no-store") {
 		t.Fatalf("proxy headers %v", st.resp.Header)
 	}
-	a := st.next(t, 2*time.Second)
-	b := st.next(t, 2*time.Second)
+	a := st.next(t)
+	b := st.next(t)
 	if a.id != "1" || a.event != "job-started" || b.id != "2" || b.event != "member-started" {
 		t.Fatalf("frames %+v %+v", a, b)
 	}
@@ -142,14 +143,14 @@ func TestJobStream(t *testing.T) {
 	}
 	// Live: appended after the reader attached.
 	f.emit(5, "step-finished", map[string]any{"member": ".", "step": "compile", "status": "succeeded", "durationMs": 12})
-	if c := st.next(t, 2*time.Second); c.id != "3" || c.event != "step-finished" {
+	if c := st.next(t); c.id != "3" || c.event != "step-finished" {
 		t.Fatalf("live frame %+v", c)
 	}
 	f.emit(5, "job-finished", map[string]any{"outcome": map[string]any{"job": 5, "status": "succeeded"}})
-	if d := st.next(t, 2*time.Second); d.id != "4" || d.event != "job-finished" {
+	if d := st.next(t); d.id != "4" || d.event != "job-finished" {
 		t.Fatalf("final frame %+v", d)
 	}
-	st.ended(t, 2*time.Second) // the stream ends after the job's last event
+	st.ended(t) // the stream ends after the job's last event
 }
 
 func TestJobStreamReplay(t *testing.T) {
@@ -172,7 +173,7 @@ func TestJobStreamReplay(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			st := openStream(t, ts, c.path, c.hdr)
-			if got := st.next(t, 2*time.Second); got.id != c.first {
+			if got := st.next(t); got.id != c.first {
 				t.Fatalf("first id %q, want %q", got.id, c.first)
 			}
 		})
@@ -196,10 +197,10 @@ func TestJobStreamSettledAnd404(t *testing.T) {
 	}
 	// One that does not reads the rest, then the stream ends.
 	st := openStream(t, ts, "/api/jobs/2/events", map[string]string{"Last-Event-ID": "1"})
-	if got := st.next(t, 2*time.Second); got.event != "job-finished" {
+	if got := st.next(t); got.event != "job-finished" {
 		t.Fatalf("%+v", got)
 	}
-	st.ended(t, 2*time.Second)
+	st.ended(t)
 	resp = req(t, ts, "GET", "/api/jobs/404/events", "", nil)
 	readAll(t, resp)
 	if resp.StatusCode != 404 {
@@ -217,7 +218,7 @@ func TestHeartbeat(t *testing.T) {
 	f.emit(1, "job-started", nil)
 	for _, path := range []string{"/api/jobs/1/events?lastEventId=1", "/api/events"} {
 		st := openStream(t, ts, path, nil)
-		deadline := time.After(3 * time.Second)
+		deadline := time.After(hungAfter)
 		for beats := 0; beats < 2; {
 			select {
 			case fr := <-st.frames:
@@ -225,7 +226,7 @@ func TestHeartbeat(t *testing.T) {
 					beats++
 				}
 			case <-deadline:
-				t.Fatalf("%s: no heartbeats", path)
+				t.Fatalf("%s: %s", path, hung("second heartbeat"))
 			}
 		}
 	}
@@ -234,7 +235,7 @@ func TestHeartbeat(t *testing.T) {
 func TestDashboardStreamPresenceAndPublish(t *testing.T) {
 	s, ts, f := testServer(t, nil)
 	st := openStream(t, ts, "/api/events", nil)
-	p := st.next(t, 2*time.Second)
+	p := st.next(t)
 	if p.event != "presence" || p.id != "" {
 		t.Fatalf("first frame %+v", p)
 	}
@@ -245,9 +246,9 @@ func TestDashboardStreamPresenceAndPublish(t *testing.T) {
 	if err := json.Unmarshal([]byte(p.data), &pres); err != nil || pres.Stream == "" || pres.Every <= 0 {
 		t.Fatalf("presence %s", p.data)
 	}
-	waitFor(t, func() bool { return s.Watching() })
+	waitUntil(t, "watching dashboard stream", s.Watching)
 	id := s.Publish("job-started", json.RawMessage(`{"job":1,"seq":1,"type":"job-started"}`))
-	got := st.next(t, 2*time.Second)
+	got := st.next(t)
 	if got.event != "job-started" || got.id != fmt.Sprint(id) {
 		t.Fatalf("published frame %+v (id %d)", got, id)
 	}
@@ -271,14 +272,14 @@ func TestDashboardStreamPresenceAndPublish(t *testing.T) {
 	if !s.DeliverTo(pres.Stream, "notify", json.RawMessage(`{"id":"d1"}`)) {
 		t.Fatal("DeliverTo an open stream")
 	}
-	if n := st.next(t, 2*time.Second); n.event != "notify" || n.id != "" {
+	if n := st.next(t); n.event != "notify" || n.id != "" {
 		t.Fatalf("delivered frame %+v", n)
 	}
 	if s.DeliverTo("gone", "notify", nil) {
 		t.Fatal("DeliverTo an unknown stream")
 	}
 	st.cancel()
-	waitFor(t, func() bool {
+	waitUntil(t, "close note of the stream", func() bool {
 		for _, n := range f.notes() {
 			if n == "close:"+pres.Stream {
 				return true
@@ -309,10 +310,10 @@ func TestDashboardReplayWithLastEventID(t *testing.T) {
 
 	// A reconnect inside the ring replays what it missed, no snapshot.
 	st := openStream(t, ts, "/api/events", map[string]string{"Last-Event-ID": fmt.Sprint(first)})
-	if p := st.next(t, 2*time.Second); p.event != "presence" {
+	if p := st.next(t); p.event != "presence" {
 		t.Fatalf("%+v", p)
 	}
-	a, b := st.next(t, 2*time.Second), st.next(t, 2*time.Second)
+	a, b := st.next(t), st.next(t)
 	if a.id != fmt.Sprint(first+1) || a.event != "step-started" || b.id != fmt.Sprint(first+2) || b.event != "job-finished" {
 		t.Fatalf("replay %+v %+v", a, b)
 	}
@@ -322,8 +323,8 @@ func TestDashboardReplayWithLastEventID(t *testing.T) {
 	// A first connect, or an id from another process, gets the snapshot instead.
 	for _, hdr := range []map[string]string{nil, {"Last-Event-ID": "5"}, {"Last-Event-ID": fmt.Sprint(first + 100)}} {
 		st := openStream(t, ts, "/api/events", hdr)
-		st.next(t, 2*time.Second) // presence
-		if got := st.next(t, 2*time.Second); got.event != "job-started" || got.id != "" || !strings.Contains(got.data, `"job":8`) {
+		st.next(t) // presence
+		if got := st.next(t); got.event != "job-started" || got.id != "" || !strings.Contains(got.data, `"job":8`) {
 			t.Fatalf("snapshot frame %+v", got)
 		}
 	}
@@ -332,8 +333,8 @@ func TestDashboardReplayWithLastEventID(t *testing.T) {
 	}
 	// The query spelling works too.
 	st = openStream(t, ts, fmt.Sprintf("/api/events?lastEventId=%d", first+1), nil)
-	st.next(t, 2*time.Second)
-	if got := st.next(t, 2*time.Second); got.event != "job-finished" {
+	st.next(t)
+	if got := st.next(t); got.event != "job-finished" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -353,11 +354,11 @@ func TestSlowConsumerNeverBlocksPublish(t *testing.T) {
 	}
 	defer conn.Close()
 	fmt.Fprintf(conn, "GET /api/events HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n\r\n", ts.Listener.Addr(), testToken)
-	waitFor(t, func() bool { return s.hub.Subscribers() == 1 })
+	waitUntil(t, "subscriber for the stalled reader", func() bool { return s.hub.Subscribers() == 1 })
 
 	fast := openStream(t, ts, "/api/events", nil)
-	fast.next(t, 2*time.Second) // presence
-	waitFor(t, func() bool { return s.hub.Subscribers() == 2 })
+	fast.next(t) // presence
+	waitUntil(t, "second subscriber", func() bool { return s.hub.Subscribers() == 2 })
 
 	var got sync.WaitGroup
 	got.Add(1)
@@ -379,25 +380,21 @@ func TestSlowConsumerNeverBlocksPublish(t *testing.T) {
 		s.Publish("output", line)
 	}
 	s.Publish("job-finished", json.RawMessage(`{}`))
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > quick {
 		t.Fatalf("publishing 3000 frames took %v with a stalled reader", d)
 	}
 	done := make(chan struct{})
 	go func() { got.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the reading stream did not get its frames")
-	}
+	waitRecv(t, done, "job-finished on the reading stream")
 	if received == 0 {
 		t.Fatal("the reading stream got no output frames")
 	}
 	// Once the socket buffers are full, the stalled stream's next write blocks and its deadline
 	// ends it, freeing its slot. Keep frames flowing until then.
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(hungAfter)
 	for s.hub.Subscribers() > 1 {
 		if time.Now().After(deadline) {
-			t.Fatal("the stalled stream was never ended")
+			t.Fatal(hung("end of the stalled stream"))
 		}
 		for i := 0; i < 50; i++ {
 			s.Publish("output", line)
@@ -434,15 +431,15 @@ func TestGracefulShutdownWithOpenStreams(t *testing.T) {
 	job := open("/api/jobs/1/events")
 	defer dash.Body.Close()
 	defer job.Body.Close()
-	waitFor(t, func() bool { return s.Watching() })
+	waitUntil(t, "watching dashboard stream", s.Watching)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	start := time.Now()
 	if err := s.Shutdown(ctx); err != nil {
-		t.Fatalf("shutdown: %v", err)
+		t.Fatalf("shutdown: %v%s", err, loadNote())
 	}
-	if d := time.Since(start); d > 3*time.Second {
+	if d := time.Since(start); d > quick {
 		t.Fatalf("shutdown waited %v on open streams", d)
 	}
 	for _, resp := range []*http.Response{dash, job} {
@@ -514,16 +511,5 @@ func TestMount(t *testing.T) {
 			}()
 			s.Mount(bad, echoHandler{})
 		}()
-	}
-}
-
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatal("condition not met in time")
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }

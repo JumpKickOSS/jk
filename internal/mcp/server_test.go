@@ -109,7 +109,7 @@ func newHarness() *harness {
 			if c.Flag("url") {
 				q = mcp.Elicitation{Message: "Open it", URL: "http://localhost/d/1", ElicitationID: "d1"}
 			}
-			wait := 5 * time.Second
+			wait := hungAfter
 			if n, ok := c.Int("wait_ms"); ok {
 				wait = time.Duration(n) * time.Millisecond
 			}
@@ -289,7 +289,7 @@ func TestProgressAndCancelByRequestID(t *testing.T) {
 		<-h.started
 		var last float64 = -1
 		for range 3 {
-			n := c.NextNote(t, "notifications/progress", 5*time.Second)
+			n := c.NextNote(t, "notifications/progress", hungAfter)
 			if n.Params["progressToken"] != "tok-1" {
 				t.Fatalf("token %v", n.Params["progressToken"])
 			}
@@ -323,7 +323,7 @@ func TestCancelByProgressTokenAndWithoutHook(t *testing.T) {
 		// A numeric token goes back as a number.
 		p = c.GoTool("slow", nil, 5)
 		<-h.started
-		n := c.NextNote(t, "notifications/progress", 5*time.Second)
+		n := c.NextNote(t, "notifications/progress", hungAfter)
 		if _, isNum := n.Params["progressToken"].(float64); !isNum {
 			t.Errorf("numeric token came back as %T", n.Params["progressToken"])
 		}
@@ -368,7 +368,7 @@ func TestElicitation(t *testing.T) {
 		if r := c.Tool("ask", map[string]any{"wait_ms": 50}); !strings.HasPrefix(r.Text, fmt.Sprintf("outcome=%d", mcp.ElicitTimedOut)) {
 			t.Fatalf("timeout: %q", r.Text)
 		}
-		n := c.NextNote(t, "notifications/cancelled", 5*time.Second)
+		n := c.NextNote(t, "notifications/cancelled", hungAfter)
 		if n.Params["reason"] != "timed out" || !strings.HasPrefix(fmt.Sprint(n.Params["requestId"]), "jk-") {
 			t.Errorf("withdraw: %s", n.Raw)
 		}

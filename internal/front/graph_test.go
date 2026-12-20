@@ -81,8 +81,8 @@ func TestGraphAnswersWithoutWaitingForTheExactPass(t *testing.T) {
 			t.Fatal(a.err)
 		}
 		u = a.u
-	case <-time.After(2 * time.Minute):
-		t.Fatal("the first question did not answer while the exact pass was held: it waits for the pass")
+	case <-time.After(hungAfter):
+		t.Fatal(hung("answer to the first question while the exact pass was held: it waits for the pass"))
 	}
 	if u.Tier != "syntactic" || len(u.Passes) != 1 || !u.Passes[0].First || u.Complete {
 		t.Errorf("first answer: tier %q passes %+v complete %v", u.Tier, u.Passes, u.Complete)

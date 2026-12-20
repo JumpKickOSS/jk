@@ -434,22 +434,22 @@ func TestBuildDetachTimeoutAndResume(t *testing.T) {
 func TestBuildProgressAndCancel(t *testing.T) {
 	both(t, func(t *testing.T, tr string) {
 		r := newRig(t)
+		// Seconds at their length: the call's own wait (240 s) must outlast the steps below on any
+		// load, so that what ends it is the client's cancel.
+		r.b.Timing.Second = time.Second
 		r.jobs.hold = true
 		c, _ := r.client(t, tr, nil)
 		p := c.GoTool("build", map[string]any{"dir": r.dir, "goal": "g"}, "tok")
 		// Wait for the job, then make it report a step.
-		deadline := time.Now().Add(5 * time.Second)
-		for len(r.jobs.Live()) == 0 && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
+		waitUntil(t, "live build job", func() bool { return len(r.jobs.Live()) > 0 })
 		r.jobs.setProgress(42, JobProgress{Kind: "test", Step: "api: compile", Percent: 45})
-		n := c.NextNote(t, "notifications/progress", 5*time.Second)
+		n := c.NextNote(t, "notifications/progress", hungAfter)
 		if n.Params["message"] != "api: compile · 45%" || n.Params["total"] != float64(100) || n.Params["progressToken"] != "tok" {
 			t.Fatalf("progress: %s", n.Raw)
 		}
 		r.jobs.setProgress(42, JobProgress{Kind: "test", Held: true, HeldMs: 3000, NeedBytes: 2 << 30, FreeBytes: 512 << 20, Percent: 45})
 		for {
-			n = c.NextNote(t, "notifications/progress", 5*time.Second)
+			n = c.NextNote(t, "notifications/progress", hungAfter)
 			if strings.HasPrefix(n.Params["message"].(string), waiting) {
 				break
 			}
@@ -459,7 +459,7 @@ func TestBuildProgressAndCancel(t *testing.T) {
 		}
 		r.jobs.setProgress(42, JobProgress{Kind: "test", TotalHeldMs: 3000, Percent: 50})
 		for {
-			n = c.NextNote(t, "notifications/progress", 5*time.Second)
+			n = c.NextNote(t, "notifications/progress", hungAfter)
 			if strings.HasPrefix(n.Params["message"].(string), "Resumed") {
 				break
 			}
@@ -1479,7 +1479,7 @@ func TestToolchainUninstallByLink(t *testing.T) {
 		if res := c.Tool("toolchain", uninstall); res.IsError || res.Text != "toolchain uninstall" {
 			t.Fatalf("%+v", res)
 		}
-		n := c.NextNote(t, "notifications/elicitation/complete", 5*time.Second)
+		n := c.NextNote(t, "notifications/elicitation/complete", hungAfter)
 		if !strings.HasPrefix(fmt.Sprint(n.Params["elicitationId"]), "d") {
 			t.Errorf("complete: %s", n.Raw)
 		}

@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func readAll(t *testing.T, resp *http.Response) string {
@@ -73,7 +72,7 @@ func TestQueryTokenOpensEventStreamsOnly(t *testing.T) {
 	f.emit(3, "job-started", nil)
 	f.emit(3, "job-finished", map[string]any{"outcome": map[string]any{"job": 3, "status": "succeeded"}})
 	for _, path := range []string{"/api/events", "/api/jobs/3/events"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 		r, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+path+"?access_token="+testToken, nil)
 		resp, err := ts.Client().Do(r)
 		if err != nil {

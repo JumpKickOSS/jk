@@ -333,7 +333,7 @@ func TestHTTPEventStreamCarriesListChanged(t *testing.T) {
 		got <- string(buf[:n])
 	}()
 	// The stream registers before its headers go out; give the notify a moment.
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(hungAfter)
 	for {
 		s.NotifyToolsChanged()
 		select {
@@ -343,7 +343,7 @@ func TestHTTPEventStreamCarriesListChanged(t *testing.T) {
 			}
 			return
 		case <-deadline:
-			t.Fatal("no list_changed on the stream")
+			t.Fatal(hung("list_changed on the stream"))
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
@@ -370,10 +370,7 @@ func TestHTTPSessionAnnouncesItsWorkspaceOnce(t *testing.T) {
 	free.Initialize(nil)
 	free.Tool("echo", map[string]any{"dir": "b"})
 	free.Tool("echo", map[string]any{"dir": "b/sub"})
-	deadline := time.Now().Add(5 * time.Second)
-	for len(got()) < 2 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitUntil(t, "second workspace announcement", func() bool { return len(got()) >= 2 })
 	time.Sleep(50 * time.Millisecond)
 	if g := got(); len(g) != 2 || !slices.Contains(g, "/abs/proj") || !slices.Contains(g, "/abs/b") {
 		t.Errorf("workspaces announced: %v, want /abs/proj and /abs/b once each", g)

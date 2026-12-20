@@ -137,12 +137,12 @@ func TestTestsCompileDuringTheFirstIndex(t *testing.T) {
 		t.Errorf("note %q", v.Note)
 	}
 	// Its build waits for the view, which adopted it with the member only the view knew of.
-	waitFor(t, "the early build", func() bool { return len(jobs.submits()) == 1 })
+	waitUntil(t, "the early build", func() bool { return len(jobs.submits()) == 1 })
 	if s := jobs.submits()[0]; !slices.Equal(s.Members, []string{"m", "n"}) || !slices.Equal(s.SkipKinds, []string{"java:test"}) || s.Workers != testCompileWorkers {
 		t.Errorf("the early build: %+v", s)
 	}
 	jobs.settle(1)
-	waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs[src.root].ended.IsZero() })
+	waitUntil(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs[src.root].ended.IsZero() })
 	if !tc.noBuild(src.root, "m/src/test/AT.java") {
 		t.Errorf("the passing run does not hold the view's files")
 	}
@@ -186,13 +186,13 @@ func TestTestsCompileEarlyQuestionMembersFirst(t *testing.T) {
 				t.Fatalf("the compile did not start during the index; log:\n%s", log.String())
 			}
 			for i, want := range [][]string{{"m"}, {"m", "n"}} {
-				waitFor(t, "a build", func() bool { return len(jobs.submits()) == i+1 })
+				waitUntil(t, "a build", func() bool { return len(jobs.submits()) == i+1 })
 				if got := jobs.submits()[i].Members; !slices.Equal(got, want) {
 					t.Errorf("build %d: members %v, want %v", i+1, got, want)
 				}
 				jobs.settle(int64(i + 1))
 			}
-			waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs[src.root].ended.IsZero() })
+			waitUntil(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs[src.root].ended.IsZero() })
 			if n := len(jobs.submits()); n != 2 {
 				t.Errorf("%d builds, want 2", n)
 			}
@@ -218,7 +218,7 @@ func TestTestsCompileEarlyDropped(t *testing.T) {
 	if strings.Contains(v.Note, "compil") {
 		t.Errorf("note %q", v.Note)
 	}
-	waitFor(t, "the dropped run's end", func() bool {
+	waitUntil(t, "the dropped run's end", func() bool {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()
 		return tc.runs[src.root].job == 0
@@ -253,7 +253,7 @@ func TestTestsCompileEarlyWaitsForTheAnswer(t *testing.T) {
 		t.Fatalf("another workspace's answer released it: %d builds", n)
 	}
 	tc.release("/ws")
-	waitFor(t, "the build after the answer", func() bool { return len(jobs.submits()) == 1 })
+	waitUntil(t, "the build after the answer", func() bool { return len(jobs.submits()) == 1 })
 	if s := jobs.submits()[0]; !slices.Equal(s.Members, []string{"m"}) || !slices.Equal(s.SkipKinds, []string{"java:test"}) {
 		t.Errorf("its build: %+v", s)
 	}
@@ -276,7 +276,7 @@ func TestTestsCompileEarlyReleasedByTheView(t *testing.T) {
 		t.Fatalf("%d builds submitted before the question was answered", n)
 	}
 	answered()
-	waitFor(t, "the early build", func() bool { return len(jobs.submits()) == 1 })
+	waitUntil(t, "the early build", func() bool { return len(jobs.submits()) == 1 })
 	tc.mu.Lock()
 	defer tc.mu.Unlock()
 	if r := tc.runs[src.root]; r == nil || r.held || !strings.Contains(log.String(), "released: the first index answered") {

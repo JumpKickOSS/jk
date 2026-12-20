@@ -53,16 +53,6 @@ func (f *fakeJobs) Live() []tools.JobRow {
 }
 func (f *fakeJobs) settle(id int64) { f.mu.Lock(); delete(f.live, id); f.mu.Unlock() }
 
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
-		if cond() {
-			return
-		}
-	}
-	t.Fatalf("timed out waiting for %s", what)
-}
-
 // The background compile starts once jkd is idle, yields to any other job (cancelled at once),
 // starts again when jkd is idle again, and asks for the test stage skipped.
 func TestTestCompilesYield(t *testing.T) {
@@ -81,7 +71,7 @@ func TestTestCompilesYield(t *testing.T) {
 		t.Fatalf("it started while a build ran: %d submits", n)
 	}
 	jobs.settle(user)
-	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 2 })
+	waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 2 })
 	if s := jobs.submitted[1]; s.Kind != "build" || len(s.Members) != 1 || s.Members[0] != "impl" || len(s.SkipKinds) != 1 || s.SkipKinds[0] != "x:test" || s.Workers != testCompileWorkers ||
 		!maps.Equal(s.Env, asker) { // the graph's environment (its last asker's), as the fresh compile
 		t.Errorf("its job: %+v", s)
@@ -91,15 +81,15 @@ func TestTestCompilesYield(t *testing.T) {
 	}
 	// A build arrives: the background compile is cancelled, then started again once idle.
 	user2, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "build"})
-	waitFor(t, "the cancel", func() bool {
+	waitUntil(t, "the cancel", func() bool {
 		jobs.mu.Lock()
 		defer jobs.mu.Unlock()
 		return len(jobs.cancelled) == 1 && jobs.cancelled[0] == 2
 	})
 	jobs.settle(user2)
-	waitFor(t, "the restart", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 4 })
+	waitUntil(t, "the restart", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 4 })
 	jobs.settle(4)
-	waitFor(t, "the end", func() bool {
+	waitUntil(t, "the end", func() bool {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()
 		return !tc.runs["/ws"].ended.IsZero()
@@ -127,9 +117,9 @@ func TestTestCompilesStopForFilesNoBuildCompiles(t *testing.T) {
 	tc := newTestCompiles(jobs, passingJournal{}, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	tc.poll, tc.idleFor = time.Millisecond, time.Millisecond
 	tc.ensure("/ws", map[string][]string{"a": {"a/T.x", "a/package-info.x"}, "b": {"b/T.x"}}, nil)
-	waitFor(t, "the compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	waitUntil(t, "the compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	jobs.settle(1)
-	waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
+	waitUntil(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
 	if line := tc.ensure("/ws", map[string][]string{"a": {"a/package-info.x"}}, nil); line != "" {
 		t.Errorf("a file no build compiles: %q", line)
 	}
@@ -162,9 +152,9 @@ func TestBackgroundCompileIsNotTheAgentsBuild(t *testing.T) {
 	tc := newTestCompiles(jobs, nil, func() []string { return []string{"x:test"} }, slog.New(slog.DiscardHandler))
 	tc.poll, tc.idleFor = time.Millisecond, 5*time.Millisecond
 	tc.ensure("/ws", map[string][]string{"impl": {"impl/src/test/A.x"}}, nil)
-	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	pub, _ := jobs.Submit(context.Background(), tools.JobSpec{Kind: "publish", Publish: &tools.PublishSpec{}})
-	waitFor(t, "the background compile to yield", func() bool {
+	waitUntil(t, "the background compile to yield", func() bool {
 		jobs.mu.Lock()
 		defer jobs.mu.Unlock()
 		return len(jobs.cancelled) == 1
@@ -183,7 +173,7 @@ func TestBackgroundCompileIsNotTheAgentsBuild(t *testing.T) {
 		t.Errorf("the background compile started again beside the publish: %d submits", n)
 	}
 	jobs.settle(pub)
-	waitFor(t, "the restart after the publish", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 3 })
+	waitUntil(t, "the restart after the publish", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 3 })
 }
 
 // The members the question that started the compile touches are built first, in a build of
@@ -202,7 +192,7 @@ func TestTestCompilesQuestionMembersFirst(t *testing.T) {
 		tc.poll, tc.idleFor = time.Millisecond, 2*time.Millisecond
 		tc.ensure("/ws", map[string][]string{"a": {"a/T.x"}, "b": {"b/T.x"}, "c": {"c/T.x"}}, c.touched)
 		for i, want := range c.want {
-			waitFor(t, "a build", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == i+1 })
+			waitUntil(t, "a build", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == i+1 })
 			jobs.mu.Lock()
 			got := jobs.submitted[i]
 			jobs.mu.Unlock()
@@ -235,7 +225,7 @@ func TestTestCompilesUnplannedMembers(t *testing.T) {
 	if !strings.Contains(line, "started compiling 2 members no build here compiled yet and the tests of 1 more") || !strings.Contains(line, "4 files") {
 		t.Errorf("first line: %s", line)
 	}
-	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	if s := jobs.submitted[0]; !slices.Equal(s.Members, []string{"ext", "impl", "more"}) || !slices.Equal(s.SkipKinds, []string{"x:test"}) {
 		t.Errorf("its job: %+v", s)
 	}
@@ -243,7 +233,7 @@ func TestTestCompilesUnplannedMembers(t *testing.T) {
 		t.Errorf("while it runs: %s", line)
 	}
 	jobs.settle(1)
-	waitFor(t, "the end", func() bool {
+	waitUntil(t, "the end", func() bool {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()
 		return !tc.runs["/ws"].ended.IsZero()
@@ -266,9 +256,9 @@ func TestTestCompilesFailedOver(t *testing.T) {
 	if line := tc.failedOver("/ws", map[string][]string{"gwt": {"gwt/src/E.x"}}); line != "" {
 		t.Errorf("before it ended: %s", line)
 	}
-	waitFor(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
+	waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 1 })
 	jobs.settle(1)
-	waitFor(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
+	waitUntil(t, "the end", func() bool { tc.mu.Lock(); defer tc.mu.Unlock(); return !tc.runs["/ws"].ended.IsZero() })
 	if line := tc.failedOver("/ws", map[string][]string{"gwt": {"gwt/src/E.x"}}); !strings.Contains(line, "background compile of gwt did not pass (job 1 settled)") {
 		t.Errorf("after it failed: %s", line)
 	}

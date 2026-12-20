@@ -33,15 +33,15 @@ func TestRefreshAfterABuildWaitsForTheNextJob(t *testing.T) {
 		if at.Sub(ended) < quietFor-10*time.Millisecond {
 			t.Errorf("the refresh started %v after the job ended, before %v of quiet", at.Sub(ended), quietFor)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the refresh never started after the job ended")
+	case <-time.After(hungAfter):
+		t.Fatal(hung("refresh after the job ended"))
 	}
 	// Another workspace's jobs do not hold it.
 	other := t.TempDir()
 	a.jobStarted(other)
 	start := time.Now()
 	a.quietBefore(context.Background(), root)
-	if time.Since(start) > time.Second {
+	if time.Since(start) > quick {
 		t.Error("a job in another workspace held the refresh")
 	}
 }
