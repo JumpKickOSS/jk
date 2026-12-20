@@ -5,6 +5,7 @@ package release
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -297,9 +298,7 @@ func TestPrepareInstallChecksAgainAfterMaking(t *testing.T) {
 // A home that cannot be read or made is no refusal (the entry point has no home and runs as
 // itself); a home failing a check is one.
 func TestHomeErrorsAreNotRefusals(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads and makes anything")
-	}
+	ro := readOnlyDir(t)
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file")
 	_ = os.WriteFile(file, nil, 0o644)
@@ -318,7 +317,7 @@ func TestHomeErrorsAreNotRefusals(t *testing.T) {
 		do      func() error
 		refusal bool
 	}{
-		{"a home under / (permission)", func() error { _, err := PrepareInstall("/.jk-entry-test"); return err }, false},
+		{"a home under a directory this user cannot write", func() error { _, err := PrepareInstall(filepath.Join(ro, ".jk")); return err }, false},
 		{"a home under a file", func() error { _, err := PrepareInstall(filepath.Join(file, ".jk")); return err }, false},
 		{"Runnable of a home under a file", func() error { _, err := Runnable(filepath.Join(file, ".jk")); return err }, false},
 		{"an unreadable home's parent", func() error { _, err := PrepareInstall(filepath.Join(locked, ".jk")); return err }, false},
@@ -330,4 +329,27 @@ func TestHomeErrorsAreNotRefusals(t *testing.T) {
 			t.Errorf("%s: %v, a refusal: %v; want one: %v", tc.name, err, IsHomeRefusal(err), tc.refusal)
 		}
 	}
+}
+
+// readOnlyDir is a directory in the test's temporary directory that this user cannot write (mode
+// 0555); the test is skipped where modes are not enforced (root, or a sandbox that lets a probe
+// file be made there).
+func readOnlyDir(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("Unix permissions, as a user")
+	}
+	ro := filepath.Join(t.TempDir(), "read-only")
+	if err := os.Mkdir(ro, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ro, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+	if f, err := os.Create(filepath.Join(ro, "probe")); err == nil {
+		f.Close()
+		t.Skip("modes are not enforced here: a file was made in a directory of mode 0555")
+	}
+	return ro
 }

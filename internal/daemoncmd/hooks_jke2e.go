@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // A test release (build tag jke2e) reads its update interval from JKD_UPDATE_EVERY, and runs only
@@ -33,9 +35,16 @@ func e2eRefusal() string {
 	if root == "" || !filepath.IsAbs(root) {
 		return "JK_E2E_TMP does not name the test's temporary directory"
 	}
+	// Compared by their real paths: a home a jk names by its real path (an entry point's, a link
+	// resolved, a Windows 8.3 short name spelled long) is under the directory the harness spelled
+	// another way, and one whose links lead out of it is not.
+	realRoot := osfile.RealPath(root)
 	under := func(p string) bool {
-		rel, err := filepath.Rel(root, p)
-		return err == nil && filepath.IsAbs(p) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+		if !filepath.IsAbs(p) {
+			return false
+		}
+		rel, err := filepath.Rel(realRoot, osfile.RealPath(p))
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 	}
 	if h := os.Getenv("JK_HOME"); !under(h) {
 		return fmt.Sprintf("JK_HOME=%q is not under %s", h, root)

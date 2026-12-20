@@ -408,13 +408,12 @@ func TestSelfStatusOfARefusedHome(t *testing.T) {
 	}
 }
 
-// A home that cannot be read or made is no refusal: the entry point runs as itself. With CI (or
+// A home that cannot be read or made (HOME a directory this user cannot write, as / is, an
+// unreadable HOME, HOME a file) is no refusal: the entry point runs as itself. With CI (or
 // the off switch) it tries nothing and says nothing; otherwise the install is tried and one
 // warning names the home and the cause. jk self update, asked for, fails naming the path.
 func TestEntryUnusableHome(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("Unix permissions, as a user")
-	}
+	ro := readOnlyDir(t)
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file")
 	_ = os.WriteFile(file, nil, 0o644)
@@ -428,7 +427,7 @@ func TestEntryUnusableHome(t *testing.T) {
 	for _, tc := range []struct {
 		name, user, cause string
 	}{
-		{"HOME=/", "/", "permission denied"},
+		{"a HOME this user cannot write", ro, "permission denied"},
 		{"an unreadable HOME", locked, "permission denied"},
 		{"HOME a file", file, "not a directory"},
 	} {
@@ -482,4 +481,27 @@ func TestSelfUpdateChecksTheConfig(t *testing.T) {
 	if code := r.run("self", "update", "--check"); code != 2 || r.site.hits.Load() != 0 {
 		t.Errorf("--check: exit %d, %d requests", code, r.site.hits.Load())
 	}
+}
+
+// readOnlyDir is a directory in the test's temporary directory that this user cannot write (mode
+// 0555); the test is skipped where modes are not enforced (root, or a sandbox that lets a probe
+// file be made there).
+func readOnlyDir(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("Unix permissions, as a user")
+	}
+	ro := filepath.Join(t.TempDir(), "read-only")
+	if err := os.Mkdir(ro, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ro, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+	if f, err := os.Create(filepath.Join(ro, "probe")); err == nil {
+		f.Close()
+		t.Skip("modes are not enforced here: a file was made in a directory of mode 0555")
+	}
+	return ro
 }

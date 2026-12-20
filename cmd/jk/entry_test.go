@@ -240,7 +240,7 @@ func TestEntryRefusal(t *testing.T) {
 	} {
 		h := newHarness(t, nil)
 		h.c.stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"mk x"}}`)
-		h.c.entry = &entryPoint{exe: "/x/libexec/bin/jk", home: "/h", refused: "the home is not right"}
+		h.c.entry = &entryPoint{exe: "/x/libexec/bin/jk", home: filepath.Join(t.TempDir(), "home"), refused: "the home is not right"}
 		code := h.run(tc.argv...)
 		out, errs := h.out.String(), h.err.String()
 		if code != tc.code || !strings.Contains(out, tc.outHas) || !strings.Contains(errs, tc.errHas) ||
