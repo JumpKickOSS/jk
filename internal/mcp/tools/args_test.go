@@ -221,7 +221,7 @@ func sample(s mcp.Schema) any {
 // The refusals agents meet, whole.
 func TestArgumentRefusals(t *testing.T) {
 	c, _ := servingEveryTool(t)
-	findTakes := "find takes name, kind, visibility, extends, implements, annotated, token_budget, fresh, dir."
+	findTakes := "find takes name, kind, visibility, extends, implements, annotated, token_budget, fresh, dir (also goal)."
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
@@ -230,7 +230,7 @@ func TestArgumentRefusals(t *testing.T) {
 		{"find", map[string]any{"pattern": "route:*cron*"}, "find: pattern: unknown argument; did you mean name? " + findTakes},
 		{"find", map[string]any{"query": "Foo", "path": "src"}, "find: path, query: unknown arguments; for query, did you mean name? " + findTakes},
 		{"find", map[string]any{"tokenBudget": 100}, "find: tokenBudget: unknown argument; did you mean token_budget? " + findTakes},
-		{"usages", map[string]any{"symbol": "A.b"}, "usages: symbol: unknown argument; did you mean address? usages takes address, transitive, max_hops, token_budget, fresh, dir."},
+		{"usages", map[string]any{"symbol": "A.b"}, "usages: symbol: unknown argument; did you mean address? usages takes address, transitive, max_hops, token_budget, fresh, dir (also goal)."},
 		{"call", map[string]any{"tool": "find", "pattern": "x"},
 			`call: pattern: not an argument of call; find's arguments go inside args, as call(tool="find", args={…}). find: pattern: unknown argument; did you mean name? ` + findTakes},
 		{"call", map[string]any{"tool": "find", "args": map[string]any{"pattern": "x"}}, "find: pattern: unknown argument; did you mean name? " + findTakes},

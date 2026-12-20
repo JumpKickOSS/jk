@@ -641,9 +641,9 @@ func TestGraphTools(t *testing.T) {
 		{"rename", map[string]any{"address": "Shop.total", "to": "sum", "also": "everything"}, "also takes ids (c1,c3), ranges (c2-c5), declared, inferred, strings, comments or all\n"},
 		{"delete", map[string]any{"address": "Shop.total", "kind": "package"}, `delete: kind: expected one of method, field, type, as "kind": "method"; got "package".` + "\n"},
 		{"move", map[string]any{"address": "Shop.total"}, `move: to: required, as "to": "…". move takes address, to, via, base_sha, dir (also goal).` + "\n"},
-		{"usages", map[string]any{}, `usages: address: required, as "address": "…" (` + addressDescription + `). usages takes address, transitive, max_hops, token_budget, fresh, dir.` + "\n"},
+		{"usages", map[string]any{}, `usages: address: required, as "address": "…" (` + addressDescription + `). usages takes address, transitive, max_hops, token_budget, fresh, dir (also goal).` + "\n"},
 		{"read", map[string]any{"address": "Shop", "view": "all"}, `read: view: expected one of content, structure, headline, as "view": "content"; got "all".` + "\n"},
-		{"query", map[string]any{}, `query: question: required, as "question": "…". query takes question, token_budget, fresh, dir.` + "\n"},
+		{"query", map[string]any{}, `query: question: required, as "question": "…". query takes question, token_budget, fresh, dir (also goal).` + "\n"},
 	} {
 		if res := c.Tool(tc.name, tc.args); !res.IsError || res.Text != tc.want {
 			t.Errorf("%s %v: %+v, want %q", tc.name, tc.args, res, tc.want)
@@ -789,6 +789,32 @@ func TestRefactorsTakeGoal(t *testing.T) {
 		}
 		if got := f.reqs[n]; got.Goal != "tidy the shop" {
 			t.Errorf("%s: goal not passed: %+v", tc.tool, got)
+		}
+	}
+}
+
+// The graph's reads take goal quietly, as the refactorings do: agents pass it by habit to the
+// usages they call before a change (usages refused it on the agent bench, a turn spent). Nothing
+// reads it; their cards do not grow.
+func TestReadsTakeGoal(t *testing.T) {
+	r := newRig(t)
+	c, _ := r.client(t, "http", nil)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"usages", map[string]any{"address": "Shop.total"}},
+		{"find", map[string]any{"name": "Shop"}},
+		{"read", map[string]any{"address": "Shop.total"}},
+		{"query", map[string]any{"question": "who calls Shop.total"}},
+	} {
+		tc.args["goal"], tc.args["dir"] = "tidy the shop", r.dir
+		res := c.Tool(tc.tool, tc.args)
+		if res.Err != nil || strings.Contains(res.Text, "unknown argument") {
+			t.Errorf("%s with goal: %+v", tc.tool, res)
+		}
+		if spec := New(r.b).Tool(tc.tool).Spec(); slices.ContainsFunc(spec.Input.Properties, func(p mcp.Prop) bool { return p.Name == "goal" }) {
+			t.Errorf("%s: goal is on its card", tc.tool)
 		}
 	}
 }

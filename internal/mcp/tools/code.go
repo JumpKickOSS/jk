@@ -142,7 +142,7 @@ func (s *Set) usagesTool() mcp.Tool {
 			mcp.P("fresh", mcp.Boolean(freshDescription)),
 			mcp.P("dir", mcp.String()),
 		}, "address")}
-	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+	return &tool{quietGoal(spec), func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		address, err := required(c, "address")
 		if err != nil {
 			return mcp.Result{}, err
@@ -236,7 +236,7 @@ func (s *Set) findTool() mcp.Tool {
 			mcp.P("fresh", mcp.Boolean(freshDescription)),
 			mcp.P("dir", mcp.String()),
 		})}
-	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+	return &tool{quietGoal(spec), func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		v, stop, err := s.view(ctx, c)
 		if stop != nil || err != nil {
 			return deref(stop), err
@@ -372,7 +372,7 @@ func (s *Set) readTool() mcp.Tool {
 			mcp.P("fresh", mcp.Boolean(freshDescription)),
 			mcp.P("dir", mcp.String()),
 		}, "address")}
-	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+	return &tool{quietGoal(spec), func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		address, err := required(c, "address")
 		if err != nil {
 			return mcp.Result{}, err
@@ -710,7 +710,7 @@ func (s *Set) queryTool() mcp.Tool {
 			mcp.P("fresh", mcp.Boolean(freshDescription)),
 			mcp.P("dir", mcp.String()),
 		}, "question")}
-	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+	return &tool{quietGoal(spec), func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		question, err := required(c, "question")
 		if err != nil {
 			return mcp.Result{}, err
@@ -865,14 +865,20 @@ func codeName(w string) bool {
 
 // --- refactoring ---
 
-// refactorTool is a refactoring's tool. Each takes goal: on its card where it asks for it (rename),
-// else quietly, at no cost to the card, as run does: an agent passes it by habit to every tool that
-// edits, and a refusal of it cost a turn in 2 of 3 runs of signature (JK-8BDKN).
-func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (RefactorRequest, error)) mcp.Tool {
+// quietGoal is spec taking goal quietly, at no cost to its card, where the card does not ask for
+// it: an agent passes it by habit, to the tools that edit (a refusal of it cost a turn in 2 of 3
+// runs of signature) and to the graph's reads before them (usages refused it on the agent bench).
+func quietGoal(spec mcp.Spec) mcp.Spec {
 	if _, ok := spec.Input.Prop(goalArg); !ok {
 		spec.Quiet = append(spec.Quiet, mcp.P(goalArg, goal()))
 	}
-	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
+	return spec
+}
+
+// refactorTool is a refactoring's tool. Each takes goal: on its card where it asks for it (rename),
+// else quietly (quietGoal), as run does.
+func (s *Set) refactorTool(spec mcp.Spec, op string, fields func(c *mcp.Call) (RefactorRequest, error)) mcp.Tool {
+	return &tool{quietGoal(spec), func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		req, err := fields(c)
 		if err != nil {
 			return mcp.Result{}, err
