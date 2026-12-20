@@ -219,6 +219,9 @@ func TestActivationLock(t *testing.T) {
 	if len(said) != 1 || !strings.Contains(said[0], "waiting for jk self update 9.9.9 (pid ") {
 		t.Errorf("said while waiting: %q", said)
 	}
+	// The limit is not what this part measures: a loaded machine may take longer than the short
+	// one above to run the holder's unlock.
+	lockWaitLimit = time.Minute
 	go func() { time.Sleep(200 * time.Millisecond); unlock() }()
 	if err := Activate(own(t, home), "1.0.1", w, nil); err != nil || State(home).Current != "1.0.1" {
 		t.Errorf("after the holder let go: %v, %+v", err, State(home))
