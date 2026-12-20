@@ -53,6 +53,9 @@ type client struct {
 	// runHome runs the home's jk in this process's place after an entry point installed it
 	// (runHome); a test's stand-in.
 	runHome func(exe string, argv []string) (int, error)
+	// activateEntry stands in for the unpacked jk's own activation after an entry point's install
+	// (tests); nil runs it (activateUnpacked).
+	activateEntry func(ctx context.Context, home, v string, env []string) error
 	// updatedNote is the update notice an agent's run said into lines a verdict may replace: the
 	// verdict carries it (once).
 	updatedNote string
@@ -264,7 +267,7 @@ func (c *client) run(ctx context.Context, argv []string) int {
 		}
 		return tui.ExitUsage
 	}
-	if code, done := c.entryCheck(a, argv, globals); done {
+	if code, done := c.entryCheck(ctx, a, argv, globals); done {
 		return code
 	}
 	if code, done := c.formCheck(ctx, a, argv, globals); done {

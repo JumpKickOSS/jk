@@ -1,0 +1,343 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"jumpkick.build/jk/internal/release"
+)
+
+// entrySite is a release site serving versions (LATEST the last), signed by a key of its own, with
+// a count of the requests it answered; fail makes every request a 500, block holds each until the
+// test ends.
+type entrySite struct {
+	url        string
+	pub        ed25519.PublicKey
+	hits       atomic.Int64
+	fail       atomic.Bool
+	block      chan struct{}
+	blockAfter bool
+}
+
+func newEntrySite(t *testing.T, versions ...string) *entrySite {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	dir := t.TempDir()
+	for i, v := range versions {
+		name := release.ArchiveName(v, runtime.GOOS, runtime.GOARCH)
+		es := []release.Entry{{Path: "bin/" + exeBase(), Data: []byte("jk " + v), Mode: 0o755}, {Path: release.FormFile, Data: []byte(strconv.Itoa(release.Form) + "\n"), Mode: 0o644}}
+		if err := release.Layout(dir, v, priv, map[string][]release.Entry{name: es}, i == len(versions)-1, time.Unix(int64(1000+i), 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &entrySite{pub: pub, block: make(chan struct{})}
+	fsrv := http.FileServer(http.Dir(dir))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.hits.Add(1)
+		if s.blockAfter {
+			select {
+			case <-s.block:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		if s.fail.Load() {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
+		fsrv.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { close(s.block); srv.Close() })
+	s.url = srv.URL
+	return s
+}
+
+func (s *entrySite) key() string { return base64.StdEncoding.EncodeToString(s.pub) }
+
+// entryRig is a client run as an entry point with nothing installed in its home, whose config.toml
+// names site and trusts its key; it records the activation and the hand-over instead of running
+// them (the activation is release.Activate, in process, with the keys of the environment it was
+// given).
+type entryRig struct {
+	*harness
+	home      string
+	site      *entrySite
+	activated [][]string
+	handed    []string
+	environ   []string
+}
+
+func newEntryRig(t *testing.T, env map[string]string, environ ...string) *entryRig {
+	t.Helper()
+	site := newEntrySite(t, "1.0.0", "1.1.0")
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	cfg := "[release]\nsite = \"" + site.url + "\"\ntrusted-keys = [\"" + site.key() + "\"]\n"
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &entryRig{harness: newHarness(t, env), home: home, site: site, environ: environ}
+	r.c.homeDir = home
+	r.c.environ = func() []string { return r.environ }
+	r.c.entry = &entryPoint{exe: "/prefix/libexec/bin/jk", home: home}
+	r.c.activateEntry = func(_ context.Context, home, v string, env []string) error {
+		r.activated = append(r.activated, env)
+		o, err := release.Own(home, filepath.Join(home, "versions", v, "bin", exeBase()))
+		if err != nil {
+			return err
+		}
+		var extra release.Keys
+		for _, kv := range env {
+			if k, ok := strings.CutPrefix(kv, "JK_RELEASE_KEYS="); ok {
+				extra, _ = release.ParseKeys(k)
+			}
+		}
+		return release.Activate(o, v, nil, extra)
+	}
+	r.c.runHome = func(exe string, argv []string) (int, error) {
+		r.handed = append(r.handed, exe)
+		return 5, nil
+	}
+	return r
+}
+
+// check runs entryCheck for argv as the client's run does.
+func (r *entryRig) check(argv ...string) (int, bool) {
+	a := r.c.app()
+	return r.c.entryCheck(context.Background(), a, argv, a.ScanGlobals(argv))
+}
+
+func (r *entryRig) versions(t *testing.T) []string {
+	t.Helper()
+	ents, _ := os.ReadDir(filepath.Join(r.home, "versions"))
+	var out []string
+	for _, e := range ents {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+// A first run installs the latest release from the site and keys of the home's config.toml (the
+// environment's JK_RELEASES_URL and JK_RELEASE_KEYS never), makes it current through the unpacked
+// jk's activation (whose environment carries neither), says so once, and hands the command over
+// with its exit code.
+func TestEntryFirstRunInstalls(t *testing.T) {
+	evil := newEntrySite(t, "9.9.9")
+	r := newEntryRig(t, map[string]string{"JK_RELEASES_URL": evil.url, "JK_RELEASE_KEYS": evil.key()},
+		"JK_RELEASES_URL="+evil.url, "JK_RELEASE_KEYS="+evil.key(), "JK_ENTRY=1", "JK_HOME=/elsewhere", "PATH=/bin")
+	code := r.run("build")
+	if code != 5 || len(r.handed) != 1 || r.handed[0] != filepath.Join(r.home, "bin", exeBase()) {
+		t.Fatalf("exit %d, handed over to %v\nstderr %s", code, r.handed, r.err.String())
+	}
+	if st := release.State(r.home); st.Current != "1.1.0" {
+		t.Errorf("current %+v", st)
+	}
+	if evil.hits.Load() != 0 || r.site.hits.Load() == 0 {
+		t.Errorf("the environment's site was asked (%d), the home's %d times", evil.hits.Load(), r.site.hits.Load())
+	}
+	if len(r.activated) != 1 || !slices.Equal(r.activated[0], []string{"PATH=/bin", "JK_HOME=" + r.home}) {
+		t.Errorf("the activation's environment: %v", r.activated)
+	}
+	if !strings.Contains(r.err.String(), "jk 1.1.0 installed in "+r.home+"; it updates itself there") || r.out.String() != "" {
+		t.Errorf("stdout (the command's) %q, stderr %q", r.out.String(), r.err.String())
+	}
+}
+
+// Agents get the facts as records and nothing on stderr; jk mcp's stdout carries nothing of the
+// install.
+func TestEntryFirstRunOutputs(t *testing.T) {
+	r := newEntryRig(t, nil)
+	if code := r.run("-O", "jsonl", "build"); code != 5 {
+		t.Fatalf("exit %d: %s %s", code, r.out.String(), r.err.String())
+	}
+	out := r.out.String()
+	if !strings.Contains(out, `"download"`) || !strings.Contains(out, `"self-installed"`) || !strings.Contains(out, `"version":"1.1.0"`) || r.err.String() != "" {
+		t.Errorf("-O jsonl:\nstdout %s\nstderr %q", out, r.err.String())
+	}
+
+	r = newEntryRig(t, nil)
+	if code := r.run("mcp"); code != 5 {
+		t.Fatalf("mcp: exit %d: %s", code, r.err.String())
+	}
+	if r.out.String() != "" || !strings.Contains(r.err.String(), "installed in") {
+		t.Errorf("mcp:\nstdout %q\nstderr %q", r.out.String(), r.err.String())
+	}
+}
+
+// Nothing is fetched or written, and the command runs as the entry point, on CI, with the off
+// switch, offline, and for the verbs that answer as it (--version, --help, self status,
+// completion, self).
+func TestEntryRunsAsItself(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		cfg  string
+		argv []string
+	}{
+		{"CI", map[string]string{"CI": "true"}, "", []string{"build"}},
+		{"a CI's own variable", map[string]string{"GITHUB_ACTIONS": "true"}, "", []string{"build"}},
+		{"the off switch", map[string]string{"JK_AUTO_UPDATE": "false"}, "", []string{"build"}},
+		{"the off switch in config.toml", nil, "[config]\nauto-update = false\n", []string{"build"}},
+		{"offline", map[string]string{"JK_OFFLINE": "1"}, "", []string{"build"}},
+		{"--offline", nil, "", []string{"--offline", "build"}},
+		{"--version", nil, "", []string{"--version"}},
+		{"-V", nil, "", []string{"-V"}},
+		{"--help", nil, "", []string{"build", "--help"}},
+		{"version", nil, "", []string{"version"}},
+		{"self status", nil, "", []string{"self", "status"}},
+		{"self", nil, "", []string{"self"}},
+		{"completion", nil, "", []string{"completion", "bash"}},
+		{"no verb", nil, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newEntryRig(t, tc.env)
+			if tc.cfg != "" {
+				p := filepath.Join(r.home, "config.toml")
+				b, _ := os.ReadFile(p)
+				if err := os.WriteFile(p, append([]byte(tc.cfg), b...), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, done := r.check(tc.argv...); done {
+				t.Fatalf("answered by the entry check")
+			}
+			if n := r.site.hits.Load(); n != 0 {
+				t.Errorf("%d requests", n)
+			}
+			if vs := r.versions(t); len(vs) != 0 {
+				t.Errorf("wrote %v", vs)
+			}
+			if r.out.String() != "" || r.err.String() != "" {
+				t.Errorf("said %q %q", r.out.String(), r.err.String())
+			}
+		})
+	}
+}
+
+// A failed install is one warning and runs the command as the entry point; for an hour after it
+// nothing is tried, then a command tries again. A LATEST naming a version below the entry point's
+// own is a failure, and installs nothing.
+func TestEntryInstallFails(t *testing.T) {
+	r := newEntryRig(t, nil)
+	now := time.Now()
+	r.c.now = func() time.Time { return now }
+	r.site.fail.Store(true)
+	if _, done := r.check("build"); done {
+		t.Fatal("a failed install answered the command")
+	}
+	if !strings.Contains(r.err.String(), "jk could not install itself into "+r.home) || !strings.Contains(r.err.String(), "a command after an hour tries again") {
+		t.Errorf("stderr %q", r.err.String())
+	}
+	if c := release.LastCheck(r.home, now); c.OK || c.At.IsZero() {
+		t.Errorf("last-check %+v", c)
+	}
+	hits, said := r.site.hits.Load(), r.err.String()
+	r.site.fail.Store(false)
+	if _, done := r.check("build"); done || r.site.hits.Load() != hits || r.err.String() != said {
+		t.Errorf("tried again within the hour: %d requests, stderr %q", r.site.hits.Load()-hits, r.err.String())
+	}
+	now = now.Add(61 * time.Minute)
+	if code, done := r.check("build"); !done || code != 5 || release.State(r.home).Current != "1.1.0" {
+		t.Errorf("an hour later: %d %v, current %q, stderr %q", code, done, release.State(r.home).Current, r.err.String())
+	}
+
+	r = newEntryRig(t, nil)
+	was := version
+	version = "1.2.0"
+	defer func() { version = was }()
+	if _, done := r.check("build"); done {
+		t.Fatal("a LATEST below the entry point's version was installed")
+	}
+	if !strings.Contains(r.err.String(), "older than the installed 1.2.0") {
+		t.Errorf("stderr %q", r.err.String())
+	}
+	if vs := r.versions(t); slices.ContainsFunc(vs, func(v string) bool { return strings.HasPrefix(v, "1.") }) {
+		t.Errorf("unpacked %v", vs)
+	}
+}
+
+// Under jk mcp the install takes at most entryMCPCap; past it the relay runs as the entry point,
+// nothing reached stdout, and nothing is recorded: the next start tries again.
+func TestEntryMCPCap(t *testing.T) {
+	was := entryMCPCap
+	entryMCPCap = 100 * time.Millisecond
+	defer func() { entryMCPCap = was }()
+	r := newEntryRig(t, nil)
+	r.site.blockAfter = true
+	start := time.Now()
+	if _, done := r.check("mcp"); done {
+		t.Fatal("answered past the cap")
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if r.out.String() != "" || !strings.Contains(r.err.String(), "took more than") {
+		t.Errorf("stdout %q, stderr %q", r.out.String(), r.err.String())
+	}
+	if c := release.LastCheck(r.home, time.Now()); !c.At.IsZero() {
+		t.Errorf("recorded %+v", c)
+	}
+}
+
+// A home that fails a check before the install wrote anything fails the command with exit 2.
+func TestEntryRefusesAHomeBeforeInstalling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes")
+	}
+	r := newEntryRig(t, nil)
+	if err := os.Chmod(r.home, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	code, done := r.check("build")
+	if !done || code != 2 || !strings.Contains(r.err.String(), "writable by its group or by others") || r.site.hits.Load() != 0 {
+		t.Errorf("exit %d %v, %d requests, stderr %q", code, done, r.site.hits.Load(), r.err.String())
+	}
+}
+
+// jk self update from an entry point with nothing installed installs, from the site and keys the
+// person's environment names, on CI too, and hands nothing over; jk self status says what the
+// entry point does and why.
+func TestSelfUpdateAndStatusFromAnEntryPoint(t *testing.T) {
+	other := newEntrySite(t, "2.0.0")
+	r := newEntryRig(t, map[string]string{"CI": "true"}, "JK_RELEASES_URL="+other.url, "JK_RELEASE_KEYS="+other.key())
+	if code := r.run("self", "status"); code != 0 {
+		t.Fatalf("self status: exit %d %s", code, r.err.String())
+	}
+	if out := r.out.String(); !strings.Contains(out, "Installed") || !strings.Contains(out, "none") || !strings.Contains(out, "Entry point") || !strings.Contains(out, "CI=true") {
+		t.Errorf("self status:\n%s", out)
+	}
+	if vs := r.versions(t); len(vs) != 0 || other.hits.Load() != 0 || r.site.hits.Load() != 0 {
+		t.Errorf("self status wrote %v or fetched", vs)
+	}
+
+	if code := r.run("self", "update"); code != 0 {
+		t.Fatalf("self update: exit %d %s", code, r.err.String())
+	}
+	if release.State(r.home).Current != "2.0.0" || other.hits.Load() == 0 || len(r.handed) != 0 {
+		t.Errorf("self update: current %q, %d requests, handed %v", release.State(r.home).Current, other.hits.Load(), r.handed)
+	}
+	if !strings.Contains(r.out.String(), "jk 2.0.0 is installed in "+filepath.Join(r.home, "bin")) {
+		t.Errorf("stdout %q", r.out.String())
+	}
+	if len(r.activated) != 1 || !slices.Contains(r.activated[0], "JK_RELEASE_KEYS="+other.key()) {
+		t.Errorf("the explicit activation's environment: %v", r.activated)
+	}
+}

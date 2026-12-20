@@ -1,13 +1,23 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/protocol"
 )
 
 // An entry point (release.IsEntry) is the jk a package manager installs: it runs the home's jk in
@@ -107,10 +117,29 @@ func exeBase() string {
 	return "jk"
 }
 
-// entryCheck answers a command of an entry point that did not hand over (main): one the home
-// refuses fails with exit 2, saying why (--version and --help answer as this jk). done false: the
-// command runs as this jk.
-func (c *client) entryCheck(a *args.App, argv []string, globals *args.Invocation) (code int, done bool) {
+// entryExempt are the verbs an entry point with nothing installed runs as itself, never installing
+// for them: what answers without a home (completion), jk self (status says what the entry point
+// would do; update is its own, explicit install), and the hook an agent runs on every tool call,
+// which must stay fast and never fail. --version, --help, version and help answer as this jk too.
+var entryExempt = []string{"self", "completion", "agent-hook"}
+
+// entryRetry is how long after a failed install an entry point runs as itself before it tries
+// again; entryMCPCap bounds the whole install under jk mcp, whose client waits for its first answer.
+var (
+	entryRetry  = time.Hour
+	entryMCPCap = 20 * time.Second
+)
+
+// entryCode is the code of the notice an entry point gives when it installed jk.
+const entryCode = "core:install"
+
+// entryCheck answers a command of an entry point that did not hand over (main). One the home
+// refuses fails with exit 2, saying why. With nothing installed, a command installs jk into the
+// home, the way the installers do, and runs it there (entryInstall), unless it may not: an exempt
+// verb, CI, the off switch, offline, or a failed install less than entryRetry ago
+// (entryNoInstall). --version and --help always answer as this jk. done false: the command runs
+// as this jk.
+func (c *client) entryCheck(ctx context.Context, a *args.App, argv []string, globals *args.Invocation) (code int, done bool) {
 	e := c.entry
 	if e == nil {
 		return 0, false
@@ -127,12 +156,206 @@ func (c *client) entryCheck(a *args.App, argv []string, globals *args.Invocation
 	if verb == "help" || verb == "version" {
 		return 0, false
 	}
+	mcp := verb == "mcp"
 	if e.refused != "" {
-		// jk mcp's stdout is the protocol: its refusal goes to stderr alone.
-		con := c.console(c.decide(globals, verb != "mcp"))
-		defer con.Close()
-		con.Fail("Home", e.refused)
+		return c.entryFail(globals, mcp, e.refused), true
+	}
+	if slices.Contains(entryExempt, verb) || c.entryNoInstall(globals) != "" {
+		return 0, false
+	}
+	return c.entryInstall(ctx, globals, mcp)
+}
+
+// entryFail is an entry point's refusal: exit 2, its message on stderr (a record under -O jsonl;
+// jk mcp's stdout is the protocol, so there never).
+func (c *client) entryFail(inv *args.Invocation, mcp bool, msg string) int {
+	con := c.console(c.decide(inv, !mcp))
+	defer con.Close()
+	con.Fail("Home", msg)
+	return tui.ExitConfig
+}
+
+// entryNoInstall is why the entry point does not install jk into its home now, "" when it may:
+// the off switch or CI (release.UpdatesOff: CI runs the jk it has, and fetches nothing), offline,
+// or an install that failed less than entryRetry ago.
+func (c *client) entryNoInstall(inv *args.Invocation) string {
+	home := c.entry.home
+	if why, _ := release.UpdatesOff(home, c.env); why != "" {
+		return why
+	}
+	if c.boolSetting(inv, "offline") {
+		return "offline (JK_OFFLINE, or [config] offline)"
+	}
+	now := c.clock()()
+	if r := release.LastCheck(home, now); !r.At.IsZero() && !r.OK && now.Sub(r.At) < entryRetry {
+		return "the install at " + r.At.Local().Format("15:04") + " failed (" + r.Why + "); a command after " +
+			r.At.Add(entryRetry).Local().Format("15:04") + " tries again"
+	}
+	return ""
+}
+
+// entryInstall installs jk into the entry point's home and runs the command there: the release
+// resolved, fetched, verified and unpacked as the installers do (release.InstallFiles), from the
+// site and keys of this binary and the home's config.toml alone (never the environment's), made
+// current by its own jk self activate, then the home's jk run in this process's place. A person
+// sees the download's progress and one notice, on stderr; -O jsonl gets a download and a
+// self-installed record. A failure is one warning, recorded so that the next hour runs as this jk
+// without trying; the command then runs as this jk (done false). Under jk mcp (mcp) all of it
+// takes at most entryMCPCap, says nothing on stdout, and a run past the cap is not recorded: the
+// next start tries again.
+func (c *client) entryInstall(ctx context.Context, inv *args.Invocation, mcp bool) (int, bool) {
+	e := c.entry
+	// A person's lines go to stderr: stdout is the command's (a payload a script reads, jk mcp's
+	// protocol). Under -O jsonl the records go to stdout, as every verb's.
+	d := c.decide(inv, !mcp)
+	var con *tui.Console
+	if d.Machine {
+		con = c.console(d)
+	} else {
+		con = c.consoleOn(d, c.stderr, c.stderr)
+	}
+	defer con.Close()
+	if mcp {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, entryMCPCap)
+		defer cancel()
+	}
+	site, keys, err := release.HomeRelease(e.home)
+	if err == nil && len(keys) == 0 {
+		err = errors.New("this jk has no release key to verify a release with")
+	}
+	var t release.Target
+	var v string
+	if err == nil {
+		t, v, err = c.installEntry(ctx, release.Config{Base: site, Keys: keys, Installed: version}, false)
+	}
+	var refused *homeRefusal
+	switch {
+	case errors.As(err, &refused):
+		con.Fail("Home", refused.Error())
+		return tui.ExitConfig, true
+	case err != nil && mcp && ctx.Err() != nil:
+		con.Warn("Install", fmt.Sprintf("installing jk into %s took more than %s; jk mcp runs as %s, and its next start tries again",
+			tildeHome(e.home), entryMCPCap, e.exe))
+		return 0, false
+	case err != nil:
+		if ctx.Err() == nil {
+			t.RecordCheck(c.clock()(), err)
+		}
+		con.Warn("Install", fmt.Sprintf("jk could not install itself into %s: %v; this command runs as %s, and a command after an hour tries again",
+			tildeHome(e.home), err, e.exe))
+		return 0, false
+	}
+	if d.Machine {
+		_ = output.NewPrinter(c.stdout).Emit("self-installed", output.F("version", v), output.F("home", t.Dir()), output.F("entryPoint", e.exe))
+	} else {
+		con.Diagnostic(protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: entryCode,
+			Message: "jk " + v + " installed in " + tildeHome(e.home) + "; it updates itself there"}, c.boolSetting(inv, "verbose"))
+	}
+	exe, err := release.Runnable(e.home)
+	if err == nil && exe == "" {
+		err = fmt.Errorf("%s has no jk after jk %s was made current there", e.home, v)
+	}
+	if err != nil {
+		con.Fail("Home", err.Error())
 		return tui.ExitConfig, true
 	}
-	return 0, false
+	con.Close()
+	c.closeProgress()
+	term.Shutdown()
+	code, err := c.runHome(exe, os.Args)
+	if err != nil {
+		return c.entryFail(inv, mcp, fmt.Sprintf("could not start %s: %v", exe, err)), true
+	}
+	return code, true
+}
+
+// homeRefusal is an entry point's home failing a check before an install wrote anything
+// (release.PrepareInstall): the command fails with exit 2, as for an installed home.
+type homeRefusal struct{ err error }
+
+func (r *homeRefusal) Error() string { return r.err.Error() + " (nothing was installed)" }
+
+// installEntry installs a release into the entry point's home: cfg resolved (cfg.Installed is the
+// floor: a LATEST naming an older version is refused), fetched, verified and unpacked
+// (release.InstallFiles), its progress on the command's sink, then made current by the unpacked
+// jk's own jk self activate, unless the home has a runnable jk by then (another first run's). It
+// returns the home's Target (for a failure's record), and the version.
+func (c *client) installEntry(ctx context.Context, cfg release.Config, explicit bool) (release.Target, string, error) {
+	e := c.entry
+	t, err := release.PrepareInstall(e.home)
+	if err != nil {
+		return t, "", &homeRefusal{err}
+	}
+	v, err := t.Resolve(ctx, cfg)
+	if err != nil {
+		return t, "", err
+	}
+	cfg.Version = v
+	step, end := c.releaseProgress("jk-"+v, "jk "+v, false)
+	cfg.Progress = step
+	_, err = release.InstallFiles(ctx, cfg, t)
+	end(filepath.Join(t.Dir(), "versions", v), err)
+	if err != nil {
+		return t, v, err
+	}
+	if exe, err := release.Runnable(t.Dir()); err == nil && exe != "" {
+		return t, v, nil
+	}
+	activate := c.activateEntry
+	if activate == nil {
+		activate = activateUnpacked
+	}
+	return t, v, activate(ctx, t.Dir(), v, entryActivateEnv(c.environ(), t.Dir(), explicit))
+}
+
+// activateUnpacked makes version v, unpacked under home, current: its own jk self activate <v>,
+// as the installers' last step, with env. Its output is the error's when it fails.
+func activateUnpacked(ctx context.Context, home, v string, env []string) error {
+	jk := filepath.Join(home, "versions", v, "bin", exeBase())
+	cmd := exec.CommandContext(ctx, jk, "self", "activate", v)
+	cmd.Env = env
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		msg := strings.Join(strings.Fields(out.String()), " ")
+		if len(msg) > 400 {
+			msg = msg[:400] + "…"
+		}
+		if msg != "" {
+			return fmt.Errorf("%s self activate %s: %v: %s", jk, v, err, msg)
+		}
+		return fmt.Errorf("%s self activate %s: %v", jk, v, err)
+	}
+	return nil
+}
+
+// entryActivateEnv is the environment the unpacked jk's activation runs with: environ, JK_HOME the
+// home, and none of jk's marks of one process to another. An implicit install (not explicit)
+// also drops JK_RELEASES_URL and JK_RELEASE_KEYS: its release was verified by the binary's and the
+// home's keys alone, and so is its activation.
+func entryActivateEnv(environ []string, home string, explicit bool) []string {
+	drop := []string{"JK_HOME", entryEnv, staleReexecEnv, formRerunVar}
+	if !explicit {
+		drop = append(drop, "JK_RELEASES_URL", "JK_RELEASE_KEYS")
+	}
+	var out []string
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.ContainsFunc(drop, func(d string) bool { return strings.EqualFold(d, name) }) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "JK_HOME="+home)
+}
+
+// tildeHome is home as a person reads it: ~/… under their home directory.
+func tildeHome(home string) string {
+	if u, err := os.UserHomeDir(); err == nil && u != "" {
+		if rel, err := filepath.Rel(u, home); err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+			return "~" + string(filepath.Separator) + rel
+		}
+	}
+	return home
 }
