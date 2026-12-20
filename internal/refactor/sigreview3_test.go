@@ -265,7 +265,7 @@ func TestSignatureThirdReview(t *testing.T) {
 				decls: []r3Decl{{r3JInvT, graph.KindType, "Inv", "class Inv", ""}, {r3JResT, graph.KindMethod, "reserve", "reserve(", r3JInvT}},
 				refs:  []r3Ref{{r3JResT, "lang ext ext v1 `ext`/Base#reason.", graph.RelRead, "log(reason)", "reason", 0}}}},
 			address: "Inv.reserve", params: []string{"...", `String reason <- "auto"`},
-			refused: "Nothing was edited: Inv.reserve reads reason at src/p/Inv.java:4, which it does not declare"},
+			refused: "Nothing was edited: Inv.reserve reads reason at src/p/Inv.java:4, which names Base.reason, declared outside the workspace: the new parameter would take its place there."},
 		{name: "F4: a TypeScript target reading an import of the name: refused",
 			files:   []r3File{r3Inv("src/inv.ts", "import { reason } from \"./r\"\nexport class Inv {\n  reserve(n: number): void { log(reason) }\n}\n")},
 			address: "Inv.reserve", params: tsAuto, refused: "reads reason at src/inv.ts:3"},

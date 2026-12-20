@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -195,6 +196,39 @@ export function plan(d: Desk): string {
 		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`}, nil)
 		if got := read(t, filepath.Join(dir, "src", "lib.ts")); got != lib {
 			t.Errorf("the declaration edited by hand was edited again:\n%s", got)
+		}
+	})
+
+	// The agent bench's ts500 run that wrote the use first (r81): a body reading a name nothing
+	// declares (the project did not type-check) takes the new parameter of that name, and the
+	// answer says the use named nothing before; one reading an import of the name is refused,
+	// naming the import.
+	t.Run("a body reading the new name first: bound to nothing, changed and said; bound to an import, refused naming it", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "usedfirst")
+		// As the agent did: usages first (the graph is indexed), then the edit, then the change,
+		// which plans from the facts as they are (no build first).
+		if r := e.jk(dir, "code", "usages", "greet"); r.code != 0 {
+			t.Fatalf("usages: %s", r)
+		}
+		lib := strings.Replace(read(t, filepath.Join(dir, "src", "lib.ts")), "return \"hi \" + name;", "return \"hi \" + name + reason;", 1)
+		writeFile(t, filepath.Join(dir, "src", "lib.ts"), lib)
+		r := e.jk(dir, "code", "signature", "greet", "...", `reason: string <- "auto"`)
+		line := strings.Count(lib[:strings.Index(lib, "+ reason;")], "\n") + 1
+		if r.code != 0 || !containsInOrder(r.stdout, "Changed the parameters of greet to (name: string, unused: number, reason: string)",
+			fmt.Sprintf("reason at src/lib.ts:%d named nothing before; it now reads the new parameter.", line), "Checked by JumpKick") {
+			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/use.ts", []string{`greet("ann", 3, "auto")`}, nil)
+
+		lib = "import { b as why } from \"./use.js\";\n" + strings.Replace(read(t, filepath.Join(dir, "src", "lib.ts")), "name + reason;", "name + reason + why;", 1)
+		writeFile(t, filepath.Join(dir, "src", "lib.ts"), lib)
+		r = e.jk(dir, "code", "signature", "greet", "...", `why: string <- "auto"`)
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("Nothing was edited: greet reads why at src/lib.ts:%d, which names the constant src/use.b at src/use.ts:4: the new parameter would take its place there. Name the new parameter otherwise.", line+1)) {
+			t.Fatalf("signature over an import of the name: %s\n%s", r, e.jkdLogTail())
+		}
+		if got := read(t, filepath.Join(dir, "src", "lib.ts")); got != lib {
+			t.Errorf("a refusal edited lib.ts:\n%s", got)
 		}
 	})
 

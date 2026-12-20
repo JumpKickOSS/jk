@@ -839,6 +839,32 @@ func (sc *sigScope) sees(p string, src []byte, n freeName) bool {
 	return n.qual && len(sc.resolve(n.name)) == 1
 }
 
+// packageBinder is the file and line of a top-level declaration of name in another file of p's
+// package, in a language whose files share their package's top-level names (syntactic.TopLevel):
+// what a function in p sees bare though p does not declare it.
+func (sc *sigScope) packageBinder(p string, src []byte, name string) (string, int, bool) {
+	if !syntactic.Qualified(p) {
+		return "", 0, false
+	}
+	_, pkg, _ := syntactic.TopLevel(p, src, name)
+	dir := path.Dir(p)
+	ents, _ := os.ReadDir(filepath.Join(sc.root, filepath.FromSlash(dir)))
+	for _, e := range ents {
+		q := path.Join(dir, e.Name())
+		if e.IsDir() || q == p || path.Ext(q) != path.Ext(p) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(sc.root, filepath.FromSlash(q)))
+		if err != nil {
+			continue
+		}
+		if at, other, ok := syntactic.TopLevel(q, b, name); ok && other == pkg {
+			return q, posOf(lineStarts(b), at).Line, true
+		}
+	}
+	return "", 0, false
+}
+
 // learn records the imports of the file p holding src.
 func (sc *sigScope) learn(p string, src []byte) {
 	_, imps, ok := syntactic.Imports(p, src)

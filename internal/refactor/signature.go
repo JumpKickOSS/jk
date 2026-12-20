@@ -214,7 +214,9 @@ type sigPlan struct {
 	// new parameter: the proof holds them, so a new parameter that took the place of a name a
 	// function read (a module's variable) fails it.
 	namesakes map[string]map[string]int
-	g         *graph.Graph
+	// unbound is a line for each name a new parameter now binds that named nothing before.
+	unbound []string
+	g       *graph.Graph
 	// rec is where a kept change's answer puts the names it cuts (nil: it cuts none).
 	rec   *record
 	sc    *sigScope
@@ -1144,10 +1146,13 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 }
 
 // takesNames refuses, before any edit, a change whose new parameter's name a declaration it
-// changes already reads as a name it does not declare (syntactic.UndeclaredUse): an inherited
-// field, an import, a package's or module's name, an outer function's local. The new parameter
-// would take that name's place in the body. A threaded function's is its own refusal (it keeps
-// its parameters). The count of each namesake's uses (prove) is the second guard.
+// changes already reads as a name it does not declare (syntactic.UndeclaredUse) where that name
+// is bound to something outside the function (bindingOf): the new parameter would take its place
+// in the body and change what it reads. Where the name is bound to nothing (the function could
+// not compile before), the new parameter captures nothing: the change goes ahead and its answer
+// says so (p.unbound). Where jk cannot tell, it refuses with what jk does not know. A threaded
+// function's is its own refusal (it keeps its parameters). The count of each namesake's uses
+// (prove) is the second guard.
 func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 	for _, t := range p.targets {
 		for _, it := range t.items {
@@ -1165,16 +1170,94 @@ func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 					if !found {
 						continue
 					}
-					if t.threaded {
-						return &threadRefusal{t.address, fmt.Sprintf("it reads a name %s it does not declare, which the new parameter would take the place of", it.d.Name)}
+					line := posOf(lineStarts(srcs[path]), at).Line
+					what, nothing := p.bindingOf(path, srcs[path], off, at, it.d.Name)
+					if nothing {
+						p.unbound = append(p.unbound, fmt.Sprintf("%s at %s:%d named nothing before; it now reads the new parameter.", it.d.Name, path, line))
+						continue
 					}
-					return refuse("Nothing was edited: %s reads %s at %s:%d, which it does not declare (a field, an import, a package's or module's name, or an outer function's): the new parameter would take its place there. Name the new parameter otherwise.",
-						t.address, it.d.Name, path, posOf(lineStarts(srcs[path]), at).Line)
+					if t.threaded {
+						if what == "" {
+							return &threadRefusal{t.address, fmt.Sprintf("jk cannot tell what %s at %s:%d names, which the new parameter would take the place of", it.d.Name, path, line)}
+						}
+						return &threadRefusal{t.address, fmt.Sprintf("it reads %s, which names %s; the new parameter would take its place", it.d.Name, what)}
+					}
+					if what == "" {
+						return refuse("Nothing was edited: jk cannot tell what %s at %s:%d names (%s does not declare it, and no fact binds it), and the new parameter would take its place there. Take that use out and put it back after this call, or name the new parameter otherwise.",
+							it.d.Name, path, line, t.address)
+					}
+					return refuse("Nothing was edited: %s reads %s at %s:%d, which names %s: the new parameter would take its place there. Name the new parameter otherwise.",
+						t.address, it.d.Name, path, line, what)
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// bindingOf is what the name a function declared at off in path reads at at, without declaring
+// it, names: what (after "names ") when something outside the function binds it, nothing when
+// nothing does, neither when jk cannot tell. In order: the compiler's binding of that very use
+// (an exact reference there); a declaration the file shows in a scope around the function
+// (syntactic.NameBinder); another file of a package whose files share their names; a name the
+// language declares everywhere. Nothing binds it only where the compiler read the file, found it
+// in error (its facts are partial for that), read on past the use, and bound nothing there: a
+// compiler binds every name it resolves, a library's global included (its reference names the
+// library's symbol), so no reference at a name it resolved is a name it did not.
+func (p *sigPlan) bindingOf(path string, src []byte, off, at int, name string) (what string, nothing bool) {
+	starts := lineStarts(src)
+	use := posOf(starts, at)
+	past := false
+	if p.g != nil {
+		for _, e := range p.g.FileEdges(path) {
+			if e.Rel == graph.RelContains || e.Grade != graph.Bound {
+				continue
+			}
+			if e.Span.Start == use {
+				return p.namesWhat(e.To, name), false
+			}
+			past = past || e.Span.Start.Line > use.Line
+		}
+	}
+	if b, ok := syntactic.NameBinder(path, src, off, name); ok {
+		return fmt.Sprintf("the %s at %s:%d", b.What, path, posOf(starts, b.At).Line), false
+	}
+	if q, at, ok := p.sc.packageBinder(path, src, name); ok {
+		return fmt.Sprintf("the top-level declaration at %s:%d", q, at), false
+	}
+	if syntactic.Global(path, name) {
+		return fmt.Sprintf("%s, which the language declares everywhere", name), false
+	}
+	if p.g != nil {
+		if f, ok := p.g.Node(graph.FileID(path)); ok && f.Tier == graph.Exact && f.Partial && past {
+			return "", true
+		}
+	}
+	return "", false
+}
+
+// namesWhat is the declaration a reference names, as bindingOf says it: its kind, name and place
+// when the workspace declares it, else its name and that it is declared outside.
+func (p *sigPlan) namesWhat(id, name string) string {
+	if n, ok := p.g.Node(id); ok && n.Declared() {
+		kind := string(n.Kind)
+		if kind == "" {
+			kind = "declaration"
+		}
+		label := n.Label()
+		if _, _, local := graph.ParseLocalNodeID(n.ID); local {
+			label = n.Name
+		}
+		if label == "" {
+			label = name
+		}
+		return fmt.Sprintf("the %s %s at %s:%d", kind, label, n.File, n.Span.Start.Line)
+	}
+	label := name
+	if s, err := graph.ParseSymbol(id); err == nil {
+		label = s.Display()
+	}
+	return label + ", declared outside the workspace"
 }
 
 // askedAddress is the functions asked, as the address named them: those threaded through left out.
@@ -1973,6 +2056,11 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 			if line := fmt.Sprintf("%s declares %s already: kept as declared; the calls passing nothing there now pass what was stated, the others pass what they passed.", t.address, it.d.Name); it.declared && !t.threaded && !slices.Contains(out, line) {
 				out = append(out, line)
 			}
+		}
+	}
+	for _, l := range p.unbound {
+		if !slices.Contains(out, l) {
+			out = append(out, l)
 		}
 	}
 	out = append(out, edited...)
