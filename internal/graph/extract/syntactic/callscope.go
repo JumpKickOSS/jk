@@ -459,7 +459,8 @@ func UndeclaredUse(p string, src []byte, decl int, name string) (u Use, found, o
 					}
 					continue
 				}
-				uses = append(uses, Use{At: int(c.StartByte()), Shorthand: shorthandKinds[r.typ(c)]})
+				k, pun := punKinds[r.typ(c)]
+				uses = append(uses, Use{At: int(c.StartByte()), Shorthand: pun && !k.pattern})
 			}
 		}
 		slices.SortFunc(uses, func(a, b Use) int { return a.At - b.At })
@@ -471,9 +472,6 @@ func UndeclaredUse(p string, src []byte, decl int, name string) (u Use, found, o
 		return Use{}, false, true
 	}
 }
-
-// shorthandKinds are the grammars' node kinds of a shorthand property that reads a value.
-var shorthandKinds = setOf("shorthand_property_identifier")
 
 // inAny reports whether offset at lies in one of rs.
 func inAny(rs []Range, at int) bool {

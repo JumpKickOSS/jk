@@ -52,6 +52,9 @@ type Candidate struct {
 	// Named marks a template use read off a value named for the renamed member's type
 	// (${account.owner} for Account.owner): taken with the planned edits.
 	Named bool `json:"named,omitempty"`
+	// at is where the renamed name begins in New: past the start when the use is a pun written
+	// apart (puns.go).
+	at int
 }
 
 // Where values.
@@ -87,6 +90,9 @@ type Plan struct {
 	// before the edits (expected gives them after); count, by old id of a member of a renamed
 	// type, how many exact occurrences it had.
 	expect map[string][]site
+	// nameAt is, by old symbol id, the sites where the new name begins past its edit's start (a pun
+	// written apart, puns.go) and by how many bytes.
+	nameAt map[string]map[site]int
 	count  map[string]int
 	decls  int
 	// docs counts the edits of a declaration's own doc comment that opens with its name; named
@@ -132,6 +138,7 @@ func refuse(format string, a ...any) error { return &refusal{fmt.Sprintf(format,
 type files struct {
 	root  string
 	lines map[string][]string
+	puns  map[string]*readPuns
 }
 
 func newFiles(root string) *files { return &files{root: root, lines: map[string][]string{}} }
@@ -291,7 +298,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		return nil, refuse("Nothing was edited: %s is already named %s.", address, to)
 	}
 
-	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, count: map[string]int{}, rules: r, form: form}
+	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, nameAt: map[string]map[site]int{}, count: map[string]int{}, rules: r, form: form}
 	seen := map[string]bool{}
 	add := func(n graph.Node, newName, why string) {
 		if seen[n.ID] {
@@ -483,6 +490,8 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		span graph.Span
 	}
 	done := map[key]bool{}
+	puns := map[key]*punEdit{}
+	var punOrder []*punEdit
 	var blind []string
 	for _, rn := range p.Renames {
 		n, _ := g.Node(rn.Old)
@@ -497,6 +506,10 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				mine[k] = true
 				p.expect[rn.Old] = append(p.expect[rn.Old], site{path, s.Start})
 			}
+			if pe := puns[k]; pe != nil {
+				pe.add(rn.Old, rn.Kind, rn.To) // the pun's other name renamed too: one edit writes both
+				return nil
+			}
 			if done[k] {
 				return nil // one edit per site: a constructor call is also a use of its type there
 			}
@@ -509,10 +522,21 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				blind = append(blind, path)
 				return nil
 			}
-			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: oldText, New: rn.To})
+			u, isPun, unknown := fs.pun(path, s)
+			if unknown != "" {
+				return punRefusal(oldText, path, s.Start.Line, unknown)
+			}
 			if decl {
 				p.decls++
 			}
+			if isPun {
+				pe := &punEdit{path: path, span: s, old: oldText, pun: u}
+				pe.add(rn.Old, rn.Kind, rn.To)
+				puns[k] = pe
+				punOrder = append(punOrder, pe)
+				return nil
+			}
+			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: oldText, New: rn.To})
 			return nil
 		}
 		for _, d := range declSpans(g, n) {
@@ -559,7 +583,25 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			if text != oldText {
 				continue
 			}
+			u, isPun, unknown := fs.pun(e.File, e.Span)
+			if unknown != "" {
+				p.Left = append(p.Left, punLeft(oldText, e.File, e.Span.Start.Line, unknown))
+				continue
+			}
+			if isPun {
+				c.New, c.at = punApart(u, rn.Kind, oldText, rn.To)
+			}
 			p.Candidates = append(p.Candidates, c)
+		}
+	}
+	for _, pe := range punOrder {
+		text, valueAt := pe.apart()
+		p.Edits[pe.path] = append(p.Edits[pe.path], Edit{Path: pe.path, Span: pe.span, Old: pe.old, New: text})
+		for _, old := range pe.vals {
+			if p.nameAt[old] == nil {
+				p.nameAt[old] = map[site]int{}
+			}
+			p.nameAt[old][site{pe.path, pe.span.Start}] = valueAt
 		}
 	}
 	// A renamed type's members get new ids; their uses do not change, and the proof counts them.
@@ -634,7 +676,11 @@ func exactFile(g *graph.Graph, p string) bool {
 // those of the plan and any candidates taken with them) leave it on its line, a moved file's under
 // its new path.
 func (p *Plan) expected(old string, edits map[string][]Edit) []site {
-	return p.moved(p.expect[old], edits)
+	out := p.moved(p.expect[old], edits)
+	for i, s := range p.expect[old] {
+		out[i].pos.Col += p.nameAt[old][s]
+	}
+	return out
 }
 
 // moved is sites after edits: each column moved by the edits before it on its line, a moved

@@ -288,11 +288,7 @@ func (p *Plan) summaryLines(edited []string) []string {
 		out = append(out, "With it: "+strings.Join(also, ", ")+".")
 	}
 	if len(p.Left) > 0 {
-		var left []string
-		for _, l := range p.Left {
-			left = append(left, fmt.Sprintf("%s in %s (%s)", l.Name, l.In, l.Why))
-		}
-		out = append(out, "Left as they are: "+strings.Join(left, ", ")+".")
+		out = append(out, leftLine(p.Left))
 	}
 	out = append(out, edited...)
 	for _, m := range p.Moves {
@@ -302,6 +298,15 @@ func (p *Plan) summaryLines(edited []string) []string {
 		out = append(out, byNameLine(p.named, "each in a template read off a value named for its type"))
 	}
 	return append(out, p.candidateLines()...)
+}
+
+// leftLine names what a rename left as it is, and why.
+func leftLine(ls []LeftLocal) string {
+	var left []string
+	for _, l := range ls {
+		left = append(left, fmt.Sprintf("%s in %s (%s)", l.Name, l.In, l.Why))
+	}
+	return "Left as they are: " + strings.Join(left, ", ") + "."
 }
 
 // byNameShown is the most sites byNameLine names.
@@ -497,12 +502,17 @@ func (p *Plan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate)
 			}
 		}
 		var byName []site
+		var at []int
 		for _, c := range taken {
 			if c.Symbol == rn.Old {
 				byName = append(byName, site{c.Path, c.Span.Start})
+				at = append(at, c.at)
 			}
 		}
 		byName = p.moved(byName, edits)
+		for i := range byName {
+			byName[i].pos.Col += at[i] // a pun written apart: the name past the edit's start
+		}
 		got = slices.DeleteFunc(got, func(s site) bool { return slices.Contains(byName, s) && !slices.Contains(want, s) })
 		sortSites(want)
 		sortSites(got)

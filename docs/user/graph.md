@@ -119,7 +119,11 @@ keeps that if it builds and its tests pass or fail less, naming each one it edit
 (`Edited by name only (1): src/keys.ts:6 (inferred); without them …`: by place, its line among
 the edited lines as it now reads). A field's rename names the parameters and locals of its name it
 left (`Left as they are: owner in Statement.line(Account,Ledger) (named like it, outside
-Account).`). A file moved to another directory says what its edited lines now read when the list
+Account).`). At a shorthand (`{ origin }`, `const { origin } = o`), one name for a property and its
+value, a rename writes the two apart so the other keeps its name: the value's gives `{ origin:
+source }`, the property's `{ start: origin }`; a use where a syntax error leaves that unknown is
+never rewritten (a bound one refuses the rename, one matched by name is listed under `Left as they
+are`). A file moved to another directory says what its edited lines now read when the list
 does not show them, and what stayed (`calc/ still holds arith.go, calc_test.go.`).
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept only when neither builds;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed

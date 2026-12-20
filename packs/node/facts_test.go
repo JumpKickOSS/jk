@@ -239,11 +239,16 @@ func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string))
 	}
 }
 
-// shortFixture is a shorthand property reading a const, its object of a declared type.
+// shortFixture is a shorthand property reading a const, its object of a declared type, and a
+// shorthand pattern reading that type's property into a local.
 var shortFixture = map[string]string{"src/short.ts": `export const origin = "o";
 export interface Opts { n: number; origin: string }
 export function pack(n: number): Opts {
   return { n, origin };
+}
+export function unpack(o: Opts): string {
+  const { origin } = o;
+  return origin;
 }
 `}
 
@@ -342,14 +347,24 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 		}
 	}
 
-	// A shorthand property reads its value (a lead: renaming the value changes the property) and
-	// sets the property of its contextual type.
+	// A shorthand property reads its value and sets the property of its contextual type; a
+	// shorthand pattern reads the property and declares the local: each exact (a rename writes
+	// the two apart).
 	short := frags["src/short.ts"]
-	if got := refsTo(short, symShort+"origin."); !slices.Equal(got, []string{"read@4:15 inferred"}) {
+	if got := refsTo(short, symShort+"origin."); !slices.Equal(got, []string{"read@4:15"}) {
 		t.Errorf("the const read through { origin }: %q", got)
 	}
-	if got := refsTo(short, symShort+"Opts#origin."); !slices.Equal(got, []string{"write@4:15"}) {
-		t.Errorf("the property { origin } sets: %q", got)
+	if got := refsTo(short, symShort+"Opts#origin."); !slices.Equal(got, []string{"read@7:11", "write@4:15"}) {
+		t.Errorf("the property { origin } sets and const { origin } = o reads: %q", got)
+	}
+	local := ""
+	for _, d := range short.Decls {
+		if d.Name == "origin" && d.Span.Start.Line == 7 {
+			local = fmt.Sprintf("%s@%d:%d", d.Kind, d.Span.Start.Line, d.Span.Start.Col)
+		}
+	}
+	if local == "" || !strings.HasPrefix(local, "variable@7:11") && !strings.HasPrefix(local, "constant@7:11") {
+		t.Errorf("the local const { origin } = o declares: %q", local)
 	}
 
 	// The unchecked JavaScript consumer: the call through the import is bound, the property

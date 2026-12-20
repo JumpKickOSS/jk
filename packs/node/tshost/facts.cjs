@@ -910,8 +910,9 @@ class FileFacts {
     if (this.vm && !this.vm.range(n.getStart(this.sf), n.getEnd())) return;
     if (ts.isShorthandPropertyAssignment(p) && p.name === n) {
       // { x }: the property it names (declName: the contextual type's, which it sets) and the
-      // value it reads. Renaming either would change the other: the value's reference is a lead.
-      // Asked before isDeclName, which counts the name a declaration's: the read would be lost.
+      // value it reads, each exact: a rename of either writes the two apart (x: y), the grammar's
+      // way, so the other keeps its name. Asked before isDeclName, which counts the name a
+      // declaration's: the read would be lost.
       this.declName(n);
       let v;
       try {
@@ -919,7 +920,7 @@ class FileFacts {
       } catch {
         return;
       }
-      if (v) for (const id of this.idsOf(this.resolve(v))) this.ref(id, 'read', n, 'inferred');
+      if (v) for (const id of this.idsOf(this.resolve(v))) this.ref(id, 'read', n);
       return;
     }
     if (isDeclName(ts, n)) {
@@ -941,9 +942,9 @@ class FileFacts {
   }
 
   // declName records the references a declaration's name makes besides declaring it: an import
-  // or export name (it names what it imports or exports), a binding element or an object literal's
-  // property that names a property of a type (a lead), and a property an object literal sets on a
-  // contextual type (it is that property: a rename of it edits the literal).
+  // or export name (it names what it imports or exports), a binding element that names a property
+  // of a type (that property, read), and a property an object literal sets on a contextual type (it
+  // is that property: a rename of it edits the literal).
   declName(n) {
     const ts = this.ts;
     const p = n.parent;
@@ -964,9 +965,11 @@ class FileFacts {
       return;
     }
     if (ts.isBindingElement(p) && !p.propertyName && p.parent && ts.isObjectBindingPattern(p.parent)) {
+      // const { x } = o: the local it declares and the property of o's type it reads, exact where
+      // the file is checked (a rename of the property writes the two apart, x: y).
       const t = checker.getTypeAtLocation(p.parent);
       const prop = t && checker.getPropertyOfType(t, n.text);
-      for (const id of this.idsOf(prop)) this.ref(id, 'read', n, 'inferred');
+      for (const id of this.idsOf(prop)) this.ref(id, 'read', n, this.checked ? undefined : 'inferred');
       return;
     }
     if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isShorthandPropertyAssignment(p)) && p.parent && ts.isObjectLiteralExpression(p.parent)) {

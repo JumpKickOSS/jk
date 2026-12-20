@@ -101,8 +101,8 @@ func TestNodeTSGraphExact(t *testing.T) {
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 	}
-	// A const read through a shorthand property is a use of it (a lead: renaming it would change
-	// the property).
+	// A const read through a shorthand property is an exact use of it (a rename writes the
+	// property and the value apart).
 	_, recs := jsonlRecords(t, e, dir, 0, "code", "usages", "origin")
 	var shorthand []string
 	for _, rec := range recs {
@@ -110,7 +110,7 @@ func TestNodeTSGraphExact(t *testing.T) {
 			shorthand = append(shorthand, fmt.Sprintf("%v %v", rec["target"], rec["grade"]))
 		}
 	}
-	if !slices.Contains(shorthand, "ts . . . `src/short`/origin. inferred") {
+	if !slices.Contains(shorthand, "ts . . . `src/short`/origin. bound") {
 		t.Errorf("usages of a const read through { origin }: %v\n%v", shorthand, recs)
 	}
 	_, recs = jsonlRecords(t, e, dir, 0, "code", "usages", "total")
@@ -433,6 +433,47 @@ export const n = new Col().read() + ctx.read();
 		}
 		has(t, dir, "src/account.ts", []string{"constructor(holder: string", "    this.holder = holder;", "setOwner(holder: string)", "ownedBy(owner: string)", "this.holder === owner"},
 			[]string{"this.owner"})
+	})
+
+	t.Run("a shorthand property and a shorthand pattern: renaming the value or the property writes the two apart, and the other keeps its name", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "puns")
+		const opts = `export interface Opts { origin: string; n: number }
+export const origin = "o";
+export function typed(n: number): Opts { return { n, origin }; }
+export function loose(n: number) { return { n, origin }; }
+export function unpack(o: Opts): string { const { origin } = o; return origin; }
+`
+		writeFile(t, filepath.Join(dir, "src", "opts.ts"), opts)
+		// An untyped consumer, which no checker reads, and a typed one: both read the property
+		// loose's object has.
+		writeFile(t, filepath.Join(dir, "src", "consume.js"), "import { loose } from \"./opts.js\";\nexport function read() { return loose(1).origin; }\n")
+		writeFile(t, filepath.Join(dir, "src", "reads.ts"), "import { loose } from \"./opts.js\";\nexport const got: string = loose(1).origin;\n")
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		r := e.jk(dir, "code", "rename", "src/opts.origin", "source")
+		t.Logf("rename src/opts.origin:\n%s", r.stdout)
+		if r.code != 0 || !containsInOrder(r.stdout, "Renamed src/opts.origin to source: 3 edits in 1 file (1 declaration, 2 uses)",
+			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") || strings.Contains(r.stdout, "by name only") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/opts.ts", []string{`export const source = "o";`, "return { n, origin: source }; }\nexport function loose(n: number) { return { n, origin: source }; }",
+			"const { origin } = o; return origin;"}, []string{"{ n, source }"})
+		has(t, dir, "src/consume.js", []string{"return loose(1).origin;"}, nil)
+		has(t, dir, "src/reads.ts", []string{"loose(1).origin;"}, nil)
+
+		r = e.jk(dir, "code", "rename", "Opts.origin", "start")
+		t.Logf("rename Opts.origin:\n%s", r.stdout)
+		// The consumers read loose's own property, which no type names: leads, not edited.
+		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Opts.origin to start: 3 edits in 1 file (1 declaration, 2 uses)",
+			"Matched by name only, not edited (2):", "c1 inferred src/consume.js:2", "c2 inferred src/reads.ts:2",
+			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/opts.ts", []string{"export interface Opts { start: string; n: number }", "return { n, start: source }; }",
+			"export function loose(n: number) { return { n, origin: source }; }", "const { start: origin } = o; return origin;"}, nil)
+		has(t, dir, "src/consume.js", []string{"return loose(1).origin;"}, nil)
 	})
 
 	t.Run("with no type-check step, the host's proof type-checks the change all the same: it refuses the edits without the key, so it is taken by name", func(t *testing.T) {

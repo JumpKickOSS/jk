@@ -1196,8 +1196,7 @@ func (p *sigPlan) takesNames(srcs map[string][]byte) error {
 // that very use; a declaration the file shows in a scope around the function
 // (syntactic.NameBinder); another file of a package whose files share their names; a name the
 // language declares everywhere. The compiler's binding is a value read at the use's place, of
-// any grade (a shorthand property's value is a lead, as renaming it would change the property);
-// failing one, a bound write there (an assignment to it), except at a shorthand, where a write
+// any grade (a pack may grade one a lead where it does not check the file); failing one, a bound write there (an assignment to it), except at a shorthand, where a write
 // is to the property the object literal sets, not what the name reads. A reference there of any
 // other kind leaves jk unable to say, as does a use none of these places.
 func (p *sigPlan) bindingOf(path string, src []byte, off int, use syntactic.Use, name string) string {

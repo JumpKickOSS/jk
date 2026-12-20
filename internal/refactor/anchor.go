@@ -44,6 +44,8 @@ type anchorPlan struct {
 	planned      map[string][]Edit // Edits before any candidate was taken: the sites the proof requires
 	defs, uses   int
 	Candidates   []Candidate
+	// Left are the uses matched by name only not taken, each with why (a pun the parse cannot place).
+	Left []LeftLocal
 }
 
 // planAnchorRename computes the rename of anchor id (address as asked) to to from g's facts and,
@@ -89,10 +91,25 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 		}
 		seen[k] = true
 		text, _ := fs.text(e.File, e.Span)
+		// The name an anchor is read by in code is a property's (process.env.PORT, config.port): at a
+		// pun (const { PORT } = process.env) the value keeps its name.
+		newText := to
+		if text == old {
+			u, isPun, unknown := fs.pun(e.File, e.Span)
+			switch {
+			case unknown != "" && e.Grade.Grounded():
+				return nil, punRefusal(old, e.File, e.Span.Start.Line, unknown)
+			case unknown != "":
+				p.Left = append(p.Left, punLeft(old, e.File, e.Span.Start.Line, unknown))
+				continue
+			case isPun:
+				newText, _ = u.Apart(to, old)
+			}
+		}
 		if !e.Grade.Grounded() {
 			if text == old {
 				line, _ := fs.line(e.File, e.Span.Start.Line)
-				p.Candidates = append(p.Candidates, Candidate{Path: e.File, Span: e.Span, Grade: e.Grade, Symbol: id, Line: line, Old: old, New: to})
+				p.Candidates = append(p.Candidates, Candidate{Path: e.File, Span: e.Span, Grade: e.Grade, Symbol: id, Line: line, Old: old, New: newText})
 			}
 			continue
 		}
@@ -100,7 +117,7 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 			other = append(other, fmt.Sprintf("%s:%d", e.File, e.Span.Start.Line))
 			continue
 		}
-		p.Edits[e.File] = append(p.Edits[e.File], Edit{Path: e.File, Span: e.Span, Old: old, New: to})
+		p.Edits[e.File] = append(p.Edits[e.File], Edit{Path: e.File, Span: e.Span, Old: old, New: newText})
 		if e.Rel == graph.RelDefines {
 			p.defs++
 		} else {
@@ -126,7 +143,14 @@ func planAnchorRename(g *graph.Graph, root string, files []string, address, id, 
 				continue
 			}
 			line, _ := fs.line(f, s.Start.Line)
-			p.Candidates = append(p.Candidates, Candidate{Path: f, Span: s, Grade: graph.Inferred, Text: true, Line: line, Old: old, New: to})
+			newText := to
+			if u, isPun, unknown := fs.pun(f, s); unknown != "" {
+				p.Left = append(p.Left, punLeft(old, f, s.Start.Line, unknown))
+				continue
+			} else if isPun {
+				newText, _ = u.Apart(to, old)
+			}
+			p.Candidates = append(p.Candidates, Candidate{Path: f, Span: s, Grade: graph.Inferred, Text: true, Line: line, Old: old, New: newText})
 		}
 	}
 	numberCandidates(p.Candidates)
@@ -229,6 +253,9 @@ func (p *anchorPlan) lines(edited []string) []string {
 	n := p.defs + p.uses
 	out := []string{fmt.Sprintf("Renamed %s to %s: %d edit%s in %d file%s (%d where it is set, %d where it is read).",
 		p.Address, p.To, n, plural(n), len(p.Edits), plural(len(p.Edits)), p.defs, p.uses)}
+	if len(p.Left) > 0 {
+		out = append(out, leftLine(p.Left))
+	}
 	out = append(out, edited...)
 	return append(out, candidateLines(p.Candidates)...)
 }

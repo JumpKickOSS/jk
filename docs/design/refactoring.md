@@ -495,6 +495,26 @@ and new); the core lists each left in the workspace's files after the move (a st
 file, a resource path, at a name's boundaries) as a candidate, applied with `also` as a rename's
 are.
 
+## Puns: one name for a property and its value
+
+A shorthand property (`{ origin }`: the object's property `origin`, set to the value `origin`) and
+a shorthand pattern (`const { origin } = o`: the property read into the local it declares) are one
+name for two. A rename, an anchor's included, that reaches such a name writes the two apart, so
+the one not renamed keeps its name: the value's rename gives `{ origin: source }`, the property's
+`{ start: origin }`, both at once `{ start }`; written as `origin` alone, the value's rename would
+rename the object's property too, silently wherever nothing types the object. Which names are puns,
+and how the grammar writes the two apart, is the syntactic package's (`syntactic.ReadPuns`, its
+table of node kinds beside the separator; the Go and Java grammars have none); the rename decides
+only which of the two it renames: a type's member (a field, a property, a method) is the
+property, anything else the value. The proof expects the new name where it now begins. Where a
+syntax error surrounds the name, or the parse failed, whether it is a pun is unknown and it is never
+rewritten: a planned edit there refuses the rename before anything is written, a use matched by
+name only is not taken and is named under `Left as they are`. The TypeScript host reports both
+names of each form exactly: at `{ origin }` the value read and the contextual type's property set,
+at `const { origin } = o` the local declared and the property of `o`'s type read (graded inferred
+in a JavaScript file nothing checks). A member `move` lists a use at a pun as a hazard instead of
+qualifying it; `signature` edits parameter and argument lists only, never a name at a use.
+
 ## What the old engine does
 
 **Tool shapes.** Every tool takes `dir`; there is no dry run.

@@ -207,6 +207,12 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 				hazards = append(hazards, fmt.Sprintf("no text at %s:%d", e.File, e.Span.Start.Line))
 				continue
 			}
+			if e.Rel != graph.RelImport {
+				if h := punHazard(fs, e); h != "" {
+					hazards = append(hazards, h)
+					continue
+				}
+			}
 			before := line[:e.Span.Start.Col-1]
 			switch {
 			case e.Rel == graph.RelImport:
@@ -255,6 +261,10 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 		before := strings.TrimRight(line[:e.Span.Start.Col-1], " \t")
 		qualifiedUse := strings.HasSuffix(before, mv.Separator)
 		if ok && t.Parent == src.ID && !isTypeKind(t.Kind) {
+			if h := punHazard(fs, e); h != "" && !qualifiedUse {
+				hazards = append(hazards, "it has "+h)
+				continue
+			}
 			if t.Visibility == graph.VisPrivate {
 				hazards = append(hazards, fmt.Sprintf("it uses %s, which is private (%s:%d)", t.Label(), e.File, e.Span.Start.Line))
 				continue
