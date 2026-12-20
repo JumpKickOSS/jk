@@ -73,7 +73,7 @@ func TestSignatureSecondReview(t *testing.T) {
 		files    []rvFile
 		params   []string
 		levels   int
-		uncalled *bool
+		keep     bool
 		rules    func(string) *protocol.RefactorRules
 		refused  string   // the refusal holds it ("" for none)
 		lacksErr []string // the refusal lacks
@@ -85,88 +85,81 @@ func TestSignatureSecondReview(t *testing.T) {
 			files: []rvFile{rvInv(rvInvDeclared), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, reason string) {\n\tI.Reserve(n, reason)\n\tI.Reserve(1, \"auto\")\n}\n\nfunc B(n int) { A(n, \"manual\") }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "I.Reserve(n, reason)", "Reserve", 0}, thRef{thSym("A()"), chRes, graph.RelCall, `I.Reserve(1, "auto")`, "Reserve", 0},
 				thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: auto, levels: 2, uncalled: said(false),
+			params: auto, levels: 2, keep: true,
 			refused: "inv.Inv.Reserve already declares these parameters, and no call passes other arguments", lacksErr: []string{"shop.A"}},
 		{name: "finding 2: no pass-on into another callee's parameter of the name, even where the caller sees an alternative",
 			files: []rvFile{delInv, rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, f bool) { I.Reserve(n) }\n\nfunc B(n int, f bool) { A(n, f) }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: []string{"...", `force bool <- f else false`}, levels: 1, uncalled: said(false),
+			params: []string{"...", `force bool <- f else false`}, levels: 1, keep: true,
 			want:  []string{"func (Inv) Reserve(n int, force bool) { Delete(n, false) }", "func A(n int, f bool) { I.Reserve(n, f) }"},
 			lacks: []string{"Delete(n, force)", "Passing the new parameter on"}},
 		{name: "finding 2: a constant stated alone is not passed on either; the caller is threaded as asked",
 			files: []rvFile{delInv, rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: []string{"...", `force bool <- false`}, levels: 1, uncalled: said(false),
+			params: []string{"...", `force bool <- false`}, levels: 1, keep: true,
 			want:  []string{"func (Inv) Reserve(n int, force bool) { Delete(n, false) }", "func A(n int, force bool) { I.Reserve(n, force) }", "func B(n int) { A(n, false) }"},
 			lacks: []string{"Delete(n, force)"}},
 		{name: "finding 10: a Go receiver named as the new parameter is a clash: the method keeps its parameters",
 			files: []rvFile{rvInv(rvInvNew), {path: "shop/shop.go", src: "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\ntype S struct{}\n\nfunc (reason S) A(n int) { I.Reserve(n) }\n\nfunc B(n int) { S{}.A(n) }\n",
 				decls: []thDecl{{"go gomod m v1 `m/shop`/S#", graph.KindType, "S", "type S", ""}, {"go gomod m v1 `m/shop`/S#A().", graph.KindMethod, "A", ") A(", "go gomod m v1 `m/shop`/S#"}, {thSym("B()"), graph.KindFunction, "B", "func B", ""}},
 				refs:  []thRef{{"go gomod m v1 `m/shop`/S#A().", chRes, graph.RelCall, ") A(", "Reserve", 0}, {thSym("B()"), "go gomod m v1 `m/shop`/S#A().", graph.RelCall, "func B", "A", 0}}}},
-			params: auto, levels: 1, uncalled: said(false),
+			params: auto, levels: 1, keep: true,
 			want:  []string{`func (reason S) A(n int) { I.Reserve(n, "auto") }`, "func B(n int) { S{}.A(n) }"},
 			lines: []string{"shop.S.A (it already declares or reads a name reason, which the new parameter would shadow)"}},
 		{name: "a call already passing the stated constant for a parameter declared already is no reason to thread",
 			files: []rvFile{rvInv(rvInvDeclared), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n, \"auto\") }\n\nfunc C(n int) { I.Reserve(n, \"manual\") }\n\nfunc B(n int) { A(n) }\n",
 				[]string{"A", "B", "C"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("C()"), chRes, graph.RelCall, "func C", "Reserve", 0},
 				thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: auto, levels: 1, uncalled: said(false),
+			params: auto, levels: 1, keep: true,
 			refused: "already declares these parameters, and no call passes other arguments"},
 		{name: "a function declaring the parameter at another place is not walked through",
 			files: []rvFile{rvInv(rvInvDeclared), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(reason string, n int) { I.Reserve(n, reason) }\n\nfunc B(n int) { A(\"auto\", n) }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: auto, levels: 2, uncalled: said(false),
+			params: auto, levels: 2, keep: true,
 			refused: "inv.Inv.Reserve already declares these parameters", lacksErr: []string{"shop.A"}},
 		{name: "finding 4: a call passing the second alternative is left as it is, not threaded to pass the first",
 			files: []rvFile{rvInv(rvInvDeclared), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n, \"b\") }\n\nfunc B(n int) { A(n) }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: []string{"...", `reason string <- "a" else "b"`}, levels: 1, uncalled: said(false),
+			params: []string{"...", `reason string <- "a" else "b"`}, levels: 1, keep: true,
 			refused: "already declares these parameters"},
 		{name: "finding 4: a new parameter's call that takes a later constant alternative is not threaded",
 			files: []rvFile{rvInv(rvInvNew), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: []string{"...", `reason string <- why else "b"`}, levels: 1, uncalled: said(false),
+			params: []string{"...", `reason string <- why else "b"`}, levels: 1, keep: true,
 			want:  []string{`func A(n int) { I.Reserve(n, "b") }`, "func B(n int) { A(n) }"},
 			lines: []string{`shop.A (its argument ("b") is a later alternative, passed as written)`}},
-		{name: "finding 8: a refusal keeps the functions kept",
-			files: []rvFile{rvInv(rvInvNew), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nvar reason = \"pkg\"\n\nfunc A(n int) { _ = reason; I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n\nfunc Open(n int) { I.Reserve(n) }\n",
-				[]string{"A", "B", "Open"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0},
-				thRef{thSym("Open()"), chRes, graph.RelCall, "func Open", "Reserve", 0})},
-			params: auto, levels: 1,
-			refused:  "1 function that would take the new parameter has no caller in the workspace (shop.Open)",
-			lacksErr: []string{"Changed"}, lines: []string{"shop.A (it already declares or reads a name reason, which the new parameter would shadow)"}},
 		{name: "a local of the name shadowing the parameter: not walked through",
 			files: []rvFile{rvInv(rvInvDeclared), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, reason string) {\n\tif n > 0 {\n\t\treason := \"auto\"\n\t\tI.Reserve(n, reason)\n\t}\n\t_ = reason\n}\n\nfunc B(n int) { A(n, \"auto\") }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "I.Reserve(n, reason)", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
-			params: auto, levels: 2, uncalled: said(false),
+			params: auto, levels: 2, keep: true,
 			refused: "Nothing was edited: inv.Inv.Reserve already declares", lacksErr: []string{"shop.A"}},
 		{name: "finding 6: a chain through a parameter that is not what reaches the target is not threaded",
 			files: []rvFile{rvInv(rvInvDeclared), {path: "shop/shop.go", src: "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int, reason string) {\n\taudit(reason)\n\t{\n\t\treason := \"auto\"\n\t\tI.Reserve(n, reason)\n\t}\n}\n\nfunc audit(s string) {}\n\nfunc B(n int) { A(n, \"auto\") }\n\nfunc Main() { B(1) }\n",
 				decls: []thDecl{{thSym("A()"), graph.KindFunction, "A", "func A", ""}, {thSym("B()"), graph.KindFunction, "B", "func B", ""}, {thSym("Main()"), graph.KindFunction, "Main", "func Main", ""}, {thSym("audit()"), graph.KindFunction, "audit", "func audit", ""}},
 				refs: []thRef{{thSym("A()"), chRes, graph.RelCall, "I.Reserve(n, reason)", "Reserve", 0}, {thSym("A()"), thSym("audit()"), graph.RelCall, "audit(reason)", "audit", 0},
 					{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0}, {thSym("Main()"), thSym("B()"), graph.RelCall, "func Main", "B", 0}}}},
-			params: auto, levels: 2, uncalled: said(false),
+			params: auto, levels: 2, keep: true,
 			refused: "already declares these parameters", lacksErr: []string{"shop.B"}},
-		{name: "N1: no caller nothing in the workspace calls: not said, the change runs",
+		{name: "N1: no function nothing in the workspace calls: the change runs",
 			files: []rvFile{rvInv(rvInvNew), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n",
 				[]string{"A", "B"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, thRef{thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0})},
 			params: auto, levels: 1,
 			want: []string{"func A(n int, reason string) { I.Reserve(n, reason) }", `func B(n int) { A(n, "auto") }`}},
-		{name: "N5, F3: a Go method may satisfy an interface checked only at run time: kept under uncalled",
+		{name: "N5, F3: a Go method may satisfy an interface checked only at run time: kept, though uncalled ones are threaded",
 			files: []rvFile{rvInv(rvInvNew), {path: "shop/shop.go", src: "package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\ntype S struct{}\n\nfunc (S) String(n int) { I.Reserve(n) }\n",
 				decls: []thDecl{{"go gomod m v1 `m/shop`/S#", graph.KindType, "S", "type S", ""}, {"go gomod m v1 `m/shop`/S#String().", graph.KindMethod, "String", ") String(", "go gomod m v1 `m/shop`/S#"}},
 				refs:  []thRef{{"go gomod m v1 `m/shop`/S#String().", chRes, graph.RelCall, ") String(", "Reserve", 0}}}},
-			params: auto, levels: 1, uncalled: said(true), rules: func(string) *protocol.RefactorRules { r := goRules(""); r.ImplicitInterfaces = true; return r },
+			params: auto, levels: 1, rules: func(string) *protocol.RefactorRules { r := goRules(""); r.ImplicitInterfaces = true; return r },
 			want:  []string{`func (S) String(n int) { I.Reserve(n, "auto") }`},
 			lines: []string{"shop.S.String (" + implicitWhy + ")"},
-			lacks: []string{"Nothing in the workspace calls this one"}},
+			lacks: []string{"Outside callers must change"}},
 		{name: "N6: a target declaring the parameter already is not said changed; its calls are",
 			files: []rvFile{rvInv(rvInvDeclared), rvShop("package shop\n\nimport \"m/inv\"\n\nvar I inv.Inv\n\nfunc A(n int) { I.Reserve(n) }\n",
 				[]string{"A"}, thRef{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0})},
-			params: auto, uncalled: nil,
-			want:  []string{`func A(n int) { I.Reserve(n, "auto") }`},
-			lines: []string{"Changed the calls of inv.Inv.Reserve: 0 declarations and 1 call in 1 file."},
-			lacks: []string{"Changed the parameters of"}},
+			params: auto,
+			want:   []string{`func A(n int) { I.Reserve(n, "auto") }`},
+			lines:  []string{"Changed the calls of inv.Inv.Reserve: 0 declarations and 1 call in 1 file."},
+			lacks:  []string{"Changed the parameters of"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -175,7 +168,7 @@ func TestSignatureSecondReview(t *testing.T) {
 			if rules == nil {
 				rules = goRules
 			}
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, rules, tc.levels, tc.uncalled, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, rules, tc.levels, tc.keep, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -243,7 +236,7 @@ export class H {
 }
 `
 	tr, g := l.tree(t, false, false)
-	p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, said(true), callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, l.reserve, []string{"...", l.param}, noneBuilt, l.rules, 1, false, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +264,7 @@ func TestSignatureProofHoldsNamesakes(t *testing.T) {
 		return []rvFile{rvInv(rvInvNew), shop}
 	}
 	tr, g := rvTree(t, files(true)...)
-	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, said(false), callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, true, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

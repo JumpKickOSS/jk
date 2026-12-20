@@ -94,8 +94,10 @@ var (
 	// goal's description (12 on build and on rename), signature's propagate (8), check (4) and the
 	// params forms in backticks, not escaped quotes (8), less uncalled's 8 more (each value says
 	// what it does to the callers: all four failed runs of tk-measure passed false, read as safe),
-	// and skill's tool= (11), which now points at unlisted tools only.
-	listingCeiling = mcptest.Ceiling{Limit: 3_622, Headroom: 200}
+	// and skill's tool= (11), which now points at unlisted tools only. Lowered to 3,598 on
+	// 2026-12-20 by the 24 bytes uncalled's description saved (3,422 to 3,398): threading the
+	// callers nothing in the workspace calls is the default, false opts out, and nothing asks.
+	listingCeiling = mcptest.Ceiling{Limit: 3_598, Headroom: 200}
 	// listingWithoutSignature is the default tools/list where signature is not listed (an
 	// unpinned session; a project whose packs change no parameters): what it was before
 	// signature joined the list. Raised from 2,599 on 2026-12-17 by the 5 bytes of usages'
@@ -139,7 +141,9 @@ var (
 	// given at listingCeiling, and to 16,092 by the 23 of uncalled's three states (15,692).
 	// Lowered to 16,009 on 2026-12-19 by the 83 bytes of the cards' trim (15,692 to 15,609): goal's
 	// description on every tool that takes it, and signature's and skill's, as at listingCeiling.
-	everyTool = mcptest.Ceiling{Limit: 16_009, Headroom: 400}
+	// Lowered to 15,985 on 2026-12-20 by uncalled's 24 bytes (15,609 to 15,585), as at
+	// listingCeiling.
+	everyTool = mcptest.Ceiling{Limit: 15_985, Headroom: 400}
 )
 
 func TestBudgets(t *testing.T) {
@@ -733,19 +737,22 @@ func TestRefactorPassesThrough(t *testing.T) {
 			t.Errorf("signature propagate %v: %d levels, want %d", tc.v, got, tc.want)
 		}
 	}
-	// uncalled reaches the engine as asked, or as not said (nil, which the engine may ask about);
-	// whether propagate came with it is the engine's to say.
-	for _, v := range []any{true, false, nil} {
+	// uncalled threads the callers nothing in the workspace calls unless it is false: not said is
+	// true, the default.
+	for _, tc := range []struct {
+		v    any
+		keep bool
+	}{{true, false}, {false, true}, {nil, false}, {"false", true}} {
 		n := len(f.reqs)
 		args := map[string]any{"address": "Shop.total", "params": []any{"..."}, "propagate": true, "dir": r.dir}
-		if v != nil {
-			args["uncalled"] = v
+		if tc.v != nil {
+			args["uncalled"] = tc.v
 		}
 		if res := c.Tool("signature", args); res.IsError || len(f.reqs) != n+1 {
-			t.Fatalf("signature uncalled %v: %+v", v, res)
+			t.Fatalf("signature uncalled %v: %+v", tc.v, res)
 		}
-		if got := f.reqs[n].Uncalled; v == nil && got != nil || v != nil && (got == nil || *got != v.(bool)) {
-			t.Errorf("signature uncalled %v: got %v", v, got)
+		if got := f.reqs[n].KeepUncalled; got != tc.keep {
+			t.Errorf("signature uncalled %v: KeepUncalled %v, want %v", tc.v, got, tc.keep)
 		}
 	}
 	// delete has no engine in the fake: it is not served at all (D2).

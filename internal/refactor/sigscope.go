@@ -28,7 +28,7 @@ type sigParams struct {
 	address string
 	ask     string            // the address as asked, for the call a refusal offers
 	form    callform.Form     // how a refusal says the call to make instead
-	asked   sigAsked          // the call as asked: its propagate and uncalled go in every Try:
+	asked   sigAsked          // the call as asked: its propagate and uncalled=false go in every Try:
 	path    string            // the primary declaration's file
 	items   []syntactic.Param // the primary declaration's
 	texts   []string          // each one's text
@@ -128,8 +128,8 @@ func (o *sigParams) declared() string {
 }
 
 // try is the call that asks again with params' item at replaced by with (left out when with is
-// empty), in the asking channel's form, with propagate and uncalled as the asker gave them: what
-// a refusal of that item offers to copy.
+// empty), in the asking channel's form, with propagate and uncalled=false as the asker gave
+// them: what a refusal of that item offers to copy.
 func (o *sigParams) try(params []string, at int, with ...string) string {
 	fixed := slices.Concat(params[:at:at], with, params[at+1:])
 	if len(fixed) == 0 {
@@ -139,7 +139,7 @@ func (o *sigParams) try(params []string, at int, with ...string) string {
 	if address == "" {
 		address = o.address
 	}
-	return o.form.SignatureThreaded(address, fixed, o.asked.levels, o.asked.uncalled)
+	return o.form.SignatureThreaded(address, fixed, o.asked.levels, o.asked.keepUncalled)
 }
 
 // rest is the old rest parameter (the one taking the rest of the arguments) when it has a name

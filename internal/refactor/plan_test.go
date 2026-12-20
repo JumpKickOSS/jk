@@ -146,9 +146,6 @@ func shapes(t *testing.T) (*tree, *graph.Graph) {
 
 func noneBuilt(string) bool { return false }
 
-// said is uncalled as an asker says it.
-func said(b bool) *bool { return &b }
-
 func editLines(p *Plan) []string {
 	var out []string
 	for path, es := range p.Edits {

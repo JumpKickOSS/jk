@@ -904,7 +904,7 @@
           },
           "uncalled": {
             "type": "boolean",
-            "description": "Callers nothing in the workspace calls: true, they take it too; false, they pass arg; unset asks"
+            "description": "Callers nothing in the workspace calls take it too; false: they pass arg"
           },
           "check": {
             "type": "boolean",

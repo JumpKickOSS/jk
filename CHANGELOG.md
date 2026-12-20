@@ -11,6 +11,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   jk wrote). A job that brings the wiring to a newer form, and `jk agents`, delete a listed file
   of jk's it no longer writes while it is unedited, take jk's entry out of a listed shared file,
   and name each in the notice; an edited file stays, named.
+- **`signature` threads the callers nothing in the workspace calls by default.** With `propagate`
+  they take the new parameter, named up front in the answer as what code outside must now pass;
+  `uncalled=false` keeps them, and a change reaching them is no longer refused to ask.
 - **A Homebrew or Scoop jk installs jk into `~/.jk` and runs it there.** Its first command installs
   the latest release the way the installers do (site and keys from the binary and `~/.jk/config.toml`
   only, never older than itself), and that jk updates itself; `brew upgrade` and `scoop update`
@@ -50,9 +53,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   the workspace calls them are named on their own line (they call the change directly, still take
   their old parameters and pass the stated value) and counted in `Left:`, never "Nothing is left".
   A function kept for another reason (it declares or reads the name, a framework calls it, …) is
-  named with that reason. The card says what each value does to those callers. Not given, it is
-  asked only where the answer changes an edit: when every uncalled function is kept for another
-  reason anyway, the change is made.
+  named with that reason.
 - **Wide refactoring answers are short.** Past a screenful, `rename`, `move` and `signature`
   count the edited files and lines by directory, name a few threaded functions, and end with the
   file holding every file's lines and every name (one per answer, its first line the call; the
@@ -85,11 +86,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   time), variadic functions, ones reading `arguments`, ones whose file does not see the new type,
   JavaScript files' functions (their calls are not all known), and one that cannot be changed. A
   target whose body reads the new name undeclared (a field, an import, a global) is refused before
-  any edit. The functions nothing in the workspace calls are said up front: `uncalled` true
-  (`--uncalled`; alone, one level) threads them, naming them as ones code outside must now pass it
-  to; false (`--uncalled=false`) keeps them; not said, a change reaching any is refused before any
-  edit, asking, with both calls. After a hand edit of the declaration the calls lacking the
-  parameter are given it; a call passing anything is left as it is, so the same call again edits
+  any edit. The functions nothing in the workspace calls are threaded too, named as ones code
+  outside must now pass it to; `uncalled=false` (`--uncalled=false`) keeps them. After a hand
+  edit of the declaration the calls lacking the parameter are given it; a call passing anything is left as it is, so the same call again edits
   nothing; another type or place for the name is refused. An answer that kept any ends `Left:`,
   per kind, with what they still pass, why, and what would change it; a refusal says what would be
   kept; callers past the levels asked are named, with no call to thread them. A stated value that
@@ -99,8 +98,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   or a negative for `propagate` is refused. Its card and the `code` skill page say to call it
   before editing the function, then use the parameter.
 - **A `signature` refusal's `Try:` applies as written**, in Go, Java and TypeScript, carrying
-  `propagate` and `uncalled` as asked: a new parameter named alone is declared with its argument's
-  type (`1L` a `long`), one given no argument is offered its type's zero (`""`, `0`, `false`,
+  `propagate` and `uncalled=false` as asked: a new parameter named alone is declared with its
+  argument's type (`1L` a `long`), one given no argument is offered its type's zero (`""`, `0`, `false`,
   `nil`, `Optional.empty()`), never dropped nor renamed; an argument some calls do not see is kept
   first, the zero after (`why else ""`), threading asked or not. A type with no honest zero (a function
   type, a rest parameter, a boxed number) and a value only the asker can say (one that does not

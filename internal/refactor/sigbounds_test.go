@@ -64,40 +64,69 @@ func TestSignatureThreadingBounds(t *testing.T) {
 	params := []string{"...", `reason string <- "auto"`}
 	t.Run("past the bound", func(t *testing.T) {
 		tr, g := wideTree(t, maxThreaded+1, false, 100)
-		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, said(false), callform.MCP)
+		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, true, callform.MCP)
 		want := fmt.Sprintf("propagate=true threads the new parameter through more than the %d functions one call does: %d at level 1. Ask without threading", maxThreaded, maxThreaded+1)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("got %v, want %q", err, want)
+		}
+	})
+	t.Run("a refusal says what would be kept, never Kept", func(t *testing.T) {
+		tr, _ := wideTree(t, maxThreaded+1, false, 20)
+		src := "package shop\n\nfunc E(reason int) { I0.Reserve(reason) }\n"
+		f := tr.file("shop/e.go", src, graph.Exact)
+		f.Decls = []graph.Decl{{Symbol: thSym("E()"), Kind: graph.KindFunction, Name: "E", Span: span(src, lineOf(src, "func E"), "E", 0)}}
+		f.Refs = []graph.Ref{{From: thSym("E()"), To: chRes, Rel: graph.RelCall, Span: span(src, lineOf(src, "func E"), "Reserve", 0)}}
+		_, err := planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 1, false, callform.MCP)
+		var ref *refusal
+		if !errors.As(err, &ref) || !strings.Contains(ref.msg, "Would keep their parameters, their calls passing what was stated: shop.E (it already declares or reads a name reason") ||
+			strings.Contains(ref.msg, "Kept their parameters") {
+			t.Fatalf("got %v", err)
 		}
 	})
 	t.Run("cancelled", func(t *testing.T) {
 		tr, g := wideTree(t, 3, true, 1)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if _, err := planThreaded(ctx, g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 5, said(false), callform.MCP); !errors.Is(err, context.Canceled) {
+		if _, err := planThreaded(ctx, g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 5, true, callform.MCP); !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v, want context.Canceled", err)
 		}
 	})
-	t.Run("every fact of a 90-file change is named, in the answer or its record", func(t *testing.T) {
-		tr, g := wideTree(t, 90, false, 90)
-		p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, said(false), callform.MCP)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.rec = &record{}
-		edited, full := editedLines(tr.root, p.edits, nil)
-		p.rec.add("Edited:", full)
-		answer := strings.Join(p.summaryLines(edited), "\n") + "\n" + p.done()
-		if len(answer) > 4*shownBudget {
-			t.Errorf("the answer is %d bytes:\n%s", len(answer), answer)
-		}
-		out := answer + "\n" + strings.Join(p.rec.parts, "\n")
-		for i := 0; i < 90; i++ {
-			for _, w := range []string{fmt.Sprintf("s%03d.go", i), fmt.Sprintf("shop.F%d", i), fmt.Sprintf("shop.T%d", i)} {
-				if !regexp.MustCompile(regexp.QuoteMeta(w) + `\b`).MatchString(out) {
-					t.Fatalf("answer lacks %s:\n%s", w, out)
+	// Kept as uncalled=false asks, or threaded by default: the 90 functions nothing calls (T0 to
+	// T89) are named either way; threaded, they are counted by directory in the answer, second
+	// after its first line, and each is named in the record.
+	for _, keep := range []bool{true, false} {
+		t.Run(fmt.Sprintf("every fact of a 90-file change is named, in the answer or its record, uncalled=%v", !keep), func(t *testing.T) {
+			tr, g := wideTree(t, 90, false, 90)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, 2, keep, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.rec = &record{}
+			edited, full := editedLines(tr.root, p.edits, nil)
+			p.rec.add("Edited:", full)
+			lines := p.summaryLines(edited)
+			answer := strings.Join(lines, "\n") + "\n" + p.done()
+			if len(answer) > 4*shownBudget {
+				t.Errorf("the answer is %d bytes:\n%s", len(answer), answer)
+			}
+			out := answer + "\n" + strings.Join(p.rec.parts, "\n")
+			for i := 0; i < 90; i++ {
+				for _, w := range []string{fmt.Sprintf("s%03d.go", i), fmt.Sprintf("shop.F%d", i), fmt.Sprintf("shop.T%d", i)} {
+					if !regexp.MustCompile(regexp.QuoteMeta(w) + `\b`).MatchString(out) {
+						t.Fatalf("answer lacks %s:\n%s", w, out)
+					}
 				}
 			}
-		}
-	})
+			if keep {
+				return
+			}
+			want := "Outside callers must change: 90 functions nothing in the workspace calls now take reason: by directory, shop/ 90; each named in the record below. Code outside the workspace, or a framework that calls them by reflection or by name, must pass it; nothing in the workspace checks those calls. To keep their parameters instead, ask with uncalled=false."
+			if len(lines) < 2 || lines[1] != want {
+				t.Errorf("the second line is not the uncalled ones threaded, counted:\n%s", answer)
+			}
+			if strings.Contains(answer, "shop.T5,") {
+				t.Errorf("the answer lists the uncalled ones past a few:\n%s", answer)
+			}
+		})
+	}
 }

@@ -53,10 +53,10 @@ func chainTreeAt(t *testing.T, root, invSrc, shopSrc, testSrc string) (*tree, *g
 
 // sigAgainRun plans and applies a change on the tree given: the files after (unchanged when not
 // edited) and the answer, or the refusal.
-func sigAgainRun(t *testing.T, invSrc, shopSrc, testSrc string, params []string, levels int, uncalled *bool) (inv, shop, test, out string, err error) {
+func sigAgainRun(t *testing.T, invSrc, shopSrc, testSrc string, params []string, levels int, keepUncalled bool) (inv, shop, test, out string, err error) {
 	t.Helper()
 	tr, g := chainTreeOf(t, invSrc, shopSrc, testSrc)
-	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, levels, uncalled, callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, levels, keepUncalled, callform.MCP)
 	if err != nil {
 		return invSrc, shopSrc, testSrc, "", err
 	}
@@ -91,10 +91,10 @@ func Run(why string) { I.Reserve(2) }
 `
 
 // A change asked with uncalled=false says what it kept and offers no second call; the same change
-// asked again with uncalled=true on the tree it left is refused, nothing edited: that is not the
-// first call with the other answer (at propagate 2 and more it would thread less than a fresh
-// uncalled=true call, then say nothing is left), and the calls passing the stated value are left
-// as written, as a declaration done by hand leaves them (the review of tk-answers).
+// asked again without it on the tree it left is refused, nothing edited: that is not the first
+// call threading the uncalled ones (at propagate 2 and more it would thread less than a fresh
+// call, then say nothing is left), and the calls passing the stated value are left as written, as
+// a declaration done by hand leaves them.
 func TestSignatureAskedAgainOnTheTreeLeft(t *testing.T) {
 	auto := []string{"...", `reason string <- "auto"`}
 	tests := []struct {
@@ -102,7 +102,7 @@ func TestSignatureAskedAgainOnTheTreeLeft(t *testing.T) {
 		inv, shop     string
 		params        []string
 		levels        int
-		first         bool // run uncalled=false first, then again with true on what it left
+		first         bool // run uncalled=false first, then again without it on what it left
 		firstLines    []string
 		firstKeptLeft string // the Left: entry for the kept, "" for none
 	}{
@@ -138,7 +138,7 @@ func TestSignatureAskedAgainOnTheTreeLeft(t *testing.T) {
 			if tc.first {
 				var out string
 				var err error
-				inv, shop, test, out, err = sigAgainRun(t, inv, shop, test, tc.params, tc.levels, said(false))
+				inv, shop, test, out, err = sigAgainRun(t, inv, shop, test, tc.params, tc.levels, true)
 				if err != nil {
 					t.Fatalf("uncalled=false: %v", err)
 				}
@@ -154,58 +154,13 @@ func TestSignatureAskedAgainOnTheTreeLeft(t *testing.T) {
 					t.Errorf("uncalled=false answer says nothing is left while one was kept, or offers a second call:\n%s", out)
 				}
 			}
-			inv2, shop2, test2, out, err := sigAgainRun(t, inv, shop, test, tc.params, tc.levels, said(true))
+			inv2, shop2, test2, out, err := sigAgainRun(t, inv, shop, test, tc.params, tc.levels, false)
 			var ref *refusal
 			if !errors.As(err, &ref) || !strings.Contains(ref.msg, "already declares these parameters, and no call passes other arguments") {
-				t.Errorf("uncalled=true on the tree left: %v\n%s", err, out)
+				t.Errorf("asked again on the tree left: %v\n%s", err, out)
 			}
 			if inv2 != inv || shop2 != shop || test2 != test {
-				t.Errorf("uncalled=true on the tree left edited:\n%s", shop2)
-			}
-		})
-	}
-}
-
-// With uncalled not given, a function nothing calls that is kept anyway for another reason (it
-// declares the new name, or takes a variadic) is not asked about: the answer would change no edit.
-// The change is made, with the edits either answer gives; a function kept only because nothing
-// calls it still asks.
-func TestSignatureAsksOnlyWhenTheAnswerChangesSomething(t *testing.T) {
-	noClash := strings.Replace(chShopSrc, "func Run(reason string)", "func Run(why string)", 1)
-	auto := []string{"...", `reason string <- "auto"`}
-	for _, tc := range []struct {
-		name   string
-		shop   string
-		levels int
-		asks   bool
-	}{
-		{"Run, uncalled, declares reason", chShopSrc, 1, false},
-		{"Run, uncalled, takes a variadic", strings.Replace(noClash, "func Run(why string)", "func Run(why ...string)", 1), 1, false},
-		{"Run, uncalled, nothing else keeps it", noClash, 1, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, shop, test, out, err := sigAgainRun(t, chInvSrc, tc.shop, chTestSrc, auto, tc.levels, nil)
-			var ref *refusal
-			if asked := errors.As(err, &ref) && strings.Contains(ref.msg, "uncalled"); asked != tc.asks {
-				t.Fatalf("asked %v, want %v: %v\n%s", asked, tc.asks, err, out)
-			}
-			if tc.asks {
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if shop == tc.shop {
-				t.Fatalf("nothing edited:\n%s", out)
-			}
-			for _, u := range []bool{false, true} {
-				_, shopU, testU, _, err := sigAgainRun(t, chInvSrc, tc.shop, chTestSrc, auto, tc.levels, said(u))
-				if err != nil {
-					t.Fatalf("uncalled=%v: %v", u, err)
-				}
-				if shopU != shop || testU != test {
-					t.Errorf("uncalled=%v edits otherwise:\n%s\nnot given:\n%s", u, shopU, shop)
-				}
+				t.Errorf("asked again on the tree left, edited:\n%s", shop2)
 			}
 		})
 	}

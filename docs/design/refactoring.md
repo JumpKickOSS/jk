@@ -179,7 +179,7 @@ from the design below:
   `[]`, `0n`, `Optional.empty()`, `new T[0]`). A type with no honest zero (a function type, a rest
   or varargs parameter, a boxed number, a class) gets `<expression>`, and a call stating it is
   refused, saying to write the value: jk never makes one up. Every refusal's `Try:` carries the
-  asker's `propagate` and `uncalled` as given, and is a call that applies as written, asserted by
+  asker's `propagate` and `uncalled=false` as given, and is a call that applies as written, asserted by
   asking with it in each language, except where only the asker can say the value: a new parameter given by its
   name alone is declared there with its argument's type (a literal's, `1L` a `long`, `1n` a
   `bigint`, or the old parameter's it passes), one given no argument keeps its name and is
@@ -230,19 +230,18 @@ from the design below:
   reading: where it writes the new parameter's name as a value nothing in it declares (an
   inherited field, an import, a package's or module's name, an outer function's local;
   `syntactic.UndeclaredUse`), the change is refused before any edit, naming that use; the count of
-  the namesakes' uses stays as the second guard. Kept too, each named with why in
-  the first answer (never capped): a function nothing in the workspace calls (its callers are
-  outside: an exported function, a runtime's method by name), as the asker says up front with
-  `uncalled`: `true` (MCP `uncalled=true`, CLI `--uncalled`; alone it is `propagate` one level)
-  threads them, inner calls included, named under "Nothing in the workspace calls these N; they
-  now take … Code outside the workspace, or a framework that calls them by reflection or by name,
-  must pass it: …"; `false` (`--uncalled=false`) keeps them, passing what was stated. Not said,
-  a change that reaches any is refused before any edit, asking: their count, the first names and
-  the two calls; one that reaches none runs, as does one whose every uncalled function is kept for
-  another reason (it declares the name, takes a variadic …), where neither answer changes an edit.
-  Only the asker knows whether the workspace is an
-  application or a library, and a question costs a turn where a half-done change cost several.
-  Kept whatever is asked: a method, called in the workspace or not, in a language whose types
+  the namesakes' uses stays as the second guard. A function nothing in the
+  workspace calls (its callers are outside: an exported function, a runtime's method by name) is
+  threaded like any other, inner calls included (`uncalled`, true by default, applies with
+  `propagate` only), and the answer names every one right after what it changed: "Outside
+  callers must change: N functions nothing in the workspace calls now take …: …. Code outside the workspace, or
+  a framework that calls them by reflection or by name, must pass it; nothing in the workspace
+  checks those calls. To keep their parameters instead, ask with uncalled=false." Past eight they
+  are counted by directory there, each named in the answer's record. `uncalled=false` (CLI
+  `--uncalled=false`) keeps them, passing what was stated, named on a line of their own. A reason
+  a function cannot take the parameter at all (below) comes first: one kept for it is named with
+  it, never as kept by `uncalled=false`. Kept whatever is asked, each named with why in the first
+  answer (never capped): a method, called in the workspace or not, in a language whose types
   implement interfaces without naming them (the pack's `implicitInterfaces`: Go, whose
   `encoding/json`, `fmt` and others check `MarshalJSON`, `String`, `Error`, `ServeHTTP` only at run
   time, and whose facts relate a method to the named interfaces of the workspace and its
@@ -300,10 +299,10 @@ from the design below:
   own (an argument passed as written, their own value); a refusal says what would be kept. A
   refusal past the 1,000 functions offers a call that differs from the one refused: fewer levels,
   or at the first level the change without threading, the callers then threaded in parts by
-  address lists, worded from what the asker set (`uncalled=true` alone included). Where a call sees
+  address lists, worded from what the asker set. Where a call sees
   no name of the argument and threading was asked, the refusal says that a later alternative is
   passed as written and threads nothing, and its `Try:` keeps the asker's value first, then the
-  type's zero (`why else ""`, else `why else <expression>`), propagate and uncalled as asked: a
+  type's zero (`why else ""`, else `why else <expression>`), propagate and uncalled=false as asked: a
   call that sees the name passes it, one that does not passes the zero, each function keeping its
   parameters; to thread, the asker states a literal first.
   The answer names every function threaded and kept and every edited file (grouped by

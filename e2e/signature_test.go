@@ -135,7 +135,8 @@ func TestNodeTSSignature(t *testing.T) {
 
 	// The agent bench's ladder signature in small (JK-KMJDM): a parameter whose calls pass a stated
 	// value, threaded through the direct callers in one call over MCP; their caller, past the
-	// level asked, passes the value.
+	// level asked, passes the value and is named as one a higher propagate reaches (nothing in the
+	// workspace calls it, and it would be threaded by default).
 	t.Run("a stated argument threaded through the direct callers in one call over MCP", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "thread", `
@@ -154,7 +155,7 @@ export function plan(d: Desk): string {
 		c.notify("notifications/initialized")
 		out, isErr := c.tool("signature", map[string]any{"address": "greet", "params": []string{"...", `reason: string <- "auto"`}, "propagate": true, "dir": dir})
 		if isErr || !containsInOrder(out, "Changed the parameters of greet", "Threaded through Desk.open: given the new parameters too",
-			`"auto" (stated) at`, "Checked by JumpKick", "Nothing is left in the workspace") || strings.Contains(out, "use.plan") {
+			`"auto" (stated) at`, "pass what was stated: use.plan; a higher propagate reaches it.", "Checked by JumpKick", "Nothing is left in the workspace") || strings.Contains(out, "Outside callers") {
 			t.Fatalf("signature: %v\n%s\n%s", isErr, out, e.jkdLogTail())
 		}
 		has(t, dir, "src/lib.ts", []string{"export function greet(name: string, unused: number, reason: string): string {"}, nil)
@@ -197,10 +198,10 @@ export function plan(d: Desk): string {
 		}
 	})
 
-	// The same change asked with --uncalled on the command line: the uncalled plan is threaded in
-	// the one call, named as one code outside the workspace must now pass it to. Not said, the
-	// change is refused untouched, asking, with both calls.
-	t.Run("a stated argument threaded through the uncalled functions too, asked on the command line", func(t *testing.T) {
+	// On the command line, the function nothing in the workspace calls (plan) is threaded by
+	// default in the one call, named second, as one code outside the workspace must now pass it
+	// to, with the flag that keeps it instead.
+	t.Run("a stated argument threaded through the uncalled functions too by default, on the command line", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "threaduncalled", `
 export class Desk {
@@ -212,18 +213,10 @@ export function plan(d: Desk): string {
   return d.open(2);
 }
 `)
-		lib := read(t, filepath.Join(dir, "src", "lib.ts"))
 		r := e.jk(dir, "code", "signature", "greet", "...", `reason: string <- "auto"`, "--propagate=2")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "1 function that would take the new parameter has no caller in the workspace (use.plan)") ||
-			!strings.Contains(r.stdout+r.stderr, "Try: jk code signature greet ... 'reason: string <- \"auto\"' --propagate=2 --uncalled\n") ||
-			!strings.Contains(r.stdout+r.stderr, "Try: jk code signature greet ... 'reason: string <- \"auto\"' --propagate=2 --uncalled=false\n") {
-			t.Fatalf("signature, uncalled not said: %s\n%s", r, e.jkdLogTail())
-		}
-		if read(t, filepath.Join(dir, "src", "lib.ts")) != lib {
-			t.Errorf("the question edited lib.ts")
-		}
-		r = e.jk(dir, "code", "signature", "greet", "...", `reason: string <- "auto"`, "--propagate=2", "--uncalled")
-		if r.code != 0 || !containsInOrder(r.stdout, "Threaded through 2 functions, 1 called in the workspace (Desk.open) and the 1 named below:", "Nothing in the workspace calls this one; it now takes reason. Code outside the workspace, or a framework that calls it by reflection or by name, must pass it: use.plan.", "Checked by JumpKick") {
+		if r.code != 0 || !containsInOrder(r.stdout, "Changed the parameters of greet",
+			"Outside callers must change: 1 function nothing in the workspace calls now takes reason: use.plan. Code outside the workspace, or a framework that calls it by reflection or by name, must pass it; nothing in the workspace checks those calls. To keep its parameters instead, ask with --uncalled=false.",
+			"Threaded through 2 functions, 1 called in the workspace (Desk.open) and the 1 named above:", "Checked by JumpKick") {
 			t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/use.ts", []string{"open(n: number, reason: string): string {\n    return greet(\"x\", n, reason);", "export function plan(d: Desk, reason: string): string {\n  return d.open(2, reason);"}, nil)
@@ -508,9 +501,9 @@ func TestGoSignature(t *testing.T) {
 		if r := e.jk(dir, "build"); r.code != 0 {
 			t.Errorf("build after: %s", r)
 		}
-		// Asked again with uncalled: the RPC method is a method, which may satisfy an interface
-		// checked only at run time, so it keeps its parameters; every other call passes a context
-		// already, so nothing is edited.
+		// Asked again, uncalled=true said: the RPC method is a method, which may satisfy an
+		// interface checked only at run time, so it keeps its parameters; every other call passes a
+		// context already, so nothing is edited.
 		out, isErr = c.tool("signature", map[string]any{
 			"address": "logsvc.Service.Find, logsvc.Service.Delete", "params": []string{"ctx context.Context <- ctx else c", "..."},
 			"propagate": true, "uncalled": true, "dir": dir})

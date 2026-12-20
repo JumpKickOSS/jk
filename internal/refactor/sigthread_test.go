@@ -271,7 +271,7 @@ func Top() { Plain(2) }
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := threadTree(t, tc.src, tc.decls, tc.refs)
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, said(false), callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, true, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -389,7 +389,7 @@ func B(n int) { A(n) }
 func C() { B(1) }
 `, []thDecl{{thSym("A()"), graph.KindFunction, "A", "func A", ""}, {thSym("B()"), graph.KindFunction, "B", "func B", ""}, {thSym("C()"), graph.KindFunction, "C", "func C", ""}},
 		[]thRef{{thSym("A()"), chRes, graph.RelCall, "func A", "Reserve", 0}, {thSym("B()"), thSym("A()"), graph.RelCall, "func B", "A", 0}, {thSym("C()"), thSym("B()"), graph.RelCall, "func C", "B", 0}})
-	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, said(false), callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, true, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,12 +412,12 @@ func C() { B(1) }
 	f = tr2.file("shop/shop.go", shop, graph.Exact)
 	f.Decls = []graph.Decl{{Symbol: thSym("A()"), Kind: graph.KindFunction, Name: "A", Span: span(shop, lineOf(shop, "func A"), "A", 0)}}
 	f.Refs = []graph.Ref{{From: thSym("A()"), To: chRes, Rel: graph.RelCall, Span: span(shop, lineOf(shop, "func A"), "Reserve", 0)}}
-	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, said(false), callform.MCP)
+	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", `reason string <- "auto"`}, noneBuilt, goRules, 1, true, callform.MCP)
 	var ref *refusal
 	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "inv.Inv.Reserve already declares these parameters, and no call passes other arguments") {
 		t.Fatalf("got %v, want nothing to edit", err)
 	}
-	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", "reason"}, noneBuilt, goRules, 1, said(false), callform.MCP)
+	_, err = planThreaded(context.Background(), tr2.graph(), tr2.root, "inv.Inv.Reserve", []string{"...", "reason"}, noneBuilt, goRules, 1, true, callform.MCP)
 	if !errors.As(err, &ref) || !strings.Contains(ref.msg, "this list states none") && !strings.Contains(ref.msg, "already declares these parameters") {
 		t.Fatalf("got %v, want a list stating no new parameter refused", err)
 	}
@@ -447,7 +447,7 @@ func TestSignatureNoWalkThrough(t *testing.T) {
 	}
 	params := []string{"...", `reason string <- "auto"`}
 	for _, levels := range []int{1, 2} {
-		_, err := planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, levels, said(true), callform.MCP)
+		_, err := planThreaded(context.Background(), tr.graph(), tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, levels, false, callform.MCP)
 		var ref *refusal
 		if !errors.As(err, &ref) || !strings.Contains(ref.msg, "already declares these parameters, and no call passes other arguments") || strings.Contains(ref.msg, "shop.B") {
 			t.Errorf("%d levels: got %v, want nothing edited and B not reached", levels, err)

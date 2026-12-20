@@ -42,8 +42,9 @@ type sigCallSite struct {
 	imports map[string]string // the file's imports: qualifier to package path
 }
 
-// uncalledWhy is why a function nothing in the workspace calls keeps its parameters: its callers
-// are outside it (an exported function, a server's method a runtime calls by name, a handler).
+// uncalledWhy is why a function nothing in the workspace calls keeps its parameters where
+// uncalled=false asks it: its callers are outside it (an exported function, a server's method a
+// runtime calls by name, a handler).
 // literalWhy is why a call in a function literal keeps the placeholder: the literal may run after
 // the function around it returns, so it is not given the function's new parameter.
 // implicitWhy is why a method keeps its parameters in a language whose types implement
@@ -572,18 +573,18 @@ func (p *sigPlan) unseenRefusal(params []string, unseen []sigUnseen) error {
 	head := fmt.Sprintf("Nothing was edited: %d call%s see%s nothing to pass for %s: %s reads %s, which %s not see: %s%s.%s",
 		len(cs), plural(len(cs)), map[bool]string{true: "s", false: ""}[len(cs) == 1], name, what, strings.Join(names, ", "),
 		map[bool]string{true: "it does", false: "they do"}[len(cs) == 1], siteList(cs, 6), in, guess)
-	if a.levels > 0 || a.uncalled != nil && *a.uncalled {
+	if a.levels > 0 {
 		// Threading asked: the Try: keeps the asker's value first, so a call that sees it passes
 		// it; a call that does not passes the last alternative as written. Neither is a literal
 		// first, so neither threads: to thread, the asker states a literal first.
 		threads := fmt.Sprintf(" Threading asked: a caller is given the parameter only where its calls get a literal as the first alternative. With %s first, a call that sees it passes it and one that does not passes the last alternative as written, each keeping its parameters; to thread instead, state a literal first.", arg)
 		if last == unknownArg {
 			return refuse("%s%s Say what the calls that do not see it pass, as the last alternative:\nTry: %s", head, threads,
-				p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
+				p.form.SignatureThreaded(a.address, fixed, a.levels, a.keepUncalled))
 		}
-		return refuse("%s%s\nTry: %s", head, threads, p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
+		return refuse("%s%s\nTry: %s", head, threads, p.form.SignatureThreaded(a.address, fixed, a.levels, a.keepUncalled))
 	}
-	return refuse("%s\n%s: %s", head, next, p.form.SignatureThreaded(a.address, fixed, a.levels, a.uncalled))
+	return refuse("%s\n%s: %s", head, next, p.form.SignatureThreaded(a.address, fixed, a.levels, a.keepUncalled))
 }
 
 // splitAlts is an argument's alternatives, separated by " else " outside quotes and brackets.

@@ -144,9 +144,26 @@ type countedFile struct {
 }
 
 // countedLines counts the edited files and lines by directory ("  src/main/ 79 files, 160
-// lines"), at most countedGroups directories: past it, the deepest directories are folded into
-// their parents, level by level, up to the workspace root ("./").
+// lines"), at most countedGroups directories (countedDirs).
 func countedLines(files []countedFile) []string {
+	dirs := countedDirs(files)
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		out = append(out, fmt.Sprintf("  %s %d file%s, %d line%s", d.dir, d.files, plural(d.files), d.lines, plural(d.lines)))
+	}
+	return out
+}
+
+// countedDir is a directory ("./" for the workspace root) and the files and lines counted in it.
+type countedDir struct {
+	dir          string
+	files, lines int
+}
+
+// countedDirs counts files and their lines by directory, sorted, at most countedGroups
+// directories: past it, the deepest directories are folded into their parents, level by level, up
+// to the workspace root ("./").
+func countedDirs(files []countedFile) []countedDir {
 	type count struct{ files, lines int }
 	by := map[string]*count{}
 	for _, f := range files {
@@ -185,14 +202,14 @@ func countedLines(files []countedFile) []string {
 		}
 	}
 	dirs := slices.Sorted(maps.Keys(by))
-	out := make([]string, 0, len(dirs))
+	out := make([]countedDir, 0, len(dirs))
 	for _, d := range dirs {
 		c := by[d]
 		shown := d
 		if shown == "" {
 			shown = "./"
 		}
-		out = append(out, fmt.Sprintf("  %s %d file%s, %d line%s", shown, c.files, plural(c.files), c.lines, plural(c.lines)))
+		out = append(out, countedDir{shown, c.files, c.lines})
 	}
 	return out
 }

@@ -26,13 +26,13 @@ type planCache struct {
 	asked sigAsked
 }
 
-// sigAsked is a change of parameters as asked: its address, and its propagate and uncalled as
-// given (0 and nil for not given).
+// sigAsked is a change of parameters as asked: its address, its propagate (0 for not given), and
+// keepUncalled, uncalled=false.
 type sigAsked struct {
-	address  string
-	params   []string
-	levels   int
-	uncalled *bool
+	address      string
+	params       []string
+	levels       int
+	keepUncalled bool
 }
 
 // sigSyntax is a file's parameter lists and calls at the offsets asked (syntactic.SignatureSyntax).

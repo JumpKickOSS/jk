@@ -6,7 +6,6 @@ import (
 )
 
 func TestForms(t *testing.T) {
-	yes, no := true, false
 	for _, tc := range []struct {
 		name     string
 		call     func(Form) string
@@ -27,17 +26,14 @@ func TestForms(t *testing.T) {
 		{"also's name", Form.AlsoName, "also", "--also"},
 		{"propagate", func(f Form) string { return f.Propagate(1) }, "propagate=true", "--propagate=1"},
 		{"propagate two levels", func(f Form) string { return f.Propagate(2) }, "propagate=2", "--propagate=2"},
-		{"a signature call threading two levels", func(f Form) string { return f.SignatureThreaded("A.f", []string{"...", "n int <- 0"}, 2, nil) },
+		{"a signature call threading two levels", func(f Form) string { return f.SignatureThreaded("A.f", []string{"...", "n int <- 0"}, 2, false) },
 			`signature(address="A.f", params=["...", "n int <- 0"], propagate=2)`, "jk code signature A.f ... 'n int <- 0' --propagate=2"},
-		{"a signature call threading the uncalled too", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 1, &yes) },
-			`signature(address="A.f", params=["..."], uncalled=true)`, "jk code signature A.f ... --uncalled"},
-		{"a signature call threading the uncalled too, two levels", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 2, &yes) },
-			`signature(address="A.f", params=["..."], propagate=2, uncalled=true)`, "jk code signature A.f ... --propagate=2 --uncalled"},
-		{"a signature call threading the direct callers, keeping the uncalled", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 1, &no) },
+		{"a signature call threading the direct callers, keeping the uncalled", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 1, true) },
 			`signature(address="A.f", params=["..."], propagate=true, uncalled=false)`, "jk code signature A.f ... --propagate=1 --uncalled=false"},
-		{"uncalled", func(f Form) string { return f.Uncalled(true) }, "uncalled=true", "--uncalled"},
-		{"uncalled, no", func(f Form) string { return f.Uncalled(false) }, "uncalled=false", "--uncalled=false"},
-		{"a signature call threading none", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 0, nil) },
+		{"a signature call threading two levels, keeping the uncalled", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 2, true) },
+			`signature(address="A.f", params=["..."], propagate=2, uncalled=false)`, "jk code signature A.f ... --propagate=2 --uncalled=false"},
+		{"keep the uncalled", Form.KeepUncalled, "uncalled=false", "--uncalled=false"},
+		{"a signature call threading none: keeping the uncalled says nothing", func(f Form) string { return f.SignatureThreaded("A.f", []string{"..."}, 0, true) },
 			`signature(address="A.f", params=["..."])`, "jk code signature A.f ..."},
 		{"move", func(f Form) string { return f.Move("A.m", "B") }, `call(tool="move", args={"address": "A.m", "to": "B"})`, "jk code move A.m B"},
 		{"signature", func(f Form) string { return f.Signature("calc.Plus", []string{"a", "c int <- 0"}) },

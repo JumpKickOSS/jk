@@ -157,19 +157,19 @@ func TestSignatureThirdReview(t *testing.T) {
 		return "import { Inv } from \"./inv\"\nconst I = new Inv()\nexport function open(" + openSig + "): void { " + openBody + " }\nexport function go(n: number): void { open(n) }\n"
 	}
 	tests := []struct {
-		name     string
-		files    []r3File
-		gomod    bool
-		address  string
-		params   []string
-		levels   int
-		uncalled *bool
-		rules    func(string) *protocol.RefactorRules
-		form     callform.Form
-		refused  string   // the refusal holds it; nothing is edited
-		want     []string // in the files after
-		lines    []string // in the answer (or the refusal)
-		lacks    []string // in neither the files nor the answer (nor the refusal)
+		name    string
+		files   []r3File
+		gomod   bool
+		address string
+		params  []string
+		levels  int
+		keep    bool
+		rules   func(string) *protocol.RefactorRules
+		form    callform.Form
+		refused string   // the refusal holds it; nothing is edited
+		want    []string // in the files after
+		lines   []string // in the answer (or the refusal)
+		lacks   []string // in neither the files nor the answer (nor the refusal)
 	}{
 		// F1: a literal by the syntax tree threads; nothing else does.
 		{name: "F1: this.tag means another object in the caller: kept, passed as written",
@@ -177,48 +177,48 @@ func TestSignatureThirdReview(t *testing.T) {
 				decls: []r3Decl{{r3TS + "src/shop/A#", graph.KindType, "A", "class A", ""}, {r3TS + "src/shop/A#run().", graph.KindMethod, "run", "run(n", r3TS + "src/shop/A#"},
 					{r3TS + "src/shop/B#", graph.KindType, "B", "class B", ""}, {r3TS + "src/shop/B#go().", graph.KindMethod, "go", "go(n", r3TS + "src/shop/B#"}},
 				refs: []r3Ref{{r3TS + "src/shop/A#run().", r3ResT, graph.RelCall, "run(n", "reserve", 0}, {r3TS + "src/shop/B#go().", r3TS + "src/shop/A#run().", graph.RelCall, "go(n", "run", 0}}}},
-			address: "Inv.reserve", params: []string{"...", "reason: string <- this.tag"}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", "reason: string <- this.tag"}, levels: 1, keep: true,
 			want:  []string{"run(n: number): void { I.reserve(n, this.tag) }", "go(n: number): void { this.a.run(n) }"},
 			lines: []string{"Kept their parameters, their calls passing their own: A.run (its argument (this.tag) is not a literal, so it is passed as written)."},
 			lacks: []string{"this.a.run(n, this.tag)"}},
 		{name: "F1: a template with a substitution reads the caller's names: kept",
 			files:   []r3File{r3Inv("src/inv.ts", r3InvTS), r3TSShop("src/shop.ts", "import { Inv } from \"./inv\"\nconst I = new Inv()\nconst site = \"east\"\nexport function open(n: number): void { I.reserve(n) }\nexport function go(n: number): void { open(n) }\n")},
-			address: "Inv.reserve", params: []string{"...", "reason: string <- `${site}`"}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", "reason: string <- `${site}`"}, levels: 1, keep: true,
 			lines: []string{"src.shop.open (its argument (`${site}`) is not a literal, so it is passed as written)"},
 			lacks: []string{"open(n, `${site}`)"}},
 		{name: "F1: a template's substitution a call does not see is unseen, never written",
 			files: tsTree(tsShop("n: number", "I.reserve(n)")), address: "Inv.reserve", params: []string{"...", "reason: string <- `${why}`"},
 			refused: "1 call sees nothing to pass for reason: the argument \"`${why}`\" reads why"},
 		{name: "F1: a template with no substitution is a literal: threaded",
-			files: tsTree(tsShop("n: number", "I.reserve(n)")), address: "Inv.reserve", params: []string{"...", "reason: string <- `auto`"}, levels: 1, uncalled: said(false),
+			files: tsTree(tsShop("n: number", "I.reserve(n)")), address: "Inv.reserve", params: []string{"...", "reason: string <- `auto`"}, levels: 1, keep: true,
 			want: []string{"export function open(n: number, reason: string): void { I.reserve(n, reason) }", "open(n, `auto`)"}},
 		{name: "F1: a negative number and null are literals: threaded",
-			files: tsTree(tsShop("n: number", "I.reserve(n)")), address: "Inv.reserve", params: []string{"...", "k: number <- -1", "r: string | null <- null"}, levels: 1, uncalled: said(false),
+			files: tsTree(tsShop("n: number", "I.reserve(n)")), address: "Inv.reserve", params: []string{"...", "k: number <- -1", "r: string | null <- null"}, levels: 1, keep: true,
 			want: []string{"open(n, -1, null)"}},
 		{name: "F1: Go new(int) is a fresh value at each call: kept",
 			files: r3GoAB("func A(n int) {\n\tfor i := 0; i < n; i++ {\n\t\tI.Reserve(i)\n\t}\n}\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "cnt *int <- new(int)"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "cnt *int <- new(int)"}, levels: 1, keep: true, rules: goRules,
 			want:  []string{"I.Reserve(i, new(int))", "func B(n int) { A(n) }"},
 			lines: []string{"shop.A (its argument (new(int)) is not a literal, so it is passed as written)"}},
 		{name: "F1: a Go composite literal is no literal: kept",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "seen map[int]bool <- map[int]bool{}"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "seen map[int]bool <- map[int]bool{}"}, levels: 1, keep: true, rules: goRules,
 			want: []string{"func B(n int) { A(n) }"}, lacks: []string{"A(n, map"}},
 		{name: "F1: Java this.name is the caller's own field: kept",
 			files:   r3JavaFiles("package p;\n\npublic class Shop {\n  String name = \"shop\";\n  Inv inv;\n  public void open(int n) { inv.reserve(n); }\n}\n", "package p;\n\npublic class Other {\n  String name = \"other\";\n  Shop shop;\n  public void go(int n) { shop.open(n); }\n}\n"),
-			address: "Inv.reserve", params: []string{"...", "String reason <- this.name"}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", "String reason <- this.name"}, levels: 1, keep: true,
 			want: []string{"inv.reserve(n, this.name)", "shop.open(n); }"}, lacks: []string{"shop.open(n, this.name)"}},
 		{name: "F1: Java new Object() is a fresh value: kept",
 			files:   r3JavaFiles("package p;\n\npublic class Shop {\n  Inv inv;\n  public void open(int n) { inv.reserve(n); }\n}\n", "package p;\n\npublic class Other {\n  Shop shop;\n  public void go(int n) { shop.open(n); }\n}\n"),
-			address: "Inv.reserve", params: []string{"...", "Object lock <- new Object()"}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", "Object lock <- new Object()"}, levels: 1, keep: true,
 			lacks: []string{"shop.open(n, new Object())"}},
 		{name: "F1: Java super.toString() is the caller's own: kept",
 			files:   r3JavaFiles("package p;\n\npublic class Shop {\n  Inv inv;\n  public void open(int n) { inv.reserve(n); }\n}\n", "package p;\n\npublic class Other {\n  Shop shop;\n  public void go(int n) { shop.open(n); }\n}\n"),
-			address: "Inv.reserve", params: []string{"...", "String reason <- super.toString()"}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", "String reason <- super.toString()"}, levels: 1, keep: true,
 			lacks: []string{"shop.open(n, super.toString())"}},
 		{name: "F1: a Java string literal threads, as the ladder states it",
 			files:   r3JavaFiles("package p;\n\npublic class Shop {\n  Inv inv;\n  public void open(int n) { inv.reserve(n); }\n}\n", "package p;\n\npublic class Other {\n  Shop shop;\n  public void go(int n) { shop.open(n); }\n}\n"),
-			address: "Inv.reserve", params: []string{"...", `String reason <- "auto"`}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", `String reason <- "auto"`}, levels: 1, keep: true,
 			want: []string{"public void open(int n, String reason) { inv.reserve(n, reason); }", `shop.open(n, "auto");`}},
 
 		// F2: the placeholder is replaced only as a changed function's argument.
@@ -230,7 +230,7 @@ func TestSignatureThirdReview(t *testing.T) {
 				fs[1].refs = append(fs[1].refs, r3Ref{thSym("A()"), thSym("other()"), graph.RelCall, "\tother(context", "other", 0})
 				return fs
 			}(), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "ctx context.Context"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "ctx context.Context"}, levels: 1, keep: true, rules: goRules,
 			want:  []string{"func A(n int, ctx context.Context) {\n\tother(context.TODO())\n\tfmt.Println(\"pass context.TODO() here\")\n\tI.Reserve(n, ctx)"},
 			lacks: []string{"pass ctx here", "other(ctx)", "Passing the new parameter in place of"}},
 		{name: "F2: a changed function's argument that was the placeholder is the new parameter",
@@ -249,14 +249,14 @@ func TestSignatureThirdReview(t *testing.T) {
 				{path: "shop/shop.go", src: r3GoShop + "type T struct{}\n\nfunc (T) MarshalJSON() ([]byte, error) { I.Reserve(1); return nil, nil }\n\nfunc B() { T{}.MarshalJSON() }\n",
 					decls: []r3Decl{{"go gomod m v1 `m/shop`/T#", graph.KindType, "T", "type T", ""}, {"go gomod m v1 `m/shop`/T#MarshalJSON().", graph.KindMethod, "MarshalJSON", ") MarshalJSON(", "go gomod m v1 `m/shop`/T#"}, {thSym("B()"), graph.KindFunction, "B", "func B", ""}},
 					refs:  []r3Ref{{"go gomod m v1 `m/shop`/T#MarshalJSON().", chRes, graph.RelCall, ") MarshalJSON(", "Reserve", 0}, {thSym("B()"), "go gomod m v1 `m/shop`/T#MarshalJSON().", graph.RelCall, "func B", "MarshalJSON", 0}}}},
-			gomod: true, address: "inv.Inv.Reserve", params: auto, levels: 1, uncalled: said(false),
+			gomod: true, address: "inv.Inv.Reserve", params: auto, levels: 1, keep: true,
 			rules: goRulesWith(func(r *protocol.RefactorRules) { r.ImplicitInterfaces = true }),
 			want:  []string{`func (T) MarshalJSON() ([]byte, error) { I.Reserve(1, "auto"); return nil, nil }`},
 			lines: []string{"shop.T.MarshalJSON (" + implicitWhy + ")"},
 			lacks: []string{"MarshalJSON(reason string)"}},
 		{name: "F3: plain functions are threaded as before where interfaces are implicit",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: auto, levels: 1, uncalled: said(false), rules: goRulesWith(func(r *protocol.RefactorRules) { r.ImplicitInterfaces = true }),
+			address: "inv.Inv.Reserve", params: auto, levels: 1, keep: true, rules: goRulesWith(func(r *protocol.RefactorRules) { r.ImplicitInterfaces = true }),
 			want: []string{"func A(n int, reason string) { I.Reserve(n, reason) }", `func B(n int) { A(n, "auto") }`}},
 
 		// F4: the target's body reading the new name, undeclared, refuses before any edit.
@@ -280,18 +280,18 @@ func TestSignatureThirdReview(t *testing.T) {
 		// F5: what the caller's list or file cannot take keeps its parameters.
 		{name: "F5: a Go variadic caller: kept",
 			files: r3GoAB("func A(n int, xs ...int) { I.Reserve(n) }\n\nfunc B(n int) { A(n, 1, 2) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: auto, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: auto, levels: 1, keep: true, rules: goRules,
 			lines: []string{"shop.A (it takes a variable number of arguments)"}, lacks: []string{"xs ...int, reason"}},
 		{name: "F5: a TypeScript rest caller: kept",
 			files:   tsTree(tsShop("n: number, ...xs: number[]", "I.reserve(n)")),
-			address: "Inv.reserve", params: tsAuto, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: tsAuto, levels: 1, keep: true,
 			lines: []string{"src.shop.open (it takes a variable number of arguments)"}, lacks: []string{"xs: number[], reason"}},
 		{name: "F5: a Java varargs caller: kept",
 			files: []r3File{{path: "src/p/Inv.java", src: r3JInv, decls: []r3Decl{{r3JInvT, graph.KindType, "Inv", "class Inv", ""}, {r3JResT, graph.KindMethod, "reserve", "reserve(", r3JInvT}}},
 				{path: "src/p/Shop.java", src: "package p;\n\npublic class Shop {\n  Inv inv;\n  public void open(int n, int... xs) { inv.reserve(n); }\n  public void go(int n) { open(n, 1, 2); }\n}\n",
 					decls: []r3Decl{{r3TS + "p/Shop#", graph.KindType, "Shop", "class Shop", ""}, {r3TS + "p/Shop#open(+1).", graph.KindMethod, "open", "void open(", r3TS + "p/Shop#"}, {r3TS + "p/Shop#go(int).", graph.KindMethod, "go", "void go(", r3TS + "p/Shop#"}},
 					refs:  []r3Ref{{r3TS + "p/Shop#open(+1).", r3JResT, graph.RelCall, "void open(", "reserve", 0}, {r3TS + "p/Shop#go(int).", r3TS + "p/Shop#open(+1).", graph.RelCall, "void go(", "open", 0}}}},
-			address: "Inv.reserve", params: []string{"...", `String reason <- "auto"`}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", `String reason <- "auto"`}, levels: 1, keep: true,
 			lines: []string{"(it takes a variable number of arguments)"}, lacks: []string{"int... xs, String reason"}},
 		{name: "F5: a type the caller's file does not see as written: kept, never written there",
 			files: func() []r3File {
@@ -300,42 +300,42 @@ func TestSignatureThirdReview(t *testing.T) {
 				fs[0].decls = append(fs[0].decls, r3Decl{"go gomod m v1 `m/inv`/Reason#", graph.KindType, "Reason", "type Reason", ""})
 				return fs
 			}(), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", `reason Reason <- "auto"`}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", `reason Reason <- "auto"`}, levels: 1, keep: true, rules: goRules,
 			want:  []string{`func A(n int) { I.Reserve(n, "auto") }`},
 			lines: []string{"shop.A (its file does not see the type Reason as written (Reason))"},
 			lacks: []string{"reason Reason) { I"}},
 		{name: "F5, F7: an optional parameter the call leaves out: kept, saying what the call passes",
 			files:   tsTree(tsShop("n: number, tag?: string", "I.reserve(n)")),
-			address: "Inv.reserve", params: tsAuto, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: tsAuto, levels: 1, keep: true,
 			lines: []string{"src.shop.open (a call of it at src/shop.ts:4 passes nothing for tag, which the new list puts before an argument it passes)"}},
 
 		// F6: Try: lines.
 		{name: "F6: an unparsable value: the form with propagate and uncalled as given, no value in its place",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- "a", "b"`}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- "a", "b"`}, levels: 1, keep: true, rules: goRules,
 			refused: `Try: signature(address="inv.Inv.Reserve", params=["...", "reason string <- <expression>"], propagate=true, uncalled=false)`,
 			lacks:   []string{`<- \"\"`}},
 		{name: "F6: an elision for a new parameter: the form, no zero",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- /* same */`}, levels: 2, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- /* same */`}, levels: 2, keep: true, rules: goRules,
 			refused: `params=["...", "reason string <- <expression>"], propagate=2, uncalled=false)`},
 		{name: "F6, G1: unseen under threading: the Try: keeps the asker's value first, propagate and uncalled carried",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "reason string <- why"}, levels: 2, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "reason string <- why"}, levels: 2, keep: true, rules: goRules,
 			refused: "With why first, a call that sees it passes it and one that does not passes the last alternative as written, each keeping its parameters; to thread instead, state a literal first.",
 			lines:   []string{`Try: signature(address="inv.Inv.Reserve", params=["...", "reason string <- why else \"\""], propagate=2, uncalled=false)`},
 			lacks:   []string{`"reason string <- \"\""`}},
 		{name: "F6, G1: unseen under threading, the CLI's form",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true, form: callform.CLI,
-			address: "inv.Inv.Reserve", params: []string{"...", "reason string <- why"}, levels: 2, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "reason string <- why"}, levels: 2, keep: true, rules: goRules,
 			refused: `Try: jk code signature inv.Inv.Reserve ... 'reason string <- why else ""' --propagate=2 --uncalled=false`},
 		{name: "G1: unseen under threading where one call sees the name: the Try: keeps it there",
 			files: r3GoWhy(), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "reason string <- why"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "reason string <- why"}, levels: 1, keep: true, rules: goRules,
 			refused: `Try: signature(address="inv.Inv.Reserve", params=["...", "reason string <- why else \"\""], propagate=true, uncalled=false)`},
 		{name: "G1: that Try: applied: the call that sees why passes it, the other the zero, neither threads",
 			files: r3GoWhy(), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- why else ""`}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- why else ""`}, levels: 1, keep: true, rules: goRules,
 			want: []string{`func A(n int) { I.Reserve(n, "") }`, "func B(n int) { A(n) }",
 				"func C(n int, why string) { I.Reserve(n, why) }", `func D() { C(1, "x") }`},
 			lines: []string{"shop.C (its argument (why) is not a literal, so it is passed as written)", `shop.A (its argument ("") is a later alternative, passed as written)`},
@@ -347,14 +347,14 @@ func TestSignatureThirdReview(t *testing.T) {
 			lacks:   []string{"threads nothing"}},
 		{name: "F6: the later alternative's Left: says it passes that alternative, not a value of its own",
 			files: r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- why else ""`}, levels: 2, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", `reason string <- why else ""`}, levels: 2, keep: true, rules: goRules,
 			lines: []string{`Left: 1 function that calls inv.Inv.Reserve passes "", a later alternative, as written, and keeps its parameters`},
 			lacks: []string{"a value of its own"}},
 
 		// G2: a literal written as a name a scope may declare.
 		{name: "G2: Go true where a caller declares a local true: kept, never spliced there",
 			files: r3GoMultiB("\ttrue := n > 5\n\t_ = true\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "ok bool <- true"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "ok bool <- true"}, levels: 1, keep: true, rules: goRules,
 			want:  []string{"func A(n int) { I.Reserve(n, true) }", "\tA(n)\n"},
 			lines: []string{"shop.A (shop/shop.go, where it is called, declares a name true)"},
 			lacks: []string{"A(n, true)", "A(n int, ok bool)"}},
@@ -363,13 +363,13 @@ func TestSignatureThirdReview(t *testing.T) {
 				fs := r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n")
 				return append(fs, r3File{path: "shop/names.go", src: "package shop\n\nvar nil = &struct{}{}\n"})
 			}(), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "p *struct{} <- nil"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "p *struct{} <- nil"}, levels: 1, keep: true, rules: goRules,
 			want:  []string{"func A(n int) { I.Reserve(n, nil) }", "func B(n int) { A(n) }"},
 			lines: []string{"shop.A (shop/names.go, where it is called, declares a name nil)"},
 			lacks: []string{"A(n, nil)"}},
 		{name: "G2: Go true where no caller's file declares it: threaded",
 			files: r3GoMultiB("\tok := n > 5\n\t_ = ok\n"), gomod: true,
-			address: "inv.Inv.Reserve", params: []string{"...", "ok bool <- true"}, levels: 1, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: []string{"...", "ok bool <- true"}, levels: 1, keep: true, rules: goRules,
 			want: []string{"func A(n int, ok bool) { I.Reserve(n, ok) }", "\tA(n, true)\n"}},
 		{name: "G2: undefined is a name, not a literal: kept, passed as written",
 			files: []r3File{r3Inv("src/inv.ts", r3InvTS),
@@ -379,27 +379,15 @@ func TestSignatureThirdReview(t *testing.T) {
 				{path: "src/caller.js", src: "import { open } from \"./shop\"\nexport function go(n) { var undefined = \"west\"; open(n) }\n",
 					decls: []r3Decl{{r3TS + "src/caller/go().", graph.KindFunction, "go", "function go", ""}},
 					refs:  []r3Ref{{r3TS + "src/caller/go().", r3TS + "src/shop/open().", graph.RelCall, "function go", "open", 0}}}},
-			address: "Inv.reserve", params: []string{"...", "reason?: string <- undefined"}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", "reason?: string <- undefined"}, levels: 1, keep: true,
 			want:  []string{"I.reserve(n, undefined)", "open(n) }"},
 			lines: []string{"src.shop.open (its argument (undefined) is not a literal, so it is passed as written)"},
 			lacks: []string{"open(n, undefined)"}},
 
 		// F7: wording and the functions whose calls the facts may not all hold.
-		{name: "F7: a refusal says what would be kept, never Kept",
-			files: func() []r3File {
-				fs := r3GoAB("func A(n int) { I.Reserve(n) }\n\nfunc B(n int) { A(n) }\n\nfunc C(n int) { I.Reserve(n) }\n\nfunc E(reason int) { I.Reserve(reason) }\n")
-				fs[1].decls = append(fs[1].decls, r3Decl{thSym("C()"), graph.KindFunction, "C", "func C", ""}, r3Decl{thSym("E()"), graph.KindFunction, "E", "func E", ""})
-				fs[1].refs = append(fs[1].refs, r3Ref{thSym("C()"), chRes, graph.RelCall, "func C", "Reserve", 0}, r3Ref{thSym("E()"), chRes, graph.RelCall, "func E", "Reserve", 0},
-					r3Ref{thSym("B()"), thSym("E()"), graph.RelCall, "func B", "A", 0})
-				return fs
-			}(), gomod: true,
-			address: "inv.Inv.Reserve", params: auto, levels: 1, rules: goRules,
-			refused: "has no caller in the workspace (shop.C)",
-			lines:   []string{"Would keep their parameters, their calls passing what was stated: shop.E (it already declares or reads a name reason"},
-			lacks:   []string{"Kept their parameters"}},
 		{name: "F7: an untyped file's function keeps its parameters: its calls may not all be in the facts",
 			files:   []r3File{r3Inv("src/inv.js", r3InvJS), r3TSShop("src/shop.js", "import { Inv } from \"./inv\"\nconst I = new Inv()\nexport function open(n) { I.reserve(n) }\nexport function go(n) { open(n) }\n")},
-			address: "Inv.reserve", params: []string{"...", `reason <- "auto"`}, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: []string{"...", `reason <- "auto"`}, levels: 1, keep: true,
 			rules: func(string) *protocol.RefactorRules {
 				return &protocol.RefactorRules{Signatures: true, LooseCalls: []string{".js"}}
 			},
@@ -407,7 +395,7 @@ func TestSignatureThirdReview(t *testing.T) {
 			lines: []string{"src.shop.open (no type checker binds the calls of its file, so the facts may not hold every call of it)"}},
 		{name: "F7: a body reading arguments keeps its parameters",
 			files:   tsTree(tsShop("n: number", "log(arguments.length); I.reserve(n)")),
-			address: "Inv.reserve", params: tsAuto, levels: 1, uncalled: said(false),
+			address: "Inv.reserve", params: tsAuto, levels: 1, keep: true,
 			lines: []string{"src.shop.open (its body reads arguments, which counts what each call passes)"},
 			lacks: []string{"open(n, \"auto\")"}},
 
@@ -418,7 +406,7 @@ func TestSignatureThirdReview(t *testing.T) {
 				fs[1].refs = append(fs[1].refs, r3Ref{thSym("A()"), thSym("A()"), graph.RelCall, "A(n - 1)", "A", 0})
 				return fs
 			}(), gomod: true,
-			address: "inv.Inv.Reserve", params: auto, levels: 2, uncalled: said(false), rules: goRules,
+			address: "inv.Inv.Reserve", params: auto, levels: 2, keep: true, rules: goRules,
 			want: []string{"A(n - 1, reason)", "I.Reserve(n, reason)", `func B(n int) { A(n, "auto") }`}},
 	}
 	for _, tc := range tests {
@@ -429,7 +417,7 @@ func TestSignatureThirdReview(t *testing.T) {
 			if form == 0 {
 				form = callform.MCP
 			}
-			p, err := planThreaded(context.Background(), g, tr.root, tc.address, tc.params, noneBuilt, tc.rules, tc.levels, tc.uncalled, form)
+			p, err := planThreaded(context.Background(), g, tr.root, tc.address, tc.params, noneBuilt, tc.rules, tc.levels, tc.keep, form)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -490,19 +478,19 @@ func TestSignatureThirdReview(t *testing.T) {
 func TestSignatureBoundTryDiffers(t *testing.T) {
 	params := []string{"...", `reason string <- "auto"`}
 	for _, tc := range []struct {
-		levels   int
-		uncalled *bool
-		set      string
-	}{{0, said(true), "uncalled=true threads"}, {1, nil, "propagate=true threads"}, {2, said(true), "propagate=2 threads"}, {1, said(false), "propagate=true threads"}} {
+		levels int
+		keep   bool
+		set    string
+	}{{1, false, "propagate=true threads"}, {2, false, "propagate=2 threads"}, {1, true, "propagate=true threads"}} {
 		tr, g := wideTree(t, maxThreaded+1, false, 20)
-		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, tc.levels, tc.uncalled, callform.MCP)
+		_, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", params, noneBuilt, goRules, tc.levels, tc.keep, callform.MCP)
 		var ref *refusal
 		if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.set) {
-			t.Fatalf("%d %v: got %v, want a refusal worded %q", tc.levels, tc.uncalled, err, tc.set)
+			t.Fatalf("%d %v: got %v, want a refusal worded %q", tc.levels, tc.keep, err, tc.set)
 		}
 		want := `Try: signature(address="inv.Inv.Reserve", params=["...", "reason string <- \"auto\""])`
 		if !strings.Contains(ref.msg, want+"\n") && !strings.HasSuffix(ref.msg, want) {
-			t.Errorf("%d %v: the Try: is not the change without threading:\n%s", tc.levels, tc.uncalled, ref.msg)
+			t.Errorf("%d %v: the Try: is not the change without threading:\n%s", tc.levels, tc.keep, ref.msg)
 		}
 	}
 }
@@ -518,7 +506,7 @@ func TestSignatureOverloadCaptureHeld(t *testing.T) {
 		r3File{path: "src/p/Shop.java", src: shop, decls: []r3Decl{{shopT, graph.KindType, "Shop", "class Shop", ""},
 			{open, graph.KindMethod, "open", "open(int n) {", shopT}, {open2, graph.KindMethod, "open", "Object o", shopT}, {gof, graph.KindMethod, "go", "void go(", shopT}},
 			refs: []r3Ref{{open, r3JResT, graph.RelCall, "open(int n) {", "reserve", 0}, {gof, open, graph.RelCall, "    open(n);", "open", 0}, {gof, open2, graph.RelCall, "open(n, \"x\")", "open", 0}}})
-	p, err := planThreaded(context.Background(), g, tr.root, "Inv.reserve", []string{"...", `String reason <- "auto"`}, noneBuilt, nil, 1, said(false), callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "Inv.reserve", []string{"...", `String reason <- "auto"`}, noneBuilt, nil, 1, true, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

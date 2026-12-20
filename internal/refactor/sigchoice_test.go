@@ -202,7 +202,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := wpTree(t)
-			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, said(false), callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "log.Service.Find", tc.params, noneBuilt, goRules, tc.propagate, true, callform.MCP)
 			if tc.refused != "" {
 				var ref *refusal
 				if !errors.As(err, &ref) || !strings.Contains(ref.msg, tc.refused) {
@@ -235,7 +235,7 @@ func TestSignatureArgumentPerCall(t *testing.T) {
 // S.Find, which this change does not change, keeps context.TODO() as written.
 func TestSignatureThreadsThePlaceholder(t *testing.T) {
 	tr, g := wpTree(t)
-	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, said(false), callform.MCP)
+	p, err := planThreaded(context.Background(), g, tr.root, "api.Serve", []string{"ctx context.Context", "..."}, noneBuilt, goRules, 0, true, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,10 +427,11 @@ func TestSignatureThreadsLevels(t *testing.T) {
 		lacks  []string
 		lines  []string // in the answer
 		// kept is every function kept, by address, with why: Run declares reason, so it is kept
-		// for that whatever uncalled says, and named with it, never as uncalled=false asked (the
-		// kept set is the one the asker's answer alone would keep; only the reason differs).
-		kept     map[string]string
-		uncalled *bool // nil: false
+		// for that whatever uncalled says, and named with it, never as uncalled=false asked.
+		kept map[string]string
+		// thread: the functions nothing in the workspace calls are threaded, the default; this
+		// table otherwise asks uncalled=false.
+		thread bool
 	}{
 		{name: "no propagate: every call passes what was stated", params: params,
 			want:  []string{`func A(n int) { I.Reserve(n, "auto") }`, `func Run(reason string) { I.Reserve(2, "auto") }`, "func B(n int) { A(n) }", "A(3) }"},
@@ -447,7 +448,7 @@ func TestSignatureThreadsLevels(t *testing.T) {
 				`Left: 1 function that calls inv.Inv.Reserve still passes "auto": it already uses the name reason`},
 			lacks: []string{"Try:", "as uncalled=false asked", "Nothing is left"},
 			kept:  map[string]string{"shop.Run": clash}},
-		{name: "one level, uncalled=true: the same kept, for the same reason", params: params, levels: 1, uncalled: said(true),
+		{name: "one level, the uncalled threaded: the same kept, for the same reason", params: params, levels: 1, thread: true,
 			want:  []string{`func A(n int, reason string) { I.Reserve(n, reason) }`, `func Run(reason string) { I.Reserve(2, "auto") }`},
 			lines: []string{"Kept their parameters, their calls passing what was stated: shop.Run (" + clash + ")."},
 			lacks: []string{"as uncalled=false asked"},
@@ -464,6 +465,14 @@ func TestSignatureThreadsLevels(t *testing.T) {
 				"Left: the function above that calls shop.C keeps its old parameters, as uncalled=false asked; 1 function that calls inv.Inv.Reserve still passes"},
 			lacks: []string{"level up"},
 			kept:  map[string]string{"shop.Run": clash, "shop.D": uncalledWhy, "shop.TestA": "called by name"}},
+		// By default D, which nothing calls, is threaded too, named first as what code outside must
+		// now pass; Run and the test, kept for their own reasons, stay kept.
+		{name: "by default the one nothing calls is threaded too, named first with what it means for code outside", params: params, levels: 9, thread: true,
+			want: []string{`func C(reason string) { B(1, reason) }`, `func D(reason string) { C(reason) }`, `func Run(reason string) { I.Reserve(2, "auto") }`},
+			lines: []string{"Outside callers must change: 1 function nothing in the workspace calls now takes reason: shop.D. Code outside the workspace, or a framework that calls it by reflection or by name, must pass it; nothing in the workspace checks those calls. To keep its parameters instead, ask with uncalled=false.",
+				"Threaded through 4 functions, 3 called in the workspace (shop.A, shop.B, shop.C) and the 1 named above: given"},
+			lacks: []string{"as uncalled=false asked", "Nothing is left"},
+			kept:  map[string]string{"shop.Run": clash, "shop.TestA": "called by name"}},
 		{name: "one a framework may call (annotated from outside the workspace) keeps its parameters", params: params, levels: 9,
 			refs:  []graph.Ref{{From: chD, To: "go gomod ext v1 `ext/fw`/Handler#", Rel: graph.RelReference, Context: "annotation", Span: span(chShopSrc, lineOf(chShopSrc, "func D"), "D", 0)}},
 			want:  []string{`func C(reason string) { B(1, reason) }`, `func D() { C("auto") }`},
@@ -480,11 +489,7 @@ func TestSignatureThreadsLevels(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tr, g := chainTree(t, tc.refs...)
-			uncalled := tc.uncalled
-			if uncalled == nil {
-				uncalled = said(false)
-			}
-			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, uncalled, callform.MCP)
+			p, err := planThreaded(context.Background(), g, tr.root, "inv.Inv.Reserve", tc.params, noneBuilt, goRules, tc.levels, !tc.thread, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
