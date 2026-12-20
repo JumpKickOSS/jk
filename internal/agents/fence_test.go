@@ -350,6 +350,59 @@ func TestRegenerateLeavesItToAnotherHolder(t *testing.T) {
 	}
 }
 
+// A job that waited for the lock reads the marker again under it: what the holder left decides,
+// not what the job read before it waited (M8). A holder that brought the wiring to this form, or
+// took jk's markers out, leaves the waiting job nothing to do and nothing to say, even with a
+// file beside it that no longer takes a write.
+func TestTheMarkerIsReadAgainUnderTheLock(t *testing.T) {
+	noPermissions(t)
+	for _, tc := range []struct {
+		name   string
+		holder func(t *testing.T, root string)
+	}{
+		{"the holder wrote this form", func(t *testing.T, root string) {
+			write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), BeginPrefix+" -->", Begin, 1))
+		}},
+		{"the holder took the markers out", func(t *testing.T, root string) {
+			write(t, root, GuideFile, "# notes\n")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			olderWiring(t, root)
+			unlock, ok := LockRegeneration(root)
+			if !ok {
+				t.Fatal("lock not taken")
+			}
+			type answer struct {
+				r   Result
+				err error
+			}
+			done := make(chan answer, 1)
+			go func() {
+				r, err := Regenerate(root, Caps{}, nil)
+				done <- answer{r, err}
+			}()
+			time.Sleep(100 * time.Millisecond) // the job has read the older marker and waits
+			tc.holder(t, root)
+			settings := filepath.Join(root, claudeSettings)
+			if err := os.Chmod(settings, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Chmod(settings, 0o644)
+			guide := read(t, root, GuideFile)
+			unlock()
+			a := <-done
+			if a.err != nil || len(a.r.Changes) != 0 || len(a.r.Facts) != 0 {
+				t.Errorf("regenerate after the holder: %v %v %q", a.err, a.r.Changes, a.r.Facts)
+			}
+			if read(t, root, GuideFile) != guide {
+				t.Error("AGENTS.md changed after the holder")
+			}
+		})
+	}
+}
+
 // AGENTS.md, whose marker names the form of every file beside it, is written last, by a job and
 // by jk agents (Y1).
 func TestTheMarkerIsWrittenLast(t *testing.T) {

@@ -127,6 +127,28 @@ func TestDetectionOfNewHosts(t *testing.T) {
 	}
 }
 
+// Whether a TOML file holds jk's table is its parser's answer, not its text's (V4).
+func TestTOMLHoldsJK(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"[mcp_servers.jk]\ncommand = \"jk\"\n", true},
+		{"[mcp_servers.\"jk\"]\ncommand = \"jk\"\n", true},
+		{"[ mcp_servers.jk ]\ncommand = \"jk\"\n", true},
+		{"[mcp_servers]\njk = { command = \"jk\" }\n", true},
+		{"# [mcp_servers.jk]\n", false},
+		{"notes = \"\"\"\n[mcp_servers.jk]\n\"\"\"\n", false},
+		{"[mcp_servers.other]\ncommand = \"o\"\n", false},
+		{"[mcp_servers.jk]\ncommand = = \"jk\"\n", true}, // does not parse: a header opens jk's table
+		{"[mcp_servers.other]\na = = 1\n# [mcp_servers.jk]\n", false},
+	} {
+		if got := tomlHoldsJK([]byte(tc.text)); got != tc.want {
+			t.Errorf("%q: %v, want %v", tc.text, got, tc.want)
+		}
+	}
+}
+
 func TestTOMLMerge(t *testing.T) {
 	block := "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n"
 	for _, tc := range []struct {
@@ -147,6 +169,15 @@ func TestTOMLMerge(t *testing.T) {
 		{"no args: added after the command", "[mcp_servers.jk]\ncommand = \"jk\"\n", block, Updated},
 		{"no command: jk's added", "[mcp_servers.jk]\nargs = [\"x\"]\n", block, Updated},
 		{"args over several lines: left", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\n  \"serve\",\n]\n", ""},
+		{"a quoted table name is jk's table", "[mcp_servers.\"jk\"]\ncommand = \"jk\"\nargs = [\"serve\"]\n", "[mcp_servers.\"jk\"]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", Updated},
+		{"a spaced header is jk's table", "[ mcp_servers.jk ]\ncommand = \"jk\"\nargs = [\"serve\"]\n", "[ mcp_servers.jk ]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", Updated},
+		{"a header commented out is not jk's table", "# [mcp_servers.jk]\n# args = [\"serve\"]\n", "# [mcp_servers.jk]\n# args = [\"serve\"]\n\n" + block, Updated},
+		{"a header inside a multi-line string is not jk's table", "notes = \"\"\"\n[mcp_servers.jk]\nargs = [\"x\"]\n\"\"\"\n", "notes = \"\"\"\n[mcp_servers.jk]\nargs = [\"x\"]\n\"\"\"\n\n" + block, Updated},
+		{"a look-alike in a string above jk's table", "notes = '''\n[mcp_servers.jk]\n'''\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"serve\"]\n",
+			"notes = '''\n[mcp_servers.jk]\n'''\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", Updated},
+		{"a header in a string inside jk's table: the table's own args are edited", "[mcp_servers.'jk']\ncommand = \"jk\"\nargs = [\"old\"]\nml = \"\"\"\n[mcp_servers.jk]\nargs = [\"in a string\"]\n\"\"\"\n",
+			"[mcp_servers.'jk']\ncommand = \"jk\"\nargs = [\"mcp\"]\nml = \"\"\"\n[mcp_servers.jk]\nargs = [\"in a string\"]\n\"\"\"\n", Updated},
+		{"dotted keys: left", "[mcp_servers]\njk.command = \"jk\"\njk.args = [\"serve\"]\n", "[mcp_servers]\njk.command = \"jk\"\njk.args = [\"serve\"]\n", ""},
 		{"a quoted args key is the args key", "[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"serve\"]\n", "[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"mcp\"]\n", Updated},
 		{"a literal-quoted args key is the args key", "[mcp_servers.jk]\n'command' = 'jk'\n'args' = ['serve']\n", "[mcp_servers.jk]\n'command' = 'jk'\n'args' = [\"mcp\"]\n", Updated},
 		{"the args line's comment stays", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"a#b\"]   # mine # too\n", "[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]   # mine # too\n", Updated},
@@ -169,7 +200,7 @@ func TestTOMLMerge(t *testing.T) {
 			if got := read(t, root, "c.toml"); got != tc.installed {
 				t.Fatalf("installed %q, want %q", got, tc.installed)
 			}
-			if tc.change == Unchanged || tc.change == "" || strings.Contains(tc.before, Server+"]") || strings.Contains(tc.before, Server+" =") {
+			if tc.change == Unchanged || tc.change == "" || tomlHoldsJK([]byte(tc.before)) {
 				return // nothing to take back out, or no round trip: the earlier table is gone
 			}
 			if _, err := mergeTOMLServer(writer{}, root, "c.toml", true); err != nil {

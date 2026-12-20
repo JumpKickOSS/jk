@@ -59,7 +59,7 @@ writes whatever this says.
 | A job (`build`, `test`, `run`, `lock`, …), from the command line or MCP | its lock's sections that moved (as before forms); the form: lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form; in a root with no lock and no `jk.toml`, the wiring alone; after a build, jk's section of `AGENTS.md` when the members' packs changed it (`agents.RefreshGuide`) | sections as before; the form never, unless the verb is `jk lock` / `jk update`; the section never; a record it reads as it is runs, with an info fact (with the off switch and an older wiring, a notice naming `jk agents`) | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it); with no lock, the wiring or nothing |
 | The IDE sync (`jk sync`, `jk ide`, `ide/model`) | the sections it resolved | never the form | never the form |
 | `jk toolchain pin` | one pin row | never the form (a new lock names none) | never the form |
-| `jk agents` | the wiring it is asked for; never over a newer form: a root whose marker or lock is newer, or for `-g` a home whose `agents.json` is, refuses, `-R` included, run from inside the project or naming it from outside (`AGENTS.md is at form 2 and this jk (0.74.0) reads form 1 at most: run jk -C <root> agents -R, which updates jk first`: the client's check of that run is what updates jk) | yes (explicit) | yes |
+| `jk agents` | the wiring it is asked for; never over a newer form: a root whose marker or lock is newer (or whose marker's form is not a number), or for `-g` a home whose `agents.json` is, refuses, `-R` included, run from inside the project or naming it from outside (`AGENTS.md is at form 2 and this jk (0.74.0) reads form 1 at most: run jk -C <root> agents -R, which updates jk first`: the client's check of that run is what updates jk) | yes (explicit) | yes |
 | The client's check | nothing, ever | never | never |
 | The client's check, a form this jk does not read as it is | nothing; may fetch a release | runs the release that reads it, side by side, the home's current unchanged; fetches it only in CI, online (below) | newer: updates jk and runs the command again; older: the job's |
 | jkd's start | the home's user-level wiring, once per form (`agents.json`) | as not frozen (no tracked file) | re-applies, silently |
@@ -92,8 +92,13 @@ file appears.
 written only after every other file of the wiring was written: every file is read, parsed and
 edited in memory first (a plan that writes nothing), then written in the plan's order with
 `AGENTS.md` last (`agents.plan.commit`), and the lock's form line after the wiring (`settleLock`).
-Before anything is written, the plan is checked: a file of an agent's wiring that is there but
-does not read may hold jk's entry and is never taken for one without it; a file jk cannot read or
+The one rule for that line: it is written only when, after the regeneration, the marker is at this
+form. A regeneration that left it older, for whatever reason (an error, another jk holding the
+root past the wait, a wiring it left with a fact), moved nothing: no form line, no notice, and the
+next job tries again. Before anything is written, the plan is checked: a file of the wiring of an
+agent the project is wired for that is there but does not read may hold jk's entry and is never
+taken for one without it (a path of an agent it is not wired for is nothing to it, whatever is
+there: a file named `.kiro`, a directory at `.codex/hooks.json`); a file jk cannot read or
 edit as it expects (JSON with `//` comments, a trailing comma, a key twice, an array or `null`
 where an object belongs, an edit that does not read back, below); a file that does not open for
 writing; and a directory that takes no new file (each write stages its bytes beside the file and
@@ -149,8 +154,12 @@ line), the table stays where it is, its comments, sub-tables (`[mcp_servers.jk.e
 quoting of every other value with it. The `args` key is found however it is written (`args`,
 `"args"`, `'args'`; its spelling stays), and only its value is replaced: a comment ending the
 line stays. Where even that is not possible the file is one jk cannot edit (the regeneration stops
-on it; `jk agents` leaves it with a note): a jk server defined inline (`mcp_servers = { jk = … }`),
-or `args` written over several lines.
+on it; `jk agents` leaves it with a note): a jk server defined inline (`mcp_servers = { jk = … }`)
+or by dotted keys, or `args` written over several lines. Whether the file holds jk's table is the
+TOML parser's answer, not its text's: `[mcp_servers."jk"]` and `[ mcp_servers.jk ]` are jk's table,
+a header commented out or inside a multi-line string is not, and no line inside such a string is
+taken for a key. The edit of jk's table reads back with every key of it but `args` and `command`
+as it was.
 
 What a job leaves, each with an info fact (`-v`, `-O jsonl`, the details: never a person's screen,
 and said once, naming the file once) and nothing written, where `jk agents` asked reports the same
@@ -205,7 +214,7 @@ two forms have two homes), taken through `cas.TryLockFile` (flock; LockFileEx on
 from the first read of the files to the last rename. A holder is waited for, up to two seconds
 (tried every 10 ms), and then the marker is read again under the lock, so what it wrote decides (the form the regeneration starts from, which every write re-checks, is the one read under the lock); one kept past that leaves this job's
 regeneration to it, with an info fact (`another jk is rewriting the agent wiring here; the next job
-finds the form it wrote`). The regeneration runs inside the job, before the build (`settleLock`),
+finds the form it wrote`), and the lock keeps its form with the marker. The regeneration runs inside the job, before the build (`settleLock`),
 not after its answer: the wait is the job's, and it is only ever paid where two jks regenerate one
 root at once (a holder keeps the lock for the milliseconds a regeneration takes); every other job
 takes a free lock at once. jkd does not hold its record's lock across the wait, so a root whose

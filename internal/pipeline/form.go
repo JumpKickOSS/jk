@@ -112,6 +112,15 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 			diag(protocol.Diagnostic{Severity: p.rewireWarning(root, msg), Code: FormCode, Message: msg})
 			move, alone = false, false
 			files = nil
+		} else if agents.ReadMarker(root).Older() {
+			// The one rule for the lock's form line: it is written only where, after the
+			// regeneration, the marker beside it is not of an older form (at this one, or none of
+			// jk's, or one jk leaves as it is: not one pair, a form that is not a number). One that
+			// left it older, whatever its reason (another jk held the root past the wait, an
+			// AGENTS.md linking outside), moved nothing: no form line, no notice, and the next job
+			// tries again.
+			move, alone = false, false
+			files = nil
 		} else {
 			p.rewireWarned.Delete(root) // a later stop is news again
 		}
@@ -140,8 +149,13 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 // neither the lock nor the wiring moved. It ends with what to do: the next job moves the form once
 // the file is fixed.
 func rewireFailed(err error) string {
-	// "; edit it by hand" (a file's own remedy, for jk agents' note) is what this ending says.
-	return strings.TrimSuffix(err.Error(), "; edit it by hand") + ": fix it, then build"
+	// One line per file that stopped it, each with the one ending; "; edit it by hand" (a file's
+	// own remedy, for jk agents' note) is what the ending says.
+	lines := strings.Split(err.Error(), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSuffix(l, "; edit it by hand") + ": fix it, then build"
+	}
+	return strings.Join(lines, "\n")
 }
 
 // rewireWarning is the severity of a stopped regeneration's message for root, gated as the

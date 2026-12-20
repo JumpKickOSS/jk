@@ -282,6 +282,7 @@ func TestLockStateForm(t *testing.T) {
 		guide    string // AGENTS.md
 		rewire   error  // what the wiring's regeneration fails with
 		alone    bool   // the wiring is regenerated with no lock beside it
+		busy     bool   // the regeneration leaves the marker older (another jk held the root)
 		offNote  bool   // the note is the off switch's notice naming jk agents
 		notNote  string // what no note may say
 		fact     string // the info fact the job says of a wiring it leaves
@@ -312,6 +313,9 @@ func TestLockStateForm(t *testing.T) {
 		{name: "no lock and no jk.toml on CI is fine", env: ci},
 		{name: "foreign stays foreign", content: foreign, owned: true},
 		{name: "the wiring moves with the lock", content: none, owned: true, guide: olderGuide, wrote: true, stamped: true, notice: "rewrote jk-lock.toml, AGENTS.md for"},
+		// V1: a regeneration that left the marker older moved nothing: the lock keeps its form.
+		{name: "a wiring another jk held past the wait keeps the lock's form", content: none, owned: true, guide: olderGuide, busy: true, fact: agents.BusyFact},
+		{name: "no lock, no jk.toml: a wiring another jk held stays", guide: olderGuide, busy: true, fact: agents.BusyFact},
 		{name: "a wiring that cannot be written keeps the lock too", content: none, owned: true, guide: olderGuide, rewire: errors.New(".claude/settings.json cannot be written (its directory: permission denied)"),
 			warning: ".claude/settings.json cannot be written (its directory: permission denied): fix it, then build", fact: "jk wrote .mcp.json before the write that failed"},
 		{name: "on CI the wiring stays too", content: none, owned: true, guide: olderGuide, env: ci, note: "names no form", notNote: agents.GuideFile},
@@ -360,7 +364,10 @@ func TestLockStateForm(t *testing.T) {
 					// Written before the failed write: a fact for agents, never the notice's (Y1).
 					return []string{".mcp.json"}, []string{agents.WrittenFact([]string{".mcp.json"})}, c.rewire
 				}
-				return []string{agents.GuideFile}, nil, nil
+				if c.busy {
+					return nil, []string{agents.BusyFact}, nil // the marker stays older
+				}
+				return stampWiring(t, root), nil, nil
 			})
 			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
 			_, ci := release.CISet(func(k string) string { return c.env[k] })
@@ -412,7 +419,7 @@ func TestLockStateForm(t *testing.T) {
 			if first != (c.wrote && c.content == "") {
 				t.Errorf("first-lock note %v", first)
 			}
-			if (len(rewired) > 0) != (c.guide != "" && (c.stamped || c.rewire != nil || c.alone)) {
+			if (len(rewired) > 0) != (c.guide != "" && (c.stamped || c.rewire != nil || c.alone || c.busy)) {
 				t.Errorf("rewired %v", rewired)
 			}
 			got, _ := os.ReadFile(file)
@@ -444,6 +451,26 @@ func TestWriteLockFileKeepsAHigherForm(t *testing.T) {
 	}
 }
 
+// stampWiring is a regeneration's write, for a test's Rewire: root's AGENTS.md marker brought to
+// this jk's form; the files it rewrote.
+func stampWiring(t *testing.T, root string) []string {
+	t.Helper()
+	path := filepath.Join(root, agents.GuideFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	text := string(b)
+	if i := strings.Index(text, agents.BeginPrefix); i >= 0 {
+		j := strings.Index(text[i:], "-->")
+		text = text[:i] + agents.Begin + text[i+j+len("-->"):]
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return []string{agents.GuideFile}
+}
+
 // The warning of a wiring jk could not rewrite is read on every job until the person acts on it:
 // it fits a hint's width.
 func TestRewireFailedFitsAHint(t *testing.T) {
@@ -458,12 +485,17 @@ func TestRewireFailedFitsAHint(t *testing.T) {
 // the same stop after a regeneration ran (Z1).
 func TestRewireStopWarnsOncePerCause(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
 	p := &Pipeline{cfg: Config{Version: "test"}}
 	var stop error
-	p.SetRewire(func(context.Context, string) ([]string, []string, error) { return nil, nil, stop })
+	p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
+		if stop == nil {
+			return stampWiring(t, root), nil, nil
+		}
+		return nil, nil, stop
+	})
 	job := func(cause error) protocol.Severity {
 		t.Helper()
+		writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
 		stop = cause
 		var sev protocol.Severity
 		ls := &lockState{file: filepath.Join(dir, workspace.LockName)}
@@ -485,7 +517,8 @@ func TestRewireStopWarnsOncePerCause(t *testing.T) {
 		{errors.New(".mcp.json: not strict JSON (x); edit it by hand"), protocol.SeverityWarning},
 		{errors.New(".mcp.json: not strict JSON (x); edit it by hand"), protocol.SeverityInfo},
 		{nil, ""},
-		{ro, protocol.SeverityWarning},
+		// The stop the daemon warned of last: after a regeneration ran it is news again (M10).
+		{errors.New(".mcp.json: not strict JSON (x); edit it by hand"), protocol.SeverityWarning},
 	} {
 		if got := job(tc.cause); got != tc.want {
 			t.Errorf("job %d: %q, want %q", i+1, got, tc.want)
@@ -493,6 +526,10 @@ func TestRewireStopWarnsOncePerCause(t *testing.T) {
 	}
 	if msg := rewireFailed(errors.New(".mcp.json: not strict JSON (x); edit it by hand")); msg != ".mcp.json: not strict JSON (x): fix it, then build" {
 		t.Errorf("%q", msg)
+	}
+	two := errors.Join(errors.New(".mcp.json: not strict JSON (x); edit it by hand"), errors.New(".claude/settings.json: not strict JSON (y); edit it by hand"))
+	if msg := rewireFailed(two); msg != ".mcp.json: not strict JSON (x): fix it, then build\n.claude/settings.json: not strict JSON (y): fix it, then build" {
+		t.Errorf("two files: %q", msg)
 	}
 }
 
@@ -521,7 +558,9 @@ func TestFirstPackLockWithoutJkTomlIsAtThisForm(t *testing.T) {
 			writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
 		}
 		p := &Pipeline{cfg: Config{Version: "test"}}
-		p.SetRewire(func(context.Context, string) ([]string, []string, error) { return []string{agents.GuideFile}, nil, nil })
+		p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
+			return stampWiring(t, root), nil, nil
+		})
 		file := filepath.Join(dir, workspace.LockName)
 		ls := &lockState{file: file, inputs: map[string]string{"x": "in"}, packMembers: map[string][]string{}}
 		ls.readFile()

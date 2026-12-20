@@ -89,10 +89,12 @@ func (p *plan) writable(root string) error {
 	return nil
 }
 
-// unreadable is the first file of an agent's wiring at root that is there but does not read: it
-// may hold jk's entry, so it is never taken for a file without one.
-func unreadable(root string) error {
-	for _, h := range Hosts {
+// unreadable is the first file of the wiring of hosts (those root is wired for) that is there but
+// does not read: it may hold jk's entry, so it is never taken for a file without one. A path of an
+// agent the project is not wired for is no part of its wiring, whatever is there (a file named
+// .kiro, a directory at .codex/hooks.json).
+func unreadable(root string, hosts []string) error {
+	for _, h := range hosts {
 		for _, f := range hostFiles[h] {
 			if _, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("%s cannot be read (%v)", f, bareErr(err))

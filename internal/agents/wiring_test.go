@@ -242,15 +242,18 @@ func TestVerifyTOML(t *testing.T) {
 	for _, tc := range []struct {
 		name, out string
 		ok        bool
+		edit      bool // jk's table is edited in place: only its args and command may change
 	}{
-		{"jk's table changed", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"mcp\"]\n", true},
-		{"the args key twice", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n\"args\" = [\"serve\"]\n", false},
-		{"a person's value changed", "a = 2\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", false},
-		{"a person's table added", "a = 1\n[b]\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", false},
-		{"another server", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n[mcp_servers.o]\n", false},
+		{"jk's table changed", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"mcp\"]\n", true, false},
+		{"jk's args edited", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"mcp\"]\n", true, true},
+		{"an edit adds a key to jk's table", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\n\"args\" = [\"mcp\"]\nx = 1\n", false, true},
+		{"the args key twice", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n\"args\" = [\"serve\"]\n", false, false},
+		{"a person's value changed", "a = 2\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", false, false},
+		{"a person's table added", "a = 1\n[b]\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n", false, false},
+		{"another server", "a = 1\n\n[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n[mcp_servers.o]\n", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := verifyTOML([]byte(data), []byte(tc.out)); (err == nil) != tc.ok {
+			if err := verifyTOML([]byte(data), []byte(tc.out), !tc.edit); (err == nil) != tc.ok {
 				t.Errorf("verify: %v, want ok %v", err, tc.ok)
 			}
 		})
@@ -322,5 +325,70 @@ func TestRegenerationLockAndLinkedRoots(t *testing.T) {
 	r, err = Regenerate(other, Caps{}, nil)
 	if err != nil || len(r.Changes) == 0 || slices.Contains(r.Facts, BusyFact) {
 		t.Errorf("no lock directory: %v %v %q", err, r.Changes, r.Facts)
+	}
+}
+
+// jk agents -R over a form it would not read as it is (newer, or not a non-negative integer) is
+// refused before anything is taken out, as jk agents is (V3).
+func TestRemoveRefusesAFormItDoesNotRead(t *testing.T) {
+	for _, begin := range []string{BeginPrefix + " form=abc -->", BeginPrefix + " form=-3 -->", BeginAt(release.Form + 1)} {
+		t.Run(begin, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, ".claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Install(root, Options{Mode: Detect}); err != nil {
+				t.Fatal(err)
+			}
+			write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), Begin, begin, 1))
+			mcp, settings := read(t, root, mcpJSON), read(t, root, claudeSettings)
+			r, err := Remove(root, Caps{}, nil)
+			var left interface{ LeftByForm() }
+			if !errors.As(err, &left) || len(r.Changes) != 0 {
+				t.Fatalf("remove: %v %v", err, r.Changes)
+			}
+			if read(t, root, mcpJSON) != mcp || read(t, root, claudeSettings) != settings || !strings.Contains(read(t, root, GuideFile), begin) {
+				t.Error("a file was changed")
+			}
+		})
+	}
+}
+
+// The check for files that do not read looks only at the agents the project is wired for: a file
+// named .kiro, or a directory where Codex's hooks file would be, is nothing to a project wired for
+// Claude Code alone (V2).
+func TestUnreadablePathsOfOtherAgentsAreNotTheWirings(t *testing.T) {
+	root := t.TempDir()
+	olderWiring(t, root)
+	write(t, root, ".kiro", "not a directory\n")
+	if err := os.MkdirAll(filepath.Join(root, ".codex", "hooks.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Regenerate(root, Caps{}, nil); err != nil || len(r.Changes) == 0 {
+		t.Fatalf("regenerate: %v %v", err, r.Changes)
+	}
+}
+
+// A job's regeneration takes the Codex config's jk table as its parser reads it (V4): a quoted or
+// spaced header is jk's, and its stale args are brought to this jk's; a header commented out or
+// inside a string is not, and no table is added to a file that holds none of jk's.
+func TestRegenerateReadsCodexsTableByParsing(t *testing.T) {
+	for _, tc := range []struct{ name, before, after string }{
+		{"quoted", "[mcp_servers.\"jk\"]\ncommand = \"jk\"\nargs = [\"serve\"]\n", "[mcp_servers.\"jk\"]\ncommand = \"jk\"\nargs = [\"mcp\"]\n"},
+		{"spaced", "[ mcp_servers.jk ]\ncommand = \"jk\"\nargs = [\"serve\"]\n", "[ mcp_servers.jk ]\ncommand = \"jk\"\nargs = [\"mcp\"]\n"},
+		{"commented out", "# [mcp_servers.jk]\nmodel = \"o3\"\n", "# [mcp_servers.jk]\nmodel = \"o3\"\n"},
+		{"inside a string", "notes = \"\"\"\n[mcp_servers.jk]\n\"\"\"\n", "notes = \"\"\"\n[mcp_servers.jk]\n\"\"\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			olderWiring(t, root)
+			write(t, root, codexConfig, tc.before)
+			if _, err := Regenerate(root, Caps{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, root, codexConfig); got != tc.after {
+				t.Errorf("%s:\n%s", codexConfig, got)
+			}
+		})
 	}
 }

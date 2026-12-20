@@ -888,6 +888,51 @@ func TestFormTwoJobsMoveTheLockOnce(t *testing.T) {
 	}
 }
 
+// Another jk holding the root's regeneration past the wait (V1): the job leaves the wiring to it,
+// and the lock keeps its older form with it, no notice; the next job moves both.
+func TestFormWiringHeldPastTheWaitKeepsTheLocksForm(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	dir := formRepo(t, git, "duo")
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	if r := e.jk(dir, "-u", "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	refreshesSettled(t, e)
+	lock, guide := filepath.Join(dir, workspace.LockName), filepath.Join(dir, agents.GuideFile)
+	held, _ := os.ReadFile(lock)
+	older := strings.Replace(string(held), "form = "+strconv.Itoa(release.Form)+"\n", "", 1)
+	write(t, lock, older)
+	b, _ := os.ReadFile(guide)
+	olderGuide := strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1)
+	write(t, guide, olderGuide)
+	// The daemon keeps its regeneration locks where this test's temporary directory is.
+	unlock, ok := agents.LockRegeneration(dir)
+	if !ok {
+		t.Fatal("the regeneration lock was not taken")
+	}
+	r := e.jk(dir, "-u", "build")
+	unlock()
+	if out := r.stdout + r.stderr; r.code != 0 || strings.Contains(out, "rewrote") {
+		t.Fatalf("build while another jk holds the wiring: %s", r)
+	}
+	if got, _ := os.ReadFile(lock); string(got) != older {
+		t.Errorf("the lock took this form while the wiring kept the older one:\n%s", got)
+	}
+	if got, _ := os.ReadFile(guide); string(got) != olderGuide {
+		t.Errorf("AGENTS.md:\n%s", got)
+	}
+	r = e.jk(dir, "-u", "build")
+	if out := r.stdout + r.stderr; r.code != 0 || !strings.Contains(out, "rewrote jk-lock.toml, AGENTS.md for form") {
+		t.Fatalf("the next build: %s", r)
+	}
+	if got, _ := os.ReadFile(lock); string(got) != string(held) {
+		t.Errorf("the lock after the next build:\n%s", got)
+	}
+}
+
 // The home's user-level wiring moves with the daemon's form (t9, t10): jk agents -g under a
 // private home, the record's form taken out; the first daemon of a newer form re-applies it and
 // stamps the record, writing only under that home.

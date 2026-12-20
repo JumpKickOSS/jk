@@ -105,7 +105,7 @@ nothing is rewritten; markers that are not one pair, a marker quoted in a code b
 is not a number, or a file that links outside the project are left as they are (`jk agents` says
 why; a job says it only under `-v` and to agents). An older jk updates itself first, and never
 rewrites a newer form's wiring: `jk agents` (and `jk agents -R`) refuses there, naming the command
-that updates jk first. Over MCP, the answer of whichever tool ran the job that rewrote the wiring
+that updates jk first, and refuses a marker whose form is not a number until it is fixed. Over MCP, the answer of whichever tool ran the job that rewrote the wiring
 ends with the notice. The user-level wiring (`-g`) is recorded in `<JK_HOME>/agents.json` with its
 form and rewritten once by the first daemon of a newer form (`docs/design/project-form.md`).
 

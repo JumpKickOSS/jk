@@ -44,6 +44,68 @@ func tableName(line string) string {
 	return strings.Join(parts, ".")
 }
 
+// headers is the dotted name of the table each line opens, "" for a line that opens none: not a
+// header, or a header's look-alike inside a multi-line string, basic or literal. inside says which lines
+// start inside such a string: no key is set on them.
+func headers(lines []string) (names []string, inside []bool) {
+	names, inside = make([]string, len(lines)), make([]bool, len(lines))
+	open := "" // the delimiter of the multi-line string a line starts inside, "" for none
+	for i, l := range lines {
+		inside[i] = open != ""
+		if open == "" {
+			names[i] = tableName(l)
+		}
+		for rest := l; ; {
+			if open == "" {
+				// A comment ends what the line says.
+				if h := strings.IndexByte(rest, '#'); h >= 0 && h < firstDelim(rest) {
+					break
+				}
+			}
+			at := firstDelim(rest)
+			if open != "" {
+				at = strings.Index(rest, open)
+			}
+			if at < 0 || at >= len(rest) {
+				break
+			}
+			if open == "" {
+				open = rest[at : at+3]
+			} else {
+				open = ""
+			}
+			rest = rest[at+3:]
+		}
+	}
+	return names, inside
+}
+
+// firstDelim is where the first multi-line string delimiter in s starts, len(s) for none.
+func firstDelim(s string) int {
+	at := len(s)
+	for _, d := range []string{`"""`, `'''`} {
+		if i := strings.Index(s, d); i >= 0 && i < at {
+			at = i
+		}
+	}
+	return at
+}
+
+// tomlHoldsJK reports whether a TOML file holds jk's server, as its parser reads it: a header
+// commented out or inside a string is not jk's, [mcp_servers."jk"] and [ mcp_servers.jk ] are. One
+// that does not parse holds it when a header of its opens jk's table: its regeneration then stops
+// on it, as on any file jk cannot read.
+func tomlHoldsJK(b []byte) bool {
+	var doc map[string]any
+	if err := toml.Unmarshal(b, &doc); err != nil {
+		names, _ := headers(strings.Split(string(b), "\n"))
+		return slices.ContainsFunc(names, jkTable)
+	}
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	_, ok := servers[Server]
+	return ok
+}
+
 func jkTable(name string) bool {
 	return name == tomlServer || strings.HasPrefix(name, tomlServer+".")
 }
@@ -81,7 +143,7 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 		default:
 			text += nl + nl + block
 		}
-		if err := verifyTOML(data, []byte(text)); err != nil {
+		if err := verifyTOML(data, []byte(text), true); err != nil {
 			return "", err
 		}
 		return change, w.write(p, text)
@@ -96,16 +158,17 @@ func mergeTOMLServer(w writer, root, rel string, remove bool) (Change, error) {
 	if strings.TrimSpace(out) == "" {
 		return dropFile(w, p, "")
 	}
-	if err := verifyTOML(data, []byte(out)); err != nil {
+	if err := verifyTOML(data, []byte(out), true); err != nil {
 		return "", err
 	}
 	return Removed, w.write(p, out)
 }
 
 // verifyTOML is the net under the line editor: out, the text jk would write, must read back as
-// TOML and, with jk's table taken out of both, hold the document data held. A file whose edit does
-// not is one jk cannot edit, and is left.
-func verifyTOML(data, out []byte) error {
+// TOML and hold the document data held, apart from what jk's edit is: its whole table when whole
+// (added or taken out), else only that table's args and command. A file whose edit does not is one
+// jk cannot edit, and is left.
+func verifyTOML(data, out []byte, whole bool) error {
 	var before, after map[string]any
 	if err := toml.Unmarshal(data, &before); err != nil {
 		return fmt.Errorf("not TOML jk can read (%v); edit it by hand", err)
@@ -115,6 +178,11 @@ func verifyTOML(data, out []byte) error {
 	}
 	for _, doc := range []map[string]any{before, after} {
 		if servers, ok := doc["mcp_servers"].(map[string]any); ok {
+			if t, ok := servers[Server].(map[string]any); ok && !whole {
+				delete(t, "args")
+				delete(t, "command")
+				continue
+			}
 			delete(servers, Server)
 			if len(servers) == 0 {
 				delete(doc, "mcp_servers")
@@ -168,18 +236,20 @@ func editTOMLServer(w writer, p, text string, lines []string, nl string, v any) 
 	if hasCmd && fmt.Sprint(t["args"]) == fmt.Sprint([]any{"mcp"}) {
 		return Unchanged, nil
 	}
-	hdr := slices.IndexFunc(lines, func(l string) bool { return tableName(l) == tomlServer })
+	names, inside := headers(lines)
+	hdr := slices.Index(names, tomlServer)
 	if hdr < 0 {
-		return "", errors.New(`it defines jk's MCP server inline, which jk does not edit by its lines; args = ["mcp"] in it brings it to this jk's`)
+		return "", errors.New(`it defines jk's MCP server where jk does not edit it by its lines (inline, or by dotted keys); args = ["mcp"] in it brings it to this jk's`)
 	}
 	end := hdr + 1
-	for end < len(lines) && tableName(lines[end]) == "" {
+	for end < len(lines) && names[end] == "" {
 		end++
 	}
 	out := slices.Clone(lines)
 	argsAt, cmdAt := -1, -1
 	for i := hdr + 1; i < end; i++ {
 		switch {
+		case inside[i]: // a line of a string's value, whatever it looks like
 		case argsKey().MatchString(out[i]):
 			argsAt = i
 		case commandKey().MatchString(out[i]):
@@ -206,7 +276,7 @@ func editTOMLServer(w writer, p, text string, lines []string, nl string, v any) 
 		out[cmdAt] = tomlServerLines[1]
 	}
 	edited := strings.Join(out, nl)
-	if err := verifyTOML([]byte(text), []byte(edited)); err != nil {
+	if err := verifyTOML([]byte(text), []byte(edited), false); err != nil {
 		return "", err
 	}
 	return Updated, w.write(p, edited)
@@ -217,7 +287,8 @@ func cutJKTables(lines []string, nl string) (string, error) {
 	lines = append([]string(nil), lines...)
 	found := false
 	for i := 0; i < len(lines); {
-		if !jkTable(tableName(lines[i])) {
+		names, _ := headers(lines)
+		if !jkTable(names[i]) {
 			i++
 			continue
 		}
@@ -225,7 +296,7 @@ func cutJKTables(lines []string, nl string) (string, error) {
 		// The table runs to the next header; comments and blanks just before that header are
 		// the next table's.
 		j := i + 1
-		for j < len(lines) && (tableName(lines[j]) == "" || jkTable(tableName(lines[j]))) {
+		for j < len(lines) && (names[j] == "" || jkTable(names[j])) {
 			j++
 		}
 		k := j

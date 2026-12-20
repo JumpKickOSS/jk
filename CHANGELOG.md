@@ -124,7 +124,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   lock, and its wiring is rewritten alone by its next job, on the same notice line, its `AGENTS.md`
   marker the record. A rewrite is all or nothing (a file jk cannot read, edit or write leaves every
   file and the form, with a warning naming it, said once per daemon and cause), and the `AGENTS.md` marker is written last, by `jk
-  agents` too, so no form is claimed for files that do not carry it; it keeps each file's
+  agents` too, so no form is claimed for files that do not carry it (the lock's form line only
+  follows a marker at this form); it keeps each file's
   indentation, line endings and spelling, reads every edit back and refuses one that changes
   anything of yours, changes only the arguments of jk's server entry (your `command`, `env` and
   other keys stay),
@@ -133,7 +134,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   not one pair, a marker quoted in a code block, a form that is not a number and a file linking out
   of the project as they are, saying why under `-v`. Over MCP the answer of whichever tool ran the
   job ends with the notice. An older jk never rewrites a newer form's wiring: `jk agents` (and
-  `-R`) refuses a project whose marker or lock is newer, and `jk agents -g` a home whose
+  `-R`) refuses a project whose marker or lock is newer, or whose marker's form is not a number, and `jk agents -g` a home whose
   `agents.json` is (whose form an older jk never lowers). A lock that does not parse (an unresolved merge) is never rewritten by a build, and every
   build warns, naming its first bad line and `jk lock`. On CI (`CI` or any of the usual services'
   variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TF_BUILD`,

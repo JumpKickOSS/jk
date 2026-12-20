@@ -216,14 +216,8 @@ func Wanted(root string, mode Mode, present []string) []string {
 // that fails stops there, with an error naming the file: nothing after it is written, the marker
 // least of all.
 func Install(root string, o Options) (Result, error) {
-	m := ReadMarker(root)
-	switch {
-	case m.Form > release.Form:
-		return Result{}, &leftError{NewerFact(m.Form)}
-	case m.Wired && m.Form < 0:
-		data, _ := os.ReadFile(filepath.Join(root, GuideFile))
-		_, raw, _ := markerForm(string(data))
-		return Result{}, &leftError{formFault(string(data), raw)}
+	if err := formRefused(root); err != nil {
+		return Result{}, err
 	}
 	hosts := Wanted(root, o.Mode, o.Present)
 	p := &plan{}
@@ -251,6 +245,20 @@ func Install(root string, o Options) (Result, error) {
 		return r, fmt.Errorf("%v: jk agents stopped there, and %s keeps its form", err, GuideFile)
 	}
 	return r, nil
+}
+
+// formRefused is why jk agents may not touch root's wiring at all (a leftError, a refusal over the
+// form): its marker names a newer form, or one that is not a non-negative integer.
+func formRefused(root string) error {
+	switch m := ReadMarker(root); {
+	case m.Form > release.Form:
+		return &leftError{NewerFact(m.Form)}
+	case m.Wired && m.Form < 0:
+		data, _ := os.ReadFile(filepath.Join(root, GuideFile))
+		_, raw, _ := markerForm(string(data))
+		return &leftError{formFault(string(data), raw)}
+	}
+	return nil
 }
 
 // Regenerate writes root's wiring again in this jk's form, touching only what is jk's already
@@ -289,12 +297,12 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 	if !ok {
 		return left, nil
 	}
-	// A file that may hold jk's entry but does not read is not one without it: it stops the
-	// regeneration, as one that cannot be written does.
-	if err := unreadable(root); err != nil {
+	// A file of an agent this project is wired for that does not read may hold jk's entry: it is
+	// not one without it, and stops the regeneration as one that cannot be written does.
+	hosts := WiredHosts(root)
+	if err := unreadable(root, hosts); err != nil {
 		return Result{}, err
 	}
-	hosts := WiredHosts(root)
 	var facts []string
 	only := map[string]bool{}
 	for _, h := range hosts {
@@ -393,7 +401,7 @@ func holdsJK(root, rel string) bool {
 	case rel == claudeMD:
 		return slices.ContainsFunc(strings.Split(string(b), "\n"), func(l string) bool { return strings.TrimSpace(l) == importLine })
 	case rel == codexConfig:
-		return strings.Contains(string(b), "[mcp_servers."+Server+"]")
+		return tomlHoldsJK(b)
 	case strings.TrimSuffix(base, path.Ext(base)) == Server:
 		return true
 	}
@@ -455,8 +463,14 @@ func install(root string, w writer, o Options, hosts []string, only map[string]b
 // Remove takes jk's entries back out of every file Install writes, leaving the project's own,
 // then the directories dirs (an install's [Result.Dirs]) where they are left empty. An owned
 // rule file goes only while it is still jk's text for caps and packs.
+//
+// A wiring of a form it would not read as it is (newer, or not a number) is refused, as Install
+// refuses it: this jk knows only the files its own form wrote.
 func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error) {
 	var r Result
+	if err := formRefused(root); err != nil {
+		return r, err
+	}
 	c, err := RemoveGuide(root)
 	if err != nil {
 		return r, err
