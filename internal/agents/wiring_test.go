@@ -341,7 +341,7 @@ func TestRemoveRefusesAFormItDoesNotRead(t *testing.T) {
 			if _, err := Install(root, Options{Mode: Detect}); err != nil {
 				t.Fatal(err)
 			}
-			write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), Begin, begin, 1))
+			write(t, root, GuideFile, reBegin(read(t, root, GuideFile), begin))
 			mcp, settings := read(t, root, mcpJSON), read(t, root, claudeSettings)
 			r, err := Remove(root, Caps{}, nil)
 			var left interface{ LeftByForm() }

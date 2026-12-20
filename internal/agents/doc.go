@@ -39,7 +39,8 @@
 // jk doctor runs each installed hook with a sample call ([NewProbe]). The begin marker names the
 // form the wiring was written in ([Begin], [GuideForm]): a newer jk regenerates an older wiring
 // (cmd/jk form.go), and the home's user-level wiring by the form in [Record]
-// (docs/design/project-form.md).
+// (docs/design/project-form.md). It also lists the files the wiring holds ([WiringFile],
+// files.go), so a later jk takes out what it no longer writes.
 //
 // Codex's config.toml is merged by its lines (only jk's table goes in or out; comments and order
 // stay). Every JSON file is merged: jk's keys only, the rest kept in order, rewritten only when that

@@ -22,13 +22,16 @@ type planned struct {
 	file string // the path the step wrote (a symlink's, not its target's)
 	text string
 	drop bool // the file goes instead
+	// sum, for a file the list names that this jk no longer writes (Result.retire), is its digest:
+	// it goes only while its bytes are still those, and the empty directories above it with it.
+	sum string
 }
 
 // plan is a pass's writes, in the order its steps made them.
 type plan struct{ entries []planned }
 
-// commit writes p's files in order, root's AGENTS.md last, each through guard. The first that
-// cannot be written stops it: the error names that file relative to root, never the staging file
+// commit writes p's files in order, root's AGENTS.md last, each through guard, a removal too. The
+// first that cannot be written stops it: the error names that file relative to root, never the staging file
 // beside it, and a guard's leftError comes back as it is. written is the files written before it,
 // dirs the directories the writes created (both relative to root, slash-separated).
 func (p *plan) commit(root string, guard func(string) error) (written, dirs []string, err error) {
@@ -46,15 +49,26 @@ func (p *plan) commit(root string, guard func(string) error) (written, dirs []st
 	for _, e := range order {
 		rel := relSlash(root, e.file)
 		missing := missingDirs(root, rel)
-		if e.drop {
-			err = os.Remove(e.file)
-		} else {
+		switch {
+		case e.drop && e.sum != "":
+			err = retireNow(root, rel, e.sum, guard)
+		case e.drop:
+			if guard != nil {
+				err = guard(e.file)
+			}
+			if err == nil {
+				err = os.Remove(e.file)
+			}
+		default:
 			err = writer{guard: guard}.write(e.file, e.text)
 		}
 		if left := (*leftError)(nil); errors.As(err, &left) {
 			return written, dirs, left
 		}
 		if err != nil {
+			if e.drop {
+				return written, dirs, fmt.Errorf("%s cannot be removed (%v)", rel, bareErr(err))
+			}
 			return written, dirs, fmt.Errorf("%s cannot be written (%v)", rel, bareErr(err))
 		}
 		written = append(written, rel)
@@ -73,6 +87,13 @@ func (p *plan) commit(root string, guard func(string) error) (written, dirs []st
 func (p *plan) writable(root string) error {
 	for _, e := range p.entries {
 		rel := relSlash(root, e.file)
+		if e.drop {
+			// A removal needs its directory to take a change, not the file to open.
+			if err := cas.CanStageIn(filepath.Dir(e.file)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s cannot be removed (its directory: %v)", rel, bareErr(err))
+			}
+			continue
+		}
 		target, _, err := resolve(e.file)
 		if err != nil {
 			return fmt.Errorf("%s cannot be written (%v)", rel, err)

@@ -141,7 +141,7 @@ func TestFormGoWorkspace(t *testing.T) {
 	refreshesSettled(t, e)
 	held, _ := os.ReadFile(lock)
 	write(t, lock, strings.Replace(string(held), formLine, "", 1))
-	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1))
+	write(t, guide, reBegin(string(b), agents.BeginPrefix+" -->"))
 	mcp := filepath.Join(dir, ".mcp.json")
 	if err := os.Remove(mcp); err != nil {
 		t.Fatal(err)

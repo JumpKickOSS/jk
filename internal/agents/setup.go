@@ -126,6 +126,12 @@ type Result struct {
 	// Dirs is the directories a setup created (relative to the root, slash-separated), which a
 	// removal takes out again when they are empty.
 	Dirs []string `json:"dirs,omitempty"`
+	// Retired is what jk took out of the files its list named that this jk's wiring no longer
+	// writes: a file wholly jk's deleted, jk's entry removed from a shared one (Result.retire).
+	Retired []FileChange `json:"retired,omitempty"`
+	// Left is the files the list named that this jk no longer writes and left as they are, each
+	// with why ("edited by hand"): they are the project's now, and the list no longer names them.
+	Left []string `json:"left,omitempty"`
 
 	w writer // how its files are written: into a plan, which the setup commits (plan.commit)
 	// Facts are what a job's regeneration left on purpose and says at info level (a file that is
@@ -205,7 +211,9 @@ func Wanted(root string, mode Mode, present []string) []string {
 }
 
 // Install writes jk's section of AGENTS.md and each wanted agent's MCP registration, hook and
-// rules. A second run with nothing new changes no file.
+// rules, the marker naming the files the wiring holds (its list), and takes out what the list
+// named that this jk no longer writes (Result.retire). A second run with nothing new changes no
+// file.
 //
 // Every file is read and edited first; then they are written, AGENTS.md last (plan.commit), each
 // only while the marker read again is not a newer jk's (installGuard). A form it would not read as
@@ -220,21 +228,27 @@ func Install(root string, o Options) (Result, error) {
 		return Result{}, err
 	}
 	hosts := Wanted(root, o.Mode, o.Present)
+	old := ReadMarker(root).Files
+	// A first pass finds what the wiring holds once written, for the marker's list; the second
+	// writes it, the list in the marker.
 	p := &plan{}
 	r, err := install(root, writer{plan: p}, o, hosts, nil)
 	if err != nil {
 		return r, err
 	}
+	r.retire(root, old)
+	begin := BeginWith(release.Form, wiringList(root, p))
 	if !r.Whole() {
-		begin := BeginAt(0)
+		begin = BeginAt(0)
 		if data, err := os.ReadFile(filepath.Join(root, GuideFile)); err == nil && beginOf(string(data)) != "" {
-			begin = beginOf(string(data)) // its bytes, as written: a bare marker stays bare
-		}
-		p = &plan{}
-		if r, err = install(root, writer{plan: p, begin: begin}, o, hosts, nil); err != nil {
-			return r, err
+			begin = beginOf(string(data)) // its bytes, as written: a bare marker stays bare, a list stays
 		}
 	}
+	p = &plan{}
+	if r, err = install(root, writer{plan: p, begin: begin}, o, hosts, nil); err != nil {
+		return r, err
+	}
+	r.retire(root, old)
 	written, dirs, err := p.commit(root, installGuard(root))
 	r.Dirs = dirs
 	if err != nil {
@@ -266,6 +280,10 @@ func formRefused(root string) error {
 // is wired for (WiredHosts) that holds jk's entry. A file that is not there, or holds nothing of
 // jk's, is not written: a deleted file stays deleted, and an agent the project has a directory or
 // a file for but no entry of jk's in is not wired. jk agents is the one way a file appears.
+//
+// What the marker's list named that this jk's wiring no longer writes is taken out in the same
+// commit (Result.retire), and the marker names the new list: written last, so a job that stops
+// before it leaves the old list, and the next job takes out the rest.
 //
 // Every file is read and edited before one is written, and AGENTS.md is written last (plan.commit):
 // a file that does not read, that jk cannot edit, or that cannot be written (the file, or its
@@ -324,8 +342,21 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 	o := Options{Caps: caps, Packs: packs}
 	p := &plan{}
 	r, err := install(root, writer{plan: p}, o, hosts, only)
+	if err == nil {
+		r.retire(root, m.Files)
+	}
 	if err != nil || !r.Whole() {
 		return Result{Facts: facts}, errors.Join(append([]error{err}, r.errs...)...)
+	}
+	// Again, with the list of what the wiring holds once written in the marker, which lands last.
+	begin := BeginWith(release.Form, wiringList(root, p))
+	p = &plan{}
+	if r, err = install(root, writer{plan: p, begin: begin}, o, hosts, only); err != nil {
+		return Result{Facts: facts}, err
+	}
+	r.retire(root, m.Files)
+	if !r.Whole() {
+		return Result{Facts: facts}, errors.Join(r.errs...)
 	}
 	// Every file there is to rewrite must take a write, or none is written: a read-only checkout,
 	// a read-only file, or a directory that takes no new file.
@@ -349,6 +380,9 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 		return Result{Facts: facts}, err
 	}
 	r.Facts = append(facts, r.Facts...)
+	if f := RetiredFact(r.Retired, r.Left); f != "" {
+		r.Facts = append(r.Facts, f)
+	}
 	return r, nil
 }
 
@@ -394,9 +428,11 @@ var jkServerKey = regexp.MustCompile(`"` + Server + `"\s*:`)
 // server, a JSON key of jk's server, or jk's hook command.
 func holdsJK(root, rel string) bool {
 	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-	if err != nil {
-		return false
-	}
+	return err == nil && holdsJKIn(rel, b)
+}
+
+// holdsJKIn is holdsJK of the bytes b at rel.
+func holdsJKIn(rel string, b []byte) bool {
 	switch base := path.Base(rel); {
 	case rel == claudeMD:
 		return slices.ContainsFunc(strings.Split(string(b), "\n"), func(l string) bool { return strings.TrimSpace(l) == importLine })
@@ -462,7 +498,8 @@ func install(root string, w writer, o Options, hosts []string, only map[string]b
 
 // Remove takes jk's entries back out of every file Install writes, leaving the project's own,
 // then the directories dirs (an install's [Result.Dirs]) where they are left empty. An owned
-// rule file goes only while it is still jk's text for caps and packs.
+// rule file goes only while it is still jk's text for caps and packs; a file the marker's list
+// names that this jk no longer writes, as a regeneration takes it out (Result.retire).
 //
 // A wiring of a form it would not read as it is (newer, or not a number) is refused, as Install
 // refuses it: this jk knows only the files its own form wrote.
@@ -471,6 +508,7 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	if err := formRefused(root); err != nil {
 		return r, err
 	}
+	old := ReadMarker(root).Files
 	c, err := RemoveGuide(root)
 	if err != nil {
 		return r, err
@@ -491,6 +529,7 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 		r.step(f.file, func() (Change, error) { return dropOwned(root, f.file, f.text) })
 	}
 	removeHosts(&r, root, caps, packs)
+	r.retire(root, old)
 	prune(root, dirs)
 	for _, ch := range r.Changes {
 		if h, ok := hostOfFile[ch.File]; ok {
@@ -905,27 +944,8 @@ func importGuide(w writer, root string) (Change, error) {
 
 // dropImport takes the import line out of CLAUDE.md; a file left empty goes.
 func dropImport(root string) (Change, error) {
-	path := filepath.Join(root, claudeMD)
-	if sameFile(root, claudeMD, GuideFile) {
+	if _, err := os.Stat(filepath.Join(root, claudeMD)); err != nil {
 		return Unchanged, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Unchanged, nil
-	}
-	text := string(data)
-	nl := eol(text)
-	lines := strings.Split(text, nl)
-	kept := slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return strings.TrimSpace(l) == importLine })
-	if len(kept) == len(lines) {
-		return Unchanged, nil
-	}
-	out := strings.Join(kept, nl)
-	if strings.TrimSpace(out) == "" {
-		return dropFile(writer{}, path, "")
-	}
-	for strings.HasSuffix(out, nl+nl) {
-		out = strings.TrimSuffix(out, nl)
-	}
-	return Removed, writeFile(path, out)
+	return dropImportIn(writer{}, root, claudeMD)
 }

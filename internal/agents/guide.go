@@ -98,6 +98,9 @@ type Marker struct {
 	// a non-negative integer. A job leaves such a wiring and says so as a fact; jk agents, asked,
 	// reports the markers' fault (SyncGuide).
 	Fault string
+	// Files is the list of the project files the wiring holds beside the section (files.go), nil
+	// when the marker names none.
+	Files []WiringFile
 }
 
 // Older reports a well-formed wiring of a form older than this jk's: the one a job regenerates.
@@ -110,6 +113,7 @@ func MarkerOf(text string) Marker {
 	if !wired {
 		return w
 	}
+	w.Files = listOf(text)
 	if line := quotedMarker(text); line > 0 {
 		w.Fault = fmt.Sprintf("%s quotes jk's marker at line %d, in a code block or inside a line: fix it by hand, and jk leaves the wiring as it is", GuideFile, line)
 	} else if _, _, _, err := span(text); err != nil {
@@ -321,7 +325,8 @@ func RefreshGuide(root, section string) (Change, error) {
 	if form, _ := GuideForm(string(data)); form != release.Form {
 		return Unchanged, nil
 	}
-	c, err := syncGuide(writer{guard: refreshGuard(root)}, root, section)
+	// The marker stays as it is, its list with it: the section is all a refresh writes.
+	c, err := syncGuide(writer{guard: refreshGuard(root), begin: beginOf(string(data))}, root, section)
 	var left *leftError
 	if errors.As(err, &left) {
 		return Unchanged, nil // the section moved meanwhile: not this refresh's to write
@@ -378,7 +383,8 @@ type writer struct {
 	// plan, when set, takes each write (and each removal) instead of the file: the pass that reads
 	// and edits every file in memory before one is written (plan.commit).
 	plan *plan
-	// begin is the begin marker the section is written with, "" for this jk's (Begin).
+	// begin is the begin marker the section is written with, "" for this jk's naming no files
+	// (Begin).
 	begin string
 }
 

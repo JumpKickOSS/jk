@@ -89,9 +89,10 @@ func projectFiles(t *testing.T) map[string]string {
 }
 
 // layoutFiles is the layout of what jk writes, which ReadsSince answers for: the lock's encoding
-// and the wiring's markers.
+// and the wiring's markers, the begin marker with its list of files.
 func layoutFiles(t *testing.T) map[string]string {
-	return map[string]string{workspace.LockName: sampleLock(t), "markers": agents.Begin + "\n" + agents.End + "\n"}
+	listed := agents.BeginWith(release.Form, []agents.WiringFile{{Path: ".a/jk.md", Sum: "0123456789ab"}, {Path: ".b.json"}})
+	return map[string]string{workspace.LockName: sampleLock(t), "markers": agents.Begin + "\n" + listed + "\n" + agents.End + "\n"}
 }
 
 func sampleLock(t *testing.T) string {

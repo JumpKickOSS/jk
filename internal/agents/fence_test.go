@@ -22,7 +22,7 @@ func olderWiring(t *testing.T, root string) {
 	if _, err := Install(root, Options{Mode: Detect}); err != nil {
 		t.Fatal(err)
 	}
-	write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), Begin, BeginPrefix+" -->", 1))
+	write(t, root, GuideFile, reBegin(read(t, root, GuideFile), BeginPrefix+" -->"))
 	write(t, root, mcpJSON, "{\n\t\"mcpServers\": {\n\t\t\"jk\": {\n\t\t\t\"command\": \"jk\",\n\t\t\t\"args\": [\n\t\t\t\t\"serve\"\n\t\t\t]\n\t\t}\n\t}\n}\n")
 }
 
@@ -176,7 +176,7 @@ func TestInstallReadsTheMarkers(t *testing.T) {
 			if tc.err != "" && got != tc.guide {
 				t.Errorf("AGENTS.md changed:\n%s", got)
 			}
-			if tc.err == "" && !strings.Contains(got, Begin) {
+			if form, _ := GuideForm(got); tc.err == "" && form != release.Form {
 				t.Errorf("AGENTS.md not brought to this form:\n%s", got)
 			}
 		})
@@ -224,7 +224,7 @@ func TestRegenerateKeepsTheFilesLayout(t *testing.T) {
 		t.Fatalf("settings lack %q:\n%s", rule, set)
 	}
 	write(t, root, claudeSettings, strings.Replace(set, rule, "", 1))
-	write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), Begin, BeginPrefix+" -->", 1))
+	write(t, root, GuideFile, reBegin(read(t, root, GuideFile), BeginPrefix+" -->"))
 	if _, err := Regenerate(root, Caps{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -494,7 +494,7 @@ func TestAByteOrderMarkIsKept(t *testing.T) {
 		t.Fatalf("settings lack %q:\n%s", rule, set)
 	}
 	write(t, root, claudeSettings, strings.Replace(set, rule, "", 1))
-	write(t, root, GuideFile, strings.Replace(read(t, root, GuideFile), Begin, BeginPrefix+" -->", 1))
+	write(t, root, GuideFile, reBegin(read(t, root, GuideFile), BeginPrefix+" -->"))
 	if _, err := Regenerate(root, Caps{}, nil); err != nil {
 		t.Fatal(err)
 	}

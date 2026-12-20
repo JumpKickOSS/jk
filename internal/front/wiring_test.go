@@ -60,8 +60,8 @@ func TestRewireWaitsAloneForAContendedRoot(t *testing.T) {
 		f.agents.rewire(context.Background(), busy)
 	}()
 	time.Sleep(100 * time.Millisecond) // the contended root is waiting by now
-	if files, _, err := f.agents.rewire(context.Background(), free); err != nil || len(files) == 0 {
-		t.Errorf("the other root: %v %v", files, err)
+	if rw, err := f.agents.rewire(context.Background(), free); err != nil || len(rw.Files) == 0 {
+		t.Errorf("the other root: %v %v", rw.Files, err)
 	}
 	if _, err := f.agents.AgentsSetup(context.Background(), protocol.AgentsSetupParams{Dir: other, Mode: "detect"}); err != nil {
 		t.Errorf("jk agents: %v", err)

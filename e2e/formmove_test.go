@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,6 +35,26 @@ var (
 	formBinsMu sync.Mutex
 	formBins   = map[string]string{}
 )
+
+// beginMarker is jk's begin marker in AGENTS.md, whatever it carries (its form, its list).
+var beginMarker = regexp.MustCompile(`<!-- BEGIN:jumpkick[^\n]*?-->`)
+
+// reBegin is text with its begin marker replaced by marker: an older form's, faked.
+func reBegin(text, marker string) string {
+	if loc := beginMarker.FindStringIndex(text); loc != nil {
+		return text[:loc[0]] + marker + text[loc[1]:]
+	}
+	return text
+}
+
+// beginLine is text's begin marker as written.
+func beginLine(text string) string { return beginMarker.FindString(text) }
+
+// hasForm reports whether text's begin marker names form.
+func hasForm(text string, form int) bool {
+	f, wired := agents.GuideForm(text)
+	return wired && f == form
+}
 
 // formJK is a jk of form and readsSince, built once per test binary beside the tested one.
 func formJK(t *testing.T, form, readsSince int) string {
@@ -384,7 +406,7 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 	commitAll(t, git, dir, "wired")
 	guide := filepath.Join(dir, agents.GuideFile)
 	b, _ := os.ReadFile(guide)
-	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1)+"my own note outside\n")
+	write(t, guide, reBegin(string(b), agents.BeginPrefix+" -->")+"my own note outside\n")
 	mcp, _ := os.ReadFile(filepath.Join(dir, ".mcp.json"))
 	write(t, filepath.Join(dir, ".mcp.json"), strings.Replace(string(mcp), `"mcpServers": {`, `"mcpServers": {"other": {"command": "x"},`, 1))
 	write(t, filepath.Join(dir, ".vscode", "settings.json"), "{}\n")
@@ -493,6 +515,87 @@ func TestFormRewritesOnlyJksWiring(t *testing.T) {
 	}
 }
 
+// A form move takes out what the wiring's list named and the newer jk no longer writes (the list
+// says what the form before wrote: here, this jk's list with an earlier form's files added): a rule
+// file still as jk wrote it goes, with its empty directory; one a person edited stays, named; jk's
+// entry goes from a shared file, the person's server staying. The one notice names each, the
+// agents' channels (-O jsonl) every one, and the new list, written last with the form, names none.
+func TestFormMoveTakesOutWhatTheFormNoLongerWrites(t *testing.T) {
+	git := gitOrSkip(t)
+	e := newEnv(t)
+	jk2 := formJK(t, release.Form+1, release.ReadsSince)
+	dir := fixture(t, "tiny")
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	formGit(t, git, dir, "init", "-q")
+	if r := e.jk(dir, "-u", "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	e.jk(dir, "daemon", "stop")
+	listed := agents.ReadMarker(dir).Files
+	var paths []string
+	for _, f := range listed {
+		paths = append(paths, f.Path)
+	}
+	for _, want := range []string{".claude/settings.json", ".mcp.json", "CLAUDE.md"} {
+		if !slices.Contains(paths, want) {
+			t.Fatalf("jk agents listed %v, without %s", paths, want)
+		}
+	}
+	const text = "an earlier form's rule\n"
+	sum := sha256.Sum256([]byte(text))
+	digest := hex.EncodeToString(sum[:])[:12]
+	writeAll(t, filepath.Join(dir, ".old", "rules", "jk.md"), text)
+	writeAll(t, filepath.Join(dir, ".older", "jk.md"), text+"and a person's line\n")
+	writeAll(t, filepath.Join(dir, ".old", "mcp.json"), "{\n  \"mcpServers\": {\n    \"jk\": {\"command\": \"jk\", \"args\": [\"mcp\"]},\n    \"mine\": {\"command\": \"m\"}\n  }\n}\n")
+	earlier := append(slices.Clone(listed), agents.WiringFile{Path: ".old/rules/jk.md", Sum: digest},
+		agents.WiringFile{Path: ".older/jk.md", Sum: digest}, agents.WiringFile{Path: ".old/mcp.json"})
+	guide := filepath.Join(dir, agents.GuideFile)
+	b, _ := os.ReadFile(guide)
+	write(t, guide, reBegin(string(b), agents.BeginWith(release.Form, earlier)))
+	commitAll(t, git, dir, "an earlier form's wiring")
+
+	r := e.with(jk2, dir, nil, "-u", "--no-ansi", "build")
+	says := "removed .old/rules/jk.md, jk's entry in .old/mcp.json, left .older/jk.md (edited by hand): commit them"
+	if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "notice: ") != 1 || !strings.Contains(out, says) {
+		t.Errorf("want one notice saying %q: %s", says, r)
+	}
+	st := status(t, git, dir)
+	for _, want := range []string{" D .old/rules/jk.md", " M .old/mcp.json", " M AGENTS.md"} {
+		if !strings.Contains(st, want) {
+			t.Errorf("status lacks %q:\n%s", want, st)
+		}
+	}
+	if strings.Contains(st, ".older") || fileExists(filepath.Join(dir, ".old", "rules")) {
+		t.Errorf("the edited file was touched, or the emptied directory stays:\n%s", st)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, ".old", "mcp.json")); strings.Contains(string(got), `"jk"`) || !strings.Contains(string(got), `"mine"`) {
+		t.Errorf(".old/mcp.json:\n%s", got)
+	}
+	m := agents.ReadMarker(dir)
+	if m.Form != release.Form+1 || len(m.Files) != len(listed) {
+		t.Errorf("the next form's marker: form %d, list %v", m.Form, m.Files)
+	}
+	if r := e.with(jk2, dir, nil, "-u", "build"); strings.Contains(r.stdout+r.stderr, "rewrote") {
+		t.Errorf("a second build moved again: %s", r)
+	}
+
+	// The agents' channel names every one, whatever the notice's width.
+	formGit(t, git, dir, "reset", "-q", "--hard")
+	formGit(t, git, dir, "clean", "-qfd")
+	j := e.with(jk2, dir, nil, "-u", "-O", "jsonl", "build")
+	for _, want := range []string{"marker named files this jk's wiring no longer writes", "removed .old/rules/jk.md, jk's entry in .old/mcp.json", "left .older/jk.md (edited by hand)"} {
+		if !strings.Contains(j.stdout, want) {
+			t.Errorf("-O jsonl lacks %q: %s", want, j)
+		}
+	}
+	if j.stderr != "" {
+		t.Errorf("-O jsonl wrote to stderr: %s", j.stderr)
+	}
+	e.with(jk2, dir, nil, "daemon", "stop")
+}
+
 // A wired repository with no jk.toml (a go.mod alone) holds no lock, so its AGENTS.md marker is its
 // record (JK-WZZA2): the first job of a jk of a newer form regenerates what jk agents wrote there,
 // the section and every file holding jk's entry, and says so on one notice line; no lock appears.
@@ -528,7 +631,7 @@ func TestFormWiringWithoutLock(t *testing.T) {
 	}
 	// What an earlier jk wrote: a marker of no form, a rule it did not write; then a person's and a
 	// teammate's edits: another MCP server, CLAUDE.md deleted, a .vscode directory.
-	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1)+"my own note outside\n")
+	write(t, guide, reBegin(string(b), agents.BeginPrefix+" -->")+"my own note outside\n")
 	write(t, settings, strings.Replace(string(set), rule, "", 1))
 	write(t, mcpFile, strings.Replace(string(mcp), `"mcpServers": {`, `"mcpServers": {"other": {"command": "x"},`, 1))
 	if err := os.Remove(filepath.Join(dir, "CLAUDE.md")); err != nil {
@@ -699,7 +802,7 @@ func TestFormWiringWithoutLock(t *testing.T) {
 	// On CI the section's refresh after a build writes nothing either: a hand edit inside jk's
 	// markers stays, and the daemon logs why.
 	got, _ := os.ReadFile(guide)
-	write(t, guide, strings.Replace(string(got), agents.Begin+"\n", agents.Begin+"\nmy hand edit\n", 1))
+	write(t, guide, strings.Replace(string(got), beginLine(string(got))+"\n", beginLine(string(got))+"\nmy hand edit\n", 1))
 	commitAll(t, git, dir, "a hand edit inside the section")
 	if r := e.runEnv(dir, []string{"CI=true"}, "-u", "build"); r.code != 0 {
 		t.Fatalf("CI build: %s", r)
@@ -712,7 +815,7 @@ func TestFormWiringWithoutLock(t *testing.T) {
 
 	// Markers taken out by hand: no wiring, nothing rewritten, by this jk or the next form's.
 	got, _ = os.ReadFile(guide)
-	write(t, guide, strings.NewReplacer(agents.Begin+"\n", "", agents.End+"\n", "").Replace(string(got)))
+	write(t, guide, strings.NewReplacer(beginLine(string(got))+"\n", "", agents.End+"\n", "").Replace(string(got)))
 	commitAll(t, git, dir, "markers out")
 	if r := e.with(jk2, dir, nil, "-u", "build"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "rewrote") || status(t, git, dir) != "" {
 		t.Errorf("the next form's build without markers: %s\n%s", r, status(t, git, dir))
@@ -818,7 +921,7 @@ func TestFormSyncThenBuildMovesOnce(t *testing.T) {
 	held, _ := os.ReadFile(lock)
 	write(t, lock, strings.Replace(string(held), "form = "+strconv.Itoa(release.Form)+"\n", "", 1))
 	b, _ := os.ReadFile(guide)
-	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1))
+	write(t, guide, reBegin(string(b), agents.BeginPrefix+" -->"))
 	if err := os.Remove(filepath.Join(dir, ".mcp.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -859,7 +962,7 @@ func TestFormTwoJobsMoveTheLockOnce(t *testing.T) {
 	held, _ := os.ReadFile(lock)
 	write(t, lock, strings.Replace(string(held), "form = "+strconv.Itoa(release.Form)+"\n", "", 1))
 	b, _ := os.ReadFile(guide)
-	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1))
+	write(t, guide, reBegin(string(b), agents.BeginPrefix+" -->"))
 	var wg sync.WaitGroup
 	rs := make([]result, 2)
 	for i, v := range []string{"build", "test"} {
@@ -883,7 +986,7 @@ func TestFormTwoJobsMoveTheLockOnce(t *testing.T) {
 	if got, _ := os.ReadFile(lock); string(got) != string(held) {
 		t.Errorf("the lock:\n%s", got)
 	}
-	if b, _ := os.ReadFile(guide); !strings.Contains(string(b), agents.Begin) {
+	if b, _ := os.ReadFile(guide); !hasForm(string(b), release.Form) {
 		t.Errorf("the wiring was not rewritten:\n%s", b)
 	}
 }
@@ -906,7 +1009,7 @@ func TestFormWiringHeldPastTheWaitKeepsTheLocksForm(t *testing.T) {
 	older := strings.Replace(string(held), "form = "+strconv.Itoa(release.Form)+"\n", "", 1)
 	write(t, lock, older)
 	b, _ := os.ReadFile(guide)
-	olderGuide := strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1)
+	olderGuide := reBegin(string(b), agents.BeginPrefix+" -->")
 	write(t, guide, olderGuide)
 	// The daemon keeps its regeneration locks where this test's temporary directory is.
 	unlock, ok := agents.LockRegeneration(dir)
@@ -1136,7 +1239,7 @@ func TestFormPomAloneMovesInOneJob(t *testing.T) {
 	}
 	guide := filepath.Join(dir, agents.GuideFile)
 	b, _ := os.ReadFile(guide)
-	write(t, guide, strings.Replace(string(b), agents.Begin, agents.BeginPrefix+" -->", 1))
+	write(t, guide, reBegin(string(b), agents.BeginPrefix+" -->"))
 	commitAll(t, git, dir, "an earlier form's wiring")
 	lock := filepath.Join(dir, workspace.LockName)
 	r := e.jk(dir, "-u", "--no-ansi", "build", "--offline")

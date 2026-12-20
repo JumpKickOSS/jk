@@ -490,7 +490,7 @@ func TestRegenerate(t *testing.T) {
 		}
 	}
 	guide, _ := os.ReadFile(filepath.Join(root, GuideFile))
-	write(GuideFile, strings.Replace(string(guide), Begin, BeginPrefix+" -->", 1)+"my own note\n")
+	write(GuideFile, reBegin(string(guide), BeginPrefix+" -->")+"my own note\n")
 	write(claudeMD, "@AGENTS.md\n")
 	write(mcpJSON, `{"mcpServers": {"other": {"command": "x"}}}`+"\n") // jk's entry deleted, a person's kept
 	if err := os.Remove(filepath.Join(root, claudeSettings)); err != nil && !os.IsNotExist(err) {
@@ -529,7 +529,7 @@ func TestRegenerate(t *testing.T) {
 	}
 
 	// A read-only AGENTS.md: an error naming it, nothing written.
-	write(GuideFile, strings.Replace(string(b), Begin, BeginPrefix+" -->", 1))
+	write(GuideFile, reBegin(string(b), BeginPrefix+" -->"))
 	if err := os.Remove(filepath.Join(root, mcpJSON)); err != nil {
 		t.Fatal(err)
 	}

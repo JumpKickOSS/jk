@@ -109,17 +109,32 @@ func ago(d time.Duration) string {
 // FormCode is the diagnostic code of a form move's notice, its warnings and its refusals.
 const FormCode = "core:form"
 
-// MovedNotice is the notice line of a form move: files rewritten for this jk's form.
-func MovedNotice(files []string, version string) string {
+// MovedNotice is the notice line of a form move: files rewritten for this jk's form; removed, what
+// was taken out of files this jk no longer writes ("old.md", "jk's entry in x.json"); left, the
+// files it no longer writes and left as a person edited them, each with why. Each list names four
+// at most (three and a count past that); the job's facts name every one.
+func MovedNotice(files, removed, left []string, version string) string {
 	them := "them"
-	if len(files) == 1 {
+	if len(files)+len(removed) == 1 {
 		them = "it"
 	}
-	list := files
-	if len(list) > 4 {
-		list = append(append([]string(nil), list[:3]...), fmt.Sprintf("%d more", len(files)-3))
+	msg := fmt.Sprintf("rewrote %s for form %d (jk %s)", shortList(files), Form, version)
+	if len(removed) > 0 {
+		msg += ", removed " + shortList(removed)
 	}
-	return fmt.Sprintf("rewrote %s for form %d (jk %s): commit %s", strings.Join(list, ", "), Form, version, them)
+	if len(left) > 0 {
+		msg += ", left " + shortList(left)
+	}
+	return msg + ": commit " + them
+}
+
+// shortList is names joined by ", ", or the first three and how many more past four.
+func shortList(names []string) string {
+	list := names
+	if len(list) > 4 {
+		list = append(append([]string(nil), list[:3]...), fmt.Sprintf("%d more", len(names)-3))
+	}
+	return strings.Join(list, ", ")
 }
 
 // Reaches reports whether release v writes form n or a newer one, by the index: a jk of it reads

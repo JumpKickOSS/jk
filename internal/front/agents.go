@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
@@ -184,7 +185,7 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		}
 	}
 	out := protocol.AgentsSetupResult{Root: root, Wired: r.Wired, Notes: r.Notes}
-	for _, c := range r.Changes {
+	for _, c := range append(slices.Clone(r.Changes), r.Retired...) {
 		out.Changes = append(out.Changes, protocol.AgentsFileChange{File: c.File, Change: string(c.Change)})
 	}
 	return out, err
@@ -287,17 +288,18 @@ func (a *agentsService) homeForm() {
 }
 
 // rewire is pipeline.Rewire: root's wiring regenerated in this jk's form (agents.Regenerate), only
-// what is jk's already, and the facts of what it left. It does not hold the record's lock: a root
+// what is jk's already, what it took out of the files it no longer writes, and the facts of what it
+// left. It does not hold the record's lock: a root
 // whose regeneration waits for another jk's (agents.LockRegeneration) stalls no other root and no
 // jk agents.
-func (a *agentsService) rewire(_ context.Context, dir string) ([]string, []string, error) {
+func (a *agentsService) rewire(_ context.Context, dir string) (pipeline.Rewired, error) {
 	root, used := a.root(dir)
 	r, err := agents.Regenerate(root, a.caps(used), a.workspacePacks(used))
-	var files []string
+	out := pipeline.Rewired{Retired: r.Retired, Left: r.Left, Facts: r.Facts}
 	for _, c := range r.Changes {
-		files = append(files, c.File)
+		out.Files = append(out.Files, c.File)
 	}
-	return files, r.Facts, err
+	return out, err
 }
 
 // formRefusal is jk agents' refusal of a wiring of a form it does not write over: the same error

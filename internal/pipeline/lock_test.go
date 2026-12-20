@@ -361,16 +361,16 @@ func TestLockStateForm(t *testing.T) {
 			}
 			p := &Pipeline{cfg: Config{Version: "test"}}
 			var rewired []string
-			p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
+			p.SetRewire(func(_ context.Context, root string) (Rewired, error) {
 				rewired = append(rewired, root)
 				if c.rewire != nil {
 					// Written before the failed write: a fact for agents, never the notice's (Y1).
-					return []string{".mcp.json"}, []string{agents.WrittenFact([]string{".mcp.json"})}, c.rewire
+					return Rewired{Files: []string{".mcp.json"}, Facts: []string{agents.WrittenFact([]string{".mcp.json"})}}, c.rewire
 				}
 				if c.busy {
-					return nil, []string{agents.BusyFact}, nil // the marker stays older
+					return Rewired{Facts: []string{agents.BusyFact}}, nil // the marker stays older
 				}
-				return stampWiring(t, root), nil, nil
+				return Rewired{Files: stampWiring(t, root)}, nil
 			})
 			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
 			_, onCI := ci.Detect(func(k string) string { return c.env[k] })
@@ -540,11 +540,11 @@ func TestRewireStopWarnsOncePerCause(t *testing.T) {
 	dir := t.TempDir()
 	p := &Pipeline{cfg: Config{Version: "test"}}
 	var stop error
-	p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
+	p.SetRewire(func(_ context.Context, root string) (Rewired, error) {
 		if stop == nil {
-			return stampWiring(t, root), nil, nil
+			return Rewired{Files: stampWiring(t, root)}, nil
 		}
-		return nil, nil, stop
+		return Rewired{}, stop
 	})
 	job := func(cause error) protocol.Severity {
 		t.Helper()
@@ -592,9 +592,9 @@ func TestSettleLockWithoutMoveLeavesTheWiring(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
 		p := &Pipeline{cfg: Config{Version: "test"}}
-		p.SetRewire(func(context.Context, string) ([]string, []string, error) {
+		p.SetRewire(func(context.Context, string) (Rewired, error) {
 			t.Errorf("owned %v: rewired", owned)
-			return nil, nil, nil
+			return Rewired{}, nil
 		})
 		ls := &lockState{file: filepath.Join(dir, workspace.LockName), owned: owned}
 		ls.readFile()
@@ -611,8 +611,8 @@ func TestFirstPackLockWithoutJkTomlIsAtThisForm(t *testing.T) {
 			writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
 		}
 		p := &Pipeline{cfg: Config{Version: "test"}}
-		p.SetRewire(func(_ context.Context, root string) ([]string, []string, error) {
-			return stampWiring(t, root), nil, nil
+		p.SetRewire(func(_ context.Context, root string) (Rewired, error) {
+			return Rewired{Files: stampWiring(t, root)}, nil
 		})
 		file := filepath.Join(dir, workspace.LockName)
 		ls := &lockState{file: file, inputs: map[string]string{"x": "in"}, packMembers: map[string][]string{}}
@@ -643,5 +643,35 @@ func TestOffNoticeOncePerRoot(t *testing.T) {
 	}
 	if got := p.offNotice("/w/b"); got != protocol.SeverityNotice {
 		t.Errorf("another root: %s", got)
+	}
+}
+
+// A form move that took out what the wiring's list named and this jk no longer writes says so on
+// its one notice line (a deleted file by its path, an entry by its file, what it left with why);
+// the regeneration's fact naming every one reaches the agents' channels at info level.
+func TestFormNoticeNamesWhatWasTakenOut(t *testing.T) {
+	retired := []agents.FileChange{{File: ".old/jk.md", Change: agents.Deleted}, {File: ".old/mcp.json", Change: agents.Updated}}
+	left := []string{".older/jk.md (edited by hand)"}
+	fact := agents.RetiredFact(retired, left)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{agents.GuideFile: "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"})
+	p := &Pipeline{cfg: Config{Version: "test"}}
+	p.SetRewire(func(_ context.Context, root string) (Rewired, error) {
+		return Rewired{Files: stampWiring(t, root), Retired: retired, Left: left, Facts: []string{fact}}, nil
+	})
+	ls := &lockState{file: filepath.Join(dir, workspace.LockName), inputs: map[string]string{}, packMembers: map[string][]string{}}
+	ls.readFile()
+	var got []protocol.Diagnostic
+	p.settleLock(context.Background(), dir, ls, &pack.Plan{}, true, func(d protocol.Diagnostic) { got = append(got, d) }, func() {})
+	want := []protocol.Diagnostic{
+		{Severity: protocol.SeverityInfo, Code: FormCode, Message: fact},
+		{Severity: protocol.SeverityNotice, Code: FormCode, Message: "rewrote AGENTS.md for form " + strconv.Itoa(release.Form) +
+			" (jk test), removed .old/jk.md, jk's entry in .old/mcp.json, left .older/jk.md (edited by hand): commit them"},
+	}
+	if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
+		t.Errorf("diagnostics\n%+v\nwant\n%+v", got, want)
+	}
+	if !strings.Contains(fact, ".old/jk.md") || !strings.Contains(fact, "jk's entry in .old/mcp.json") || !strings.Contains(fact, ".older/jk.md (edited by hand)") {
+		t.Errorf("the fact does not name every one: %s", fact)
 	}
 }

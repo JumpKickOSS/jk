@@ -192,7 +192,8 @@ func TestRewireRegeneratesAnOlderWiring(t *testing.T) {
 			f := &Front{cfg: Config{Home: jkHome, Pipeline: &packsOnly{root: root}}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 			f.agents = &agentsService{f: f}
 			f.agents.set = tools.New(f.mcpBackends())
-			files, _, err := f.agents.rewire(context.Background(), root)
+			rw, err := f.agents.rewire(context.Background(), root)
+			files := rw.Files
 			if err != nil {
 				t.Fatal(err)
 			}

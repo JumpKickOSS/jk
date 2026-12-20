@@ -21,16 +21,26 @@ import (
 const FormCode = release.FormCode
 
 // formNotice is the one line a job says when it brought a project to this jk's form: the files it
-// rewrote, relative to the root.
-func formNotice(version string, files []string) protocol.Diagnostic {
+// rewrote, relative to the root, and what it took out of the files it no longer writes or left there.
+func formNotice(version string, files []string, w Rewired) protocol.Diagnostic {
 	return protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: FormCode,
-		Message: release.MovedNotice(files, version)}
+		Message: release.MovedNotice(files, agents.RetiredNames(w.Retired), w.Left, version)}
+}
+
+// Rewired is what a regeneration of the agent wiring did: the files it rewrote (relative to the
+// root, slash-separated), what it took out of the files its list named that this jk no longer
+// writes (Retired) and the ones it left there as a person edited them (Left), and the facts of what
+// it left on purpose (agents.Result.Facts), which a job says at info level.
+type Rewired struct {
+	Files   []string
+	Retired []agents.FileChange
+	Left    []string
+	Facts   []string
 }
 
 // Rewire regenerates the agent wiring of root (agents.Regenerate, with the texts jkd's tool set
-// and packs write): the files it rewrote, relative to root, slash-separated, and the facts of what
-// it left on purpose (agents.Result.Facts), which a job says at info level.
-type Rewire func(ctx context.Context, root string) (files, facts []string, err error)
+// and packs write).
+type Rewire func(ctx context.Context, root string) (Rewired, error)
 
 // SetRewire installs the wiring's regeneration, which jkd's front serves (the agent texts are its
 // tool set's). A job that needs it before the front installed it waits for it (rewireWait).
@@ -48,20 +58,20 @@ func (p *Pipeline) SetRewire(r Rewire) {
 const rewireWait = 30 * time.Second
 
 // rewireAt regenerates root's wiring when it is a well-formed one of an older form than this
-// jk's (agents.Marker.Older), and is the files it rewrote and the facts of what it left; nothing
+// jk's (agents.Marker.Older), and is what it did (Rewired); nothing
 // for a root with no wiring of jk's, or one of this form. Markers that are not one pair, a form it
 // does not read, or a newer one are left, each a fact. It waits for the front's Rewire (a job can
 // arrive before the front started); none in time is an error.
-func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, []string, error) {
+func (p *Pipeline) rewireAt(ctx context.Context, root string) (Rewired, error) {
 	switch m := agents.ReadMarker(root); {
 	case !m.Wired:
-		return nil, nil, nil
+		return Rewired{}, nil
 	case m.Fault != "":
-		return nil, []string{m.Fault}, nil
+		return Rewired{Facts: []string{m.Fault}}, nil
 	case m.Form > release.Form:
-		return nil, []string{agents.NewerFact(m.Form)}, nil
+		return Rewired{Facts: []string{agents.NewerFact(m.Form)}}, nil
 	case !m.Older():
-		return nil, nil, nil
+		return Rewired{}, nil
 	}
 	p.mu.Lock()
 	rw := p.rewire
@@ -76,9 +86,9 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) ([]string, []strin
 		select {
 		case <-set:
 		case <-t.C:
-			return nil, nil, fmt.Errorf("the agent wiring's regeneration is not served by this jkd")
+			return Rewired{}, fmt.Errorf("the agent wiring's regeneration is not served by this jkd")
 		case <-ctx.Done():
-			return nil, nil, ctx.Err()
+			return Rewired{}, ctx.Err()
 		}
 		p.mu.Lock()
 		rw = p.rewire
@@ -100,9 +110,11 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	alone := move && ls.wiringAlone() && ls.mayWrite()
 	move = move && ls.needsForm() && ls.mayWrite()
 	var wiring []string
+	var rw Rewired
 	if move || alone {
-		files, facts, err := p.rewireAt(ctx, root)
-		for _, f := range facts {
+		w, err := p.rewireAt(ctx, root)
+		files := w.Files
+		for _, f := range w.Facts {
 			diag(protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: FormCode, Message: f})
 		}
 		if err != nil {
@@ -123,6 +135,7 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 			files = nil
 		} else {
 			p.rewireWarned.Delete(root) // a later stop is news again
+			rw = w
 		}
 		wiring = files
 	}
@@ -140,7 +153,7 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 		wroteLock()
 	}
 	if len(files) > 0 {
-		diag(formNotice(p.cfg.Version, files))
+		diag(formNotice(p.cfg.Version, files, rw))
 	}
 	return wrote
 }

@@ -57,7 +57,7 @@ func TestInstallKeepsAgentsSymlinks(t *testing.T) {
 			}
 			isLink(t, root, tc.link, tc.file)
 			text := read(t, root, tc.file)
-			if strings.Count(text, Begin) != 1 || !strings.Contains(text, "rules\n") {
+			if strings.Count(text, BeginPrefix) != 1 || !strings.Contains(text, "rules\n") {
 				t.Errorf("%s:\n%s", tc.file, text)
 			}
 			if strings.Contains(text, importLine) {
