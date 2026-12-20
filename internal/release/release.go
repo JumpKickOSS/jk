@@ -832,7 +832,8 @@ func homeReleaseConfig(home string) (site string, ks Keys, err error) {
 
 // PacksBeside is the packs directory of the release an executable belongs to: <dir>/packs for an
 // executable in <dir>/bin, through symlinks (a Homebrew prefix links bin/jk into the formula's
-// libexec/bin, beside libexec/packs); "" when there is none.
+// libexec/bin, beside libexec/packs); "" when there is none. An entry point that runs as itself
+// (on CI, with the off switch, offline, or after a failed install) reads its packs there.
 func PacksBeside(exe string) string {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real

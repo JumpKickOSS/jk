@@ -369,12 +369,6 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if e := c.entry; e != nil && e.run == "" && e.refused == "" {
 		return c.selfUpdateEntry(ctx, d.Machine, con, cfg)
 	}
-	if exe, err := os.Executable(); err == nil && release.InstalledHome(exe) == "" {
-		if owner := packageManaged(exe, c.jkHome()); owner != "" {
-			return c.fail(con, "Update", "this jk belongs to a package manager's install ("+owner+"); update it with the package manager "+
-				"(brew upgrade jk, scoop update jk), or install into a home of its own with the installer")
-		}
-	}
 	own, err := c.ownHome()
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
@@ -476,28 +470,6 @@ func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int 
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Rollback", "Rolled jk back "+have+" → "+v))
 	return tui.ExitOK
-}
-
-// packageManaged is the release directory a package manager installed this executable into
-// (a bin/ with the release's packs/ beside it, not the home's own bin), or "".
-func packageManaged(exe, home string) string {
-	p := release.PacksBeside(exe)
-	if p == "" {
-		return ""
-	}
-	// Both sides with their links resolved (PacksBeside resolves the binary's when it can): on
-	// macOS /var and /tmp are links into /private.
-	dir := filepath.Dir(p)
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	if real, err := filepath.EvalSymlinks(home); err == nil {
-		home = real
-	}
-	if release.SameDir(dir, home) || release.SameDir(filepath.Dir(dir), filepath.Join(home, "versions")) || strings.HasPrefix(dir, filepath.Join(home, "versions")+string(filepath.Separator)) {
-		return "" // the installer's own layout
-	}
-	return dir
 }
 
 // updatePackPayloads follows a self-update with the packs the home uses: a binary loads only its

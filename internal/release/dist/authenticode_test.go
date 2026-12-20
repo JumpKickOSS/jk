@@ -90,9 +90,10 @@ func writeSite(t *testing.T, site, v string, epoch time.Time) {
 		t.Fatal(err)
 	}
 	arch := map[string][]release.Entry{
-		release.ArchiveName(v, "linux", "amd64"): {{Path: "bin/jk", Data: []byte("elf"), Mode: 0o755}},
+		release.ArchiveName(v, "linux", "amd64"): {{Path: "bin/jk", Data: []byte("elf"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
 		release.ArchiveName(v, "windows", "amd64"): {
 			{Path: "bin/jk.exe", Data: fakePE("jk"), Mode: 0o755},
+			{Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644},
 
 			{Path: "LICENSE", Data: []byte("apache"), Mode: 0o644},
 			{Path: "packs/p/bin/tool.exe", Data: fakePE("tool"), Mode: 0o755},

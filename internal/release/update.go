@@ -578,10 +578,10 @@ type Updater struct {
 }
 
 // Eligible says why the daemon of version, run from exe, must not update home ("" when it may): a
-// development build, a jk that is not installed in a home (a package manager's, a checkout's), a
-// home named by the environment that is not the one the binary is installed in, a home whose bin,
-// versions or packs lead out of it, no release key to verify against, or not the version the
-// home's installer made current. The home an update belongs to is the binary's (InstalledHome),
+// development build, a jk that is not installed in a home (an entry point running as itself, a
+// checkout's), a home named by the environment that is not the one the binary is installed in, a
+// home whose bin, versions or packs lead out of it, no release key to verify against, or not the
+// version the home's installer made current. The home an update belongs to is the binary's (InstalledHome),
 // never the environment's: home must resolve to it.
 func Eligible(home, version, exe string, keys Keys) string {
 	if !versionRE().MatchString(version) || strings.HasSuffix(version, "-dev") {

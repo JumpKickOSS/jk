@@ -36,7 +36,8 @@ func (c *client) packCommand() *args.Command {
 }
 
 // packDirs are the directories jkd reads packs from, in its order: $JK_PACKS, the packs of this
-// jk's release when a package manager installed it, <home>/packs.
+// jk's release when it runs where the archive was unpacked (an entry point running as itself: on
+// CI, with the off switch, offline), <home>/packs.
 func (c *client) packDirs() []string {
 	var dirs []string
 	for _, d := range filepath.SplitList(c.envLookup()("JK_PACKS")) {

@@ -164,8 +164,8 @@ func site(t *testing.T, priv ed25519.PrivateKey) (string, [][2]string) {
 	dir := t.TempDir()
 	plats := [][2]string{{"linux", "amd64"}, {"windows", "arm64"}}
 	if err := release.Layout(dir, "1.2.3", priv, map[string][]release.Entry{
-		release.ArchiveName("1.2.3", "linux", "amd64"):   {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}},
-		release.ArchiveName("1.2.3", "windows", "arm64"): {{Path: "bin/jk.exe", Data: []byte("w"), Mode: 0o755}},
+		release.ArchiveName("1.2.3", "linux", "amd64"):   {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
+		release.ArchiveName("1.2.3", "windows", "arm64"): {{Path: "bin/jk.exe", Data: []byte("w"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
 	}, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +212,16 @@ func TestSignAndVerify(t *testing.T) {
 	if _, err := Verify(ctx, SiteFetcher(dir, nil), "", keys, plats); err == nil || !strings.Contains(err.Error(), "LATEST") {
 		t.Errorf("a tampered LATEST: %v", err)
 	}
+	// A platform archive without ENTRY (its jk would never install into a home) is refused.
+	noEntry := t.TempDir()
+	if err := release.Layout(noEntry, "1.2.3", priv, map[string][]release.Entry{
+		release.ArchiveName("1.2.3", "linux", "amd64"): {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}},
+	}, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(ctx, SiteFetcher(noEntry, nil), "1.2.3", keys, [][2]string{{"linux", "amd64"}}); err == nil || !strings.Contains(err.Error(), "no ENTRY") {
+		t.Errorf("an archive without ENTRY: %v", err)
+	}
 	// Signing again with the same key keeps SHA256SUMS.sig's bytes.
 	sig1, _ := os.ReadFile(filepath.Join(dir, "1.2.3", "SHA256SUMS.sig"))
 	if err := Sign(dir, "1.2.3", priv, false, time.Now()); err != nil {
@@ -234,10 +244,14 @@ func TestManifests(t *testing.T) {
 	}
 	for _, want := range []string{`version "1.2.3"`, `url "https://example.test/releases/1.2.3/jk-1.2.3-darwin-arm64.tar.gz"`,
 		`url "https://example.test/releases/1.2.3/jk-1.2.3-linux-amd64.tar.gz"`, "sha256 \"" + strings.Repeat("a", 64) + "\"",
-		`license "Apache-2.0"`, "libexec.install", `bin.install_symlink libexec/"bin/jk" => "` + args.JkxName + `"`, `shell_output("#{bin}/jk --version")`} {
+		`license "Apache-2.0"`, "libexec.install", `bin.install_symlink libexec/"bin/jk" => "` + args.JkxName + `"`, `shell_output("#{bin}/jk --version")`,
+		`ENV["JK_HOME"] = "#{testpath}/.jk"`, "installs jk into ~/.jk", "brew upgrade changes only this entry point", "brew uninstall leaves ~/.jk"} {
 		if !strings.Contains(rb, want) {
 			t.Errorf("formula lacks %q:\n%s", want, rb)
 		}
+	}
+	if strings.Contains(rb, "not jk self update") {
+		t.Errorf("the formula still sends updates to brew:\n%s", rb)
 	}
 	if ruby, err := exec.LookPath("ruby"); err == nil {
 		f := filepath.Join(t.TempDir(), "jk.rb")
@@ -251,6 +265,7 @@ func TestManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var m struct {
+		Notes        string
 		Version      string
 		Architecture map[string]struct{ URL, Hash string }
 		Bin          []json.RawMessage
@@ -272,6 +287,11 @@ func TestManifests(t *testing.T) {
 		bin0 != `bin\jk.exe` || len(bin1) != 3 || bin1[0] != `bin\jk.exe` || bin1[1] != args.JkxName || bin1[2] != strings.Join(args.JkxPrefix, " ") ||
 		m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
 		t.Errorf("scoop manifest: %+v\n%s", m, js)
+	}
+	for _, want := range []string{`installs jk into ~\.jk`, "scoop update changes only this entry point", `scoop uninstall leaves ~\.jk`} {
+		if !strings.Contains(m.Notes, want) || strings.Contains(m.Notes, "not jk self update") {
+			t.Errorf("scoop notes lack %q: %s", want, m.Notes)
+		}
 	}
 	delete(sums, release.ArchiveName("1.2.3", "windows", "arm64"))
 	if _, err := Scoop("x", "1.2.3", sums); err == nil {
@@ -477,7 +497,7 @@ func TestHomebrewFormulaStructure(t *testing.T) {
 	if urls != 4 || depth != 3 {
 		t.Errorf("%d urls (want 4: macOS and Linux, arm and intel), nesting %d", urls, depth)
 	}
-	for _, want := range []string{"def install", "def caveats", "test do", "bin.install_symlink", "jk pack install java"} {
+	for _, want := range []string{"def install", "def caveats", "test do", "bin.install_symlink", "jk pack install java", `ENV["JK_HOME"]`} {
 		if !strings.Contains(rb, want) {
 			t.Errorf("the formula has no %q", want)
 		}

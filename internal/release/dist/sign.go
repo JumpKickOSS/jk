@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -179,7 +180,7 @@ func Verify(ctx context.Context, get Fetcher, version string, keys release.Keys,
 			return c, fmt.Errorf("%s/%s: sha256 %s, SHA256SUMS says %s", version, n, got, table[n])
 		}
 		c.Archives = append(c.Archives, n)
-		if err := checkPayloadPins(n, b, table); err != nil {
+		if err := checkPlatformArchive(n, b, table); err != nil {
 			return c, fmt.Errorf("%s/%s: %w", version, n, err)
 		}
 	}
@@ -230,13 +231,15 @@ func VerifyPointers(ctx context.Context, get Fetcher, keys release.Keys) (releas
 	return pl, ix, nil
 }
 
-// checkPayloadPins reads the packs' payload.json files in a platform archive and fails unless each
-// names an archive SHA256SUMS lists, with the digest it lists: a stub that pins another payload
-// than the one published would refuse it on every first use.
-func checkPayloadPins(name string, data []byte, table map[string]string) error {
+// checkPlatformArchive fails unless a platform archive carries ENTRY at its root (release.EntryFile:
+// without it a package manager's jk never installs into a home, nor updates) and the packs'
+// payload.json files in it each name an archive SHA256SUMS lists, with the digest it lists: a stub
+// that pins another payload than the one published would refuse it on every first use.
+func checkPlatformArchive(name string, data []byte, table map[string]string) error {
 	if strings.HasPrefix(name, "jk-pack-") || name == "SHA256SUMS" {
 		return nil
 	}
+	entry := false
 	var pins [][]byte
 	isPin := func(p string) bool {
 		parts := strings.Split(p, "/")
@@ -249,6 +252,9 @@ func checkPayloadPins(name string, data []byte, table map[string]string) error {
 			return err
 		}
 		for _, f := range zr.File {
+			if path.Clean(f.Name) == release.EntryFile {
+				entry = true
+			}
 			if !isPin(f.Name) {
 				continue
 			}
@@ -277,6 +283,9 @@ func checkPayloadPins(name string, data []byte, table map[string]string) error {
 			if err != nil {
 				return err
 			}
+			if path.Clean(h.Name) == release.EntryFile && h.Typeflag == tar.TypeReg {
+				entry = true
+			}
 			if isPin(h.Name) {
 				b, err := io.ReadAll(io.LimitReader(tr, 1<<16))
 				if err != nil {
@@ -285,6 +294,9 @@ func checkPayloadPins(name string, data []byte, table map[string]string) error {
 				pins = append(pins, b)
 			}
 		}
+	}
+	if !entry {
+		return fmt.Errorf("it has no %s at its root: a package manager's jk would never install into a home", release.EntryFile)
 	}
 	for _, b := range pins {
 		var p release.PackPayload

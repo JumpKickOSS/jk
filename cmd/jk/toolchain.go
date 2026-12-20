@@ -264,7 +264,7 @@ func (c *client) packDescribes() []packDescribe {
 	}
 	if exe, err := os.Executable(); err == nil {
 		if p := release.PacksBeside(exe); p != "" {
-			dirs = append(dirs, p) // a package manager's install: the packs of this jk's release
+			dirs = append(dirs, p) // an entry point running as itself: the packs of this jk's release
 		}
 	}
 	dirs = append(dirs, filepath.Join(c.jkHome(), "packs"))

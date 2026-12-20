@@ -164,7 +164,8 @@ func (c *client) formCheck(ctx context.Context, a *args.App, argv []string, glob
 // in its place, side by side, with one notice line saying which; the home's current version never
 // moves. Only in CI, online, is a release fetched; elsewhere an installed one runs, or the refusal
 // names the release that would. done false: a lock older than this jk reads, from a jk that may not
-// choose (not installed in its home), is the job's to refuse, as before.
+// choose (not installed in its home: an entry point running as itself on CI), is the job's to
+// refuse.
 func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file string, form int, why string, ci bool) (int, bool) {
 	fail := func(msg string) (int, bool) { return c.formFail(inv, msg), true }
 	choose := c.formChoose

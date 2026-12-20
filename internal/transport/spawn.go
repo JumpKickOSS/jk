@@ -24,7 +24,8 @@ const (
 )
 
 // DaemonExe is the executable Dial spawns the daemon with: explicit, else the running one, links
-// resolved (a package manager's bin/jk is a link into the release it installed).
+// resolved (a package manager's bin/jk, an entry point running as itself, is a link into the
+// release it unpacked).
 func DaemonExe(explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil

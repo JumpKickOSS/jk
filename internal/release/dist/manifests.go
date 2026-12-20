@@ -29,8 +29,10 @@ func (s Sums) need(version, goos, goarch string) (url, sum string, err error) {
 }
 
 // Homebrew is the formula for version, its archives under base (the release site).
-// The formula keeps the archive's layout in libexec (bin/ beside packs/, which jkd finds as
-// ../packs from its own executable) and links jk, the one executable, into the prefix's bin.
+// The formula keeps the archive's layout in libexec (bin/ beside packs/ and ENTRY) and links jk,
+// the one executable, into the prefix's bin: an entry point (release.IsEntry), which installs jk
+// into ~/.jk at its first command and runs that one, which updates itself. brew upgrade replaces
+// only the entry point. Its test runs --version, which installs nothing, in a home of its own.
 func Homebrew(base, version string, sums Sums) (string, error) {
 	base = strings.TrimRight(base, "/")
 	type plat struct{ block, cpu, goos, goarch string }
@@ -63,14 +65,16 @@ class Jk < Formula
 
   def caveats
     <<~EOS
-      Update jk with brew upgrade, not jk self update: the formula owns these files.
-      jk keeps its state in ~/.jk (JK_HOME to move it). The Java pack's jars are fetched,
-      verified, into ~/.jk/pack-payloads the first time a Java project needs them;
-      jk pack install java fetches them now.
+      This jk installs jk into ~/.jk (JK_HOME to move it) at its first command, and
+      that jk updates itself there; brew upgrade changes only this entry point, and
+      brew uninstall leaves ~/.jk (delete it to remove jk entirely). The Java pack's
+      jars are fetched, verified, into ~/.jk/pack-payloads the first time a Java
+      project needs them; jk pack install java fetches them now.
     EOS
   end
 
   test do
+    ENV["JK_HOME"] = "#{testpath}/.jk"
     assert_match "jk #{version}", shell_output("#{bin}/jk --version")
   end
 end
@@ -78,7 +82,8 @@ end
 	return b.String(), nil
 }
 
-// Scoop is the Scoop manifest for version. Its autoupdate reads the next version's digests
+// Scoop is the Scoop manifest for version: the archive unpacked as it is, bin\jk.exe shimmed (an
+// entry point, as the formula's), scoop update replacing only it. Its autoupdate reads the next version's digests
 // from that version's SHA256SUMS; checkver reads LATEST (scoop checks no signature: the
 // manifest's pinned hashes are what it trusts, and they were taken from a verified SHA256SUMS).
 func Scoop(base, version string, sums Sums) (string, error) {
@@ -94,7 +99,8 @@ func Scoop(base, version string, sums Sums) (string, error) {
 		"license":     License,
 		// A shim that runs jk as `jk tool run`, as the binary invoked as jkx does.
 		"bin": []any{`bin\jk.exe`, []string{`bin\jk.exe`, args.JkxName, strings.Join(args.JkxPrefix, " ")}},
-		"notes": "Update jk with scoop update, not jk self update: scoop owns these files. jk keeps its state in ~\\.jk (JK_HOME to move it). " +
+		"notes": "This jk installs jk into ~\\.jk (JK_HOME to move it) at its first command, and that jk updates itself there; " +
+			"scoop update changes only this entry point, and scoop uninstall leaves ~\\.jk (delete it to remove jk entirely). " +
 			"The Java pack's jars are fetched, verified, into ~\\.jk\\pack-payloads the first time a Java project needs them; jk pack install java fetches them now.",
 		"checkver": map[string]string{"url": base + "/latest/LATEST", "regex": `version ([\d.]+[-+0-9A-Za-z.]*)`},
 	}
