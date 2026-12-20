@@ -211,7 +211,7 @@ func TestCheckConfig(t *testing.T) {
 		{"none", func(*testing.T, string) {}, -1, ""},
 		{"the user's", func(t *testing.T, cfg string) { _ = os.WriteFile(cfg, nil, 0o644) }, -1, ""},
 		{"group-writable", func(t *testing.T, cfg string) { _ = os.WriteFile(cfg, nil, 0o664); _ = os.Chmod(cfg, 0o664) }, -1, "writable by its group or by others"},
-		{"another user's", func(t *testing.T, cfg string) { _ = os.WriteFile(cfg, nil, 0o644) }, 1001, "belong to another user"},
+		{"another user's", func(t *testing.T, cfg string) { _ = os.WriteFile(cfg, nil, 0o644) }, os.Geteuid() + 4242, "belong to another user"},
 		{"a link", func(t *testing.T, cfg string) {
 			other := filepath.Join(t.TempDir(), "c.toml")
 			_ = os.WriteFile(other, nil, 0o644)
