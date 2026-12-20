@@ -88,3 +88,31 @@ func TestRemoveLockFile(t *testing.T) {
 		t.Fatalf("a second locker took the lock the first holds: ok %v, err %v", ok, err)
 	}
 }
+
+// A lock file removed again and again between a locker's opens and its locks: the blocking lock
+// keeps trying until it has the file at the path, never failing for it, and then holds it.
+func TestLockFileOutlastsRemovals(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.lock")
+	removals := 0
+	testHookLockOpened = func(path string) {
+		if removals < 300 { // past the try form's bound on Unix
+			removals++
+			if _, err := RemoveLockFile(path); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	defer func() { testHookLockOpened = nil }()
+	unlock, err := LockFile(p)
+	if err != nil {
+		t.Fatalf("LockFile after %d removals: %v", removals, err)
+	}
+	defer unlock()
+	testHookLockOpened = nil
+	if second, ok, err := TryLockFile(p); ok || err != nil {
+		if ok {
+			second()
+		}
+		t.Fatalf("a second locker took the lock LockFile holds: ok %v, err %v", ok, err)
+	}
+}

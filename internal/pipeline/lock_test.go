@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
@@ -473,13 +474,23 @@ func TestWriteLockFileNotesOnlyALandedWrite(t *testing.T) {
 			}
 		}, false},
 		{"the write lands", func(*testing.T, string) {}, true},
+		{"the write lands, its directory's sync fails", func(t *testing.T, _ string) {
+			keep := writeDurable
+			t.Cleanup(func() { writeDurable = keep })
+			writeDurable = func(path string, data []byte, perm os.FileMode) error {
+				if err := cas.WriteFileAtomic(path, data, perm); err != nil {
+					return err
+				}
+				return errors.New("sync failed")
+			}
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, dir := t.TempDir(), t.TempDir()
 			file := filepath.Join(dir, workspace.LockName)
 			tc.before(t, file)
 			err := writeLockFile(home, file, &workspace.Lock{Form: release.Form})
-			if (err == nil) != tc.landed {
+			if (err == nil) != tc.landed && !strings.Contains(fmt.Sprint(err), "sync failed") {
 				t.Fatalf("write: %v", err)
 			}
 			recs, _ := os.ReadDir(filepath.Join(home, ownwrite.Dir))

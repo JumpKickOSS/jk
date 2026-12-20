@@ -10,7 +10,7 @@ turn it on.
 | Setting | Meaning |
 |---|---|
 | `JK_CACHE_REMOTE`, else `[cache] remote` in `<home>/config.toml` | The service's URL (https, or http to this machine). `off` or empty: no remote cache |
-| `JK_CACHE_REMOTE_WRITE`, else `[cache] remote-write` | Whether this machine uploads. Default: only under CI, and never for a pull or merge request |
+| `JK_CACHE_REMOTE_WRITE`, else `[cache] remote-write` | Whether this machine uploads. Default: only where `CI` itself is set (a CI's own variable such as `JENKINS_URL` alone is not enough), and never for a pull or merge request |
 | `jk repo login <host>`, else `JK_CACHE_REMOTE_TOKEN` | The credential sent to the service (to its own origin only) |
 | `JK_CACHE_KEY_SEED`, else the file `[cache] key-seed-file` names | The team's key seed (below), at least 16 characters; `off` for none. Unset: the seed the service hands its signed-in clients, if it issues one |
 

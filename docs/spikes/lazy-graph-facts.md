@@ -85,7 +85,7 @@ modes with each other, and `rebuild` with today's cold build.
 
 | Feature | Needs | Today | Under the decision |
 |---|---|---|---|
-| anchors after a build (`internal/front/anchors.go`, verdict and `jk-results.md`) | a graph (env/config/route anchors come from the syntactic `envconfig` extractors, not from facts) | refresh when indexed; else a first index unasked when the workspace has ≤ 2,000 files (`graphsvc.Background`, `DefaultBackgroundFiles`), none under CI (`pipeline.CIRun`, JK-XVXM4) | only when graph-active; no first index after a build |
+| anchors after a build (`internal/front/anchors.go`, verdict and `jk-results.md`) | a graph (env/config/route anchors come from the syntactic `envconfig` extractors, not from facts) | refresh when indexed; else a first index unasked when the workspace has ≤ 2,000 files (`graphsvc.Background`, `DefaultBackgroundFiles`), none under CI (the job's CI reading, now `ci.Detect`, JK-XVXM4) | only when graph-active; no first index after a build |
 | overlaps across MCP sessions (`anchors.Overlaps`) | a graph | same as anchors | same; an agent session activates, so agents keep them |
 | AGENTS.md refresh (`front/agents.go`) | neither | after every build | unchanged |
 | `jk code status` (`graphsvc.Status`) | table on disk | never indexes | unchanged; says "not graph-active" |
@@ -187,7 +187,7 @@ Findings:
    (a missing blob gives a full compile once, as now).
 5. **Graph-active, and nothing graph after a build otherwise.** `askedAt` in `table.json`, set by
    the activating events (section 5). `anchors.compute` and `observe` do nothing for an inactive
-   workspace. Deletes `pipeline.CIRun`'s use in `internal/front` (`noteCI`, `ciJob`, the CI test
+   workspace. Deletes the job's CI reading's use in `internal/front` (`noteCI`, `ciJob`, the CI test
    `front/ci_test.go`), the unasked after-build first index (`compute`'s "first" branch,
    `Background`'s small-workspace first index and `DefaultBackgroundFiles`). Test: front tests for
    active/inactive; e2e: a build-once of jk's tree leaves no `<home>/graph`.

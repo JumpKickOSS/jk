@@ -56,8 +56,9 @@ func TestRemoteKeySeedSettings(t *testing.T) {
 }
 
 // TestRemoteWriteDefault: with neither JK_CACHE_REMOTE_WRITE nor [cache] remote-write, a machine
-// uploads under a CI (ci.Detect: CI or a well-known CI's own variable) and never for a pull or
-// merge request; the setting outranks the default either way.
+// uploads only where CI itself is set (ci.Declared: a CI's own variable alone, which a developer
+// may export for another tool, is not enough) and never for a pull or merge request; the setting
+// outranks the default either way.
 func TestRemoteWriteDefault(t *testing.T) {
 	remote := "https://cache.example/jk"
 	for _, c := range []struct {
@@ -70,12 +71,14 @@ func TestRemoteWriteDefault(t *testing.T) {
 		{"CI=true", map[string]string{"CI": "true"}, "", true},
 		{"CI=false", map[string]string{"CI": "false"}, "", false},
 		{"CI=github", map[string]string{"CI": "github"}, "", true},
-		{"Jenkins sets no CI", map[string]string{"JENKINS_URL": "http://ci/"}, "", true},
-		{"Azure Pipelines", map[string]string{"TF_BUILD": "True"}, "", true},
+		{"JENKINS_URL alone", map[string]string{"JENKINS_URL": "http://ci/"}, "", false},
+		{"TF_BUILD alone", map[string]string{"TF_BUILD": "True"}, "", false},
+		{"CI=off", map[string]string{"CI": "off"}, "", false},
 		{"BUILD_NUMBER is not a CI", map[string]string{"BUILD_NUMBER": "17"}, "", false},
 		{"a pull request on CI", map[string]string{"CI": "true", "GITHUB_EVENT_NAME": "pull_request"}, "", false},
 		{"remote-write false on CI", map[string]string{"CI": "true"}, "[cache]\nremote-write = false\n", false},
 		{"JK_CACHE_REMOTE_WRITE on a developer's machine", map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}, "", true},
+		{"remote-write true where only JENKINS_URL is set", map[string]string{"JENKINS_URL": "http://ci/"}, "[cache]\nremote-write = true\n", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()

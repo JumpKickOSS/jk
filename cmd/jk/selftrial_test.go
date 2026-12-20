@@ -281,6 +281,7 @@ func TestHomeDial(t *testing.T) {
 		{"stale: runs again", inBin, false, nil, true, "", "", ""},
 		{"stale relay: no drain", inBin, true, nil, false, protocol.PurposeProbe, homeExe(ownT(t, home)), ""},
 		{"CI", filepath.Join(t.TempDir(), "jk"), false, []string{"CI=true"}, false, protocol.PurposeConnect, "", "CI=true"},
+		{"JENKINS_URL alone", filepath.Join(t.TempDir(), "jk"), false, []string{"JENKINS_URL=http://ci/"}, false, protocol.PurposeConnect, "", "JENKINS_URL=http://ci/"},
 		{"switch off", filepath.Join(t.TempDir(), "jk"), false, []string{"JK_AUTO_UPDATE=0", "CI=true"}, false, protocol.PurposeConnect, "", "JK_AUTO_UPDATE=0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

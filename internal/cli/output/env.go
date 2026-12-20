@@ -44,14 +44,13 @@ func (e Env) boolean(key string) (value, ok bool) { return parseBool(e.get(key))
 
 func (e Env) nonBlank(key string) bool { return strings.TrimSpace(e.get(key)) != "" }
 
-// onCI reports whether env is a CI's (ci.Detect: CI or a well-known CI's own variable set).
-func onCI(env Env) bool {
-	_, on := ci.Detect(env.get)
-	return on
-}
+// onCI reports whether env declares a CI (ci.Declared: the CI variable itself). What a person
+// sees is never changed by a CI's own variable alone, which a developer may export for another
+// tool (JENKINS_URL for the Jenkins CLI).
+func onCI(env Env) bool { return ci.Declared(env.get) }
 
-// ForcedNonInteractive reports whether no live region may draw anywhere: a CI's environment
-// (ci.Detect), a non-blank JK_NONINTERACTIVE, or TERM=dumb.
+// ForcedNonInteractive reports whether no live region may draw anywhere: a declared CI
+// (ci.Declared), a non-blank JK_NONINTERACTIVE, or TERM=dumb.
 func ForcedNonInteractive(env Env) bool {
 	return onCI(env) || env.nonBlank("JK_NONINTERACTIVE") || env.get("TERM") == "dumb"
 }

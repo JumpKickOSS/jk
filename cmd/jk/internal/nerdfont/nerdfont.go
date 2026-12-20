@@ -124,7 +124,7 @@ func (s Sources) resolve() Sources {
 func Detect(s Sources) Result {
 	s = s.resolve()
 	e := env(s.Env)
-	if _, on := ci.Detect(e.get); on {
+	if ci.Declared(e.get) { // the CI variable itself: what a person sees (package ci)
 		return result(output.NerdNone, "ci", "CI environment", Known)
 	}
 	if e.get("TERM") == "dumb" {

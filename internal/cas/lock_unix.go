@@ -24,14 +24,14 @@ func TryLockFile(path string) (unlock func(), ok bool, err error) {
 	return lockPath(path, unix.LOCK_EX|unix.LOCK_NB)
 }
 
-// relockTries bounds how often lockPath opens path again after it found the file it locked
-// unlinked meanwhile.
+// relockTries bounds how often TryLockFile opens path again after it found the file it locked
+// unlinked meanwhile; LockFile, which waits, tries until it has the lock.
 const relockTries = 100
 
 // lockPath opens path (creating it) and locks it with how. The lock is kept only while path still
 // names the file locked: RemoveLockFile unlinks a lock file nobody holds, and a file opened before
 // that unlink and locked after it is no lock (another locker opens the new file at path), so it is
-// let go and path opened again.
+// let go and path opened again: without end for a blocking lock, relockTries times for a try.
 func lockPath(path string, how int) (unlock func(), ok bool, err error) {
 	for try := 0; ; try++ {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
@@ -57,7 +57,7 @@ func lockPath(path string, how int) (unlock func(), ok bool, err error) {
 			return release, true, nil
 		}
 		release()
-		if try == relockTries {
+		if how&unix.LOCK_NB != 0 && try == relockTries {
 			return nil, false, errors.New(path + ": the lock file was removed under every lock taken on it")
 		}
 	}

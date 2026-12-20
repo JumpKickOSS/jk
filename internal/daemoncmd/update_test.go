@@ -26,6 +26,8 @@ func TestAutoUpdate(t *testing.T) {
 		{"CI and the switch off: the switch", "", map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}, false, false, "JK_AUTO_UPDATE"},
 		{"CI=1", "", map[string]string{"CI": "1"}, false, true, "CI=1"},
 		{"CI=false", "", map[string]string{"CI": "false"}, true, false, ""},
+		{"CI=off", "", map[string]string{"CI": "off"}, true, false, ""},
+		{"JENKINS_URL alone: a CI, updates off", "", map[string]string{"JENKINS_URL": "http://ci/"}, false, true, "JENKINS_URL=http://ci/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()

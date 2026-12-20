@@ -1,6 +1,16 @@
-// Package ci answers "is this run a CI's" from an environment: the one reading every part of jk
-// uses (updates and implicit writes, output modes, the cache budget, remote-cache writes, the
-// format pass ahead of jk guard). It imports nothing of jk's, so the lowest packages can use it.
+// Package ci answers "is this run a CI's" from an environment, with one truthiness for every
+// variable (set to anything but empty, 0, false, no or off, in any case), in two widths:
+//
+//   - Detect, the wide answer: CI or any well-known CI's own variable (Vars). It is for what jk
+//     refrains from on a CI: updating itself, writing project files by itself, rewriting
+//     formatting ahead of jk guard (it checks instead); and the larger cache budget. A variable
+//     a developer exports for another reason (JENKINS_URL for the Jenkins CLI) only ever makes
+//     jk do less there.
+//   - Declared, the narrow answer: the CI variable itself. It is for what jk does more of on a CI
+//     (writing to a shared remote cache) and what a person sees (output modes, glyphs), which a
+//     developer's shell must not change by accident.
+//
+// It imports nothing of jk's, so the lowest packages can use it.
 package ci
 
 import "strings"
@@ -18,14 +28,26 @@ var Vars = []string{"CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI
 // counts it as its off switch; the project form's Frozen counts it as no implicit write.
 func Detect(getenv func(string) string) (cause string, on bool) {
 	for _, k := range Vars {
-		v := strings.TrimSpace(getenv(k))
-		switch strings.ToLower(v) {
-		case "", "0", "false", "no", "off":
-			continue
+		if v := strings.TrimSpace(getenv(k)); set(v) {
+			return k + "=" + v, true
 		}
-		return k + "=" + v, true
 	}
 	return "", false
+}
+
+// Declared reports whether the CI variable itself says this is a CI run (the narrow answer: see
+// the package comment).
+func Declared(getenv func(string) string) bool {
+	return set(strings.TrimSpace(getenv("CI")))
+}
+
+// set is the one truthiness: anything but empty, 0, false, no or off, in any case.
+func set(v string) bool {
+	switch strings.ToLower(v) {
+	case "", "0", "false", "no", "off":
+		return false
+	}
+	return true
 }
 
 // Cause reports whether why (an update off switch's answer, an update hold's) names CI as the

@@ -20,7 +20,7 @@ import (
 // The remote cache, as the reference engine configures it: only from the user's settings, never a
 // project's committed jk.toml. JK_CACHE_REMOTE, else [cache] remote in <home>/config.toml, names
 // the service (off, false or blank: none); JK_CACHE_REMOTE_WRITE, else [cache] remote-write, says
-// whether this machine uploads, by default only under a CI (ci.Detect), and never for a pull or merge request.
+// whether this machine uploads, by default only where CI itself is set (ci.Declared), and never for a pull or merge request.
 // The credential is the service host's login in jkd's store (<home>/creds/host/<host>), else
 // JK_CACHE_REMOTE_TOKEN as a bearer token. The team's key seed (action.EnvSeal) is
 // JK_CACHE_KEY_SEED, else the file [cache] key-seed-file names (off: none, not even the one the
@@ -62,7 +62,9 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 	case "", "off", "false", "none", "0":
 		return RemoteSettings{}, fileErr
 	}
-	_, s.Write = ci.Detect(getenv)
+	// Writing to a shared cache is doing more: only a declared CI (the CI variable itself), never
+	// a CI's own variable a developer may export for another tool.
+	s.Write = ci.Declared(getenv)
 	if file.Cache.RemoteWrite != nil {
 		s.Write = *file.Cache.RemoteWrite
 	}

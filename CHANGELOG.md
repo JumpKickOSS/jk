@@ -18,11 +18,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   than a day that no process holds is removed, at most once an hour a process.
 - **A JSON agent file that begins with a byte-order mark is edited, and keeps it**, where it used
   to stop the regeneration as not strict JSON.
-- **One reading of "this is CI".** Output modes, the cache budget, remote-cache writes and the
-  format pass ahead of `jk guard` read CI as updates and implicit writes do: `CI` or a well-known
-  CI's own variable (`GITHUB_ACTIONS`, `JENKINS_URL`, `TF_BUILD`, …), set to anything but empty,
-  `0`, `false`, `no` or `off`. Jenkins, Azure Pipelines and TeamCity now count without `CI` set;
-  `CI=no` and `CI=off` no longer do.
+- **One truthiness for "this is CI", two widths.** Every CI variable counts when set to anything
+  but empty, `0`, `false`, `no` or `off` (`CI=no` and `CI=off` no longer count). What jk refrains
+  from on a CI (updates, implicit writes, rewriting formatting ahead of `jk guard`) and the larger
+  cache budget read `CI` or a well-known CI's own variable (`GITHUB_ACTIONS`, `JENKINS_URL`,
+  `TF_BUILD`, …), so Jenkins, Azure Pipelines and TeamCity count without `CI`; what jk does more of
+  (the remote-cache write default) and what a person sees (output modes, glyphs) read `CI` alone,
+  so a variable a developer exports for another tool never changes them.
 - **`jk watch` is not left excusing a write that never happened.** jk notes its own write of the
   lock or the agent wiring only right before it lands, and takes the note back when it fails.
 - **`signature` with `uncalled=false` says what it kept.** The functions kept because nothing in

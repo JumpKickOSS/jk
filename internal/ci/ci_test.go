@@ -47,3 +47,28 @@ func TestDetect(t *testing.T) {
 		}
 	}
 }
+
+// Declared reads the CI variable alone, with Detect's truthiness: a CI's own variable is no
+// declaration (a developer may export it for another tool).
+func TestDeclared(t *testing.T) {
+	for _, c := range []struct {
+		env  map[string]string
+		want bool
+	}{
+		{nil, false},
+		{map[string]string{"CI": "true"}, true},
+		{map[string]string{"CI": " Yes "}, true},
+		{map[string]string{"CI": "github"}, true},
+		{map[string]string{"CI": "FALSE"}, false},
+		{map[string]string{"CI": "no"}, false},
+		{map[string]string{"CI": "off"}, false},
+		{map[string]string{"CI": "0"}, false},
+		{map[string]string{"JENKINS_URL": "http://ci/"}, false},
+		{map[string]string{"GITHUB_ACTIONS": "true"}, false},
+		{map[string]string{"CI": "false", "GITHUB_ACTIONS": "true"}, false},
+	} {
+		if got := Declared(func(k string) string { return c.env[k] }); got != c.want {
+			t.Errorf("%v: %v, want %v", c.env, got, c.want)
+		}
+	}
+}

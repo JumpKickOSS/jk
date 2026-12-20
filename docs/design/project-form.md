@@ -695,7 +695,11 @@ a newer lock (an MCP build under an older daemon) fails naming it; it never writ
 
 Each is one error diagnostic coded `core:form` and exit 2 (`error: …` plainly), from the client's
 check and from a job alike. A CI is any variable of `ci.Vars` (above) set to anything but
-empty, `0`, `false`, `no` or `off` (`ci.Detect`).
+empty, `0`, `false`, `no` or `off` (`ci.Detect`). That wide set only ever makes jk do less: it
+also turns `jk guard`'s format pass into a check and sets the larger cache budget. What jk does
+more of on a CI (the remote-cache write default) and what a person sees (output modes, glyphs)
+read the `CI` variable alone, with the same truthiness (`ci.Declared`), so a variable a developer
+exports for another tool (`JENKINS_URL` for the Jenkins CLI) never changes them.
 
 ## The home
 

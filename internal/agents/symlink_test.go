@@ -116,6 +116,15 @@ func TestMergedFileThroughSymlink(t *testing.T) {
 	if s := read(t, root, "shared/mcp.json"); strings.Contains(s, `"jk"`) {
 		t.Errorf("target after remove: %s", s)
 	}
+	// A target with a byte-order mark and CRLF lines keeps both when it is emptied.
+	write(t, root, "shared/mcp.json", "\ufeff{\r\n  \"mcpServers\": {\r\n    \"jk\": {\r\n      \"command\": \"jk\",\r\n      \"args\": [\"mcp\"]\r\n    }\r\n  }\r\n}\r\n")
+	if _, err := Remove(root, o.Caps, o.Packs); err != nil {
+		t.Fatal(err)
+	}
+	isLink(t, root, mcpJSON, "shared/mcp.json")
+	if s := read(t, root, "shared/mcp.json"); s != "\ufeff{}\r\n" {
+		t.Errorf("a marked target after remove: %q", s)
+	}
 }
 
 // A rule file jk owns that the project made a link is the project's: jk would otherwise replace

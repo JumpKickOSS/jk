@@ -260,7 +260,7 @@ func updatesOffBy(env func(string) string) string {
 			return "JK_AUTO_UPDATE=" + v
 		}
 	}
-	if cause, ci := ci.Detect(env); ci {
+	if cause, onCI := ci.Detect(env); onCI {
 		return cause
 	}
 	return ""

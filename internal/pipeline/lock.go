@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -354,7 +355,7 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 // asks (a job, the IDE sync, jk toolchain pin), the file read again just before.
 //
 // The write is noted under the jk home first (ownwrite), and the note dropped when the write
-// fails: a watch of the tree knows it for jk's own and is not woken by it, while a person's edit
+// fails before the file holds its bytes: a watch of the tree knows it for jk's own and is not woken by it, while a person's edit
 // of the lock still wakes it.
 func writeLockFile(home, file string, l *workspace.Lock) error {
 	if held, _, err := workspace.ReadForm(file); err == nil && held > l.Form && held > 0 {
@@ -367,12 +368,19 @@ func writeLockFile(home, file string, l *workspace.Lock) error {
 	if err := ownwrite.Note(home, file, data); err != nil {
 		return err
 	}
-	if err := cas.WriteFileDurable(file, data, 0o644); err != nil {
-		ownwrite.Drop(home, file) // no write of jk's for a watch to excuse
+	if err := writeDurable(file, data, 0o644); err != nil {
+		// A write that failed before its rename leaves the old bytes: no write of jk's for a watch
+		// to excuse. One that failed after it (the directory's sync) landed, and keeps its note.
+		if got, rerr := os.ReadFile(file); rerr != nil || !bytes.Equal(got, data) {
+			ownwrite.Drop(home, file)
+		}
 		return err
 	}
 	return nil
 }
+
+// writeDurable is cas.WriteFileDurable (a test's stand-in for a write that fails at a given step).
+var writeDurable = cas.WriteFileDurable
 
 // sourcePins is the [[source]] rows the lock is to hold after the job, and whether they differ
 // from its own: the job's pins over the lock's, or, when jk lock or jk update planned every member

@@ -829,7 +829,7 @@ func mergeJSON(w writer, root, rel string, edit, strip func(*object) error) (Cha
 		if missing {
 			return Unchanged, nil
 		}
-		return dropFile(w, path, "{}\n")
+		return dropFile(w, path, string(pretty(newObject(), layoutOf(data)))) // a link's target keeps its mark and line ending
 	}
 	change := Updated
 	if missing {
