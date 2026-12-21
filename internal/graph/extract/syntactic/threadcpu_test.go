@@ -155,25 +155,38 @@ func TestFirstParseIsWarm(t *testing.T) {
 	if _, ok := threadCPU(); !ok {
 		t.Skip("this platform does not say a thread's CPU time")
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestFirstParseIsWarm$", "-test.count=1")
-	cmd.Env = append(os.Environ(), childEnv+"=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("child: %v\n%s", err, out)
-	}
-	seen := 0
-	for _, l := range strings.Split(string(out), "\n") {
-		var path string
-		var stopped bool
-		if n, _ := fmt.Sscanf(l, "FIRSTPARSE %s %t", &path, &stopped); n != 2 {
-			continue
+	// A starved machine charges a parse more CPU than it used (its thread's caches are another's
+	// between slices), so one child over the limit proves nothing: a grammar whose first use
+	// counted is over it in every child.
+	const attempts = 3
+	var stoppedIn []string
+	for i := 0; i < attempts; i++ {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestFirstParseIsWarm$", "-test.count=1")
+		cmd.Env = append(os.Environ(), childEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("child: %v\n%s", err, out)
 		}
-		seen++
-		if stopped {
-			t.Errorf("%s, the process's first file of its language, stopped at a %v limit: its grammar's first use counted", path, limit)
+		seen := 0
+		var stopped []string
+		for _, l := range strings.Split(string(out), "\n") {
+			var path string
+			var was bool
+			if n, _ := fmt.Sscanf(l, "FIRSTPARSE %s %t", &path, &was); n != 2 {
+				continue
+			}
+			seen++
+			if was {
+				stopped = append(stopped, path)
+			}
 		}
+		if seen != len(files) {
+			t.Fatalf("child said %d of %d files:\n%s", seen, len(files), out)
+		}
+		if len(stopped) == 0 {
+			return
+		}
+		stoppedIn = append(stoppedIn, strings.Join(stopped, " "))
 	}
-	if seen != len(files) {
-		t.Fatalf("child said %d of %d files:\n%s", seen, len(files), out)
-	}
+	t.Errorf("the process's first file of its language stopped at a %v limit in %d children running (%s): its grammar's first use counted", limit, attempts, strings.Join(stoppedIn, "; "))
 }

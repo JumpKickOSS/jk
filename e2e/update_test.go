@@ -180,11 +180,13 @@ func TestBackgroundUpdate(t *testing.T) {
 	if log, _ := os.ReadFile(transport.Paths(h.e.home).Log); !strings.Contains(string(log), "auto-update is off") {
 		t.Errorf("the daemon's log does not say why it does not update:\n%s", logTail(string(log), 20))
 	}
-	h.config(t, "")
 	// CI=true holds it too: a CI never moves the home (it runs the release its project's form chooses).
+	// The daemon the config held is stopped before the config is cleared: it reads the config
+	// again at every check, and one between the two would fetch.
 	if r := h.run(t, dir, nil, "daemon", "stop"); r.code != 0 {
 		t.Fatalf("daemon stop: %s", r)
 	}
+	h.config(t, "")
 	if r := h.run(t, dir, []string{"CI=true"}, "daemon", "start"); r.code != 0 {
 		t.Fatalf("daemon start: %s", r)
 	}
