@@ -165,12 +165,6 @@ another declaration (a local, by the function it is in), an anchor of that name 
 text not proven a use of it; past 8 entries (a file's lines for one reason), the rest are
 counted.
 
-A kept change's answer lists the lines it changed as they now read while they fit in 2,000
-bytes, then each file with its lines' numbers; past that, every file with how many of its lines
-changed, by directory, main sources and tests apart, and a record file holds every changed line.
-A stated value's calls (`signature`'s `x <- "auto"`) are named file by file, main sources and
-tests apart.
-
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
 (`TestGoRefactor`); delete for Go is not tested end to end; Go's rules

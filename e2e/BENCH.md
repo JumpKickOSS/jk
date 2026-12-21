@@ -16791,6 +16791,9 @@ lad-cl moved by chance with unchanged answers.
   files, under a screenful); the move and signature answers only the first's. Cherry-picking the
   second commit alone onto main applies without conflict (`git merge-tree`); it was not built or
   run alone.
+- **What merged.** Only the second commit (the rename's "Still spelled" line): the first raised
+  the cost of every wide change and did not remove the reads it was aimed at. No series ran on
+  the second commit alone; its unit and e2e tests and the merge gate did.
 - **Load.** 13 of 130 runs started above load 3 (the move 4, lad-cl 4, the renames 5; at most 9.4),
   both arms alike; the signature and smoke series stayed below 3.
 - **Warm jk arms.** jk-full replays from one home's action cache after a cell's first run; on

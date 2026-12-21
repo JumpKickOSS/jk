@@ -6,13 +6,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
-- **A refactoring's answer names every file it changed, and a rename says what still spells the
-  old name.** Past a screenful, a rename, move or signature change lists each changed file with
-  its count of changed lines, by directory, tests apart (it gave counts per directory only), and
-  `signature` names every call given a stated value, file by file (it named two and "N more
-  files"). A symbol's rename ends with every place a file the graph reads still writes the old
-  name, either case: another declaration, an anchor of that name (a SQL column), or text not
-  proven a use of it, eight entries named and the rest counted.
+- **A rename says what still spells the old name.** A symbol's rename ends with every place a
+  file the graph reads still writes the old name, either case: another declaration, an anchor
+  of that name (a SQL column), or text not proven a use of it, eight entries named and the rest
+  counted.
 - **`CI=true` alone no longer uploads to a remote cache.** A coding agent's verification build
   sets it on a laptop; it stays strict and plain and writes nothing by itself, and now uploads
   nothing either, saying why to agents. Whether a build uploads is decided per build from the
