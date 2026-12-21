@@ -21,6 +21,10 @@ var audienceFacts = []struct {
 }{
 	{"error", "ERR-unresolved-symbol", &protocol.DiagnosticEvent{Member: "app", Step: "compile",
 		Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError, Code: "compile", Message: "ERR-unresolved-symbol"}}},
+	// A failed format check's diagnostic (the formatting pack's text): its remedy, the one command
+	// that fixes it, reaches a person and an agent whole.
+	{"format check", "not formatted (jk format rewrites it)", &protocol.DiagnosticEvent{Member: "app", Step: "format --check",
+		Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError, Code: "java:format", Message: "not formatted (jk format rewrites it)"}}},
 	{"warning", "WARN-deprecated-call", &protocol.DiagnosticEvent{Member: "app", Step: "compile",
 		Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "compile", Message: "WARN-deprecated-call"}}},
 	{"notice", "NOTICE-verb-answer", &protocol.DiagnosticEvent{Step: "guard",
@@ -70,9 +74,9 @@ func TestHumanGateBySeverity(t *testing.T) {
 	cancelled := &protocol.JobOutcome{Job: 7, Status: protocol.JobCancelled, ExitCode: 130}
 	live := output.Decision{Out: output.Caps{Mode: output.Interactive, Terminal: true, ANSI: true, Color: true, Live: true, Width: 100}}
 	ansiAppend := output.Decision{NoProgress: true, Out: live.Out}
-	all := []string{"error", "warning", "notice", "info", "job-level info", "note", "result note", "network note"}
-	human := []string{"error", "warning", "notice", "result note", "network note"}
-	humanPassed := []string{"error", "warning", "notice", "result note"}
+	all := []string{"error", "format check", "warning", "notice", "info", "job-level info", "note", "result note", "network note"}
+	human := []string{"error", "format check", "warning", "notice", "result note", "network note"}
+	humanPassed := []string{"error", "format check", "warning", "notice", "result note"}
 	for _, tc := range []struct {
 		name    string
 		d       output.Decision

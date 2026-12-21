@@ -9,7 +9,7 @@
 //     which a developer's shell must not change by accident.
 //   - Hosted, a real CI's evidence: a well-known CI's own variable (HostedVars), never CI or
 //     CONTINUOUS_INTEGRATION alone. It is for what jk does more of on a CI: uploading to a shared
-//     remote cache, the larger local cache budget. A coding agent sets CI=true for its
+//     remote cache. A coding agent sets CI=true for its
 //     verification build on a laptop, where jk must be strict and plain and write nothing by
 //     itself, but must not start filling the team's cache from a working tree.
 //

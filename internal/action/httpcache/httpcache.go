@@ -268,9 +268,6 @@ func (b *Backend) capabilitiesOf(ctx context.Context) (*capabilities, error) {
 	if c.Limits.DirectMin <= 0 {
 		c.Limits.DirectMin = defaultDirectMin
 	}
-	if !c.Scope.Write && b.cfg.Write && !b.writesOff.Swap(true) {
-		b.cfg.Log("remote cache " + b.Name() + " takes no writes from this client")
-	}
 	b.mu.Lock()
 	b.caps, b.capsAt = &c, time.Now()
 	b.mu.Unlock()
@@ -538,6 +535,9 @@ func (b *Backend) PutBlobs(ctx context.Context, blobs map[cas.Digest]string) err
 	if err != nil {
 		return b.writeErr(err)
 	}
+	if !caps.Scope.Write {
+		return b.noWriteScope()
+	}
 	sizes := map[cas.Digest]int64{}
 	for d, p := range blobs {
 		fi, err := os.Stat(p)
@@ -614,6 +614,11 @@ func (b *Backend) PutRecord(ctx context.Context, key action.Key, text []byte) er
 	if !b.Writable() {
 		return action.ErrWritesRefused
 	}
+	if caps, err := b.capabilitiesOf(ctx); err != nil {
+		return b.writeErr(err)
+	} else if !caps.Scope.Write {
+		return b.noWriteScope()
+	}
 	err := b.call(ctx, http.MethodPut, "records/"+key.String(), map[string]any{"record": string(text)}, nil)
 	var p *problem
 	if errors.As(err, &p) {
@@ -631,6 +636,15 @@ func (b *Backend) PutRecord(ctx context.Context, key action.Key, text []byte) er
 		}
 	}
 	return b.writeErr(err)
+}
+
+// noWriteScope stops uploads for good when the service gives this client no write scope, said
+// once, at the first upload tried: a machine that never uploads says nothing of it.
+func (b *Backend) noWriteScope() error {
+	if !b.writesOff.Swap(true) {
+		b.cfg.Log("remote cache " + b.Name() + " takes no writes from this client: no more uploads")
+	}
+	return action.ErrWritesRefused
 }
 
 // writeErr classifies a write's failure: refusals stop writes for good, overload is worth a

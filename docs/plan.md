@@ -2768,8 +2768,8 @@ survives crashes"). Done, each with a test that failed before:
   The election is still released at the start of a drain, and a drain has no deadline.
 - *Retention.* At an idle boundary (10 s after the last job, and after start), on a 24-hour
   cadence, jkd prunes the shared CAS: action records by the reference policy (30 days, memos 90
-  days or 20,000, heavy outputs 12 h and 2 GiB) within a 4 GiB budget (8 GiB under CI,
-  `JK_MAX_CACHE_SIZE_GB`), the gocacheprog index after Go's own 5 days unused, laid-down package
+  days or 20,000, heavy outputs 12 h and 2 GiB) within a 4 GiB budget (on a CI too;
+  `JK_MAX_CACHE_SIZE_GB` sets another), the gocacheprog index after Go's own 5 days unused, laid-down package
   files after 30 days; blobs either of those still names are kept and not charged to the budget;
   the graph service keeps sweeping its own. The plan cache and digest files (`cache/plan`,
   `cache/digests`) go after 30 days unwritten, then the oldest past 256 MiB each, and a write's

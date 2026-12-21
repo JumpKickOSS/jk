@@ -14,7 +14,6 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/ownwrite"
@@ -31,11 +30,10 @@ const (
 	PruneEvery = 24 * time.Hour
 	// packageWindow is how long a laid-down package file may go unused before it goes.
 	packageWindow = 30 * 24 * time.Hour
-	// defaultCacheBudget bounds the action records and the blobs they hold (8 GiB under CI),
-	// unless JK_MAX_CACHE_SIZE_GB says otherwise, as the reference engine's [cache] default.
-	defaultCacheBudget   = 4 << 30
-	defaultCICacheBudget = 8 << 30
-	lastPrunedFile       = ".last-pruned"
+	// defaultCacheBudget bounds the action records and the blobs they hold, unless
+	// JK_MAX_CACHE_SIZE_GB says otherwise.
+	defaultCacheBudget = 4 << 30
+	lastPrunedFile     = ".last-pruned"
 )
 
 // maintenance serialises retention passes.
@@ -66,16 +64,12 @@ type MaintainReport struct {
 }
 
 // CacheBudget is the action cache's byte budget from the environment: JK_MAX_CACHE_SIZE_GB
-// (fractions allowed), else 8 GiB on a real CI (ci.Hosted: a larger cache is doing more, so CI set
-// by hand, a coding agent's verification build, keeps a laptop's budget), else 4 GiB.
+// (fractions allowed), else 4 GiB, on a CI as anywhere.
 func CacheBudget(getenv func(string) string) int64 {
 	if v := strings.TrimSpace(getenv("JK_MAX_CACHE_SIZE_GB")); v != "" {
 		if gb, err := strconv.ParseFloat(v, 64); err == nil && gb > 0 {
 			return int64(gb * (1 << 30))
 		}
-	}
-	if _, on := ci.Hosted(getenv); on {
-		return defaultCICacheBudget
 	}
 	return defaultCacheBudget
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,5 +130,37 @@ func TestRefusals(t *testing.T) {
 	}
 	if _, err := httpcache.New(httpcache.Config{URL: "http://127.0.0.1:9/jk"}); err != nil {
 		t.Errorf("loopback http refused: %v", err)
+	}
+}
+
+// A service that gives this client no write scope is said once, at the first upload tried, and
+// never on reads alone: a machine whose builds never upload (CI set by hand on a laptop) logs
+// nothing of it.
+func TestNoWriteScopeSaidOnlyWhenUploading(t *testing.T) {
+	srv := cachetest.New()
+	defer srv.Close()
+	srv.ReadOnly = true
+	var said []string
+	b, err := httpcache.New(httpcache.Config{URL: srv.URL, Write: true, Version: "test", Log: func(m string) { said = append(said, m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := spec(t, "x").Key
+	if _, err := b.Records(context.Background(), action.Lookup{Keys: []action.Key{k}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) != 0 || !b.Writable() {
+		t.Fatalf("a read alone said %q (writable %v)", said, b.Writable())
+	}
+	for range 2 {
+		if err := b.PutRecord(context.Background(), k, []byte("r")); !errors.Is(err, action.ErrWritesRefused) {
+			t.Fatalf("put without write scope: %v", err)
+		}
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "takes no writes from this client") || b.Writable() {
+		t.Fatalf("an upload tried said %q (writable %v)", said, b.Writable())
+	}
+	if srv.Records() != 0 {
+		t.Fatal("a record was stored")
 	}
 }

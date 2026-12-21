@@ -10,8 +10,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   sets it on a laptop; it stays strict and plain and writes nothing by itself, and now uploads
   nothing either, saying why to agents. A build uploads by default only where a CI's runner sets
   its own variable (`GITHUB_ACTIONS`, `GITLAB_CI`, `TF_BUILD`, …), decided per build from the
-  `jk` command's environment; the same evidence takes the 8 GiB local cache budget. A CI that
-  relied on `CI` alone to upload, or Jenkins, sets `JK_CACHE_REMOTE_WRITE=1`.
+  `jk` command's environment. A CI that relied on `CI` alone to upload, or Jenkins, sets
+  `JK_CACHE_REMOTE_WRITE=1`.
+- **The local cache budget is 4 GiB on a CI too.** A CI that wants more sets
+  `JK_MAX_CACHE_SIZE_GB`.
 - **A rename at a shorthand writes the property and the value apart.** Renaming a const read as
   `{ origin }` gives `{ origin: source }`, and renaming a property gives `{ start: origin }` in an
   object literal and in a destructuring pattern, so the other name keeps its own, an object
@@ -67,13 +69,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   than a day that no process holds is removed, at most once an hour a process.
 - **A JSON agent file that begins with a byte-order mark is edited, and keeps it**, where it used
   to stop the regeneration as not strict JSON.
-- **One truthiness for "this is CI", two widths.** Every CI variable counts when set to anything
+- **One truthiness for "this is CI".** Every CI variable counts when set to anything
   but empty, `0`, `false`, `no` or `off` (`CI=no` and `CI=off` no longer count). What jk refrains
-  from on a CI (updates, implicit writes, rewriting formatting ahead of `jk guard`) and the larger
-  cache budget read `CI` or a well-known CI's own variable (`GITHUB_ACTIONS`, `JENKINS_URL`,
-  `TF_BUILD`, …), so Jenkins, Azure Pipelines and TeamCity count without `CI`; what jk does more of
-  (the remote-cache write default) and what a person sees (output modes, glyphs) read `CI` alone,
-  so a variable a developer exports for another tool never changes them.
+  from on a CI (updates, implicit writes, rewriting formatting ahead of `jk guard`) reads `CI` or a
+  well-known CI's own variable (`GITHUB_ACTIONS`, `JENKINS_URL`, `TF_BUILD`, …), so Jenkins, Azure
+  Pipelines and TeamCity count without `CI`; what a person sees (output modes, glyphs) reads `CI`
+  alone, so a variable a developer exports for another tool never changes it.
 - **`jk watch` is not left excusing a write that never happened.** jk notes its own write of the
   lock or the agent wiring only right before it lands, and takes the note back when it fails.
 - **`signature` with `uncalled=false` says what it kept.** The functions kept because nothing in
