@@ -93,8 +93,10 @@ func TestHoldWaitsForARemoval(t *testing.T) {
 	if _, err := s.Hold(inst); !errors.Is(err, ErrHoldBusy) {
 		t.Fatalf("Hold under a claim: %v, want ErrHoldBusy", err)
 	}
-	go func() { time.Sleep(100 * time.Millisecond); unclaim() }()
+	let := make(chan struct{})
+	go func(unclaim func()) { defer close(let); time.Sleep(100 * time.Millisecond); unclaim() }(unclaim)
 	release, err := s.Hold(inst)
+	<-let
 	if err != nil {
 		t.Fatalf("Hold after the claim let go: %v", err)
 	}
