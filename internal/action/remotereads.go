@@ -135,10 +135,10 @@ func (c *Cache) readSetRecord(slot, stable Key, set []byte) ([]byte, error) {
 // ShareReadSet offers set, a read set of stable key k fit to leave the machine (names only, no
 // path of this machine), to the remote tier behind the build, as uploads go: into the first free
 // slot of k unless a slot holds it already. Nothing happens without a writable remote tier and
-// uploads (WithUploads), or for a set over MaxSharedReadSet.
-func (c *Cache) ShareReadSet(k Key, set []byte) {
+// uploads (WithUploads) that ctx allows (Uploading), or for a set over MaxSharedReadSet.
+func (c *Cache) ShareReadSet(ctx context.Context, k Key, set []byte) {
 	var compact bytes.Buffer
-	if c.up == nil || c.remote == nil || !c.remote.Writable() || json.Compact(&compact, set) != nil || compact.Len() > MaxSharedReadSet {
+	if c.up == nil || c.remote == nil || !c.remote.Writable() || !c.up.on(ctx) || json.Compact(&compact, set) != nil || compact.Len() > MaxSharedReadSet {
 		return
 	}
 	c.up.offerReadSet(k, compact.Bytes())

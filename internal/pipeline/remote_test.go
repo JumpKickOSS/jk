@@ -55,47 +55,76 @@ func TestRemoteKeySeedSettings(t *testing.T) {
 	}
 }
 
-// TestRemoteWriteDefault: with neither JK_CACHE_REMOTE_WRITE nor [cache] remote-write, a machine
-// uploads only where CI itself is set (ci.Declared: a CI's own variable alone, which a developer
-// may export for another tool, is not enough) and never for a pull or merge request; the setting
-// outranks the default either way.
-func TestRemoteWriteDefault(t *testing.T) {
-	remote := "https://cache.example/jk"
+// TestRemoteUploads is whether a job uploads: JK_CACHE_REMOTE_WRITE (the job's client
+// environment, else jkd's), else [cache] remote-write, else only on a real CI's own variable
+// (ci.Hosted: CI or CONTINUOUS_INTEGRATION set by hand, as a coding agent's verification build
+// does, or JENKINS_URL, which a developer exports for the Jenkins CLI, is no evidence), and never
+// for a pull or merge request. Only a CI the default leaves without uploads gets the info note.
+func TestRemoteUploads(t *testing.T) {
+	const remote = "https://cache.example/jk"
 	for _, c := range []struct {
-		name   string
-		env    map[string]string
-		config string
-		want   bool
+		name     string
+		job, jkd map[string]string
+		config   string
+		want     bool
+		note     string // the cause the note names, "" for no note
 	}{
-		{"a developer's machine", nil, "", false},
-		{"CI=true", map[string]string{"CI": "true"}, "", true},
-		{"CI=false", map[string]string{"CI": "false"}, "", false},
-		{"CI=github", map[string]string{"CI": "github"}, "", true},
-		{"JENKINS_URL alone", map[string]string{"JENKINS_URL": "http://ci/"}, "", false},
-		{"TF_BUILD alone", map[string]string{"TF_BUILD": "True"}, "", false},
-		{"CI=off", map[string]string{"CI": "off"}, "", false},
-		{"BUILD_NUMBER is not a CI", map[string]string{"BUILD_NUMBER": "17"}, "", false},
-		{"a pull request on CI", map[string]string{"CI": "true", "GITHUB_EVENT_NAME": "pull_request"}, "", false},
-		{"remote-write false on CI", map[string]string{"CI": "true"}, "[cache]\nremote-write = false\n", false},
-		{"JK_CACHE_REMOTE_WRITE on a developer's machine", map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}, "", true},
-		{"remote-write true where only JENKINS_URL is set", map[string]string{"JENKINS_URL": "http://ci/"}, "[cache]\nremote-write = true\n", true},
+		{name: "a developer's machine"},
+		{name: "CI=true alone", job: map[string]string{"CI": "true"}, note: "CI=true"},
+		{name: "CONTINUOUS_INTEGRATION alone", job: map[string]string{"CONTINUOUS_INTEGRATION": "1"}, note: "CONTINUOUS_INTEGRATION=1"},
+		{name: "JENKINS_URL alone", job: map[string]string{"JENKINS_URL": "http://ci/"}, note: "JENKINS_URL=http://ci/"},
+		{name: "CI=false", job: map[string]string{"CI": "false"}},
+		{name: "BUILD_NUMBER is not a CI", job: map[string]string{"BUILD_NUMBER": "17"}},
+		{name: "GitHub Actions", job: map[string]string{"CI": "true", "GITHUB_ACTIONS": "true"}, want: true},
+		{name: "Azure Pipelines", job: map[string]string{"TF_BUILD": "True"}, want: true},
+		{name: "GITHUB_ACTIONS=false", job: map[string]string{"CI": "true", "GITHUB_ACTIONS": "false"}, note: "CI=true"},
+		{name: "a hosted CI in jkd's environment", jkd: map[string]string{"GITLAB_CI": "true"}, want: true},
+		{name: "a pull request on a hosted CI", job: map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}},
+		{name: "a merge request with JK_CACHE_REMOTE_WRITE=1", job: map[string]string{"GITLAB_CI": "true", "CI_PIPELINE_SOURCE": "merge_request_event", "JK_CACHE_REMOTE_WRITE": "1"}},
+		{name: "a pull request with remote-write true", job: map[string]string{"BUILDKITE_PULL_REQUEST": "12"}, config: "[cache]\nremote-write = true\n"},
+		{name: "JK_CACHE_REMOTE_WRITE=1 on a developer's machine", job: map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}, want: true},
+		{name: "JK_CACHE_REMOTE_WRITE=1 in jkd's environment", jkd: map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}, want: true},
+		{name: "JK_CACHE_REMOTE_WRITE=1 under CI=true alone", job: map[string]string{"CI": "true", "JK_CACHE_REMOTE_WRITE": "1"}, want: true},
+		{name: "JK_CACHE_REMOTE_WRITE=0 on a hosted CI", job: map[string]string{"GITHUB_ACTIONS": "true", "JK_CACHE_REMOTE_WRITE": "0"}},
+		{name: "the job's JK_CACHE_REMOTE_WRITE=0 over jkd's 1", job: map[string]string{"JK_CACHE_REMOTE_WRITE": "0"}, jkd: map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}},
+		{name: "remote-write true on a developer's machine", config: "[cache]\nremote-write = true\n", want: true},
+		{name: "remote-write true under CI=true alone", job: map[string]string{"CI": "true"}, config: "[cache]\nremote-write = true\n", want: true},
+		{name: "remote-write false on a hosted CI", job: map[string]string{"GITHUB_ACTIONS": "true"}, config: "[cache]\nremote-write = false\n"},
+		{name: "remote-write false under CI=true alone", job: map[string]string{"CI": "true"}, config: "[cache]\nremote-write = false\n"},
+		{name: "JK_CACHE_REMOTE_WRITE=0 over remote-write true", job: map[string]string{"JK_CACHE_REMOTE_WRITE": "0"}, config: "[cache]\nremote-write = true\n"},
+		{name: "JK_CACHE_REMOTE_WRITE=1 over remote-write false", jkd: map[string]string{"JK_CACHE_REMOTE_WRITE": "1"}, config: "[cache]\nremote-write = false\n", want: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()
 			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(c.config), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			env := map[string]string{"JK_CACHE_REMOTE": remote}
-			for k, v := range c.env {
-				env[k] = v
+			jkd := map[string]string{"JK_CACHE_REMOTE": remote}
+			for k, v := range c.jkd {
+				jkd[k] = v
 			}
-			s, err := ReadRemote(home, func(k string) string { return env[k] })
+			p := &Pipeline{cfg: Config{LookupEnv: func(k string) (string, bool) { v, ok := jkd[k]; return v, ok }}}
+			s, err := ReadRemote(home, p.getenv)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s.Write != c.want {
-				t.Errorf("write %v, want %v", s.Write, c.want)
+			env := p.jobGetenv(c.job)
+			if got := s.Uploads(env); got != c.want {
+				t.Errorf("uploads %v, want %v", got, c.want)
+			}
+			note := s.UploadsNote(env)
+			if (note != "") != (c.note != "") || c.note != "" && !strings.Contains(note, c.note+" alone") {
+				t.Errorf("note %q, want one naming %q", note, c.note)
+			}
+			if note != "" && (!strings.Contains(note, "JK_CACHE_REMOTE_WRITE=1") || !strings.Contains(note, "[cache] remote-write = true")) {
+				t.Errorf("note %q names neither switch", note)
 			}
 		})
+	}
+	// No remote cache: nothing uploads and nothing is said.
+	var none RemoteSettings
+	env := func(k string) string { return map[string]string{"CI": "true", "GITHUB_ACTIONS": "true"}[k] }
+	if none.Uploads(env) || none.UploadsNote(env) != "" {
+		t.Error("no remote cache uploads or speaks")
 	}
 }

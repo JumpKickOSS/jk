@@ -292,3 +292,69 @@ func stepKeys(t *testing.T, out string) string {
 	}
 	return b.String()
 }
+
+// TestRemoteCacheUploadsByTheJob: whether a build uploads is its job's, from its client's
+// environment (else jkd's) and the home's config.toml: CI=true alone, as a coding agent's
+// verification build sets it on a laptop, uploads nothing and says why once, as an info fact on
+// the agent channel and nothing a person sees; a hosted CI's own variable uploads, but not for a
+// pull request; JK_CACHE_REMOTE_WRITE outranks [cache] remote-write, which outranks the default
+// either way. A daemon started without CI takes a later hosted CI job's uploads all the same.
+func TestRemoteCacheUploadsByTheJob(t *testing.T) {
+	parallel(t, generalSlots)
+	const why = "remote cache: this machine does not upload: CI=true alone is no evidence of a CI's runner"
+	for _, c := range []struct {
+		name    string
+		vars    []string
+		config  string
+		started bool // jkd started first, without the job's variables
+		uploads bool
+		note    bool
+	}{
+		{name: "CI=true alone", vars: []string{"CI=true"}, note: true},
+		{name: "a hosted CI", vars: []string{"CI=true", "GITHUB_ACTIONS=true"}, uploads: true},
+		{name: "a pull request", vars: []string{"CI=true", "GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=pull_request"}},
+		{name: "CI=true with remote-write true", vars: []string{"CI=true"}, config: "remote-write = true", uploads: true},
+		{name: "a hosted CI with remote-write false", vars: []string{"GITHUB_ACTIONS=true"}, config: "remote-write = false"},
+		{name: "JK_CACHE_REMOTE_WRITE=1", vars: []string{"JK_CACHE_REMOTE_WRITE=1"}, uploads: true},
+		{name: "JK_CACHE_REMOTE_WRITE=0 over remote-write true", vars: []string{"JK_CACHE_REMOTE_WRITE=0"}, config: "remote-write = true"},
+		{name: "JK_CACHE_REMOTE_WRITE=1 over remote-write false", vars: []string{"JK_CACHE_REMOTE_WRITE=1"}, config: "remote-write = false", uploads: true},
+		{name: "a hosted CI job to a running jkd", vars: []string{"GITHUB_ACTIONS=true"}, started: true, uploads: true},
+		{name: "CI=true to a running jkd", vars: []string{"CI=true"}, started: true, note: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := cachetest.New()
+			defer srv.Close()
+			srv.Token = "tok"
+			dir := fixture(t, "duo")
+			e := newEnv(t)
+			e.vars = append(e.vars, "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_TOKEN=tok")
+			if c.config != "" {
+				if err := os.MkdirAll(e.home, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(e.home, "config.toml"), []byte("[cache]\n"+c.config+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.started {
+				e.startDaemon(dir)
+			}
+			r := e.runEnv(dir, c.vars, "-O", "jsonl", "build", "-S")
+			if r.code != 0 {
+				t.Fatalf("build: %s", r)
+			}
+			if got := strings.Contains(r.stdout, why); got != c.note {
+				t.Errorf("the info note %v, want %v:\n%s", got, c.note, r.stdout)
+			}
+			if c.note {
+				if p := e.runEnv(dir, c.vars, "--no-ansi", "build", "-S"); p.code != 0 || strings.Contains(p.stdout+p.stderr, "remote cache") {
+					t.Errorf("a person saw the remote cache's note:\n%s", p)
+				}
+			}
+			e.stopDaemon() // flushes the uploads
+			if got := srv.Records() > 0; got != c.uploads {
+				t.Errorf("uploaded %d records, want uploads %v (calls %v)", srv.Records(), c.uploads, srv.Calls)
+			}
+		})
+	}
+}

@@ -53,7 +53,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 		return b
 	}
-	a := newCache(t, mk(true), action.WithUploads(action.Namespaces{"test": true}))
+	a := newCache(t, mk(true), action.WithUploads(action.Namespaces{"test": true}, true))
 	out := t.TempDir()
 	small, large := filepath.Join(out, "a.txt"), filepath.Join(out, "big.bin")
 	if err := os.WriteFile(small, []byte("hello"), 0o644); err != nil {

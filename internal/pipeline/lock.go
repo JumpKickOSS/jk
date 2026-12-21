@@ -191,19 +191,21 @@ func readLockState(home string, w *workspace.Workspace, freshen bool, frozen str
 	return ls, locks, modes
 }
 
-// FormFrozen is why a job whose client environment is env may not write the project's files by
-// itself, "" when it may: the one reading of the off switch and CI (release.UpdatesOff) over env,
-// then jkd's environment, and the jk home's config.toml.
 // onCI reports whether a job's environment (else jkd's) is a CI's.
 func (p *Pipeline) onCI(env map[string]string) bool {
-	_, on := ci.Detect(func(k string) string {
+	_, on := ci.Detect(p.jobGetenv(env))
+	return on
+}
+
+// jobGetenv reads a job's variable: its client's environment env, else jkd's own.
+func (p *Pipeline) jobGetenv(env map[string]string) func(string) string {
+	return func(k string) string {
 		if v, ok := env[k]; ok {
 			return v
 		}
 		v, _ := p.cfg.LookupEnv(k)
 		return v
-	})
-	return on
+	}
 }
 
 // FormFrozen is why a job whose client's environment is env may not write the project's files by

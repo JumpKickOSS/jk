@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,17 +35,17 @@ func readSetStrings(sets [][]byte) []string {
 func TestReadSetsShareThroughWriteOnceSlots(t *testing.T) {
 	remote := newMemRemote()
 	remote.once = true
-	a := newFixture(t, WithRemote(remote), WithUploads(Namespaces{"java": true}))
+	a := newFixture(t, WithRemote(remote), WithUploads(Namespaces{"java": true}, true))
 	k := a.spec("t@1").Key
 	other, err := a.cache.readSetRecord(ReadSetSlot(k, 1), k, []byte(`{"env":["THEIRS"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.cache.ShareReadSet(k, []byte(`{"env": ["A"]}`))
+	a.cache.ShareReadSet(context.Background(), k, []byte(`{"env": ["A"]}`))
 	flush(t, a.cache)
 	remote.records[ReadSetSlot(k, 1)] = other // another machine's, written between
-	a.cache.ShareReadSet(k, []byte(`{"env":["A"]}`))
-	a.cache.ShareReadSet(k, []byte(`{"env":["B"]}`))
+	a.cache.ShareReadSet(context.Background(), k, []byte(`{"env":["A"]}`))
+	a.cache.ShareReadSet(context.Background(), k, []byte(`{"env":["B"]}`))
 	flush(t, a.cache)
 
 	b := newFixture(t, WithRemote(remote))
@@ -54,10 +55,10 @@ func TestReadSetsShareThroughWriteOnceSlots(t *testing.T) {
 		t.Fatalf("remote read sets %v, want %v", got, want)
 	}
 	for i := 3; i < MaxReadSets; i++ {
-		a.cache.ShareReadSet(k, []byte(fmt.Sprintf(`{"env":["N%d"]}`, i)))
+		a.cache.ShareReadSet(context.Background(), k, []byte(fmt.Sprintf(`{"env":["N%d"]}`, i)))
 	}
 	flush(t, a.cache)
-	a.cache.ShareReadSet(k, []byte(`{"env":["LATE"]}`))
+	a.cache.ShareReadSet(context.Background(), k, []byte(`{"env":["LATE"]}`))
 	flush(t, a.cache)
 	if got := b.cache.RemoteReadSets(context.Background(), k); len(got) != MaxReadSets || bytes.Contains(bytes.Join(got, nil), []byte("LATE")) {
 		t.Fatalf("a full key's sets: %v", readSetStrings(got))
@@ -258,5 +259,44 @@ func TestKeySeeds(t *testing.T) {
 		if s := c.EnvSeal(ctx); s != nil || s.Seal("V", "x") != EnvDigest("x") {
 			t.Errorf("%s: a seal %v", name, s)
 		}
+	}
+}
+
+// Whether a store uploads is its context's answer (Uploading: a job's own), else the cache's
+// default: a job that may not upload sends neither its records nor its read sets, whatever the
+// default, and one that may sends them where the default would not.
+func TestUploadingIsTheContexts(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		byDefault bool
+		ctx       func(context.Context) context.Context
+		want      bool
+	}{
+		{"the default on", true, func(ctx context.Context) context.Context { return ctx }, true},
+		{"the default off", false, func(ctx context.Context) context.Context { return ctx }, false},
+		{"a job's no over the default on", true, func(ctx context.Context) context.Context { return Uploading(ctx, false) }, false},
+		{"a job's yes over the default off", false, func(ctx context.Context) context.Context { return Uploading(ctx, true) }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			remote := newMemRemote()
+			a := newFixture(t, WithRemote(remote), WithUploads(Namespaces{"java": true}, c.byDefault))
+			ctx := c.ctx(context.Background())
+			spec := a.spec("up@1")
+			out := a.tree(filepath.Join(a.dir, "out"), map[string]string{"A.class": "a"})
+			if _, err := a.cache.StoreTree(ctx, spec, out, StoreOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			a.cache.ShareReadSet(ctx, spec.Key, []byte(`{"env":["A"]}`))
+			flush(t, a.cache)
+			remote.mu.Lock()
+			n := len(remote.records)
+			remote.mu.Unlock()
+			if got := n > 0; got != c.want {
+				t.Errorf("uploaded %d records, want uploads %v", n, c.want)
+			}
+			if c.want && n != 2 {
+				t.Errorf("uploaded %d records, want the result and its read set", n)
+			}
+		})
 	}
 }

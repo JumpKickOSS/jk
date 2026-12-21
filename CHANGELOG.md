@@ -6,6 +6,12 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## Unreleased
 
+- **`CI=true` alone no longer uploads to a remote cache.** A coding agent's verification build
+  sets it on a laptop; it stays strict and plain and writes nothing by itself, and now uploads
+  nothing either, saying why to agents. A build uploads by default only where a CI's runner sets
+  its own variable (`GITHUB_ACTIONS`, `GITLAB_CI`, `TF_BUILD`, …), decided per build from the
+  `jk` command's environment; the same evidence takes the 8 GiB local cache budget. A CI that
+  relied on `CI` alone to upload, or Jenkins, sets `JK_CACHE_REMOTE_WRITE=1`.
 - **A rename at a shorthand writes the property and the value apart.** Renaming a const read as
   `{ origin }` gives `{ origin: source }`, and renaming a property gives `{ start: origin }` in an
   object literal and in a destructuring pattern, so the other name keeps its own, an object

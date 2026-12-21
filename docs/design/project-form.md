@@ -798,10 +798,14 @@ a newer lock (an MCP build under an older daemon) fails naming it; it never writ
 Each is one error diagnostic coded `core:form` and exit 2 (`error: …` plainly), from the client's
 check and from a job alike. A CI is any variable of `ci.Vars` (above) set to anything but
 empty, `0`, `false`, `no` or `off` (`ci.Detect`). That wide set only ever makes jk do less: it
-also turns `jk guard`'s format pass into a check and sets the larger cache budget. What jk does
-more of on a CI (the remote-cache write default) and what a person sees (output modes, glyphs)
-read the `CI` variable alone, with the same truthiness (`ci.Declared`), so a variable a developer
-exports for another tool (`JENKINS_URL` for the Jenkins CLI) never changes them.
+also turns `jk guard`'s format pass into a check. What a person sees (output modes, glyphs) reads
+the `CI` variable alone, with the same truthiness (`ci.Declared`), so a variable a developer
+exports for another tool (`JENKINS_URL` for the Jenkins CLI) never changes it. What jk does more
+of on a CI (the remote cache's upload default, the larger local cache budget) needs a real CI's
+evidence (`ci.Hosted`): one of the variables of `ci.Vars` that only a CI's runner sets, never
+`CI` or `CONTINUOUS_INTEGRATION` alone (anyone sets them, and a coding agent sets `CI=true` for its
+verification build on a laptop) and never `JENKINS_URL` (the Jenkins CLI's). A Jenkins job, or a CI
+jk does not know, that should upload sets `JK_CACHE_REMOTE_WRITE=1`.
 
 ## The home
 

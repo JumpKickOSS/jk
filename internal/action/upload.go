@@ -40,6 +40,7 @@ func (it upItem) key() Key {
 type uploader struct {
 	c     *Cache
 	known Namespaces
+	def   bool // whether a store under a context that does not say (Uploading) uploads
 	q     chan upItem
 	wg    sync.WaitGroup // queued and in-flight uploads
 
@@ -51,10 +52,11 @@ type uploader struct {
 }
 
 // WithUploads offers every shareable record the cache stores to its remote tier (WithRemote) in
-// the background. known is the step-kind namespaces whose records may leave the machine.
-func WithUploads(known Namespaces) Option {
+// the background. known is the step-kind namespaces whose records may leave the machine. Whether a
+// store uploads is its context's (Uploading: a job's own answer), else byDefault.
+func WithUploads(known Namespaces, byDefault bool) Option {
 	return func(c *Cache) {
-		u := &uploader{c: c, known: known, q: make(chan upItem, uploadQueue)}
+		u := &uploader{c: c, known: known, def: byDefault, q: make(chan upItem, uploadQueue)}
 		for range uploadWorkers {
 			go u.work()
 		}
@@ -62,8 +64,24 @@ func WithUploads(known Namespaces) Option {
 	}
 }
 
-func (u *uploader) offer(r *Record) {
-	if u == nil || u.c.remote == nil || !u.c.remote.Writable() || !r.Shareable(u.known) {
+type uploadingKey struct{}
+
+// Uploading is ctx saying whether what the cache stores under it goes to the remote tier
+// (WithUploads): a job's own answer, which outranks the cache's default.
+func Uploading(ctx context.Context, on bool) context.Context {
+	return context.WithValue(ctx, uploadingKey{}, on)
+}
+
+// on reports whether a store under ctx uploads: ctx's answer (Uploading), else the default.
+func (u *uploader) on(ctx context.Context) bool {
+	if v, ok := ctx.Value(uploadingKey{}).(bool); ok {
+		return v
+	}
+	return u.def
+}
+
+func (u *uploader) offer(ctx context.Context, r *Record) {
+	if u == nil || u.c.remote == nil || !u.c.remote.Writable() || !r.Shareable(u.known) || !u.on(ctx) {
 		return
 	}
 	u.enqueue(upItem{r: r})

@@ -653,7 +653,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	final, unkept, settled := stable, "", false
 	if !reads.Empty() && cacheable(pa) && p.uncacheable == "" && notKept == "" && ctx.Err() == nil {
 		settled = true
-		final, unkept = x.settleReads(pa, stable, reads, start, exempt)
+		final, unkept = x.settleReads(ctx, pa, stable, reads, start, exempt)
 		x.mu.Lock()
 		if unkept == "" {
 			p.spec, p.readsKeyed = final, true

@@ -109,7 +109,8 @@ updates switched off (`JK_AUTO_UPDATE=0`, `[config] auto-update = false`) jobs w
 themselves, and the first job (per daemon) ends with one notice saying `jk agents` brings the
 wiring to this form; run it then. In CI (any of the usual CI variables: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`,
 `TF_BUILD`, … listed in `docs/design/project-form.md`) nothing is written and nothing is said but an
-info fact. A rewrite is all or nothing: a file jk cannot read or edit (JSON with comments, a
+info fact. An agent's own `CI=true` verification build is such a run for that command, and
+uploads nothing to a remote cache (`docs/user/install.md`, "In CI"). A rewrite is all or nothing: a file jk cannot read or edit (JSON with comments, a
 trailing comma), or cannot write (a read-only file or directory), leaves every file and the form as
 they are, with a warning naming it and ending `fix it, then build` (once per daemon; again when
 the cause changes); the marker is written last, so a form is never claimed for

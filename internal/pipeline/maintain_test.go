@@ -112,17 +112,21 @@ func TestMaintainPrunesTheSharedStoreAndKeepsWhatIsLive(t *testing.T) {
 	}
 }
 
+// TestCacheBudget: the larger budget is doing more, so only a real CI's own variable (ci.Hosted)
+// takes it; CI set by hand (a coding agent's verification build) or JENKINS_URL keeps a laptop's.
 func TestCacheBudget(t *testing.T) {
 	for _, tc := range []struct {
 		env  map[string]string
 		want int64
 	}{
 		{nil, 4 << 30},
-		{map[string]string{"CI": "true"}, 8 << 30},
+		{map[string]string{"CI": "true"}, 4 << 30},
+		{map[string]string{"CONTINUOUS_INTEGRATION": "true"}, 4 << 30},
 		{map[string]string{"JK_MAX_CACHE_SIZE_GB": "0.5", "CI": "1"}, 512 << 20},
-		{map[string]string{"CI": "yes"}, 8 << 30},
+		{map[string]string{"CI": "true", "GITHUB_ACTIONS": "true"}, 8 << 30},
+		{map[string]string{"TF_BUILD": "True"}, 8 << 30},
 		{map[string]string{"CI": "false"}, 4 << 30},
-		{map[string]string{"JENKINS_URL": "http://ci/"}, 8 << 30},
+		{map[string]string{"JENKINS_URL": "http://ci/"}, 4 << 30},
 		{map[string]string{"CI": "0", "GITLAB_CI": "true"}, 8 << 30},
 		{map[string]string{"BUILD_NUMBER": "17"}, 4 << 30},
 		{map[string]string{"JK_MAX_CACHE_SIZE_GB": "nonsense"}, 4 << 30},

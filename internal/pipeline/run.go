@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/fstamp"
@@ -29,11 +30,18 @@ import (
 // Run implements daemon.JobRunner for the build-shaped verbs: load the workspace, select members,
 // plan through their packs, run the plan on the shared scheduler, and settle the outcome.
 func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+	if job.Verb != protocol.VerbDev && !isPlannable(job.Verb) {
+		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(plannable, ", "))
+	}
+	// Whether what the job stores goes to the remote cache is the job's own (remote.go), and
+	// why it does not under a CI set by hand is an info fact, once.
+	env := p.jobGetenv(job.Request.Env)
+	ctx = action.Uploading(ctx, p.remote.Uploads(env))
+	if n := p.remote.UploadsNote(env); n != "" {
+		emit(&protocol.Note{Text: n})
+	}
 	if job.Verb == protocol.VerbDev {
 		return p.dev(ctx, job, emit)
-	}
-	if !isPlannable(job.Verb) {
-		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(plannable, ", "))
 	}
 	req := protocol.BuildRequest{}
 	if job.Request.Build != nil {

@@ -26,7 +26,7 @@ func withRemote(url string, write bool) wsOpt {
 			w.t.Fatal(err)
 		}
 		c, err := action.New(filepath.Join(w.root, ".cache", "actions"), store, action.WithRemote(b),
-			action.WithUploads(action.Namespaces{"toy": true}), action.WithLogger(func(f string, a ...any) { w.t.Logf("cache: "+f, a...) }))
+			action.WithUploads(action.Namespaces{"toy": true}, true), action.WithLogger(func(f string, a ...any) { w.t.Logf("cache: "+f, a...) }))
 		if err != nil {
 			w.t.Fatal(err)
 		}

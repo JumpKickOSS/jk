@@ -58,6 +58,16 @@ release never breaks a pipeline; a form retired for more than two weeks fails wi
 and commit the regenerated files`. To pin a version, install it with `JK_VERSION` and set
 `JK_AUTO_UPDATE=0`: nothing is fetched then.
 
+With a remote cache configured, a CI's builds upload to it only where the CI's runner sets its own
+variable (`GITHUB_ACTIONS`, `GITLAB_CI`, `TF_BUILD`, …; `docs/user/remote-cache.md`), never for a
+pull or merge request. On Jenkins, or a CI that sets only `CI`, set `JK_CACHE_REMOTE_WRITE=1`.
+
+**A coding agent's verification build.** An agent that ends its task with `CI=true jk build` (or
+`test`, `guard`) on a laptop gets, for that command: plain output; no self-update; no implicit
+write of `jk-lock.toml`'s form or of the agent wiring; `jk guard` checking formatting where it
+would rewrite it (`[format] enforce = true`); and no upload to a remote cache. Nothing else
+changes.
+
 ## Homebrew
 
 macOS and Linux, from the tap `JumpKickOSS/homebrew-tap`:

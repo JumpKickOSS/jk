@@ -10,9 +10,25 @@ turn it on.
 | Setting | Meaning |
 |---|---|
 | `JK_CACHE_REMOTE`, else `[cache] remote` in `<home>/config.toml` | The service's URL (https, or http to this machine). `off` or empty: no remote cache |
-| `JK_CACHE_REMOTE_WRITE`, else `[cache] remote-write` | Whether this machine uploads. Default: only where `CI` itself is set (a CI's own variable such as `JENKINS_URL` alone is not enough), and never for a pull or merge request |
+| `JK_CACHE_REMOTE_WRITE`, else `[cache] remote-write` | Whether a build uploads. Default: only on a real CI, and never for a pull or merge request (below) |
 | `jk repo login <host>`, else `JK_CACHE_REMOTE_TOKEN` | The credential sent to the service (to its own origin only) |
 | `JK_CACHE_KEY_SEED`, else the file `[cache] key-seed-file` names | The team's key seed (below), at least 16 characters; `off` for none. Unset: the seed the service hands its signed-in clients, if it issues one |
+
+Whether a build uploads is its own: jk reads `JK_CACHE_REMOTE_WRITE`, the CI variables and the
+pull-request variables from the environment of the `jk` command that started it (else from
+jkd's), so a jkd already running takes each command as it comes. Unset, a build uploads only where
+a CI's runner set one of its own variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`,
+`CIRCLECI`, `TRAVIS`, `BITBUCKET_BUILD_NUMBER`, `DRONE`, `APPVEYOR`, `TF_BUILD`,
+`TEAMCITY_VERSION` or `CODEBUILD_BUILD_ID`. `CI` or `CONTINUOUS_INTEGRATION` alone is not enough:
+a coding agent sets `CI=true` for its verification build on a laptop, which must not fill the
+team's cache from a working tree. Such a build says so to agents (`-O jsonl`, the details
+transcript, MCP), as an info fact a person sees only under `-v`: `remote cache: this machine does
+not upload: CI=true alone is no evidence of a CI's runner; JK_CACHE_REMOTE_WRITE=1 or [cache]
+remote-write = true turns uploads on`. Nor is `JENKINS_URL`, which a developer exports for the
+Jenkins CLI: a Jenkins job, or a CI jk does not know, that should upload sets
+`JK_CACHE_REMOTE_WRITE=1`. A pull or merge request (`GITHUB_EVENT_NAME=pull_request…`,
+`CI_PIPELINE_SOURCE=merge_request_event`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`,
+`CIRCLE_PULL_REQUEST`, `BUILDKITE_PULL_REQUEST`) never uploads, whatever the settings say.
 
 Set the seed the same way on every machine of the team (a CI secret, a file on each developer
 machine). A seed that is too short, or a seed file that cannot be read, is not used, and jk says

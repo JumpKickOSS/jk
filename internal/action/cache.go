@@ -707,7 +707,7 @@ func (c *Cache) depositPaths(ctx context.Context, rels, paths []string) (map[str
 
 // storeRecord is the store every path funnels through: the record, its toolchain variant, then
 // the task pointer.
-func (c *Cache) storeRecord(_ context.Context, writes Writes, spec Spec, outputs map[string]Output, exec []string, admitted bool) (*Record, error) {
+func (c *Cache) storeRecord(ctx context.Context, writes Writes, spec Spec, outputs map[string]Output, exec []string, admitted bool) (*Record, error) {
 	if spec.Key.IsZero() {
 		return nil, errors.New("action cache: spec has no key")
 	}
@@ -761,7 +761,7 @@ func (c *Cache) storeRecord(_ context.Context, writes Writes, spec Spec, outputs
 		return nil, err
 	}
 	c.stored.Add(1)
-	c.up.offer(r)
+	c.up.offer(ctx, r)
 	return r, nil
 }
 

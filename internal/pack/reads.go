@@ -423,7 +423,7 @@ func (x *Executor) newestReadsKey(pa *PlannedAction, stable action.Spec) action.
 // settleReads is the spec a run's result is stored under: the stable one when the run read
 // nothing beyond it, else the key its reads give (valued now, the run having started at since),
 // with the read set kept under the stable key. why says why the result may not be stored.
-func (x *Executor) settleReads(pa *PlannedAction, stable action.Spec, rs *protocol.ExecReads, since time.Time, exempt map[string]bool) (action.Spec, string) {
+func (x *Executor) settleReads(ctx context.Context, pa *PlannedAction, stable action.Spec, rs *protocol.ExecReads, since time.Time, exempt map[string]bool) (action.Spec, string) {
 	if rs.Empty() {
 		return stable, ""
 	}
@@ -442,7 +442,7 @@ func (x *Executor) settleReads(pa *PlannedAction, stable action.Spec, rs *protoc
 		// A set fit to leave the machine goes to the remote tier, and the result with it.
 		if shared, ok := x.toShared(pa, rs); ok && !stable.HostOnly {
 			spec.HostOnly = false
-			c.ShareReadSet(stable.Key, shared)
+			c.ShareReadSet(ctx, stable.Key, shared)
 		}
 	}
 	return spec, ""

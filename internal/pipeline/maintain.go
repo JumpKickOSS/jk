@@ -66,14 +66,15 @@ type MaintainReport struct {
 }
 
 // CacheBudget is the action cache's byte budget from the environment: JK_MAX_CACHE_SIZE_GB
-// (fractions allowed), else 8 GiB under a CI (ci.Detect), else 4 GiB.
+// (fractions allowed), else 8 GiB on a real CI (ci.Hosted: a larger cache is doing more, so CI set
+// by hand, a coding agent's verification build, keeps a laptop's budget), else 4 GiB.
 func CacheBudget(getenv func(string) string) int64 {
 	if v := strings.TrimSpace(getenv("JK_MAX_CACHE_SIZE_GB")); v != "" {
 		if gb, err := strconv.ParseFloat(v, 64); err == nil && gb > 0 {
 			return int64(gb * (1 << 30))
 		}
 	}
-	if _, on := ci.Detect(getenv); on {
+	if _, on := ci.Hosted(getenv); on {
 		return defaultCICacheBudget
 	}
 	return defaultCacheBudget
