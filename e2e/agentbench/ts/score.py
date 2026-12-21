@@ -7,7 +7,22 @@ other arm against plain in the same series. Standard library only; reads rows, r
     python3 -I score.py --latest results/*.rows.jsonl     # each cell's latest series with plain
     python3 -I score.py --shares results/r81-*.rows.jsonl # cost by token class, per cell and arm
     python3 -I score.py --drift results/*.rows.jsonl      # one arm's median moving between series
+    python3 -I score.py --runs ~/bench/runs results/r82-*.rows.jsonl  # counts from the transcripts
     python3 -I score.py --self-test
+
+Two counts after a jk call that changed code, both diagnostics, never scored:
+- double-checks: built-in reads and searches (Read, Grep, Glob, a shell line whose command is cat,
+  grep, rg, head, tail, find, ls, wc or git) in the unbroken stretch of calls right after the change,
+  counted per call. A shell line's command is what runs after a leading `cd DIR &&` or `cd DIR ;`,
+  `( ... )`, `VAR=value` assignments and `env`. Rows alone hold only the first word of the line
+  (`Bash:cd`), so without `--runs` a line starting with `cd` cannot be told and is not counted.
+- read-only turns: requests (one assistant message, whatever number of calls) after the first change
+  in which every call only reads or searches: Read, Grep, Glob, or a shell line that writes nothing
+  and runs no build or test (no sed -i, perl -i, redirect into a file, tee, mv, cp, python, npm, npx,
+  mvn, go, gofmt, jk, node, tsc). A request that mixes a read with an edit or a check costs no turn
+  of its own and is not counted. Needs per-request calls, so only from transcripts: `--runs DIR`
+  holds DIR/<series>/<arm>/<task>.<run>/transcript.jsonl (the harness's layout); a run without one
+  shows "n/a".
 
 Medians and ranges are over the passed runs, as the entries since r77 give them (`--all-runs`
 takes every run); a failed run counts under correct. Output is sorted and deterministic.
@@ -22,6 +37,8 @@ import argparse
 import collections
 import json
 import math
+import os
+import re
 import statistics
 import sys
 
@@ -86,18 +103,96 @@ def new_input(r: dict) -> int | None:
     return r["tokens_cache_write"] + r["tokens_in_fresh"]
 
 
+RUNS_DIR: str | None = None  # `--runs`: where the transcripts are
+
+# A shell line's prefixes that say nothing about what runs: `cd DIR &&`, `cd DIR ;`, `(`, VAR=value, env.
+_PREFIX = re.compile(r"""^\s*(?:\(\s*|(?:cd|pushd)\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;|\|\|)\s*|env\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)""")
+
+
+def shell_command(cmd: str) -> str:
+    """The shell line without its leading cd, subshell paren, environment assignments and env."""
+    while True:
+        m = _PREFIX.match(cmd)
+        if not m:
+            return cmd.strip()
+        cmd = cmd[m.end():]
+
+
+def label(name: str, inp: dict) -> str:
+    """The label `sequence` gives a call, with the shell line's real command after its prefixes."""
+    if name == "Bash":
+        return "Bash:" + (shell_command(str(inp.get("command", ""))).split() or ["?"])[0][:20]
+    return name
+
+
+# What a request may hold and still cost a read-only turn (no write, no build, no test, no jk).
+_WRITE = re.compile(r"sed\s+-i|perl\s+-[a-z]*i|>\s*[^&/ ]|\btee\b|cat\s*>|xargs\s+sed|(^|[;&|(]\s*)(python3?|mv|cp|npm|npx|mvn|go|gofmt|jk|node|tsc)\s")
+
+
+def read_only(name: str, inp: dict) -> bool:
+    if name in ("Read", "Grep", "Glob"):
+        return True
+    if name == "Bash":
+        c = re.sub(r"2>&1|2>/dev/null|>/dev/null", "", str(inp.get("command", "")))
+        return not _WRITE.search(c)
+    return False
+
+
+def requests(path: str) -> list[list[tuple[str, dict]]] | None:
+    """The tool calls of a transcript, grouped by request (assistant message id), in order."""
+    try:
+        f = open(path)
+    except OSError:
+        return None
+    reqs: dict = {}
+    with f:
+        for line in f:
+            e = json.loads(line).get("ev") or {}
+            if e.get("type") != "assistant":
+                continue
+            mid = e["message"]["id"]
+            for c in e["message"].get("content", []):
+                if c.get("type") == "tool_use":
+                    reqs.setdefault(mid, []).append((c["name"].split("__")[-1], c.get("input") or {}))
+    return list(reqs.values())
+
+
+def transcript(r: dict) -> list[list[tuple[str, dict]]] | None:
+    if not RUNS_DIR:
+        return None
+    return requests(os.path.join(RUNS_DIR, str(r.get("series")), str(r.get("arm")), f"{r.get('task')}.{r.get('run')}", "transcript.jsonl"))
+
+
 def double_checks(r: dict) -> int:
-    """Built-in reads and searches in the unbroken stretch of `sequence` right after a jk call that
+    """Built-in reads and searches in the unbroken stretch of calls right after a jk call that
     changed code (JK_CHANGES; on the CLI arm any `jk` shell line, whose label does not name the verb,
-    so there it is an upper bound)."""
+    so there it is an upper bound). From the transcript when `--runs` has it, else from `sequence`,
+    where a line starting with `cd` is only `Bash:cd` and is not counted."""
+    tr = transcript(r)
+    seq = [label(n, i) for req in tr for n, i in req] if tr is not None else r.get("sequence") or []
     n, after = 0, False
-    for lb in r.get("sequence") or []:
+    for lb in seq:
         if lb in JK_CHANGES or lb == "Bash:jk":
             after = True
         elif after and lb in READS:
             n += 1
         else:
             after = False
+    return n
+
+
+def read_only_turns(r: dict) -> int | None:
+    """Requests after the first jk call that changed code whose every call only reads or searches;
+    None when the run has no transcript."""
+    tr = transcript(r)
+    if tr is None:
+        return None
+    n, seen = 0, False
+    for calls in tr:
+        if any(nm in JK_CHANGES for nm, _ in calls):
+            seen = True
+        elif seen and all(read_only(nm, i) for nm, i in calls):
+            n += 1
     return n
 
 
@@ -266,8 +361,8 @@ def print_table(g: dict, keys: list, all_runs: bool, even: float) -> None:
 
 
 def print_diag(g: dict, keys: list, all_runs: bool, even: float) -> None:
-    print("| model | cell | series | arm | turns | cache read | new input | output | double-checks (runs with any) | researched |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| model | cell | series | arm | turns | cache read | new input | output | double-checks (runs with any) | read-only turns after a change (runs with any) | researched |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for (model, task), series in keys:
         arms = g[(model, task)][series]
         res = score_cell(arms, all_runs, even)
@@ -282,8 +377,15 @@ def print_diag(g: dict, keys: list, all_runs: bool, even: float) -> None:
             rs = arms[d["arm"]]
             with_any = sum(1 for r in rs if double_checks(r))
             dc = f"{d['dchk_sum']} ({with_any}/{len(rs)})" if d["arm"] != "plain" else "–"
+            tv = [read_only_turns(r) for r in rs]
+            if d["arm"] == "plain":
+                rt = "–"
+            elif any(v is None for v in tv):
+                rt = "n/a"
+            else:
+                rt = f"{sum(tv)} ({sum(1 for v in tv if v)}/{len(rs)})"
             print(f"| {model.removeprefix('claude-')} | {task} | {series} | {d['arm']} | " + " | ".join(cols)
-                  + f" | {dc} | {d['researched_sum'] if d['arm'] != 'plain' else '–'} |")
+                  + f" | {dc} | {rt} | {d['researched_sum'] if d['arm'] != 'plain' else '–'} |")
 
 
 def print_shares(g: dict, keys: list, all_runs: bool) -> None:
@@ -385,6 +487,38 @@ def self_test() -> None:
     assert abs(sum(class_costs(r)) - r["cost_usd"]) < 1e-6
     assert abs(uncached(r) - ((10 + 52761 + 16497) * 2 + 1327 * 10) / 1e6) < 1e-12
     assert double_checks(r) == 2 and new_input(r) == 16507
+    # Shell prefixes: the command after cd, subshell, env assignments.
+    for cmd, want in [("grep -rn foo src", "grep"), ("cd /x && grep -rn foo src", "grep"), ("cd /x; ls", "ls"),
+                      ("cd '/a b' && cat f", "cat"), ("(cd /x && grep foo .)", "grep"), ("FOO=1 BAR=\"a b\" rg x", "rg"),
+                      ("env X=1 head f", "head"), ("cd /x && FOO=1 find .", "find"), ("cd /x && go build ./...", "go"),
+                      ("cd /x", "cd")]:
+        got = label("Bash", {"command": cmd})
+        assert got == "Bash:" + want, (cmd, got)
+    assert label("Read", {}) == "Read" and label("mcp__jk__rename", {}) == "mcp__jk__rename"
+    # From a transcript: cd lines count, and a read sent with an edit or a check costs no turn.
+    import tempfile
+    def msg(mid, *calls):
+        return json.dumps({"ev": {"type": "assistant", "message": {"id": mid, "content": [
+            {"type": "tool_use", "name": n, "input": i} for n, i in calls]}}})
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR") or "/var/tmp") as d:
+        rd = os.path.join(d, "s", "jk-full", "t.1")
+        os.makedirs(rd)
+        lines = [msg("a", ("mcp__jk__usages", {}), ("Read", {})),
+                 msg("b", ("mcp__jk__signature", {})),
+                 msg("c", ("Bash", {"command": "cd /x && grep -rn foo src"})),       # read-only turn, a double-check
+                 msg("d", ("Read", {}), ("Edit", {})),                                 # mixed: no turn, ends the stretch
+                 msg("e", ("Bash", {"command": "(cd /x ; ls)"}), ("Grep", {})),      # read-only turn
+                 msg("f", ("Bash", {"command": "cd /x && go test ./..."}), ("Read", {})),  # a check: no turn
+                 msg("g", ("Bash", {"command": "cd /x && sed -i s/a/b/ f"}))]       # a write: no turn
+        open(os.path.join(rd, "transcript.jsonl"), "w").write("\n".join(lines) + "\n")
+        global RUNS_DIR
+        RUNS_DIR = d
+        row = {"series": "s", "arm": "jk-full", "task": "t", "run": 1, "sequence": ["usages", "Read", "signature", "Bash:cd"]}
+        assert read_only_turns(row) == 2, read_only_turns(row)
+        assert double_checks(row) == 2, double_checks(row)    # c's grep and d's Read; the Edit ends the stretch
+        assert read_only_turns({**row, "run": 2}) is None
+        RUNS_DIR = None
+        assert double_checks(row) == 0        # from `sequence`: Bash:cd is not told
     print("self-test: ok")
 
 
@@ -396,8 +530,11 @@ def main() -> None:
     ap.add_argument("--shares", action="store_true", help="cost by token class")
     ap.add_argument("--drift", action="store_true", help="medians moving between adjacent series")
     ap.add_argument("--even", type=float, default=EVEN, help=f"the median difference under which a measure is even (default {EVEN})")
+    ap.add_argument("--runs", help="the runs directory: <series>/<arm>/<task>.<run>/transcript.jsonl; counts after a change come from it")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
+    global RUNS_DIR
+    RUNS_DIR = a.runs
     if a.self_test:
         self_test()
         return

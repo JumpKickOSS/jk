@@ -16093,6 +16093,19 @@ is shown beside; turns and tokens are diagnostics. No run was made for this. The
 `score.py` (`--latest`, `--shares`, `--drift`) over those files. A cell is one task on one model;
 each is read at the latest series that has plain and a jk arm.
 
+*Note, 2026-12-21: the double-check count changed (series r82 found two defects). The tables below
+are as first written and are not redone.* A shell line is now read by the command that runs after a
+leading `cd DIR &&` or `cd DIR ;`, a subshell paren and `VAR=value` or `env` prefixes; before, a
+line starting with `cd` was never counted, because the rows keep only the line's first word
+(`Bash:cd`). So the count needs the transcripts: `score.py --runs DIR` reads them, and without it a
+`cd` line is still not counted. `score.py` reports a second figure beside it, the read-only turns
+after a change (requests after the first jk change whose every call only reads or searches; a read
+sent in the same request as an edit or a check costs no turn), also from the transcripts only
+("n/a" without them). Both definitions are in `score.py`'s docstring. On r82's jk-full runs the
+double-check count goes lad-ts500-signature 0/10 → 6/10, lad-java500-signature 1/10 → 3/10,
+ts1-signature 1/5 → 2/5 and lad-go500-move 0/5 → 2/5 (runs with any); lad-cl-signature and
+smoke-rename-field stay 5/5.
+
 **First, where the new rule is harder on jk.**
 - **Uncached, jk's cost lead shrinks in 16 of the 22 jk-full cells, and in six it is gone or
   reversed.** Opus lad-java001-rename: billed -34%, uncached +8%. Opus lad-ts001-rename: -46%, -3%.
