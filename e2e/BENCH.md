@@ -16528,8 +16528,12 @@ What the agents looked for, every counted run read in its transcript:
   (lines 312-336 of MemberUtils.java), then the two Edits that make it return early when `force` is
   false. The task asks for that body change; the answer shows the declaration line but not the body.
   In r81 the same read (a Grep in 4 runs, a Read in 1) went out in the same request as `signature`
-  in all 5 runs, so it cost no turn; in r82 it waited for the answer in 4 of 5, one turn more (5 →
-  6) and 0.005 USD more each. The fifth run (run 2) sent the Grep beside `signature`, as r81 did.
+  in all 5 runs, so it cost no turn; in r82 it waited for the answer in 4 of 5, one request more (3
+  → 4). *Corrected 2026-12-21 (series r83):* the rows' "one turn more (5 → 6)" is not that read.
+  `turns` is tool calls plus one, and the extra call is a second Edit: the 4 runs that Read the
+  whole method saw its Javadoc and added a `@param force` line (output about 0.9k tokens against
+  0.65k), which is most of the 0.005 USD. The fifth run (run 2) sent the Grep beside `signature`, as
+  r81 did.
   Nothing in jk's tool cards or AGENTS.md changed between the two builds, so the move is the
   agent's; why it moved is not known.
 - **smoke-rename-field, 5 of 5:** a case-insensitive `grep owner` (or Grep) over `src` after the
@@ -16581,7 +16585,7 @@ Under the 2026-12-20 definition (correct, wall and billed cost decide; 20% line)
 - **lad-java500-signature: win** (wall -64%, cost -50%), as in r81.
 - **ts1-signature: win** (wall -50%, cost -71%), as in r81.
 - **lad-cl-signature: loss** on cost against plain's filled medians (+68%; r81 +40%), even against
-  plain's two finished runs; jk-full itself got dearer (0.026 → 0.031) for the extra turn above.
+  plain's two finished runs; jk-full itself got dearer (0.026 → 0.031), mostly for the second Edit above.
 
 The ticket's second acceptance item is met on the move, ts1 and java500, not on its three named
 cells: lad-cl-signature has more read turns (0/5 → 4/5) with cost +20% and wall +1.7 s;
@@ -16611,3 +16615,185 @@ in 5 of 10 with cost and wall not worse (-7%, -6%).
 - **The read-only count is a rule over shell text** (`rereads.py`, with the bench's other scripts
   outside the repository): a shell line that writes through an unusual command can be miscounted.
   Every counted request was read by hand.
+
+## Series r83: every changed file named, and what a rename left (2026-12-21)
+
+Why: r82 left read-only turns after a jk change on its three target cells. Branch `tk-answers`
+changes only what the answers say, in two commits over main 94177581: (1) 0b93370c, a rename, move
+or signature past a screenful names every changed file under its directory's count (main sources
+first, tests apart), and `signature` names every call given a stated value, main and tests apart;
+(2) 438ba1fe, a symbol's rename lists every place a file the graph reads still spells the old name,
+with why it stayed (another declaration, an anchor such as a column, text not proven a use; eight
+named, the rest counted). The question: do these answers remove the read-only turns after a
+change, with cost and wall not worse?
+
+Procedure: r82's, changing only the jk build (from **438ba1fe**). Same host, Sonnet
+(claude-sonnet-5-5, effort medium), plain and jk-full interleaved run by run, agent CLI 2.1.353 as in
+r82, fresh jk home on a new base (r82's toolchains, Maven repository, npm, Go and project caches
+copied in; no jk home, runs or results), setup with `--project ladder --javago`, prep and warm on
+the nine measured cells. The Java pack's lib, plugins and describe.json byte-identical to r82's.
+AGENTS.md's jk section and the tool list are r82's sizes (874 and 1,426 bytes; 3,462 bytes). Each
+series started at a 1-minute load below 2 (1.83, 1.72, 0.50, 1.32, 1.99, 1.00). Series and runs per
+arm: `r83-move` (lad-go500-move, 5), `r83-smoke` (smoke-rename-field, 10; r82 ran 5), `r83-sig`
+(lad-ts500-signature and lad-java500-signature, 10), `r83-sig5` (ts1-signature, 5), `r83-cl`
+(lad-cl-signature, 10; r82 ran 5 in `r82-sig5`), `r83-rename` (lad-ts500-rename,
+lad-java500-rename, lad-go500-rename, 5; the harness's rename cells on the 500-file ladders,
+`Inventory.reserve` to `allocate`, never run before, so they have no before). Rows:
+`e2e/agentbench/ts/results/r83-<series>.rows.jsonl`; `r83-cl` is the filled file (plain runs 2, 4,
+5, 7, 8 and 10 were cut by the wait cap after their change graded green and take turns, tokens and
+cost from the transcript, r82's `fillrows.py`; their wall is the cap, 428 s). Transcripts stay under
+the bench's base. Counts after a change are `score.py --runs` over the transcripts, r82 re-scored
+the same way.
+
+What the answers became (bytes, as the agent received them): the go500 move 750 → 4,820; smoke's
+rename 1,645 → 1,997; the ts500 signature 2,254 → 5,742; the java500 signature 3,447 → 7,956.
+ts1-signature's and lad-cl-signature's answers are byte for byte r82's (1,577 to 1,588; 1,773): the
+branch does not change them. The 500-file renames' answers are 3.5 to 3.8 KB, of which the "Still
+spelled reserve (428 places …)" line is 636 (Go) to 1,020 (Java) bytes.
+
+### r83 against plain, Sonnet
+
+`score.py` over the six rows files; median [min-max] of passed runs; percentages are jk-full against
+plain in the same series. New input is cache write plus fresh input; turns are the rows' (tool calls
+plus one).
+
+| cell | arm | passed | wall s | USD billed | USD 1:5 | output | new input | turns | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| lad-go500-move | plain | 5/5 | 20 [13.3-27] | 0.077 [0.050-0.082] | 0.249 | 2.0k | 10.6k | 9 [6-13] | |
+| | jk-full | 5/5 | 3.2 [3.1-3.5] (-84%) | 0.019 [0.019-0.049] (-75%) | 0.043 (-83%) | 0.1k (-93%) | 4.0k (-62%) | 2 [2-2] (-78%) | **win** |
+| smoke-rename-field | plain | 10/10 | 6.8 [5.8-7.8] | 0.022 [0.021-0.025] | 0.073 | 0.8k | 2.9k | 5 [5-6] | |
+| | jk-full | 10/10 | 3.0 [2.4-4.3] (-57%) | 0.014 [0.014-0.018] (-35%) | 0.041 (-43%) | 0.2k (-75%) | 2.7k (-7%) | 2 [2-3] (-60%) | **win** |
+| lad-ts500-signature | plain | 9/10 | 38 [24-45] | 0.089 [0.075-0.097] | 0.225 | 3.2k | 11.2k | 8 [7-11] | |
+| | jk-full | 8/10 | 15.9 [10.8-46] (-58%) | 0.071 [0.048-0.123] (-20%) | 0.203 (-10%) | 1.4k (-55%) | 11.8k (+5%) | 7.5 [5-16] (-6%) | **even** |
+| lad-java500-signature | plain | 10/10 | 43 [32-57] | 0.118 [0.086-0.166] | 0.336 | 4.4k | 16.3k | 10.5 [8-13] | |
+| | jk-full | 10/10 | 13.8 [9.9-30] (-68%) | 0.070 [0.043-0.104] (-40%) | 0.172 (-49%) | 1.3k (-70%) | 12.8k (-21%) | 7.5 [6-14] (-29%) | **win** |
+| ts1-signature | plain | 5/5 | 22 [18.2-30] | 0.051 [0.042-0.062] | 0.146 | 1.9k | 6.9k | 6 [4-8] | |
+| | jk-full | 5/5 | 14.9 [10.4-22] (-33%) | 0.028 [0.018-0.034] (-45%) | 0.112 (-23%) | 0.7k (-65%) | 4.1k (-40%) | 5 [3-7] (-17%) | **win** |
+| lad-cl-signature | plain | 10/10 f6 | 428 [192-430] | 0.020 [0.018-0.036] | 0.069 | 0.1k | 4.0k | 4 [4-6] | |
+| | jk-full | 10/10 | 7.6 [6.0-108] (-98%) | 0.028 [0.024-0.050] (+44%) | 0.091 (+31%) | 0.7k | 4.5k (+12%) | 5 [5-7] (+25%) | **loss** |
+| lad-go500-rename | plain | 5/5 | 9.6 [8.8-12.4] | 0.062 [0.060-0.088] | 0.163 | 1.0k | 11.5k | 5 [5-7] | |
+| | jk-full | 5/5 | 5.1 [3.3-5.1] (-47%) | 0.019 [0.017-0.020] (-70%) | 0.065 (-60%) | 0.2k (-77%) | 3.5k (-70%) | 3 [2-4] (-40%) | **win** |
+| lad-java500-rename | plain | 5/5 | 18.8 [13.6-20] | 0.059 [0.042-0.105] | 0.174 | 1.5k | 9.7k | 7 [6-7] | |
+| | jk-full | 5/5 | 2.6 [2.5-5.2] (-86%) | 0.018 [0.018-0.018] (-69%) | 0.043 (-75%) | 0.1k (-90%) | 3.8k (-61%) | 2 [2-2] (-71%) | **win** |
+| lad-ts500-rename | plain | 5/5 | 14.2 [12.3-15.5] | 0.039 [0.034-0.049] | 0.128 | 1.3k | 5.1k | 6 [5-7] | |
+| | jk-full | 5/5 | 2.8 [2.8-3.4] (-80%) | 0.017 [0.017-0.017] (-56%) | 0.042 (-67%) | 0.1k (-89%) | 3.5k (-33%) | 2 [2-2] (-67%) | **win** |
+
+lad-cl-signature, finished runs only: plain 4 runs, 234 s, 0.035 USD; jk-full 10 runs, 7.6 s, 0.028
+USD (-19%, even). The rule calls the cell a loss on plain's six filled rows, as in r81 and r82.
+Failed runs: plain ts500 run 3, jk-full ts500 runs 6 and 7 (all three: the hidden test calls a
+method with the wrong number of arguments); below.
+
+### r82 to r83, jk-full, per cell
+
+Medians over passed runs, r82 → r83. Calls and requests are counted from the transcripts (a request
+is one assistant message, whatever number of calls; the final answer is one). Read-only turns:
+requests after the first jk change whose every call only reads or searches (runs with any).
+
+| cell | passed | calls | requests | new input | output | USD | wall s | double-checks | read-only turns |
+|---|---|---|---|---|---|---|---|---|---|
+| lad-go500-move | 5/5 → 5/5 | 1 → 1 | 2 → 2 | 2.6k → 4.0k | 0.24k → 0.15k | 0.016 → 0.019 (+20%) | 4.6 → 3.2 (-30%) | 2/5 → 0/5 | 2/5 → 0/5 |
+| smoke-rename-field | 5/5 → 10/10 | 2 → 1 | 3 → 2 | 2.9k → 2.7k | 0.27k → 0.19k | 0.017 → 0.014 (-17%) | 4.2 → 3.0 (-29%) | 5/5 → 3/10 | 5/5 → 3/10 |
+| lad-ts500-signature | 10/10 → 8/10 | 5.5 → 6.5 | 5 → 6 | 9.5k → 11.8k | 1.26k → 1.45k | 0.056 → 0.071 (+28%) | 14.2 → 15.9 (+12%) | 6/10 → 7/10 | 5/10 → 8/10 |
+| lad-java500-signature | 10/10 → 10/10 | 7.5 → 6.5 | 5 → 5 | 10.2k → 12.8k | 1.47k → 1.33k | 0.061 → 0.070 (+15%) | 15.4 → 13.8 (-10%) | 3/10 → 4/10 | 0/10 → 3/10 |
+| ts1-signature | 5/5 → 5/5 | 2 → 4 | 3 → 5 | 3.1k → 4.1k | 0.34k → 0.66k | 0.018 → 0.028 (+50%) | 13.0 → 14.9 (+15%) | 2/5 → 4/5 | 1/5 → 4/5 |
+| lad-cl-signature | 5/5 → 10/10 | 5 → 4 | 4 → 4 | 4.5k → 4.5k | 0.90k → 0.66k | 0.031 → 0.028 (-8%) | 8.6 → 7.6 (-12%) | 5/5 → 8/10 | 4/5 → 2/10 |
+| 500-file renames (3 cells) | none → 15/15 | – → 1-2 | – → 2-3 | – | – | – | – | – → 0/15 | – → 0/15 |
+
+Plain over the same step, for the drift: USD move 0.086 → 0.077, smoke 0.023 → 0.022, ts500 0.078 →
+0.089 (+14%), java500 0.122 → 0.118, ts1 0.064 → 0.051 (-21%), lad-cl finished runs 0.033 →
+0.035; wall ts500 29 → 38 s (+28%), ts1 26 → 22 s, the others within 17%.
+
+### The reads after a change, each one read in its transcript
+
+- **smoke-rename-field, 3 of 10** (r82 5 of 5, p = 0.019 one-sided): the answer now ends "Still
+  spelled owner (7 places …): Statement.java:7,8 (another declaration, a local of
+  Statement.line(Account,Ledger)); schema.sql:2 (anchor column:accounts.owner); statement.html:1,2
+  (text, not proven a use of it)". 7 of 10 runs answered DONE right after it (2 requests). Runs 2, 3
+  and 9 printed `Statement.java` (run 2 also grepped `owner` outside it) to see the local the answer
+  names, and stopped. The answer had already given line 7's text and why it stayed; the agents read
+  line 8 and the file around it. The grep for the column and the template key, every r82 run's
+  read, is gone.
+- **lad-ts500-signature, 8 of 10** (7 of the 8 passed runs; r82 5 of 10): runs 1, 2, 3, 4 and 9
+  grepped the tests for `"auto"` before (or, run 3, after) the `sed` that makes it `"test"`; run 5
+  printed BackorderPolicy.ts (a main call given `"auto"`, the first the answer lists) and grepped
+  the `reserve(` calls not passing `reason`. The answer now names every one of the 30 test calls
+  given `"auto"` by file and line, and the main ones apart: every grep returned what the answer
+  already held, with the line's text. Naming every call did not remove the grep; the agents look at
+  the lines before a global `sed`. Runs 6, 7 and 10 are a new pattern (below).
+- **lad-java500-signature, 3 of 10** (r82 0 of 10): run 7 grepped the tests for `"auto"` after its
+  build, run 5 printed BackorderPolicy.java with the main calls not passing `reason`, run 3 grepped
+  for `"test"` after its `sed` to confirm it. All three were in the answer (the 20 main calls given
+  `"auto"` are named, with "the calls in 20 more functions that could take it pass what was
+  stated").
+- **ts1-signature, 4 of 5** (r82 1 of 5): the agents kept `buildOptions` as it was (`"2"`) and then
+  read `buildAlias`'s declaration to make it optional by hand (runs 1, 4, 5; run 3 had made it
+  optional through `signature` and still read the file). Three runs began with a refused call that
+  named a new parameter `driver`. The answers are r82's byte for byte, so this is the agents' choice
+  of first call, not the branch.
+- **lad-cl-signature, 2 of 10** (r82 4 of 5): 8 runs sent the Grep or Read of
+  `setAccessibleWorkaround` beside `signature`; runs 4 and 8 read after it. The answer is r82's byte
+  for byte and the split happens at request 1, before any answer: chance, as the ticket's base rate
+  (26 of 50) says. The rows' turns fell 6 → 5 because one run in 10 added a second Edit for the
+  Javadoc `@param` (r82 4 of 5).
+- **lad-go500-move, 0 of 5** (r82 2 of 5): every run answered DONE after the move (2 requests).
+- **500-file renames, 0 of 15:** the "Still spelled reserve (428 places)" line drew no read; 3 of 5
+  Go runs ran `build` (tests, vet) after the rename, a check, not a read.
+
+**jk-full lad-ts500-signature runs 6, 7 and 10** called `signature` with `propagate` 20, 10 and 5,
+where every earlier run on this host (r81 and r82, 20 runs) gave `true` or 1; the prompt asks for the
+direct callers only. The change threaded `reason` through 95 functions, and the agents unwound it by
+hand with `sed`: runs 6 and 7 left it on methods in files that also hold a direct caller, and the
+hidden test fails to compile (TS2554); run 10 passed after 16 turns and 0.123 USD. The depth was
+chosen before any answer the branch changed (the calls before it were `usages`, a verb the branch
+does not touch, and a Read), so the two failures are not the branch's doing; they are the cell's
+correctness this series, and r82 had none.
+
+Against the question: **the read-only turns fell where the rename answer changed (smoke 5/5 →
+3/10) and on the move (2/5 → 0/5); they did not fall where `signature` now names every call (ts500
+5/10 → 8/10, java500 0/10 → 3/10).** The longer answers cost on every wide change whether a read
+follows or not: on the move's 2-request runs 0.012 → 0.019 USD (+55%, about 1.9k more tokens
+written to the cache), java500 +15% and ts500 +28% at the median.
+
+### Verdicts
+
+Under the 2026-12-20 definition (correct, wall and billed cost decide; 20% line), against plain:
+- **lad-go500-move: win**, as in r82.
+- **smoke-rename-field: win** (wall -57%, cost -35%; r82 -36%, -23%).
+- **lad-ts500-signature: even** (wall -58%, cost -20% at the line; r82 a win at -28%), with 8/10
+  passed against plain's 9/10.
+- **lad-java500-signature: win** (wall -68%, cost -40%; r82 -50%).
+- **ts1-signature: win** (wall -33%, cost -45%), unchanged answers.
+- **lad-cl-signature: loss** on plain's filled rows (+44%), even against plain's finished runs
+  (-19%); unchanged answer.
+- **The three 500-file renames: win** (wall -47% to -86%, cost -56% to -70%), no before.
+
+What the branch did, r82 → r83 for jk-full: smoke is better on every measure (requests 3 → 2, cost
+-17%, wall -29%, output -27%); the move is faster (-30%) and dearer (+20%, the answer); the two
+500-file signature cells are dearer (+15%, +28%) with more read-only turns, not fewer; ts1 and
+lad-cl moved by chance with unchanged answers.
+
+### What the data cannot say
+
+- **Small n and drift.** 5 or 10 runs an arm. Plain moved by up to 21% in cost and 28% in wall
+  between r82 and r83 with the same prompts (ts1 -21%, ts500 +14% and +28%), so a change under about
+  20% in one cell is inside the day's spread: the move's +20% cost, java500's +15% cost and -10%
+  wall, ts500's +12% wall, lad-cl's -8% and every ts1 change. The cost added by the longer answers
+  is not noise in its mechanism, though: the answer's bytes are the same in every run and are
+  written to the cache once and read on every later request.
+- **ts500's +28%** mixes the answer's size with runs 6 to 10's `propagate` choices; plain rose 14%
+  in the same series. The read-only count rose 5/10 → 8/10 (p = 0.18): not a finding that the
+  answer causes reads, only that it did not remove them.
+- **smoke's 3/10** against 5/5 (p = 0.019) is the one count that moved beyond chance, and only that
+  cell's rename answer changed in that way.
+- **The 500-file renames have no before**, so what the "Still spelled" line costs on them is not
+  measured (0.6 to 1.0 KB of a 3.5 to 3.8 KB answer, written once per run).
+- **The two commits were measured together.** smoke's rename answer is only the second commit's (3
+  files, under a screenful); the move and signature answers only the first's. Cherry-picking the
+  second commit alone onto main applies without conflict (`git merge-tree`); it was not built or
+  run alone.
+- **Load.** 13 of 130 runs started above load 3 (the move 4, lad-cl 4, the renames 5; at most 9.4),
+  both arms alike; the signature and smoke series stayed below 3.
+- **Warm jk arms.** jk-full replays from one home's action cache after a cell's first run; on
+  commons-lang runs 1 and 7 built and tested (104 and 108 s).
+- **The read-only count is a rule over shell text** (`score.py`'s, and `rereads.py` beside the
+  bench): every counted request above was read by hand.
