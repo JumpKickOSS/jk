@@ -158,7 +158,18 @@ only in a declaration that uses the renamed one. A declaration's own doc comment
 its name (`// Total is …`) is edited with it. With nothing left the answer says no string or comment
 writes the name as a use ("Nothing is left in code" when prose is left), and names only what it
 did not search. Not read: a message key (`#{…}`),
-a page's script, a SQL column (its own anchor), a configuration file's keys.
+a page's script, a SQL column (its own anchor), a configuration file's keys. What still writes
+the old name as a word, its first letter in either case, in any file the graph reads, the
+answer lists after it ("Still spelled owner (7 places, …)"), each place with why it stayed:
+another declaration (a local, by the function it is in), an anchor of that name (a column), or
+text not proven a use of it; past 8 entries (a file's lines for one reason), the rest are
+counted.
+
+A kept change's answer lists the lines it changed as they now read while they fit in 2,000
+bytes, then each file with its lines' numbers; past that, every file with how many of its lines
+changed, by directory, main sources and tests apart, and a record file holds every changed line.
+A stated value's calls (`signature`'s `x <- "auto"`) are named file by file, main sources and
+tests apart.
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename

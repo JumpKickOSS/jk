@@ -144,7 +144,34 @@ func (e *Engine) rename(ctx context.Context, r tools.RefactorRequest) (string, e
 		after = a.Graph
 	}
 	work := slices.DeleteFunc(slices.Clone(left), isProse)
-	return out.render(p.summaryLines(out.edited), work, start, notDone(work, callform.Of(ctx), p.unsearched()), renameDone(after, p)), nil
+	lo := p.leftoverLine(after, root, left)
+	nd := notDone(work, callform.Of(ctx), p.unsearched())
+	if nd != "" && lo != "" {
+		nd += "\n" + lo
+	}
+	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, lo)), nil
+}
+
+// leftoverLine is the line naming the places the files g reads (after the rename) still write a
+// renamed name, but for the candidates left (listed apart by id): "" where the rename read no
+// text for the name (a local's: its name elsewhere is no use of it), or with no graph.
+func (p *Plan) leftoverLine(g *graph.Graph, root string, left []Candidate) string {
+	if g == nil || !p.strs {
+		return ""
+	}
+	var names []string
+	ids := map[string]bool{}
+	for _, rn := range p.Renames {
+		ids[rn.Old], ids[rn.New] = true, true
+		if rn.Name != rn.To && rn.Kind != graph.KindConstructor && !slices.Contains(names, rn.Name) {
+			names = append(names, rn.Name)
+		}
+	}
+	skip := map[pathLine]bool{}
+	for _, c := range left {
+		skip[pathLine{c.Path, c.Span.Start.Line}] = true
+	}
+	return leftoverLine(p.Address, leftovers(g, root, names, ids, skip))
 }
 
 // unsearched is what a symbol's rename did not read, after its closing line: what no rename reads,
@@ -180,12 +207,13 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 }
 
 // renameDone is the closing line of a rename that left nothing to apply: what its proof showed
-// (every proof of a symbol's rename reads the compiler's references after it), the declarations g
-// (the graph after the edits; nil: not said) holds that keep the old name, which an agent
-// searching the text finds next, and what was not searched. A parameter or local of the old name
-// is not counted: the ones a field's rename weighed are said where it weighed them ("Left as they
-// are", summaryLines), and any other is a body's own name, not this declaration's.
-func renameDone(g *graph.Graph, p *Plan) string {
+// (every proof of a symbol's rename reads the compiler's references after it), the places the
+// files still write the old name (lo, leftoverLine) where the rename read text for it, else the
+// declarations g (the graph after the edits; nil: not said) holds that keep the old name, which an
+// agent searching the text finds next, and what was not searched. A parameter or local of the old
+// name is not counted: the ones a field's rename weighed are said where it weighed them ("Left as
+// they are", summaryLines), and any other is a body's own name, not this declaration's.
+func renameDone(g *graph.Graph, p *Plan, lo string) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
 	prose := slices.ContainsFunc(p.Candidates, isProse)
@@ -198,7 +226,10 @@ func renameDone(g *graph.Graph, p *Plan) string {
 	case p.strs:
 		none += ", and no string writes it as one"
 	}
-	if g == nil {
+	if lo != "" {
+		return none + ". " + lo + p.unsearched()
+	}
+	if g == nil || p.strs {
 		return none + "." + p.unsearched()
 	}
 	renamed := map[string]bool{}

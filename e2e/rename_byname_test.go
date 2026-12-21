@@ -68,7 +68,13 @@ func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
 		"Left as they are: owner in Statement.line(Account,Ledger) (named like it, outside Account).",
 		`src/main/resources/templates/statement.html:1  <p th:text="${account.holder}">owner</p>`,
 		"Edited by name only (1): src/main/resources/templates/statement.html:1 (inferred template); each in a template read off a value named for its type.",
-		"Checked by JumpKick:") || strings.Contains(r.stdout, "Not done") {
+		"Checked by JumpKick:",
+		// What a grep for owner, either case, finds after it is in the answer, each with why it
+		// stayed (the task keeps the column; agents grepped for it, r82).
+		"Still spelled owner (7 places, first letter in either case), none a use of Account.owner: "+
+			"src/main/java/com/acme/ledger/Statement.java:7,8 (another declaration, a local of Statement.line(Account,Ledger)); "+
+			"src/main/resources/db/schema.sql:2 (anchor column:accounts.owner); "+
+			"src/main/resources/templates/statement.html:1,2 (text, not proven a use of it).") || strings.Contains(r.stdout, "Not done") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
 	// The template's line is listed once, as it now reads: listed again with the old text, the
@@ -247,7 +253,11 @@ func TestGoRenameListsAString(t *testing.T) {
 
 	r = e.jk(dir, "code", "rename", "Warehouse", "Depot")
 	t.Logf("rename with nothing left (%d bytes):\n%s", len(r.stdout), r.stdout)
-	if r.code != 0 || !strings.Contains(r.stdout, "\nNothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. Not searched: names built at run time, files jk does not read.") {
+	// What still spells the old name, either case, is said with why: the comment's word for the
+	// type ("the warehouse's inventory") is text, not a use of it.
+	if r.code != 0 || !containsInOrder(r.stdout, "\nNothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. ",
+		"Still spelled Warehouse (1 place, first letter in either case), none a use of Warehouse: shop.go:", " (text, not proven a use of it).",
+		" Not searched: names built at run time, files jk does not read.") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
 }

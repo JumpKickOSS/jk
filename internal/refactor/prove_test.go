@@ -145,10 +145,12 @@ func TestRenameDone(t *testing.T) {
 	}{
 		{"none left", g(), searched, none + "." + unsearched},
 		{"no graph", nil, searched, none + "." + unsearched},
-		{"one other", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}), searched,
-			none + "; 1 other declaration named read keeps it (src/b.ts)." + unsearched},
-		{"three others in three files", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}), searched,
+		{"one other, no text read", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}), &Plan{Renames: rs},
+			"Nothing is left: the compiler finds no use of the old name; 1 other declaration named read keeps it (src/b.ts)."},
+		{"three others in three files, no text read", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}), &Plan{Renames: rs},
 			"; 3 other declarations named read keep it (src/b.ts, src/c.ts, …)."},
+		{"text read: the places still writing it say the other declarations", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}), searched,
+			none + ". Still spelled read (1 place, …)." + unsearched},
 		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), searched, none + "." + unsearched},
 		{"a parameter of the old name is not another declaration", gk(graph.KindParameter, [2]string{"src/b.ts", "lang . . . src/b#B#set().(read)"}), searched, none + "." + unsearched},
 		{"a function: strings read, comments not", g(), &Plan{Renames: rs, strs: true},
@@ -159,7 +161,11 @@ func TestRenameDone(t *testing.T) {
 			none + ". Not searched: names built at run time, strings in 3 files jk does not parse (a.kt, b.kt, …), files jk does not read."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := renameDone(c.g, c.p); !strings.Contains(got, c.want) {
+			lo := ""
+			if strings.Contains(c.want, "Still spelled") {
+				lo = "Still spelled read (1 place, …)."
+			}
+			if got := renameDone(c.g, c.p, lo); !strings.Contains(got, c.want) {
 				t.Errorf("got  %s\nwant %s", got, c.want)
 			}
 		})

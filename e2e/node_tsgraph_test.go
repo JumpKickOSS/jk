@@ -428,7 +428,9 @@ export const n = new Col().read() + ctx.read();
 		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
 			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ",
-			"Nothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. Not searched: names built at run time, files jk does not read.") {
+			"Nothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. ",
+			"Still spelled owner (2 places, first letter in either case), none a use of Account.owner: src/account.ts:9,10 (another declaration, a parameter of Account.ownedBy",
+			" Not searched: names built at run time, files jk does not read.") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/account.ts", []string{"constructor(holder: string", "    this.holder = holder;", "setOwner(holder: string)", "ownedBy(owner: string)", "this.holder === owner"},
