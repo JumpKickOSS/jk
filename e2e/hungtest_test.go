@@ -153,8 +153,16 @@ func TestHungTestIsCut(t *testing.T) {
 		if jnum(c["boundMs"]) != boundMs || jnum(c["beforeMs"]) != beforeMs {
 			t.Errorf("%s: cut %v, want a %v ms bound from a %v ms wall", what, c, boundMs, wallMs)
 		}
-		if ran := jnum(got.cut["durationMs"]); ran < boundMs-500 || ran > boundMs+1500 {
-			t.Errorf("%s: the hung test ran %v ms, want about the bound", what, ran)
+		// The bound counts from the package's start event, and the case began later: once its
+		// test binary had started and the tests before it had run, most of a second on a slow or
+		// low-priority Windows host. So the package's own wall shows the cut was not early: go
+		// test times the binary from just after it writes that event (its cache lookup comes
+		// between: allowed 250 ms), and the watch cuts on a tick after the bound. The case ran
+		// inside the package, and not much past the bound.
+		pkgMs := jnum(got.containers["[example.com/hung/hang]"]["durationMs"])
+		if ran := jnum(got.cut["durationMs"]); pkgMs < boundMs-250 || ran <= 0 || ran > pkgMs+10 || ran > boundMs+1500 {
+			t.Errorf("%s: the hung test ran %v ms in a package that ran %v ms, want the package at least the %v ms bound and the test about it",
+				what, ran, pkgMs, boundMs)
 		}
 		msg := fmt.Sprint(got.cut["message"])
 		// Where it is blocked comes from the dump a quit signal writes; Windows has no such signal,
