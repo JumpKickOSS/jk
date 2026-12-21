@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The test binary doubles as the cache program: GOCACHEPROG names it with JK_TEST_CACHEPROG_DIR
@@ -123,6 +125,16 @@ func TestRealGoBuildServedFromCAS(t *testing.T) {
 	tmp := t.TempDir()
 	mod := filepath.Join(tmp, "mod")
 	writeTree(t, mod, fixtureFiles)
+	// The go command does not cache a test result whose inputs include a file modified in the
+	// last two seconds (cmd/go's modTimeCutoff): on an idle machine the first test run comes that
+	// soon after the fixture is written, and the second run misses. The fixture is made old.
+	old := time.Now().Add(-time.Hour)
+	_ = filepath.WalkDir(mod, func(p string, _ fs.DirEntry, err error) error {
+		if err == nil {
+			_ = os.Chtimes(p, old, old)
+		}
+		return nil
+	})
 	jkDir := filepath.Join(tmp, "jk")
 	statsFile := filepath.Join(tmp, "stats.jsonl")
 
