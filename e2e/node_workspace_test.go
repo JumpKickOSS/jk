@@ -301,6 +301,14 @@ func TestNodeManagers(t *testing.T) {
 			e := top.sub(t)
 			e.vars = append(e.vars, "PATH="+filepath.Join(seed, filepath.FromSlash(c.bin))+string(os.PathListSeparator)+pathOf(e.vars))
 			dir := nodeMono(t, c.dep, c.pnpmFile)
+			if c.name == "yarn1" {
+				// Yarn 1 (1.22.20 on) walks up from the project to the first package.json with a
+				// packageManager field and refuses to run when it names anything but yarn@0 or
+				// yarn@1: on Windows the test's directory is under the user's home, whose own
+				// package.json may name pnpm. A project of Yarn 1's names it, as a person's would.
+				pj := filepath.Join(dir, "package.json")
+				writeFile(t, pj, strings.Replace(read(t, pj), `"private": true`, `"private": true, "packageManager": "yarn@1.22.22"`, 1))
+			}
 			if c.yarnrc != "" {
 				writeFile(t, filepath.Join(dir, ".yarnrc.yml"), c.yarnrc)
 				writeFile(t, filepath.Join(dir, "yarn.lock"), "")
