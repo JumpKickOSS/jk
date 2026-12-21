@@ -256,6 +256,9 @@ func toolchainErr(err error) error {
 			return rpc.Errorf(rpc.CodeInvalidParams, "%v", err)
 		}
 	}
+	if errors.Is(err, toolchain.ErrInUse) {
+		return rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
+	}
 	return err
 }
 
@@ -287,6 +290,9 @@ func (p *Pipeline) toolchainUninstall(ctx context.Context, in protocol.Toolchain
 		return res, rpc.Errorf(rpc.CodeInvalidParams, "no %s install in jk's store matches %q (only installs jk made are removed)", in.Kind, in.Request)
 	}
 	for _, m := range ms {
+		// An uninstall asked of this daemon may take an install its own jobs used: its hold goes
+		// first. Another running jk's hold refuses it (toolchain.ErrInUse).
+		p.letGo(m.Root)
 		if err := p.tools.Uninstall(ctx, m.Kind, m.Identity); err != nil {
 			return res, toolchainErr(err)
 		}

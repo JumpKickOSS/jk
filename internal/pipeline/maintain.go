@@ -261,10 +261,14 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 		},
 	}
 	pol.Holders = nil
+	// What the holders listed, for the sweep after a graph's eviction (below): their entries'
+	// blobs stay, and nothing is listed, trimmed or counted twice.
+	var goHeld, pkgHeld []action.HeldEntry
 	if managed["cache/go"] {
 		pol.Holders = append(pol.Holders, action.Holder{Name: TierGo, Entries: func(ctx context.Context) ([]action.HeldEntry, error) {
 			es, n, err := p.goEntries(ctx, pol.DryRun)
 			rep.GoTrimmed += n
+			goHeld = es
 			return es, err
 		}})
 	}
@@ -273,6 +277,7 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 			es, n, b, err := p.packageEntries(ctx, pol.DryRun)
 			rep.Packages += n
 			freed += b
+			pkgHeld = es
 			return es, err
 		}})
 	}
@@ -304,9 +309,17 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 			}
 			if t.Name == TierGraph && t.Entries > 0 {
 				// The graphs that went dropped their marks on fragments only they named: a sweep
-				// of the store deletes those no other user (an action record) names.
+				// of the store deletes those no other user (an action record) names. It is a
+				// second walk of the store: the graphs' tier comes after the store's by the limit's
+				// order, so their marks cannot go before the first. The sweep runs no window and
+				// takes nothing for the target; the holders' entries are those the first walk
+				// listed; the grace holds as in every pass.
 				sweep := pol
-				sweep.Target = 0
+				sweep.Target, sweep.ActionWindow, sweep.MemoWindow, sweep.MemoMaxEntries, sweep.Heavy = 0, 0, 0, 0, nil
+				sweep.Holders = []action.Holder{
+					{Name: TierGo, Entries: func(context.Context) ([]action.HeldEntry, error) { return goHeld, nil }},
+					{Name: TierPackages, Entries: func(context.Context) ([]action.HeldEntry, error) { return pkgHeld, nil }},
+				}
 				if r, err := p.cache.Prune(ctx, sweep); err == nil {
 					b := r.FreedBytes + r.SweptBytes
 					t.Bytes += b
@@ -402,9 +415,12 @@ func (p *Pipeline) outerTiers(managed map[string]bool) []outerTier {
 			if freed >= need || ctx.Err() != nil {
 				break
 			}
-			// Never one used within the grace. One a running jkd holds (this one's jobs and pack
-			// hosts among them: useToolchain) Evict refuses.
-			if now.Sub(m.LastUsed) < grace {
+			// Never one used within the grace: its use stamp is written at most once in
+			// UseStampEvery, so a stamp that old may stand for a use a moment ago (a shell's
+			// activation, which holds nothing). Such a toolchain is never taken for size; what it
+			// keeps over the limit the pass says (Unmet). One a running jkd holds (this one's jobs
+			// and pack hosts among them: useToolchain) Evict refuses.
+			if now.Sub(m.LastUsed) < toolchain.UseStampEvery+grace {
 				continue
 			}
 			if p.tools.Evict(m) {
@@ -418,45 +434,86 @@ func (p *Pipeline) outerTiers(managed map[string]bool) []outerTier {
 	return tiers
 }
 
-// setHomeLocked records the home a toolchain token or a host key resolves to, and holds it
-// (useToolchain). The caller holds p.mu. Every path that hands a toolchain's home to a job, a
-// binding or a pack host goes through it, or through useToolchain.
-func (p *Pipeline) setHomeLocked(key, home string) {
-	p.homes[key] = home
-	p.useToolchain(home)
+// The hold invariant: no path hands a store toolchain's home on (to a job, a binding's caller, a
+// pack host) before useToolchain has returned nil for it in this daemon. A resolved home is
+// recorded (p.homes, p.bindings) under p.mu; the hold is taken after p.mu is let go, since it may
+// wait for another jk's removal (toolchain.Hold, up to two seconds); and every path that returns
+// a home, a recorded one included, goes through handOut first. A reader that finds a home another
+// goroutine recorded and is still holding waits on holdMu for that hold's answer, so it never
+// returns the home before the hold is known good.
+
+// handOut holds the install at home (useToolchain) before a caller hands the home on. When the
+// install is gone (another jk removed it after it was resolved), every memo of the home is
+// dropped, so the toolchain is resolved anew and installed again by the normal path, and the
+// error says so.
+func (p *Pipeline) handOut(home string) error {
+	err := p.useToolchain(home)
+	if err == nil {
+		return nil
+	}
+	p.forgetHome(home)
+	return fmt.Errorf("the toolchain at %s was removed from jk's store after it was chosen (another jk's cache pass); it is chosen again at the next use: %w", home, err)
 }
 
-// useToolchain holds the store install at home (none for a discovered toolchain) for this
-// daemon's life: its use is stamped (at most once a day) and a shared lock on its hold file keeps
+// useToolchain holds the store install at home for this daemon's life (none for a discovered
+// toolchain): its use is stamped (at most once a day) and a shared lock on its hold file keeps
 // every jkd on this home, this one included, from removing it while this one runs. The first
-// call for an install pays the stamp and the lock; the next pay a map lookup.
-func (p *Pipeline) useToolchain(home string) {
+// call for an install pays the stamp and the lock; the next pay a map lookup. It fails, holding
+// nothing, only when the install is gone (toolchain.ErrInstallGone). A hold another jk's removal
+// keeps from being taken in time (toolchain.ErrHoldBusy) is not remembered: the install was there,
+// and the next use tries again.
+func (p *Pipeline) useToolchain(home string) error {
 	if home == "" || p.tools == nil {
-		return
+		return nil
 	}
 	home = filepath.Clean(home)
 	p.holdMu.Lock()
 	defer p.holdMu.Unlock()
 	if _, seen := p.holds[home]; seen {
-		return
+		return nil
 	}
 	if p.holds == nil {
 		p.holds = map[string]func(){}
 	}
-	inst, ok := p.tools.InstallAt(home)
-	if !ok {
-		p.holds[home] = func() {}
-		return
+	inst, err := p.tools.InstallAt(home)
+	if errors.Is(err, toolchain.ErrNotManaged) {
+		p.holds[home] = func() {} // discovered: not jk's to remove
+		return nil
 	}
-	if root := filepath.Clean(inst.Root); root != home {
-		if _, held := p.holds[root]; held {
-			p.holds[home] = func() {} // held through another home of the same install
-			return
-		}
+	if err != nil {
+		return err
+	}
+	root := filepath.Clean(inst.Root)
+	if _, held := p.holds[root]; held && root != home {
+		p.holds[home] = func() {} // held through another home of the same install
+		return nil
+	}
+	release, err := p.tools.Hold(inst)
+	if errors.Is(err, toolchain.ErrInstallGone) {
+		return err
+	}
+	if err != nil {
+		p.log.Info("toolchain not held; held at its next use", "home", home, "err", err)
+		return nil
+	}
+	p.holds[home] = release
+	if root != home {
 		p.holds[root] = func() {}
 	}
-	release, _ := p.tools.Hold(inst)
-	p.holds[home] = release
+	return nil
+}
+
+// letGo releases this daemon's hold on the install rooted at root (an uninstall asked of it).
+func (p *Pipeline) letGo(root string) {
+	root = filepath.Clean(root)
+	p.holdMu.Lock()
+	defer p.holdMu.Unlock()
+	for h, release := range p.holds {
+		if h == root || strings.HasPrefix(h, root+string(filepath.Separator)) {
+			release()
+			delete(p.holds, h)
+		}
+	}
 }
 
 // stampHeld records a use of every install this daemon holds (at most once a day each): a daemon

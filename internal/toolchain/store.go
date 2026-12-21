@@ -208,9 +208,13 @@ func (st *store) touch(kind, id string) {
 	}
 }
 
-// lastUsed is the last recorded use, else the install time.
+// lastUsed is the last recorded use, else the install time. A stamp in the future (a clock set
+// back, another machine's clock on a shared home) is a use now.
 func (st *store) lastUsed(m Marker) time.Time {
 	if fi, err := os.Stat(st.usedPath(m.Kind, m.Identity)); err == nil {
+		if now := st.now(); fi.ModTime().After(now) {
+			return now
+		}
 		return fi.ModTime()
 	}
 	return time.UnixMilli(m.InstalledMs)

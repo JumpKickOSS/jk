@@ -494,7 +494,8 @@ func (s *Service) fetchVerified(ctx context.Context, kind, id string, e Entry, p
 	}
 }
 
-// Uninstall removes a store install. Only trees the store installed are ever deleted.
+// Uninstall removes a store install. Only trees the store installed are ever deleted, and never
+// one another process holds (ErrInUse): a caller that holds the install itself lets go first.
 func (s *Service) Uninstall(ctx context.Context, kind, identity string) error {
 	if !ValidKind(kind) {
 		return fmt.Errorf("toolchain: %q: %w", kind, ErrUnknownKind)
@@ -510,6 +511,12 @@ func (s *Service) Uninstall(ctx context.Context, kind, identity string) error {
 	if s.store.marker(kind, identity) == nil {
 		return fmt.Errorf("toolchain: %s: %w", Token(kind, identity), ErrNotManaged)
 	}
+	// An install another process holds (Hold) stays: its jobs or pack hosts run from it.
+	unclaim, ok := s.store.claimForRemoval(kind, identity)
+	if !ok {
+		return fmt.Errorf("toolchain: %s: %w; it stays until that jk lets go of it (it exits, or its daemon stops)", Token(kind, identity), ErrInUse)
+	}
+	defer unclaim()
 	return s.store.remove(kind, identity)
 }
 

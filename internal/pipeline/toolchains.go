@@ -292,7 +292,7 @@ func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.Too
 	if tried {
 		return protocol.BoundToolchain{}, errStagedUnbound
 	}
-	if ok && dirExists(memo.Home) {
+	if ok && dirExists(memo.Home) && p.handOut(memo.Home) == nil {
 		return memo, nil
 	}
 	bt, err := b.bind(ctx, h, r, nil, true)
@@ -325,7 +325,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	p.mu.Lock()
 	memo, ok := p.bindings[key]
 	p.mu.Unlock()
-	if ok && dirExists(memo.Home) {
+	if ok && dirExists(memo.Home) && p.handOut(memo.Home) == nil {
 		return memo, nil
 	}
 	// The host is started and held before the bind's single flight is taken: other jobs wait on
@@ -339,8 +339,9 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	for {
 		p.mu.Lock()
 		memo, ok := p.bindings[key]
+		ok = ok && dirExists(memo.Home)
 		wait, busy := p.binding[key]
-		if !busy && !(ok && dirExists(memo.Home)) {
+		if !busy && !ok {
 			done := make(chan struct{})
 			p.binding[key] = done
 			defer func() {
@@ -351,8 +352,11 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 			}()
 		}
 		p.mu.Unlock()
-		if ok && dirExists(memo.Home) {
-			return memo, nil
+		if ok {
+			if p.handOut(memo.Home) == nil {
+				return memo, nil
+			}
+			continue // removed since it was bound: forgotten, bound anew
 		}
 		if !busy {
 			break
@@ -372,7 +376,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	if _, known := p.tools.Descriptor(r.Kind); known && p.tools.HintKey(r.Kind, hints) == "" {
 		sel, err := p.tools.Select(ctx, toolchain.Request{Kind: r.Kind, Requirement: r.Request, Offline: true, Pin: pin})
 		if err != nil || sel.Installed == nil {
-			if bt, ok := p.hintedBinding(key); ok {
+			if bt, ok := p.hintedBinding(key); ok && p.handOut(bt.Home) == nil {
 				return bt, nil
 			}
 		}
@@ -388,8 +392,11 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		}
 		p.mu.Lock()
 		p.bindings[key] = bt
-		p.setHomeLocked(bt.Toolchain, bt.Home)
+		p.homes[bt.Toolchain] = bt.Home
 		p.mu.Unlock()
+		if err := p.handOut(bt.Home); err != nil {
+			return protocol.BoundToolchain{}, err
+		}
 		p.keepBinding(ctx, key, hints)
 		return bt, nil
 	}
@@ -442,8 +449,11 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	}
 	p.mu.Lock()
 	p.bindings[key] = bt
-	p.setHomeLocked(bt.Toolchain, bt.Home)
+	p.homes[bt.Toolchain] = bt.Home
 	p.mu.Unlock()
+	if err := p.handOut(bt.Home); err != nil {
+		return protocol.BoundToolchain{}, err
+	}
 	p.keepBinding(ctx, key, hints)
 	return bt, nil
 }
@@ -590,7 +600,7 @@ func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, 
 		}
 	}
 	p.mu.Unlock()
-	if ok {
+	if ok && p.handOut(home) == nil {
 		return home, nil
 	}
 	kind, identity, err := toolchain.ParseToken(token)
@@ -604,14 +614,12 @@ func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, 
 		}
 		return inst.Home, nil
 	}
-	if inst, ok := p.tools.Lookup(kind, identity); ok {
-		p.useToolchain(inst.Home)
+	if inst, ok := p.tools.Lookup(kind, identity); ok && p.handOut(inst.Home) == nil {
 		return inst.Home, nil
 	}
 	if xs, err := p.tools.AvailableFor(ctx, kind, true, jobHints(ctx)); err == nil {
 		for _, x := range xs {
-			if x.Token() == token {
-				p.useToolchain(x.Home)
+			if x.Token() == token && p.handOut(x.Home) == nil {
 				return x.Home, nil
 			}
 		}
@@ -637,8 +645,11 @@ func (p *Pipeline) selectInstalled(ctx context.Context, kind, request string, pi
 		return toolchain.Installed{}, fmt.Errorf("no %s is installed on this machine or in jk's store (%v); a build installs the one it binds, or `jk toolchain install %s`", want, err, strings.TrimSpace(kind+" "+request))
 	}
 	p.mu.Lock()
-	p.setHomeLocked(sel.Installed.Token(), sel.Installed.Home)
+	p.homes[sel.Installed.Token()] = sel.Installed.Home
 	p.mu.Unlock()
+	if err := p.handOut(sel.Installed.Home); err != nil {
+		return toolchain.Installed{}, err
+	}
 	return *sel.Installed, nil
 }
 

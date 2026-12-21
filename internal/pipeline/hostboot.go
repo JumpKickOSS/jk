@@ -117,8 +117,7 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 		return "", err
 	}
 	if sel.Installed != nil {
-		p.useToolchain(sel.Installed.Home)
-		return sel.Installed.Home, nil
+		return sel.Installed.Home, nil // held by its caller (ResolveHost)
 	}
 	e := *sel.Download
 	td, _ := p.tools.Descriptor(kind)
@@ -167,7 +166,6 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 	p.mu.Lock()
 	p.installs++
 	p.mu.Unlock()
-	p.useToolchain(inst.Home)
 	return inst.Home, nil
 }
 

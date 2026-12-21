@@ -807,8 +807,11 @@ func TestAToolchainInUseIsNotAgedOut(t *testing.T) {
 		{"unused", func(*Pipeline, string) {}, false},
 		{"bound to a job or a host (the binder, the pack's own select, a host's runtime)", func(p *Pipeline, home string) {
 			p.mu.Lock()
-			p.setHomeLocked("toolchain:rt:1.0.0", home)
+			p.homes["toolchain:rt:1.0.0"] = home
 			p.mu.Unlock()
+			if err := p.handOut(home); err != nil {
+				t.Fatal(err)
+			}
 		}, true},
 		{"a token resolved to the store", func(p *Pipeline, home string) {
 			if got, err := p.resolveToolchain(context.Background(), "toolchain:rt:1.0.0"); err != nil || got != home {
@@ -945,5 +948,239 @@ func TestAPackageInUseIsNotTaken(t *testing.T) {
 	}
 	if _, err := os.Stat(unused); err == nil {
 		t.Error("an unused package stayed over the limit")
+	}
+}
+
+// A hold another jk's removal kept from being taken (its claim outlasted the wait) is not
+// remembered as held: the next use takes it, and from then on no other jkd removes the install.
+func TestAHoldNotTakenIsTakenAtTheNextUse(t *testing.T) {
+	f := newLimitFixture(t, 1)
+	old := time.Now().Add(-90 * 24 * time.Hour)
+	home := f.toolchainInstall("1.0.0", 1000, old)
+	a := f.second(t)
+	inst, err := a.tools.InstallAt(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unclaim, ok := f.p.tools.Claim(inst) // another jk's removal, deciding
+	if !ok {
+		t.Fatal("no claim")
+	}
+	if err := a.useToolchain(home); err != nil {
+		t.Fatalf("an install still there: %v", err)
+	}
+	unclaim()
+	if err := a.useToolchain(home); err != nil {
+		t.Fatal(err)
+	}
+	f.age(home+".used", old)
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); err != nil {
+		t.Fatal("the toolchain a daemon uses was removed: its first hold failed and the second was never taken")
+	}
+}
+
+// A home a daemon remembers whose install another jk removed is not handed out: the memo goes,
+// the resolve says what happened, and once the toolchain is installed again it resolves to it,
+// held.
+func TestAGoneInstallIsResolvedAnew(t *testing.T) {
+	f := newLimitFixture(t, 0)
+	const token = "toolchain:rt:1.0.0"
+	home := f.toolchainInstall("1.0.0", 1000, time.Now())
+	a := f.second(t)
+	a.mu.Lock()
+	a.homes[token] = home // bound by an earlier job, or read back from the bindings file
+	a.mu.Unlock()
+	if err := os.RemoveAll(home); err != nil { // another jk's removal
+		t.Fatal(err)
+	}
+	if got, err := a.resolveToolchain(context.Background(), token); err == nil {
+		t.Fatalf("resolved to %q, whose install is gone", got)
+	}
+	a.mu.Lock()
+	_, kept := a.homes[token]
+	a.mu.Unlock()
+	if kept {
+		t.Fatal("the gone home is still remembered")
+	}
+	home = f.toolchainInstall("1.0.0", 1000, time.Now()) // installed again
+	if got, err := a.resolveToolchain(context.Background(), token); err != nil || got != home {
+		t.Fatalf("resolve after the install: %q %v", got, err)
+	}
+	if _, ok := f.p.tools.Claim(mustInstallAt(t, f.p, home)); ok {
+		t.Fatal("the install it resolved to is not held")
+	}
+}
+
+func mustInstallAt(t *testing.T, p *Pipeline, home string) toolchain.Installed {
+	t.Helper()
+	inst, err := p.tools.InstallAt(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return inst
+}
+
+// A home recorded under p.mu is held after p.mu is let go, and no reader hands it out before the
+// hold is known good: a resolve that finds the recorded home waits for the hold the recorder is
+// taking (here, kept waiting by another jk's removal), and p.mu is free all the while.
+func TestAHomeIsHandedOutOnlyOnceHeld(t *testing.T) {
+	f := newLimitFixture(t, 0)
+	const token = "toolchain:rt:1.0.0"
+	home := f.toolchainInstall("1.0.0", 1000, time.Now())
+	a := f.second(t)
+	unclaim, ok := f.p.tools.Claim(mustInstallAt(t, a, home))
+	if !ok {
+		t.Fatal("no claim")
+	}
+	recorded := make(chan struct{})
+	var wg sync.WaitGroup
+	var recErr, resErr error
+	var got string
+	var gotHeld bool
+	wg.Add(2)
+	go func() { // the binder's order: record under p.mu, hold after
+		defer wg.Done()
+		a.mu.Lock()
+		a.homes[token] = home
+		a.mu.Unlock()
+		close(recorded)
+		recErr = a.handOut(home)
+	}()
+	<-recorded
+	done := make(chan struct{})
+	go func() {
+		defer wg.Done()
+		defer close(done)
+		got, resErr = a.resolveToolchain(context.Background(), token)
+		a.holdMu.Lock()
+		_, gotHeld = a.holds[filepath.Clean(home)]
+		a.holdMu.Unlock()
+	}()
+	time.Sleep(300 * time.Millisecond)
+	select {
+	case <-done:
+		t.Fatal("a resolve handed the home out before its hold was taken")
+	default:
+	}
+	if !a.mu.TryLock() {
+		t.Fatal("p.mu is held while a hold waits")
+	}
+	a.mu.Unlock()
+	unclaim()
+	wg.Wait()
+	if recErr != nil || resErr != nil || got != home {
+		t.Fatalf("record %v, resolve %q %v", recErr, got, resErr)
+	}
+	if !gotHeld {
+		t.Fatal("the resolve returned before the home was held")
+	}
+	if _, ok := f.p.tools.Claim(mustInstallAt(t, a, home)); ok {
+		t.Fatal("the install handed out is not held")
+	}
+}
+
+// The sweep that follows a graph's eviction keeps the grace and every other user's blobs: old
+// action records, a go command entry and a laid-down package stay with their blobs; a blob only
+// the evicted graph named goes; a blob nobody names but written within the grace stays. Nothing
+// is counted twice.
+func TestTheSweepAfterAGraphKeepsTheGrace(t *testing.T) {
+	f := newLimitFixture(t, 40_000)
+	old := time.Now().Add(-3 * time.Hour)
+	rec := f.record("lib:old", "an old output", old)
+	goBlob, goIdx := f.goEntry(1, "an old go entry", old)
+	pkgBlob, pkgDir := f.pkg("an old package", old)
+	only := f.blob("a fragment only the graph names", old)
+	fresh := f.blob("a blob nobody names, just written", time.Now())
+	h := only.String()
+	mark := filepath.Join(f.home, "graph", "owned", h[:2], h[2:])
+	os.MkdirAll(filepath.Dir(mark), 0o700)
+	os.WriteFile(mark, nil, 0o600)
+	g := &graphUser{graphs: []int64{60_000}}
+	g.write(t, f.home)
+	f.p.AddCacheUser(CacheUser{Name: TierGraph, Evict: func(ctx context.Context, need int64, grace time.Duration) (int, int64) {
+		n, b := g.user().Evict(ctx, need, grace)
+		os.Remove(mark)
+		return n, b
+	}})
+	rep, err := f.p.Maintain(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.taken != 1 {
+		t.Fatalf("the graph was not evicted: %+v", rep)
+	}
+	if !f.hasRecord(rec) || !f.p.store.Has(rec.Outputs["out"].Blob) {
+		t.Error("an old action record or its blob went")
+	}
+	if _, err := os.Stat(goIdx); err != nil || !f.p.store.Has(goBlob) {
+		t.Error("an old go entry or its blob went")
+	}
+	if _, err := os.Stat(pkgDir); err != nil || !f.p.store.Has(pkgBlob) {
+		t.Error("an old package or its blob went")
+	}
+	if f.p.store.Has(only) {
+		t.Error("a blob only the evicted graph named stayed")
+	}
+	if !f.p.store.Has(fresh) {
+		t.Error("a blob written within the grace went")
+	}
+	if rep.GoTrimmed != 0 || rep.Packages != 0 {
+		t.Errorf("windows counted %d go entries and %d packages, none past theirs", rep.GoTrimmed, rep.Packages)
+	}
+}
+
+// The limit never takes a toolchain whose use stamp is within a day and the grace: the stamp is
+// written at most once a day, so it may stand for a use a moment ago (a shell's activation holds
+// nothing). An older one goes; what the young one keeps over the limit is said.
+func TestTheLimitSparesAToolchainUsedToday(t *testing.T) {
+	f := newLimitFixture(t, 1)
+	today := f.toolchainInstall("1.0.0", 1000, time.Now().Add(-20*time.Hour))
+	older := f.toolchainInstall("2.0.0", 1000, time.Now().Add(-26*time.Hour))
+	rep, err := f.p.Maintain(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(today); err != nil {
+		t.Error("a toolchain stamped within the day was taken for size")
+	}
+	if _, err := os.Stat(older); err == nil {
+		t.Error("a toolchain stamped more than a day and the grace ago stayed over the limit")
+	}
+	if rep.Unmet == "" {
+		t.Error("the pass did not say why it left the cache over its limit")
+	}
+}
+
+// jk toolchain uninstall asked of a daemon removes an install that daemon's own jobs hold, and
+// refuses, saying why, one another running jk holds.
+func TestUninstallRefusesAnotherJksHold(t *testing.T) {
+	f := newLimitFixture(t, 0)
+	if err := f.p.tools.Register(toolchain.Descriptor{Kind: "rt"}); err != nil {
+		t.Fatal(err)
+	}
+	mine := f.toolchainInstall("1.0.0", 100, time.Now())
+	theirs := f.toolchainInstall("2.0.0", 100, time.Now())
+	if err := f.p.useToolchain(mine); err != nil {
+		t.Fatal(err)
+	}
+	other := f.second(t)
+	if err := other.useToolchain(theirs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.toolchainUninstall(context.Background(), protocol.ToolchainsParams{Kind: "rt", Request: "1.0.0"}); err != nil {
+		t.Fatalf("uninstall of its own daemon's install: %v", err)
+	}
+	if _, err := os.Stat(mine); err == nil {
+		t.Error("its own daemon's install stayed")
+	}
+	_, err := f.p.toolchainUninstall(context.Background(), protocol.ToolchainsParams{Kind: "rt", Request: "2.0.0"})
+	if err == nil || !strings.Contains(err.Error(), "another running jk") {
+		t.Errorf("uninstall of another jk's held install: %v", err)
+	}
+	if _, err := os.Stat(theirs); err != nil {
+		t.Error("another jk's held install was removed")
 	}
 }

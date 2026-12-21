@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,18 @@ import (
 // most once in it, so that a build pays a stat and no write for a toolchain it used today.
 const UseStampEvery = 24 * time.Hour
 
+// What Hold and InstallAt report.
+var (
+	// ErrInstallGone: the path is an install's place in the store, but no complete install is
+	// there (removed, or never finished).
+	ErrInstallGone = errors.New("the install is no longer in jk's store")
+	// ErrHoldBusy: a removal still had the install's hold file when Hold stopped waiting; the
+	// install was there then, but is not held.
+	ErrHoldBusy = errors.New("a removal is deciding on the install")
+	// ErrInUse: another running jk holds the install (Uninstall).
+	ErrInUse = errors.New("another running jk is using it")
+)
+
 // holdWait is how long Hold waits for a removal that has the hold file to finish deciding.
 const holdWait = 2 * time.Second
 
@@ -29,63 +42,75 @@ func (st *store) holdPath(kind, id string) (string, error) {
 	return filepath.Join(dir, id+".hold"), nil
 }
 
-// InstallAt is the store install whose tree holds path (its home, its root or a file under it),
-// false for a path outside the store or not in a complete install.
-func (s *Service) InstallAt(path string) (Installed, bool) {
+// InstallAt is the store install whose tree holds path (its home, its root or a file under it).
+// A path outside the store, or not in an install's place in it, is ErrNotManaged (a discovered
+// toolchain); one in an install's place with no complete install there is ErrInstallGone.
+func (s *Service) InstallAt(path string) (Installed, error) {
 	rel, err := filepath.Rel(s.store.root, filepath.Clean(path))
 	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-		return Installed{}, false
+		return Installed{}, ErrNotManaged
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
-	if len(parts) < 2 || !ValidKind(parts[0]) || strings.HasPrefix(parts[1], ".") {
-		return Installed{}, false
+	if len(parts) < 2 || !ValidKind(parts[0]) || strings.HasPrefix(parts[1], ".") || ValidIdentity(parts[1]) != nil {
+		return Installed{}, ErrNotManaged
 	}
 	m := s.store.marker(parts[0], parts[1])
 	if m == nil {
-		return Installed{}, false
+		return Installed{}, ErrInstallGone
 	}
-	return s.fromMarker(*m), true
+	return s.fromMarker(*m), nil
 }
 
-// Hold records a use of a store install and holds it on disk until release: Evict and GC leave a
-// held install alone, in this process or any other. It waits up to two seconds for a removal
-// deciding on the install, and reports false when the install is gone by then (or cannot be
-// held: then it is only recorded as used).
-func (s *Service) Hold(i Installed) (release func(), ok bool) {
+// Hold records a use of a store install and holds it on disk until release: Evict, GC and
+// Uninstall leave a held install alone, in this process or any other. It waits up to holdWait for
+// a removal deciding on the install. It fails with ErrInstallGone when the install is gone by then,
+// and with ErrHoldBusy when a removal still has the hold file (the install was there; it is not
+// held, and a caller tries again at its next use). Any other error leaves it not held either.
+func (s *Service) Hold(i Installed) (release func(), err error) {
 	if !i.Managed {
-		return func() {}, false
+		return nil, ErrNotManaged
 	}
 	s.Touch(i)
 	p, err := s.store.holdPath(i.Kind, i.Identity)
 	if err != nil {
-		return func() {}, false
+		return nil, err
 	}
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return func() {}, false
+		return nil, err
 	}
 	deadline := time.Now().Add(holdWait)
 	for {
 		got, err := tryLockShared(f)
 		if err != nil {
 			f.Close()
-			return func() {}, false
+			return nil, err
 		}
 		if got {
 			break
 		}
 		if time.Now().After(deadline) {
 			f.Close()
-			return func() {}, false
+			if s.store.marker(i.Kind, i.Identity) == nil {
+				return nil, ErrInstallGone
+			}
+			return nil, ErrHoldBusy
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	if s.store.marker(i.Kind, i.Identity) == nil { // a removal won the race
 		unlock(f)
 		f.Close()
-		return func() {}, false
+		return nil, ErrInstallGone
 	}
-	return func() { unlock(f); f.Close() }, true
+	return func() { unlock(f); f.Close() }, nil
+}
+
+// Claim takes an install's hold file exclusive without waiting, as a removal does: false while
+// anyone holds the install. Hold waits on it (up to holdWait), and no removal takes the install
+// while it is claimed; release lets go.
+func (s *Service) Claim(i Installed) (release func(), ok bool) {
+	return s.store.claimForRemoval(i.Kind, i.Identity)
 }
 
 // claimForRemoval takes an install's hold file exclusive without waiting: false while anyone

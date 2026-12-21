@@ -155,12 +155,12 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 	p.mu.Lock()
 	home, ok := p.homes[key]
 	p.mu.Unlock()
-	if ok && dirExists(home) {
+	if ok && dirExists(home) && p.handOut(home) == nil {
 		return home, nil
 	}
 	sel, err := p.tools.Select(ctx, toolchain.Request{Kind: kind, Requirement: request, Offline: true, Hints: hints})
 	if (err != nil || sel.Installed == nil) && key == base {
-		if home, ok := p.hintedHost(base); ok {
+		if home, ok := p.hintedHost(base); ok && p.handOut(home) == nil {
 			return home, nil
 		}
 	}
@@ -176,8 +176,11 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 		switch {
 		case berr == nil:
 			p.mu.Lock()
-			p.setHomeLocked(key, home)
+			p.homes[key] = home
 			p.mu.Unlock()
+			if err := p.handOut(home); err != nil {
+				return "", err
+			}
 			return home, nil
 		case errors.Is(berr, errNoHostDownloads):
 			return "", fmt.Errorf("no %s is installed to run the pack host on (%v); install one, or point the kind's discovery at it", want, err)
@@ -187,9 +190,12 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 	// The host names the install it runs on as an action's toolchain (a run on the pack's own
 	// runtime): its token resolves to it for the jobs after, with or without the hints.
 	p.mu.Lock()
-	p.setHomeLocked(key, sel.Installed.Home)
-	p.setHomeLocked(sel.Installed.Token(), sel.Installed.Home)
+	p.homes[key] = sel.Installed.Home
+	p.homes[sel.Installed.Token()] = sel.Installed.Home
 	p.mu.Unlock()
+	if err := p.handOut(sel.Installed.Home); err != nil {
+		return "", err
+	}
 	return sel.Installed.Home, nil
 }
 
