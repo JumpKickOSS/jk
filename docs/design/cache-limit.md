@@ -134,25 +134,57 @@ up is said (`unmet`).
 
 A blob goes with the last entry that names it, and is counted once. A graph that goes drops its
 marks on the fragments it named, and the store's sweep deletes those no action record names, so a
-digest a record shares with a graph stays (`graphsvc.Config.StoreSwept`).
+digest a record shares with a graph stays (`graphsvc.Config.StoreSwept`). That sweep is a second
+walk of the store: the graphs' tier comes after the store's by the order above, so their marks
+cannot go before the first walk. It runs no window and takes nothing for the target, keeps the
+grace, and the go entries and packages it spares are the ones the first walk listed, so nothing is
+listed, trimmed or counted twice.
 
 Never evicted: anything within the grace (an hour, `cas.MinAgeForSweep`), what a running job's
-live set holds, a toolchain a running jkd holds, a package a job of this jkd checked within the
+live set holds, a toolchain a running jkd holds, a toolchain whose use stamp is within a day and
+the grace (the stamp is written at most once a day, so a stamp that old may stand for a use a
+moment ago; what such toolchains keep over the limit is said, `unmet`), a package a job of this jkd checked within the
 grace (looked at again just before its removal, as go entries and toolchains are), and everything
 not counted above. A removal that fails (Windows: a file in use) is skipped and tried again at the
 next pass, never failing a build.
 
 ## Toolchains in use
 
-Every path that hands a store-installed toolchain's home to a job, a binding, a pack host or a
-worker goes through one place (`Pipeline.useToolchain`, by `setHomeLocked` for every binding):
-it stamps the install as used (its `<id>.used`, at most once a day: a build pays a map lookup,
-the first use in a daemon a stat) and holds it on disk for the daemon's life: a shared lock on
-`toolchains/.locks/<kind>/<id>.hold` (`flock`; `LockFileEx` without the exclusive flag on
-Windows). Removal, by the limit or the age rule, takes that lock exclusive without waiting and
-skips the install when it cannot, so no jkd on the home (another version's included) removes what
-another runs from. A jkd stamps what it holds at each pass and when it exits. A shell's activation
-stamps the homes it hands on (at most once a day, a stat otherwise), but cannot hold them.
+Every path that hands a store-installed toolchain's home on (to a job, a binding, a pack host or a
+worker) goes through one place first, `Pipeline.handOut`: it stamps the install as used (its
+`<id>.used`, at most once a day: a build pays a map lookup, the first use in a daemon a stat) and
+holds it on disk for the daemon's life: a shared lock on `toolchains/.locks/<kind>/<id>.hold`
+(`flock`; `LockFileEx` without the exclusive flag on Windows). Removal, by the limit, the age rule
+or `jk toolchain uninstall`, takes that lock exclusive without waiting and skips the install when
+it cannot, so no jkd on the home (another version's included) removes what another runs from. A
+jkd stamps what it holds at each pass and when it exits.
+
+The order is the invariant: a resolved home is recorded under the pipeline's lock, the hold is
+taken after that lock is let go (it may wait up to two seconds for another jk's removal deciding on
+the install), and every path that returns a home, a recorded one included, holds it first; a
+reader that finds a home another job is still holding waits for that hold's answer. So no job gets
+a home before its hold is known good.
+
+- A hold another jk's removal keeps from being taken in time is not remembered: the install was
+  there, the job runs on it, and the next use takes the hold.
+- An install found gone (removed after it was chosen) is never handed out: every memo of its home
+  is dropped, the resolve fails saying so, and the next use chooses (and installs) it anew.
+- A use stamp in the future (a clock set back) counts as a use now.
+- `jk toolchain uninstall` removes an install its own daemon's jobs used (that daemon lets go of
+  its hold first) and refuses one another running jk holds, saying so; it stays until that jk lets
+  go (it exits, or its daemon stops).
+
+What is not done, by choice:
+
+- A hold lasts the daemon's life. A jkd a client started exits after ten idle minutes, letting go;
+  a jkd run as a service never does, so a toolchain it used once is kept from both rules until it
+  is restarted (`jk daemon stop`). Letting go at the idle boundary would need the pack hosts and
+  workers to say which homes they still run from; the stamps it writes at each pass keep such a
+  toolchain as recently used as its jobs made it, no more.
+- A shell's activation stamps the homes it hands on (at most once a day, a stat otherwise) but
+  cannot hold them: a shell holds no lock for its life. The limit spares a toolchain stamped
+  within a day and the grace (above), so one used today is never taken for size; the age rule's
+  60 days are far past a day.
 
 A toolchain jk installed that nothing used for 60 days is removed, and fetched again when next
 needed; a build that is offline then fails with the error that says it needs a download.
@@ -160,8 +192,12 @@ needed; a build that is offline then fails with the error that says it needs a d
 Tests: `TestAToolchainInUseIsNotAgedOut` (each path: a binding, a token resolved to the store, a
 shell's activation; unused, it goes), `TestAToolchainAnotherDaemonHoldsIsNeverRemoved` (two
 pipelines on one home: held, never removed however old its stamp; the holder's exit stamps it;
-let go and unused, it goes; one used within the grace is not taken), `TestAHeldInstallIsRemovedByNoOtherProcess`,
-`TestUseStamps`, `TestGCSparesWhatKeepSpares` (`internal/toolchain`).
+let go and unused, it goes; one used within the grace is not taken),
+`TestAHoldNotTakenIsTakenAtTheNextUse`, `TestAGoneInstallIsResolvedAnew`,
+`TestAHomeIsHandedOutOnlyOnceHeld` (under `-race`), `TestTheLimitSparesAToolchainUsedToday`,
+`TestUninstallRefusesAnotherJksHold`, `TestAHeldInstallIsRemovedByNoOtherProcess`,
+`TestHoldWaitsForARemoval`, `TestAStampInTheFutureIsNow`, `TestUseStamps`,
+`TestGCSparesWhatKeepSpares` (`internal/toolchain`).
 
 Tests: `TestTheLimitTakesTheTiersInOrder` (a home holding every tier; the limit lowered one entry
 at a time, the victims go in this order, a held toolchain and a fresh record never),
@@ -170,7 +206,8 @@ at a time, the victims go in this order, a held toolchain and a fresh record nev
 (`internal/action`), `TestByUseAndEvict` (`internal/toolchain`),
 `TestEvictLRUTakesTheLeastRecentlyActivatedFirst`, `TestSweep` (`internal/graphsvc`),
 `TestThePlanningTierSparesTheGrace`, `TestAPackageInUseIsNotTaken`,
-`TestTheStoreKeepsItsShareWhenOtherTiersAreLarge`, `TestAGraphsEvictionSparesABlobARecordNames`.
+`TestTheStoreKeepsItsShareWhenOtherTiersAreLarge`, `TestAGraphsEvictionSparesABlobARecordNames`,
+`TestTheSweepAfterAGraphKeepsTheGrace`.
 
 ## Links out of the home
 

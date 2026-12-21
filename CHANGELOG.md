@@ -19,7 +19,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 - **One limit holds everything jk can rebuild in its home.** The store, action records, the go
   command's entries, laid-down packages, planning files, graphs and the toolchains jk installed
   all count against it, a blob once; over it they go in that order, least recently used first,
-  toolchains last and never one a running jk holds. The limit is 2% of the disk holding the home,
+  toolchains last, never one a running jk holds or one used within the day. The limit is 2% of the disk holding the home,
   within 4 and 16 GiB, on a CI too; `JK_MAX_CACHE_SIZE_GB`, or else `[cache] max-size-gb` in
   `<home>/config.toml`, sets another (`JK_MAX_CACHE_SIZE_GB=4` for a flat 4 GiB). A pass also
   runs once the cache grows by a quarter of the limit, and when the disk runs low (under max(2
@@ -27,7 +27,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   under half the limit; a toolchain download that does not fit on the disk is refused. `jk cache usage`, its `-O jsonl` record
   and the MCP `disk` tool say each part, the limit and where it came from, the disk's free space
   and the last pass. A toolchain jk installed that nothing used for 60 days is removed and fetched again
-  when next needed; an offline build then fails, saying it needs a download.
+  when next needed; an offline build then fails, saying it needs a download. `jk toolchain
+  uninstall` refuses an install another running jk is using.
 - **A rename at a shorthand writes the property and the value apart.** Renaming a const read as
   `{ origin }` gives `{ origin: source }`, and renaming a property gives `{ start: origin }` in an
   object literal and in a destructuring pattern, so the other name keeps its own, an object
