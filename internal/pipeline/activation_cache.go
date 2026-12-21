@@ -121,6 +121,10 @@ func ReadCachedActivation(home, dir string, environ []string) (*protocol.Toolcha
 			if !entryDirsExist(entry) {
 				return nil, false
 			}
+			// A shell runs from these homes: a use of the store's installs among them, stamped at
+			// most once a day (a stat each otherwise), or the age rule would take a toolchain only
+			// shells use.
+			toolchain.TouchHomes(filepath.Join(home, "toolchains"), entry.Homes, time.Now())
 			env := entry.Env
 			return &env, true
 		}
@@ -330,6 +334,7 @@ func computeAndCacheActivation(ctx context.Context, in activationInput, w *works
 			memo[k] = selVal{}
 			return selVal{}
 		}
+		tools.Touch(*sel.Installed) // a shell runs from it: a use, as a build's
 		base := tools.Activation(*sel.Installed)
 		sup, supHomes := tools.SupplementActivation(ctx, *sel.Installed, req, hints)
 		v := selVal{

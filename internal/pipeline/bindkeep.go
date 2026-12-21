@@ -136,7 +136,7 @@ func (p *Pipeline) loadBindings(ctx context.Context) {
 			default:
 				if _, have := p.bindings[kb.Key]; !have {
 					p.bindings[kb.Key] = kb.Bound
-					p.homes[kb.Bound.Toolchain] = kb.Bound.Home
+					p.setHomeLocked(kb.Bound.Toolchain, kb.Bound.Home)
 					p.bkeep.prints[kb.Key] = now
 				}
 			}

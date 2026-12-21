@@ -19,6 +19,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -28,7 +29,8 @@ const (
 )
 
 // The default limit is 2% of the volume within 4 and 16 GiB; JK_MAX_CACHE_SIZE_GB over [cache]
-// max-size-gb over the default; a value that is not a positive number is ignored and said.
+// max-size-gb over the default; a value that is not a number of GiB from 0.1 to 2^20 is ignored
+// and said.
 func TestReadCacheLimit(t *testing.T) {
 	unreadable := errors.New("statfs: no such volume")
 	for _, c := range []struct {
@@ -58,6 +60,14 @@ func TestReadCacheLimit(t *testing.T) {
 		{name: "a negative file value falls to the default", config: "max-size-gb = -1", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
 		{name: "a string in the file is not a number", config: `max-size-gb = "8"`, vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
 		{name: "a CI changes nothing", env: "", vol: 256 * gb, want: 256 * gb / 50, source: LimitFromVolume},
+		{name: "under a tenth of a GiB is refused", env: "0.05", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
+		{name: "a billionth of a GiB is not a byte", env: "1e-9", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
+		{name: "a tenth of a GiB is the least", env: "0.1", vol: 500 * gb, want: gib / 10, source: LimitFromEnv},
+		{name: "over 2^20 GiB is refused", config: "max-size-gb = 2e6", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
+		{name: "2^20 GiB is the most", config: "max-size-gb = 1048576", vol: 500 * gb, want: 1 << 50, source: LimitFromConfig},
+		{name: "not a number", env: "NaN", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
+		{name: "an infinity", env: "+Inf", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
+		{name: "a config file that is not TOML is said", config: "max-size-gb = = 3", vol: 500 * gb, want: 500 * gb / 50, source: LimitFromVolume, problem: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -118,13 +128,17 @@ func TestPassDue(t *testing.T) {
 		{"never ran", passInputs{Now: now, Limit: limit, Space: ok}, passDaily, limit},
 		{"a day since", passInputs{Now: now, Last: lastPass{At: now.Add(-25 * time.Hour)}, Limit: limit, Estimate: gib, Space: ok}, passDaily, limit},
 		{"the clock went back", passInputs{Now: now, Last: lastPass{At: now.Add(time.Hour)}, Limit: limit, Space: ok}, passDaily, limit},
-		{"an hour since, under the limit", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 7 * gib, Space: ok}, "", limit},
-		{"over the limit, not by a quarter", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 10 * gib, Space: ok}, "", limit},
-		{"over the limit by a quarter", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 10*gib + 1, Space: ok}, passSize, limit},
-		{"an unreadable volume is not low", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 7 * gib, SpaceErr: errors.New("x")}, "", limit},
+		{"an hour since, under the limit", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 4 * gib, Space: ok}, "", limit},
+		{"grown by a quarter of the limit, not more", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 5 * gib, Space: ok}, "", limit},
+		{"grown by more than a quarter of the limit", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 5*gib + 1, Space: ok}, passSize, limit},
+		{"left over the limit by the last pass, not grown since", passInputs{Now: now, Last: lastPass{At: now.Add(-time.Hour), CacheBytes: 12 * gib},
+			Limit: limit, Estimate: 12 * gib, Space: ok}, "", limit},
+		{"left over the limit, grown a little", passInputs{Now: now, Last: lastPass{At: now.Add(-time.Hour), CacheBytes: 12 * gib},
+			Limit: limit, Estimate: 13 * gib, Space: ok}, "", limit},
+		{"an unreadable volume is not low", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 4 * gib, SpaceErr: errors.New("x")}, "", limit},
 		{"low: half the limit", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 5 * gib, Space: low}, passLow, limit / 2},
 		{"low, but the cache is already under half", passInputs{Now: now, Last: recent, Limit: limit, Estimate: 3 * gib, Space: low}, "", limit / 2},
-		{"low, a low pass ran 20 minutes ago", passInputs{Now: now, Last: lastPass{At: now.Add(-20 * time.Minute), LowAt: now.Add(-20 * time.Minute), LowFree: 5 * gib},
+		{"low, a low pass ran 20 minutes ago", passInputs{Now: now, Last: lastPass{At: now.Add(-20 * time.Minute), CacheBytes: 4 * gib, LowAt: now.Add(-20 * time.Minute), LowFree: 5 * gib},
 			Limit: limit, Estimate: 5 * gib, Space: low}, "", limit / 2},
 		{"low, a low pass ran 20 minutes ago and free space fell 1 GiB", passInputs{Now: now, Last: lastPass{At: now.Add(-20 * time.Minute), LowAt: now.Add(-20 * time.Minute), LowFree: 6*gib + 1},
 			Limit: limit, Estimate: 5 * gib, Space: low}, passLow, limit / 2},
@@ -173,6 +187,10 @@ type limitFixture struct {
 
 func newLimitFixture(t *testing.T, limit int64) *limitFixture {
 	t.Helper()
+	// A fixture's cache is of KiB: a limit under the tenth of a GiB a setting may give.
+	was := minLimitGiB
+	minLimitGiB = 0
+	t.Cleanup(func() { minLimitGiB = was })
 	f := &limitFixture{t: t, home: filepath.Join(t.TempDir(), "home"), vol: &fakeVolume{total: 500 * gb, free: 200 * gb},
 		env: map[string]string{}, old: time.Now().Add(-3 * 24 * time.Hour)}
 	if limit > 0 {
@@ -186,6 +204,18 @@ func newLimitFixture(t *testing.T, limit int64) *limitFixture {
 	t.Cleanup(func() { p.Close(context.Background()) })
 	f.p = p
 	return f
+}
+
+// second is another daemon's pipeline on the fixture's home and volume.
+func (f *limitFixture) second(t *testing.T) *Pipeline {
+	t.Helper()
+	p, err := New(Config{Home: f.home, Packs: []string{}, VolumeSpace: f.vol.read,
+		LookupEnv: func(k string) (string, bool) { v, ok := f.env[k]; return v, ok }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close(context.Background()) })
+	return p
 }
 
 func (f *limitFixture) age(path string, at time.Time) {
@@ -349,7 +379,7 @@ func TestTheLimitTakesTheTiersInOrder(t *testing.T) {
 	tcOld := f.toolchainInstall("1.0.0", 40*kib, now.Add(-40*day))
 	tcNew := f.toolchainInstall("2.0.0", 40*kib, now.Add(-2*day))
 	tcHeld := f.toolchainInstall("3.0.0", 40*kib, now.Add(-50*day))
-	f.p.holdToolchain(tcHeld)
+	f.p.useToolchain(tcHeld)
 	fresh := f.record("lib:fresh", strings.Repeat("f", 40*kib), now.Add(-10*time.Minute))
 	gone := func(p string) bool { _, err := os.Stat(p); return err != nil }
 	victims := []struct {
@@ -479,7 +509,7 @@ func TestStorageUsageIsTheTruth(t *testing.T) {
 }
 
 // A low volume makes a pass due at once, to half the limit; after it, no other runs within the
-// quiet unless free space fell further. The job warning is given once per episode.
+// quiet unless free space fell further.
 func TestLowSpacePrunesToHalfWithHysteresis(t *testing.T) {
 	const kib = 1024
 	now := time.Now()
@@ -491,22 +521,13 @@ func TestLowSpacePrunesToHalfWithHysteresis(t *testing.T) {
 	if rep, err := f.p.Maintain(context.Background(), false); err != nil || rep.Why != passDaily {
 		t.Fatalf("first pass: %+v %v", rep, err)
 	}
-	if d := f.p.spaceCheck(); d != nil {
-		t.Fatalf("a warning with room on the disk: %+v", d)
-	}
 	f.vol.set(5 * gib) // under 10 GiB on a 500 GB disk
-	if d := f.p.spaceCheck(); d == nil || d.Severity != protocol.SeverityWarning || d.Code != CodeDiskLow {
-		t.Fatalf("no warning on a low disk: %+v", d)
-	}
-	if d := f.p.spaceCheck(); d != nil {
-		t.Fatal("the warning was given twice in one episode")
-	}
 	rep, err := f.p.Maintain(context.Background(), false)
 	if err != nil || rep.Why != passLow || rep.Target != 200*kib || rep.CacheBytes > 200*kib {
 		t.Fatalf("low pass: why %q, target %d, cache %d, %v", rep.Why, rep.Target, rep.CacheBytes, err)
 	}
-	// More written, still low: within the quiet, no pass.
-	for i := range 4 {
+	// More written (less than a quarter of the limit), still low: within the quiet, no pass.
+	for i := range 2 {
 		f.record(fmt.Sprintf("lib:s%d", i), strings.Repeat(string(rune('k'+i)), 40*kib), now.Add(-2*time.Hour))
 	}
 	if rep, _ := f.p.Maintain(context.Background(), false); rep.Ran {
@@ -517,19 +538,56 @@ func TestLowSpacePrunesToHalfWithHysteresis(t *testing.T) {
 	if rep, _ := f.p.Maintain(context.Background(), false); rep.Why != passLow {
 		t.Fatalf("free space fell further, no pass: %+v", rep)
 	}
-	// Room again: the episode ends, and the next low one warns again.
-	f.vol.set(100 * gb)
-	if d := f.p.spaceCheck(); d != nil {
-		t.Fatal("a warning with room")
+	// jk cache clean on a low disk prunes to half the limit too.
+	if rep, err := f.p.maintainWith(context.Background(), cachePolicy()); err != nil || rep.Target != 200*kib {
+		t.Fatalf("an asked pass on a low disk: target %d, %v", rep.Target, err)
 	}
-	f.vol.set(gib)
-	if d := f.p.spaceCheck(); d == nil {
-		t.Fatal("no warning in a new episode")
+	f.vol.set(100 * gb)
+	if rep, err := f.p.maintainWith(context.Background(), cachePolicy()); err != nil || rep.Target != 400*kib {
+		t.Fatalf("an asked pass with room: target %d, %v", rep.Target, err)
+	}
+}
+
+// The low-space warning is given once per episode, and the episode is on disk: a daemon that
+// starts inside it (jkd exits when idle) does not give it again. It is given again when free
+// space falls a further GiB under the last warning, and when a new episode begins after room.
+func TestTheLowSpaceWarningOncePerEpisode(t *testing.T) {
+	f := newLimitFixture(t, 0)
+	var other *Pipeline
+	second := func() *Pipeline {
+		if other == nil {
+			other = f.second(t)
+		}
+		return other
+	}
+	steps := []struct {
+		name string
+		free int64
+		p    func() *Pipeline
+		warn bool
+	}{
+		{"room", 200 * gb, func() *Pipeline { return f.p }, false},
+		{"low", 5 * gib, func() *Pipeline { return f.p }, true},
+		{"still low, the same daemon", 5 * gib, func() *Pipeline { return f.p }, false},
+		{"still low, a new daemon", 5*gib - 512<<20, second, false},
+		{"a further GiB down", 4*gib - 1, second, true},
+		{"room again", 100 * gb, second, false},
+		{"a new episode, yet another daemon", 5 * gib, second, true},
+	}
+	for _, st := range steps {
+		f.vol.set(st.free)
+		d := st.p().spaceCheck()
+		if (d != nil) != st.warn {
+			t.Fatalf("%s: warning %+v, want one %v", st.name, d, st.warn)
+		}
+		if d != nil && (d.Severity != protocol.SeverityWarning || d.Code != CodeDiskLow || !strings.Contains(d.Message, "free")) {
+			t.Fatalf("%s: %+v", st.name, d)
+		}
 	}
 }
 
 // The running estimate (the last pass's figure and what was stored since) makes a pass due once
-// it passes the limit by a quarter, not only once a day.
+// the cache grew by a quarter of the limit, not only once a day.
 func TestTheEstimateTriggersAPass(t *testing.T) {
 	const kib = 1024
 	now := time.Now()
@@ -537,21 +595,81 @@ func TestTheEstimateTriggersAPass(t *testing.T) {
 	if rep, err := f.p.Maintain(context.Background(), false); err != nil || !rep.Ran {
 		t.Fatalf("first pass: %+v %v", rep, err)
 	}
-	f.record("lib:a", strings.Repeat("a", 200*kib), now.Add(-2*time.Hour))
+	f.record("lib:a", strings.Repeat("a", 40*kib), now.Add(-2*time.Hour))
 	if rep, _ := f.p.Maintain(context.Background(), false); rep.Ran {
-		t.Fatalf("a pass with the estimate at the limit: %s", rep.Why)
+		t.Fatalf("a pass with the cache grown under a quarter of the limit: %s", rep.Why)
 	}
-	// The go command's helper stores another 60 KiB in a process of its own.
-	cacheprog.RecordWritten(filepath.Join(f.home, "cache", "go"), 60*kib)
+	// The go command's helper stores another 20 KiB in a process of its own.
+	cacheprog.RecordWritten(filepath.Join(f.home, "cache", "go"), 20*kib)
 	rep, err := f.p.Maintain(context.Background(), false)
 	if err != nil || rep.Why != passSize {
-		t.Fatalf("over by a quarter: %+v %v", rep, err)
+		t.Fatalf("grown by a quarter: %+v %v", rep, err)
 	}
 	if n, _ := cacheprog.Written(filepath.Join(f.home, "cache", "go")); n != 0 {
 		t.Errorf("the helper's record outlived the pass that counted it: %d", n)
 	}
 	if rep, _ := f.p.Maintain(context.Background(), false); rep.Ran {
 		t.Fatalf("a pass again right after: %s", rep.Why)
+	}
+}
+
+// A pass that cannot take the cache under its limit (everything in it within the grace, here)
+// says why, in the report and in jk cache usage, and the idle boundaries after it do not run one
+// pass after another while the cache does not grow.
+func TestAPassThatCannotMeetTheLimitSaysWhyAndIsNotRepeated(t *testing.T) {
+	const kib = 1024
+	now := time.Now()
+	f := newLimitFixture(t, 100*kib)
+	for i := range 6 {
+		f.record(fmt.Sprintf("lib:fresh%d", i), strings.Repeat(string(rune('a'+i)), 40*kib), now.Add(-time.Minute))
+	}
+	rep, err := f.p.Maintain(context.Background(), false)
+	if err != nil || !rep.Ran || rep.CacheBytes <= 100*kib || rep.Unmet == "" {
+		t.Fatalf("first pass: ran %v, cache %d, unmet %q, %v", rep.Ran, rep.CacheBytes, rep.Unmet, err)
+	}
+	for range 3 {
+		if rep, _ := f.p.Maintain(context.Background(), false); rep.Ran {
+			t.Fatalf("an idle boundary ran another pass (%s) though the cache did not grow", rep.Why)
+		}
+	}
+	u, err := f.p.StorageUsage(context.Background(), protocol.StorageParams{})
+	if err != nil || u.Cache.LastPass == nil || u.Cache.LastPass.Unmet == "" {
+		t.Fatalf("jk cache usage does not say the limit was not met: %+v %v", u.Cache.LastPass, err)
+	}
+}
+
+// Large tiers outside the store (here graphs nothing may take) never make the store go under its
+// share, a quarter of the target: the old records past it stay, and the pass says the limit was
+// not met.
+func TestTheStoreKeepsItsShareWhenOtherTiersAreLarge(t *testing.T) {
+	const kib = 1024
+	now := time.Now()
+	f := newLimitFixture(t, 400*kib)
+	var recs []*action.Record
+	for i := range 6 {
+		recs = append(recs, f.record(fmt.Sprintf("lib:r%d", i), strings.Repeat(string(rune('a'+i)), 30*kib), now.Add(-time.Duration(48+i)*time.Hour)))
+	}
+	g := &graphUser{graphs: []int64{1000 * kib}}
+	g.write(t, f.home)
+	f.p.AddCacheUser(CacheUser{Name: TierGraph, Evict: func(context.Context, int64, time.Duration) (int, int64) { return 0, 0 }})
+	rep, err := f.p.Maintain(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := 0
+	for _, r := range recs {
+		if f.hasRecord(r) {
+			kept++
+		}
+	}
+	if rep.Actions.FinalBytes < 60*kib || kept < 2 { // at most one record under its share
+		t.Fatalf("the store went under its share (a quarter of 400 KiB): %d bytes, %d records kept", rep.Actions.FinalBytes, kept)
+	}
+	if kept == len(recs) {
+		t.Fatal("the store kept everything: it was over its share")
+	}
+	if rep.Unmet == "" {
+		t.Fatal("the pass did not say the limit was not met")
 	}
 }
 
@@ -635,10 +753,12 @@ func TestLinksOutOfTheHomeAreNeverFollowed(t *testing.T) {
 	}
 }
 
-// A toolchain download that would leave the disk low is refused, saying why; one of unknown
-// size is not.
+// A toolchain download is refused only when it would not fit: four times its archive (the
+// archive and its tree) and 256 MiB; a low disk with room for it proceeds (the low-space warning
+// asks for room). The refusal says what it needs, what is free, and the remedy.
 func TestRoomForADownload(t *testing.T) {
 	f := newLimitFixture(t, 0)
+	f.vol.total = 1000 * gb
 	for _, c := range []struct {
 		name string
 		free int64
@@ -646,17 +766,19 @@ func TestRoomForADownload(t *testing.T) {
 		ok   bool
 	}{
 		{"plenty of room", 200 * gb, 200 << 20, true},
-		{"unknown size", 10*gib + 1, 0, true},
-		{"it would cross the low line", 10*gib + 400<<20, 200 << 20, false},
-		{"already low", 5 * gib, 1 << 20, false},
+		{"a 200 MB JDK on a low 1 TB disk with 9.9 GiB free", 99 * gib / 10, 200 << 20, true},
+		{"unknown size", 1 << 20, 0, true},
+		{"just room", 4*(200<<20) + 256<<20, 200 << 20, true},
+		{"one byte short", 4*(200<<20) + 256<<20 - 1, 200 << 20, false},
+		{"no room", 500 << 20, 200 << 20, false},
 	} {
 		f.vol.set(c.free)
 		err := f.p.roomFor(c.size, "rt 1.0.0")
 		if (err == nil) != c.ok {
 			t.Errorf("%s: %v, want ok %v", c.name, err, c.ok)
 		}
-		if err != nil && !strings.Contains(err.Error(), "free") {
-			t.Errorf("%s: the refusal does not say why: %v", c.name, err)
+		if err != nil && (!strings.Contains(err.Error(), "free") || !strings.Contains(err.Error(), "needs about") || !strings.Contains(err.Error(), "jk cache clean")) {
+			t.Errorf("%s: the refusal does not say what it needs, what is free and the remedy: %v", c.name, err)
 		}
 	}
 }
@@ -670,5 +792,158 @@ func BenchmarkSpaceCheck(b *testing.B) {
 	defer p.Close(context.Background())
 	for b.Loop() {
 		_ = p.spaceCheck()
+	}
+}
+
+// A toolchain a job uses is stamped as used through whichever path handed its home on (a
+// binding, a pack host's runtime, a token resolved to the store), so a toolchain installed long
+// ago and used every day is never aged out by the next daemon's first pass; one nothing used is.
+func TestAToolchainInUseIsNotAgedOut(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		use  func(p *Pipeline, home string)
+		kept bool
+	}{
+		{"unused", func(*Pipeline, string) {}, false},
+		{"bound to a job or a host (the binder, the pack's own select, a host's runtime)", func(p *Pipeline, home string) {
+			p.mu.Lock()
+			p.setHomeLocked("toolchain:rt:1.0.0", home)
+			p.mu.Unlock()
+		}, true},
+		{"a token resolved to the store", func(p *Pipeline, home string) {
+			if got, err := p.resolveToolchain(context.Background(), "toolchain:rt:1.0.0"); err != nil || got != home {
+				t.Fatalf("resolve: %q %v", got, err)
+			}
+		}, true},
+		{"a shell's cached activation", func(p *Pipeline, home string) {
+			toolchain.TouchHomes(filepath.Join(p.cfg.Home, "toolchains"), []string{home}, time.Now())
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLimitFixture(t, 0)
+			home := f.toolchainInstall("1.0.0", 1000, time.Now().Add(-61*24*time.Hour))
+			// The day's use, in a daemon that then exits.
+			a := f.second(t)
+			c.use(a, home)
+			a.Close(context.Background())
+			// The next daemon's first pass.
+			if _, err := f.p.Maintain(context.Background(), true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(home); (err == nil) != c.kept {
+				t.Fatalf("kept %v, want %v", err == nil, c.kept)
+			}
+		})
+	}
+}
+
+// A toolchain one jkd holds is removed by no other jkd on the same home, by the age rule or the
+// limit, however old its stamp; once the holder exits it can go. One used within the grace is
+// never taken by the limit.
+func TestAToolchainAnotherDaemonHoldsIsNeverRemoved(t *testing.T) {
+	f := newLimitFixture(t, 1)
+	old := time.Now().Add(-90 * 24 * time.Hour)
+	home := f.toolchainInstall("1.0.0", 1000, old)
+	fresh := f.toolchainInstall("2.0.0", 1000, time.Now().Add(-10*time.Minute))
+	a := f.second(t)
+	a.useToolchain(home)
+	f.age(home+".used", old) // a holder that has run for months
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); err != nil {
+		t.Fatal("a toolchain another daemon holds was removed")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatal("a toolchain used within the grace was taken by the limit")
+	}
+	a.Close(context.Background())
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); err != nil {
+		t.Fatal("the holder's exit did not stamp the use it made: removed at once")
+	}
+	f.age(home+".used", old)
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); err == nil {
+		t.Fatal("let go and unused, it was not removed")
+	}
+}
+
+// The planning files written within the grace are never taken by the limit.
+func TestThePlanningTierSparesTheGrace(t *testing.T) {
+	f := newLimitFixture(t, 1)
+	recent := f.planFile("recent", 4000, time.Now().Add(-10*time.Minute))
+	old := f.planFile("old", 4000, time.Now().Add(-2*time.Hour))
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Error("a planning file written within the grace went")
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("an older planning file stayed over the limit")
+	}
+}
+
+// A blob a graph marks as its own and an action record also names survives the graph's eviction;
+// one only the graph named goes with it.
+func TestAGraphsEvictionSparesABlobARecordNames(t *testing.T) {
+	f := newLimitFixture(t, 1)
+	old := time.Now().Add(-3 * time.Hour)
+	shared := f.record("lib:shared", "a fragment and an output alike", time.Now().Add(-10*time.Minute))
+	only := f.blob("a fragment only the graph names", old)
+	mark := func(d cas.Digest) string {
+		h := d.String()
+		p := filepath.Join(f.home, "graph", "owned", h[:2], h[2:])
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, nil, 0o600)
+		return p
+	}
+	sd := shared.Outputs["out"].Blob
+	f.age(f.p.store.Path(sd), old)
+	marks := []string{mark(sd), mark(only)}
+	g := &graphUser{graphs: []int64{4000}}
+	g.write(t, f.home)
+	f.p.AddCacheUser(CacheUser{Name: TierGraph, Evict: func(ctx context.Context, need int64, grace time.Duration) (int, int64) {
+		n, b := g.user().Evict(ctx, need, grace)
+		for _, m := range marks { // the graphs that went drop their marks (graphsvc, StoreSwept)
+			os.Remove(m)
+		}
+		return n, b
+	}})
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if g.taken != 1 {
+		t.Fatal("the graph was not evicted")
+	}
+	if !f.hasRecord(shared) || !f.p.store.Has(sd) {
+		t.Error("a blob an action record names went with the graph")
+	}
+	if f.p.store.Has(only) {
+		t.Error("a blob only the graph named stayed")
+	}
+}
+
+// A package a job of this daemon checked within the grace is not taken by the limit, though its
+// mark on disk (written only every so often) is older: the removal looks again just before.
+func TestAPackageInUseIsNotTaken(t *testing.T) {
+	f := newLimitFixture(t, 1)
+	old := time.Now().Add(-3 * time.Hour)
+	_, inUse := f.pkg(strings.Repeat("u", 4000), old)
+	_, unused := f.pkg(strings.Repeat("n", 4000), old)
+	f.p.pkgChecked.Store(filepath.Join(inUse, "x.jar"), time.Now())
+	if _, err := f.p.Maintain(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(inUse); err != nil {
+		t.Error("a package a job checked just now went")
+	}
+	if _, err := os.Stat(unused); err == nil {
+		t.Error("an unused package stayed over the limit")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,8 +66,8 @@ type maintenance struct {
 	// toolchains installed since.
 	written   int64
 	installed int64
-	// lowWarned: the job warning of a low volume has been given in this episode (spaceCheck).
-	lowWarned bool
+	// lowEpisode is what this daemon knows of the low-space episode's record (spaceCheck).
+	lowEpisode int
 }
 
 // CacheUser is a user of the cache outside the store and its users' tiers (jkd's graph service):
@@ -105,7 +106,9 @@ type MaintainReport struct {
 	FreedBytes, CacheBytes int64
 	// Unmanaged names the stores a link takes out of the home: neither counted nor pruned.
 	Unmanaged []string
-	Took      time.Duration
+	// Unmet says why the pass left the cache over its target, "" when it met it.
+	Unmet string
+	Took  time.Duration
 }
 
 // volume reads the volume holding the home.
@@ -238,15 +241,18 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 			}
 		}
 		if managed["toolchains"] {
-			if gc, err := p.tools.GC(ctx, toolchainGC(p.toolchainHeld)); err == nil {
+			p.stampHeld()
+			if gc, err := p.tools.GC(ctx, toolchain.GCOptions{Unused: toolchainWindow}); err == nil {
 				rep.Toolchains = len(gc.Removed)
 				freed += gc.Bytes
 			}
 		}
 	}
 	// What the cache holds outside the store and its users' entries, after the windows.
+	// The store's share is what the target leaves after them, never under a quarter of the target:
+	// past that the other tiers go instead (below), and what they cannot free is said.
 	outside := p.outsideBytes(managed)
-	pol.Target = max(target-outside, 1)
+	pol.Target = max(target-outside, target/storeShareDen, 1)
 	// The graph service's fragments (its state is under the home: internal/daemoncmd's front
 	// StateDir): pinned here, its own to free.
 	pol.Live = []func(context.Context, func(cas.Digest)) error{
@@ -258,14 +264,14 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 	if managed["cache/go"] {
 		pol.Holders = append(pol.Holders, action.Holder{Name: TierGo, Entries: func(ctx context.Context) ([]action.HeldEntry, error) {
 			es, n, err := p.goEntries(ctx, pol.DryRun)
-			rep.GoTrimmed = n
+			rep.GoTrimmed += n
 			return es, err
 		}})
 	}
 	if managed["cache/packages"] {
 		pol.Holders = append(pol.Holders, action.Holder{Name: TierPackages, Entries: func(ctx context.Context) ([]action.HeldEntry, error) {
 			es, n, b, err := p.packageEntries(ctx, pol.DryRun)
-			rep.Packages = n
+			rep.Packages += n
 			freed += b
 			return es, err
 		}})
@@ -296,10 +302,25 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 				total -= t.Bytes
 				freed += t.Bytes
 			}
+			if t.Name == TierGraph && t.Entries > 0 {
+				// The graphs that went dropped their marks on fragments only they named: a sweep
+				// of the store deletes those no other user (an action record) names.
+				sweep := pol
+				sweep.Target = 0
+				if r, err := p.cache.Prune(ctx, sweep); err == nil {
+					b := r.FreedBytes + r.SweptBytes
+					t.Bytes += b
+					total -= b
+					freed += b
+				}
+			}
 			rep.Tiers = append(rep.Tiers, t)
 		}
 	}
 	rep.FreedBytes, rep.CacheBytes = freed, max(total, 0)
+	if !pol.DryRun && ctx.Err() == nil && rep.CacheBytes > target {
+		rep.Unmet = unmetReason(rep, target, pol.Target, outside)
+	}
 	rep.Took = time.Since(start)
 	if pol.DryRun {
 		return rep, nil
@@ -309,7 +330,7 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 	}
 	lp := lastPass{At: time.Now().UTC(), TookMs: rep.Took.Milliseconds(), Why: why, CacheBytes: rep.CacheBytes,
 		FreedBytes: rep.FreedBytes, LimitBytes: limit.Bytes, TargetBytes: target, Tiers: rep.Tiers,
-		LowAt: last.LowAt, LowFree: last.LowFree}
+		LowAt: last.LowAt, LowFree: last.LowFree, Unmet: rep.Unmet}
 	if vol, verr := p.volume(); lowSpace(vol, verr) {
 		lp.LowAt, lp.LowFree = lp.At, vol.Free
 	}
@@ -324,10 +345,19 @@ func (p *Pipeline) prune(ctx context.Context, pol action.Policy, why string, lim
 	return rep, nil
 }
 
-// toolchainGC is the toolchains' window: an install jk made and nothing used for
-// toolchainWindow goes, unless held is true of it.
-func toolchainGC(held func(home string) bool) toolchain.GCOptions {
-	return toolchain.GCOptions{Unused: toolchainWindow, Keep: func(i toolchain.Installed) bool { return held(i.Home) }}
+// unmetReason says why a pass left the cache over its target: the store kept its share, and
+// what the other tiers hold that they could not give up (in use, within the grace, held by a
+// running jkd, or a pack's own cache, which is never evicted).
+func unmetReason(rep MaintainReport, target, storeTarget, outside int64) string {
+	var why []string
+	if rep.Actions.FinalBytes > storeTarget {
+		why = append(why, fmt.Sprintf("the store holds %s in use or within the grace", humanBytes(rep.Actions.FinalBytes)))
+	} else if rep.Actions.FinalBytes >= storeTarget && storeTarget > 1 {
+		why = append(why, fmt.Sprintf("the store kept its share, %s", humanBytes(storeTarget)))
+	}
+	why = append(why, fmt.Sprintf("the rest (graphs, planning files, toolchains, the packs' own caches) holds %s that is in use, within the grace or held by a running jk",
+		humanBytes(max(rep.CacheBytes-rep.Actions.FinalBytes, 0))))
+	return fmt.Sprintf("over its target of %s by %s: %s", humanBytes(target), humanBytes(rep.CacheBytes-target), strings.Join(why, "; "))
 }
 
 // outerTier is one of the limit's tiers outside the store: evict frees need bytes or more unless
@@ -372,9 +402,9 @@ func (p *Pipeline) outerTiers(managed map[string]bool) []outerTier {
 			if freed >= need || ctx.Err() != nil {
 				break
 			}
-			// Never one a running job or this daemon's pack hosts may be using, nor one used within
-			// the grace.
-			if p.toolchainHeld(m.Home) || now.Sub(m.LastUsed) < grace {
+			// Never one used within the grace. One a running jkd holds (this one's jobs and pack
+			// hosts among them: useToolchain) Evict refuses.
+			if now.Sub(m.LastUsed) < grace {
 				continue
 			}
 			if p.tools.Evict(m) {
@@ -388,36 +418,68 @@ func (p *Pipeline) outerTiers(managed map[string]bool) []outerTier {
 	return tiers
 }
 
-// toolchainHeld reports whether the toolchain at home is held: this daemon bound it to a job or
-// started a pack host on it, and a process it started may still run from it.
-func (p *Pipeline) toolchainHeld(home string) bool {
-	if home == "" {
-		return false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.heldHomes[filepath.Clean(home)] {
-		return true
-	}
-	for _, h := range p.homes {
-		if filepath.Clean(h) == filepath.Clean(home) {
-			return true
-		}
-	}
-	return false
+// setHomeLocked records the home a toolchain token or a host key resolves to, and holds it
+// (useToolchain). The caller holds p.mu. Every path that hands a toolchain's home to a job, a
+// binding or a pack host goes through it, or through useToolchain.
+func (p *Pipeline) setHomeLocked(key, home string) {
+	p.homes[key] = home
+	p.useToolchain(home)
 }
 
-// holdToolchain marks the toolchain at home held for this daemon's life (toolchainHeld).
-func (p *Pipeline) holdToolchain(home string) {
-	if home == "" {
+// useToolchain holds the store install at home (none for a discovered toolchain) for this
+// daemon's life: its use is stamped (at most once a day) and a shared lock on its hold file keeps
+// every jkd on this home, this one included, from removing it while this one runs. The first
+// call for an install pays the stamp and the lock; the next pay a map lookup.
+func (p *Pipeline) useToolchain(home string) {
+	if home == "" || p.tools == nil {
 		return
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.heldHomes == nil {
-		p.heldHomes = map[string]bool{}
+	home = filepath.Clean(home)
+	p.holdMu.Lock()
+	defer p.holdMu.Unlock()
+	if _, seen := p.holds[home]; seen {
+		return
 	}
-	p.heldHomes[filepath.Clean(home)] = true
+	if p.holds == nil {
+		p.holds = map[string]func(){}
+	}
+	inst, ok := p.tools.InstallAt(home)
+	if !ok {
+		p.holds[home] = func() {}
+		return
+	}
+	if root := filepath.Clean(inst.Root); root != home {
+		if _, held := p.holds[root]; held {
+			p.holds[home] = func() {} // held through another home of the same install
+			return
+		}
+		p.holds[root] = func() {}
+	}
+	release, _ := p.tools.Hold(inst)
+	p.holds[home] = release
+}
+
+// stampHeld records a use of every install this daemon holds (at most once a day each): a daemon
+// that runs for weeks keeps them as recently used as its jobs made them, and they are not aged
+// out the moment it lets go.
+func (p *Pipeline) stampHeld() {
+	p.holdMu.Lock()
+	homes := slices.Collect(maps.Keys(p.holds))
+	p.holdMu.Unlock()
+	toolchain.TouchHomes(p.tools.Root(), homes, time.Now())
+}
+
+// releaseToolchains lets go of every hold, at the pipeline's close, stamping their use first.
+func (p *Pipeline) releaseToolchains() {
+	if p.tools != nil {
+		p.stampHeld()
+	}
+	p.holdMu.Lock()
+	defer p.holdMu.Unlock()
+	for _, release := range p.holds {
+		release()
+	}
+	p.holds = nil
 }
 
 // outsideBytes is what the cache holds outside the store and its holders' entries: the graphs'
@@ -615,6 +677,9 @@ func (p *Pipeline) packageEntries(ctx context.Context, dryRun bool) (es []action
 					if fi, err := os.Lstat(dir); err != nil || fi.ModTime().After(used) {
 						return errors.Is(err, fs.ErrNotExist)
 					}
+					if p.packageInUse(dir) {
+						return false // a job of this daemon checked a file of it within the grace
+					}
 					return p.removePackage(dir)
 				}})
 				continue
@@ -678,6 +743,19 @@ func (p *Pipeline) packageUsed(path string) {
 	p.pkgChecked.Store(path, now)
 }
 
+// packageInUse reports whether a job of this daemon checked a file of a package directory within
+// the grace: its mark on disk is written only every cacheprog.UseResolution.
+func (p *Pipeline) packageInUse(dir string) bool {
+	in := false
+	p.pkgChecked.Range(func(k, v any) bool {
+		if filepath.Dir(k.(string)) == dir && time.Since(v.(time.Time)) < cas.MinAgeForSweep {
+			in = true
+		}
+		return !in
+	})
+	return in
+}
+
 func (p *Pipeline) forgetPackages(dir string) {
 	p.pkgChecked.Range(func(k, _ any) bool {
 		if filepath.Dir(k.(string)) == dir {
@@ -688,21 +766,37 @@ func (p *Pipeline) forgetPackages(dir string) {
 }
 
 // spaceCheck reads the volume at a job's start (one statfs) and returns the warning the job
-// carries, once per episode of a low volume: the person must act, since jk can only take its own
-// cache down to half its limit.
+// carries once per episode of a low volume, kept on disk (<home>/cache/.disk-low) so that a
+// daemon starting inside the episode does not give it again; free space falling a further
+// lowFurther under the last warning gives it again. It is a warning, not a notice: the person
+// must act, since jk can only take its own cache down to half its limit.
 func (p *Pipeline) spaceCheck() *protocol.Diagnostic {
 	vol, err := p.volume()
 	low := lowSpace(vol, err)
 	p.maint.est.Lock()
 	defer p.maint.est.Unlock()
+	path := p.lowEpisodePath()
 	if !low {
-		p.maint.lowWarned = false
+		if p.maint.lowEpisode != episodeNone {
+			// The episode ended: its record goes, and the next low volume is a new one.
+			_ = os.Remove(path)
+			p.maint.lowEpisode = episodeNone
+		}
 		return nil
 	}
-	if p.maint.lowWarned {
+	ep, have := readLowEpisode(path)
+	if have && vol.Free >= ep.WarnedFree-lowFurther {
+		p.maint.lowEpisode = episodeOn
 		return nil
 	}
-	p.maint.lowWarned = true
+	if !have {
+		ep.Since = time.Now().UTC()
+	}
+	ep.WarnedFree = vol.Free
+	if werr := writeLowEpisode(path, ep); werr != nil {
+		p.log.Warn("low-space episode not kept", "err", werr)
+	}
+	p.maint.lowEpisode = episodeOn
 	limit, _ := ReadCacheLimit(p.cfg.Home, p.getenv, vol, err)
 	msg := fmt.Sprintf("the disk holding %s has %s free (low: under %s); jk keeps its cache under half its limit, %s, until there is room again. Free space on that disk",
 		p.cfg.Home, humanBytes(vol.Free), humanBytes(LowSpaceLine(vol.Total)), humanBytes(limit.Bytes/2))
@@ -711,6 +805,16 @@ func (p *Pipeline) spaceCheck() *protocol.Diagnostic {
 	}
 	return &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: CodeDiskLow, Message: msg}
 }
+
+func (p *Pipeline) lowEpisodePath() string { return filepath.Join(p.cfg.Home, "cache", ".disk-low") }
+
+// What a daemon knows of the low-space episode's record: unknown until its first check (it may
+// have been left by another daemon), then whether one is on.
+const (
+	episodeUnknown = iota
+	episodeNone
+	episodeOn
+)
 
 // CodeDiskLow is the warning a job carries when the volume holding the home is low.
 const CodeDiskLow = "core:disk-low"
@@ -729,12 +833,16 @@ func (p *Pipeline) installToolchain(ctx context.Context, kind string, e toolchai
 	return inst, err
 }
 
-// installRoom is how much room an install of an archive of size bytes takes: the archive and the
-// tree it unpacks to.
-func installRoom(size int64) int64 { return 4 * size }
+// installRoom is how much room an install of an archive of size bytes takes: the archive, the
+// tree it unpacks to, and a margin.
+func installRoom(size int64) int64 { return 4*size + installMargin }
 
-// roomFor refuses a download of size bytes (unknown: 0, never refused) that would leave the
-// volume holding the home under its low line (LowSpaceLine): jk must never be what fills a disk.
+// installMargin is the room a download leaves beside itself.
+const installMargin = 256 << 20
+
+// roomFor refuses a download of size bytes (unknown: 0, never refused) that would not fit on the
+// volume holding the home. One that fits proceeds, a low volume or not: the low-space warning
+// already asks the person for room, and failing the build would not make any.
 func (p *Pipeline) roomFor(size int64, what string) error {
 	if size <= 0 {
 		return nil
@@ -743,9 +851,9 @@ func (p *Pipeline) roomFor(size int64, what string) error {
 	if err != nil || vol.Total <= 0 {
 		return nil
 	}
-	if need := installRoom(size); vol.Free-need < LowSpaceLine(vol.Total) {
-		return fmt.Errorf("not downloading %s: it takes about %s with its unpacked tree, and the disk holding %s has %s free, and jk leaves at least %s free there. Free space on that disk, or install it yourself",
-			what, humanBytes(need), p.cfg.Home, humanBytes(vol.Free), humanBytes(LowSpaceLine(vol.Total)))
+	if need := installRoom(size); vol.Free < need {
+		return fmt.Errorf("not downloading %s: it needs about %s with its unpacked tree, and the disk holding %s has %s free. Free space on that disk (jk cache clean takes jk's own cache to its limit)",
+			what, humanBytes(need), p.cfg.Home, humanBytes(vol.Free))
 	}
 	return nil
 }

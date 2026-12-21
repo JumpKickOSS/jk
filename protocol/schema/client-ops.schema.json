@@ -103,6 +103,9 @@
         "bytes": {
           "type": "integer"
         },
+        "diskBytes": {
+          "type": "integer"
+        },
         "freeBytes": {
           "type": "integer"
         },
@@ -145,6 +148,7 @@
       },
       "required": [
         "bytes",
+        "diskBytes",
         "limitBytes",
         "limitSource",
         "limitFrom"
@@ -174,6 +178,9 @@
         },
         "tookMs": {
           "type": "integer"
+        },
+        "unmet": {
+          "type": "string"
         },
         "why": {
           "enum": [

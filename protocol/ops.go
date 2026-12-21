@@ -62,7 +62,10 @@ type StoragePart struct {
 // CacheAccount is the cache against its limit: what the cache parts hold, the limit and where it
 // came from, the volume holding the home, and the last retention pass.
 type CacheAccount struct {
+	// Bytes is the files' sizes, which the limit bounds; DiskBytes the space they take on the
+	// volume (allocated blocks, on unix: more than Bytes for many small files).
 	Bytes      int64 `json:"bytes"`
+	DiskBytes  int64 `json:"diskBytes"`
 	LimitBytes int64 `json:"limitBytes"`
 	// LimitSource is env (JK_MAX_CACHE_SIZE_GB), config ([cache] max-size-gb), volume (2% of
 	// it, within 4–16 GiB) or floor (the volume could not be read); LimitFrom says it in words.
@@ -95,6 +98,9 @@ type CachePass struct {
 	CacheBytes  int64       `json:"cacheBytes"`
 	TargetBytes int64       `json:"targetBytes"`
 	Tiers       []CacheTier `json:"tiers,omitempty"`
+	// Unmet says why the pass left the cache over its target (what it could not take); absent
+	// when it met it.
+	Unmet string `json:"unmet,omitempty"`
 }
 
 // CacheTier is what the limit took from one tier (heavy, actions, go, packages, plan, graph,

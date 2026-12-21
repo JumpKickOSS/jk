@@ -200,6 +200,9 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		con.Warn(title, fmt.Sprintf("the disk holding %s has %s free (low: under %s); jk keeps its cache under half its limit until there is room. Free space on that disk",
 			r.Home, diskSize(r.Cache.FreeBytes), diskSize(r.Cache.LowBelowBytes)))
 	}
+	if lp := r.Cache.LastPass; lp != nil && lp.Unmet != "" {
+		con.Warn(title, "the last pass left the cache "+lp.Unmet)
+	}
 	if r.Cache.LimitProblem != "" {
 		con.Warn(title, r.Cache.LimitProblem)
 	}
@@ -212,7 +215,7 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 // cacheAccountRows says the cache against its limit: the total, the limit and where it came
 // from, the disk's free space, the last retention pass and what it freed, and the journal.
 func cacheAccountRows(t tui.Theme, a protocol.CacheAccount, journal int64, now time.Time) []string {
-	rows := []string{tui.DetailRow(t, "Cache", diskSize(a.Bytes)+" of a "+diskSize(a.LimitBytes)+" limit"),
+	rows := []string{tui.DetailRow(t, "Cache", diskSize(a.Bytes)+" of a "+diskSize(a.LimitBytes)+" limit ("+diskSize(a.DiskBytes)+" on disk)"),
 		tui.DetailRow(t, "Limit from", a.LimitFrom)}
 	if a.VolumeBytes > 0 {
 		rows = append(rows, tui.DetailRow(t, "Disk", diskSize(a.FreeBytes)+" free of "+diskSize(a.VolumeBytes)))

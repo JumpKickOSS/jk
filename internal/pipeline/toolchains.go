@@ -388,7 +388,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 		}
 		p.mu.Lock()
 		p.bindings[key] = bt
-		p.homes[bt.Toolchain] = bt.Home
+		p.setHomeLocked(bt.Toolchain, bt.Home)
 		p.mu.Unlock()
 		p.keepBinding(ctx, key, hints)
 		return bt, nil
@@ -442,7 +442,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	}
 	p.mu.Lock()
 	p.bindings[key] = bt
-	p.homes[bt.Toolchain] = bt.Home
+	p.setHomeLocked(bt.Toolchain, bt.Home)
 	p.mu.Unlock()
 	p.keepBinding(ctx, key, hints)
 	return bt, nil
@@ -483,7 +483,6 @@ func (b *binder) selectHere(ctx context.Context, h *pack.Host, desc protocol.Des
 		return protocol.BoundToolchain{}, err
 	}
 	if sel.Installed != nil {
-		p.tools.Touch(*sel.Installed)
 		return protocol.BoundToolchain{Toolchain: sel.Installed.Token(), Home: sel.Installed.Home}, nil
 	}
 	if sel.Download == nil {
@@ -606,11 +605,13 @@ func (p *Pipeline) resolveToolchain(ctx context.Context, token string) (string, 
 		return inst.Home, nil
 	}
 	if inst, ok := p.tools.Lookup(kind, identity); ok {
+		p.useToolchain(inst.Home)
 		return inst.Home, nil
 	}
 	if xs, err := p.tools.AvailableFor(ctx, kind, true, jobHints(ctx)); err == nil {
 		for _, x := range xs {
 			if x.Token() == token {
+				p.useToolchain(x.Home)
 				return x.Home, nil
 			}
 		}
@@ -636,7 +637,7 @@ func (p *Pipeline) selectInstalled(ctx context.Context, kind, request string, pi
 		return toolchain.Installed{}, fmt.Errorf("no %s is installed on this machine or in jk's store (%v); a build installs the one it binds, or `jk toolchain install %s`", want, err, strings.TrimSpace(kind+" "+request))
 	}
 	p.mu.Lock()
-	p.homes[sel.Installed.Token()] = sel.Installed.Home
+	p.setHomeLocked(sel.Installed.Token(), sel.Installed.Home)
 	p.mu.Unlock()
 	return *sel.Installed, nil
 }

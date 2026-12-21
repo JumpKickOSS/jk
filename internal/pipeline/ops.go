@@ -264,9 +264,10 @@ func (p *Pipeline) StorageUsage(ctx context.Context, in protocol.StorageParams) 
 			}
 			continue
 		}
-		b, f := treeSizeOnce(path, seen)
+		b, disk, f := treeSizesOnce(path, seen)
 		if cache[name] {
 			res.Cache.Bytes += b
+			res.Cache.DiskBytes += disk
 		}
 		if len(in.Parts) > 0 && !slices.Contains(in.Parts, name) && !slices.Contains(in.Parts, strings.TrimPrefix(name, "cache/")) {
 			continue
@@ -292,13 +293,19 @@ func (p *Pipeline) cacheAccount() protocol.CacheAccount {
 	}
 	if lp := readLastPass(p.lastPassPath()); !lp.At.IsZero() {
 		a.LastPass = &protocol.CachePass{At: lp.At.UnixMilli(), TookMs: lp.TookMs, Why: lp.Why, FreedBytes: lp.FreedBytes,
-			CacheBytes: lp.CacheBytes, TargetBytes: lp.TargetBytes, Tiers: lp.Tiers}
+			CacheBytes: lp.CacheBytes, TargetBytes: lp.TargetBytes, Tiers: lp.Tiers, Unmet: lp.Unmet}
 	}
 	return a
 }
 
 // treeSizeOnce is treeSize counting a file with several names once across calls sharing seen.
 func treeSizeOnce(p string, seen map[osfile.LinkID]bool) (bytes, files int64) {
+	bytes, _, files = treeSizesOnce(p, seen)
+	return bytes, files
+}
+
+// treeSizesOnce is treeSizeOnce with the space the files take on the volume (osfile.DiskBytes).
+func treeSizesOnce(p string, seen map[osfile.LinkID]bool) (bytes, disk, files int64) {
 	_ = filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return nil
@@ -314,10 +321,11 @@ func treeSizeOnce(p string, seen map[osfile.LinkID]bool) (bytes, files int64) {
 			seen[id] = true
 		}
 		bytes += fi.Size()
+		disk += osfile.DiskBytes(fi)
 		files++
 		return nil
 	})
-	return bytes, files
+	return bytes, disk, files
 }
 
 // cacheBytes is the size of the cache's parts.

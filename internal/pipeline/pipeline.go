@@ -130,9 +130,10 @@ type Pipeline struct {
 	closed     bool
 	bindings   map[string]protocol.BoundToolchain // binder memo: pack, kind, request, offline
 	homes      map[string]string                  // toolchain token -> home
-	// heldHomes are the toolchains this daemon started a pack host on: the cache limit never
-	// takes one (toolchainHeld).
-	heldHomes map[string]bool
+	// holds are the store installs this daemon handed to a job, a binding or a pack host, held on
+	// disk for its life (useToolchain), by install root; holdMu guards them apart from mu.
+	holdMu sync.Mutex
+	holds  map[string]func()
 	// unbound remembers the staged role requests nothing installed satisfied, by binder memo key,
 	// at the installs count they were tried at (installs): a no-op does not ask the host again.
 	unbound  map[string]int
@@ -568,6 +569,7 @@ func (p *Pipeline) Close(ctx context.Context) error {
 	if err := p.flushBindings(); err != nil {
 		p.log.Warn("toolchain bindings not kept", "err", err)
 	}
+	defer p.releaseToolchains()
 	p.mu.Lock()
 	p.closed = true
 	ws := make([]*wsEntry, 0, len(p.workspaces))

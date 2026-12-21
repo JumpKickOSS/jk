@@ -176,7 +176,7 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 		switch {
 		case berr == nil:
 			p.mu.Lock()
-			p.homes[key] = home
+			p.setHomeLocked(key, home)
 			p.mu.Unlock()
 			return home, nil
 		case errors.Is(berr, errNoHostDownloads):
@@ -187,8 +187,8 @@ func (r resolver) ResolveHost(ctx context.Context, kind, request string) (string
 	// The host names the install it runs on as an action's toolchain (a run on the pack's own
 	// runtime): its token resolves to it for the jobs after, with or without the hints.
 	p.mu.Lock()
-	p.homes[key] = sel.Installed.Home
-	p.homes[sel.Installed.Token()] = sel.Installed.Home
+	p.setHomeLocked(key, sel.Installed.Home)
+	p.setHomeLocked(sel.Installed.Token(), sel.Installed.Home)
 	p.mu.Unlock()
 	return sel.Installed.Home, nil
 }

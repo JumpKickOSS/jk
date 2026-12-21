@@ -12,6 +12,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
@@ -28,9 +29,19 @@ const (
 	limitFloor   = 4 << 30
 	limitCeiling = 16 << 30
 
-	// overLimit: a pass is due at the next idle boundary once the running estimate is this far
-	// over the limit (a quarter), not only once a day.
-	overLimitNum, overLimitDen = 5, 4
+	// growthDen: a pass is due at the next idle boundary once the cache grew by a quarter of the
+	// limit since the last pass (the running estimate), not only once a day. Growth, not size: a
+	// cache the last pass could not take under the limit does not make every idle boundary run one.
+	growthDen = 4
+
+	// storeShareDen: the store (action records and their blobs, go entries, packages) is never
+	// asked to go under a quarter of the target because the other tiers are large; they go
+	// instead, and a pass that cannot meet the limit says why.
+	storeShareDen = 4
+
+	// maxLimitGiB is the most a setting may give: past it the limit is none, and its arithmetic
+	// overflows.
+	maxLimitGiB = 1 << 20
 
 	// The volume is low when its free space is under lowShare of it, at least lowFloor and at
 	// most lowCap: 2 GiB on a disk under 40 GiB, 5% up to 200 GiB, 10 GiB above.
@@ -45,6 +56,10 @@ const (
 	// MaxCacheSizeEnv sets the limit in GiB (fractions allowed), over [cache] max-size-gb.
 	MaxCacheSizeEnv = "JK_MAX_CACHE_SIZE_GB"
 )
+
+// minLimitGiB is the least a setting may give: under it the cache could not hold one build's
+// records. A variable only for the tests, whose caches are of KiB.
+var minLimitGiB = 0.1
 
 // Where a limit came from (CacheLimit.Source).
 const (
@@ -64,29 +79,34 @@ type CacheLimit struct {
 
 // ReadCacheLimit is the limit: JK_MAX_CACHE_SIZE_GB, else [cache] max-size-gb in
 // <home>/config.toml, else 2% of the volume (vol, volErr: what reading it gave) within 4 and 16
-// GiB, else 4 GiB when the volume could not be read. A setting that is not a positive number
-// is ignored, and said in the error.
+// GiB, else 4 GiB when the volume could not be read. A setting that is not a number of GiB from
+// 0.1 to 2^20 is ignored, and said in the error.
 func ReadCacheLimit(home string, getenv func(string) string, vol osfile.Space, volErr error) (CacheLimit, error) {
 	var problems []string
 	if v := strings.TrimSpace(getenv(MaxCacheSizeEnv)); v != "" {
 		if b, ok := gibBytes(v); ok {
 			return CacheLimit{Bytes: b, Source: LimitFromEnv, From: MaxCacheSizeEnv + "=" + v}, nil
 		}
-		problems = append(problems, fmt.Sprintf("%s=%s is not a positive number of GiB; ignored", MaxCacheSizeEnv, v))
+		problems = append(problems, fmt.Sprintf("%s=%s is not a number of GiB from %g to %d; ignored", MaxCacheSizeEnv, v, minLimitGiB, maxLimitGiB))
 	}
 	var file struct {
 		Cache struct {
 			MaxSizeGB any `toml:"max-size-gb"`
 		} `toml:"cache"`
 	}
-	if b, err := os.ReadFile(filepath.Join(home, "config.toml")); err == nil && toml.Unmarshal(b, &file) == nil && file.Cache.MaxSizeGB != nil {
+	if data, rerr := os.ReadFile(filepath.Join(home, "config.toml")); rerr == nil {
+		if err := toml.Unmarshal(data, &file); err != nil {
+			problems = append(problems, fmt.Sprintf("config.toml is not TOML (%v); its [cache] max-size-gb is not read", err))
+		}
+	}
+	if file.Cache.MaxSizeGB != nil {
 		raw := fmt.Sprint(file.Cache.MaxSizeGB)
 		if _, isString := file.Cache.MaxSizeGB.(string); !isString {
 			if b, ok := gibBytes(raw); ok {
 				return CacheLimit{Bytes: b, Source: LimitFromConfig, From: "[cache] max-size-gb = " + raw + " in config.toml"}, joinProblems(problems)
 			}
 		}
-		problems = append(problems, fmt.Sprintf("[cache] max-size-gb = %q in config.toml is not a positive number of GiB; ignored", raw))
+		problems = append(problems, fmt.Sprintf("[cache] max-size-gb = %q in config.toml is not a number of GiB from %g to %d; ignored", raw, minLimitGiB, maxLimitGiB))
 	}
 	if volErr != nil || vol.Total <= 0 {
 		why := "its size is unknown"
@@ -101,12 +121,13 @@ func ReadCacheLimit(home string, getenv func(string) string, vol osfile.Space, v
 		From: "2% of the " + humanBytes(vol.Total) + " volume holding the jk home, within 4–16 GiB"}, joinProblems(problems)
 }
 
+// gibBytes is a limit of v GiB, from minLimitGiB to maxLimitGiB.
 func gibBytes(v string) (int64, bool) {
 	gb, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || !(gb > 0) || math.IsInf(gb, 1) || gb*(1<<30) >= math.MaxInt64 {
+	if err != nil || math.IsNaN(gb) || gb < minLimitGiB || gb > maxLimitGiB {
 		return 0, false
 	}
-	return max(int64(gb*(1<<30)), 1), true
+	return int64(gb * (1 << 30)), true
 }
 
 func joinProblems(ps []string) error {
@@ -131,7 +152,7 @@ func lowSpace(s osfile.Space, err error) bool {
 const (
 	passAsked = "asked"     // jk cache clean
 	passDaily = "daily"     // PruneEvery since the last
-	passSize  = "size"      // the running estimate passed the limit by a quarter
+	passSize  = "size"      // the cache grew by a quarter of the limit since the last pass
 	passLow   = "low-space" // the volume is low
 )
 
@@ -149,6 +170,38 @@ type lastPass struct {
 	// LowAt and LowFree are the last pass made with the volume low, and the free space after it.
 	LowAt   time.Time `json:"lowAt,omitzero"`
 	LowFree int64     `json:"lowFree,omitempty"`
+	// Unmet says why the pass left the cache over its target (what it could not take), "" when
+	// it met it.
+	Unmet string `json:"unmet,omitempty"`
+}
+
+// lowEpisode is the low-space episode the person was warned of, kept in <home>/cache/.disk-low
+// across daemons: a daemon that starts inside it does not warn again.
+type lowEpisode struct {
+	Since time.Time `json:"since"`
+	// WarnedFree is the free space at the last warning: another is given when free space falls a
+	// further lowFurther under it.
+	WarnedFree int64 `json:"warnedFree"`
+}
+
+func readLowEpisode(path string) (lowEpisode, bool) {
+	var e lowEpisode
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &e) != nil || e.Since.IsZero() {
+		return lowEpisode{}, false
+	}
+	return e, true
+}
+
+func writeLowEpisode(path string, e lowEpisode) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return cas.WriteFileAtomic(path, append(b, '\n'), 0o600)
 }
 
 // readLastPass reads the record; a missing or unreadable one is no pass at all.
@@ -169,7 +222,7 @@ func writeLastPass(path string, lp lastPass) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o600)
+	return cas.WriteFileAtomic(path, append(b, '\n'), 0o600)
 }
 
 // passInputs is what decides whether a pass is due at an idle boundary.
@@ -199,7 +252,7 @@ func passDue(in passInputs) (why string, target int64) {
 	if in.Last.At.IsZero() || in.Now.Sub(in.Last.At) >= PruneEvery || in.Now.Before(in.Last.At) {
 		return passDaily, target
 	}
-	if in.Estimate > in.Limit/overLimitDen*overLimitNum {
+	if in.Estimate-in.Last.CacheBytes > in.Limit/growthDen {
 		return passSize, target
 	}
 	return "", target
