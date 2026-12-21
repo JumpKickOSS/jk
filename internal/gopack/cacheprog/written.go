@@ -1,12 +1,10 @@
 package cacheprog
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // writtenDir holds one small file per helper process that stored new blobs: the bytes it added
@@ -23,8 +21,14 @@ func RecordWritten(dir string, n int64) {
 	if os.MkdirAll(d, 0o700) != nil {
 		return
 	}
-	name := fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
-	_ = os.WriteFile(filepath.Join(d, name), []byte(strconv.FormatInt(n, 10)+"\n"), 0o600)
+	// A name of its own whatever the clock's step: two records in one tick of a coarse clock
+	// must not share a file.
+	f, err := os.CreateTemp(d, strconv.Itoa(os.Getpid())+"-*")
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString(strconv.FormatInt(n, 10) + "\n")
+	_ = f.Close()
 }
 
 // Written sums what the helpers over dir recorded (RecordWritten) and returns the files read, for
