@@ -106,7 +106,16 @@ unset JK_HOME JK_STORE_DIR JK_M2_LOCAL
 load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || uptime 2>/dev/null || true; }
 echo "selfhost-perf: covers $span:"
 sed 's/^/  /' "$run/range.txt"
-echo "selfhost-perf: load $(load), $(date +%T), run kept in $run"
+# The share of the last minute in which every task that wanted the disk was waiting for it (Linux's
+# pressure figures; empty where the kernel has none). A wall measured through a stalled disk says
+# nothing about the commits: a weekly trim doubled the cold build's on an idle machine.
+stalled() { awk '$1 == "full" { sub("avg60=", "", $3); print $3 }' /proc/pressure/io 2>/dev/null || true; }
+busydisk() { s=$(stalled); [ -n "$s" ] && awk -v s="$s" 'BEGIN { exit !(s >= 10) }'; }
+echo "selfhost-perf: load $(load), disk stalled $(stalled)%, $(date +%T), run kept in $run"
+if busydisk; then
+  echo "selfhost-perf: NOT MEASURED: the disk was stalled $(stalled)% of the last minute (/proc/pressure/io, limit 10%): something else is writing or trimming it; run again when it is quiet" >&2
+  exit 3
+fi
 
 lock=()
 if [ -n "${JK_GATE_SELFHOST_LOCK:-}" ]; then lock=(flock "$JK_GATE_SELFHOST_LOCK"); fi
@@ -115,7 +124,10 @@ rc=0
 env TMPDIR="$tmp" JK_E2E_SELFHOST=1 JK_E2E_SELFHOST_PERF=1 JK_E2E_NETWORK=1 \
   JK_E2E_METRICS="$run/metrics.jsonl" "${lock[@]}" \
   go test ./e2e -count=1 -run 'TestSelfHostJavaTree$' -v -timeout 40m >"$run/test.log" 2>&1 </dev/null || rc=$?
-echo "selfhost-perf: test rc=$rc, $(($(date +%s) - start)) s, load $(load)"
+echo "selfhost-perf: test rc=$rc, $(($(date +%s) - start)) s, load $(load), disk stalled $(stalled)%"
+if busydisk; then
+  echo "selfhost-perf: the disk was stalled $(stalled)% of the run's last minute: a wall over its limit below may be the machine's; run again when it is quiet"
+fi
 if [ "$rc" -ne 0 ]; then
   grep -hE '^[[:space:]]*--- FAIL: |_test\.go:[0-9]+: ' "$run/test.log" | tail -n 30 | sed 's/^/  /'
 fi

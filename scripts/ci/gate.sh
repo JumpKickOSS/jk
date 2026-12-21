@@ -350,7 +350,7 @@ run() {
   "$@" >"$logs/$name.log" 2>&1 </dev/null || rc=$?
   wall=$(($(date +%s) - start))
   echo "$rc $wall" >"$logs/$name.status"
-  extra=$(grep -hE '^(guard|java-pack-tests|units|starved): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED) ' "$logs/$name.log" | tr '\n' ' ')
+  extra=$(grep -hE '^(guard|java-pack-tests|units|starved): |^remote-windows: rc=|^selfhost-perf: (passed|FAILED|NOT MEASURED)[ :]' "$logs/$name.log" | tr '\n' ' ')
   printf 'gate: %-9s rc=%d %4d s load %s %s\n' "$name" "$rc" "$wall" "$(load)" "$extra"
 }
 
