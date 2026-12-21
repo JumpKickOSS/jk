@@ -147,9 +147,9 @@ compile count and `target/` grow after it; jk's tree had no "root deleted" step 
 
 Findings:
 - Fact reports follow `action.DefaultPolicy` (`internal/action/prune.go`) with their compile:
-  30 days unused, then least recently used to the budget (`pipeline.CacheBudget`: 4 GiB, 8 under
-  CI, `JK_MAX_CACHE_SIZE_GB`), run daily at an idle boundary (`cmd/jkd` → `Pipeline.Maintain`,
-  `PruneEvery` 24 h) or by `jk cache clean`. Confirmed.
+  30 days unused, then least recently used to the cache limit (`pipeline.ReadCacheLimit`,
+  `docs/design/cache-limit.md`), run at an idle boundary (`Pipeline.Maintain`: daily, past the
+  limit by a quarter, or on a low disk) or by `jk cache clean`. Confirmed.
 - **The heavy rule takes compiles early.** A record naming a blob of 32 MiB or more is heavy (12 h,
   2 GiB, `HeavyPolicy`): jk's largest compile report is 35.9 MiB, so that compile's record (its
   classes) goes after 12 h unused, because of its facts. Seen: 49 → 48 compiles at 13 h.

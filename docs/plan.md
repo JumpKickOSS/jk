@@ -2663,7 +2663,8 @@ graph facts"). Done:
   gets no graph work at all, CI or not, and its `jk-results.md` says "Stale anchors not checked"
   and what starts a graph; `jk code status` has an `Active` row. A graph unused for 14 days, or
   whose root is gone, is deleted at the next cache retention pass (`Service.Expire`, run through
-  `Pipeline.OnRetention`, then `Sweep` for what only it named). A root that cannot be stat'ed
+  `Pipeline.AddCacheUser`, then `Sweep` for what only it named); over the cache limit, the least
+  recently activated graphs go in the graph tier's turn (`Service.EvictLRU`). A root that cannot be stat'ed
   for another reason than its absence keeps an active graph (logged, judged again next pass); a
   state directory is deleted with its marks last, so one a held file interrupted (Windows) is
   finished at the next pass, and one with an exact pass or write running waits for it. Checked
@@ -2766,17 +2767,22 @@ survives crashes"). Done, each with a test that failed before:
   predecessor's runs (re-read on every query) and recovers them only once it is gone. Build
   numbers, histories and recovery of a workspace are serialised across daemons by a lock file.
   The election is still released at the start of a drain, and a drain has no deadline.
-- *Retention.* At an idle boundary (10 s after the last job, and after start), on a 24-hour
-  cadence, jkd prunes the shared CAS: action records by the reference policy (30 days, memos 90
-  days or 20,000, heavy outputs 12 h and 2 GiB) within a 4 GiB budget (on a CI too;
-  `JK_MAX_CACHE_SIZE_GB` sets another), the gocacheprog index after Go's own 5 days unused, laid-down package
-  files after 30 days; blobs either of those still names are kept and not charged to the budget;
-  the graph service keeps sweeping its own. The plan cache and digest files (`cache/plan`,
-  `cache/digests`) go after 30 days unwritten, then the oldest past 256 MiB each, and a write's
-  temporary file after an hour; `jk cache usage` lists them and `jk cache nuke` takes them with the
-  rest. A job that arrives makes the pass yield (after three
-  yields one runs through). Not bounded: `target/.state`, `cache/packs`, the toolchain store (`toolchain.Service.GC`
-  has no caller), the small-volume clamp of the Java engine's budget.
+- *Retention.* At an idle boundary (10 s after the last job, and after start), jkd runs the
+  cache's windows: action records by the reference policy (30 days, memos 90 days or 20,000,
+  heavy outputs 12 h and 2 GiB), the gocacheprog index after Go's own 5 days unused, laid-down
+  package files after 30 days, the plan cache and digest files (`cache/plan`, `cache/digests`)
+  after 30 days unwritten and past 256 MiB each, graphs after 14 days not active, toolchains jk
+  installed after 60 days unused. Then one limit over everything rebuildable in the home
+  (`docs/design/cache-limit.md`): 2% of the volume within 4–16 GiB, `[cache] max-size-gb` or
+  `JK_MAX_CACHE_SIZE_GB` over it; heavy outputs, records, go entries, packages, planning files,
+  graphs and toolchains go in that order, least recently used first, a blob counted once, never
+  what the grace, a running job or a held toolchain keeps. A pass is due daily, once the running
+  estimate (bytes stored since the last pass) is a quarter over the limit, and when the volume
+  runs low (under max(2 GiB, min(10 GiB, 5%))), then to half the limit with an hour's
+  hysteresis and a `core:disk-low` warning once per episode. A job that arrives makes the pass
+  yield (after three yields one runs through). `jk cache usage` reports each part, the limit and
+  its source, the volume and the last pass. Not bounded: `target/.state`, the packs' own caches
+  (counted, not evicted), the small-volume clamp of the Java engine's budget.
 - *Torn files.* Settled journal records, `jk-lock.toml` and toolchain trees are synced before they
   are believed; blobs are not (2 ms each here) and are checked by size where a reader trusts one
   unhashed (gocacheprog `get`, output reuse), package files are hashed once per daemon run.

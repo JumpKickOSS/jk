@@ -15,8 +15,17 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   AppVeyor, Azure Pipelines, AWS CodeBuild), and never for a pull or merge request of any of them,
   whatever the settings. A CI that relied on `CI` alone to upload, Jenkins or TeamCity sets
   `JK_CACHE_REMOTE_WRITE=1` in the jobs that should upload.
-- **The local cache budget is 4 GiB on a CI too.** A CI that wants more sets
-  `JK_MAX_CACHE_SIZE_GB`.
+- **One limit holds everything jk can rebuild in its home.** The store, action records, the go
+  command's entries, laid-down packages, planning files, graphs and the toolchains jk installed
+  all count against it, a blob once; over it they go in that order, least recently used first,
+  toolchains last and never one a running job holds. The limit is 2% of the disk holding the home,
+  within 4 and 16 GiB, on a CI too; `[cache] max-size-gb` in `<home>/config.toml` or
+  `JK_MAX_CACHE_SIZE_GB` sets another (`JK_MAX_CACHE_SIZE_GB=4` for a flat 4 GiB). A pass also
+  runs once the cache grows a quarter past the limit, and when the disk runs low (under max(2 GiB,
+  min(10 GiB, 5%)) free) jk warns once (`core:disk-low`) and keeps its cache under half the limit;
+  a toolchain download that would make it low is refused. `jk cache usage`, its `-O jsonl` record
+  and the MCP `disk` tool say each part, the limit and where it came from, the disk's free space
+  and the last pass. Toolchains jk installed now go after 60 days unused.
 - **A rename at a shorthand writes the property and the value apart.** Renaming a const read as
   `{ origin }` gives `{ origin: source }`, and renaming a property gives `{ start: origin }` in an
   object literal and in a destructuring pattern, so the other name keeps its own, an object
