@@ -517,7 +517,8 @@ func (s *Service) Uninstall(ctx context.Context, kind, identity string) error {
 type GCOptions struct {
 	// Unused is how long an install must have gone unused to be removed. Default 60 days.
 	Unused time.Duration
-	// Keep spares installs regardless of age (those a lock pins, those in use).
+	// Keep spares installs regardless of age, as its caller decides. An install held on disk
+	// (Hold) is spared whatever Keep says.
 	Keep func(Installed) bool
 	// DryRun reports without removing.
 	DryRun bool
@@ -531,7 +532,7 @@ type GCReport struct {
 }
 
 // GC removes store installs unused for longer than opts.Unused that Keep does not spare, and
-// stale scratch. An install another process holds the lock of is skipped.
+// stale scratch. An install held (Hold) or whose install lock another holds is skipped.
 func (s *Service) GC(ctx context.Context, opts GCOptions) (GCReport, error) {
 	if opts.Unused <= 0 {
 		opts.Unused = 60 * 24 * time.Hour
@@ -553,18 +554,10 @@ func (s *Service) GC(ctx context.Context, opts GCOptions) (GCReport, error) {
 				rep.Bytes += size
 				continue
 			}
-			release, ok := s.store.tryLockNow(kind, m.Identity)
-			if !ok {
-				continue
+			if s.removeIfUnused(kind, m.Identity, func(mm Marker) bool { return now.Sub(s.store.lastUsed(mm)) >= opts.Unused }) {
+				rep.Removed = append(rep.Removed, inst)
+				rep.Bytes += size
 			}
-			// Re-read under the lock: a use may have landed since the listing.
-			if mm := s.store.marker(kind, m.Identity); mm != nil && now.Sub(s.store.lastUsed(*mm)) >= opts.Unused {
-				if err := s.store.remove(kind, m.Identity); err == nil {
-					rep.Removed = append(rep.Removed, inst)
-					rep.Bytes += size
-				}
-			}
-			release()
 		}
 	}
 	if !opts.DryRun {
@@ -602,16 +595,35 @@ func (s *Service) ByUse(ctx context.Context) []ManagedInstall {
 // Evict removes a store install a cache limit takes, unless it was used after m.LastUsed (since
 // the listing) or another process holds its install lock; it reports whether it went.
 func (s *Service) Evict(m ManagedInstall) bool {
-	release, ok := s.store.tryLockNow(m.Kind, m.Identity)
+	return s.removeIfUnused(m.Kind, m.Identity, func(mm Marker) bool { return !s.store.lastUsed(mm).After(m.LastUsed) })
+}
+
+// removeIfUnused removes an install when nobody holds it (Hold), its install lock is free, and
+// still (judged under both, as it is on disk now) unused says it may go. It reports whether it
+// went. The tree is moved aside under the locks and deleted after them.
+func (s *Service) removeIfUnused(kind, id string, unused func(Marker) bool) bool {
+	unclaim, ok := s.store.claimForRemoval(kind, id)
 	if !ok {
 		return false
 	}
-	defer release()
-	mm := s.store.marker(m.Kind, m.Identity)
-	if mm == nil || s.store.lastUsed(*mm).After(m.LastUsed) {
+	release, ok := s.store.tryLockNow(kind, id)
+	if !ok {
+		unclaim()
 		return false
 	}
-	return s.store.remove(m.Kind, m.Identity) == nil
+	var moved string
+	if mm := s.store.marker(kind, id); mm != nil && unused(*mm) {
+		if dir, err := s.store.mkdir(trashDir); err == nil {
+			moved, _ = s.store.moveAside(dir, kind, id)
+		}
+	}
+	release()
+	unclaim()
+	if moved == "" {
+		return false
+	}
+	removeTree(moved)
+	return true
 }
 
 // treeBytes is the size of the regular files under dir; links are not followed.

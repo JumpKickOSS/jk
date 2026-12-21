@@ -27,7 +27,7 @@ func TestByUseAndEvict(t *testing.T) {
 	b := install("2.0.0")
 	c.advance(2 * time.Hour)
 	k := install("3.0.0")
-	c.advance(2 * time.Hour)
+	c.advance(UseStampEvery)
 	s.Touch(a) // a used last
 	// A link in the store to a tree elsewhere is not an install: never listed, never removed.
 	outside := t.TempDir()
@@ -54,7 +54,7 @@ func TestByUseAndEvict(t *testing.T) {
 		prep func() func()
 		gone bool
 	}{
-		{"used since the listing", list[2], func() func() { c.advance(2 * time.Hour); s.Touch(a); return func() {} }, false},
+		{"used since the listing", list[2], func() func() { c.advance(UseStampEvery + time.Hour); s.Touch(a); return func() {} }, false},
 		{"its install lock held", list[1], func() func() {
 			release, err := s.store.lock(context.Background(), k.Kind, k.Identity)
 			if err != nil {

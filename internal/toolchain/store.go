@@ -191,12 +191,12 @@ func (st *store) kinds() []string {
 	return out
 }
 
-// touch records that an install was used, at most once an hour.
+// touch records that an install was used, at most once in UseStampEvery.
 func (st *store) touch(kind, id string) {
 	p := st.usedPath(kind, id)
 	now := st.now()
 	if fi, err := os.Stat(p); err == nil {
-		if now.Sub(fi.ModTime()) < time.Hour {
+		if d := now.Sub(fi.ModTime()); d >= 0 && d < UseStampEvery {
 			return
 		}
 		_ = os.Chtimes(p, now, now)
@@ -272,14 +272,24 @@ func (st *store) remove(kind, id string) error {
 	if err != nil {
 		return err
 	}
+	dst, err := st.moveAside(dir, kind, id)
+	if err != nil {
+		return err
+	}
+	removeTree(dst)
+	return nil
+}
+
+// moveAside moves an install's tree into the trash directory dir and drops its use stamp: from
+// then on it is not an install. The caller deletes the tree it returns.
+func (st *store) moveAside(dir, kind, id string) (string, error) {
 	src := st.dir(kind, id)
 	dst := filepath.Join(dir, kind+"-"+id+"-"+randomTag())
 	if err := osfile.MoveAside(src, dst, osfile.HeldWait); err != nil {
-		return err
+		return "", err
 	}
 	_ = os.Remove(st.usedPath(kind, id))
-	removeTree(dst)
-	return nil
+	return dst, nil
 }
 
 // removeTree deletes a tree, making read-only directories writable first.
