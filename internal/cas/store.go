@@ -71,6 +71,8 @@ type Store struct {
 	root    string
 	shaRoot string
 	now     func() time.Time
+	// written counts the bytes of the blobs this Store placed (a blob already there adds none).
+	written atomic.Int64
 }
 
 // Option configures a Store.
@@ -98,6 +100,11 @@ func Open(root string, opts ...Option) (*Store, error) {
 	}
 	return s, nil
 }
+
+// Written is the bytes of the blobs this Store has placed since it was opened, a blob found
+// already stored adding none: what the cache grew by through it, for a retention pass's running
+// estimate. Other processes sharing the root count their own.
+func (s *Store) Written() int64 { return s.written.Load() }
 
 // Root is the store's absolute root directory.
 func (s *Store) Root() string { return s.root }
@@ -343,6 +350,7 @@ func (s *Store) place(tmp string, d Digest, size int64) (Info, error) {
 		os.Remove(tmp)
 		return Info{}, err
 	}
+	s.written.Add(size)
 	return Info{Digest: d, Size: size, ModTime: s.now()}, nil
 }
 
