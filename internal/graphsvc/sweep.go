@@ -20,6 +20,10 @@ type SweepReport struct {
 	// table refers to, Bytes their size.
 	Keys, Blobs int
 	Bytes       int64
+	// Unmarked are the fragment blobs in a store another retention sweeps (Config.StoreSwept)
+	// whose marks went: that sweep deletes them unless another user names them.
+	Unmarked      int
+	UnmarkedBytes int64
 }
 
 // Sweep deletes the fragment cache keys and fragment blobs that no workspace still uses: a
@@ -188,6 +192,14 @@ func (s *Service) Sweep(ctx context.Context) (SweepReport, error) {
 			var size int64
 			if bi, err := b.s.Stat(dg); err == nil {
 				size = bi.Size
+			}
+			if s.cfg.StoreSwept {
+				// Unmarked, the blob is the store's retention's to delete, which knows every user.
+				if os.Remove(p) == nil {
+					rep.Unmarked++
+					rep.UnmarkedBytes += size
+				}
+				return nil
 			}
 			if b.s.Delete(dg) == nil && os.Remove(p) == nil {
 				rep.Blobs++

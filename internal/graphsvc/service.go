@@ -173,6 +173,11 @@ type Config struct {
 	// never. SweepGrace spares what was written more recently than that (0: an hour; negative:
 	// nothing is spared for its age).
 	SweepEvery, SweepGrace time.Duration
+	// StoreSwept says the shared Store's own retention deletes the blobs no user of it names
+	// (jkd's cache pass): Sweep then only drops its marks on the fragments no table names, and
+	// that pass deletes each unless another user (an action record) names the same digest.
+	// Unset, Sweep deletes them from Store itself, as the store's only user.
+	StoreSwept bool
 	// ActiveWindow is how long a workspace stays graph-active after the last event that
 	// activated it (active.go): 0 is [DefaultActiveWindow].
 	ActiveWindow time.Duration

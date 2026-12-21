@@ -1262,10 +1262,13 @@ func TestIdleUnload(t *testing.T) {
 	t.Error("the janitor never unloaded the idle workspace")
 }
 
-// Sweep deletes the fragments and cache keys no table names, and nothing else.
+// Sweep deletes the fragments and cache keys no table names, and nothing else. In a store whose
+// own retention sweeps (StoreSwept: jkd's) it only drops its marks on those fragments: that
+// retention deletes each unless another user names the same digest.
 func TestSweep(t *testing.T) {
-	for _, withStore := range []bool{false, true} {
-		t.Run(fmt.Sprintf("store=%v", withStore), func(t *testing.T) {
+	for _, mode := range []struct{ withStore, storeSwept bool }{{false, false}, {true, false}, {true, true}} {
+		withStore := mode.withStore
+		t.Run(fmt.Sprintf("store=%v,swept=%v", withStore, mode.storeSwept), func(t *testing.T) {
 			root, state := t.TempDir(), t.TempDir()
 			writeTree(t, root, fixture)
 			var store *cas.Store
@@ -1281,7 +1284,7 @@ func TestSweep(t *testing.T) {
 			}
 			src := &fakeSource{root: root, exact: true}
 			// No grace: the old entries are swept however recently the clock says they were written.
-			s := New(Config{StateDir: state, Store: store, SweepGrace: -time.Hour, SweepEvery: -1}, src)
+			s := New(Config{StateDir: state, Store: store, StoreSwept: mode.storeSwept, SweepGrace: -time.Hour, SweepEvery: -1}, src)
 			t.Cleanup(func() { s.Close() })
 			ctx := context.Background()
 			if _, err := s.Settled(ctx, root); err != nil {
@@ -1300,6 +1303,23 @@ func TestSweep(t *testing.T) {
 			rep, err := s.Sweep(ctx)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if mode.storeSwept {
+				if rep.Keys != 1 || rep.Blobs != 0 || rep.Unmarked != 2 {
+					t.Errorf("sweep %+v: want the old b.go key gone and its two blobs unmarked, not deleted", rep)
+				}
+				for _, h := range []string{oldSyn.Blob, oldExact.Blob} {
+					d, _ := cas.ParseDigest(h)
+					if !store.Has(d) {
+						t.Errorf("blob %s deleted: the store's retention decides", h)
+					}
+					var marked bool
+					_ = MarkedBlobs(ctx, state, func(m cas.Digest) { marked = marked || m == d })
+					if marked {
+						t.Errorf("blob %s still marked as the graph's", h)
+					}
+				}
+				return
 			}
 			if rep.Keys != 1 || rep.Blobs != 2 {
 				t.Errorf("sweep %+v: want the old b.go key and its syntactic and exact blobs", rep)

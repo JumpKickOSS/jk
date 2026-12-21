@@ -389,7 +389,7 @@ func Start(cfg Config) (*Front, error) {
 		}
 		budget, maxLoaded, ttl := cfg.Settings.Graph.ServiceConfig(cfg.MemoryLimit)
 		log.Info("graph memory", "budgetMiB", budget>>20, "maxLoaded", maxLoaded, "ttl", ttl)
-		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, Logger: log, OnRefresh: as.OnRefresh,
+		svc := graphsvc.New(graphsvc.Config{StateDir: cfg.StateDir, StateKey: key, Store: cfg.GraphStore, StoreSwept: cfg.GraphStore != nil, Logger: log, OnRefresh: as.OnRefresh,
 			ParseCommand: cfg.GraphParse, Extractors: cfg.GraphExtractors, MemoryBudget: budget, MaxLoaded: maxLoaded, IdleUnload: ttl},
 			cfg.GraphSource)
 		f.graphs = &graphs{svc: svc, stale: func(ctx context.Context, root, file string) string {
