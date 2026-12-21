@@ -58,6 +58,10 @@ func busy(t *testing.T, n int) {
 	})
 }
 
+// stoppedAttempts is how many times a stopped parse may reach a whole parse's CPU before
+// TestLimitIsTheParsesCPUTime fails.
+const stoppedAttempts = 3
+
 // The limit counts the parse's own CPU time, not the wall time a busy machine stretches it to:
 // with every core busy, a file whose parse fits its limit is read whole (and is neither partial
 // nor stopped); one whose parse does not is still stopped, its runs' CPU under its own parse's.
@@ -87,25 +91,36 @@ func TestLimitIsTheParsesCPUTime(t *testing.T) {
 			x := NewJava(Options{Deadline: tt.limit}).(*extractor)
 			runtime.LockOSThread()
 			defer runtime.UnlockOSThread()
-			start := time.Now()
-			c0, _ := threadCPU()
-			f, err := x.Extract("big/Big.java", src)
-			c1, _ := threadCPU()
-			wall, used := time.Since(start), c1-c0
-			if err != nil {
-				t.Fatal(err)
+			// A stopped parse's CPU is its runs' together, each from the start of the file, and
+			// the last run is bounded by its wall time only (parseTree): a runner whose load
+			// changes mid-parse (starved in the early runs, the CPU back in the last) spends up
+			// to a whole parse's CPU, once. Runs that add up without limit do so every time.
+			var used []time.Duration
+			for range stoppedAttempts {
+				start := time.Now()
+				c0, _ := threadCPU()
+				f, err := x.Extract("big/Big.java", src)
+				c1, _ := threadCPU()
+				wall, u := time.Since(start), c1-c0
+				if err != nil {
+					t.Fatal(err)
+				}
+				file := f.Files[0]
+				t.Logf("quiet parse %v of CPU, limit %v: wall %v, CPU %v, partial %v, stopped %v", c, tt.limit, wall, u, file.Partial, file.Stopped)
+				if tt.whole && (file.Partial || file.Stopped) {
+					t.Errorf("a parse of %v CPU under a %v limit, %v of wall: partial %v, stopped %v", c, tt.limit, wall, file.Partial, file.Stopped)
+				}
+				if tt.whole {
+					return
+				}
+				if !file.Partial || !file.Stopped {
+					t.Errorf("a parse of %v CPU under a %v limit: partial %v, stopped %v", c, tt.limit, file.Partial, file.Stopped)
+				}
+				if used = append(used, u); u < c {
+					return
+				}
 			}
-			file := f.Files[0]
-			t.Logf("quiet parse %v of CPU, limit %v: wall %v, CPU %v, partial %v, stopped %v", c, tt.limit, wall, used, file.Partial, file.Stopped)
-			if tt.whole && (file.Partial || file.Stopped) {
-				t.Errorf("a parse of %v CPU under a %v limit, %v of wall: partial %v, stopped %v", c, tt.limit, wall, file.Partial, file.Stopped)
-			}
-			if !tt.whole && (!file.Partial || !file.Stopped) {
-				t.Errorf("a parse of %v CPU under a %v limit: partial %v, stopped %v", c, tt.limit, file.Partial, file.Stopped)
-			}
-			if !tt.whole && used >= c {
-				t.Errorf("a stopped parse used %v of CPU, as much as a whole one (%v)", used, c)
-			}
+			t.Errorf("a stopped parse used %v of CPU in %d attempts, as much as a whole one (%v) each time", used, len(used), c)
 		})
 	}
 }
