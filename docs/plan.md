@@ -2773,14 +2773,15 @@ survives crashes"). Done, each with a test that failed before:
   package files after 30 days, the plan cache and digest files (`cache/plan`, `cache/digests`)
   after 30 days unwritten and past 256 MiB each, graphs after 14 days not active, toolchains jk
   installed after 60 days unused. Then one limit over everything rebuildable in the home
-  (`docs/design/cache-limit.md`): 2% of the volume within 4–16 GiB, `[cache] max-size-gb` or
-  `JK_MAX_CACHE_SIZE_GB` over it; heavy outputs, records, go entries, packages, planning files,
-  graphs and toolchains go in that order, least recently used first, a blob counted once, never
-  what the grace, a running job or a held toolchain keeps. A pass is due daily, once the running
-  estimate (bytes stored since the last pass) is a quarter over the limit, and when the volume
-  runs low (under max(2 GiB, min(10 GiB, 5%))), then to half the limit with an hour's
-  hysteresis and a `core:disk-low` warning once per episode. A job that arrives makes the pass
-  yield (after three yields one runs through). `jk cache usage` reports each part, the limit and
+  (`docs/design/cache-limit.md`): 2% of the volume within 4–16 GiB; `JK_MAX_CACHE_SIZE_GB`, else
+  `[cache] max-size-gb`, over it; heavy outputs, records, go entries, packages, planning files,
+  graphs and toolchains go in that order, least recently used first, a blob counted once, the
+  store never under a quarter of the target for the others' size, never what the grace, a running
+  job or a toolchain a running jkd holds on disk (a shared lock per install) keeps. A pass is due
+  daily, once the cache grew by a quarter of the limit since the last (the running estimate), and
+  when the volume runs low (under max(2 GiB, min(10 GiB, 5%))), then to half the limit with an hour's
+  hysteresis and a `core:disk-low` warning once per episode (kept on disk across daemons). A job
+  that arrives makes the pass yield (after three yields one runs through). `jk cache usage` reports each part, the limit and
   its source, the volume and the last pass. Not bounded: `target/.state`, the packs' own caches
   (counted, not evicted), the small-volume clamp of the Java engine's budget.
 - *Torn files.* Settled journal records, `jk-lock.toml` and toolchain trees are synced before they

@@ -15,7 +15,7 @@ shared store is `action.Prune` (`internal/action/prune.go`).
 | `cache/packages` | laid-down package files | yes | 30 days unused | the same, then the limit | yes; a file that is a hard link to its blob is counted once |
 | `cache/plan`, `cache/digests` | planning and digest files | yes | 30 days unwritten, 256 MiB each | the same, then the limit (`plan` tier) | yes |
 | `graph` | graph states and their marked fragments | yes | 14 days not graph-active, or root gone | the same, then the limit, least recently activated first | yes |
-| `toolchains` | toolchains jk installed | yes, by download | none (`GC` had no caller) | 60 days unused, then the limit, last; never one a running job holds | yes |
+| `toolchains` | toolchains jk installed | yes, by download | none (`GC` had no caller) | 60 days unused, then the limit, last; never one a running jkd holds (below) | yes |
 | `own-writes` | records of jk's own writes | yes | 14 days | the same | yes |
 | `cache/packs`, `cache/env-reads`, `cache/projects`, `cache/wasm` | packs' own caches | yes | none | none: counted, not evicted (see "Departures") | yes |
 | `journal` | run history | no: history | 50 runs, its age | the same | no; its size is reported |
@@ -25,11 +25,18 @@ shared store is `action.Prune` (`internal/action/prune.go`).
 
 ## The limit
 
-`JK_MAX_CACHE_SIZE_GB` (read by jkd when it starts), else `[cache] max-size-gb` in
-`<home>/config.toml` (fractions allowed: `max-size-gb = 2.5`), else 2% of the volume holding the
-home within 4 and 16 GiB, else 4 GiB when the volume cannot be read (`statfs`;
-`GetDiskFreeSpaceEx` on Windows). A setting that is not a positive number is ignored, the next source
-in line wins, and `jk cache usage` warns of it (`limitProblem` in its record). A CI gets the same default as a laptop.
+The environment wins over the config key: `JK_MAX_CACHE_SIZE_GB` (read by jkd when it starts),
+else `[cache] max-size-gb` in `<home>/config.toml` (fractions allowed: `max-size-gb = 2.5`), else
+2% of the volume holding the home within 4 and 16 GiB, else 4 GiB when the volume cannot be read
+(`statfs`, in fragment units on Linux; `GetDiskFreeSpaceEx` on Windows). A setting that is not a
+number of GiB from 0.1 to 2^20, or a `config.toml` that is not TOML, is ignored, the next source in
+line wins, and `jk cache usage` warns of it (`limitProblem` in its record). A CI gets the same
+default as a laptop.
+
+The limit bounds the files' sizes (apparent sizes, what `du --apparent-size` adds up), which is
+what eviction can count as it goes. The space they take on the volume is reported beside it
+(`diskBytes`, allocated blocks on unix; the size on Windows): many small records and blobs take
+whole blocks, so it is the larger figure.
 
 | Volume | Default |
 |---|---|
@@ -41,7 +48,8 @@ in line wins, and `jk cache usage` warns of it (`limitProblem` in its record). A
 | unreadable | 4 GiB |
 
 Tests: `TestReadCacheLimit` (each row above, the environment over the file, the file over the
-volume, a bad value falling through, a string in the file refused, a CI changing nothing).
+volume, a bad value falling through, a string in the file refused, the bounds, `1e-9`, NaN and
+infinity refused, a file that is not TOML said, a CI changing nothing).
 
 ## When a pass runs
 
@@ -49,11 +57,19 @@ A pass runs at an idle boundary (10 s after the last job settles), never during 
 arrives makes it yield, and after three yields it runs through. It is due when
 
 - a day has passed since the last pass (or there was none, or the clock went back);
-- the running estimate is more than a quarter over the limit: the last pass's measured size, plus
-  the bytes this daemon's store wrote since (an atomic counter in `cas.Store.place`), plus the
-  bytes the go command's helpers wrote (each helper leaves a record under `cache/go/written` when it
-  exits), plus the toolchains installed since;
+- the cache grew by more than a quarter of the limit since the last pass. Growth, not size: a pass
+  that could not take the cache under its limit (everything in the grace after a cold build,
+  toolchains held, the packs' own caches) does not make every idle boundary run another. The
+  running estimate is the last pass's measured size plus the bytes this daemon's store wrote since
+  (an atomic counter in `cas.Store.place`), the bytes the go command's helpers wrote (each leaves a
+  record under `cache/go/written` when it exits) and the toolchains jobs installed. Package files
+  laid down as copies (where hard links fail), graph state, planning files and toolchains
+  installed by `jk toolchain install` are not in it: the daily pass and the low-space rule catch
+  them;
 - the volume is low (below).
+
+A pass that leaves the cache over its target says why in its record (`unmet`), and `jk cache
+usage` warns of it.
 
 `jk cache clean` runs one at once (`asked`).
 
@@ -65,22 +81,27 @@ volume)): 2 GiB under a 40 GiB disk, 5% up to 200 GiB, 10 GiB above. When it is 
 - each job reads the volume once at its start (one `statfs`, about 1 µs) and, the first time in a
   low episode, carries a `core:disk-low` **warning**: the person must act, since jk can only take
   its own cache down to half its limit, and that may not be enough. It is a warning, not a
-  notice, because it asks for action, and it is given once per episode (until free space is back
-  over the line) so it never nags.
+  notice, because it asks for action, and it is given once per episode so it never nags. The
+  episode is kept on disk (`<home>/cache/.disk-low`: when it began, the free space at the last
+  warning), so a jkd that starts inside it (jkd exits after ten idle minutes) does not warn again.
+  It warns again when free space falls a further GiB under the last warning, or when a new
+  episode begins after the volume had room.
 - the next idle boundary prunes the cache to half its limit (`low-space`), unless the estimate is
   already under half.
 - hysteresis: after a low pass no other runs for an hour unless free space fell by another GiB
   since it.
-- a toolchain download is refused when it (four times its archive: the archive and its tree)
-  would take the volume under the line, saying what it needs and what is free.
+- a toolchain download is refused only when it does not fit: free space under four times its
+  archive (the archive and its tree) and 256 MiB. A download that fits proceeds on a low volume
+  (the warning already asks for room; failing the build would make none). The refusal says what it
+  needs, what is free and the remedy (free space; `jk cache clean`).
 
 Blob writes do not read the volume.
 
 | State | Due | Target |
 |---|---|---|
-| room, estimate under the limit, within a day | no | limit |
-| room, estimate over the limit by a quarter or less | no | limit |
-| room, estimate more than a quarter over | `size` | limit |
+| room, within a day, grown by a quarter of the limit or less | no | limit |
+| room, grown by more than a quarter of the limit | `size` | limit |
+| room, left over the limit by the last pass, not grown since | no | limit |
 | low, estimate over half the limit | `low-space` | half |
 | low, estimate under half | no | half |
 | low, a low pass under an hour ago | no | half |
@@ -89,8 +110,10 @@ Blob writes do not read the volume.
 | volume unreadable | as with room | limit |
 
 Tests: `TestLowSpaceLine`, `TestPassDue` (each row), `TestLowSpacePrunesToHalfWithHysteresis` (a
-real pipeline on a fake volume: the warning once per episode, the pass to half, the quiet, the
-fall that ends it), `TestTheEstimateTriggersAPass`, `TestRoomForADownload`.
+real pipeline on a fake volume: the pass to half, the quiet, the fall that ends it, `jk cache
+clean` to half on a low disk), `TestTheLowSpaceWarningOncePerEpisode` (a jkd restarted inside the
+episode does not warn; a further GiB down and a new episode do), `TestTheEstimateTriggersAPass`,
+`TestAPassThatCannotMeetTheLimitSaysWhyAndIsNotRepeated`, `TestRoomForADownload`.
 
 ## The order
 
@@ -105,17 +128,49 @@ used first within each tier:
 6. graphs (least recently activated),
 7. toolchains.
 
-A blob goes with the last entry that names it, and is counted once. Never evicted: anything within
-the grace (an hour, `cas.MinAgeForSweep`), what a running job's live set holds, a toolchain this
-daemon bound or started a pack host on, and everything not counted above. A removal that fails
-(Windows: a file in use) is skipped and tried again at the next pass, never failing a build.
+The store (action records and their blobs, go entries, packages) is never asked to go under a
+quarter of the target because the other tiers are large: they go instead, and what none can give
+up is said (`unmet`).
+
+A blob goes with the last entry that names it, and is counted once. A graph that goes drops its
+marks on the fragments it named, and the store's sweep deletes those no action record names, so a
+digest a record shares with a graph stays (`graphsvc.Config.StoreSwept`).
+
+Never evicted: anything within the grace (an hour, `cas.MinAgeForSweep`), what a running job's
+live set holds, a toolchain a running jkd holds, a package a job of this jkd checked within the
+grace (looked at again just before its removal, as go entries and toolchains are), and everything
+not counted above. A removal that fails (Windows: a file in use) is skipped and tried again at the
+next pass, never failing a build.
+
+## Toolchains in use
+
+Every path that hands a store-installed toolchain's home to a job, a binding, a pack host or a
+worker goes through one place (`Pipeline.useToolchain`, by `setHomeLocked` for every binding):
+it stamps the install as used (its `<id>.used`, at most once a day: a build pays a map lookup,
+the first use in a daemon a stat) and holds it on disk for the daemon's life: a shared lock on
+`toolchains/.locks/<kind>/<id>.hold` (`flock`; `LockFileEx` without the exclusive flag on
+Windows). Removal, by the limit or the age rule, takes that lock exclusive without waiting and
+skips the install when it cannot, so no jkd on the home (another version's included) removes what
+another runs from. A jkd stamps what it holds at each pass and when it exits. A shell's activation
+stamps the homes it hands on (at most once a day, a stat otherwise), but cannot hold them.
+
+A toolchain jk installed that nothing used for 60 days is removed, and fetched again when next
+needed; a build that is offline then fails with the error that says it needs a download.
+
+Tests: `TestAToolchainInUseIsNotAgedOut` (each path: a binding, a token resolved to the store, a
+shell's activation; unused, it goes), `TestAToolchainAnotherDaemonHoldsIsNeverRemoved` (two
+pipelines on one home: held, never removed however old its stamp; the holder's exit stamps it;
+let go and unused, it goes; one used within the grace is not taken), `TestAHeldInstallIsRemovedByNoOtherProcess`,
+`TestUseStamps`, `TestGCSparesWhatKeepSpares` (`internal/toolchain`).
 
 Tests: `TestTheLimitTakesTheTiersInOrder` (a home holding every tier; the limit lowered one entry
 at a time, the victims go in this order, a held toolchain and a fresh record never),
 `TestTargetEvictsTierByTierLeastRecentlyUsedFirst`, `TestABlobTwoUsersHoldIsCountedOnceAndGoesWithTheLast`,
 `TestTargetSparesTheGraceAndAnEntryInUse`, `TestABlobThatCannotBeDeletedIsLeftForTheNextPass`
 (`internal/action`), `TestByUseAndEvict` (`internal/toolchain`),
-`TestEvictLRUTakesTheLeastRecentlyActivatedFirst` (`internal/graphsvc`).
+`TestEvictLRUTakesTheLeastRecentlyActivatedFirst`, `TestSweep` (`internal/graphsvc`),
+`TestThePlanningTierSparesTheGrace`, `TestAPackageInUseIsNotTaken`,
+`TestTheStoreKeepsItsShareWhenOtherTiersAreLarge`, `TestAGraphsEvictionSparesABlobARecordNames`.
 
 ## Links out of the home
 
@@ -130,8 +185,8 @@ link out of the home stops the pass with an error, deleting nothing. Test:
 `jk cache usage` (and its `cache-usage-total` record under `-O jsonl`, the `cache` field of the
 `storage/usage` result, the MCP `disk` tool's `usage`): the bytes of each part, the cache's total,
 the limit and where it came from, the volume and its free space, the low line, and the last pass
-(when, why, what it freed, what it left, and what each tier gave up). `jk doctor` over MCP has a
-`cache` row. Test: `TestStorageUsageIsTheTruth` (the figures equal an independent walk).
+(when, why, what it freed, what it left, what each tier gave up, and why it missed the target if
+it did), and the space the cache takes on disk. `jk doctor` over MCP has a `cache` row. Test: `TestStorageUsageIsTheTruth` (the figures equal an independent walk).
 
 ## The working set
 

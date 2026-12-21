@@ -179,8 +179,11 @@ A few facts their short notes leave out:
 - `jk clean` removes the outputs and keeps the caches, so the next build restores what is still
   current. Everything in the home jk can rebuild or download again (the store, action records,
   packages, graphs, toolchains) is held under one limit: 2% of the disk holding the home, within
-  4 and 16 GiB, or `[cache] max-size-gb` in `<home>/config.toml`, or `JK_MAX_CACHE_SIZE_GB`.
-  When that disk runs low jk warns once and keeps the cache under half its limit. `jk cache usage`
+  4 and 16 GiB; `JK_MAX_CACHE_SIZE_GB`, or else `[cache] max-size-gb` in `<home>/config.toml`,
+  sets another. When that disk runs low jk warns once and keeps the cache under half its limit.
+  A toolchain jk installed that nothing used for 60 days is removed and fetched again when next
+  needed (an offline build then fails, saying it needs a download); one a running jk uses is
+  never removed. `jk cache usage`
   shows each part, the limit and where it came from, the disk's free space and the last pass;
   `jk cache clean` prunes now, `jk cache nuke` empties it ([design](../design/cache-limit.md)).
 - `jk stats` prices a step served from the cache at the median wall of the same step's runs that
