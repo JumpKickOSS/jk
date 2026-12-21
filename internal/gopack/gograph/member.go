@@ -25,6 +25,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/protocol"
 )
@@ -474,11 +475,7 @@ const listMode = packages.NeedName | packages.NeedFiles | packages.NeedImports |
 func (m *Member) env(extra ...string) []string {
 	env := append(os.Environ(), "GOTOOLCHAIN=local")
 	env = append(env, m.Env...)
-	env = append(env, extra...)
-	if dir := goBinDir(m.GoBin); dir != "" {
-		env = append(env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
-	return env
+	return golist.CommandEnv(m.GoBin, append(env, extra...))
 }
 
 // hostFlags are the host pass's build flags: BuildFlags and the member's tags.

@@ -398,3 +398,42 @@ func TestGoBinNotOnPath(t *testing.T) {
 		t.Errorf("PATH not restored: %q", got)
 	}
 }
+
+// The go command a member runs is its GoBin's own install, whatever install the environment's
+// GOROOT names: the environment rule holds without running go, and an exact pass under the
+// GOROOT of another install (an empty directory here) still reads the member.
+func TestMemberRunsItsOwnGoroot(t *testing.T) {
+	root := filepath.Join("opt", "go1.27.4")
+	other := filepath.Join("usr", "local", "go1.27.3")
+	m := &Member{GoBin: filepath.Join(root, "bin", "go"), Env: []string{"GOROOT=" + other, "GOTOOLDIR=" + other}}
+	goroot, tooldir := "", ""
+	for _, kv := range m.env("GOFLAGS=-mod=mod") {
+		if v, ok := strings.CutPrefix(kv, "GOROOT="); ok {
+			goroot = v
+		}
+		if v, ok := strings.CutPrefix(kv, "GOTOOLDIR="); ok {
+			tooldir = v
+		}
+	}
+	if goroot != root || tooldir != "" {
+		t.Errorf("GOROOT %q GOTOOLDIR %q, want %q and none", goroot, tooldir, root)
+	}
+
+	if testing.Short() {
+		return
+	}
+	goBin := needGo(t)
+	if r, err := filepath.EvalSymlinks(goBin); err == nil {
+		goBin = r
+	}
+	dir, _ := filepath.Abs("testdata")
+	env := append(slices.Clone(offlineEnv), "GOROOT="+t.TempDir())
+	m = &Member{GoBin: goBin, Env: env, Root: dir, Dir: filepath.Join(dir, "mod"), Platforms: []string{}}
+	res, err := m.Extract(context.Background(), goFiles(dir, filepath.Join(dir, "mod", "shapes")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Fragments) == 0 || len(res.Diagnostics) > 0 {
+		t.Fatalf("%d fragments; diagnostics %+v", len(res.Fragments), res.Diagnostics)
+	}
+}

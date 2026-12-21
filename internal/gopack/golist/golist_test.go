@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -138,5 +139,74 @@ func TestListFieldsReadAsAll(t *testing.T) {
 	}
 	if !strings.Contains(listFields, "XTestEmbedPatterns") || !strings.Contains(listFields, "Module") {
 		t.Errorf("fields %s", listFields)
+	}
+}
+
+// TestCommandEnv: the environment a chosen go binary runs in names that binary's own install,
+// whatever install the inherited GOROOT names; a bare name keeps the environment as it is.
+func TestCommandEnv(t *testing.T) {
+	root := filepath.Join("opt", "go1.27.4")
+	other := filepath.Join("usr", "local", "go1.27.3")
+	goBin := filepath.Join(root, "bin", "go")
+	bin := filepath.Join(root, "bin")
+	sep := string(os.PathListSeparator)
+	for _, tc := range []struct {
+		name  string
+		goBin string
+		env   []string
+		fold  bool
+		want  []string
+	}{
+		{"inherited GOROOT of another install", goBin,
+			[]string{"HOME=/h", "GOROOT=" + other, "GOTOOLDIR=" + filepath.Join(other, "pkg", "tool"), "PATH=/usr/bin"},
+			false, []string{"HOME=/h", "PATH=" + bin + sep + "/usr/bin", "GOROOT=" + root}},
+		{"no GOROOT", goBin, []string{"PATH=/usr/bin"}, false,
+			[]string{"PATH=" + bin + sep + "/usr/bin", "GOROOT=" + root}},
+		{"GOROOT of the same install", goBin, []string{"GOROOT=" + root, "PATH=/usr/bin"}, false,
+			[]string{"PATH=" + bin + sep + "/usr/bin", "GOROOT=" + root}},
+		{"no PATH", goBin, []string{"GOFLAGS=-mod=mod"}, false,
+			[]string{"GOFLAGS=-mod=mod", "PATH=" + bin, "GOROOT=" + root}},
+		{"the last PATH wins", goBin, []string{"PATH=/a", "PATH=/b"}, false,
+			[]string{"PATH=" + bin + sep + "/b", "GOROOT=" + root}},
+		{"names fold where the platform folds them", goBin, []string{"Path=/a", "GoRoot=" + other}, true,
+			[]string{"PATH=" + bin + sep + "/a", "GOROOT=" + root}},
+		{"names keep their case elsewhere", goBin, []string{"Path=/a", "PATH=/b"}, false,
+			[]string{"Path=/a", "PATH=" + bin + sep + "/b", "GOROOT=" + root}},
+		{"a binary outside a bin directory finds its own root", filepath.Join("x", "go"),
+			[]string{"GOROOT=" + other, "PATH=/b"}, false, []string{"PATH=x" + sep + "/b"}},
+		{"a bare name is the environment's go", "go", []string{"GOROOT=" + other, "PATH=/b"}, false,
+			[]string{"GOROOT=" + other, "PATH=/b"}},
+		{"no binary", "", []string{"GOROOT=" + other}, false, []string{"GOROOT=" + other}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := commandEnv(tc.goBin, slices.Clone(tc.env), tc.fold); !slices.Equal(got, tc.want) {
+				t.Errorf("commandEnv(%q, %q)\n got %q\nwant %q", tc.goBin, tc.env, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestExecRunnerIgnoresAnotherInstallsGOROOT: a go binary run where GOROOT names another install
+// (seen: jk chose go1.27.4 from the module cache's toolchains while the shell's GOROOT named
+// go1.27.3, and every listing failed on the compiler's version) still runs its own compiler and
+// standard library. The other install is an empty directory here: one real go is enough.
+func TestExecRunnerIgnoresAnotherInstallsGOROOT(t *testing.T) {
+	found, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go binary")
+	}
+	cmd := exec.Command(found, "env", "GOROOT")
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := strings.TrimSpace(string(out))
+	goBin := filepath.Join(root, "bin", filepath.Base(found))
+	other := t.TempDir()
+	env := []string{"GOTOOLCHAIN=local", "GOROOT=" + other, "GOTOOLDIR=" + filepath.Join(other, "pkg", "tool")}
+	got, err := ExecRunner{}.Run(context.Background(), goBin, t.TempDir(), env, "list", "-f", "{{.Dir}}", "fmt")
+	if want := filepath.Join(root, "src", "fmt"); err != nil || strings.TrimSpace(string(got)) != want {
+		t.Errorf("go list fmt under GOROOT=%s: %q %v, want %s", other, got, err, want)
 	}
 }

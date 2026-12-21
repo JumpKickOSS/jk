@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -32,7 +33,7 @@ type ExecRunner struct{}
 func (ExecRunner) Run(ctx context.Context, goBin, dir string, env []string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, goBin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = CommandEnv(goBin, append(os.Environ(), env...))
 	if dir != "" && runtime.GOOS != "windows" {
 		// The go command names directories as os.Getwd does: $PWD when it is this directory,
 		// else the path with every symbolic link resolved. Inherited, PWD names this process's
@@ -52,6 +53,53 @@ func (ExecRunner) Run(ctx context.Context, goBin, dir string, env []string, args
 		return stdout.Bytes(), fmt.Errorf("%s %s: %s", goBin, strings.Join(args, " "), msg)
 	}
 	return stdout.Bytes(), nil
+}
+
+// CommandEnv is env (NAME=value lines, the last of a name winning, as os/exec takes them) made
+// to agree with goBin, the go binary the pack chose. A path's install comes first on PATH, and
+// GOROOT names its root (the directory above its bin, as the toolchain's activation sets it for
+// a build) while GOTOOLDIR is dropped: inherited, they name whatever install the asker's shell
+// has, and a go of one release running another's compiler fails ("compile: version go1.27.3
+// does not match go tool version go1.27.4"). A bare name is the go the environment finds, so
+// the environment's GOROOT stays. The pack runs go with GOTOOLCHAIN=local; a go that switches
+// toolchains sets GOROOT for the one it starts itself.
+func CommandEnv(goBin string, env []string) []string {
+	return commandEnv(goBin, env, runtime.GOOS == "windows")
+}
+
+// commandEnv is CommandEnv with the platform's rule for names: fold says names ignore case.
+func commandEnv(goBin string, env []string, fold bool) []string {
+	if goBin == "" || filepath.Base(goBin) == goBin {
+		return env
+	}
+	is := func(kv, name string) bool {
+		k, _, ok := strings.Cut(kv, "=")
+		return ok && (k == name || fold && strings.EqualFold(k, name))
+	}
+	bin := filepath.Dir(goBin)
+	path, hasPath := "", false
+	out := make([]string, 0, len(env)+2)
+	for _, kv := range env {
+		switch {
+		case is(kv, "GOROOT"), is(kv, "GOTOOLDIR"):
+			continue
+		case is(kv, "PATH"):
+			_, path, _ = strings.Cut(kv, "=")
+			hasPath = true
+			continue
+		}
+		out = append(out, kv)
+	}
+	if hasPath && path != "" {
+		path = bin + string(os.PathListSeparator) + path
+	} else {
+		path = bin
+	}
+	out = append(out, "PATH="+path)
+	if filepath.Base(bin) == "bin" {
+		out = append(out, "GOROOT="+filepath.Dir(bin))
+	}
+	return out
 }
 
 // Package is the part of go list -json the pack reads.

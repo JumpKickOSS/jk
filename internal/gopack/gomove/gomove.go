@@ -31,6 +31,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -104,11 +105,7 @@ const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledG
 
 func (ld Loader) env() []string {
 	env := append(os.Environ(), "GOTOOLCHAIN=local")
-	env = append(env, ld.Env...)
-	if ld.GoBin != "" && filepath.Base(ld.GoBin) != ld.GoBin {
-		env = append(env, "PATH="+filepath.Dir(ld.GoBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
-	return env
+	return golist.CommandEnv(ld.GoBin, append(env, ld.Env...))
 }
 
 func (ld Loader) flags() []string {
