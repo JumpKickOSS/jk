@@ -73,7 +73,7 @@ func TestTestCompilesYield(t *testing.T) {
 	jobs.settle(user)
 	waitUntil(t, "the background compile", func() bool { jobs.mu.Lock(); defer jobs.mu.Unlock(); return len(jobs.submitted) == 2 })
 	if s := jobs.submitted[1]; s.Kind != "build" || len(s.Members) != 1 || s.Members[0] != "impl" || len(s.SkipKinds) != 1 || s.SkipKinds[0] != "x:test" || s.Workers != testCompileWorkers ||
-		!maps.Equal(s.Env, asker) { // the graph's environment (its last asker's), as the fresh compile
+		!maps.Equal(s.Env, asker) || !s.Own { // jkd's own job: it never uploads (protocol.TriggerJkd) // the graph's environment (its last asker's), as the fresh compile
 		t.Errorf("its job: %+v", s)
 	}
 	if line := tc.ensure("/ws", map[string][]string{"impl": {"a", "b"}}, nil); !strings.Contains(line, "is compiling") {

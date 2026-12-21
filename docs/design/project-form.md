@@ -802,10 +802,12 @@ also turns `jk guard`'s format pass into a check. What a person sees (output mod
 the `CI` variable alone, with the same truthiness (`ci.Declared`), so a variable a developer
 exports for another tool (`JENKINS_URL` for the Jenkins CLI) never changes it. What jk does more
 of on a CI (the remote cache's upload default) needs a real CI's
-evidence (`ci.Hosted`): one of the variables of `ci.Vars` that only a CI's runner sets, never
-`CI` or `CONTINUOUS_INTEGRATION` alone (anyone sets them, and a coding agent sets `CI=true` for its
-verification build on a laptop) and never `JENKINS_URL` (the Jenkins CLI's). A Jenkins job, or a CI
-jk does not know, that should upload sets `JK_CACHE_REMOTE_WRITE=1`.
+evidence (`ci.Hosted`): the own variable of a CI whose pull-request signal jk knows (one table
+pairs each with its test, `ci.PullRequest`, which outranks everything), never `CI` or
+`CONTINUOUS_INTEGRATION` alone (anyone sets them, and a coding agent sets `CI=true` for its
+verification build on a laptop), never `JENKINS_URL` (the Jenkins CLI's) and never
+`TEAMCITY_VERSION` (TeamCity sets no pull-request variable by default). A Jenkins or TeamCity job,
+or one on a CI jk does not know, that should upload sets `JK_CACHE_REMOTE_WRITE=1`.
 
 ## The home
 

@@ -412,7 +412,7 @@ func (t *testCompiles) run(root string, r *testRun) {
 			members, goal = first, "compile the tests a graph question touches, for exact facts"
 		}
 		t.mu.Unlock()
-		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal}
+		spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, SkipKinds: t.testKinds(), Workers: testWorkers(), Session: "jkd graph", Goal: goal, Own: true}
 		if t.envOf != nil {
 			spec.Env = t.envOf(root)
 		}

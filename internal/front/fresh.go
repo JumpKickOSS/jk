@@ -274,7 +274,7 @@ func memberList(ms []string) string {
 
 // start submits the build of scope's members and watches it. Caller holds f.mu.
 func (f *freshener) start(root, key string, members []string, files int, scope map[string][]string) *freshRun {
-	spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, Session: "jkd graph", Goal: "compile what a graph question needs"}
+	spec := tools.JobSpec{Kind: "build", Dir: root, Members: members, Session: "jkd graph", Goal: "compile what a graph question needs", Own: true}
 	if f.envOf != nil {
 		spec.Env = f.envOf(root)
 	}

@@ -150,3 +150,17 @@ func sampleOf(p mcp.Prop) any {
 	}
 	return "a"
 }
+
+// A job jkd starts by itself (a build a graph question needs) is submitted with jkd's own trigger,
+// which never uploads to a remote cache; an agent's job is the MCP's.
+func TestOwnJobsCarryJkdsTrigger(t *testing.T) {
+	for _, c := range []struct {
+		own  bool
+		want string
+	}{{true, protocol.TriggerJkd}, {false, "mcp"}} {
+		p, err := jobParams(tools.JobSpec{Kind: "build", Dir: t.TempDir(), Own: c.own, Env: map[string]string{"GITHUB_ACTIONS": "true"}})
+		if err != nil || p.Trigger != c.want {
+			t.Errorf("own %v: trigger %q (%v), want %q", c.own, p.Trigger, err, c.want)
+		}
+	}
+}

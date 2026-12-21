@@ -98,6 +98,8 @@ type JobSpec struct {
 	// Env is the environment the job runs in and is keyed on: the calling client's (mcp.Call.Env),
 	// nil for the daemon's minimal one. Never written out with the spec.
 	Env map[string]string `json:"-"`
+	// Own marks a job jkd starts by itself, which no client asked for (protocol.TriggerJkd).
+	Own bool `json:"-"`
 }
 
 // JobProgress is a live job as a waiting call reports it.

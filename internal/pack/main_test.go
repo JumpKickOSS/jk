@@ -39,6 +39,8 @@ type ws struct {
 	seen  int    // log lines already counted
 	cfg   Config // what the manager was made with (a restart makes another from it)
 	extra []string
+	// uploads is the runs' upload decision (action.Uploading), as a job's would be.
+	uploads bool
 
 	mu     sync.Mutex
 	events []protocol.JobEvent
@@ -192,7 +194,7 @@ func (w *ws) Event(e protocol.JobEvent) {
 
 func (w *ws) run(ctx context.Context, p *Plan) *sched.Result {
 	w.t.Helper()
-	r, err := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: w}, nil, sched.KeepGoing)
+	r, err := w.m.Run(action.Uploading(ctx, w.uploads), w.s, "job", p, RunOptions{Sink: w}, nil, sched.KeepGoing)
 	if err != nil {
 		w.t.Fatal(err)
 	}

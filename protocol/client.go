@@ -337,6 +337,10 @@ type SubmitParams struct {
 	FailedCasesOnly bool `json:"failedCasesOnly,omitempty"`
 }
 
+// TriggerJkd is the trigger of a job jkd starts by itself (a build a graph question needs): no
+// client asked for it, so it does nothing more than it must (it never uploads to a remote cache).
+const TriggerJkd = "jkd"
+
 // BuildRequest holds the neutral settings of a build-shaped verb; a language's own go in Packs.
 type BuildRequest struct {
 	Members []string `json:"members,omitempty"`

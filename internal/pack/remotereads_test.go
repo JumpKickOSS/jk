@@ -13,8 +13,9 @@ import (
 	"jumpkick.build/jk/internal/cas"
 )
 
-// withRemote gives the workspace's cache a remote tier at url (uploads when write, the toy
-// namespace known), as the daemon's remote settings would.
+// withRemote gives the workspace's cache a remote tier at url (its runs upload when write, as a
+// job that may upload does: action.Uploading; the toy namespace known), as the daemon's remote
+// settings would.
 func withRemote(url string, write bool) wsOpt {
 	return func(w *ws, cfg *Config) {
 		b, err := httpcache.New(httpcache.Config{URL: url, Write: write, Version: "test"})
@@ -26,11 +27,11 @@ func withRemote(url string, write bool) wsOpt {
 			w.t.Fatal(err)
 		}
 		c, err := action.New(filepath.Join(w.root, ".cache", "actions"), store, action.WithRemote(b),
-			action.WithUploads(action.Namespaces{"toy": true}, true), action.WithLogger(func(f string, a ...any) { w.t.Logf("cache: "+f, a...) }))
+			action.WithUploads(action.Namespaces{"toy": true}), action.WithLogger(func(f string, a ...any) { w.t.Logf("cache: "+f, a...) }))
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		w.cache, cfg.Cache = c, c
+		w.cache, cfg.Cache, w.uploads = c, c, write
 	}
 }
 

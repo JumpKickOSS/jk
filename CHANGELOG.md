@@ -8,10 +8,13 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 - **`CI=true` alone no longer uploads to a remote cache.** A coding agent's verification build
   sets it on a laptop; it stays strict and plain and writes nothing by itself, and now uploads
-  nothing either, saying why to agents. A build uploads by default only where a CI's runner sets
-  its own variable (`GITHUB_ACTIONS`, `GITLAB_CI`, `TF_BUILD`, …), decided per build from the
-  `jk` command's environment. A CI that relied on `CI` alone to upload, or Jenkins, sets
-  `JK_CACHE_REMOTE_WRITE=1`.
+  nothing either, saying why to agents. Whether a build uploads is decided per build from the
+  asking `jk` command's environment alone; a build jkd starts by itself never uploads. By default
+  a build uploads only on a CI jk knows by its runner's own variable and its pull-request signal
+  (GitHub Actions, GitLab CI, Buildkite, CircleCI, Travis CI, Bitbucket Pipelines, Drone,
+  AppVeyor, Azure Pipelines, AWS CodeBuild), and never for a pull or merge request of any of them,
+  whatever the settings. A CI that relied on `CI` alone to upload, Jenkins or TeamCity sets
+  `JK_CACHE_REMOTE_WRITE=1` in the jobs that should upload.
 - **The local cache budget is 4 GiB on a CI too.** A CI that wants more sets
   `JK_MAX_CACHE_SIZE_GB`.
 - **A rename at a shorthand writes the property and the value apart.** Renaming a const read as

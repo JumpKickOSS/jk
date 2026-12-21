@@ -19,7 +19,8 @@ import (
 func (w *ws) runWith(p *Plan, env map[string]string) *sched.Result {
 	w.t.Helper()
 	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
-	r, err := w.m.Run(context.Background(), w.s, "job", p, RunOptions{Sink: w, LookupEnv: lookup}, nil, sched.KeepGoing)
+	ctx := action.Uploading(context.Background(), w.uploads)
+	r, err := w.m.Run(ctx, w.s, "job", p, RunOptions{Sink: w, LookupEnv: lookup}, nil, sched.KeepGoing)
 	if err != nil {
 		w.t.Fatal(err)
 	}

@@ -132,7 +132,7 @@ func TestFreshCompilesWhatAQuestionTouches(t *testing.T) {
 	}
 	// It runs in the environment the graph's passes run in (its last asker's), so it compiles
 	// under the keys the asker's own build uses.
-	if s := jobs.submits()[0]; !slices.Equal(s.Members, []string{"a"}) || !s.SkipTests || len(s.SkipKinds) != 0 || s.Dir != root || !maps.Equal(s.Env, asker) {
+	if s := jobs.submits()[0]; !slices.Equal(s.Members, []string{"a"}) || !s.SkipTests || len(s.SkipKinds) != 0 || s.Dir != root || !maps.Equal(s.Env, asker) || !s.Own {
 		t.Errorf("the build: %+v", s)
 	}
 

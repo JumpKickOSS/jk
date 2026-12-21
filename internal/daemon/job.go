@@ -350,11 +350,15 @@ func (j *Job) SetControl(f func(suspend bool) error) {
 	j.mu.Unlock()
 }
 
-// WaitRunnable blocks while the job is suspended, or until ctx ends.
+// WaitRunnable blocks while the job is suspended, or until ctx ends. A job no daemon made (a
+// pipeline's test) is never suspended.
 func (j *Job) WaitRunnable(ctx context.Context) error {
 	j.mu.Lock()
 	ch := j.runnable
 	j.mu.Unlock()
+	if ch == nil {
+		return ctx.Err()
+	}
 	select {
 	case <-ch:
 		return nil

@@ -166,7 +166,11 @@ func jobParams(spec tools.JobSpec) (protocol.SubmitParams, error) {
 	if spec.Publish != nil {
 		req.Publish = &protocol.PublishRequest{DryRun: !spec.Publish.Upload}
 	}
-	return protocol.SubmitParams{Origin: "mcp", Verb: spec.Kind, Dir: spec.Dir, Build: req, Env: agentEnv(spec.Env), Trigger: "mcp", Detach: true}, nil
+	trigger := "mcp"
+	if spec.Own {
+		trigger = protocol.TriggerJkd
+	}
+	return protocol.SubmitParams{Origin: "mcp", Verb: spec.Kind, Dir: spec.Dir, Build: req, Env: agentEnv(spec.Env), Trigger: trigger, Detach: true}, nil
 }
 
 // groupRoot refuses a job whose directory is a group root ([workspaces]): a job runs one

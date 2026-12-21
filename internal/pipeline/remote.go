@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/action/httpcache"
 	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -21,9 +23,11 @@ import (
 // project's committed jk.toml. JK_CACHE_REMOTE, else [cache] remote in <home>/config.toml, names
 // the service (off, false or blank: none). Whether a job's results upload is the job's own
 // (RemoteSettings.Uploads): JK_CACHE_REMOTE_WRITE, else [cache] remote-write, else only on a real
-// CI (ci.Hosted: a well-known CI's own variable, never CI alone, which a coding agent's
-// verification build sets on a laptop), and never for a pull or merge request; the job's
-// variables are read from its client's environment, else jkd's own, as its CI is (onCI). The
+// CI (ci.Hosted: the own variable of a CI whose pull requests jk can tell, never CI alone, which a
+// coding agent's verification build sets on a laptop), and never for a pull or merge request
+// (ci.PullRequest, over everything). The job's variables are read from its client's environment
+// alone, jkd's only for a job that carries none (uploadEnv); a job jkd starts by itself never
+// uploads. The
 // credential is the service host's login in jkd's store (<home>/creds/host/<host>), else
 // JK_CACHE_REMOTE_TOKEN as a bearer token. The team's key seed (action.EnvSeal) is
 // JK_CACHE_KEY_SEED, else the file [cache] key-seed-file names (off: none, not even the one the
@@ -51,10 +55,10 @@ func (s RemoteSettings) Uploads(env func(string) string) bool {
 	return up
 }
 
-// uploads is Uploads, and the cause (ci.Detect's NAME=value) when it is off only because the
-// job's CI is no known CI's: CI set by hand, a coding agent's verification build.
+// uploads is Uploads, and the name of the CI variable (ci.Detect's) when it is off only because
+// that variable does not turn uploads on: CI set by hand, a coding agent's verification build.
 func (s RemoteSettings) uploads(env func(string) string) (up bool, bareCI string) {
-	if s.URL == "" || pullRequest(env) {
+	if s.URL == "" || ci.PullRequest(env) {
 		return false, ""
 	}
 	if v := strings.TrimSpace(env("JK_CACHE_REMOTE_WRITE")); v != "" {
@@ -68,7 +72,8 @@ func (s RemoteSettings) uploads(env func(string) string) (up bool, bareCI string
 		return true, ""
 	}
 	cause, _ := ci.Detect(env)
-	return false, cause
+	name, _, _ := strings.Cut(cause, "=") // never the value: JENKINS_URL may carry a login
+	return false, name
 }
 
 // UploadsNote is the info fact of a job under a CI no known CI's own variable backs (CI set by
@@ -76,8 +81,8 @@ func (s RemoteSettings) uploads(env func(string) string) (up bool, bareCI string
 // machine does not upload, and what turns it on. "" otherwise.
 func (s RemoteSettings) UploadsNote(env func(string) string) string {
 	if _, cause := s.uploads(env); cause != "" {
-		return "remote cache: this machine does not upload: " + cause + " alone is no evidence of a CI's runner; " +
-			"JK_CACHE_REMOTE_WRITE=1 or [cache] remote-write = true turns uploads on"
+		return "remote cache: this build does not upload: " + cause + " alone does not turn uploads on; " +
+			"JK_CACHE_REMOTE_WRITE=1 or [cache] remote-write = true does"
 	}
 	return ""
 }
@@ -130,6 +135,28 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 	return s, fileErr
 }
 
+// uploadEnv is what a job's upload decision reads: its client's environment alone when it
+// carries one (every client's job does), so a setting or a CI's variable jkd was started with
+// never outlives the command that started it; jkd's own for a job that carries none.
+func (p *Pipeline) uploadEnv(env map[string]string) func(string) string {
+	if env == nil {
+		return p.getenv
+	}
+	return func(k string) string { return env[k] }
+}
+
+// jobUploads is the job's upload decision on ctx (action.Uploading), and the info note saying why
+// it does not upload under a CI that does not turn uploads on ("" for none). A job jkd starts by
+// itself (protocol.TriggerJkd: no client asked; its environment is the last asker's) never
+// uploads and says nothing.
+func (p *Pipeline) jobUploads(ctx context.Context, job *daemon.Job) (context.Context, string) {
+	if job.Request.Trigger == protocol.TriggerJkd {
+		return action.Uploading(ctx, false), ""
+	}
+	env := p.uploadEnv(job.Request.Env)
+	return action.Uploading(ctx, p.remote.Uploads(env)), p.remote.UploadsNote(env)
+}
+
 func truthy(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "1", "true", "yes", "on":
@@ -138,19 +165,9 @@ func truthy(v string) bool {
 	return false
 }
 
-// pullRequest reports a CI run for a pull or merge request: such a run reads and never writes.
-func pullRequest(getenv func(string) string) bool {
-	if strings.HasPrefix(getenv("GITHUB_EVENT_NAME"), "pull_request") || getenv("CI_PIPELINE_SOURCE") == "merge_request_event" ||
-		getenv("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME") != "" || getenv("CIRCLE_PULL_REQUEST") != "" {
-		return true
-	}
-	v := getenv("BUILDKITE_PULL_REQUEST")
-	return v != "" && v != "false"
-}
-
 // remoteOptions are the action cache's options for the configured remote tier: the backend and
 // its uploads (the step kinds of every pack's namespaces may leave the machine), each job's by its
-// own answer (action.Uploading), what no job stores by jkd's own environment's; and the settings.
+// own answer (action.Uploading; a store under no job's answer uploads nothing); and the settings.
 func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.Logger, getenv func(string) string) ([]action.Option, RemoteSettings) {
 	s, err := ReadRemote(home, getenv)
 	if err != nil {
@@ -185,7 +202,6 @@ func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.
 			}
 		}
 	}
-	byDefault := s.Uploads(getenv)
-	log.Info("remote cache", "host", b.Name(), "write", byDefault, "from", s.From, "namespaces", len(known))
-	return []action.Option{action.WithRemote(b), action.WithUploads(known, byDefault), action.WithKeySeed(s.KeySeed, s.SeedOff)}, s
+	log.Info("remote cache", "host", b.Name(), "from", s.From, "namespaces", len(known))
+	return []action.Option{action.WithRemote(b), action.WithUploads(known), action.WithKeySeed(s.KeySeed, s.SeedOff)}, s
 }

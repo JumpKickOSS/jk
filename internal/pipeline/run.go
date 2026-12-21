@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/fstamp"
@@ -35,10 +34,9 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	}
 	// Whether what the job stores goes to the remote cache is the job's own (remote.go), and
 	// why it does not under a CI set by hand is an info fact, once.
-	env := p.jobGetenv(job.Request.Env)
-	ctx = action.Uploading(ctx, p.remote.Uploads(env))
-	if n := p.remote.UploadsNote(env); n != "" {
-		emit(&protocol.Note{Text: n})
+	ctx, note := p.jobUploads(ctx, job)
+	if note != "" {
+		emit(&protocol.Note{Text: note})
 	}
 	if job.Verb == protocol.VerbDev {
 		return p.dev(ctx, job, emit)

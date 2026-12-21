@@ -10,25 +10,63 @@ turn it on.
 | Setting | Meaning |
 |---|---|
 | `JK_CACHE_REMOTE`, else `[cache] remote` in `<home>/config.toml` | The service's URL (https, or http to this machine). `off` or empty: no remote cache |
-| `JK_CACHE_REMOTE_WRITE`, else `[cache] remote-write` | Whether a build uploads. Default: only on a real CI, and never for a pull or merge request (below) |
+| `JK_CACHE_REMOTE_WRITE`, else `[cache] remote-write` | Whether a build uploads. Default: only on a CI in the table below, and never for a pull or merge request |
 | `jk repo login <host>`, else `JK_CACHE_REMOTE_TOKEN` | The credential sent to the service (to its own origin only) |
 | `JK_CACHE_KEY_SEED`, else the file `[cache] key-seed-file` names | The team's key seed (below), at least 16 characters; `off` for none. Unset: the seed the service hands its signed-in clients, if it issues one |
 
-Whether a build uploads is its own: jk reads `JK_CACHE_REMOTE_WRITE`, the CI variables and the
-pull-request variables from the environment of the `jk` command that started it (else from
-jkd's), so a jkd already running takes each command as it comes. Unset, a build uploads only where
-a CI's runner set one of its own variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`,
-`CIRCLECI`, `TRAVIS`, `BITBUCKET_BUILD_NUMBER`, `DRONE`, `APPVEYOR`, `TF_BUILD`,
-`TEAMCITY_VERSION` or `CODEBUILD_BUILD_ID`. `CI` or `CONTINUOUS_INTEGRATION` alone is not enough:
-a coding agent sets `CI=true` for its verification build on a laptop, which must not fill the
-team's cache from a working tree. Such a build says so to agents (`-O jsonl`, the details
-transcript, MCP), as an info fact a person sees only under `-v`: `remote cache: this machine does
-not upload: CI=true alone is no evidence of a CI's runner; JK_CACHE_REMOTE_WRITE=1 or [cache]
-remote-write = true turns uploads on`. Nor is `JENKINS_URL`, which a developer exports for the
-Jenkins CLI: a Jenkins job, or a CI jk does not know, that should upload sets
-`JK_CACHE_REMOTE_WRITE=1`. A pull or merge request (`GITHUB_EVENT_NAME=pull_request…`,
-`CI_PIPELINE_SOURCE=merge_request_event`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`,
-`CIRCLE_PULL_REQUEST`, `BUILDKITE_PULL_REQUEST`) never uploads, whatever the settings say.
+## Which builds upload
+
+Whether a build uploads is its own. jk reads `JK_CACHE_REMOTE_WRITE`, the CI variables and the
+pull-request variables from the environment of the `jk` command that asked for the build, and
+from that alone: what jkd was started with never outlives the command that started it (a build
+that carries no environment of its own takes jkd's). A build jkd starts by itself (to compile
+what a code-graph question needs) never uploads.
+
+In order:
+
+1. A pull or merge request's run never uploads, whatever the settings say.
+2. `JK_CACHE_REMOTE_WRITE` (`1`, `true`, `yes`, `on`, or anything else for no), else
+   `[cache] remote-write`, decides.
+3. Unset, a build uploads only on a CI jk knows both by the variable its runner sets and by its
+   pull-request signal:
+
+| CI | Its own variable | A pull or merge request's run |
+|---|---|---|
+| GitHub Actions | `GITHUB_ACTIONS` | `GITHUB_EVENT_NAME` starting `pull_request` (`pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`) |
+| GitLab CI | `GITLAB_CI` | `CI_PIPELINE_SOURCE` `merge_request_event` or `external_pull_request_event`; `CI_MERGE_REQUEST_IID`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME` or `CI_EXTERNAL_PULL_REQUEST_IID` set |
+| Buildkite | `BUILDKITE` | `BUILDKITE_PULL_REQUEST` set and not `false` |
+| CircleCI | `CIRCLECI` | `CIRCLE_PULL_REQUEST`, `CIRCLE_PULL_REQUESTS` or `CIRCLE_PR_NUMBER` set |
+| Travis CI | `TRAVIS` | `TRAVIS_PULL_REQUEST` set and not `false`; `TRAVIS_EVENT_TYPE=pull_request` |
+| Bitbucket Pipelines | `BITBUCKET_BUILD_NUMBER` | `BITBUCKET_PR_ID` set |
+| Drone | `DRONE` | `DRONE_PULL_REQUEST` set; `DRONE_BUILD_EVENT=pull_request` |
+| AppVeyor | `APPVEYOR` | `APPVEYOR_PULL_REQUEST_NUMBER` set |
+| Azure Pipelines | `TF_BUILD` | `BUILD_REASON=PullRequest`; `SYSTEM_PULLREQUEST_PULLREQUESTID` or `SYSTEM_PULLREQUEST_PULLREQUESTNUMBER` set |
+| AWS CodeBuild | `CODEBUILD_BUILD_ID` | `CODEBUILD_WEBHOOK_EVENT` starting `PULL_REQUEST`; `CODEBUILD_SOURCE_VERSION` or `CODEBUILD_WEBHOOK_TRIGGER` starting `pr/` |
+
+A pull-request signal from any row counts, whichever CI's variable is set.
+
+`CI` or `CONTINUOUS_INTEGRATION` alone does not turn uploads on: a coding agent sets `CI=true` for
+its verification build on a laptop, which must not fill the team's cache from a working tree.
+Jenkins (`JENKINS_URL`, which a developer also exports for the Jenkins CLI) and TeamCity (which
+sets no pull-request variable by default) are not in the table: a Jenkins or TeamCity job that
+should upload, or one on a CI jk does not know, sets `JK_CACHE_REMOTE_WRITE=1` (and leaves it out
+of its pull-request jobs). A build that a CI variable outside the table leaves without uploads
+says so to agents (`-O jsonl`, the details transcript, MCP), as an info fact a person sees only
+under `-v`: `remote cache: this build does not upload: CI alone does not turn uploads on;
+JK_CACHE_REMOTE_WRITE=1 or [cache] remote-write = true does`.
+
+On GitHub Actions a `merge_group` run uploads (it builds what the merge queue will merge), and so
+does a `workflow_run`, `issue_comment` or other job that checks out a pull request's head: jk cannot
+tell what such a job checked out, so set `JK_CACHE_REMOTE_WRITE=0` there. A local runner of CI
+workflows that sets a CI's own variable (`act` sets `GITHUB_ACTIONS`) uploads from your working
+tree unless you set `JK_CACHE_REMOTE_WRITE=0`.
+
+**Limits.** The pull-request rule guards against accidents, not malice: a pull request's own
+script can unset the variables, or reach jkd's socket on the runner. The boundary is that
+untrusted jobs never hold the write credential: give the service's write access only to trusted
+jobs (a branch's or the default branch's), and a read-only credential, or none, to pull requests.
+Do not share a jk home between pull-request jobs and trusted ones: a pull request's result in a
+shared local cache would be uploaded by the next trusted job that reuses it.
 
 Set the seed the same way on every machine of the team (a CI secret, a file on each developer
 machine). A seed that is too short, or a seed file that cannot be read, is not used, and jk says

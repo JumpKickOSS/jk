@@ -42,7 +42,7 @@
         },
         "trigger": {
           "type": "string",
-          "description": "Who started it: cli, web, ci, mcp, ide. The requester's own answer, journaled as given."
+          "description": "Who started it: cli, web, ci, mcp, ide; jkd for a job jkd starts by itself, which never uploads to a remote cache. The requester's own answer, journaled as given."
         },
         "detach": {
           "type": "boolean",

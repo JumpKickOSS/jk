@@ -298,15 +298,17 @@ func stepKeys(t *testing.T, out string) string {
 // verification build sets it on a laptop, uploads nothing and says why once, as an info fact on
 // the agent channel and nothing a person sees; a hosted CI's own variable uploads, but not for a
 // pull request; JK_CACHE_REMOTE_WRITE outranks [cache] remote-write, which outranks the default
-// either way. A daemon started without CI takes a later hosted CI job's uploads all the same.
+// either way. What jkd was started with never outlives the command that started it: each build
+// is decided by its own command's environment alone.
 func TestRemoteCacheUploadsByTheJob(t *testing.T) {
 	parallel(t, generalSlots)
-	const why = "remote cache: this machine does not upload: CI=true alone is no evidence of a CI's runner"
+	const why = "remote cache: this build does not upload: CI alone does not turn uploads on"
 	for _, c := range []struct {
 		name    string
 		vars    []string
 		config  string
-		started bool // jkd started first, without the job's variables
+		started bool     // jkd started first, without the job's variables
+		jkdVars []string // what jkd is started with (started)
 		uploads bool
 		note    bool
 	}{
@@ -320,6 +322,10 @@ func TestRemoteCacheUploadsByTheJob(t *testing.T) {
 		{name: "JK_CACHE_REMOTE_WRITE=1 over remote-write false", vars: []string{"JK_CACHE_REMOTE_WRITE=1"}, config: "remote-write = false", uploads: true},
 		{name: "a hosted CI job to a running jkd", vars: []string{"GITHUB_ACTIONS=true"}, started: true, uploads: true},
 		{name: "CI=true to a running jkd", vars: []string{"CI=true"}, started: true, note: true},
+		{name: "jkd started with JK_CACHE_REMOTE_WRITE=1, a later build without it", started: true, jkdVars: []string{"JK_CACHE_REMOTE_WRITE=1"}},
+		{name: "jkd started with JK_CACHE_REMOTE_WRITE=1, a later CI=true build", vars: []string{"CI=true"}, started: true, jkdVars: []string{"JK_CACHE_REMOTE_WRITE=1"}, note: true},
+		{name: "jkd started with JK_CACHE_REMOTE_WRITE=1, a later hosted CI build", vars: []string{"GITHUB_ACTIONS=true"}, started: true, jkdVars: []string{"JK_CACHE_REMOTE_WRITE=1"}, uploads: true},
+		{name: "a Travis pull request with JK_CACHE_REMOTE_WRITE=1", vars: []string{"TRAVIS=true", "TRAVIS_PULL_REQUEST=4", "JK_CACHE_REMOTE_WRITE=1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv := cachetest.New()
@@ -337,7 +343,9 @@ func TestRemoteCacheUploadsByTheJob(t *testing.T) {
 				}
 			}
 			if c.started {
-				e.startDaemon(dir)
+				if r := e.runEnv(dir, c.jkdVars, "daemon", "start"); r.code != 0 {
+					t.Fatalf("jk daemon start: %s", r)
+				}
 			}
 			r := e.runEnv(dir, c.vars, "-O", "jsonl", "build", "-S")
 			if r.code != 0 {
