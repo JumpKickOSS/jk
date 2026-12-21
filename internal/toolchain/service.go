@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -525,6 +526,7 @@ type GCOptions struct {
 // GCReport is what garbage collection removed (or would have).
 type GCReport struct {
 	Removed []Installed
+	Bytes   int64    // the removed installs' files
 	Scratch []string // stale staging trees, partial downloads, trash
 }
 
@@ -545,8 +547,10 @@ func (s *Service) GC(ctx context.Context, opts GCOptions) (GCReport, error) {
 			if now.Sub(s.store.lastUsed(m)) < opts.Unused || (opts.Keep != nil && opts.Keep(inst)) {
 				continue
 			}
+			size := treeBytes(s.store.dir(kind, m.Identity))
 			if opts.DryRun {
 				rep.Removed = append(rep.Removed, inst)
+				rep.Bytes += size
 				continue
 			}
 			release, ok := s.store.tryLockNow(kind, m.Identity)
@@ -557,6 +561,7 @@ func (s *Service) GC(ctx context.Context, opts GCOptions) (GCReport, error) {
 			if mm := s.store.marker(kind, m.Identity); mm != nil && now.Sub(s.store.lastUsed(*mm)) >= opts.Unused {
 				if err := s.store.remove(kind, m.Identity); err == nil {
 					rep.Removed = append(rep.Removed, inst)
+					rep.Bytes += size
 				}
 			}
 			release()
@@ -568,4 +573,57 @@ func (s *Service) GC(ctx context.Context, opts GCOptions) (GCReport, error) {
 		rep.Scratch = append(rep.Scratch, s.store.sweep(trashDir, 0)...)
 	}
 	return rep, nil
+}
+
+// ManagedInstall is a store install with its last use and its size, for a cache limit's pass.
+type ManagedInstall struct {
+	Installed
+	LastUsed time.Time
+	Bytes    int64
+}
+
+// ByUse lists every store install of every kind (never a discovered one), least recently used
+// first.
+func (s *Service) ByUse(ctx context.Context) []ManagedInstall {
+	var out []ManagedInstall
+	for _, kind := range s.store.kinds() {
+		for _, m := range s.store.list(kind) {
+			if ctx.Err() != nil {
+				return out
+			}
+			out = append(out, ManagedInstall{Installed: s.fromMarker(m), LastUsed: s.store.lastUsed(m),
+				Bytes: treeBytes(s.store.dir(kind, m.Identity))})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b ManagedInstall) int { return a.LastUsed.Compare(b.LastUsed) })
+	return out
+}
+
+// Evict removes a store install a cache limit takes, unless it was used after m.LastUsed (since
+// the listing) or another process holds its install lock; it reports whether it went.
+func (s *Service) Evict(m ManagedInstall) bool {
+	release, ok := s.store.tryLockNow(m.Kind, m.Identity)
+	if !ok {
+		return false
+	}
+	defer release()
+	mm := s.store.marker(m.Kind, m.Identity)
+	if mm == nil || s.store.lastUsed(*mm).After(m.LastUsed) {
+		return false
+	}
+	return s.store.remove(m.Kind, m.Identity) == nil
+}
+
+// treeBytes is the size of the regular files under dir; links are not followed.
+func treeBytes(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if fi, err := d.Info(); err == nil {
+				n += fi.Size()
+			}
+		}
+		return nil
+	})
+	return n
 }

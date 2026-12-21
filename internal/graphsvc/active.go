@@ -230,3 +230,56 @@ func dirBytes(dir string) (int64, error) {
 	})
 	return n, err
 }
+
+// EvictLRU is the cache limit's graph tier: it deletes the saved state of the least recently
+// activated graphs (none activated within grace, none a pass is writing) until need bytes are
+// freed or none is left, then sweeps the fragments only they named. It returns how many went and
+// the bytes freed, their state and the swept fragments together.
+func (s *Service) EvictLRU(ctx context.Context, need int64, grace time.Duration) (n int, freed int64) {
+	base := filepath.Join(s.cfg.StateDir, "graph")
+	ents, err := os.ReadDir(base)
+	if err != nil {
+		return 0, 0
+	}
+	type cand struct {
+		dir, root string
+		at        time.Time
+	}
+	var cs []cand
+	for _, e := range ents {
+		dir := filepath.Join(base, e.Name())
+		if !e.IsDir() || !isStateDir(dir) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, activeFile))
+		fi, serr := os.Stat(filepath.Join(dir, activeFile))
+		if err != nil || serr != nil {
+			continue // not graph-active: Expire's
+		}
+		cs = append(cs, cand{dir: dir, root: strings.TrimSpace(string(b)), at: fi.ModTime()})
+	}
+	slices.SortStableFunc(cs, func(a, b cand) int { return a.at.Compare(b.at) })
+	now := s.cfg.Now()
+	for _, c := range cs {
+		if freed >= need || ctx.Err() != nil {
+			break
+		}
+		if now.Sub(c.at) < grace || (c.root != "" && !s.forget(c.root)) {
+			continue
+		}
+		b, _ := dirBytes(c.dir)
+		if err := removeState(c.dir); err != nil {
+			s.log.Info("graph: a graph the cache limit took could not be deleted; tried again at the next pass", "root", c.root, "err", err)
+			continue
+		}
+		s.log.Info("graph: deleted for the cache limit", "root", c.root, "bytes", b)
+		n++
+		freed += b
+	}
+	if n > 0 {
+		if rep, err := s.Sweep(ctx); err == nil {
+			freed += rep.Bytes
+		}
+	}
+	return n, freed
+}
