@@ -32,6 +32,10 @@
 #                              own machine's binaries), and the tests that need the tools skip. Its
 #                              npm cache is the TypeScript 7 tests' compiler, which is per OS: a seed
 #                              made elsewhere installs none for Windows. Unset, those tests skip
+#   JK_REMOTE_WINDOWS_PRIORITY belownormal or idle: every process of the run is held at that
+#                              priority class by a job object each lane's session joins before it
+#                              starts anything, for a machine someone else is using. Unset, the
+#                              machine's normal priority
 #   JK_REMOTE_WINDOWS_LOGS     where the run's logs go (default ${TMPDIR:-/var/tmp}/jk-remote-windows)
 #
 # The remote shell is Windows PowerShell (OpenSSH's default on Windows). Every test process gets a
@@ -189,7 +193,7 @@ rrc=$?
 unpacked=$rrc
 for l in "${lanes[@]}"; do
   [ "$unpacked" = 0 ] || break # each lane then reports that it did not finish
-  rsh "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '$l' -E2ERun '$e2erun' -E2EParallel '$e2epar'" >>"$log" 2>&1
+  rsh "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '$remote\\run.ps1' -Dir '$remote' -Lanes '$l' -E2ERun '$e2erun' -E2EParallel '$e2epar' -Priority '${JK_REMOTE_WINDOWS_PRIORITY:-}'" >>"$log" 2>&1
   rrc=$?
 done
 tr -d '\r' <"$log" >"$log.tmp" && mv "$log.tmp" "$log"

@@ -4,9 +4,42 @@
 # has its environment inside -Dir. It prints each
 # package's output whole between "=== PKG <pkg> rc=<n> wall=<s>s" and "=== END", one lane after the
 # other ("=== LANE <lane>", "=== DONE <lane>"), and stops by PID whatever outlived its lane.
-param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2EParallel)
+param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2EParallel, [string]$Priority = '')
 $ErrorActionPreference = 'Continue'
 Set-Location $Dir
+
+# -Priority belownormal|idle: this session joins a job object limited to that priority class
+# before it starts anything, so every process of the run (the test binaries, the daemons and
+# compilers under them) is held there whatever it asks for; for a machine someone else is using.
+# The job dies with this session. A priority that cannot be set stops the run: it was asked for.
+if ($Priority) {
+    $class = @{ belownormal = 0x4000; idle = 0x40 }[$Priority.ToLower()]
+    if (-not $class) { Write-Output "=== PRIORITY '$Priority' is not belownormal or idle"; exit 2 }
+    Add-Type -Namespace JkGate -Name Job -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct Basic {
+    public long PerProcessUserTimeLimit; public long PerJobUserTimeLimit; public uint LimitFlags;
+    public UIntPtr MinimumWorkingSetSize; public UIntPtr MaximumWorkingSetSize;
+    public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass; public uint SchedulingClass;
+}
+[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr CreateJobObject(IntPtr attrs, string name);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref Basic info, uint length);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+[DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+'@
+    $info = New-Object 'JkGate.Job+Basic'
+    $info.LimitFlags = 0x20 # JOB_OBJECT_LIMIT_PRIORITY_CLASS
+    $info.PriorityClass = $class
+    $job = [JkGate.Job]::CreateJobObject([IntPtr]::Zero, $null)
+    $size = [Runtime.InteropServices.Marshal]::SizeOf($info)
+    if ($job -eq [IntPtr]::Zero -or
+        -not [JkGate.Job]::SetInformationJobObject($job, 2, [ref]$info, $size) -or # JobObjectBasicLimitInformation
+        -not [JkGate.Job]::AssignProcessToJobObject($job, [JkGate.Job]::GetCurrentProcess())) {
+        Write-Output "=== PRIORITY $Priority could not be set (error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"
+        exit 2
+    }
+    $self = Get-Process -Id $PID; $self.Refresh()
+    Write-Output "=== PRIORITY $Priority by a job object (this session: $($self.PriorityClass))"
+}
 
 # No directory of an installed jk on PATH: a test must find the binaries it was given, or none.
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch '\\\.jk\\' }) -join ';'
