@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix && !linux
 
 package osfile
 
@@ -9,7 +9,8 @@ func volumeSpace(path string) (Space, error) {
 	if err := unix.Statfs(path, &st); err != nil {
 		return Space{}, err
 	}
-	// Blocks is the volume's size as df gives it; Bavail what an unprivileged writer may use.
+	// The BSDs and macOS count Blocks and Bavail in Bsize, the fundamental block size (df's);
+	// Bavail is what an unprivileged writer may use.
 	bs := int64(st.Bsize) // its type differs between systems
 	return Space{Total: int64(st.Blocks) * bs, Free: int64(st.Bavail) * bs}, nil
 }
