@@ -59,12 +59,12 @@ and commit the regenerated files`. To pin a version, install it with `JK_VERSION
 `JK_AUTO_UPDATE=0`: nothing is fetched then.
 
 With a remote cache configured, a CI's builds upload to it by default only on a CI jk knows by its
-runner's own variable and its pull-request signal (GitHub Actions, GitLab CI, Buildkite, CircleCI,
-Travis CI, Bitbucket Pipelines, Drone, AppVeyor, Azure Pipelines, AWS CodeBuild: the table in
-`docs/user/remote-cache.md`), never for a pull or merge request. On Jenkins, TeamCity, or a CI that
-sets only `CI`, set `JK_CACHE_REMOTE_WRITE=1` in the jobs that should upload. Give the write
-credential only to trusted jobs, and do not share a jk home between pull-request jobs and trusted
-ones.
+runner's own variable and its pull-request signal (GitHub Actions, GitLab CI, Buildkite, Travis
+CI, Bitbucket Pipelines, Drone, AppVeyor, Azure Pipelines, AWS CodeBuild: the table in
+`docs/user/remote-cache.md`), never for a pull or merge request. On Jenkins, TeamCity, CircleCI,
+or a CI that sets only `CI`, set `JK_CACHE_REMOTE_WRITE=1` in the jobs that should upload. Give
+the write credential only to trusted jobs, and do not share a jk home between pull-request jobs
+and trusted ones.
 
 **A coding agent's verification build.** An agent that ends its task with `CI=true jk build` (or
 `test`, `guard`) on a laptop gets, for that command: plain output; no self-update; no implicit

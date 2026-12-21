@@ -65,7 +65,8 @@ func TestRemoteKeySeedSettings(t *testing.T) {
 // TestRemoteUploads is whether a job uploads: JK_CACHE_REMOTE_WRITE, else [cache] remote-write,
 // else only on a hosted CI's own variable (ci.Hosted: CI or CONTINUOUS_INTEGRATION set by hand,
 // as a coding agent's verification build does, JENKINS_URL, which a developer exports for the
-// Jenkins CLI, and TEAMCITY_VERSION, whose pull requests jk cannot tell, are none), and never for
+// Jenkins CLI, and TEAMCITY_VERSION and CIRCLECI, whose pull requests jk cannot always tell, are
+// none), and never for
 // a pull or merge request. The job's variables are its client's environment alone; jkd's only
 // for a job that carries none. Only a CI the default leaves without uploads gets the info note,
 // which names the variable, never its value.
@@ -84,6 +85,9 @@ func TestRemoteUploads(t *testing.T) {
 		{name: "CONTINUOUS_INTEGRATION alone", job: map[string]string{"CONTINUOUS_INTEGRATION": "1"}, note: "CONTINUOUS_INTEGRATION"},
 		{name: "JENKINS_URL alone", job: map[string]string{"JENKINS_URL": "https://user:token@ci.example/"}, note: "JENKINS_URL"},
 		{name: "TEAMCITY_VERSION alone", job: map[string]string{"TEAMCITY_VERSION": "2025.1"}, note: "TEAMCITY_VERSION"},
+		{name: "CircleCI alone", job: map[string]string{"CI": "true", "CIRCLECI": "true"}, note: "CI"},
+		{name: "a CircleCI pull request with JK_CACHE_REMOTE_WRITE=1", job: map[string]string{"CIRCLECI": "true", "CIRCLE_PULL_REQUEST": "https://github.com/o/r/pull/1", "JK_CACHE_REMOTE_WRITE": "1"}},
+		{name: "a CircleCI branch build with JK_CACHE_REMOTE_WRITE=1", job: map[string]string{"CIRCLECI": "true", "JK_CACHE_REMOTE_WRITE": "1"}, want: true},
 		{name: "CI=false", job: map[string]string{"CI": "false"}},
 		{name: "BUILD_NUMBER is not a CI", job: map[string]string{"BUILD_NUMBER": "17"}},
 		{name: "GitHub Actions", job: map[string]string{"CI": "true", "GITHUB_ACTIONS": "true"}, want: true},

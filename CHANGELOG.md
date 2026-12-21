@@ -11,9 +11,10 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   nothing either, saying why to agents. Whether a build uploads is decided per build from the
   asking `jk` command's environment alone; a build jkd starts by itself never uploads. By default
   a build uploads only on a CI jk knows by its runner's own variable and its pull-request signal
-  (GitHub Actions, GitLab CI, Buildkite, CircleCI, Travis CI, Bitbucket Pipelines, Drone,
-  AppVeyor, Azure Pipelines, AWS CodeBuild), and never for a pull or merge request of any of them,
-  whatever the settings. A CI that relied on `CI` alone to upload, Jenkins or TeamCity sets
+  (GitHub Actions, GitLab CI, Buildkite, Travis CI, Bitbucket Pipelines, Drone, AppVeyor, Azure
+  Pipelines, AWS CodeBuild), and never for a pull or merge request of any of them or of CircleCI,
+  whatever the settings. A CI that relied on `CI` alone to upload, Jenkins, TeamCity or CircleCI
+  (a pull request of its GitHub App or GitLab integration sets no variable) sets
   `JK_CACHE_REMOTE_WRITE=1` in the jobs that should upload.
 - **One limit holds everything jk can rebuild in its home.** The store, action records, the go
   command's entries, laid-down packages, planning files, graphs and the toolchains jk installed

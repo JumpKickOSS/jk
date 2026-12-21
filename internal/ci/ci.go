@@ -8,7 +8,8 @@
 //   - Declared, the CI variable itself. It is for what a person sees (output modes, glyphs),
 //     which a developer's shell must not change by accident.
 //   - Hosted, a real CI's evidence: the own variable of a CI whose pull requests jk can tell
-//     (HostedVars, each with its test in PullRequest), never CI or CONTINUOUS_INTEGRATION alone.
+//     (HostedVars, each with its test in PullRequest, told on every integration the CI offers),
+//     never CI or CONTINUOUS_INTEGRATION alone.
 //     It is for what jk does more of on a CI: uploading to a shared remote cache, and never for
 //     a pull request (PullRequest outranks everything). A coding agent sets CI=true for its
 //     verification build on a laptop, where jk must be strict and plain and write nothing by
@@ -27,46 +28,84 @@ var Vars = []string{"CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "GITLAB_CI
 	"TRAVIS", "BITBUCKET_BUILD_NUMBER", "DRONE", "APPVEYOR", "TF_BUILD", "TEAMCITY_VERSION", "CODEBUILD_BUILD_ID",
 	"JENKINS_URL"}
 
-// A hosted CI is a CI whose runner sets a variable of its own and whose pull-request (or merge
-// request) runs jk can tell: what jk does more of on a CI needs both, so a CI is in this table
-// only with its pull-request test. CI and CONTINUOUS_INTEGRATION are no CI's own (anyone sets
-// them: a coding agent's verification build does); JENKINS_URL is out (a developer exports it for
-// the Jenkins CLI), and so is TEAMCITY_VERSION (TeamCity sets no pull-request variable by
-// default). Both stay in Vars, for what jk refrains from.
-type hostedCI struct {
+// A CI's pull-request test, by its own documented variables, and whether the CI is hosted: its
+// runner sets a variable of its own on every job and its pull-request (or merge request) runs set
+// a variable jk tests, on every integration the CI offers. What jk does more of on a CI needs
+// both, so only a hosted row's variable is evidence (HostedVars). Every row's test counts in
+// PullRequest, hosted or not: a pull request's run never does more, whatever the settings say.
+// CI and CONTINUOUS_INTEGRATION are no CI's own (anyone sets them: a coding agent's verification
+// build does). Out of the table, and in Vars for what jk refrains from: JENKINS_URL (a developer
+// exports it for the Jenkins CLI; CHANGE_ID is a multibranch pipeline's alone), TEAMCITY_VERSION
+// (teamcity.pullRequest.number is a parameter of the Pull Requests build feature a project must
+// add, not an environment variable).
+type pullRequestCI struct {
 	name        string                         // the variable only that CI's runner sets
+	hosted      bool                           // whether name is evidence for doing more
 	pullRequest func(func(string) string) bool // whether the run is a pull or merge request's
 }
 
-var hostedCIs = []hostedCI{
-	// pull_request, pull_request_target, pull_request_review, pull_request_review_comment.
-	{"GITHUB_ACTIONS", func(g func(string) string) bool { return strings.HasPrefix(g("GITHUB_EVENT_NAME"), "pull_request") }},
-	{"GITLAB_CI", func(g func(string) string) bool {
+var pullRequestCIs = []pullRequestCI{
+	// GitHub Actions, "Variables reference" and "Events that trigger workflows"
+	// (docs.github.com/en/actions/reference/workflows-and-actions/variables): GITHUB_ACTIONS is
+	// "Always set to true"; the events pull_request, pull_request_target, pull_request_review and
+	// pull_request_review_comment. Not merge_group (the merge queue's tested merge), workflow_run
+	// or issue_comment.
+	{"GITHUB_ACTIONS", true, func(g func(string) string) bool {
+		return strings.HasPrefix(g("GITHUB_EVENT_NAME"), "pull_request")
+	}},
+	// GitLab, "Predefined CI/CD variables reference" and "Specify when jobs run with rules"
+	// (docs.gitlab.com/ci/variables/predefined_variables/): GITLAB_CI is available "for all jobs";
+	// merge_request_event covers merge request, merged results and merge train pipelines, whose
+	// CI_MERGE_REQUEST_* are set; external_pull_request_event a GitHub pull request's, whose
+	// CI_EXTERNAL_PULL_REQUEST_* are set.
+	{"GITLAB_CI", true, func(g func(string) string) bool {
 		src := g("CI_PIPELINE_SOURCE")
 		return src == "merge_request_event" || src == "external_pull_request_event" ||
 			given(g("CI_MERGE_REQUEST_IID")) || given(g("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME")) || given(g("CI_EXTERNAL_PULL_REQUEST_IID"))
 	}},
-	// The pull request's number, or false.
-	{"BUILDKITE", func(g func(string) string) bool { return numberOrFalse(g("BUILDKITE_PULL_REQUEST")) }},
-	{"CIRCLECI", func(g func(string) string) bool {
+	// Buildkite, "Environment variables" (buildkite.com/docs/pipelines/configure/environment-variables):
+	// BUILDKITE is "Always true"; BUILDKITE_PULL_REQUEST the number, "false if not a pull request".
+	{"BUILDKITE", true, func(g func(string) string) bool { return numberOrFalse(g("BUILDKITE_PULL_REQUEST")) }},
+	// CircleCI, "Project values and variables" (circleci.com/docs/reference/variables/):
+	// CIRCLE_PULL_REQUEST is GitHub OAuth's and Bitbucket Cloud's only, CIRCLE_PR_NUMBER "Only
+	// available on forked PRs"; a GitHub App or GitLab pipeline's pull request sets none (the
+	// support article "$CIRCLE_PULL_REQUEST is missing from my Pull Request": "will not be
+	// present"). Not hosted: its pull requests are not always told.
+	{"CIRCLECI", false, func(g func(string) string) bool {
 		return given(g("CIRCLE_PULL_REQUEST")) || given(g("CIRCLE_PULL_REQUESTS")) || given(g("CIRCLE_PR_NUMBER"))
 	}},
-	// The pull request's number, or false.
-	{"TRAVIS", func(g func(string) string) bool {
+	// Travis CI, "Environment Variables" (docs.travis-ci.com/user/environment-variables/):
+	// TRAVIS=true; TRAVIS_PULL_REQUEST the number, "false if it's not a pull request";
+	// TRAVIS_EVENT_TYPE one of push, pull_request, api, cron.
+	{"TRAVIS", true, func(g func(string) string) bool {
 		return numberOrFalse(g("TRAVIS_PULL_REQUEST")) || g("TRAVIS_EVENT_TYPE") == "pull_request"
 	}},
-	{"BITBUCKET_BUILD_NUMBER", func(g func(string) string) bool { return given(g("BITBUCKET_PR_ID")) }},
-	{"DRONE", func(g func(string) string) bool {
+	// Bitbucket Pipelines, "Variables and secrets" (support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/):
+	// BITBUCKET_BUILD_NUMBER in "All pipelines"; BITBUCKET_PR_ID "Only pipelines targeting a pull request".
+	{"BITBUCKET_BUILD_NUMBER", true, func(g func(string) string) bool { return given(g("BITBUCKET_PR_ID")) }},
+	// Drone, "Reference" (docs.drone.io/pipeline/environment/reference/): DRONE=true;
+	// DRONE_PULL_REQUEST the number, "If the build is not a pull request the variable is empty";
+	// DRONE_BUILD_EVENT one of push, pull_request, promote, rollback, tag, cron, custom.
+	{"DRONE", true, func(g func(string) string) bool {
 		return given(g("DRONE_PULL_REQUEST")) || g("DRONE_BUILD_EVENT") == "pull_request"
 	}},
-	{"APPVEYOR", func(g func(string) string) bool { return given(g("APPVEYOR_PULL_REQUEST_NUMBER")) }},
-	// Azure Pipelines.
-	{"TF_BUILD", func(g func(string) string) bool {
+	// AppVeyor, "Environment variables" (appveyor.com/docs/environment-variables/): APPVEYOR "True
+	// (true on Ubuntu image)"; APPVEYOR_PULL_REQUEST_NUMBER the "Pull (Merge) Request number".
+	{"APPVEYOR", true, func(g func(string) string) bool { return given(g("APPVEYOR_PULL_REQUEST_NUMBER")) }},
+	// Azure Pipelines, "Predefined variables" (learn.microsoft.com/azure/devops/pipelines/build/variables):
+	// TF_BUILD True when a build task runs the script; Build.Reason PullRequest (a branch policy's
+	// build, a GitHub pull request's validation); System.PullRequest.PullRequestId and
+	// PullRequestNumber the pull request's; System.PullRequest.IsFork True for a fork's, else False.
+	{"TF_BUILD", true, func(g func(string) string) bool {
 		return strings.EqualFold(g("BUILD_REASON"), "PullRequest") || given(g("SYSTEM_PULLREQUEST_PULLREQUESTID")) ||
-			given(g("SYSTEM_PULLREQUEST_PULLREQUESTNUMBER"))
+			given(g("SYSTEM_PULLREQUEST_PULLREQUESTNUMBER")) || set(strings.TrimSpace(g("SYSTEM_PULLREQUEST_ISFORK")))
 	}},
-	// PULL_REQUEST_CREATED, _UPDATED, _REOPENED, _MERGED, _CLOSED; a source version pr/<number>.
-	{"CODEBUILD_BUILD_ID", func(g func(string) string) bool {
+	// AWS CodeBuild, "Environment variables in build environments" and "WebhookFilter"
+	// (docs.aws.amazon.com/codebuild/latest/userguide/build-env-ref-env-vars.html):
+	// CODEBUILD_WEBHOOK_EVENT the triggering event (PULL_REQUEST_CREATED, _UPDATED, _CLOSED,
+	// _REOPENED, _MERGED); CODEBUILD_WEBHOOK_TRIGGER pr/<number> for a pull request's (GitHub,
+	// GitHub Enterprise Server, Bitbucket); CODEBUILD_SOURCE_VERSION pr/<number> for a GitHub one's.
+	{"CODEBUILD_BUILD_ID", true, func(g func(string) string) bool {
 		return strings.HasPrefix(g("CODEBUILD_WEBHOOK_EVENT"), "PULL_REQUEST") || strings.HasPrefix(g("CODEBUILD_SOURCE_VERSION"), "pr/") ||
 			strings.HasPrefix(g("CODEBUILD_WEBHOOK_TRIGGER"), "pr/")
 	}},
@@ -83,9 +122,11 @@ func numberOrFalse(v string) bool {
 
 // HostedVars are the hosted CIs' own variables, in their table's order.
 func HostedVars() []string {
-	out := make([]string, len(hostedCIs))
-	for i, h := range hostedCIs {
-		out[i] = h.name
+	var out []string
+	for _, h := range pullRequestCIs {
+		if h.hosted {
+			out = append(out, h.name)
+		}
 	}
 	return out
 }
@@ -93,7 +134,7 @@ func HostedVars() []string {
 // PullRequest reports whether the environment is a pull or merge request's run of any CI jk
 // knows the signal of, whichever CI's own variable is set or not: such a run never does more.
 func PullRequest(getenv func(string) string) bool {
-	for _, h := range hostedCIs {
+	for _, h := range pullRequestCIs {
 		if h.pullRequest(getenv) {
 			return true
 		}
