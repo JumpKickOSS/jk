@@ -92,6 +92,13 @@ func TestHousekeepingVerbs(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, `"name":"cache/cas"`) || !strings.Contains(r.stdout, `"name":"cache/actions"`) {
 		t.Fatalf("cache usage: %s", r)
 	}
+	// The one place to read the cache's truth: its bytes against its limit, where the limit came
+	// from, the disk, and the last pass.
+	for _, want := range []string{`"type":"cache-usage-total"`, `"limitBytes":`, `"limitSource":"`, `"freeBytes":`, `"lowBelowBytes":`, `"journalBytes":`} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("cache usage lacks %s: %s", want, r.stdout)
+		}
+	}
 	if r := e.jk(dir, "storage"); r.code != 0 || !strings.Contains(r.stdout, "journal") {
 		t.Fatalf("storage: %s", r)
 	}
@@ -347,7 +354,7 @@ func main() {
 	if text, isErr := c.tool("explain", map[string]any{}); isErr || !strings.Contains(text, "first run") {
 		t.Fatalf("explain: %q", text)
 	}
-	if text, isErr := c.tool("disk", map[string]any{"action": "usage"}); isErr || !strings.Contains(text, "cache/cas") {
+	if text, isErr := c.tool("disk", map[string]any{"action": "usage"}); isErr || !strings.Contains(text, "cache/cas") || !strings.Contains(text, "limitBytes") {
 		t.Fatalf("disk usage: %q", text)
 	}
 	if text, isErr := c.tool("disk", map[string]any{"action": "clean"}); isErr || !strings.Contains(text, "confirm=true") {

@@ -49,6 +49,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	serr := srv.Serve(ctx, stdin, stdout)
+	RecordWritten(*dir, srv.Store.Written())
 	if *stats != "" {
 		if f, err := os.OpenFile(*stats, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			_ = json.NewEncoder(f).Encode(srv.Stats())

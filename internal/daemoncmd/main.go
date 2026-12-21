@@ -211,11 +211,12 @@ func run(args []string, version string, stderr io.Writer) int {
 						log.Warn("cache retention", "err", err)
 					case rep.Ran:
 						a := rep.Actions
-						log.Info("cache retention", "tookMs", rep.Took.Milliseconds(),
+						log.Info("cache retention", "why", rep.Why, "tookMs", rep.Took.Milliseconds(),
 							"records", a.DeletedRecords, "blobs", a.DeletedBlobs+a.SweptBlobs,
-							"freedMiB", (a.FreedBytes+a.SweptBytes)>>20, "actionMiB", a.FinalBytes>>20,
-							"budgetMiB", rep.BudgetByte>>20, "goEntries", rep.GoTrimmed, "packages", rep.Packages,
-							"temps", a.SweptTemps)
+							"freedMiB", rep.FreedBytes>>20, "cacheMiB", rep.CacheBytes>>20,
+							"limitMiB", rep.Limit.Bytes>>20, "targetMiB", rep.Target>>20, "limitFrom", rep.Limit.From,
+							"goEntries", rep.GoTrimmed, "packages", rep.Packages, "toolchains", rep.Toolchains,
+							"temps", a.SweptTemps, "tiers", rep.Tiers, "unmanaged", rep.Unmanaged)
 					}
 					returnFreed(ctx, log)
 				},

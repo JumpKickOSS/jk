@@ -90,7 +90,7 @@ func (o mcpOps) Disk(ctx context.Context, action string, days int, dry bool) (ma
 	for _, p := range r.Parts {
 		parts[p.Name] = p.Bytes
 	}
-	return map[string]any{"home": r.Home, "bytes": r.Bytes, "parts": parts, "budgetBytes": r.BudgetBytes}, nil
+	return map[string]any{"home": r.Home, "bytes": r.Bytes, "parts": parts, "cache": r.Cache}, nil
 }
 
 func (o mcpOps) AffectedTests(ctx context.Context, dir, since string, limit int) (map[string]any, error) {
@@ -158,17 +158,18 @@ func (o mcpOps) Doctor(ctx context.Context, dir string) (map[string]any, error) 
 		}
 	}
 	if u, err := o.ops.StorageUsage(ctx, protocol.StorageParams{}); err == nil {
-		var cache int64
-		for _, p := range u.Parts {
-			if strings.HasPrefix(p.Name, "cache/") {
-				cache += p.Bytes
-			}
-		}
-		status := "ok"
-		if u.BudgetBytes > 0 && cache > 2*u.BudgetBytes {
+		c := u.Cache
+		status, detail := "ok", mib(c.Bytes)+" of its "+mib(c.LimitBytes)+" limit ("+c.LimitFrom+")"
+		if c.LimitBytes > 0 && c.Bytes > c.LimitBytes/4*5 {
 			status = "warn"
 		}
-		row("cache", status, mib(cache)+" of a "+mib(u.BudgetBytes)+" action budget")
+		if c.VolumeBytes > 0 {
+			detail += ", " + mib(c.FreeBytes) + " free on its disk"
+		}
+		if c.LowSpace {
+			status, detail = "warn", detail+": low, so the cache is kept under half its limit"
+		}
+		row("cache", status, detail)
 	}
 	if dir != "" {
 		c, err := o.m.Card(ctx, dir)

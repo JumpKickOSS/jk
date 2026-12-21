@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -84,13 +85,13 @@ func TestPruneEvictsTheLeastRecentlyUsedFirstAndStopsAtTheBudget(t *testing.T) {
 	middle := p.entry("b@1", 4*day, 9*day, strings.Repeat("b", 1000)) // an old blob under a younger key
 	newest := p.entry("c@1", 3*day, 3*day, strings.Repeat("c", 1000))
 	pol := noWindows()
-	pol.ActionBudget = p.prune(Policy{DryRun: true}).FinalBytes - 1000
+	pol.Target = p.prune(Policy{DryRun: true}).FinalBytes - 1000
 	rep := p.prune(pol)
 	if p.has(oldest) || !p.has(middle) || !p.has(newest) {
 		t.Fatalf("kept oldest=%v middle=%v newest=%v", p.has(oldest), p.has(middle), p.has(newest))
 	}
-	if rep.DeletedRecords != 1 || rep.DeletedBlobs != 1 || rep.FinalBytes > pol.ActionBudget {
-		t.Fatalf("report %+v (budget %d)", rep, pol.ActionBudget)
+	if rep.DeletedRecords != 1 || rep.DeletedBlobs != 1 || rep.FinalBytes > pol.Target {
+		t.Fatalf("report %+v (budget %d)", rep, pol.Target)
 	}
 	if p.store.Has(oldest.Outputs["out0"].Blob) {
 		t.Fatal("the evicted record's only blob survived")
@@ -108,7 +109,7 @@ func TestPruneTakesTheLeastRecentlyUsedWhateverThePointerNames(t *testing.T) {
 	superseded := p.entry("t@1", 2*day, 2*day, "first build of t")
 	current := p.entry("t@1", 3*day, 3*day, "second build of t") // the pointer names it, but it is colder
 	pol := noWindows()
-	pol.ActionBudget = p.prune(Policy{DryRun: true}).FinalBytes - 1
+	pol.Target = p.prune(Policy{DryRun: true}).FinalBytes - 1
 	p.prune(pol)
 	if p.has(current) || !p.has(superseded) {
 		t.Fatalf("current=%v superseded=%v", p.has(current), p.has(superseded))
@@ -123,7 +124,7 @@ func TestARecordReadLatelyOutlivesAnUnreadOneOfTheSameAge(t *testing.T) {
 		t.Fatal("miss")
 	}
 	pol := noWindows()
-	pol.ActionBudget = p.prune(Policy{DryRun: true}).FinalBytes - 1
+	pol.Target = p.prune(Policy{DryRun: true}).FinalBytes - 1
 	p.prune(pol)
 	if !p.has(read) || p.has(unread) {
 		t.Fatalf("read=%v unread=%v", p.has(read), p.has(unread))
@@ -164,9 +165,9 @@ func TestNothingInsideTheGraceWindowIsTaken(t *testing.T) {
 	p := newPruneFixture(t)
 	r := p.entry("a@1", cas.MinAgeForSweep/2, cas.MinAgeForSweep/2, strings.Repeat("x", 4000))
 	pol := noWindows()
-	pol.ActionBudget = 1
+	pol.Target = 1
 	rep := p.prune(pol)
-	if !p.has(r) || rep.DeletedRecords != 0 || rep.FinalBytes <= pol.ActionBudget {
+	if !p.has(r) || rep.DeletedRecords != 0 || rep.FinalBytes <= pol.Target {
 		t.Fatalf("report %+v", rep)
 	}
 }
@@ -174,7 +175,7 @@ func TestNothingInsideTheGraceWindowIsTaken(t *testing.T) {
 func TestUnderBudgetAndUnsetBudgetEvictNothing(t *testing.T) {
 	p := newPruneFixture(t)
 	r := p.entry("a@1", 10*day, 10*day, "x")
-	for _, pol := range []Policy{{ActionBudget: 1 << 40}, {}} {
+	for _, pol := range []Policy{{Target: 1 << 40}, {}} {
 		rep := p.prune(pol)
 		if !p.has(r) || rep.DeletedRecords != 0 || rep.FinalBytes == 0 {
 			t.Fatalf("report %+v", rep)
@@ -184,7 +185,7 @@ func TestUnderBudgetAndUnsetBudgetEvictNothing(t *testing.T) {
 
 func TestAnEmptyCachePrunesToAnEmptyReport(t *testing.T) {
 	p := newPruneFixture(t)
-	if rep := p.prune(DefaultPolicy()); rep != (PruneReport{}) {
+	if rep := p.prune(DefaultPolicy()); !reflect.DeepEqual(rep, PruneReport{}) {
 		t.Fatalf("report %+v", rep)
 	}
 }
@@ -194,7 +195,7 @@ func TestTheActionWindowTakesAColdEntryFarUnderBudget(t *testing.T) {
 	cold := p.entry("a@1", 31*day, 31*day, "cold")
 	warm := p.entry("b@1", 29*day, 31*day, "warm")
 	pol := DefaultPolicy()
-	pol.ActionBudget = 1 << 40
+	pol.Target = 1 << 40
 	p.prune(pol)
 	if p.has(cold) || !p.has(warm) {
 		t.Fatalf("cold=%v warm=%v", p.has(cold), p.has(warm))
@@ -205,7 +206,7 @@ func TestTheByteBudgetNeverTakesAMemoButItsWindowAndCapDo(t *testing.T) {
 	p := newPruneFixture(t)
 	memo := p.entry("tests@1", 80*day, 0)
 	pol := noWindows()
-	pol.ActionBudget = 1
+	pol.Target = 1
 	p.prune(pol)
 	if !p.has(memo) {
 		t.Fatal("the byte budget took a memo")
@@ -323,7 +324,7 @@ func TestADryRunReportsWhatARealRunDoes(t *testing.T) {
 		return p
 	}
 	pol := DefaultPolicy()
-	pol.ActionBudget = 1500
+	pol.Target = 1500
 	dry := build(t)
 	dpol := pol
 	dpol.DryRun = true
@@ -333,7 +334,7 @@ func TestADryRunReportsWhatARealRunDoes(t *testing.T) {
 	}
 	real := build(t)
 	got := real.prune(pol)
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("dry %+v\nreal %+v", want, got)
 	}
 }
@@ -460,18 +461,22 @@ func TestPruneKeepsWhatALiveSetHolds(t *testing.T) {
 	if p.store.Has(loose.Digest) || rep.SweptBlobs != 1 {
 		t.Errorf("the loose blob: kept %v, swept %d", p.store.Has(loose.Digest), rep.SweptBlobs)
 	}
-	// What only a live set holds does not push the action records out over the budget.
-	p.entry("task", 2*day, 2*day, "an action's output")
-	pol.ActionBudget = 1 // anything at all is over; but the held blob is not the records' bytes
+	// What only a live set holds counts against the target, which the live set's owner alone
+	// may free: the action records go, the held blob stays.
+	r := p.entry("task", 2*day, 2*day, "an action's output")
+	pol.Target = 1
 	big := make([]byte, 1<<20)
 	bigInfo, _ := p.store.PutBytes(big)
 	p.age(p.store.Path(bigInfo.Digest), 2*day)
 	pol.Live = append(pol.Live, func(_ context.Context, retain func(cas.Digest)) error { retain(bigInfo.Digest); return nil })
 	rep = p.prune(pol)
-	if !p.store.Has(bigInfo.Digest) || rep.FinalBytes >= 1<<20 {
-		t.Errorf("held bytes counted against the budget: final %d", rep.FinalBytes)
+	if !p.store.Has(bigInfo.Digest) || rep.FinalBytes < 1<<20 {
+		t.Errorf("held bytes were freed or not counted: kept %v, final %d", p.store.Has(bigInfo.Digest), rep.FinalBytes)
 	}
-	pol.ActionBudget = 0
+	if p.has(r) {
+		t.Error("the action record stayed though the store is over its target")
+	}
+	pol.Target = 0
 	pol.Live = append(pol.Live, func(context.Context, func(cas.Digest)) error { return errors.New("unreadable") })
 	if _, err := p.cache.Prune(ctx, pol); err == nil {
 		t.Error("a live set that cannot be read must stop the prune")

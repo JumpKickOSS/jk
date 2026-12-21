@@ -38,15 +38,12 @@ type StorageParams struct {
 	Parts []string `json:"parts,omitempty"`
 }
 
-// StorageResult is each part of the jk home with its size.
+// StorageResult is each part of the jk home with its size, and the cache's account.
 type StorageResult struct {
 	Home  string        `json:"home"`
 	Parts []StoragePart `json:"parts"`
 	Bytes int64         `json:"bytes"`
-	// BudgetBytes is the action cache's budget, which retention prunes to.
-	BudgetBytes int64 `json:"budgetBytes,omitempty"`
-	// LastPrunedAt is when the retention pass last finished (Unix ms; 0 never).
-	LastPrunedAt int64 `json:"lastPrunedAt,omitempty"`
+	Cache CacheAccount  `json:"cache"`
 }
 
 // StoragePart is one part of the jk home: cache, actions, packages, toolchains, journal, …
@@ -57,13 +54,61 @@ type StoragePart struct {
 	Files int64  `json:"files"`
 	// What the part holds, in a few words.
 	What string `json:"what,omitempty"`
-	// Cleanable: storage/clean may empty it.
-	Cleanable bool `json:"cleanable,omitempty"`
+	// Cache: the part is cache (jk can build or download it again): it counts against the
+	// limit and the retention pass may take it. A file linked into two parts counts in the first.
+	Cache bool `json:"cache,omitempty"`
+}
+
+// CacheAccount is the cache against its limit: what the cache parts hold, the limit and where it
+// came from, the volume holding the home, and the last retention pass.
+type CacheAccount struct {
+	Bytes      int64 `json:"bytes"`
+	LimitBytes int64 `json:"limitBytes"`
+	// LimitSource is env (JK_MAX_CACHE_SIZE_GB), config ([cache] max-size-gb), volume (2% of
+	// it, within 4–16 GiB) or floor (the volume could not be read); LimitFrom says it in words.
+	LimitSource string `json:"limitSource"`
+	LimitFrom   string `json:"limitFrom"`
+	// LimitProblem says a setting that was not a positive number of GiB, ignored for the next
+	// source in line.
+	LimitProblem string `json:"limitProblem,omitempty"`
+	// The volume holding the home, as its user sees it (0: it could not be read); LowSpace when
+	// its free space is under LowBelowBytes, and the cache is kept under half the limit.
+	VolumeBytes   int64 `json:"volumeBytes,omitempty"`
+	FreeBytes     int64 `json:"freeBytes,omitempty"`
+	LowBelowBytes int64 `json:"lowBelowBytes,omitempty"`
+	LowSpace      bool  `json:"lowSpace,omitempty"`
+	// Unmanaged are cache parts a link takes out of the home: not counted, never pruned.
+	Unmanaged []string `json:"unmanaged,omitempty"`
+	// LastPass is the last retention pass (absent: none yet).
+	LastPass *CachePass `json:"lastPass,omitempty"`
+}
+
+// CachePass is what one retention pass did.
+type CachePass struct {
+	At     int64 `json:"at"` // Unix ms
+	TookMs int64 `json:"tookMs"`
+	// Why: daily, size (the cache grew a quarter past its limit), low-space or asked.
+	Why        string `json:"why"`
+	FreedBytes int64  `json:"freedBytes"`
+	// CacheBytes is what the cache held after it; TargetBytes what it pruned to (the limit, or
+	// half of it on a low volume).
+	CacheBytes  int64       `json:"cacheBytes"`
+	TargetBytes int64       `json:"targetBytes"`
+	Tiers       []CacheTier `json:"tiers,omitempty"`
+}
+
+// CacheTier is what the limit took from one tier (heavy, actions, go, packages, plan, graph,
+// toolchains, in that order); the windows' removals are not in it.
+type CacheTier struct {
+	Name    string `json:"name"`
+	Entries int    `json:"entries"`
+	Bytes   int64  `json:"bytes"`
 }
 
 // StorageCleanParams: storage/clean runs the cache's retention pass now: what no record, index or
-// laid-down package still holds goes, and the action records are pruned to the budget. It is safe
-// beside running jobs. Emptying the caches outright is the client's (it stops the daemon first).
+// laid-down package still holds goes, the windows run, and the cache is pruned to its limit. It is
+// safe beside running jobs. Emptying the caches outright is the client's (it stops the daemon
+// first).
 type StorageCleanParams struct {
 	// OlderThanDays evicts action records unused for this many days (0: the default window).
 	OlderThanDays int  `json:"olderThanDays,omitempty"`

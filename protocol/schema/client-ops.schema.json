@@ -97,6 +97,124 @@
       ],
       "type": "object"
     },
+    "CacheAccount": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "freeBytes": {
+          "type": "integer"
+        },
+        "lastPass": {
+          "$ref": "#/$defs/CachePass"
+        },
+        "limitBytes": {
+          "type": "integer"
+        },
+        "limitFrom": {
+          "type": "string"
+        },
+        "limitProblem": {
+          "type": "string"
+        },
+        "limitSource": {
+          "enum": [
+            "env",
+            "config",
+            "volume",
+            "floor"
+          ],
+          "type": "string"
+        },
+        "lowBelowBytes": {
+          "type": "integer"
+        },
+        "lowSpace": {
+          "type": "boolean"
+        },
+        "unmanaged": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "volumeBytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "limitBytes",
+        "limitSource",
+        "limitFrom"
+      ],
+      "type": "object"
+    },
+    "CachePass": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "cacheBytes": {
+          "type": "integer"
+        },
+        "freedBytes": {
+          "type": "integer"
+        },
+        "targetBytes": {
+          "type": "integer"
+        },
+        "tiers": {
+          "items": {
+            "$ref": "#/$defs/CacheTier"
+          },
+          "type": "array"
+        },
+        "tookMs": {
+          "type": "integer"
+        },
+        "why": {
+          "enum": [
+            "daily",
+            "size",
+            "low-space",
+            "asked"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "tookMs",
+        "why",
+        "freedBytes",
+        "cacheBytes",
+        "targetBytes"
+      ],
+      "type": "object"
+    },
+    "CacheTier": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "entries",
+        "bytes"
+      ],
+      "type": "object"
+    },
     "CleanParams": {
       "additionalProperties": false,
       "properties": {
@@ -444,7 +562,7 @@
         "bytes": {
           "type": "integer"
         },
-        "cleanable": {
+        "cache": {
           "type": "boolean"
         },
         "files": {
@@ -471,17 +589,14 @@
     "StorageResult": {
       "additionalProperties": false,
       "properties": {
-        "budgetBytes": {
-          "type": "integer"
-        },
         "bytes": {
           "type": "integer"
         },
+        "cache": {
+          "$ref": "#/$defs/CacheAccount"
+        },
         "home": {
           "type": "string"
-        },
-        "lastPrunedAt": {
-          "type": "integer"
         },
         "parts": {
           "items": {
@@ -493,7 +608,8 @@
       "required": [
         "home",
         "parts",
-        "bytes"
+        "bytes",
+        "cache"
       ],
       "type": "object"
     },

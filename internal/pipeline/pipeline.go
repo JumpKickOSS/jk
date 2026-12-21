@@ -73,6 +73,9 @@ type Config struct {
 	// first; default PackDirs(Home, LookupEnv). A Go-only workspace never starts any of their
 	// hosts: they start on a member's first use.
 	Packs []string
+	// VolumeSpace reads the volume holding Home, for the cache limit's default and the low-space
+	// rule; nil: osfile.VolumeSpace.
+	VolumeSpace func(path string) (osfile.Space, error)
 	// LookupEnv reads jkd's own environment: its settings variables, the toolchain store's
 	// discovery, mirrors and download switches. Default os.LookupEnv.
 	LookupEnv func(string) (string, bool)
@@ -127,6 +130,9 @@ type Pipeline struct {
 	closed     bool
 	bindings   map[string]protocol.BoundToolchain // binder memo: pack, kind, request, offline
 	homes      map[string]string                  // toolchain token -> home
+	// heldHomes are the toolchains this daemon started a pack host on: the cache limit never
+	// takes one (toolchainHeld).
+	heldHomes map[string]bool
 	// unbound remembers the staged role requests nothing installed satisfied, by binder memo key,
 	// at the installs count they were tried at (installs): a no-op does not ask the host again.
 	unbound  map[string]int

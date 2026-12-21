@@ -305,7 +305,7 @@ func TestTrimTakesUnusedEntriesAndRootsTheRest(t *testing.T) {
 		t.Fatal("miss")
 	}
 	held := map[cas.Digest]bool{}
-	n, err := s.Index.Trim(context.Background(), TrimWindow, time.Now(), func(d cas.Digest) { held[d] = true })
+	n, err := s.Index.Trim(context.Background(), TrimWindow, time.Now(), func(k Kept) { held[k.Output] = true })
 	if err != nil {
 		t.Fatal(err)
 	}

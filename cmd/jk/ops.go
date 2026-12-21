@@ -26,7 +26,7 @@ import (
 func (c *client) opsCommands() []*args.Command {
 	members := args.Value("<MEMBERS>", "Only these members (comma-separated paths or names)", "-m", "--members").SplitOn(",")
 	dry := args.Flag("Say what would go; remove nothing", "-U", "--dry-run")
-	cacheUsage := &args.Command{Name: "usage", Aliases: []string{"info"}, Help: "The size of each cache, and the budget retention prunes to",
+	cacheUsage := &args.Command{Name: "usage", Aliases: []string{"info"}, Help: "The size of each cache, the limit retention prunes to, and the disk",
 		OutputFormats: machineFormats, Run: c.cmdCacheUsage}
 	return []*args.Command{
 		{
@@ -34,7 +34,7 @@ func (c *client) opsCommands() []*args.Command {
 			Subcommands: []*args.Command{
 				{Name: "dir", Help: "Print the cache directory", Run: c.cmdCacheDir},
 				cacheUsage,
-				{Name: "clean", Aliases: []string{"prune"}, Help: "Run the cache's retention now: evict old action records, sweep what nothing holds",
+				{Name: "clean", Aliases: []string{"prune"}, Help: "Run the cache's retention now: its windows, then prune to the limit",
 					OutputFormats: machineFormats, Options: []args.Opt{dry,
 						args.Value("<DAYS>", "Evict action records unused for this many days", "-t", "--older-than")}, Run: c.cmdCacheClean},
 				{Name: "nuke", Aliases: []string{"purge"}, Help: "Empty every cache: stop the daemon, delete them (the next build is cold)",
@@ -151,9 +151,12 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		return code
 	}
 	parts := r.Parts[:0:0]
-	var total int64
+	var total, journal int64
 	for _, p := range r.Parts {
-		if cacheOnly && !strings.HasPrefix(p.Name, "cache/") {
+		if p.Name == "journal" {
+			journal = p.Bytes
+		}
+		if cacheOnly && !p.Cache {
 			continue
 		}
 		parts = append(parts, p)
@@ -168,8 +171,11 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		for _, p := range parts {
 			_ = pr.EmitObject(kind, p)
 		}
-		_ = pr.Emit(kind+"-total", output.F("home", r.Home), output.F("bytes", total), output.F("budgetBytes", r.BudgetBytes),
-			output.F("lastPrunedAt", r.LastPrunedAt))
+		// The cache's account whatever the parts listed: the cache's bytes against its limit,
+		// where the limit came from, the disk, the last pass; and the journal's size, history kept
+		// by its own retention and not counted.
+		_ = pr.Emit(kind+"-total", output.F("home", r.Home), output.F("bytes", total), output.F("cache", r.Cache),
+			output.F("journalBytes", journal))
 		return tui.ExitOK
 	}
 	t := con.OutTheme()
@@ -187,16 +193,61 @@ func (c *client) storageTable(ctx context.Context, inv *args.Invocation, title s
 		tb.Row(name, tui.Size(p.Bytes), strconv.FormatInt(p.Files, 10), p.What)
 	}
 	tb.Row(t.Bright("total"), t.Bright(tui.Size(total)), "", "")
-	lines := tb.Lines(t)
-	if cacheOnly {
-		pruned := "never"
-		if r.LastPrunedAt > 0 {
-			pruned = time.UnixMilli(r.LastPrunedAt).Format("2006-01-02 15:04")
-		}
-		defer con.Hint(fmt.Sprintf("budget %s (JK_MAX_CACHE_SIZE_GB), last pruned %s", tui.Size(r.BudgetBytes), pruned))
-	}
+	lines := append(tb.Lines(t), "")
+	lines = append(lines, cacheAccountRows(t, r.Cache, journal, time.Now())...)
 	con.Out(lines...)
+	if r.Cache.LowSpace {
+		con.Warn(title, fmt.Sprintf("the disk holding %s has %s free (low: under %s); jk keeps its cache under half its limit until there is room. Free space on that disk",
+			r.Home, diskSize(r.Cache.FreeBytes), diskSize(r.Cache.LowBelowBytes)))
+	}
+	if r.Cache.LimitProblem != "" {
+		con.Warn(title, r.Cache.LimitProblem)
+	}
+	for _, u := range r.Cache.Unmanaged {
+		con.Warn(title, u+" is a link out of the jk home: jk neither counts nor prunes it")
+	}
 	return tui.ExitOK
+}
+
+// cacheAccountRows says the cache against its limit: the total, the limit and where it came
+// from, the disk's free space, the last retention pass and what it freed, and the journal.
+func cacheAccountRows(t tui.Theme, a protocol.CacheAccount, journal int64, now time.Time) []string {
+	rows := []string{tui.DetailRow(t, "Cache", diskSize(a.Bytes)+" of a "+diskSize(a.LimitBytes)+" limit"),
+		tui.DetailRow(t, "Limit from", a.LimitFrom)}
+	if a.VolumeBytes > 0 {
+		rows = append(rows, tui.DetailRow(t, "Disk", diskSize(a.FreeBytes)+" free of "+diskSize(a.VolumeBytes)))
+	}
+	pass := "none yet"
+	if lp := a.LastPass; lp != nil {
+		when := "just now"
+		if ago := now.Sub(time.UnixMilli(lp.At)).Round(time.Minute); ago > 0 {
+			when = tui.Human(ago) + " ago"
+		}
+		pass = fmt.Sprintf("%s (%s): freed %s, left %s", when, lp.Why, diskSize(lp.FreedBytes), diskSize(lp.CacheBytes))
+		var took []string
+		for _, tier := range lp.Tiers {
+			if tier.Entries > 0 {
+				took = append(took, tier.Name+" "+diskSize(tier.Bytes))
+			}
+		}
+		if len(took) > 0 {
+			pass += "; over the limit: " + strings.Join(took, ", ")
+		}
+	}
+	rows = append(rows, tui.DetailRow(t, "Last pass", pass))
+	if journal > 0 {
+		rows = append(rows, tui.DetailRow(t, "Journal", diskSize(journal)+", run history, not cache: kept by its own retention"))
+	}
+	return rows
+}
+
+// diskSize is a size on disk at the scale of a cache and its volume: KiB and MiB as tui.Size
+// writes them, then GiB.
+func diskSize(b int64) string {
+	if b < 1<<30 {
+		return tui.Size(b)
+	}
+	return tui.GiB(b)
 }
 
 func (c *client) cmdCacheClean(ctx context.Context, inv *args.Invocation) int {

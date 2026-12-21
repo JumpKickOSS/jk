@@ -117,6 +117,7 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 		return "", err
 	}
 	if sel.Installed != nil {
+		p.holdToolchain(sel.Installed.Home)
 		return sel.Installed.Home, nil
 	}
 	e := *sel.Download
@@ -152,7 +153,7 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 		p.log.Info("host toolchain download", "pack", d.Pack, "kind", kind, "identity", id, "url", e.URL, "bytes", e.SizeBytes)
 	}
 	start := time.Now()
-	inst, err := p.tools.Install(ctx, kind, e, toolchain.InstallOptions{Fetching: fetching, Progress: rep.toolchain})
+	inst, err := p.installToolchain(ctx, kind, e, toolchain.InstallOptions{Fetching: fetching, Progress: rep.toolchain})
 	if err != nil {
 		rep.finish("", "", err)
 		p.log.Warn("host toolchain download", "pack", d.Pack, "identity", id, "err", err)
@@ -166,6 +167,7 @@ func (p *Pipeline) bootHost(ctx context.Context, kind, request string) (string, 
 	p.mu.Lock()
 	p.installs++
 	p.mu.Unlock()
+	p.holdToolchain(inst.Home)
 	return inst.Home, nil
 }
 

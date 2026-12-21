@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"jumpkick.build/jk/internal/workspace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/workspace"
 )
 
 // The retention pass runs (review C10): it keeps every blob another user of the shared store
@@ -109,30 +109,6 @@ func TestMaintainPrunesTheSharedStoreAndKeepsWhatIsLive(t *testing.T) {
 	}
 	if rep, _ := p.Maintain(context.Background(), true); !rep.Ran {
 		t.Error("a forced pass did not run")
-	}
-}
-
-// TestCacheBudget: JK_MAX_CACHE_SIZE_GB, else 4 GiB, whatever CI variables are set.
-func TestCacheBudget(t *testing.T) {
-	for _, tc := range []struct {
-		env  map[string]string
-		want int64
-	}{
-		{nil, 4 << 30},
-		{map[string]string{"CI": "true"}, 4 << 30},
-		{map[string]string{"CONTINUOUS_INTEGRATION": "true"}, 4 << 30},
-		{map[string]string{"JK_MAX_CACHE_SIZE_GB": "0.5", "CI": "1"}, 512 << 20},
-		{map[string]string{"CI": "true", "GITHUB_ACTIONS": "true"}, 4 << 30},
-		{map[string]string{"TF_BUILD": "True"}, 4 << 30},
-		{map[string]string{"CI": "false"}, 4 << 30},
-		{map[string]string{"JENKINS_URL": "http://ci/"}, 4 << 30},
-		{map[string]string{"GITLAB_CI": "true", "JK_MAX_CACHE_SIZE_GB": "8"}, 8 << 30},
-		{map[string]string{"BUILD_NUMBER": "17"}, 4 << 30},
-		{map[string]string{"JK_MAX_CACHE_SIZE_GB": "nonsense"}, 4 << 30},
-	} {
-		if got := CacheBudget(func(k string) string { return tc.env[k] }); got != tc.want {
-			t.Errorf("%v: %d, want %d", tc.env, got, tc.want)
-		}
 	}
 }
 
@@ -264,7 +240,7 @@ func TestMaintainNeverTakesAGraphReportAsHeavy(t *testing.T) {
 		}
 		return nil
 	})
-	pol := cachePolicy(p.getenv)
+	pol := cachePolicy()
 	pol.Heavy.Bytes = 1024 // the 32 MiB rule, lowered
 	if _, err := p.maintainWith(ctx, pol); err != nil {
 		t.Fatal(err)
@@ -277,19 +253,20 @@ func TestMaintainNeverTakesAGraphReportAsHeavy(t *testing.T) {
 	}
 }
 
-// A retention pass runs what OnRetention added first (the graph's expiry); a dry run does not.
-func TestMaintainRunsWhatOnRetentionAdded(t *testing.T) {
+// A retention pass runs every cache user's windows first (the graph's expiry); a dry run does
+// not.
+func TestMaintainRunsTheCacheUsersWindows(t *testing.T) {
 	p, err := New(Config{Home: filepath.Join(t.TempDir(), "home"), Packs: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close(context.Background())
 	n := 0
-	p.OnRetention(func(context.Context) { n++ })
+	p.AddCacheUser(CacheUser{Name: TierGraph, Expire: func(context.Context) int64 { n++; return 0 }})
 	if _, err := p.Maintain(context.Background(), true); err != nil || n != 1 {
 		t.Fatalf("forced pass: %d runs, %v", n, err)
 	}
-	pol := cachePolicy(p.getenv)
+	pol := cachePolicy()
 	pol.DryRun = true
 	if _, err := p.maintainWith(context.Background(), pol); err != nil || n != 1 {
 		t.Errorf("dry run: %d runs, %v", n, err)

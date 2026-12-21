@@ -142,10 +142,28 @@ const UseResolution = time.Hour
 // own cache at five days, and under GOCACHEPROG it trims nothing.
 const TrimWindow = 5 * 24 * time.Hour
 
-// Trim removes the entries unused for window (by their use mark) and calls retain with the
-// output of every entry it keeps: those blobs are live in a store this index shares. A torn
-// entry goes too.
-func (ix *Index) Trim(ctx context.Context, window time.Duration, now time.Time, retain func(cas.Digest)) (removed int, err error) {
+// Kept is an entry Trim kept: its file, last use and size, and the blob it names, which is live
+// in a store this index shares while the entry stays.
+type Kept struct {
+	Path   string
+	Used   time.Time
+	Bytes  int64
+	Output cas.Digest
+}
+
+// Trim removes the entries unused for window (by their use mark) and calls keep with every entry
+// it keeps. A torn entry goes too.
+func (ix *Index) Trim(ctx context.Context, window time.Duration, now time.Time, keep func(Kept)) (removed int, err error) {
+	return ix.walk(ctx, window, now, keep, false)
+}
+
+// List calls keep with every entry Trim would keep, and removes nothing.
+func (ix *Index) List(ctx context.Context, window time.Duration, now time.Time, keep func(Kept)) error {
+	_, err := ix.walk(ctx, window, now, keep, true)
+	return err
+}
+
+func (ix *Index) walk(ctx context.Context, window time.Duration, now time.Time, keep func(Kept), dryRun bool) (removed int, err error) {
 	shards, err := os.ReadDir(ix.dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -168,11 +186,11 @@ func (ix *Index) Trim(ctx context.Context, window time.Duration, now time.Time, 
 		for _, de := range entries {
 			p := filepath.Join(dir, de.Name())
 			fi, err := de.Info()
-			if err != nil {
+			if err != nil || !fi.Mode().IsRegular() {
 				continue
 			}
 			if cas.IsStagingName(de.Name()) {
-				if now.Sub(fi.ModTime()) >= cas.MinAgeForSweep {
+				if !dryRun && now.Sub(fi.ModTime()) >= cas.MinAgeForSweep {
 					_ = os.Remove(p)
 				}
 				continue
@@ -180,13 +198,15 @@ func (ix *Index) Trim(ctx context.Context, window time.Duration, now time.Time, 
 			data, rerr := os.ReadFile(p)
 			e, ok := parseEntry(string(data))
 			if rerr == nil && ok && now.Sub(fi.ModTime()) < window {
-				retain(e.Output)
+				keep(Kept{Path: p, Used: fi.ModTime(), Bytes: fi.Size(), Output: e.Output})
 				continue
 			}
 			if rerr == nil && !ok && now.Sub(fi.ModTime()) < cas.MinAgeForSweep {
 				continue // a writer may still be renaming it in
 			}
-			if os.Remove(p) == nil {
+			if dryRun {
+				removed++
+			} else if os.Remove(p) == nil {
 				removed++
 			}
 		}

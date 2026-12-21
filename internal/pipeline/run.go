@@ -38,6 +38,11 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if note != "" {
 		emit(&protocol.Note{Text: note})
 	}
+	// The volume holding the home, read once a job (one statfs): low, the job carries a warning
+	// once per episode, and the next idle boundary prunes the cache to half its limit.
+	if d := p.spaceCheck(); d != nil {
+		emit(&protocol.DiagnosticEvent{Diagnostic: *d})
+	}
 	if job.Verb == protocol.VerbDev {
 		return p.dev(ctx, job, emit)
 	}

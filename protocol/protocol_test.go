@@ -476,6 +476,7 @@ func init() {
 	register(sOps, (*GroupParams)(nil), "GroupParams", (*GroupResult)(nil), "GroupResult", (*GroupMember)(nil), "GroupMember",
 		(*CleanParams)(nil), "CleanParams", (*CleanResult)(nil), "CleanResult", (*CleanedPath)(nil), "CleanedPath",
 		(*StorageParams)(nil), "StorageParams", (*StorageResult)(nil), "StorageResult", (*StoragePart)(nil), "StoragePart",
+		(*CacheAccount)(nil), "CacheAccount", (*CachePass)(nil), "CachePass", (*CacheTier)(nil), "CacheTier",
 		(*StorageCleanParams)(nil), "StorageCleanParams", (*StorageCleanResult)(nil), "StorageCleanResult",
 		(*ToolchainsParams)(nil), "ToolchainsParams", (*ToolchainsResult)(nil), "ToolchainsResult",
 		(*ToolchainInstall)(nil), "ToolchainInstall", (*ToolchainPinRow)(nil), "ToolchainPinRow",

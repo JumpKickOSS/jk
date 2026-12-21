@@ -395,14 +395,23 @@ func Start(cfg Config) (*Front, error) {
 		f.graphs = &graphs{svc: svc, stale: func(ctx context.Context, root, file string) string {
 			return as.ForFile(root, file, callform.Of(ctx))
 		}}
-		if rp, ok := cfg.Pipeline.(interface{ OnRetention(func(context.Context)) }); ok {
+		if rp, ok := cfg.Pipeline.(interface{ AddCacheUser(pipeline.CacheUser) }); ok {
 			// The cache's retention pass deletes the graphs no longer graph-active (unused for 14
-			// days, or their root gone) and then what only they named.
-			rp.OnRetention(func(ctx context.Context) {
-				if rep, err := svc.Expire(ctx); err == nil && rep.Unused+rep.Gone > 0 {
-					_, _ = svc.Sweep(ctx)
-				}
-			})
+			// days, or their root gone) and then what only they named; over the cache limit, the
+			// least recently used graphs go in the graph tier's turn.
+			rp.AddCacheUser(pipeline.CacheUser{Name: pipeline.TierGraph,
+				Expire: func(ctx context.Context) int64 {
+					rep, err := svc.Expire(ctx)
+					if err != nil || rep.Unused+rep.Gone == 0 {
+						return 0
+					}
+					freed := rep.Bytes
+					if sw, err := svc.Sweep(ctx); err == nil {
+						freed += sw.Bytes
+					}
+					return freed
+				},
+				Evict: svc.EvictLRU})
 		}
 		f.push = newAnchorPush(as, svc)
 		if cfg.Pipeline != nil {
