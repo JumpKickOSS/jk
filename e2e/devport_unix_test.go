@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // devPortTaken holds the app's port with another server before jk dev starts (JK-PJGHB: a
@@ -21,6 +22,11 @@ import (
 func devPortTaken(t *testing.T, e *env) {
 	port := freeTCPPort(t)
 	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	// A process another test forks holds freeTCPPort's closed listener until it execs.
+	for i := 0; err != nil && i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+		l, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
