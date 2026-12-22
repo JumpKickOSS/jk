@@ -243,19 +243,33 @@ public final class NativeImageDriver {
                 out.add(a);
                 continue;
             }
-            // Quoted where the file's grammar (java's own) would end, open or comment out the token.
-            if (a.isEmpty() || a.startsWith("#") || a.chars().anyMatch(c -> " \t'\"".indexOf(c) >= 0)) {
-                body.append('"')
-                        .append(a.replace("\\", "\\\\").replace("\"", "\\\""))
-                        .append('"');
-            } else {
-                body.append(a);
-            }
+            body.append(argFileToken(a));
             body.append('\n');
         }
         Files.writeString(argFile, body.toString(), StandardCharsets.UTF_8);
         out.add("@" + argFile.toAbsolutePath());
         return List.copyOf(out);
+    }
+
+    /**
+     * {@code arg} as one token of an argument file, always quoted: outside quotes the file's grammar
+     * (java's own) ends a token at white space, opens a quoted run at a quote and a comment at a
+     * {@code #}, wherever in the token it stands. Inside, only a backslash, the quote and a line's
+     * end need a backslash.
+     */
+    static String argFileToken(String arg) {
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < arg.length(); i++) {
+            char c = arg.charAt(i);
+            switch (c) {
+                case '\\', '"' -> out.append('\\').append(c);
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\f' -> out.append("\\f");
+                default -> out.append(c);
+            }
+        }
+        return out.append('"').toString();
     }
 
     /**

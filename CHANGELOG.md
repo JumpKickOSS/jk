@@ -328,6 +328,8 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
 - **`jk native` finds the GraalVM your shell names.** `GRAALVM_HOME` or `PATH` is read from the
   shell that asked, not from the one that started jkd, and another GraalVM links the image again.
   Without one it stops before compiling and names the two commands that install one.
+- **`jk native` links from a directory with a `#` in its path.** `native-image` read the rest of
+  the path as a comment.
 - **`jk image` builds a workspace's programs.** Its library members are left out instead of failing
   the verb with `no main class`, whole or by `-m`; a workspace with no program says so once, naming
   its members. A Spring Boot image starts: it holds the compiled classes, not the boot jar, whose

@@ -5,19 +5,25 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Os;
+import cc.jumpkick.host.Processes;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -178,11 +184,11 @@ class NativeImageDriverTest {
         String body = Files.readString(argFile);
         assertThat(body.lines())
                 .containsExactly(
-                        "-cp",
-                        "a.jar" + File.pathSeparator + "b.jar",
-                        "-o",
-                        tmp.resolve("out").toString(),
-                        "com.example.Main");
+                        "\"-cp\"",
+                        "\"a.jar" + File.pathSeparator + "b.jar\"",
+                        "\"-o\"",
+                        NativeImageDriver.argFileToken(tmp.resolve("out").toString()),
+                        "\"com.example.Main\"");
     }
 
     @Test
@@ -258,18 +264,97 @@ class NativeImageDriverTest {
         assertThat(NativeImageDriver.withArgFile(command, argFile))
                 .containsExactly("native-image.cmd", "@" + argFile.toAbsolutePath());
         assertThat(Files.readAllLines(argFile))
-                .startsWith("-cp", cp.stream().map(Path::toString).collect(joining(File.pathSeparator)))
-                .contains("[/\\\\]\\Qlib-7.jar\\E$");
+                .startsWith(
+                        "\"-cp\"",
+                        NativeImageDriver.argFileToken(
+                                cp.stream().map(Path::toString).collect(joining(File.pathSeparator))))
+                .contains(NativeImageDriver.argFileToken("[/\\\\]\\Qlib-7.jar\\E$"));
     }
 
-    /** A quote opens a quoted run in an argument file, and a {@code #} a comment: such a token is quoted itself. */
+    /** Tokens an argument file's grammar would end, open, escape or comment out, had they no quotes. */
+    private static final List<String> TOKENS = List.of(
+            "C:\\src\\C#\\app",
+            "#x",
+            "D:\\my libs\\b.jar",
+            "C:\\O'Brien\\a.jar",
+            "say \"hi\"",
+            "ends in\\",
+            "tab\there",
+            "two\nlines\r\f",
+            "D:\\\u65e5\u672c\\\u00e9.jar",
+            "");
+
     @Test
-    void an_arg_file_token_with_a_quote_or_a_leading_hash_is_quoted(@TempDir Path tmp) throws Exception {
+    void every_arg_file_token_is_quoted_and_escaped() {
+        assertThat(TOKENS.stream().map(NativeImageDriver::argFileToken))
+                .containsExactly(
+                        "\"C:\\\\src\\\\C#\\\\app\"",
+                        "\"#x\"",
+                        "\"D:\\\\my libs\\\\b.jar\"",
+                        "\"C:\\\\O'Brien\\\\a.jar\"",
+                        "\"say \\\"hi\\\"\"",
+                        "\"ends in\\\\\"",
+                        "\"tab\there\"",
+                        "\"two\\nlines\\r\\f\"",
+                        "\"D:\\\\\u65e5\u672c\\\\\u00e9.jar\"",
+                        "\"\"");
+    }
+
+    /** The same grammar as read by the {@code java} launcher, whose own it is: each token arrives whole. */
+    @Test
+    void java_reads_every_arg_file_token_back(@TempDir Path tmp) throws Exception {
+        Path source = tmp.resolve("Echo.java");
+        Files.writeString(source, """
+                import java.nio.charset.StandardCharsets;
+                import java.util.HexFormat;
+
+                class Echo {
+                    public static void main(String[] args) {
+                        for (String a : args)
+                            System.out.println("=" + HexFormat.of().formatHex(a.getBytes(StandardCharsets.UTF_8)));
+                    }
+                }
+                """);
+        List<String> ascii =
+                TOKENS.stream().filter(t -> t.chars().allMatch(c -> c < 0x80)).toList();
+        List<String> command = new ArrayList<>(List.of("java", source.toString()));
+        command.addAll(ascii);
         Path argFile = tmp.resolve("args.txt");
-        NativeImageDriver.withArgFile(
-                List.of("native-image.cmd", "C:\\O'Brien\\a.jar", "#x", "D:\\my libs\\b.jar", "D:\\é\\c.jar"), argFile);
-        assertThat(Files.readAllLines(argFile))
-                .containsExactly("\"C:\\\\O'Brien\\\\a.jar\"", "\"#x\"", "\"D:\\\\my libs\\\\b.jar\"", "D:\\é\\c.jar");
+        List<String> rewritten = NativeImageDriver.withArgFile(command, argFile);
+        Processes.Captured said = Processes.capture(
+                List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), rewritten.getLast()),
+                Duration.ofMinutes(1));
+        assertThat(said.exit()).as(said.output()).isZero();
+        assertThat(said.output()
+                        .lines()
+                        .filter(l -> l.startsWith("="))
+                        .map(l -> new String(HexFormat.of().parseHex(l.substring(1)), StandardCharsets.UTF_8)))
+                .containsExactlyElementsOf(ascii);
+    }
+
+    /** Opt-in: a real {@code native-image} takes a class path holding a {@code #} from the file and says its command. */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "JK_E2E_NATIVE", matches = ".+")
+    void native_image_reads_the_arg_file(@TempDir Path tmp) throws Exception {
+        Path launcher =
+                GraalLauncher.in(Path.of(System.getenv("JK_E2E_NATIVE"))).orElseThrow();
+        Path classes = Files.createDirectories(tmp.resolve("C# \u00e9").resolve("app"));
+        Path argFile = tmp.resolve("args.txt");
+        List<String> rewritten = NativeImageDriver.withArgFile(
+                List.of(
+                        launcher.toString(),
+                        "--dry-run",
+                        "--verbose",
+                        "-Dx=back\\slash \"q\" 'r' #c",
+                        "-cp",
+                        classes.toString(),
+                        "-o",
+                        tmp.resolve("out").toString(),
+                        "demo.Main"),
+                argFile);
+        Processes.Captured said = Processes.capture(rewritten, Duration.ofMinutes(5));
+        assertThat(said.exit()).as(said.output()).isZero();
+        assertThat(said.output()).contains("main-class=demo.Main", classes.toString(), "back\\slash \"q\"");
     }
 
     @Test
