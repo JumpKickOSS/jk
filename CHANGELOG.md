@@ -22,10 +22,11 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   `jk.toml` moved), a job on a CI goes on with what it resolved, leaves the file as it is and
   warns: run `jk lock` and commit it. `jk lock`, `jk update` and `--update-lock` write there as
   everywhere; updates turned off alone (`JK_AUTO_UPDATE=0`) keep no lock from being written.
-  Two things refuse instead, before they run a step. A release from a git checkout (anything built at
-  the clean release tag, `jk publish`, its `--dry-run`, `jk release` before it tags) is made only from
+  Two things refuse instead, before they run a step. A release from a git checkout (what a build,
+  package, image, install or docs verb makes at the clean release tag, `jk publish`, its `--dry-run`, `jk release` before it tags) is made only from
   the lock its commit holds, on a CI or not, `--update-lock` or not: missing, out of date, or not in
-  git (a `.gitignore` that names it) is an error. On a CI, an upload that is no release (a snapshot
+  git (a `.gitignore` that names it) is an error; `jk test`, `jk guard`, `jk run` and the like still
+  run there, as a snapshot. On a CI, an upload that is no release (a snapshot
   image) needs a current lock or `--update-lock`. An untracked file counts as a change to the tree even
   where `status.showUntrackedFiles` is `no`.
 - **No login lookup carries the signing passphrase or the remote-cache token.** `jk deps`, `jk

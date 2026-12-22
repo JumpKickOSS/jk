@@ -92,13 +92,22 @@ of their own, and say nothing of the lock being out of date; a version the manif
 be chosen anew in each.
 
 **A release needs the lock its commit holds.** Where the lock is missing, out of date or does not
-parse, a job that makes a release in a git checkout (the release tag's clean checkout, `jk release`'s
-own jobs) ends with an error, on a CI or off one, a fresh lock asked for (`--update-lock`) or not:
+parse, a verb that makes, installs or ships artifacts (`build`, `package`, `dist`, `assemble`,
+`native`, `docs`, `image`, `install`, `publish`: `makesArtifacts` in `plannables`,
+`internal/pipeline/pipeline.go`) at the release tag's clean checkout, and any of `jk release`'s own
+jobs, ends with an error, on a CI or off one, a fresh lock asked for (`--update-lock`) or not:
 `jk-lock.toml is out of date, and a release is made only from the lock its commit holds: run jk lock,
 commit the file and run this again from that commit`. It says so once the plan shows it
 (`lockState.held`), with nothing scheduled, sent or written, and `jk release` so before it tags. The
 job's own write would come after the tree was judged clean, and what it made would be in no commit's
 lock. `jk uninstall` makes nothing and is never stopped.
+
+A verb whose answer is its own (`checksOnly`: `test`, `guard`, `run`, `compile`, `check`, `format`,
+`audit`, `deny`, …) runs there all the same, with the warning any job gives. A pack may package on
+the way to its answer (the Java pack's `test`, `guard` and `run` make the jar), so the job is planned
+again as a snapshot, and says why (`HEAD is v1.2.0 but jk-lock.toml is out of date, so this run is a
+snapshot`): nothing it leaves is named for the release. A new verb is placed in that list, or
+`TestEveryVerbIsPlaced` fails.
 
 An upload that is no such release (`jk image` pushing a snapshot, `jk publish` outside git:
 `shipping`) writes the lock off a CI as any job does. On a CI it is refused in words of its own, `jk

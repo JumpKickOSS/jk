@@ -128,9 +128,11 @@ before `build()`.
 `jk-lock.toml`, one per workspace at its root. Commit it. `jk build` and `jk test` do not resolve
 again while the lock matches the manifests; when it does not, they resolve and write it. On a CI
 (`CI`, or a CI's own variable) they write nothing: the build goes on with what it resolved and
-warns until you run `jk lock` and commit the file. `jk publish`, `jk image` when it pushes, and any
-build of the release tag fail there instead, and off a CI `jk publish` and `jk release` do in a git
-checkout: what they ship is what a commit locks.
+warns until you run `jk lock` and commit the file. A release is made only from the lock its
+commit holds, on a CI or not: at the release tag's checkout `jk build`, `jk image`, `jk publish` and
+the like, and `jk release` before it tags, fail while the lock is missing, out of date or not in git,
+`--update-lock` or not; `jk test` and `jk guard` still run, as a snapshot. An image pushed from any
+other commit on a CI needs a current lock or `--update-lock`.
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
   already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a

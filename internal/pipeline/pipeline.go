@@ -931,14 +931,57 @@ func isFile(p string) bool {
 	return err == nil && !fi.IsDir()
 }
 
-// plannable verbs are planned through the packs: the one list of job kinds jkd runs (the MCP
-// build tool and the front take theirs from Verbs).
-var plannable = []string{"build", "test", "run", "compile", "check", "vet", "lint", "package", "dist", "format", "lock", "install", "publish", "uninstall", "native", "docs", "assemble", "image", "guard", "audit", "deny"}
+// verbEffect is what a verb's job leaves for others, which decides what it does at a release tag
+// whose lock its commit does not hold (runVerbOnce).
+type verbEffect int
+
+const (
+	_ verbEffect = iota // a verb nobody placed: TestEveryVerbIsPlaced fails
+	// makesArtifacts is a verb that makes, installs or ships what a release is: refused there.
+	makesArtifacts
+	// checksOnly is a verb whose answer is its own: it runs there as a snapshot, and whatever it
+	// packages on the way is named for one.
+	checksOnly
+	// takesBack is a verb that removes a release and makes nothing: it runs there as it is.
+	takesBack
+)
+
+// plannableVerb is a verb planned through the packs.
+type plannableVerb struct {
+	name   string
+	effect verbEffect
+}
+
+// plannables is the one list of job kinds jkd runs (the MCP build tool and the front take theirs
+// from Verbs), each with its effect.
+var plannables = []plannableVerb{
+	{"build", makesArtifacts}, {"test", checksOnly}, {"run", checksOnly}, {"compile", checksOnly}, {"check", checksOnly},
+	{"vet", checksOnly}, {"lint", checksOnly}, {"package", makesArtifacts}, {"dist", makesArtifacts}, {"format", checksOnly},
+	{"lock", checksOnly}, {"install", makesArtifacts}, {"publish", makesArtifacts}, {"uninstall", takesBack},
+	{"native", makesArtifacts}, {"docs", makesArtifacts}, {"assemble", makesArtifacts}, {"image", makesArtifacts},
+	{"guard", checksOnly}, {"audit", checksOnly}, {"deny", checksOnly},
+}
+
+// effectOf is verb's effect, 0 for a verb jkd does not run.
+func effectOf(verb string) verbEffect {
+	for _, v := range plannables {
+		if v.name == verb {
+			return v.effect
+		}
+	}
+	return 0
+}
 
 // Verbs are the job kinds the pipeline plans and runs.
-func Verbs() []string { return slices.Clone(plannable) }
+func Verbs() []string {
+	out := make([]string, len(plannables))
+	for i, v := range plannables {
+		out[i] = v.name
+	}
+	return out
+}
 
-func isPlannable(verb string) bool { return slices.Contains(plannable, verb) }
+func isPlannable(verb string) bool { return effectOf(verb) != 0 }
 
 func since(t time.Time) int64 { return time.Since(t).Milliseconds() }
 

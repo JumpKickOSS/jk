@@ -384,7 +384,7 @@ func releaseApp(t *testing.T, e *env, files map[string]string) (dir string, comm
 	dir = bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n")
 	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
 	for f, text := range files {
-		write(t, filepath.Join(dir, f), text)
+		writeFile(t, filepath.Join(dir, f), text)
 	}
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock: %s", r)
@@ -500,5 +500,69 @@ func TestJavaShipsNoLockGitDoesNotHold(t *testing.T) {
 	releaseGit(t, e, top, "worktree", "add", "-q", "--detach", wt, "v1.2.0")
 	if r := e.jk(filepath.Join(wt, "ws"), "--no-ansi", "publish", "-S"); r.code != 0 || len(repo.paths()) == 0 {
 		t.Errorf("a publish from a workspace below a worktree's top: %s", r)
+	}
+}
+
+// At a release tag whose commit does not hold the lock, a verb that makes nothing for others still
+// runs: jk test, guard and run warn on a CI as anywhere, and are planned as a snapshot, so the jar
+// they package on the way never carries the release's name.
+func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, _ := releaseApp(t, e, map[string]string{
+		"jk-guards.toml": "[guards.no-fixme]\nkind = \"text\"\npattern = \"FIXME\"\nhit = \"FIXME: say it\"\nfiles = [\"docs/**/*.md\"]\ninstead = \"a ticket\"\nwhy = \"lost\"\n",
+		"docs/guide.md":  "# Guide\n"})
+	jars := func() (release, snapshot int) {
+		_ = filepath.WalkDir(filepath.Join(dir, "target"), func(p string, _ os.DirEntry, err error) error {
+			switch {
+			case err != nil:
+			case strings.HasSuffix(p, "hello-1.2.0.jar"):
+				release++
+			case strings.HasSuffix(p, "hello-1.2.0-SNAPSHOT.jar"):
+				snapshot++
+			}
+			return nil
+		})
+		return release, snapshot
+	}
+	verbs := [][]string{{"test"}, {"guard"}, {"run"}}
+	const warned = "jk writes no lock by itself on a CI (CI is set): this run went on with what it resolved"
+	run := func(state string, extra []string, warns bool) {
+		t.Helper()
+		packaged := 0
+		for _, v := range verbs {
+			if err := os.RemoveAll(filepath.Join(dir, "target")); err != nil {
+				t.Fatal(err)
+			}
+			r := e.runEnv(dir, extra, append([]string{"-O", "jsonl"}, v...)...)
+			if r.code != 0 || !strings.Contains(r.stdout, "HEAD is v1.2.0 but jk-lock.toml "+state+", so this run is a snapshot") || strings.Contains(r.stdout, warned) != warns {
+				t.Errorf("jk %v, the lock %s: %s", v, state, r)
+			}
+			release, snapshot := jars()
+			if release > 0 {
+				t.Errorf("jk %v, the lock %s: it left %d release-named jars", v, state, release)
+			}
+			packaged += snapshot
+		}
+		if packaged == 0 {
+			t.Errorf("no verb packaged anything: the test shows nothing")
+		}
+	}
+	manifest := read(t, filepath.Join(dir, "jk.toml"))
+	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "commons-lang3 = \"3.21.0\"", "commons-lang3 = \"3.21.0\"\njspecify = \"1.0.0\"", 1))
+	commit("Stale lock")
+	run("is out of date", []string{"CI=true"}, true)
+
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	write(t, filepath.Join(dir, ".gitignore"), "target/\njk-lock.toml\n")
+	releaseGit(t, e, dir, "rm", "-q", "--cached", "jk-lock.toml")
+	commit("Ignored lock")
+	run("is not committed", nil, false)
+
+	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+	commit("Current lock")
+	if r := e.runEnv(dir, []string{"CI=true"}, "-O", "jsonl", "test"); r.code != 0 || !strings.Contains(r.stdout, "Release 1.2.0 (tag v1.2.0)") {
+		t.Errorf("jk test at the tag, its lock committed: %s", r)
 	}
 }

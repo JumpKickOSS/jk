@@ -32,7 +32,7 @@ import (
 // plan through their packs, run the plan on the shared scheduler, and settle the outcome.
 func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
 	if job.Verb != protocol.VerbDev && !isPlannable(job.Verb) {
-		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(plannable, ", "))
+		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(Verbs(), ", "))
 	}
 	// Whether what the job stores goes to the remote cache is the job's own (remote.go), and
 	// why it does not under a CI set by hand is an info fact, once.
@@ -241,6 +241,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// A release build or a snapshot, one rule for every front (releasetree): the packs read the
 	// verdict from the request, and a publish ships only a release.
 	var v releasetree.Verdict
+	effect := effectOf(verb)
 	if verb != "lock" {
 		v = releaseVerdict(ctx, w, verb, req.Cut)
 		req.Release = v.Release
@@ -248,9 +249,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if why := v.PublishRefusal(ctx); why != "" {
 				return configFailure(emit, errors.New(why)), nil
 			}
-		}
-		if v.Line != "" {
-			emit(&protocol.Note{Text: v.Line})
 		}
 	}
 
@@ -323,6 +321,18 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// tests' own JDK): plan again with it downloaded and bound.
 			continue
 		}
+		if err == nil {
+			// A release is made only from the lock its commit holds (lockState.held). A verb that
+			// makes none for others (jk test at the tag) runs all the same, planned again as a
+			// snapshot, so what it packages on the way carries no release's name.
+			ls.release = v.Checkout != "" && req.Release && effect != takesBack
+			ls.atHead = sync.OnceValue(func() bool { return releasetree.Committed(ctx, ls.file) })
+			if state := ls.fault(plan); ls.release && state != "" && effect == checksOnly && !req.Cut {
+				ls.release, req.Release = false, false
+				v.Line = fmt.Sprintf("HEAD is %s but %s %s, so this run is a snapshot", v.Tag, workspace.LockName, state)
+				continue
+			}
+		}
 		var pe *pack.PlanError
 		if err != nil && round <= 8 && errors.As(err, &pe) && len(pe.Includes) > 0 {
 			// A member builds a project outside the workspace from source: include it, and plan
@@ -368,6 +378,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
 			return configFailure(emit, err2), nil
 		}
+	}
+	if v.Line != "" {
+		emit(&protocol.Note{Text: v.Line})
 	}
 	if err != nil {
 		// Nothing an early run made is the build's: they stop before the failure is said.
@@ -419,7 +432,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// A job that makes a release (uninstalling makes none) never does so from a lock its commit does
 	// not hold, nor uploads on a CI from one that is not the file: it stops here, with nothing
 	// scheduled and nothing written.
-	ls.release = v.Checkout != "" && req.Release && verb != "uninstall"
 	ls.ships = ls.release || shipping(verb, plan)
 	ls.atHead = sync.OnceValue(func() bool { return releasetree.Committed(ctx, ls.file) })
 	if err := ls.held(plan); err != nil && ls.ships {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -741,6 +742,23 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		if got := shipping(c.verb, c.plan); got != c.want {
 			t.Errorf("shipping(%s) = %v, want %v", c.verb, got, c.want)
 		}
+	}
+}
+
+// Every verb jkd plans says what it leaves for others: one added without an effect fails here, and
+// one placed is pinned here, as what may run at a release tag without its commit's lock.
+func TestEveryVerbIsPlaced(t *testing.T) {
+	got := map[verbEffect][]string{}
+	for _, v := range Verbs() {
+		got[effectOf(v)] = append(got[effectOf(v)], v)
+	}
+	want := map[verbEffect][]string{
+		makesArtifacts: {"build", "package", "dist", "install", "publish", "native", "docs", "assemble", "image"},
+		checksOnly:     {"test", "run", "compile", "check", "vet", "lint", "format", "lock", "guard", "audit", "deny"},
+		takesBack:      {"uninstall"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("verbs by effect %v, want %v (0: a verb of plannables with no effect)", got, want)
 	}
 }
 

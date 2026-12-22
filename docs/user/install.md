@@ -90,7 +90,7 @@ and trusted ones.
 `test`, `guard`) on a laptop gets, for that command: plain output; no self-update; no implicit
 write of `jk-lock.toml` or of the agent wiring (where the lock is missing or out of date, as after
 an edit of `jk.toml`, the build goes on with what it resolved and warns: run `jk lock` and commit
-it; a publish, an image push or a release stops there instead); `jk guard` checking formatting where it
+it; an image push there, and a release anywhere, stops instead); `jk guard` checking formatting where it
 would rewrite it (`[format] enforce = true`); and no upload to a remote cache. Nothing else
 changes.
 
