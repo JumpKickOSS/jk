@@ -121,3 +121,33 @@ func fileURL(dir string) string {
 	}
 	return (&url.URL{Scheme: "file", Path: p}).String()
 }
+
+// A dependency's path through a link is where the link leads: inside the checkout it is used, out of
+// it it is refused as such, not as missing. On Windows the links are junctions.
+func TestInsideTree(t *testing.T) {
+	base := t.TempDir()
+	top, out := filepath.Join(base, "top"), filepath.Join(base, "out")
+	for _, d := range []string{filepath.Join(top, "real", "x"), filepath.Join(out, "x")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	osfiletest.DirLink(t, filepath.Join(top, "real"), filepath.Join(top, "stays"))
+	osfiletest.DirLink(t, out, filepath.Join(top, "leaves"))
+	for _, c := range []struct {
+		sub            string
+		exists, inside bool
+	}{
+		{"real", true, true},
+		{"stays", true, true},
+		{"stays/x", true, true},
+		{"leaves", true, false},
+		{"leaves/x", true, false},
+		{"gone", false, false},
+	} {
+		dir, exists, inside := insideTree(top, c.sub)
+		if want := filepath.Join(top, filepath.FromSlash(c.sub)); dir != want || exists != c.exists || inside != c.inside {
+			t.Errorf("%s: %s, exists %v, inside %v; want %s, %v, %v", c.sub, dir, exists, inside, want, c.exists, c.inside)
+		}
+	}
+}

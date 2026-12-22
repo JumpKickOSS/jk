@@ -102,18 +102,28 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 	pin.Tree = got.Tree
 	dir := got.Dir
 	if sub != "" {
-		dir = filepath.Join(dir, filepath.FromSlash(sub))
-		// A path through one of the tree's links stays inside it too.
-		real, err := osfile.EvalLinks(dir)
-		top, terr := osfile.EvalLinks(got.Dir)
-		if err != nil || terr != nil {
+		var exists, within bool
+		if dir, exists, within = insideTree(got.Dir, sub); !exists {
 			return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q: no such directory in commit %s", what, in.Path, pin.Commit)
-		}
-		if rel, err := filepath.Rel(top, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		} else if !within {
 			return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q is not a directory inside the repository", what, in.Path)
 		}
 	}
 	return dir, pin, nil
+}
+
+// insideTree is the directory sub (cleaned, with slashes) of the checkout top, whether it exists,
+// and whether it is inside top once both are resolved: a path through one of the tree's links stays
+// inside it too.
+func insideTree(top, sub string) (dir string, exists, inside bool) {
+	dir = filepath.Join(top, filepath.FromSlash(sub))
+	real, err := osfile.EvalLinks(dir)
+	realTop, terr := osfile.EvalLinks(top)
+	if err != nil || terr != nil {
+		return dir, false, false
+	}
+	rel, err := filepath.Rel(realTop, real)
+	return dir, true, err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // inside is p (a directory in a repository, as a manifest writes it) cleaned, with either
