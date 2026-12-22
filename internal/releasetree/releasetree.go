@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/proc"
 )
 
 // Verb is what the request's verb contributes to the rule.
@@ -337,13 +338,34 @@ func runGit(ctx context.Context, dir string, args ...string) (string, bool) {
 	return strings.TrimSpace(out), err == nil
 }
 
-// gitOutput runs git in dir: its output as it is, and what it said on stderr.
+// gitLimit is how long one git may take, and gitDrain how long its output may stay open once it
+// ended or was stopped: a filter it started (git-lfs, git-crypt) holds the same pipes, and one that
+// hangs must not hold the job past the limit.
+var (
+	gitLimit = 30 * time.Second
+	gitDrain = 2 * time.Second
+)
+
+// gitOutput runs git in dir, for gitLimit at most: its output as it is, and what it said on stderr. It
+// only reads, and takes no lock a git that is stopped would leave behind.
 func gitOutput(ctx context.Context, dir string, args ...string) (out, said string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	limited, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(limited, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
+	cmd.WaitDelay = gitDrain
+	sweep := proc.OwnGroup(cmd)
 	err = cmd.Run()
+	switch {
+	case errors.Is(err, exec.ErrWaitDelay):
+		err = nil // git ended well, and what it started keeps its output open
+	case err != nil && ctx.Err() == nil && limited.Err() != nil:
+		sweep()
+		e.Reset() // what a filter said before it hung is not the reason
+		err = fmt.Errorf("git %s did not end within %s (a filter or a hook of the repository that hangs?)", args[0], gitLimit)
+	case err != nil && ctx.Err() != nil:
+		sweep()
+	}
 	return o.String(), e.String(), err
 }

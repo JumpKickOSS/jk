@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTag(t *testing.T) {
@@ -233,6 +234,52 @@ func TestCommittedThroughAFilter(t *testing.T) {
 		if err := Committed(ctx, lock); err == nil || errors.Is(err, ErrNotHeld) || !strings.Contains(err.Error(), "smudge filter up failed") {
 			t.Errorf("git config %v: %v, want git's reason", broken, err)
 		}
+	}
+}
+
+// A filter that does not end, or that leaves behind a child holding git's output open, holds nothing
+// past the limit: the first is an error that says so, the second git's own answer.
+func TestAFilterThatHangsEndsAtTheLimit(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("no sleep")
+	}
+	limit, drain := gitLimit, gitDrain
+	t.Cleanup(func() { gitLimit, gitDrain = limit, drain })
+	ctx := context.Background()
+	for _, c := range []struct {
+		name, smudge string
+		limit        time.Duration
+		says         string
+	}{
+		{"a filter that hangs", "sleep 40; cat", time.Second, "did not end within 1s"},
+		{"a filter whose child hangs", "sleep 40 | cat", time.Second, "did not end within 1s"},
+		{"a filter that leaves a child behind", "sh -c 'sleep 40 >&2 & cat'", 20 * time.Second, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := checkout(t)
+			lock := filepath.Join(dir, "a.lock")
+			for f, text := range map[string]string{filepath.Join(dir, ".gitattributes"): "a.lock filter=slow\n", lock: "a = 1\n"} {
+				if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git(t, dir, "config", "filter.slow.clean", "cat")
+			git(t, dir, "add", "-A")
+			git(t, dir, "commit", "-q", "-m", "Lock")
+			git(t, dir, "config", "filter.slow.smudge", c.smudge)
+			gitLimit, gitDrain = c.limit, 300*time.Millisecond
+			start := time.Now()
+			err := Committed(ctx, lock)
+			if took := time.Since(start); took > 15*time.Second {
+				t.Errorf("it took %s", took)
+			}
+			switch {
+			case c.says == "" && err != nil:
+				t.Errorf("%v, want the file held", err)
+			case c.says != "" && (err == nil || errors.Is(err, ErrNotHeld) || !strings.Contains(err.Error(), c.says)):
+				t.Errorf("%v, want %q", err, c.says)
+			}
+		})
 	}
 }
 

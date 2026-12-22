@@ -38,6 +38,8 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   files included, and where moving the version, the relock or the commit fails it takes the tag and
   the changes back, so you can fix the cause and run it again. An untracked file counts as a change to
   the tree even where `status.showUntrackedFiles` is `no`.
+- **A git filter that hangs stops a build after 30 seconds**, with an error naming the git command,
+  where one that kept git's output open could hold the job for as long as it ran.
 - **No login lookup carries the signing passphrase or the remote-cache token.** `jk import`, and a
   build that looked for a toolchain, could hand a pack's host `JK_GPG_PASSPHRASE` and
   `JK_CACHE_REMOTE_TOKEN` from your shell when it looked up a repository's login.
