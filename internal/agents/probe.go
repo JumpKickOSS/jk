@@ -35,7 +35,7 @@ func InstalledHook(root, host, file string) (string, error) {
 		return "", nil
 	}
 	if host == Copilot {
-		pre, _ := hooks.list("preToolUse")
+		pre, _ := hooks.list(copilotEvent)
 		for _, e := range pre {
 			if eo, ok := e.(*object); ok && copilotJK(eo) {
 				for _, k := range []string{"bash", "command", "powershell"} {
@@ -87,7 +87,7 @@ func ParseHook(command string) HookOptions {
 // Probe is a sample call for one host's installed hook and what the reply must be.
 type Probe struct {
 	Input []byte
-	// What is the sample, for a report ("mk --version is denied").
+	// What is the sample, for a report ("mk --version gets the reminder").
 	What  string
 	check func(reply []byte) error
 }
@@ -96,7 +96,7 @@ type Probe struct {
 func (p Probe) Check(reply []byte) error { return p.check(bytes.TrimSpace(reply)) }
 
 // NewProbe is the sample call for a hook installed for host with options o: a command running
-// the first program o denies, else a command that must pass unremarked.
+// the first program of o.Deny, else a command that must pass unremarked.
 func NewProbe(host string, o HookOptions) Probe {
 	shell := func(cmd string) []byte {
 		if host == Copilot {
@@ -126,15 +126,15 @@ func NewProbe(host string, o HookOptions) Probe {
 	}
 	if len(o.Deny) > 0 {
 		cmd := o.Deny[0] + " --version"
-		return Probe{Input: shell(cmd), What: "`" + cmd + "` is denied", check: func(reply []byte) error {
-			if field(reply, "permissionDecision") != "deny" {
-				return fmt.Errorf("`%s` was not denied (reply %q)", cmd, reply)
+		return Probe{Input: shell(cmd), What: "`" + cmd + "` gets the reminder", check: func(reply []byte) error {
+			if field(reply, "additionalContext") == "" {
+				return fmt.Errorf("`%s` got no reminder (reply %q)", cmd, reply)
 			}
 			return nil
 		}}
 	}
 	const cmd = "ls"
-	return Probe{Input: shell(cmd), What: "`" + cmd + "` passes (no program to deny)", check: func(reply []byte) error {
+	return Probe{Input: shell(cmd), What: "`" + cmd + "` passes (no program to remind on)", check: func(reply []byte) error {
 		if len(reply) != 0 {
 			return fmt.Errorf("`%s` got %q", cmd, reply)
 		}

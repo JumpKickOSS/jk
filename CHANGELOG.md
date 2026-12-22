@@ -20,6 +20,9 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
     of options a pack took over HTTP (`requestKeys` in a pack's descriptor);
   - the `ask` rules `jk agents` wrote into `.claude/settings.json`, which won over your own `allow`
     rules. Those jk wrote are taken out; yours stay.
+  - the block on `mvn` and `gradle` (and their wrappers) in a project wired for agents. They run, and
+    the agent is reminded beside the result that the project builds with jk; `AGENTS.md` no longer
+    says never to run them.
   - `[agent]` `confine`, `roots`, `confirm-outward`, `http-verbs` and `import` in `config.toml`.
     Delete them; `check-limit` stays.
 

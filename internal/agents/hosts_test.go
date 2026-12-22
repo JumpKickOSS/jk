@@ -27,7 +27,7 @@ func TestInstallNewHosts(t *testing.T) {
 	}{
 		{codexConfig, []string{"[mcp_servers.jk]\ncommand = \"jk\"\nargs = [\"mcp\"]\n"}},
 		{codexHooks, []string{`"PreToolUse"`, `"matcher": "Bash"`, `"command": "jk agent-hook --deny mk,mkw"`}},
-		{copilotHooks, []string{"{\n  \"version\": 1,\n  \"hooks\": {\n    \"preToolUse\"", `"bash": "jk agent-hook --host copilot --deny mk,mkw"`,
+		{copilotHooks, []string{"{\n  \"version\": 1,\n  \"hooks\": {\n    \"postToolUse\"", `"bash": "jk agent-hook --host copilot --deny mk,mkw"`,
 			`"powershell": "jk agent-hook --host copilot --deny mk,mkw"`, `"matcher": "bash|powershell"`, `"timeoutSec": 10`}},
 		{windsurfRulesF, []string{"---\ntrigger: always_on\n---\nThis project builds with JumpKick", "never with `mk`, `mkw`", "`usages` once"}},
 		{zedSettings, []string{`"context_servers"`, `"source": "custom"`, `"command": "jk"`}},
@@ -86,7 +86,7 @@ func TestInstallSetsTheHookMatcher(t *testing.T) {
 			[]string{`"matcher": "Bash",`}, []string{`Grep`}},
 		{"copilot", copilotHooks,
 			`{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"jk agent-hook --host copilot --deny mk","powershell":"jk agent-hook --host copilot --deny mk","matcher":"bash|powershell|grep|rg","timeoutSec":10}]}}`,
-			[]string{`"matcher": "bash|powershell",`}, []string{`grep`}},
+			[]string{`"matcher": "bash|powershell",`, `"postToolUse"`}, []string{`grep`, `"preToolUse"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -244,18 +244,18 @@ func TestTOMLMerge(t *testing.T) {
 func TestHookHosts(t *testing.T) {
 	o := HookOptions{Deny: []string{"mk"}}
 	cp := HookOptions{Deny: []string{"mk"}, Host: Copilot}
-	const copilotDeny = `{"permissionDecision":"deny","permissionDecisionReason":`
+	const copilotNote = `{"additionalContext":`
 	for _, tc := range []struct {
 		name, in string
 		o        HookOptions
 		prefix   string // "" means no reply
 	}{
-		{"codex shell denied", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"mk test"}}`, o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"`},
+		{"codex shell reminded", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"mk test"}}`, o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":`},
 		{"codex symbol grep passes", `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rg Ledger.post"}}`, o, ""},
 		{"codex patch passes", `{"tool_name":"apply_patch","tool_input":{"command":"mk"}}`, o, ""},
-		{"copilot args as a string", `{"toolName":"bash","toolArgs":"{\"command\":\"cd x && mk build\"}"}`, cp, copilotDeny},
-		{"copilot args as an object", `{"toolName":"powershell","toolArgs":{"command":"mk build"}}`, cp, copilotDeny},
-		{"copilot snake case", `{"hook_event_name":"PreToolUse","tool_name":"bash","tool_input":{"command":"mk"}}`, cp, copilotDeny},
+		{"copilot args as a string", `{"toolName":"bash","toolArgs":"{\"command\":\"cd x && mk build\"}"}`, cp, copilotNote},
+		{"copilot args as an object", `{"toolName":"powershell","toolArgs":{"command":"mk build"}}`, cp, copilotNote},
+		{"copilot snake case", `{"hook_event_name":"PreToolUse","tool_name":"bash","tool_input":{"command":"mk"}}`, cp, copilotNote},
 		{"copilot rg passes", `{"toolName":"rg","toolArgs":{"pattern":"Ledger.post"}}`, cp, ""},
 		{"copilot view passes", `{"toolName":"view","toolArgs":{"path":"mk"}}`, cp, ""},
 		{"copilot edit passes", `{"toolName":"edit","toolArgs":{"command":"mk"}}`, cp, ""},

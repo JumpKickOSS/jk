@@ -14,8 +14,8 @@ import (
 // names ("agents"):
 //
 //	section.md       lines added to jk's AGENTS.md section, after the neutral ones
-//	hook.json        {"deny": ["<program>", …]}: programs an agent should not run in this project
-//	                 (another build tool), which the hook turns back to jk
+//	hook.json        {"deny": ["<program>", …]}: programs an agent need not run in this project
+//	                 (another build tool), which the hook answers with a reminder of jk
 //	skill/<topic>.md skill pages; one named as a core page is appended to it
 //
 // Every file is optional.
@@ -129,7 +129,7 @@ func GroupSection() string {
 		rewriteComment + "\n"
 }
 
-// Deny is every program the packs turn back to jk, sorted, once each.
+// Deny is every program the packs remind an agent of jk on, sorted, once each.
 func Deny(packs []Pack) []string {
 	var out []string
 	for _, p := range packs {
@@ -144,7 +144,7 @@ func Deny(packs []Pack) []string {
 }
 
 // HookCommand is the command an agent's pre-tool hook runs: jk agent-hook, with the programs it
-// turns back.
+// reminds on.
 func HookCommand(packs []Pack) string {
 	cmd := HookPrefix
 	if deny := Deny(packs); len(deny) > 0 {

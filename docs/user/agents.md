@@ -75,7 +75,7 @@ Per agent:
 | opencode | `opencode.json(c)` `mcp.jk` (local) |
 | agy | `.agents/rules/jk.md` (always on) |
 | Codex | `.codex/config.toml` `[mcp_servers.jk]` (merged line by line, your comments kept); `.codex/hooks.json` PreToolUse on `Bash`. Codex reads `.codex/` only in a trusted project, and runs a new hook only after you review it in `/hooks` |
-| Copilot CLI | `.github/hooks/jk.json` preToolUse; it reads `AGENTS.md` itself; MCP entry machine-wide only |
+| Copilot CLI | `.github/hooks/jk.json` postToolUse; it reads `AGENTS.md` itself; MCP entry machine-wide only |
 | Windsurf | `.windsurf/rules/jk.md` (always on); MCP entry machine-wide only |
 | Zed | `.zed/settings.json` `context_servers.jk`; no `.rules` file (Zed would read it instead of `AGENTS.md`) |
 | Cline | `.clinerules/jk.md`; MCP entry machine-wide only |
@@ -148,9 +148,11 @@ Claude Code's PreToolUse hook (and Codex's and Copilot CLI's) runs `jk agent-hoo
 without the daemon: it never dials, starts or waits on one, and keeps no state. It matches only
 shell tool calls (`Bash`; Copilot CLI's `bash` and `powershell`). Its posture:
 
-- **Deny other build tools.** A shell command that runs a program the harness names, in any stage
-  of any of its pipelines, is turned back to jk with the call to make instead. The Java harness
-  names `mvn`, `mvnw`, `gradle`, `gradlew` (`packs/java/agents/hook.json`).
+- **Remind, never block.** A shell command that runs a program the harness names, in any stage of
+  any of its pipelines, runs, and the agent reads beside its result that the project builds with jk
+  and which call to make. It costs no turn, and your permission rules decide as they would without
+  it. The Java harness names `mvn`, `mvnw`, `gradle`, `gradlew` (`packs/java/agents/hook.json`).
+  Copilot CLI's hook runs after the command, since the one before it cannot add context.
 - **Let everything else through, unremarked.** Searches, reads and edits pass with no reply.
 
 ## The skill

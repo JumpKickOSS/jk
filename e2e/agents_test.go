@@ -55,7 +55,7 @@ func TestAgentHookSilentOnSearches(t *testing.T) {
 
 // TestAgentsWiring drives jk agents, the skill, the hook and the dependency tools over MCP
 // through the real jk, jkd and Java pack: the section names what jkd serves and the Java pack's
-// line, the hook turns mvn back, a second run changes nothing, a build keeps the section, and the
+// line, the hook reminds on mvn, a second run changes nothing, a build keeps the section, and the
 // dependency tools answer from the pack.
 func TestAgentsWiring(t *testing.T) {
 	e := javaEnv(t)
@@ -75,7 +75,7 @@ func TestAgentsWiring(t *testing.T) {
 		t.Fatalf("jk agents --all: %s", r)
 	}
 	guide, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
-	for _, want := range []string{"<!-- BEGIN:jumpkick form=", "- Dependencies: MCP `call(tool=\"deps\", args={action, packages})` (add, remove, pin)", "Never add `pom.xml`", "`[java]`"} {
+	for _, want := range []string{"<!-- BEGIN:jumpkick form=", "- Dependencies: MCP `call(tool=\"deps\", args={action, packages})` (add, remove, pin)", "only to migrate or compare", "`[java]`"} {
 		if !strings.Contains(string(guide), want) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, guide)
 		}
@@ -102,14 +102,15 @@ func TestAgentsWiring(t *testing.T) {
 	}
 
 	// The hook, with the arguments the settings carry.
-	deny := e.hook(dir, `{"tool_name":"Bash","tool_input":{"command":"./mvnw -q test"}}`, "--deny", "gradle,gradlew,mvn,mvnw")
+	note := e.hook(dir, `{"tool_name":"Bash","tool_input":{"command":"./mvnw -q test"}}`, "--deny", "gradle,gradlew,mvn,mvnw")
 	var reply struct {
 		Out struct {
 			Decision string `json:"permissionDecision"`
+			Context  string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	if json.Unmarshal([]byte(deny), &reply) != nil || reply.Out.Decision != "deny" {
-		t.Errorf("hook on mvnw: %q", deny)
+	if json.Unmarshal([]byte(note), &reply) != nil || reply.Out.Decision != "" || !strings.Contains(reply.Out.Context, "builds with jk") {
+		t.Errorf("hook on mvnw: %q", note)
 	}
 	if out := e.hook(dir, `{"tool_name":"Bash","tool_input":{"command":"jk test"}}`, "--deny", "mvn"); out != "" {
 		t.Errorf("hook on jk test: %q", out)

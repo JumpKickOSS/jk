@@ -11,7 +11,7 @@ import (
 
 // HookOptions is what jk agent-hook was installed with.
 type HookOptions struct {
-	// Deny is the programs to turn back to jk (another build tool's).
+	// Deny is the programs that get a reminder of jk (another build tool's).
 	Deny []string
 	// Host is the agent whose hook input and reply format the call uses: "" for Claude Code's
 	// (which Codex shares), or Copilot.
@@ -21,8 +21,8 @@ type HookOptions struct {
 // assignment is a shell word that sets a variable before the program (NAME=value).
 var assignment = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`) })
 
-// Decide is a pre-tool hook's reply to one tool call (the host's pre-tool JSON on stdin): a
-// denial, in the host's format, for a shell command that runs a program o.Deny names (in any
+// Decide is a hook's reply to one tool call (the host's JSON on stdin): a reminder that the
+// project builds with jk, in the host's format, for a shell command that runs a program o.Deny names (in any
 // stage of any of its pipelines), or "" to let the call through unremarked. Input that is not a
 // shell call is let through.
 func Decide(input []byte, o HookOptions) string {
@@ -31,7 +31,7 @@ func Decide(input []byte, o HookOptions) string {
 		return ""
 	}
 	if prog := denied(parseShell(command), o.Deny); prog != "" {
-		return deny(prog, o.Host)
+		return remind(prog, o.Host)
 	}
 	return ""
 }
@@ -53,7 +53,7 @@ func readCommand(input []byte, host string) (string, bool) {
 	return in.Input.Command, true
 }
 
-// copilotCommand reads Copilot CLI's preToolUse input: toolName and toolArgs (an object, or that
+// copilotCommand reads Copilot CLI's postToolUse input: toolName and toolArgs (an object, or that
 // object as a JSON string), or the snake_case form it also sends.
 func copilotCommand(input []byte) (string, bool) {
 	var in struct {
@@ -99,14 +99,17 @@ func denied(p []pipeline, deny []string) string {
 	return ""
 }
 
-// deny is the hook's one-line denial of prog: Copilot CLI's form, or Claude Code's (and Codex's),
-// hookEventName first.
-func deny(prog, host string) string {
-	reason := "This project builds with jk, not `" + prog + "`. Call MCP `build` (`build(kind=build)` builds), else `jk test -a`; " +
+// remind is the hook's one-line note on prog, which runs all the same: context for the agent, with
+// no permission decision, so the host's own rules on the command stand. Claude Code and Codex
+// put it beside the command's result, and so does Copilot CLI, whose hook runs after the command
+// (its preToolUse takes no context).
+func remind(prog, host string) string {
+	note := "This project builds with jk. `" + prog + "` is fine where the task needs it, such as moving the build to jk or comparing the two. " +
+		"Otherwise use MCP `build` (`build(kind=build)` builds) or `jk test -a`; " +
 		"`deps` or `jk add <package>` / `jk remove <package>` edit dependencies. `skill` has the rest."
-	v := obj("permissionDecision", "deny", "permissionDecisionReason", reason)
+	v := obj("additionalContext", note)
 	if host != Copilot {
-		v = obj("hookSpecificOutput", obj("hookEventName", "PreToolUse", "permissionDecision", "deny", "permissionDecisionReason", reason))
+		v = obj("hookSpecificOutput", obj("hookEventName", "PreToolUse", "additionalContext", note))
 	}
 	var b bytes.Buffer
 	writeValue(&b, v, nil, false)

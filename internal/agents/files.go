@@ -346,8 +346,9 @@ func sharedHolds(rel string, b []byte) (held, error) {
 				}
 			}
 		}
-		if pre, ok := hooks.vals["preToolUse"].([]any); ok {
-			for _, e := range pre {
+		for _, ev := range copilotEvents {
+			on, _ := hooks.vals[ev].([]any)
+			for _, e := range on {
 				if eo, ok := e.(*object); ok && copilotJK(eo) {
 					mark(jkCopilotEntry(eo))
 				}
@@ -379,10 +380,10 @@ func jkServer(v any) bool {
 	return false
 }
 
-// jkHookCommand is the hook command jk writes: jk agent-hook, a host, the programs it turns back.
+// jkHookCommand is the hook command jk writes: jk agent-hook, a host, the programs it reminds of jk on.
 var jkHookCommand = regexp.MustCompile(`^jk agent-hook( --host [a-z]+)?( --deny [A-Za-z0-9._+-]+(,[A-Za-z0-9._+-]+)*)?$`)
 
-// jkCopilotEntry reports whether a Copilot CLI preToolUse entry has the shape copilotWire gives it.
+// jkCopilotEntry reports whether a Copilot CLI hook entry has the shape copilotWire gives it.
 func jkCopilotEntry(eo *object) bool {
 	if !onlyKeys(eo, "type", "bash", "powershell", "command", "matcher", "timeoutSec") {
 		return false
@@ -501,7 +502,10 @@ func jkOut(o *object) error {
 			}
 		}
 		if hooks, ok := o.vals["hooks"].(*object); ok {
-			if pre, ok := hooks.vals["preToolUse"].([]any); ok && slices.ContainsFunc(pre, func(e any) bool { eo, ok := e.(*object); return ok && copilotJK(eo) }) {
+			if slices.ContainsFunc(copilotEvents, func(ev string) bool {
+				on, _ := hooks.vals[ev].([]any)
+				return slices.ContainsFunc(on, func(e any) bool { eo, ok := e.(*object); return ok && copilotJK(eo) })
+			}) {
 				if err := copilotUnwire(o); err != nil {
 					return err
 				}

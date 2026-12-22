@@ -16,7 +16,7 @@
 //	agy          .agents/rules/jk.md (always on)
 //	Codex        .codex/config.toml [mcp_servers.jk]; .codex/hooks.json PreToolUse hook on Bash (Codex
 //	             reads .codex/ in a trusted project, and runs a new hook once reviewed in /hooks)
-//	Copilot CLI  .github/hooks/jk.json preToolUse hook on bash|powershell (--host copilot: its
+//	Copilot CLI  .github/hooks/jk.json postToolUse hook on bash|powershell (--host copilot: its
 //	             input and flat reply); reads AGENTS.md itself; MCP only machine-wide
 //	Windsurf     .windsurf/rules/jk.md (always on); MCP only machine-wide
 //	Zed          .zed/settings.json context_servers.jk (Zed reads AGENTS.md when the project has no

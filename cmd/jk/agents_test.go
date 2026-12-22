@@ -21,7 +21,7 @@ func TestAgentHookHosts(t *testing.T) {
 		want string // a prefix of the reply; "" for none
 	}{
 		{"claude", []string{"agent-hook", "--deny", "mk"}, `{"tool_name":"Bash","tool_input":{"command":"mk x"}}`, `{"hookSpecificOutput":`},
-		{"copilot", []string{"agent-hook", "--host", "copilot", "--deny", "mk"}, `{"toolName":"bash","toolArgs":"{\"command\":\"mk x\"}"}`, `{"permissionDecision":"deny"`},
+		{"copilot", []string{"agent-hook", "--host", "copilot", "--deny", "mk"}, `{"toolName":"bash","toolArgs":"{\"command\":\"mk x\"}"}`, `{"additionalContext":`},
 		{"copilot read", []string{"agent-hook", "--host", "copilot", "--deny", "mk"}, `{"toolName":"view","toolArgs":{"path":"mk"}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestDoctorRunsTheHooks(t *testing.T) {
 	h.run("doctor", "-O", "jsonl")
 	out := h.out.String()
 	for _, want := range []string{
-		`"status":"ok","label":"hook claude","detail":"fires: ` + "`mk --version`" + ` is denied (.claude/settings.json)"`,
+		`"status":"ok","label":"hook claude","detail":"fires: ` + "`mk --version`" + ` gets the reminder (.claude/settings.json)"`,
 		`"status":"skip","label":"hook codex","detail":"not wired in ` + strings.Trim(strconv.Quote(root), `"`) + `"`,
 		`"status":"fail","label":"hook copilot","detail":"broken: .github/hooks/jk.json runs ` + "`jk agent-hook --host copilot --deny mk`" + `: exit status 1"`,
 	} {

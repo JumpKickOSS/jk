@@ -26,9 +26,9 @@ func copilotCall(tool string, args map[string]string) []byte {
 	return b
 }
 
-// A shell command that runs a denied program, in any stage of any pipeline, is turned back to jk
-// in the host's format.
-func TestHookDenies(t *testing.T) {
+// A shell command that runs another build tool, in any stage of any pipeline, gets a reminder in the
+// host's format and no permission decision.
+func TestHookReminds(t *testing.T) {
 	o := HookOptions{Deny: []string{"mk", "mkw"}}
 	cp := HookOptions{Deny: o.Deny, Host: Copilot}
 	for _, tc := range []struct {
@@ -37,8 +37,8 @@ func TestHookDenies(t *testing.T) {
 		o    HookOptions
 		want string // the reply's prefix
 	}{
-		{"first program", bashCall("mk test"), o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"`},
-		{"after &&", bashCall("cd x && mk -q build"), o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"`},
+		{"first program", bashCall("mk test"), o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"This project builds with jk`},
+		{"after &&", bashCall("cd x && mk -q build"), o, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"This project builds with jk`},
 		{"after an assignment, by path", bashCall("FOO=1 ./mkw build"), o, `{"hookSpecificOutput":`},
 		{"absolute path", bashCall("/usr/bin/mk"), o, `{"hookSpecificOutput":`},
 		{"after ;", bashCall("true; mk"), o, `{"hookSpecificOutput":`},
@@ -47,15 +47,15 @@ func TestHookDenies(t *testing.T) {
 		{"a Windows path", bashCall(`C:\tools\mk.exe build`), o, `{"hookSpecificOutput":`},
 		{"in a pipe after a grep", bashCall("grep -rn postEntry . | mk"), o, `{"hookSpecificOutput":`},
 		{"after xargs", bashCall("ls | xargs -n 1 mk"), o, `{"hookSpecificOutput":`},
-		{"copilot bash", copilotCall("bash", map[string]string{"command": "mk x"}), cp, `{"permissionDecision":"deny"`},
-		{"copilot powershell", copilotCall("powershell", map[string]string{"command": "mkw build"}), cp, `{"permissionDecision":"deny"`},
-		{"copilot args as a string", []byte(`{"toolName":"bash","toolArgs":"{\"command\":\"mk x\"}"}`), cp, `{"permissionDecision":"deny"`},
-		{"copilot snake case", []byte(`{"tool_name":"bash","tool_input":{"command":"mk x"}}`), cp, `{"permissionDecision":"deny"`},
+		{"copilot bash", copilotCall("bash", map[string]string{"command": "mk x"}), cp, `{"additionalContext":"This project builds with jk`},
+		{"copilot powershell", copilotCall("powershell", map[string]string{"command": "mkw build"}), cp, `{"additionalContext":"This project builds with jk`},
+		{"copilot args as a string", []byte(`{"toolName":"bash","toolArgs":"{\"command\":\"mk x\"}"}`), cp, `{"additionalContext":"This project builds with jk`},
+		{"copilot snake case", []byte(`{"tool_name":"bash","tool_input":{"command":"mk x"}}`), cp, `{"additionalContext":"This project builds with jk`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := Decide(tc.in, tc.o)
-			if !strings.HasPrefix(r, tc.want) || !strings.Contains(r, "This project builds with jk") || strings.Contains(r, "\n") {
-				t.Errorf("%s: %s, want a one-line denial starting %s", tc.in, r, tc.want)
+			if !strings.HasPrefix(r, tc.want) || !strings.Contains(r, "This project builds with jk") || strings.Contains(r, "\n") || strings.Contains(r, "permissionDecision") {
+				t.Errorf("%s: %s, want a one-line reminder starting %s", tc.in, r, tc.want)
 			}
 		})
 	}

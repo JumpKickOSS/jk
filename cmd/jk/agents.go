@@ -45,7 +45,7 @@ func (c *client) agentCommands() []*args.Command {
 		{
 			Name: "agent-hook", Help: "A coding agent's pre-tool hook (reads the call on stdin)", Hidden: true,
 			Options: []args.Opt{
-				args.Value("<PROGRAMS>", "Programs to turn back to jk", "--deny").SplitOn(","),
+				args.Value("<PROGRAMS>", "Programs that get a reminder of jk", "--deny").SplitOn(","),
 				args.Value("<AGENT>", "The agent whose input and reply format the call uses", "--host"),
 			},
 			Run: c.cmdAgentHook,

@@ -317,8 +317,15 @@ func dropHooks(o *object) error {
 // copilotTools are the Copilot CLI tools jk's hook reads: its shells.
 const copilotTools = "bash|powershell"
 
-// copilotWire adds jk's preToolUse hook to a Copilot CLI hooks file ({"version":1,"hooks":{…}};
-// one command for each shell), or sets the commands and the matcher of the entry jk wrote.
+// copilotEvent is the event jk's hook is on: the one whose reply may add context for the model.
+const copilotEvent = "postToolUse"
+
+// copilotEvents are the events that may hold an entry of jk's: form 1 used preToolUse.
+var copilotEvents = []string{copilotEvent, "preToolUse"}
+
+// copilotWire adds jk's hook to a Copilot CLI hooks file ({"version":1,"hooks":{…}}; one command
+// for each shell), or sets the commands and the matcher of the entry jk wrote. An entry of jk's
+// on another event goes.
 func copilotWire(o *object, hook string) error {
 	if _, ok := o.vals["version"]; !ok {
 		o.setFirst("version", jsonInt(1))
@@ -327,12 +334,15 @@ func copilotWire(o *object, hook string) error {
 	if err != nil {
 		return err
 	}
-	pre, err := hooks.list("preToolUse")
+	if err := copilotDrop(hooks, copilotEvents[1:]); err != nil {
+		return err
+	}
+	on, err := hooks.list(copilotEvent)
 	if err != nil {
 		return fmt.Errorf("hooks.%w", err)
 	}
 	found := false
-	for _, e := range pre {
+	for _, e := range on {
 		eo, ok := e.(*object)
 		if !ok || !copilotJK(eo) {
 			continue
@@ -344,9 +354,27 @@ func copilotWire(o *object, hook string) error {
 		eo.set("matcher", copilotTools)
 	}
 	if !found {
-		pre = append(pre, obj("type", "command", "bash", hook, "powershell", hook, "matcher", copilotTools, "timeoutSec", jsonInt(10)))
+		on = append(on, obj("type", "command", "bash", hook, "powershell", hook, "matcher", copilotTools, "timeoutSec", jsonInt(10)))
 	}
-	hooks.set("preToolUse", pre)
+	hooks.set(copilotEvent, on)
+	return nil
+}
+
+// copilotDrop takes jk's entries off events.
+func copilotDrop(hooks *object, events []string) error {
+	for _, ev := range events {
+		on, err := hooks.list(ev)
+		if err != nil {
+			return fmt.Errorf("hooks.%w", err)
+		}
+		if on == nil {
+			continue
+		}
+		setOrDrop(hooks, ev, slices.DeleteFunc(on, func(e any) bool {
+			eo, ok := e.(*object)
+			return ok && copilotJK(eo)
+		}))
+	}
 	return nil
 }
 
@@ -378,14 +406,9 @@ func copilotUnwire(o *object) error {
 	if !ok {
 		return nil
 	}
-	pre, err := hooks.list("preToolUse")
-	if err != nil {
-		return fmt.Errorf("hooks.%w", err)
+	if err := copilotDrop(hooks, copilotEvents); err != nil {
+		return err
 	}
-	setOrDrop(hooks, "preToolUse", slices.DeleteFunc(pre, func(e any) bool {
-		eo, ok := e.(*object)
-		return ok && copilotJK(eo)
-	}))
 	if hooks.empty() {
 		o.del("hooks")
 	}
