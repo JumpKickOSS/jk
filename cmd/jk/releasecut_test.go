@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -367,7 +369,7 @@ func TestReleaseInACheckoutInsideAnotherProject(t *testing.T) {
 		b.git(b.dir, "commit", "-q", "-am", "A member")
 		b.top = b.dir
 		head := b.git(b.dir, "rev-parse", "HEAD")
-		lock := filepath.Join(outer, "jk-lock.toml")
+		lock := filepath.Join(osfile.RealPath(outer), "jk-lock.toml") // as jk names it: no 8.3 name
 		b.on["lock"] = b.writes(map[string]string{lock: "lock = 2\n"})
 		b.hook("pre-commit", "exit 1")
 		if code, said := b.release("--no-push"); code == 0 || !strings.Contains(said, "took back tag v1.2.0, jk.toml and "+lock) {
@@ -456,7 +458,29 @@ func TestReleaseCutOffIsUndone(t *testing.T) {
 		head := b.git(b.dir, "rev-parse", "HEAD")
 		saved := filepath.Join(t.TempDir(), "saved")
 		keep := func() {
-			if err := os.CopyFS(saved, os.DirFS(b.dir)); err != nil {
+			// All but the running release's lock, which Windows lets nobody read, and which a killed
+			// release leaves unheld.
+			src := os.DirFS(b.dir)
+			err := fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
+				switch {
+				case err != nil:
+					return err
+				case d.IsDir():
+					return os.MkdirAll(filepath.Join(saved, p), 0o755)
+				case p == ".git/jk-releases/lock":
+					return nil
+				}
+				text, err := fs.ReadFile(src, p)
+				if err != nil {
+					return err
+				}
+				fi, err := d.Info()
+				if err != nil {
+					return err
+				}
+				return os.WriteFile(filepath.Join(saved, p), text, fi.Mode().Perm())
+			})
+			if err != nil {
 				t.Error(err)
 			}
 		}
@@ -468,7 +492,7 @@ func TestReleaseCutOffIsUndone(t *testing.T) {
 			return b.writes(relock)()
 		}
 		if hook {
-			b.hook("commit-msg", "mkdir '"+filepath.ToSlash(saved)+"' && cp -R . '"+filepath.ToSlash(saved)+"'")
+			b.hook("commit-msg", "mkdir '"+filepath.ToSlash(saved)+"' && { cp -R . '"+filepath.ToSlash(saved)+"' || true; }")
 		}
 		if code, said := b.release("--no-push"); code != 0 {
 			t.Fatalf("exit %d: %s", code, said)
@@ -818,7 +842,7 @@ func TestReleaseSaysWhatACutOffReleaseLacks(t *testing.T) {
 		b := newCutBench(t)
 		b.remote()
 		saved := filepath.Join(t.TempDir(), "saved")
-		b.hook("post-commit", "mkdir '"+filepath.ToSlash(saved)+"' && cp -R . '"+filepath.ToSlash(saved)+"'")
+		b.hook("post-commit", "mkdir '"+filepath.ToSlash(saved)+"' && { cp -R . '"+filepath.ToSlash(saved)+"' || true; }")
 		b.on["lock"] = b.writes(relock)
 		if code, said := b.release(args...); code != 0 {
 			t.Fatalf("%v: exit %d: %s", args, code, said)
