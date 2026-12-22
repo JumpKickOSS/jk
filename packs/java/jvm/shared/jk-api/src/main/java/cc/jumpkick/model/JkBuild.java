@@ -218,8 +218,8 @@ public record JkBuild(
         return toBuilder(project).build(build).build();
     }
 
-    /** This build with {@code config} as its {@code [native]} table. */
-    public JkBuild withNative(NativeConfig config) {
+    /** This build with {@code config} as its {@code [native]} table; null leaves the table out. */
+    public JkBuild withNative(@Nullable NativeConfig config) {
         return toBuilder(project).nativeConfig(config).build();
     }
 

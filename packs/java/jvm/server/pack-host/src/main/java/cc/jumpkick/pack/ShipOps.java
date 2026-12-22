@@ -270,6 +270,8 @@ final class ShipOps {
         if (spec.get("resourceJars") instanceof List<?> places) {
             for (Object at : places) resourceJars.add(cp.get(((Number) at).intValue()));
         }
+        // What a framework's step added for the image (Spring's ahead-of-time classes and hints) comes first.
+        cp.addAll(0, x.inputs("added"));
         Path config = Files.createTempDirectory(out.getParent(), ".native-config-");
         int exit;
         try {

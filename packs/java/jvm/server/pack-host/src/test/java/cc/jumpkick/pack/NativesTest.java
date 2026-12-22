@@ -3,9 +3,17 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.runtime.ActivePlugin;
+import cc.jumpkick.runtime.ActivePlugins;
+import cc.jumpkick.runtime.PluginDeclarations;
+import cc.jumpkick.runtime.TaskDecl;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -99,16 +107,81 @@ class NativesTest {
                 .isEqualTo(List.of(J.obj("role", "jar", "action", "plain:java:jar", "output", "jar")));
     }
 
+    /** Spring's step as its plugin declares it. */
+    private static final TaskDecl AOT = new TaskDecl(
+            "spring-aot",
+            List.of(),
+            List.of("classes", "runtime-classpath", "config", "project:application.yml"),
+            List.of("classes", "resources", "sources"),
+            List.of("classes"),
+            List.of("resources"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            false,
+            null);
+
     /**
-     * Without the {@code spring-aot} step, which the pack does not run, a Spring Boot image links
-     * for minutes and dies as it starts: it is refused, naming the step, and no image is planned.
+     * The step runs on the member's classes and the very class path the image is built of; its
+     * generated classes, then its resources, lead that class path. The boot jar, which no class
+     * path reads, is no part of either.
      */
     @Test
-    void anImageThatCouldNotStartIsRefused() throws Exception {
+    void aFrameworksStepRunsOnTheImagesClassPathAndLeadsIt() throws Exception {
         read("svc", BOOT);
-        assertThat(refusal("svc"))
+        Object dep = J.obj("role", "dependency", "action", "lib:java:jar", "output", "jar");
+        Shipping.Context c = context("svc", List.of(dep)).withMember(Natives.asked(member("svc")));
+        ActivePlugin boot = ActivePlugins.packager(c.m().build(), c.m().dir()).orElseThrow();
+        assertThat(Plugins.nativeImageStep(boot)).isEqualTo("spring-aot");
+        Plugins.NativeStep planned = Plugins.nativeStep(
+                c,
+                boot,
+                new PluginCode(List.of(), "digest", null),
+                new PluginDeclarations(List.of(AOT), null, List.of()),
+                AOT,
+                members,
+                repos());
+        assertThat(planned.action()).containsEntry("id", "svc:java:plugin:spring-aot");
+        assertThat(J.maps(planned.action(), "inputs"))
                 .contains(
-                        "severity=error", "svc: no native image: it cannot start without the output of the spring-aot");
+                        J.obj("role", "classes", "action", "svc:java:compile", "output", "classes"),
+                        J.obj("role", "runtime-classpath", "action", "lib:java:jar", "output", "jar"));
+
+        List<Object> out = new ArrayList<>();
+        Natives.image(c, "demo.Main", planned.classpath(), J.obj("offline", true), new ArrayList<>(), out);
+        assertThat(((Map<?, ?>) out.getLast()).get("inputs"))
+                .isEqualTo(List.of(
+                        J.obj("role", "added", "action", "svc:java:plugin:spring-aot", "output", "classes"),
+                        J.obj("role", "added", "action", "svc:java:plugin:spring-aot", "output", "resources"),
+                        J.obj("role", "jar", "action", "svc:java:compile", "output", "classes"),
+                        dep));
+    }
+
+    /** What a step may do ahead of an image, which no build of the jar takes from a plugin. */
+    @Test
+    void aStepTheImageCannotTakeIsNamed() {
+        assertThat(Plugins.nativeUnsupported(AOT)).isNull();
+        assertThat(Plugins.unsupported(AOT, new PluginDeclarations(List.of(AOT), null, List.of())))
+                .contains("contributes classes");
+        assertThat(Plugins.nativeUnsupported(new TaskDecl(
+                        "s",
+                        List.of(),
+                        List.of("classes"),
+                        List.of("out"),
+                        List.of("elsewhere"),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        false,
+                        null)))
+                .contains("contributes elsewhere, which is none of its outputs");
     }
 
     @Test
@@ -130,7 +203,7 @@ class NativesTest {
     private Map<?, ?> image(String id) throws Exception {
         List<Object> out = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
-        Natives.plan(context(id), J.obj("offline", true), diags, out);
+        Natives.plan(context(id, List.of()), members, repos(), J.obj("offline", true), diags, out);
         assertThat(diags).isEmpty();
         assertThat(out).isNotEmpty();
         return (Map<?, ?>) out.getLast();
@@ -140,10 +213,16 @@ class NativesTest {
     private String refusal(String id) throws Exception {
         List<Object> out = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
-        Natives.plan(context(id), J.obj("offline", true), diags, out);
+        Natives.plan(context(id, List.of()), members, repos(), J.obj("offline", true), diags, out);
         assertThat(out).isEmpty();
         assertThat(diags).hasSize(1);
         return diags.getFirst().toString();
+    }
+
+    /** An empty repository of the test's own: what is planned here fetches nothing. */
+    private RepoGroup repos() {
+        return RepoGroup.of(
+                new MavenRepo("local", dir.resolve("repo").toUri(), new Http(), new Cas(dir.resolve("cas"))));
     }
 
     private Members.Member member(String id) {
@@ -153,7 +232,7 @@ class NativesTest {
     }
 
     /** {@code id}'s shipping context, on a GraalVM that is only a file. */
-    private Shipping.Context context(String id) throws Exception {
+    private Shipping.Context context(String id, List<Object> runtimeDeps) throws Exception {
         Path graal = dir.resolve("graal");
         Files.createDirectories(graal.resolve("bin"));
         Files.writeString(graal.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
@@ -173,7 +252,7 @@ class NativesTest {
                 "code",
                 Planner.prefix(m) + "java:compile",
                 Planner.prefix(m) + "java:jar",
-                List.of(),
+                runtimeDeps,
                 Planner.mainClass(m),
                 Set.of(),
                 Map.of(),

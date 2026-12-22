@@ -39,6 +39,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.jar.JarFile;
 import org.jspecify.annotations.Nullable;
 
@@ -98,7 +99,8 @@ final class Plugins {
             "generator",
             "localizer",
             "taglib",
-            // Its boot-jar packager (and -parameters, its BOM); the AOT step (aot = true) is not run.
+            // Its boot-jar packager (and -parameters, its BOM); its AOT step for jk native ({@link
+            // #nativeStep}), never for the jar, and that is said.
             "spring-boot",
             // Its BOM and -parameters (javac and Kotlin); the AOT step (aot, on with [native]) is
             // not run, and says so.
@@ -309,7 +311,8 @@ final class Plugins {
     /** A member's plugin steps as actions, and what the compile reads of them. */
     /**
      * A member's plugin steps as actions, what the compile reads of them, what is built without
-     * (a step the bridge does not run: warnings), and what stops the member (a step whose tools
+     * (a step the bridge does not run, or runs for {@code jk native} only: warnings, the latter
+     * for every other verb), and what stops the member (a step whose tools
      * cannot be had: errors, since the compile would miss what it generates).
      */
     record Planned(
@@ -320,9 +323,10 @@ final class Plugins {
             boolean oneTestJvm,
             @Nullable String classesAction,
             List<String> problems,
+            List<String> nativeOnly,
             List<String> errors) {
         static final Planned NONE =
-                new Planned(List.of(), List.of(), List.of(), List.of(), false, null, List.of(), List.of());
+                new Planned(List.of(), List.of(), List.of(), List.of(), false, null, List.of(), List.of(), List.of());
     }
 
     /**
@@ -384,6 +388,7 @@ final class Plugins {
         boolean oneTestJvm = false;
         String classesAction = null;
         List<String> problems = new ArrayList<>();
+        List<String> nativeOnly = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         Map<String, Path> lockFile = new LinkedHashMap<>();
         PluginBuild.StepTools tools = new PluginBuild.StepTools();
@@ -395,6 +400,15 @@ final class Plugins {
             PluginCode code = described.code();
             PluginDeclarations decls = described.decls();
             for (TaskDecl step : decls.steps()) {
+                // The step a native image needs (Spring's AOT) is Natives' to plan. A JVM program
+                // misses it only where its own table asked for it, not an image's table.
+                if (!code.declared() && step.name().equals(nativeImageStep(a))) {
+                    if (!b.nativeImage()
+                            || describe(a, b.withNative(null), code).step(step.name()) != null)
+                        nativeOnly.add("[" + a.manifest().table() + "] step " + step.name()
+                                + ", which runs for jk native only");
+                    continue;
+                }
                 String unsupported =
                         code.declared() ? ThirdPartyPlugins.unsupported(step, decls) : unsupported(step, decls);
                 if (unsupported != null) {
@@ -422,33 +436,48 @@ final class Plugins {
                 if (!product && check(step) && !LintVerb.planned(a, checks)) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
                 if (transform) classesAction = stepId;
-                StepInputs in = stepInputs(m, r, members, a, decls, step, prefix, compileClasspathInputs, repos);
+                StepInputs in = stepInputs(
+                        m,
+                        r,
+                        members,
+                        a,
+                        decls,
+                        step,
+                        new StepClasses(prefix + Planner.KIND_COMPILE, () -> {
+                            List<Object> runtime = new ArrayList<>(compileClasspathInputs);
+                            Planner.addPackages(runtime, r.runtime(), "runtime-classpath");
+                            return runtime;
+                        }),
+                        compileClasspathInputs,
+                        repos);
                 List<String> keyed = new ArrayList<>(in.keyed());
-                // The tools the step reads, fetched as the lock pins them, keyed by their bytes.
-                Map<String, Object> extras = new TreeMap<>();
-                List<PluginContributions.StepDep> deps;
+                Map<String, Object> extras;
                 try {
                     Path lf = lockFile.computeIfAbsent("lock", k -> materializedLock(r));
-                    deps = tools.forConsumer(b, m.dir(), lf, step.name());
-                    for (Map.Entry<String, Path> t :
-                            tools.fetch(deps, b, JkStores.storeCas(), lf, repos).entrySet()) {
-                        extras.put(t.getKey(), t.getValue().toString());
-                        keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));
-                    }
-                    // The closures the plugin resolved for the lock that this step reads, as the
-                    // repositories its resolver takes them from, keyed by every file's digest.
-                    for (LockClosures.Repo closure :
-                            tools.lockClosures(b, m.dir(), JkStores.storeCas(), lf, id, step.name())) {
-                        extras.put(closure.extra(), closure.materialize().toString());
-                        keyed.add("tool:" + closure.token());
-                    }
+                    extras = stepTools(tools, m, b, id, step, lf, repos, keyed);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().table() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
                 }
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;
                 actions.add(stepAction(
-                        m, b, a, code, step, stepId, in, keyed, extras, toolchain, forkHome, packCode, product));
+                        m,
+                        b,
+                        a,
+                        code,
+                        step,
+                        stepId,
+                        in,
+                        keyed,
+                        extras,
+                        toolchain,
+                        forkHome,
+                        packCode,
+                        product
+                                ? "package"
+                                : feedsTestJvm(step)
+                                        ? "test"
+                                        : transform ? "compile" : check(step) ? "check" : "generate"));
                 StepJvmArgs.planned(step, stepId, step.contributesTestJvmArgs(), ROLE_TEST_JVM_ARGS, testJvmIns);
                 StepJvmArgs.planned(step, stepId, step.contributesTestClasspath(), ROLE_TEST_CLASSPATH, testJvmIns);
                 if (step.oneTestJvm()) oneTestJvm = true;
@@ -466,7 +495,132 @@ final class Plugins {
             }
         }
         return new Planned(
-                actions, compileIns, testCompileIns, testJvmIns, oneTestJvm, classesAction, problems, errors);
+                actions,
+                compileIns,
+                testCompileIns,
+                testJvmIns,
+                oneTestJvm,
+                classesAction,
+                problems,
+                nativeOnly,
+                errors);
+    }
+
+    /**
+     * The tools {@code step} reads, fetched as the lock pins them and keyed by their bytes in
+     * {@code keyed}: its {@code [[contribute.step-dependency]]} artifacts, and the closures the
+     * plugin resolved for the lock, as the repositories its resolver takes them from.
+     */
+    private static Map<String, Object> stepTools(
+            PluginBuild.StepTools tools,
+            Members.Member m,
+            JkBuild b,
+            String plugin,
+            TaskDecl step,
+            Path lockFile,
+            RepoGroup repos,
+            List<String> keyed)
+            throws IOException, InterruptedException {
+        Map<String, Object> extras = new TreeMap<>();
+        List<PluginContributions.StepDep> deps = tools.forConsumer(b, m.dir(), lockFile, step.name());
+        for (Map.Entry<String, Path> t :
+                tools.fetch(deps, b, JkStores.storeCas(), lockFile, repos).entrySet()) {
+            extras.put(t.getKey(), t.getValue().toString());
+            keyed.add("tool:" + t.getKey() + "=" + toolDigest(t.getValue()));
+        }
+        for (LockClosures.Repo closure :
+                tools.lockClosures(b, m.dir(), JkStores.storeCas(), lockFile, plugin, step.name())) {
+            extras.put(closure.extra(), closure.materialize().toString());
+            keyed.add("tool:" + closure.token());
+        }
+        return extras;
+    }
+
+    // ---- the step a native image needs ---------------------------------------------------------
+
+    /**
+     * The step without whose output a native image of {@code a}'s program cannot start ({@code
+     * [packaging] native-image-step}: Spring's {@code spring-aot}), or null when its manifest names
+     * none.
+     */
+    static @Nullable String nativeImageStep(ActivePlugin a) {
+        var shape = a.manifest().packaging();
+        String step = shape == null ? null : shape.nativeImageStep();
+        return step == null || step.isBlank() ? null : step;
+    }
+
+    /** A planned native step: its action, and what of its output leads the image's class path. */
+    record NativeStep(Map<String, Object> action, List<Object> classpath) {}
+
+    /**
+     * Why the bridge does not run {@code step} ahead of a native image, or null when it does: it
+     * reads what any step may, the compiled classes too, and what it adds (classes, resources) is
+     * for the image's class path alone.
+     */
+    static @Nullable String nativeUnsupported(TaskDecl step) {
+        if (step.transforms()) return "replaces the compiled classes";
+        if (!step.contributesSources().isEmpty()) return "contributes sources, which the compile would have read";
+        if (feedsTestJvm(step) || step.testOnly()) return "contributes to the test JVM";
+        String unread = unread(step, true);
+        if (unread != null) return unread;
+        List<String> added = new ArrayList<>(step.contributesClasses());
+        added.addAll(step.contributesResources());
+        for (String rel : added) {
+            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
+        }
+        return null;
+    }
+
+    /**
+     * {@code step} of jk's own plugin {@code a} for {@code c}'s native image: run on the member's
+     * classes and the class path the image is built of, keyed and cached as any plugin step is.
+     */
+    static NativeStep nativeStep(
+            Shipping.Context c,
+            ActivePlugin a,
+            PluginCode code,
+            PluginDeclarations decls,
+            TaskDecl step,
+            Members members,
+            RepoGroup repos)
+            throws IOException, InterruptedException {
+        Members.Member m = c.m();
+        JkBuild b = m.build();
+        String id = a.manifest().id();
+        StepInputs in = stepInputs(
+                m,
+                c.r(),
+                members,
+                a,
+                decls,
+                step,
+                new StepClasses(c.compile(), c::runtimeDeps),
+                c.siblingClasspath(),
+                repos);
+        List<String> keyed = new ArrayList<>(in.keyed());
+        Map<String, Object> extras =
+                stepTools(new PluginBuild.StepTools(), m, b, id, step, materializedLock(c.r()), repos, keyed);
+        String home = c.jdk().home();
+        String stepId = Planner.prefix(m) + "java:plugin:" + step.name();
+        Map<String, Object> action = stepAction(
+                m,
+                b,
+                a,
+                code,
+                step,
+                stepId,
+                in,
+                keyed,
+                extras,
+                c.toolchain(),
+                HOST_JDK_FORKS.contains(id) ? hostJavaHome(home) : home,
+                c.code(),
+                "package");
+        List<Object> added = new ArrayList<>();
+        for (List<String> rels : List.of(step.contributesClasses(), step.contributesResources())) {
+            for (String rel : rels) added.add(J.obj("role", "added", "action", stepId, "output", outputName(rel)));
+        }
+        return new NativeStep(action, added);
     }
 
     /**
@@ -535,6 +689,12 @@ final class Plugins {
             List<String> keyed) {}
 
     /**
+     * Where a step finds the member's compiled classes (the action whose {@code classes} output
+     * they are) and its runtime class path.
+     */
+    private record StepClasses(String action, Supplier<List<Object>> runtime) {}
+
+    /**
      * What {@code step} reads, by its declared inputs: the member's files, sibling members' trees,
      * an earlier step's outputs, the compile or runtime classpath. {@code config} is keyed apart.
      */
@@ -545,7 +705,7 @@ final class Plugins {
             ActivePlugin a,
             PluginDeclarations decls,
             TaskDecl step,
-            String prefix,
+            StepClasses compiled,
             List<Object> compileClasspathInputs,
             RepoGroup repos)
             throws IOException {
@@ -577,7 +737,7 @@ final class Plugins {
                                 "role",
                                 "step:" + other,
                                 "action",
-                                prefix + "java:plugin:" + other,
+                                Planner.prefix(m) + "java:plugin:" + other,
                                 "output",
                                 outputName(out)));
                         names.add(out);
@@ -585,13 +745,12 @@ final class Plugins {
                 }
                 chained.put(other, names);
             } else if (input.equals("classes")) {
-                ins.add(J.obj("role", "classes", "action", prefix + Planner.KIND_COMPILE, "output", "classes"));
+                ins.add(J.obj("role", "classes", "action", compiled.action(), "output", "classes"));
             } else if (input.equals("compile-classpath")) {
                 for (Object o : compileClasspathInputs) ins.add(withRole(o, "compile-classpath"));
                 Planner.addPackages(ins, r.compileMain(), "compile-classpath");
             } else if (input.equals("runtime-classpath")) {
-                for (Object o : compileClasspathInputs) ins.add(withRole(o, "runtime-classpath"));
-                Planner.addPackages(ins, r.runtime(), "runtime-classpath");
+                for (Object o : compiled.runtime().get()) ins.add(withRole(o, "runtime-classpath"));
             } else if (input.equals("runtime-entries")) {
                 entries(m, members, r.runtime(), false, ins, entries);
             } else if (input.equals("test-runtime-entries")) {
@@ -666,7 +825,7 @@ final class Plugins {
             String toolchain,
             String javaHome,
             String packCode,
-            boolean product)
+            String stage)
             throws IOException {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
@@ -691,11 +850,7 @@ final class Plugins {
                 "label",
                 step.name(),
                 "stage",
-                product
-                        ? "package"
-                        : feedsTestJvm(step)
-                                ? "test"
-                                : ClassesTransform.runs(step) ? "compile" : check(step) ? "check" : "generate",
+                stage,
                 "inputs",
                 in.ins(),
                 "outputs",
@@ -785,13 +940,26 @@ final class Plugins {
             return "contributes to the test JVM, which the Java pack does not run yet";
         }
         if (!step.contributesClasses().isEmpty()) return "contributes classes, which the Java pack does not run yet";
+        String unread =
+                unread(step, check(step) || product(step, decls) || feedsTestJvm(step) || ClassesTransform.runs(step));
+        if (unread != null) return unread;
+        for (String rel : step.contributesSources()) {
+            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
+        }
+        for (String rel : step.contributesResources()) {
+            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
+        }
+        for (String rel : step.contributesTestSources()) {
+            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
+        }
+        return null;
+    }
+
+    /** The input of {@code step} the bridge does not hand it, as a refusal, or null when it hands it every one. */
+    private static @Nullable String unread(TaskDecl step, boolean classes) {
         for (String input : step.inputs()) {
             boolean ok = input.equals("config")
-                    || (input.equals("classes")
-                            && (check(step)
-                                    || product(step, decls)
-                                    || feedsTestJvm(step)
-                                    || ClassesTransform.runs(step)))
+                    || (classes && input.equals("classes"))
                     || input.startsWith("project:")
                     || input.startsWith("sibling:")
                     || input.startsWith("step:")
@@ -801,15 +969,6 @@ final class Plugins {
                     || input.equals("test-runtime-entries")
                     || input.equals("repositories");
             if (!ok) return "reads " + input + ", which the Java pack does not hand a plugin step yet";
-        }
-        for (String rel : step.contributesSources()) {
-            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
-        }
-        for (String rel : step.contributesResources()) {
-            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
-        }
-        for (String rel : step.contributesTestSources()) {
-            if (!step.outputs().contains(rel)) return "contributes " + rel + ", which is none of its outputs";
         }
         return null;
     }

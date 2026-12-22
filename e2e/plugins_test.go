@@ -2,12 +2,14 @@ package e2e
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -251,10 +253,9 @@ func TestJavaPluginProtobuf(t *testing.T) {
 	}
 }
 
-// jk's Spring Boot plugin through the bridge: [java.spring-boot] imports Boot's BOM (the
-// dependency names no version), adds -parameters to the compile, and its packager writes the boot
-// jar as the member's jar, which jk run starts with java -jar.
-func TestJavaPluginSpringBoot(t *testing.T) {
+// springBootEnv is an environment whose stores hold what testdata/javaboot builds from.
+func springBootEnv(t *testing.T) *env {
+	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +263,7 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "packs", "java", "plugins", "spring-boot")); err != nil {
 		t.Skip("the Java pack was assembled without jk's spring-boot plugin")
 	}
-	e := javaEnvWith(t, func(dir string) javatest.Stores {
+	return javaEnvWith(t, func(dir string) javatest.Stores {
 		// The packages a lock of the same manifest names (jk's lock, testdata/javaboot.seed-lock.toml),
 		// with their parents and imported BOMs, and the packager's tools.
 		s, missing := javatest.SeedLock(t, dir, filepath.Join("testdata", "javaboot.seed-lock.toml"))
@@ -282,6 +283,13 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		seedListings(t, s, nil)
 		return s
 	})
+}
+
+// jk's Spring Boot plugin through the bridge: [java.spring-boot] imports Boot's BOM (the
+// dependency names no version), adds -parameters to the compile, and its packager writes the boot
+// jar as the member's jar, which jk run starts with java -jar.
+func TestJavaPluginSpringBoot(t *testing.T) {
+	e := springBootEnv(t)
 	dir := fixture(t, "javaboot")
 	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
 	if r.code != 0 {
@@ -359,6 +367,147 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	if r.code == 0 || !strings.Contains(r.String(), "sb.App") || !strings.Contains(r.String(), "sb.Tool") ||
 		!strings.Contains(r.String(), "[java.application] main") {
 		t.Fatalf("two mains: want a failure naming sb.App, sb.Tool and [java.application] main: %s", r)
+	}
+}
+
+// TestJavaNativeSpringBootImage (opt-in as TestJavaNativeImage is): the Spring Boot program jk
+// native links starts.
+func TestJavaNativeSpringBootImage(t *testing.T) {
+	graal := os.Getenv("JK_E2E_NATIVE")
+	if graal == "" {
+		t.Skip("opt-in: JK_E2E_NATIVE=<GraalVM home> (a native image takes minutes and gigabytes)")
+	}
+	e := springBootEnv(t)
+	dir := fixture(t, "javaboot")
+	// What GraalVM's metadata repository, not seeded, says of commons-logging.
+	writeFile(t, filepath.Join(dir, "src", "main", "resources", "META-INF", "native-image", "logging", "reachability-metadata.json"),
+		`{"reflection": [{"type": "org.apache.commons.logging.impl.Jdk14Logger", "allDeclaredConstructors": true, "allPublicMethods": true}]}`)
+	r := e.run(dir, []string{"GRAALVM_HOME=" + graal}, filepath.Join(bin, exe("jk")), "native")
+	if r.code != 0 {
+		t.Fatalf("jk native: %s", r)
+	}
+	r = e.run(dir, nil, filepath.Join(dir, "target", exe("sb")), "native")
+	if r.code != 0 || !strings.Contains(r.stdout, "hello native") {
+		t.Fatalf("the native executable: %s", r)
+	}
+}
+
+// TestJavaNativeSpringBoot: jk native runs Spring's ahead-of-time step on the main class path and
+// links the image from what it generated ahead of the program's own classes; the step is cached,
+// runs again after an edit, and a wrong bean definition fails there, before the image. No other
+// verb runs it: the boot jar holds nothing of it, and a table that asks for it is told so. The
+// launcher writes its arguments where the binary goes.
+func TestJavaNativeSpringBoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in launcher is a shell script")
+	}
+	e := springBootEnv(t)
+	dir := fixture(t, "javaboot")
+	home := t.TempDir()
+	launcher := filepath.Join(home, "bin", "native-image")
+	writeFile(t, launcher, "#!/bin/sh\nfor a; do [ \"$p\" = -o ] && o=$a; p=$a; done\nprintf '%s\\n' \"$@\" > \"$o\"\n")
+	if err := os.Chmod(launcher, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	native := func() result {
+		t.Helper()
+		return e.run(dir, []string{"GRAALVM_HOME=" + home}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "native")
+	}
+	const aot, image = ". sb:java:plugin:spring-aot", ". sb:java:native"
+	toml := filepath.Join(dir, "jk.toml")
+	b, err := os.ReadFile(toml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := string(b)
+	jar := func() []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, "target", "sb-1.0.0-SNAPSHOT.jar"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	write(t, toml, declared+"aot = true\n")
+	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
+	if r.code != 0 || !strings.Contains(r.stdout, "built without [spring-boot] step spring-aot, which runs for jk native only") {
+		t.Fatalf("jk build of a table that asks for the step: %s", r)
+	}
+	if _, ran := stepStatuses(t, r.stdout)[aot]; ran {
+		t.Errorf("jk build ran %s", aot)
+	}
+	write(t, toml, declared)
+	if r = e.jk(dir, "-O", "jsonl", "build"); r.code != 0 || strings.Contains(r.stdout, "spring-aot") {
+		t.Fatalf("jk build speaks of a step nobody asked for: %s", r)
+	}
+	before := jar()
+
+	if r = native(); r.code != 0 || strings.Contains(r.stdout, "built without") {
+		t.Fatalf("jk native: %s", r)
+	}
+	if st := stepStatuses(t, r.stdout); st[aot] != "succeeded" || st[image] != "succeeded" {
+		t.Errorf("jk native: %s is %q, %s is %q", aot, st[aot], image, st[image])
+	}
+	if !bytes.Equal(before, jar()) {
+		t.Error("jk native changed the boot jar")
+	}
+	args, err := os.ReadFile(filepath.Join(dir, "target", "sb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cp []string
+	lines := strings.Split(string(args), "\n")
+	for i, a := range lines {
+		if a == "-cp" && i+1 < len(lines) {
+			cp = filepath.SplitList(lines[i+1])
+		}
+	}
+	if len(cp) < 4 {
+		t.Fatalf("the image's class path: %v in %s", cp, args)
+	}
+	for i, f := range []string{"sb/App__ApplicationContextInitializer.class", "META-INF/native-image/com.example.sb/sb/native-image.properties", "sb/App.class"} {
+		if _, err := os.Stat(filepath.Join(cp[i], filepath.FromSlash(f))); err != nil {
+			t.Errorf("entry %d of the image's class path has no %s: %v", i, f, err)
+		}
+	}
+
+	r = native()
+	for k, v := range stepStatuses(t, r.stdout) {
+		if v == "succeeded" || v == "failed" {
+			t.Errorf("a second jk native ran %s (%s)", k, v)
+		}
+	}
+	app := filepath.Join(dir, "src", "main", "java", "sb", "App.java")
+	src, err := os.ReadFile(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bean := func(body string) {
+		write(t, filepath.Join(dir, "src", "main", "java", "sb", "Extra.java"),
+			"package sb;\n\n@org.springframework.context.annotation.Configuration\nclass Extra {\n"+body+"}\n")
+	}
+	bean("    @org.springframework.context.annotation.Bean\n    @org.springframework.context.annotation.Profile(\"edge\")\n    StringBuilder edge() {\n        return new StringBuilder();\n    }\n")
+	write(t, app, strings.Replace(string(src), "public class App", "@org.springframework.context.annotation.Import(Extra.class)\npublic class App", 1))
+	write(t, toml, declared+"aot-args = [\"--spring.profiles.active=edge\"]\n")
+	if r = native(); r.code != 0 || stepStatuses(t, r.stdout)[aot] != "succeeded" {
+		t.Fatalf("jk native after an edit: %s", r)
+	}
+	if g, err := os.ReadFile(filepath.Join(dir, "target", "plugin", "spring-aot", "sources", "sb", "Extra__BeanDefinitions.java")); err != nil || !strings.Contains(string(g), "getEdgeBeanDefinition") {
+		t.Errorf("[spring-boot] aot-args did not turn the profile on (%v):\n%s", err, g)
+	}
+
+	write(t, filepath.Join(dir, "src", "main", "java", "sb", "Extra.java"),
+		"package sb;\n\n@org.springframework.context.annotation.Configuration\nfinal class Extra {\n    @org.springframework.context.annotation.Bean\n    StringBuilder extra() {\n        return new StringBuilder();\n    }\n}\n")
+	r = native()
+	if st := stepStatuses(t, r.stdout); r.code == 0 || st[aot] != "failed" || st[image] == "succeeded" ||
+		!strings.Contains(r.stdout, "Spring AOT processing failed") || !strings.Contains(r.stdout, "@Configuration class 'Extra' may not be final") {
+		t.Errorf("a wrong bean definition: %s", r)
+	}
+
+	write(t, toml, declared+"aot = false\n")
+	if r = native(); r.code == 0 || !strings.Contains(r.stdout, "it cannot start without the output of the spring-aot step, which [spring-boot] aot = false turns off") {
+		t.Errorf("a table that turns the step off: %s", r)
 	}
 }
 

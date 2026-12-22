@@ -17,6 +17,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.orchestrator.SuiteChoice;
 import cc.jumpkick.orchestrator.TestClassMatch;
+import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.SelfHostEngine;
 import cc.jumpkick.test.ForkSpec;
 import cc.jumpkick.test.JUnitClassFilter;
@@ -684,16 +685,13 @@ final class Planner {
                 env == null ? ProcessEnv.all() : env,
                 picked.readFiles);
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
-        if (picked.natives.contains(m.id())) Natives.plan(c, request, diags, out);
-        // The minified jar, the war and the OCI image (Bundles).
+        RepoGroup repos = resolutions.repositories(resolutions.effective(m), JkStores.storeCas());
         try {
+            // The native executable (Natives), then the minified jar, the war and the OCI image (Bundles).
+            if (picked.natives.contains(m.id())) Natives.plan(c, members, repos, request, diags, out);
             out.addAll(Bundles.actions(
                     c,
-                    new Bundles.Seams(
-                            members,
-                            resolutions.repositories(resolutions.effective(m), JkStores.storeCas()),
-                            m.dir(),
-                            picked.images.contains(m.id())),
+                    new Bundles.Seams(members, repos, m.dir(), picked.images.contains(m.id())),
                     verb,
                     request,
                     diags));

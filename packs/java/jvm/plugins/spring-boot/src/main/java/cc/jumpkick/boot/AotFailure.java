@@ -124,10 +124,9 @@ record AotFailure(Kind kind, String headline, String rootCause) {
             case APPLICATION ->
                 "fix: give startup the JVM flags it needs, for example\n"
                         + "  [spring-boot] aot-jvm-args = [\"--add-opens=java.base/java.lang=ALL-UNNAMED\"]\n"
-                        + "  app arguments go in [spring-boot] aot-args; aot = false skips AOT";
-            case PROCESSOR ->
-                "fix: set [spring-boot] aot = false to package without AOT\n  a [native] image cannot skip AOT";
-            case UNKNOWN -> "fix: add JVM flags with [spring-boot] aot-jvm-args, or set aot = false";
+                        + "  app arguments (--spring.profiles.active=...) go in [spring-boot] aot-args";
+            case PROCESSOR -> "a native image cannot be made without it; jk image ships the application on a JVM";
+            case UNKNOWN -> "fix: add JVM flags (a heap, an --add-opens) with [spring-boot] aot-jvm-args";
         };
     }
 

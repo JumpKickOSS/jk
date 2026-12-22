@@ -51,7 +51,7 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 | `jk publish` (`-R <name\|url\|central>`, `-s` allow snapshot, `-U` dry run, `-S`) | Build, test and publish to a Maven repository, or Central (a bundle, then the Central Portal upload; `[java.publish] hold = true` stops at validated). Signed with GPG over `[publish] key-file`, the passphrase from `JK_GPG_PASSPHRASE`. An SBOM pair and signed SLSA provenance ride beside the jar. MCP `publish()`\* is a dry run unless `upload=true` | `TestJavaShip`, `TestJavaCentralPortal` |
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
-| `jk native` | The native executable of every program asked for, with GraalVM `native-image` (the member's JDK if it is a GraalVM, else your shell's `GRAALVM_HOME`, else its `PATH`; `jk toolchain install jdk "=graalvm-ce-25"` installs one, the `=` making the vendor bind). Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. Refused for Spring Boot and Grails applications, whose image cannot start without the output of the `spring-aot` step, which the pack does not run yet, and for Quarkus and JavaFX. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
+| `jk native` | The native executable of every program asked for, with GraalVM `native-image` (the member's JDK if it is a GraalVM, else your shell's `GRAALVM_HOME`, else its `PATH`; `jk toolchain install jdk "=graalvm-ce-25"` installs one, the `=` making the vendor bind). Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. For a Spring Boot application it runs Spring's ahead-of-time step first (below). Refused for Grails, Quarkus and JavaFX applications. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeSpringBoot`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
 | `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its classes and runtime jars, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
 | `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. `--undo` takes back a release cut here and not pushed | `TestJavaRelease` (throwaway git repositories, a loopback repository, a fake Portal) |
 
@@ -62,6 +62,16 @@ make the jars, `jk publish` and `jk release` ship the jars and the POM. The tabl
 `main`, `name` and `args`, and has the lock pin the release of GraalVM's reachability metadata
 (`metadata-repository`, the newest by default); a program without the table is built with the newest
 release there is on the day.
+
+**Spring Boot.** An image cannot start without the output of Spring's ahead-of-time step, so `jk
+native` runs it (`spring-aot`) on the main class path, compiles what it generates and puts that
+ahead of the program's classes. It reads the application's bean definitions without starting it: a
+wrong definition fails there, with Spring's own error. The step is cached and runs again when a
+class, a dependency, `application.*` or `config/` changes; it does not see other files or variables
+the context reads. Profiles are fixed at this step, by `[java.spring-boot] aot-args =
+["--spring.profiles.active=prod"]`; `aot-jvm-args` are its JVM's flags. `aot = false` refuses the
+image. No other verb runs the step: the boot jar, `jk run` and `jk image` start on a JVM without its
+output, and warn if the table says `aot = true`.
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a
 `[java.repositories]` entry's `publish-url`, else its `url`. A declared `-SNAPSHOT` version needs `--allow-snapshot`.
@@ -91,8 +101,8 @@ digest (`TestJavaVerify`).
 - `jk release` does not infer a local publish and does not check a remote claim. It and the Portal
   upload were tested only against fakes.
 - `jk verify` may refresh your cache records with the rebuild's.
-- Framework batteries other than Spring Boot's jar and Micronaut are refused. Spring Boot's
-  `aot = true` step is warned and not run.
+- Framework batteries other than Spring Boot's jar and Micronaut are refused. Spring Boot's boot jar
+  holds none of the ahead-of-time output `aot = true` asks for (warned).
 - Publishing was tested only against loopback repositories and a fake Central Portal, never a
   real one.
 - `packs/java/DESIGN.md` says no SBOM or provenance files are written; `e2e/ship_test.go` tests

@@ -1377,7 +1377,8 @@ same step path; their tools were not seeded). Not carried, still refused by `Uns
 Quarkus, Helidon, JavaFX, Grails, Hibernate, Android,
 IntelliJ, lint, minified, jenkins-test, schema-registry and plugin commands (third-party
 `[plugins]` run since branch `pluginspi`, below); within a carried plugin, a step that reads the compiled classes, contributes classes or
-feeds the tests (Spring Boot's `aot = true`) is warned and not run, and runtime entries, secrets,
+feeds the tests is warned and not run (Spring Boot's `spring-aot`, named by its manifest's
+`native-image-step`, runs for `jk native` alone: `Plugins.nativeStep`), and runtime entries, secrets,
 repositories and source roots are not handed to a step. The plugin worker is a fresh fork per step
 (jk's own posture for build plugins), not a pooled jkd worker: nothing is kept warm.
 
@@ -3301,7 +3302,7 @@ tree by 3.8–4.9 s (its two Kotlin files now go through ktfmt, as under the Jav
 ktfmt into the test's private store is not separated from its run); Scala's and Groovy's cold walls and
 Groovy's edits are not settled between the rounds. Not done: kapt (KSP since branch `jvmfacts`,
 below), Dokka, scaladoc, groovydoc, exact graph facts for Scala, Kotlin and Groovy in one member (refused), Spock and Kotest (untested), scalafmt (untested), Quarkus,
-Helidon, JavaFX, Grails, Spring Boot's and Micronaut's AOT steps, third-party `[plugins]` and
+Helidon, JavaFX, Grails, Micronaut's AOT step, third-party `[plugins]` and
 plugin-declared verbs (still refused or warned by `Unsupported`).
 
 **Kotlin and Groovy facts, KSP, the langs worker (branch `jvmfacts`, worker D1, 2026-11-28;

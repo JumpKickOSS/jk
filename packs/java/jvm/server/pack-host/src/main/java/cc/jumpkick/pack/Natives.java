@@ -4,13 +4,21 @@ package cc.jumpkick.pack;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.plugin.manifest.PluginContributions;
+import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.runtime.ActivePlugin;
+import cc.jumpkick.runtime.ActivePlugins;
+import cc.jumpkick.runtime.PluginDeclarations;
+import cc.jumpkick.runtime.TaskDecl;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * {@code jk native}: the native executable of each program asked for ({@link #choose}), by
@@ -50,9 +58,19 @@ final class Natives {
                 new JkBuild.NativeConfig(null, null, List.of(), null, JkBuild.NativeMode.SUPPORTED, null)));
     }
 
-    /** The native executable of chosen member {@code jvm.m()}, added to {@code out}, or why there is none. */
-    static void plan(Shipping.Context jvm, Map<String, Object> request, List<Object> diags, List<Object> out)
-            throws IOException {
+    /**
+     * The native executable of chosen member {@code jvm.m()}, added to {@code out}, or why there is
+     * none. A framework whose image needs a step of its plugin first (Spring's ahead-of-time
+     * processing) has it planned, on the class path the image is built of.
+     */
+    static void plan(
+            Shipping.Context jvm,
+            Members members,
+            RepoGroup repos,
+            Map<String, Object> request,
+            List<Object> diags,
+            List<Object> out)
+            throws IOException, InterruptedException {
         Members.Member m = asked(jvm.m());
         Shipping.Context c = jvm.withMember(m);
         JkBuild b = m.build();
@@ -72,42 +90,89 @@ final class Natives {
                             + " augmentation's native sources), which the Java pack does not run yet"));
             return;
         }
-        String missingStep = PluginShapes.nativeImageStep(b, m.dir());
-        if (missingStep != null) {
-            // A step that contributes classes is not run yet (Plugins.unsupported), so its output is
-            // never there: an image without it takes minutes to link and cannot start.
-            diags.add(error(
-                    m,
-                    "java:unsupported",
-                    "no native image: it cannot start without the output of the " + missingStep
-                            + " step, which the Java pack does not run yet; jk image ships the application"
-                            + " on a JVM"));
-            return;
-        }
         String main = Programs.blank(Objects.requireNonNullElse(SOUGHT.main().apply(b), c.mainClass()));
         if (main == null) {
             diags.add(error(m, "java:native", "no main class; set [java.application] main or [java.native] main"));
             return;
         }
         if (JvmModules.refused(m, "native image", diags)) return;
-        image(c, main, request, diags, out);
+        List<Object> added = List.of();
+        ActivePlugin framework = ActivePlugins.packager(b, m.dir()).orElse(null);
+        String step = framework == null ? null : Plugins.nativeImageStep(framework);
+        if (framework != null && step != null) {
+            if (tool(c, diags) == null) return;
+            PluginCode code = PluginCode.bundled(framework.manifest().id());
+            PluginDeclarations decls = Plugins.describe(framework, b, code);
+            TaskDecl decl = decls.step(step);
+            String why = decl == null ? undeclared(framework, b, step) : Plugins.nativeUnsupported(decl);
+            if (decl == null || why != null) {
+                diags.add(error(
+                        m,
+                        "java:unsupported",
+                        "no native image: it cannot start without the output of the " + step + " step, which " + why
+                                + "; jk image ships the application on a JVM"));
+                return;
+            }
+            Plugins.NativeStep planned = Plugins.nativeStep(c, framework, code, decls, decl, members, repos);
+            out.add(planned.action());
+            added = planned.classpath();
+        }
+        image(c, main, added, request, diags, out);
     }
 
-    /** The native image of {@code main}, with GraalVM's reachability metadata for its packages. */
+    /**
+     * Why {@code framework} declares no {@code step} for a native image: the setting of its table
+     * that turns it off, or that the plugin has none.
+     */
+    private static String undeclared(ActivePlugin framework, JkBuild b, String step)
+            throws IOException, InterruptedException {
+        String table = framework.manifest().table();
+        PluginConfig config = framework.config();
+        for (Map.Entry<String, Object> set : config.values().entrySet()) {
+            if (!Boolean.FALSE.equals(set.getValue())) continue;
+            Map<String, Object> rest = new LinkedHashMap<>(config.values());
+            rest.remove(set.getKey());
+            ActivePlugin without = new ActivePlugin(
+                    framework.manifest(),
+                    new PluginConfig(config.id(), rest, config.secrets()),
+                    framework.moduleDir(),
+                    framework.declaration());
+            PluginCode code = PluginCode.bundled(framework.manifest().id());
+            if (Plugins.describe(without, b, code).step(step) != null)
+                return "[" + table + "] " + set.getKey() + " = false turns off";
+        }
+        return "the [" + table + "] plugin does not run yet";
+    }
+
+    /** The GraalVM {@code c.m()}'s image is linked with, or null after saying there is none. */
+    private static NativeTool.@Nullable Found tool(Shipping.Context c, List<Object> diags) {
+        try {
+            return NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+        } catch (IOException none) {
+            diags.add(error(c.m(), "java:native", String.valueOf(none.getMessage())));
+            return null;
+        }
+    }
+
+    /**
+     * The native image of {@code main}, with GraalVM's reachability metadata for its packages;
+     * {@code added} (a framework step's output) leads its class path.
+     */
     static void image(
-            Shipping.Context c, String main, Map<String, Object> request, List<Object> diags, List<Object> out)
+            Shipping.Context c,
+            String main,
+            List<Object> added,
+            Map<String, Object> request,
+            List<Object> diags,
+            List<Object> out)
             throws IOException {
         Members.Member m = c.m();
         JkBuild b = m.build();
-        NativeTool.Found tool;
-        try {
-            tool = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
-        } catch (IOException none) {
-            diags.add(error(m, "java:native", String.valueOf(none.getMessage())));
-            return;
-        }
+        NativeTool.Found tool = tool(c, diags);
+        if (tool == null) return;
         String exe = BuildLayout.of(m.dir(), b).nativeBinary().getFileName().toString();
         List<Object> ins = new ArrayList<>();
+        ins.addAll(added);
         ins.add(c.onClasspath("jar"));
         ins.addAll(c.runtimeDeps());
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the

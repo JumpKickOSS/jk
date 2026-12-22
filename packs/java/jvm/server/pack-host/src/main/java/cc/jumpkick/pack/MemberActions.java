@@ -453,7 +453,9 @@ final class MemberActions {
         for (String error : steps.errors()) {
             diags.add(diagnostic("error", "java:plugin", m.name() + ": " + error));
         }
-        for (String problem : steps.problems()) {
+        List<String> without = new ArrayList<>(steps.problems());
+        if (!seams.picked().natives.contains(m.id())) without.addAll(steps.nativeOnly());
+        for (String problem : without) {
             diags.add(diagnostic("warning", "java:unsupported", m.name() + ": built without " + problem));
         }
         return packaging;

@@ -68,9 +68,8 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// the BOM and the Boot loader are fetched, not seeded. IntelliJ is carried too; its lock
 		// pins the IDE distribution (about 1 GiB), so it is e2e TestJavaIntellij's, not a case here.
 		{name: "grails", table: "[java.grails]\nversion = \"8.0.0\"", built: true, plans: ":java:jar", network: true},
-		// Spring Boot's jar is carried; its AOT step reads the compiled classes, which the bridge
-		// does not run yet: built, and said.
-		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot contributes classes"},
+		// Spring Boot's jar is carried; its AOT step runs for jk native alone: built, and said.
+		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot, which runs for jk native only"},
 		// jk's model refuses a battery table no installed plugin reads: the member is said not
 		// built for what the pack lacks, never told to add a plugin under [plugins].
 		// Checkstyle, PMD, SpotBugs and detekt run through the plugin bridge as checks after the

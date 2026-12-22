@@ -80,12 +80,12 @@ class AotFailureTest {
     }
 
     @Test
-    void output_without_an_exception_is_unknown_and_still_gets_the_escape_hatch() {
+    void output_without_an_exception_is_unknown_and_still_gets_a_fix() {
         AotFailure f = AotFailure.of("Killed\n");
 
         assertThat(f.kind()).isEqualTo(AotFailure.Kind.UNKNOWN);
         assertThat(f.rootCause()).isEmpty();
-        assertThat(f.fix()).contains("aot = false");
+        assertThat(f.fix()).contains("aot-jvm-args");
     }
 
     @Test
@@ -121,7 +121,7 @@ class AotFailureTest {
         assertThat(message)
                 .contains("the Spring AOT processor itself crashed")
                 .contains("processor: org.springframework.boot.SpringApplicationAotProcessor with JVM args [-Xmx2g]")
-                .contains("fix: set [spring-boot] aot = false to package without AOT");
+                .contains("a native image cannot be made without it");
     }
 
     @Test

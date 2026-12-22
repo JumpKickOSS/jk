@@ -30,7 +30,7 @@ import java.util.jar.Manifest;
  * Engine fingerprints declared inputs and skips bodies on cache hits.
  *
  * <p>{@code [spring-boot]} keys: {@code aot} (the step runs when true; absent, it runs when
- * {@code [native]} is declared), {@code aot-jvm-args} (flags for the processor's JVM), {@code
+ * a native image is declared or asked for), {@code aot-jvm-args} (flags for the processor's JVM), {@code
  * aot-args} (arguments for the application under processing) and {@code include-tools} (nest the
  * jarmode tools jar; default true). Boot's {@code build-info.properties} is the core {@code
  * [build-info]} table's, written into the classes tree the Boot jar nests.
@@ -57,7 +57,7 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
     @Override
     public void build(BuildContext ctx) {
         PluginConfig boot = ctx.config();
-        // AOT gate: explicit aot = true, or auto when [native] is declared.
+        // AOT gate: explicit aot = true, or auto when the project is built as a native image.
         if (boot.bool("aot").orElse(ctx.project().nativeDeclared())) {
             // The AOT run forks in the module directory, and Spring reads application.* from it
             // and from config/ there: those are keyed, present or not.
@@ -141,6 +141,8 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
                     .arg(Integer.toString(exec.project().javaRelease()))
                     .classpath(compileCp)
                     .arg("-parameters")
+                    // Generated code alone: a processor on the application's class path is not for it.
+                    .arg("-proc:none")
                     .arg("-d")
                     .arg(classes.toString());
             for (Path src : aotSources) javac.arg(src.toString());
