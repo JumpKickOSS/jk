@@ -395,12 +395,12 @@ public final class PlannerNative {
                 throw new NotLocal("reachability metadata " + pin.version() + " is not extracted yet");
             }
             cc.jumpkick.repo.RepoGroup metaRepos = RepoGroupBuilder.buildFor(project, null, JkStores.storeCas());
-            metadataDirs = ReachabilityMetadata.configDirs(
+            metadataDirs = ReachabilityMetadata.dirs(ReachabilityMetadata.configs(
                     JkStores.store(),
                     metaRepos,
                     metaLock.nativeMetadata(),
                     metadataArtifacts(metaLock),
-                    msg -> ctx.label(msg));
+                    msg -> ctx.label(msg)));
         }
         if (frameworkSources != null) {
             metadataDirs = List.of();

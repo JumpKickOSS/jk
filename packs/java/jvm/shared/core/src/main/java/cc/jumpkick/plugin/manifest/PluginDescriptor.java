@@ -474,8 +474,16 @@ public record PluginDescriptor(
      * Extra {@code native-image} arguments a plugin's framework requires — chiefly class
      * initialization policy, which reachability metadata does not express and static analysis
      * cannot infer. Composed before the user's {@code [native] args}, so the user wins.
+     *
+     * @param applicationResources {@code application-resources = true}: the image also embeds the
+     *     resources of the application's own modules, for a framework that opens them by name at
+     *     run time (its configuration, templates, the logging setup). native-image leaves out a
+     *     resource nothing names, without a word.
      */
-    public record NativeArgs(List<String> args, @Nullable Condition when) {
+    public record NativeArgs(
+            List<String> args,
+            boolean applicationResources,
+            @Nullable Condition when) {
         public NativeArgs {
             args = args == null ? List.of() : List.copyOf(args);
         }

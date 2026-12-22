@@ -298,6 +298,33 @@ class ShippingTest {
                 .isFalse();
     }
 
+    /** What a member's framework needs of native-image reaches the image, ahead of the manifest's own args. */
+    @Test
+    void aNativeImageTakesThePluginsArgumentsThenTheManifests(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(J.obj("member", "svc", "name", "svc", "packs", List.of("java")));
+        Map<String, Object> root = J.obj("java", J.obj("group", "com.example"));
+        readWorkspaceMember(members, dir, workspace, root, "svc", """
+                [java.micronaut]
+                version = "5.2.5"
+
+                [java.native]
+                args = ["-O1"]
+                """);
+        Members.Member svc = members.get("svc");
+        assertThat(svc).isNotNull();
+        assertThat(Shipping.nativeArgs(svc, svc.build().nativeConfigOpt().orElseThrow()))
+                .containsExactly("-H:+SharedArenaSupport", "-O1");
+    }
+
+    @Test
+    void theApplicationsOwnJarsAreTheMembersAndItsSiblings() {
+        assertThat(Shipping.ownJars(List.of(
+                        J.obj("role", "dependency", "package", "maven:g:a", "version", "1"),
+                        J.obj("role", "dependency", "action", "lib:java:jar", "output", "jar"))))
+                .containsExactly(0, 2);
+    }
+
     @Test
     void theLibDirLeavesOutWhatLibExcludeNames() {
         List<Object> deps = List.of(

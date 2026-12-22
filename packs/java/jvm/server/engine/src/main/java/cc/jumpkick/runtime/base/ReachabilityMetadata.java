@@ -15,16 +15,19 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The GraalVM reachability-metadata repository for {@code jk native}: extract the locked release,
- * then match each locked {@code g:a:v} against its index ({@code tested-versions}, then
- * {@code latest}). Failures yield an empty list — a missing repository degrades the image, it does
+ * then match each locked {@code g:a:v} against its index as GraalVM's own build tools do ({@code
+ * tested-versions}, then {@code default-for}, then {@code latest}). Failures yield an empty list — a missing repository degrades the image, it does
  * not fail the build.
  *
  * <h2>Store, not cache</h2>
@@ -52,6 +55,21 @@ public final class ReachabilityMetadata {
 
     private ReachabilityMetadata() {}
 
+    /**
+     * The configuration the repository holds for one module of the class path. {@code override}: it
+     * stands in place of what the module's jar carries under {@code META-INF/native-image/}, so
+     * native-image must be told to leave the jar's out ({@code --exclude-config}). Read together the
+     * two disagree: Netty's HTTP/2 jar initializes all of {@code io.netty} at build time. {@code dir}
+     * is null for an entry that only overrides and holds no files, as Netty's codecs have.
+     */
+    public record Config(
+            String group, String artifact, @Nullable Path dir, boolean override) {}
+
+    /** The directories of {@code configs} that hold files: {@code -H:ConfigurationFileDirectories}. */
+    public static List<Path> dirs(List<Config> configs) {
+        return configs.stream().map(Config::dir).filter(Objects::nonNull).toList();
+    }
+
     /** The Maven coordinate of one repository release: the {@code repository} classifier zip. */
     public static Coordinate coordinate(String version) {
         return new Coordinate(GROUP, ARTIFACT, version, "repository", "zip");
@@ -66,12 +84,12 @@ public final class ReachabilityMetadata {
     }
 
     /**
-     * Matched config directories for {@code artifacts} (the RUNTIME lock entries), extracting the
+     * Matched configurations for {@code artifacts} (the RUNTIME lock entries), extracting the
      * locked repository release on first use. Logs matches through {@code log}; returns an empty
      * list when {@code pin} is null (no module declares {@code [native]}, or the lock has no pin),
      * when the repository is unavailable (offline), or when nothing matches.
      */
-    public static List<Path> configDirs(
+    public static List<Config> configs(
             Path storeRoot,
             RepoGroup repos,
             Lockfile.@Nullable NativeMetadata pin,
@@ -97,11 +115,11 @@ public final class ReachabilityMetadata {
     }
 
     /**
-     * The dirs {@link #configDirs} hands native-image, read without fetching or logging: empty
+     * What {@link #configs} hands native-image, read without fetching or logging: empty
      * when {@code pin} is null, and absent when the pinned release is not extracted yet, where the
      * build would fetch it and match against content no read-only caller can see.
      */
-    public static Optional<List<Path>> extractedConfigDirs(
+    public static Optional<List<Config>> extractedConfigs(
             Path storeRoot, Lockfile.@Nullable NativeMetadata pin, List<Lockfile.Artifact> artifacts) {
         if (pin == null) return Optional.of(List.of());
         Path repoRoot = repositoryRoot(storeRoot, pin.version());
@@ -109,20 +127,21 @@ public final class ReachabilityMetadata {
         return Optional.of(matched(repoRoot, artifacts, msg -> {}));
     }
 
-    private static List<Path> matched(Path repoRoot, List<Lockfile.Artifact> artifacts, Consumer<String> log) {
-        List<Path> dirs = new ArrayList<>();
+    private static List<Config> matched(Path repoRoot, List<Lockfile.Artifact> artifacts, Consumer<String> log) {
+        List<Config> configs = new ArrayList<>();
         for (Lockfile.Artifact artifact : artifacts) {
-            Path dir = match(repoRoot, artifact.moduleGroup(), artifact.moduleArtifact(), artifact.version(), log);
-            if (dir != null) dirs.add(dir);
+            Config config = match(repoRoot, artifact.moduleGroup(), artifact.moduleArtifact(), artifact.version(), log);
+            if (config != null) configs.add(config);
         }
-        return List.copyOf(dirs);
+        return List.copyOf(configs);
     }
 
     /**
-     * The config dir for one coordinate, or null. Exact tested-version match wins; the
-     * {@code latest} entry is the best-effort fallback.
+     * The configuration for one coordinate, or null. An entry that lists the version as tested
+     * wins, then the one whose {@code default-for} pattern the version matches; the {@code latest}
+     * entry is the best-effort fallback.
      */
-    private static @Nullable Path match(
+    private static @Nullable Config match(
             Path repoRoot, String group, String artifact, String version, Consumer<String> log) {
         Path artifactDir = repoRoot.resolve(group).resolve(artifact);
         Path index = artifactDir.resolve("index.json");
@@ -137,25 +156,39 @@ public final class ReachabilityMetadata {
             return null;
         }
 
-        String exact = null;
-        String latest = null;
+        Map<?, ?> tested = null;
+        Map<?, ?> defaultFor = null;
+        Map<?, ?> latest = null;
         for (Object o : entries) {
-            if (!(o instanceof Map<?, ?> entry)) continue;
-            Object metadataVersion = entry.get("metadata-version");
-            if (!(metadataVersion instanceof String mv)) continue;
-            if (entry.get("tested-versions") instanceof List<?> tested && tested.contains(version)) {
-                exact = mv;
+            if (!(o instanceof Map<?, ?> entry) || !(entry.get("metadata-version") instanceof String)) continue;
+            if (entry.get("tested-versions") instanceof List<?> versions && versions.contains(version)) {
+                tested = entry;
                 break;
             }
-            if (Boolean.TRUE.equals(entry.get("latest"))) latest = mv;
+            if (defaultFor == null && entry.get("default-for") instanceof String p && matches(p, version)) {
+                defaultFor = entry;
+            }
+            if (latest == null && Boolean.TRUE.equals(entry.get("latest"))) latest = entry;
         }
-        String chosen = exact != null ? exact : latest;
-        if (chosen == null) return null;
+        Map<?, ?> entry = tested != null ? tested : defaultFor != null ? defaultFor : latest;
+        if (entry == null) return null;
+        String chosen = String.valueOf(entry.get("metadata-version"));
+        boolean override = Boolean.TRUE.equals(entry.get("override"));
         Path dir = artifactDir.resolve(chosen);
-        if (!Files.isDirectory(dir)) return null;
+        boolean files = Files.isDirectory(dir);
+        if (!files && !override) return null;
         log.accept("reachability metadata: " + group + ":" + artifact + "@" + version + " → " + chosen
-                + (exact == null ? " (latest, untested for this version)" : ""));
-        return dir;
+                + (tested == null && defaultFor == null ? " (latest, untested for this version)" : ""));
+        return new Config(group, artifact, files ? dir : null, override);
+    }
+
+    /** Whether {@code version} matches the index's {@code default-for} pattern; one that does not parse matches nothing. */
+    private static boolean matches(String pattern, String version) {
+        try {
+            return Pattern.matches(pattern, version);
+        } catch (PatternSyntaxException e) {
+            return false;
+        }
     }
 
     /**

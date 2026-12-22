@@ -41,37 +41,19 @@ with       = [
 ]
 transitive = true
 
-# ---- native-image: class-initialization policy the framework needs.
-# Reachability metadata cannot express which types may be initialized while the image is built,
-# and the GraalVM metadata repository carries none of it (checked: zero initialize-at entries in
-# the whole 1.1.4 repository). Netty and Micronaut publish some in their own jars'
-# native-image.properties, which native-image reads off the classpath; what remains is what a
-# framework build plugin supplies.
-#
-# Harvested from io.micronaut.gradle:micronaut-graalvm-plugin 5.0.2 rather than derived from
-# failures. `[native] args` still overrides any of it.
+# ---- native-image: what Micronaut's own Gradle and Maven plugins pass for an application's image.
+# The class-initialization policy is not here: Micronaut's jars carry theirs in
+# native-image.properties, and Netty's comes from the GraalVM metadata repository, whose entries
+# replace what Netty's jars carry. The long --initialize-at-run-time=io.netty list of
+# micronaut-graalvm-plugin is for its layered images only. Logback initializes at run time: put in
+# the image heap it drags the parsed logback.xml with it, which native-image refuses.
+# `[native] args` still overrides any of it.
 [[contribute.native-args]]
 when = { native-declared = true }
+# Micronaut reads application.yml, logback.xml and views by name; its build plugins embed them all.
+application-resources = true
 args = [
-  # Netty: whole packages to run time. Anything eagerly initialised here captures allocators,
-  # event loops and resolved addresses into the image heap.
-  "--initialize-at-run-time=io.netty.bootstrap",
-  "--initialize-at-run-time=io.netty.buffer",
-  "--initialize-at-run-time=io.netty.channel",
-  "--initialize-at-run-time=io.netty.handler",
-  "--initialize-at-run-time=io.netty.resolver",
-  "--initialize-at-run-time=io.netty.util",
-  "--initialize-at-run-time=io.netty.channel.unix.Errors",
-  "--initialize-at-run-time=io.netty.channel.unix.IovArray",
-  "--initialize-at-run-time=io.netty.channel.unix.Limits",
-  # Micronaut's generated service-discovery interceptors are the exception: they must exist by
-  # the time the heap is written.
-  "--initialize-at-build-time=io.micronaut.http.server.netty.discovery.$NettyServiceDiscovery$ApplicationEventListener$onStart1$Intercepted$Definition$Exec",
-  "--initialize-at-build-time=io.micronaut.http.server.netty.discovery.$NettyServiceDiscovery$ApplicationEventListener$onStop2$Intercepted$Definition$Exec",
-  # AOT's reactive-types optimizer emits a loader holding this; it has to exist by the time the
-  # image heap is written.
-  "--initialize-at-build-time=io.micronaut.core.async.publisher",
-  # Logback ships no native-image.properties of its own; its context initialises eagerly.
-  "--initialize-at-build-time=ch.qos.logback,org.slf4j",
+  # Netty and Micronaut open shared arenas (java.lang.foreign), which an image supports only when
+  # asked. Micronaut 5 needs Java 25, whose GraalVM has the option.
+  "-H:+SharedArenaSupport",
 ]
-

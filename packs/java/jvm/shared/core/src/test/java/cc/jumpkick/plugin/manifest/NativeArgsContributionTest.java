@@ -11,8 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Class-initialization policy is not reachability metadata. Plugins declare what their
- * framework needs; the user's {@code [native] args} still wins because the engine appends it after.
+ * What a framework's own build plugin passes native-image, its plugin here declares; the user's {@code [native] args} still wins because the engine appends it after.
  */
 class NativeArgsContributionTest {
 
@@ -30,11 +29,9 @@ class NativeArgsContributionTest {
                 enabled = "always"
                 """);
 
-        assertThat(PluginContributions.nativeArgs(build, dir))
-                .contains("--initialize-at-run-time=io.netty.buffer")
-                .contains("--initialize-at-run-time=io.netty.util")
-                .contains("--initialize-at-build-time=ch.qos.logback,org.slf4j")
-                .anyMatch(a -> a.contains("$NettyServiceDiscovery$"));
+        // Logback and Netty initialize at run time: nothing here may name them for the build.
+        assertThat(PluginContributions.nativeArgs(build, dir)).containsExactly("-H:+SharedArenaSupport");
+        assertThat(PluginContributions.nativeApplicationResources(build, dir)).isTrue();
     }
 
     @Test
@@ -49,6 +46,7 @@ class NativeArgsContributionTest {
                 """);
 
         assertThat(PluginContributions.nativeArgs(build, dir)).isEmpty();
+        assertThat(PluginContributions.nativeApplicationResources(build, dir)).isFalse();
     }
 
     @Test
@@ -63,6 +61,7 @@ class NativeArgsContributionTest {
                 """);
 
         assertThat(PluginContributions.nativeArgs(build, dir)).isEmpty();
+        assertThat(PluginContributions.nativeApplicationResources(build, dir)).isFalse();
     }
 
     private static JkBuild parse(Path dir, String toml) throws Exception {

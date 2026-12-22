@@ -265,18 +265,33 @@ final class ShipOps {
         List<Path> cp = new ArrayList<>(x.inputs("jar"));
         cp.addAll(x.inputs("dependency"));
         Files.createDirectories(out.getParent());
-        int exit = NativeImageDriver.run(
-                new NativeImageDriver.Request(
-                        Path.of(J.str(spec, "launcher", "")),
-                        cp,
-                        J.str(spec, "mainClass"),
-                        out,
-                        J.strs(spec, "args"),
-                        false,
-                        out.getParent(),
-                        false),
-                null,
-                line -> x.event("output", J.obj("stream", "stdout", "line", line)));
+        // The application's own jars whose resources the image embeds, by their place on the class path.
+        List<Path> resourceJars = new ArrayList<>();
+        if (spec.get("resourceJars") instanceof List<?> places) {
+            for (Object at : places) resourceJars.add(cp.get(((Number) at).intValue()));
+        }
+        Path config = Files.createTempDirectory(out.getParent(), ".native-config-");
+        int exit;
+        try {
+            List<String> args = new ArrayList<>();
+            List<String> resources = NativeResources.in(resourceJars);
+            if (!resources.isEmpty()) args.addAll(NativeResources.configure(config, resources));
+            args.addAll(J.strs(spec, "args"));
+            exit = NativeImageDriver.run(
+                    new NativeImageDriver.Request(
+                            Path.of(J.str(spec, "launcher", "")),
+                            cp,
+                            J.str(spec, "mainClass"),
+                            out,
+                            args,
+                            false,
+                            out.getParent(),
+                            false),
+                    null,
+                    line -> x.event("output", J.obj("stream", "stdout", "line", line)));
+        } finally {
+            PathUtil.deleteRecursively(config);
+        }
         if (exit != 0) return failed(x, "native-image exited " + exit);
         x.event("label", J.obj("text", "linked " + out.getFileName()));
         return ok();

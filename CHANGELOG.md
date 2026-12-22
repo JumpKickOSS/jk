@@ -292,6 +292,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   the verb with `no main class`, whole or by `-m`; a workspace with no program says so once, naming
   its members. A Spring Boot image starts: it holds the compiled classes, not the boot jar, whose
   classes `java -cp` cannot find.
+- **`jk native` builds Micronaut applications.** Where GraalVM's metadata repository overrides a
+  jar's own native-image settings (Netty's), the jar's are left out, and entries are chosen by its
+  `default-for` ranges, for every project. A Micronaut image embeds the application's own
+  resources (`application.yml`, `logback.xml`) and no longer initializes Logback at build time.
 
 ## 0.73.1
 

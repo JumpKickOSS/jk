@@ -18,6 +18,7 @@ import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.SourcesMode;
+import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.PackagingKeys;
@@ -476,11 +477,14 @@ final class Shipping {
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
         ins.addAll(c.runtimeDeps());
-        // GraalVM's reachability metadata for the runtime packages, ahead of [native] args.
+        // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
+        // [native] args.
         Reachability.Planned reach = Reachability.plan(
-                c, nc == null ? List.of() : nc.args(), J.bool(request, "offline") || Resolutions.offlineByEnv(), diags);
+                c, nativeArgs(m, nc), J.bool(request, "offline") || Resolutions.offlineByEnv(), diags);
         List<String> args = reach.args();
         String main = nc != null && nc.mainClass() != null ? nc.mainClass() : c.mainClass();
+        List<Object> resourceJars =
+                PluginContributions.nativeApplicationResources(b, m.dir()) ? ownJars(c.runtimeDeps()) : J.list();
         out.add(J.obj(
                 "id",
                 prefix + "java:native",
@@ -509,6 +513,8 @@ final class Shipping {
                         main,
                         "args",
                         String.join("\u0000", args),
+                        "resourceJars",
+                        resourceJars.toString(),
                         "metadata",
                         reach.digest(),
                         "graal",
@@ -523,7 +529,40 @@ final class Shipping {
                         Math.max(1, Runtime.getRuntime().availableProcessors() / 2)),
                 "run",
                 worker(J.obj(
-                        "op", "native", "launcher", tool.launcher().toString(), "mainClass", main, "args", args))));
+                        "op",
+                        "native",
+                        "launcher",
+                        tool.launcher().toString(),
+                        "mainClass",
+                        main,
+                        "args",
+                        args,
+                        "resourceJars",
+                        resourceJars))));
+    }
+
+    /**
+     * Where the application's own jars stand on the image's class path: the member's first, then
+     * the siblings among {@code runtimeDeps}, which are the ones another action builds.
+     */
+    static List<Object> ownJars(List<Object> runtimeDeps) {
+        List<Object> out = J.list(0);
+        for (int i = 0; i < runtimeDeps.size(); i++) {
+            if (runtimeDeps.get(i) instanceof Map<?, ?> in && in.get("action") != null) out.add(i + 1);
+        }
+        return out;
+    }
+
+    /**
+     * The arguments {@code m}'s image takes: what its active plugins' frameworks need ({@code
+     * [[contribute.native-args]]}, what the framework's own build plugin passes), then {@code
+     * [java.native] args}, so the manifest's win.
+     */
+    static List<String> nativeArgs(Members.Member m, JkBuild.@Nullable NativeConfig nc) {
+        Plugins.bundled();
+        List<String> args = new ArrayList<>(PluginContributions.nativeArgs(m.build(), m.dir()));
+        if (nc != null) args.addAll(nc.args());
+        return args;
     }
 
     /** The install into this machine's Maven repository: never cached, it writes outside the build. */

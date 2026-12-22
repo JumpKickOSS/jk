@@ -480,7 +480,10 @@ public final class PluginDescriptors {
             String where = displayPath + ".contribute.native-args";
             List<String> args = stringList(t, "args", where);
             for (String arg : args) Interpolation.validate(arg, schemaKeys, where + ".args");
-            nativeArgs.add(new PluginDescriptor.NativeArgs(args, PluginConditions.parse(t, where)));
+            nativeArgs.add(new PluginDescriptor.NativeArgs(
+                    args,
+                    Boolean.TRUE.equals(t.getBoolean("application-resources")),
+                    PluginConditions.parse(t, where)));
         }
         return nativeArgs;
     }

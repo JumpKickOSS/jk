@@ -248,6 +248,18 @@ public final class PluginContributions {
         return out;
     }
 
+    /** Whether an active plugin has the image embed the application's own resources ({@code application-resources}). */
+    public static boolean nativeApplicationResources(JkBuild build, Path moduleDir) {
+        return holding(
+                        build,
+                        moduleDir,
+                        null,
+                        PluginDescriptor.Contributions::nativeArgs,
+                        PluginDescriptor.NativeArgs::when)
+                .stream()
+                .anyMatch(c -> c.entry().applicationResources());
+    }
+
     /**
      * One annotation processor an active plugin appends to the processor path: the closure {@code
      * jk lock} pins for its coordinate, and whether compile-main and compile-test run it.

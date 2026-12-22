@@ -21,8 +21,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,7 +53,7 @@ class ReachabilityMetadataTest {
         f.publish("1.2.3", "com.acme", "widgets", "1", "4.5.6");
 
         List<String> log = new ArrayList<>();
-        List<Path> dirs = ReachabilityMetadata.configDirs(
+        List<ReachabilityMetadata.Config> dirs = ReachabilityMetadata.configs(
                 f.store,
                 f.repos(),
                 pin("1.2.3", f.sha("1.2.3")),
@@ -58,7 +61,7 @@ class ReachabilityMetadataTest {
                 log::add);
 
         // The exact path that goes into -H:ConfigurationFileDirectories.
-        assertThat(dirs).containsExactly(configDir(f, "1.2.3", "1"));
+        assertThat(ReachabilityMetadata.dirs(dirs)).containsExactly(configDir(f, "1.2.3", "1"));
         assertThat(log).anyMatch(l -> l.contains("com.acme:widgets@4.5.6"));
     }
 
@@ -74,8 +77,7 @@ class ReachabilityMetadataTest {
         f.publish("1.2.3", "com.acme", "widgets", "1", "4.5.6");
         Lockfile.NativeMetadata pinned = pin("1.2.3", f.sha("1.2.3"));
 
-        assertThat(ReachabilityMetadata.configDirs(
-                        f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", "4.5.6")), l -> {}))
+        assertThat(configDirs(f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", "4.5.6")), l -> {}))
                 .hasSize(1);
 
         // A nuke: the whole cache root, exactly as CacheCommand.removeCacheRoot leaves it.
@@ -90,8 +92,7 @@ class ReachabilityMetadataTest {
         RepoGroup.clearProcessFetchCache();
 
         List<String> log = new ArrayList<>();
-        assertThat(ReachabilityMetadata.configDirs(
-                        f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", "4.5.6")), log::add))
+        assertThat(configDirs(f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", "4.5.6")), log::add))
                 .containsExactly(configDir(f, "1.2.3", "1"));
         assertThat(log).noneMatch(l -> l.contains("unavailable"));
     }
@@ -103,14 +104,14 @@ class ReachabilityMetadataTest {
         f.publish("1.1.4", "com.acme", "widgets", "old", "4.5.6");
         f.publish("2.0.0", "com.acme", "widgets", "new", "4.5.6");
 
-        assertThat(ReachabilityMetadata.configDirs(
+        assertThat(configDirs(
                         f.store,
                         f.repos(),
                         pin("1.1.4", f.sha("1.1.4")),
                         List.of(artifact("com.acme:widgets", "4.5.6")),
                         l -> {}))
                 .containsExactly(configDir(f, "1.1.4", "old"));
-        assertThat(ReachabilityMetadata.configDirs(
+        assertThat(configDirs(
                         f.store,
                         f.repos(),
                         pin("2.0.0", f.sha("2.0.0")),
@@ -126,8 +127,7 @@ class ReachabilityMetadataTest {
         f.publish("1.2.3", "com.acme", "widgets", "1", "4.5.6");
 
         List<String> log = new ArrayList<>();
-        assertThat(ReachabilityMetadata.configDirs(
-                        f.store, f.repos(), null, List.of(artifact("com.acme:widgets", "4.5.6")), log::add))
+        assertThat(configDirs(f.store, f.repos(), null, List.of(artifact("com.acme:widgets", "4.5.6")), log::add))
                 .isEmpty();
         assertThat(log).anySatisfy(l -> assertThat(l).contains("jk lock"));
         assertThat(f.store.resolve("native")).doesNotExist();
@@ -140,7 +140,7 @@ class ReachabilityMetadataTest {
         f.publish("1.2.3", "com.acme", "widgets", "1", "4.5.6");
 
         List<String> log = new ArrayList<>();
-        assertThat(ReachabilityMetadata.configDirs(
+        assertThat(configDirs(
                         f.store,
                         f.repos(),
                         pin("1.2.3", "0".repeat(64)),
@@ -149,6 +149,42 @@ class ReachabilityMetadataTest {
                 .isEmpty();
         assertThat(log).anySatisfy(l -> assertThat(l).contains("checksum mismatch"));
         assertThat(ReachabilityMetadata.repositoryRoot(f.store, "1.2.3")).doesNotExist();
+    }
+
+    /** GraalVM's order: a tested version, then the entry whose pattern takes the version, then the latest. */
+    @Test
+    void a_default_for_pattern_wins_over_the_latest(@TempDir Path tmp) throws Exception {
+        Fixture f = new Fixture(tmp);
+        f.publishIndex("1.2.3", """
+                [{"latest":true,"metadata-version":"5.0.0","tested-versions":["5.0.0"]},
+                 {"default-for":"4\\\\.1\\\\..*","metadata-version":"4.1.0","tested-versions":["4.1.0"]}]
+                """, List.of("5.0.0", "4.1.0"));
+        Lockfile.NativeMetadata pinned = pin("1.2.3", f.sha("1.2.3"));
+        for (var want :
+                Map.of("4.1.9", "4.1.0", "5.0.0", "5.0.0", "6.0", "5.0.0").entrySet()) {
+            assertThat(configDirs(
+                            f.store, f.repos(), pinned, List.of(artifact("com.acme:widgets", want.getKey())), l -> {}))
+                    .as(want.getKey())
+                    .containsExactly(configDir(f, "1.2.3", want.getValue()));
+        }
+    }
+
+    /** Netty's codecs: the entry holds no files and stands only to leave the jar's own metadata out. */
+    @Test
+    void an_override_is_reported_with_or_without_files(@TempDir Path tmp) throws Exception {
+        Fixture f = new Fixture(tmp);
+        f.publishIndex(
+                "1.2.3",
+                "[{\"latest\":true,\"override\":true,\"metadata-version\":\"4.1\",\"tested-versions\":[\"4.1\"]}]",
+                List.of());
+        List<ReachabilityMetadata.Config> configs = ReachabilityMetadata.configs(
+                f.store,
+                f.repos(),
+                pin("1.2.3", f.sha("1.2.3")),
+                List.of(artifact("com.acme:widgets", "4.2")),
+                l -> {});
+        assertThat(configs).containsExactly(new ReachabilityMetadata.Config("com.acme", "widgets", null, true));
+        assertThat(ReachabilityMetadata.dirs(configs)).isEmpty();
     }
 
     // ---- fixture -------------------------------------------------------------
@@ -179,22 +215,46 @@ class ReachabilityMetadataTest {
             Files.write(target, repositoryZip(group, artifact, metadataVersion, tested));
         }
 
+        /** Install a repository release whose index for {@code com.acme:widgets} is {@code index}. */
+        void publishIndex(String release, String index, List<String> held) throws IOException {
+            Path target = remote.resolve(MavenLayout.artifactPath(ReachabilityMetadata.coordinate(release)));
+            Files.createDirectories(target.getParent());
+            Files.write(target, repositoryZip("com.acme", "widgets", index, held));
+        }
+
         String sha(String release) throws IOException {
             return Hashing.sha256Hex(
                     remote.resolve(MavenLayout.artifactPath(ReachabilityMetadata.coordinate(release))));
         }
     }
 
+    private static List<Path> configDirs(
+            Path store,
+            RepoGroup repos,
+            Lockfile.@Nullable NativeMetadata pin,
+            List<Lockfile.Artifact> artifacts,
+            Consumer<String> log)
+            throws Exception {
+        return ReachabilityMetadata.dirs(ReachabilityMetadata.configs(store, repos, pin, artifacts, log));
+    }
+
     private static byte[] repositoryZip(String group, String artifact, String metadataVersion, String tested)
+            throws IOException {
+        return repositoryZip(
+                group,
+                artifact,
+                "[{\"metadata-version\":\"" + metadataVersion + "\",\"tested-versions\":[\"" + tested + "\"]}]",
+                List.of(metadataVersion));
+    }
+
+    /** A repository of one module: its {@code index.json}, and a directory of metadata for each of {@code held}. */
+    private static byte[] repositoryZip(String group, String artifact, String index, List<String> held)
             throws IOException {
         String base = group + "/" + artifact + "/";
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-            write(
-                    zip,
-                    base + "index.json",
-                    "[{\"metadata-version\":\"" + metadataVersion + "\",\"tested-versions\":[\"" + tested + "\"]}]");
-            write(zip, base + metadataVersion + "/reachability-metadata.json", "{\"reflection\":[]}");
+            write(zip, base + "index.json", index);
+            for (String dir : held) write(zip, base + dir + "/reachability-metadata.json", "{\"reflection\":[]}");
         }
         return bytes.toByteArray();
     }
