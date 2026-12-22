@@ -4,15 +4,23 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
-## Unreleased
+## 0.74.0
+
+**Upgrading from 0.73.1.** Run the installer again (`curl -fsSL https://jumpkick.build/install.sh |
+sh`, or `irm https://jumpkick.build/install.ps1 | iex`), once: a version `jk self update` of 0.73.1
+installs has no signed record, so the background update cannot roll back to it. Or delete `~/.jk`
+first and start clean. From then on jk updates itself. Then commit the `jk-lock.toml` and agent
+files the first build in each project rewrites, and delete `~/.jk/agent-hook` if it is there. The
+action cache starts cold once. A CI that uploaded to a remote cache on `CI` alone, and any Jenkins,
+TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
+
 
 - **A rename says what still spells the old name.** A symbol's rename ends with every place a
   file the graph reads still writes the old name, either case: another declaration, an anchor
   of that name (a SQL column), or text not proven a use of it, eight entries named and the rest
   counted.
 - **`CI=true` alone no longer uploads to a remote cache.** A coding agent's verification build
-  sets it on a laptop; it stays strict and plain and writes nothing by itself, and now uploads
-  nothing either, saying why to agents. Whether a build uploads is decided per build from the
+  sets it on a laptop; it stays strict and plain, and now uploads nothing, saying why to agents. Whether a build uploads is decided per build from the
   asking `jk` command's environment alone; a build jkd starts by itself never uploads. By default
   a build uploads only on a CI jk knows by its runner's own variable and its pull-request signal
   (GitHub Actions, GitLab CI, Buildkite, Travis CI, Bitbucket Pipelines, Drone, AppVeyor, Azure
@@ -225,8 +233,9 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   build warns, naming its first bad line and `jk lock`. On CI (`CI` or any of the usual services'
   variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TF_BUILD`,
   `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID`, …) or with updates off (`JK_AUTO_UPDATE=0` or
-  `[config] auto-update = false`) jk writes no project file by itself, `AGENTS.md`'s section after
-  a build included, and fetches no release; a build runs from any lock this jk reads as it is, a
+  `[config] auto-update = false`) jk brings no project file to a new form by itself,
+  leaves `AGENTS.md`'s section after a build as it is, and fetches no release (a lock whose
+  manifest's own pins moved is still written, there too); a build runs from any lock this jk reads as it is, a
   lock older than that fails naming `jk lock`, and `jk lock`, `jk update` and `jk agents` write as
   always. With updates off and an older wiring each job ends with a notice naming `jk agents`: the
   one case it is run by hand after an update. Every workspace with a `jk.toml` now
@@ -243,7 +252,6 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
   bench (r74b) the old section's lines and the instructions' loop each cost an agent a turn on
   small projects, and the new text cost nothing on 500-file ones. The next build rewrites each
   wired project's section.
-Nothing to delete.
 
 - **A rename's mentions in prose are names, not segments of a longer token** (`jk code rename`,
   MCP `rename`): a mention is the name on its own or qualified (`Inventory.reserve`,
