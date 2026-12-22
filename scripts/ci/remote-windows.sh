@@ -6,8 +6,10 @@
 # tree's tracked files (so testdata and the files a test reads by relative path are where it looks)
 # and of the module cache go.mod needs (the tests that run the go command read it, offline), and
 # jk.exe and e2e.test.exe, which run with JK_E2E_BIN naming the
-# binaries (the harness then builds nothing). It all goes in one directory under the remote user's
-# temp directory, each lane runs in an ssh session of its own (see below), and the directory is
+# binaries (the harness then builds nothing). It all goes in one directory at the root of the system
+# drive, which the remote user alone may read (never under their home: what a test starts looks for
+# its project upwards, and a package.json in a home made the home that project, whose agent files a
+# test then wrote); each lane runs in an ssh session of its own (see below), and the directory is
 # removed at the end, also on
 # failure or interrupt; what the run started and left is stopped by PID first (a process whose
 # executable is inside that directory), never by name.
@@ -235,9 +237,10 @@ tar -cf - -C "$stage" . | "${pack[@]}" >"$work/payload" || {
 }
 echo "remote-windows: built and packed in $(($(date +%s) - start)) s ($(du -m "$work/payload" | cut -f1) MiB)"
 
-# A directory of the run's own under the remote user's temp directory, short (Windows' path limit).
+# A directory of the run's own at the system drive's root, short (Windows' path limit), and with a
+# home's access list: the remote user, the system and the administrators.
 # shellcheck disable=SC2016 # PowerShell's own $variables
-remote=$(rsh '$d = Join-Path $env:TEMP ("jkrw-" + [guid]::NewGuid().ToString("N").Substring(0, 5)); New-Item -ItemType Directory $d | Out-Null; Write-Output $d' | tr -d '\r')
+remote=$(rsh '$d = Join-Path "$env:SystemDrive\" ("jkrw-" + [guid]::NewGuid().ToString("N").Substring(0, 5)); New-Item -ItemType Directory $d -ErrorAction Stop | Out-Null; $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls.exe $d /inheritance:r /grant:r "*${me}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null; if ($LASTEXITCODE -ne 0) { Remove-Item $d; exit 1 }; Write-Output $d' | tr -d '\r')
 case "$remote" in
 [A-Za-z]:\\*) ;;
 *) echo "remote-windows: could not make a directory on $dest (got '$remote')" >&2; remote=""; exit 1 ;;

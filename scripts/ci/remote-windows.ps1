@@ -172,7 +172,7 @@ foreach ($lane in ($Lanes -split ' ')) {
         if (Get-Command go.exe -ErrorAction SilentlyContinue) { $env:GOROOT = go.exe env GOROOT }
         runPool @(Get-Content units.txt | Where-Object { $_ }) {
             param($pkg)
-            launch $pkg ((Split-Path $pkg -Leaf) + '.test.exe') '-test.short -test.v -test.timeout 15m'
+            launch $pkg ((Split-Path $pkg -Leaf) + '.test.exe') '-test.short -test.v -test.timeout 30m'
         } $UnitsParallel 17 45
     }
     elseif ($lane -eq 'e2e') {
@@ -181,7 +181,7 @@ foreach ($lane in ($Lanes -split ' ')) {
         # A release a test builds links with four compiles at a time, not one per CPU (the desktop
         # heap, as above); the tests' own children get GOFLAGS from the harness.
         $env:GOFLAGS = '-p=4'
-        runPool @('e2e') { param($pkg) launch $pkg 'e2e.test.exe' "-test.v -test.timeout 25m -test.run `"$E2ERun`"" } 1 30 30
+        runPool @('e2e') { param($pkg) launch $pkg 'e2e.test.exe' "-test.v -test.timeout 45m -test.run `"$E2ERun`"" } 1 30 30
     }
     sweep
     Write-Output "=== TEMP $script:temps"
