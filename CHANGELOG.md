@@ -25,6 +25,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   Shipping refuses: `jk publish` (`--dry-run` too), an image push and any build of a release tag on a
   CI, and `jk publish` or `jk release` in a git checkout anywhere, fail before they run a step while the
   committed lock is missing or out of date.
+- **No login lookup carries the signing passphrase or the remote-cache token.** `jk deps`, `jk
+  sync`, `jk ide`, `jk export`, `jk new` and `jk import` handed a pack's host `JK_GPG_PASSPHRASE` and
+  `JK_CACHE_REMOTE_TOKEN` from your shell when it looked up a repository's login; builds did not.
 - **A lock is as current in a CRLF checkout as in an LF one.** With Git for Windows' `autocrlf` a
   current committed lock read as out of date wherever the project has a `jk-guards.toml`, and the
   lock `jk lock` wrote there was out of date everywhere else. Line ends no longer count.

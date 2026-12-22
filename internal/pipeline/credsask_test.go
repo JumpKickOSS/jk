@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,29 @@ import (
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/protocol"
 )
+
+// Whoever sent the environment, a job or a request that is none (deps/*, ide/model, project/*), the
+// secrets no pack host may hold are in no creds/lookup, in any case of their names; a repository's
+// login is. The caller's own map keeps them (a publish's signing step), and none sent stays none.
+func TestCredsLookupHoldsNoWithheldSecret(t *testing.T) {
+	var got []map[string]string
+	a := &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+		lookup: func(_ context.Context, _ string, p protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
+			got = append(got, p.Env)
+			return protocol.CredsLookupResult{}, nil
+		}}
+	env := map[string]string{"JK_CACHE_REMOTE_TOKEN": "a", "JK_GPG_PASSPHRASE": "b", "jk_gpg_passphrase": "c", "JK_CACHE_KEY_SEED": "d",
+		"JK_RELEASE_SIGNING_KEY": "e", "JK_REPO_CORP_TOKEN": "f", "PATH": "/bin"}
+	ctx := pack.WithPack(context.Background(), "x")
+	a.ask(pack.WithJobEnv(ctx, env), "corp", "https://nexus.example/a")
+	a.ask(pack.WithJobEnv(ctx, nil), "corp", "https://nexus.example/a")
+	if len(got) != 2 || !maps.Equal(got[0], map[string]string{"JK_REPO_CORP_TOKEN": "f", "PATH": "/bin"}) || got[1] != nil {
+		t.Errorf("creds/lookup was sent the names %v", slices.Collect(maps.Keys(got[0])))
+	}
+	if len(env) != 7 {
+		t.Errorf("the caller's environment lost variables: %d left", len(env))
+	}
+}
 
 // TestCredsAsker covers the pack's half of the credential path: only a request a pack sent is
 // asked about, with the job's environment; an answer (or none) is kept a minute per pack, realm,
