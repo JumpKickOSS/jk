@@ -8,12 +8,10 @@
     e2e/agentbench/bench report [--tier 1] [--md]       # the tables, median [min–max] per task and arm
     e2e/agentbench/bench cells tier1                    # the cells it would run, nothing started
 
-Cells are (system, arm) on a task: the Java-only jk as its `jk agents` wires Claude Code (`java:jk-agents`,
-Java tasks only) and on the Go jk: `vanilla`, `jk-agents`, `lsp` (jdtls or gopls through Claude Code's
-official plugin) and `gortex` (`arms.py` says what each is). Each runs through `run --system <s>
-change-tasks` (the earlier harness, its private homes, its driver), so a row is the earlier harness's row
+Cells are an arm on a task: `vanilla`, `jk-agents`, `lsp` (jdtls or gopls through Claude Code's
+official plugin) and `gortex` (`arms.py` says what each is). Each runs through `run change-tasks` (the earlier harness, its private homes, its driver), so a row is the earlier harness's row
 with this port's fields. A tier runs breadth first: run 1 of every cell, then run 2, so a broken cell shows
-in the first pass. Rows go to $JKD_AGENTBENCH_BASE/results/<series>/<system>/rows.jsonl (series: today's
+in the first pass. Rows go to $JKD_AGENTBENCH_BASE/results/<series>/rows.jsonl (series: today's
 date unless --series). The spend so far is the sum of the rows' `cost_usd` ($JKD_AGENTBENCH_BASE/spend.tsv);
 a run is refused once it passes $JK_AGENTBENCH_SPEND_CAP (default 40 US dollars).
 
@@ -35,11 +33,10 @@ HERE = Path(__file__).resolve().parent
 BASE = Path(os.environ.get("JKD_AGENTBENCH_BASE", "/var/tmp/jkd-agentbench"))
 OLD = Path(os.environ.get("JK_AGENTBENCH_REPO", Path.home() / "src/oss/jk-java")).expanduser()
 
-# (system, arm, label) in the order the tables show them.
-CELLS = [("jkd", "vanilla", "vanilla"), ("jkd", "lsp", "standard LSP"), ("jkd", "gortex", "Gortex"),
-         ("java", "jk-agents", "Java-only jk"), ("jkd", "jk-agents", "Go jk")]
+# (arm, label) in the order the tables show them.
+CELLS = [("vanilla", "vanilla"), ("lsp", "standard LSP"), ("gortex", "Gortex"), ("jk-agents", "jk")]
 # Arms run only when named (--arm): the installs without their hooks.
-EXTRA_CELLS = [("jkd", "gortex-nohooks", "Gortex, no hooks"), ("jkd", "jk-agents-nohook", "Go jk, no hook")]
+EXTRA_CELLS = [("gortex-nohooks", "Gortex, no hooks"), ("jk-agents-nohook", "jk, no hook")]
 # Tier 1's Java tasks from the earlier harness's tasks.toml, run as they are there.
 OLD_TIER1 = ["cl-impact-ispackage"]
 # Corpus repositories this port adds: (name, URL, tag).
@@ -61,18 +58,15 @@ def tier_tasks(tier: int, only: list[str] | None) -> list[str]:
     return [n for n in names if not only or n in only]
 
 
-def cells(tier: int, only_tasks, only_arms) -> list[tuple[str, str, list[str]]]:
-    """(system, arm, tasks) per invocation: the Java-only jk runs the Java tasks only."""
-    meta = tasks()
+def cells(tier: int, only_tasks, only_arms) -> list[tuple[str, list[str]]]:
+    """(arm, tasks) per invocation."""
     out = []
-    for system, arm, _ in CELLS + EXTRA_CELLS:
-        if only_arms and arm not in only_arms and f"{system}:{arm}" not in only_arms:
+    for arm, _ in CELLS + (EXTRA_CELLS if only_arms else []):
+        if only_arms and arm not in only_arms:
             continue
-        if not only_arms and (system, arm, _) in EXTRA_CELLS:
-            continue
-        names = [n for n in tier_tasks(tier, only_tasks) if system == "jkd" or meta[n]["lang"] == "java"]
+        names = tier_tasks(tier, only_tasks)
         if names:
-            out.append((system, arm, names))
+            out.append((arm, names))
     return out
 
 
@@ -100,9 +94,9 @@ def run_tier(ns) -> int:
     out = BASE / "results" / series
     failed = 0
     for run_no in range(ns.first_run, ns.first_run + ns.runs):
-        for system, arm, names in cells(ns.tier, ns.task, ns.arm):
-            cmd = [str(HERE / "run"), "--system", system, "change-tasks", "--arm", arm, "--runs", "1",
-                   "--first-run", str(run_no), "--out", str(out / system)]
+        for arm, names in cells(ns.tier, ns.task, ns.arm):
+            cmd = [str(HERE / "run"), "change-tasks", "--arm", arm, "--runs", "1",
+                   "--first-run", str(run_no), "--out", str(out)]
             for n in names:
                 cmd += ["--task", n]
             for flag in ("driver", "model", "effort", "max_turns", "max_minutes"):
@@ -121,18 +115,17 @@ def rows(series: str | None) -> list[dict]:
     dirs = [root / series] if series else sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
     out = []
     for d in dirs:
-        for f in d.glob("*/rows.jsonl"):
+        for f in d.glob("rows.jsonl"):
             for line in f.read_text().splitlines():
                 try:
                     r = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                r.setdefault("system", f.parent.name)
                 out.append(r)
-    # The newest row of a (system, task, arm, run) cell: a rerun replaces it.
+    # The newest row of a (task, arm, run) cell: a rerun replaces it.
     newest = {}
     for r in out:
-        newest[(r.get("system"), r["task"], r["arm"], r.get("run"))] = r
+        newest[(r["task"], r["arm"], r.get("run"))] = r
     return list(newest.values())
 
 
@@ -152,14 +145,14 @@ def tokens_in(r: dict) -> float | None:
     return (r.get("input_tokens") or 0) + (r.get("cache_read_tokens") or 0) + (r.get("cache_write_tokens") or 0)
 
 
-def label(system: str, arm: str) -> str:
-    return next((lab for s, a, lab in CELLS + EXTRA_CELLS if s == system and a == arm), f"{system}:{arm}")
+def label(arm: str) -> str:
+    return next((lab for a, lab in CELLS + EXTRA_CELLS if a == arm), arm)
 
 
 def report(ns) -> int:
     rs = [r for r in rows(ns.series) if r.get("outcome") != "void" and not str(r.get("finding", "")).startswith("not run")]
     meta = tasks()
-    order = {lab: i for i, (_, _, lab) in enumerate(CELLS + EXTRA_CELLS)}
+    order = {lab: i for i, (_, lab) in enumerate(CELLS + EXTRA_CELLS)}
     head = ("| tier | task | arm | n | success | tokens in | tokens out | turns | wall s | adoption | "
             "hook denials (next call) | cost USD |")
     lines = [head, "|" + "---|" * 12]
@@ -168,7 +161,7 @@ def report(ns) -> int:
         tier = r.get("tier") or meta.get(r["task"], {}).get("tier")
         if ns.tier is not None and tier != ns.tier:
             continue
-        groups.setdefault((tier, r["task"], label(r.get("system", "jkd"), r["arm"])), []).append(r)
+        groups.setdefault((tier, r["task"], label(r["arm"])), []).append(r)
     for (tier, task, lab), g in sorted(groups.items(), key=lambda kv: (kv[0][0] or 0, kv[0][1], order.get(kv[0][2], 99))):
         ok = sum(1 for r in g if r.get("outcome") == "green")
         errors = sum(1 for r in g if r.get("outcome") == "error")
@@ -195,7 +188,7 @@ def report(ns) -> int:
         lines.append("")
         for r in sorted(rs, key=lambda r: (r["task"], r["arm"], r.get("run") or 0)):
             if r.get("outcome") != "green":
-                lines.append(f"- {r['task']} {label(r.get('system', 'jkd'), r['arm'])} #{r.get('run')}: {r.get('outcome')}"
+                lines.append(f"- {r['task']} {label(r['arm'])} #{r.get('run')}: {r.get('outcome')}"
                              f" {r.get('finding') or r.get('agent_finding') or ''} missed={r.get('missed')} "
                              f"extra={r.get('extra')}"[:400])
     print("\n".join(lines))
@@ -213,7 +206,7 @@ def main() -> int:
         p.add_argument("--runs", type=int, default=1)
         p.add_argument("--first-run", type=int, default=1)
         p.add_argument("--task", action="append")
-        p.add_argument("--arm", action="append", help="an arm, or system:arm (java:jk-agents)")
+        p.add_argument("--arm", action="append", help="an arm")
         p.add_argument("--series")
         p.add_argument("--driver")
         p.add_argument("--model")

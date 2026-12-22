@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,9 +14,8 @@ import (
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
-// TestGraphCreation measures how fast each system makes its code graph on jk's tree, the
-// Java-only jk then jkd in one session, the same sequence on each (one copy of the tree per
-// system, private homes):
+// TestGraphCreation measures how fast jkd makes its code graph on jk's tree, in a copy of it and a
+// private home:
 //
 //  1. a cold build -S, then two full rebuilds (-r) while no graph exists: a build's cost before
 //     any graph;
@@ -29,28 +27,17 @@ import (
 //  4. a one-file body edit, then the ABI edit (a public method added), each followed by the
 //     question until it is complete again: the refresh.
 //
-// The old jk builds no graph until it is asked and refreshes it after every successful build; jkd
-// emits its exact facts from every compile (JK_GRAPH_FACTS=0 turns that off: TestJavaFactsCost).
-// Opt-in: JK_E2E_GRAPHCREATE=1 (JK_E2E_GRAPHCREATE_ONLY=old|jkd for one system); run it under
+// jkd emits its exact facts from every compile (JK_GRAPH_FACTS=0 turns that off: TestJavaFactsCost).
+// Opt-in: JK_E2E_GRAPHCREATE=1; run it under
 // flock -o /var/tmp/jkd-selfhost.lock. Rows go to the log (e2e/BENCH.md).
 func TestGraphCreation(t *testing.T) {
 	if os.Getenv("JK_E2E_GRAPHCREATE") != "1" {
 		t.Skip("measurement: set JK_E2E_GRAPHCREATE=1")
 	}
 	src := rtSource(t)
-	only := os.Getenv("JK_E2E_GRAPHCREATE_ONLY")
-	var rows [][]string
-	if only != "jkd" {
-		rows = append(rows, graphCreateOld(t, src))
-	}
-	if only != "old" {
-		rows = append(rows, graphCreateJkd(t, src))
-	}
 	t.Logf("| system | %s |", strings.Join(graphCreateSteps, " | "))
 	t.Logf("|---|%s", strings.Repeat("---|", len(graphCreateSteps)))
-	for _, r := range rows {
-		t.Logf("| %s |", strings.Join(r, " | "))
-	}
+	t.Logf("| %s |", strings.Join(graphCreateJkd(t, src), " | "))
 }
 
 var graphCreateSteps = []string{
@@ -139,45 +126,6 @@ func graphCreateRun(t *testing.T, s graphSys, sample func() func() string) []str
 	return []string{s.name, secs(cold), secs(r1, r2), secs(first), exact, secs(g1, g2), secs(after...), body, abi, mem, load}
 }
 
-func graphCreateOld(t *testing.T, src string) []string {
-	o := newOldJk(t, src)
-	var c *mcpClient
-	s := graphSys{name: "Java-only jk", tree: o.tree,
-		build: func(args ...string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			defer cancel()
-			b, err := o.jk(ctx, append([]string{"-x", "-u"}, args...)...).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("%v\n%s", err, tail(string(b), 20))
-			}
-			return nil
-		},
-		ask: func(tool string, args map[string]any) string {
-			if c == nil {
-				c = startMCP(t, o.jk(context.Background(), "mcp"))
-				c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
-					"clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-				c.notify("notifications/initialized")
-			}
-			text, _ := c.tool(tool, args)
-			return text
-		}}
-	row := graphCreateRun(t, s, func() func() string {
-		smp := newRTSampler(o.root, func(pid, root int, argv []string) string {
-			if pid == root {
-				return "engine"
-			}
-			return javaMain(argv)
-		})
-		return func() string {
-			peak, cpu, _, _ := smp.done()
-			return fmt.Sprintf("%d MiB; %.0f s", peak>>20, cpu.Seconds())
-		}
-	})
-	o.stop()
-	return row
-}
-
 func graphCreateJkd(t *testing.T, src string) []string {
 	e := javaEnvWith(t, func(dir string) javatest.Stores {
 		s, missing := javatest.SeedLock(t, dir, filepath.Join(src, "jk-lock.toml"))
@@ -188,7 +136,6 @@ func graphCreateJkd(t *testing.T, src string) []string {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	var c *mcpClient
 	s := graphSys{name: "jkd", tree: tree,

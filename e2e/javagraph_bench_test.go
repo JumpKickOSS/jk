@@ -68,7 +68,6 @@ func factsCostRun(t *testing.T, src, mode string) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
@@ -407,7 +406,6 @@ func treeHome(t *testing.T, src string) (*env, string) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	return e, tree
 }
@@ -480,7 +478,6 @@ func TestJavaRenameOnTree(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	if p := os.Getenv("JK_E2E_RENAME_PHASES"); p != "" {
 		e.vars = append(e.vars, "JK_PHASES="+p) // where each step's wall goes (internal/phases), jkd's too
 	}
@@ -545,7 +542,7 @@ func TestJavaRenameOnTree(t *testing.T) {
 			}
 		}
 	}
-	// Whether the tree still compiles after both, as the Java-only jk's run checks it.
+	// Whether the tree still compiles after both.
 	after := time.Now()
 	r := e.jk(tree, "-O", "jsonl", "build", "-S")
 	t.Logf("build -S after both renames: %v, exit %d", time.Since(after).Round(100*time.Millisecond), r.code)

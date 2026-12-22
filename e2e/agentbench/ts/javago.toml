@@ -6,9 +6,8 @@
 # tsbench adds its TAIL.
 #
 #   project  `goledger` (fixtures/goledger), `pflag` (spf13/pflag v1.1.0), `smoke-java`
-#            (fixtures/smoke-java: the earlier smoke fixture, its jk.toml put in this jk's format by
-#            jktree-form), `commons-lang` (the earlier corpus at 155db038d, upstream's pom.xml and the
-#            corpus's jk.toml in this jk's format)
+#            (fixtures/smoke-java: the earlier smoke fixture), `commons-lang` (the earlier corpus at 155db038d,
+#            upstream's pom.xml and manifests/commons-lang's jk.toml)
 #   kind     question (ANSWER.txt, F1 >= 0.9), change (hidden files compile and tests pass),
 #            edit-ask (both)
 #   lang     go or java: the answer's key and the question's format paragraph

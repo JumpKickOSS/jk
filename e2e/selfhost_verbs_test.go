@@ -35,7 +35,6 @@ func TestSelfHostVerbs(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	if r := e.jk(tree, "build", "-S"); r.code != 0 {
 		t.Fatalf("build -S: %s", r)

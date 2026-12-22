@@ -487,7 +487,6 @@ func lazySetup(t *testing.T, work, name string) (e *env, tree string, build []st
 		})
 		tree = filepath.Join(t.TempDir(), "jk")
 		copySource(t, src, tree)
-		jkdForm(t, tree)
 		lockTree(t, e, tree)
 		build = []string{"-O", "jsonl", "build", "-S"}
 	case "guava":

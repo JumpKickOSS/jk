@@ -2,24 +2,20 @@
 
 package e2e
 
-// PROTOTYPE, measurement only (docs/design/runtime-hosts.md). Not part of any check list: both
-// tests skip unless JK_E2E_RTBENCH names them. They run the same sequence on jk's Java tree
-// through jkd and through the installed Java jk (its own private engine), and sample both process
-// trees the same way: cold build, warm no-op, a body edit and an ABI edit in shared/host, the
-// whole test suite, a format check (the Java jk only: jkd has no format lane), then the resident
+// PROTOTYPE, measurement only (docs/design/runtime-hosts.md). Not part of any check list: the
+// test skips unless JK_E2E_RTBENCH names it. It runs one sequence on jk's Java tree through jkd
+// and samples the process tree: cold build, warm no-op, a body edit and an ABI edit in shared/host,
+// the whole test suite, a format check, then the resident
 // memory one and fifteen minutes after the last command, and a no-op and a body edit after that
 // idle (what an idle-out costs the next command).
 //
 //	JK_E2E_RTBENCH=jkd JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test -tags bench ./e2e -run TestRuntimeHostsJkd -v -timeout 2h
-//	JK_E2E_RTBENCH=old JK_E2E_SELFHOST=1 go test -tags bench ./e2e -run TestRuntimeHostsOldJk -v -timeout 2h
 //
-// JK_E2E_RTBENCH_OUT=<dir> keeps each command's output and a summary there. Each test takes
+// JK_E2E_RTBENCH_OUT=<dir> keeps each command's output and a summary there. The test takes
 // /var/tmp/jkd-selfhost.lock itself (close-on-exec, so no daemon inherits it) for its commands
 // and lets it go for the idle wait.
 
 import (
-	"bufio"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -484,9 +480,7 @@ func rtLock(t *testing.T) func() {
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); _ = f.Close() }
 }
 
-// rtSource is the tree both tests build, so the two compare like with like: JK_E2E_SELFHOST, or
-// this repository's packs/java/jvm. The old jk is the frozen Java-only product
-// (~/src/oss/jk-java), as installed in ~/.jk; its home is copied, never written.
+// rtSource is the tree the benches build: JK_E2E_SELFHOST, or this repository's packs/java/jvm.
 func rtSource(t *testing.T) string {
 	src := selfHostTree(t, os.Getenv("JK_E2E_SELFHOST"))
 	if _, err := os.Stat(filepath.Join(src, "jk-lock.toml")); err != nil {
@@ -758,8 +752,8 @@ func traceMark(what string) {
 	fmt.Fprintf(f, "# %d %s\n", time.Now().UnixMilli(), what)
 }
 
-// rtFormatTools puts the formatters' jars in jkd's own store, confirmed, as the Java-only jk's
-// store holds its own from earlier runs: one format --check over a small Java and Kotlin fixture
+// rtFormatTools puts the formatters' jars in jkd's own store, confirmed, as a
+// used home holds them: one format --check over a small Java and Kotlin fixture
 // (the tree's styles, so the same jars), then the daemon and its hosts stopped, so the measured
 // sequence still starts cold. Seeded only into the Maven repository, a jar is a copy jk never
 // verified, and the first format of the tree read one checksum per file from Central (94 serial
@@ -790,8 +784,7 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		if len(missing) > 0 && os.Getenv("JK_E2E_NETWORK") != "1" {
 			t.Skipf("%d packages the tree's lock names are not on this machine; set JK_E2E_NETWORK=1", len(missing))
 		}
-		// The formatters' jars, as the Java-only jk's store holds its own: the first format
-		// --check then measures formatting, not a download (what is on no store here is fetched).
+		// The formatters' jars: the first format --check then measures formatting, not a download (what is on no store here is fetched).
 		if m := javatest.SeedPackages(t, s, javatest.FormatterPackages); len(m) > 0 {
 			t.Logf("formatter packages on no store here (the first format fetches them): %v", m)
 		}
@@ -804,7 +797,6 @@ func TestRuntimeHostsJkd(t *testing.T) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	rtGitInit(t, tree, e.vars)
 	out := newRTOut(t, "jkd")
@@ -883,176 +875,6 @@ func TestRuntimeHostsJkd(t *testing.T) {
 	rtSequence(t, out, tree, root, classify, run, build, []string{"-O", "jsonl", "test"}, []string{"-O", "jsonl", "format", "--check"},
 		[]string{"-O", "jsonl", "guard"})
 	stopAndWait(t, e)
-}
-
-func TestRuntimeHostsOldJk(t *testing.T) {
-	if os.Getenv("JK_E2E_RTBENCH") != "old" {
-		t.Skip("prototype measurement: set JK_E2E_RTBENCH=old")
-	}
-	src := rtSource(t)
-	u, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip(err)
-	}
-	owner := filepath.Join(u, ".jk")
-	if _, err := os.Stat(filepath.Join(owner, "bin", "jk")); err != nil {
-		t.Skip("no installed Java jk")
-	}
-	// A private home: the client and engine jars copied, the store, Maven repository and JDKs as
-	// reflinked copies (nothing the owner's processes read is written), no action cache, no state.
-	base := shortTempDir(t)
-	h := filepath.Join(base, "jkhome")
-	if err := os.MkdirAll(h, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	cp := func(from, to string) {
-		if b, err := exec.Command("cp", "-a", "--reflink=auto", from, to).CombinedOutput(); err != nil {
-			t.Fatalf("cp %s: %v\n%s", from, err, b)
-		}
-	}
-	cp(filepath.Join(owner, "bin"), filepath.Join(h, "bin"))
-	cp(filepath.Join(owner, "lib"), filepath.Join(h, "lib"))
-	cp(filepath.Join(owner, "store"), filepath.Join(h, "store"))
-	cp(filepath.Join(u, ".m2"), filepath.Join(base, "m2"))
-	if err := os.MkdirAll(filepath.Join(base, "jdks"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	jdks, _ := filepath.Glob(filepath.Join(u, ".jdks", "temurin-*"))
-	for _, j := range jdks {
-		if fi, err := os.Lstat(j); err != nil || !fi.IsDir() || javatest.JDKMajor(j) == 0 {
-			continue // the version links point into the owner's ~/.jdks
-		}
-		cp(j, filepath.Join(base, "jdks", filepath.Base(j)))
-	}
-	user := filepath.Join(base, "user")
-	port := 18944 + os.Getpid()%1000
-	vars := []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1", "TMPDIR=" + os.TempDir(),
-		"JK_HOME=" + h, "JK_STORE_DIR=" + filepath.Join(h, "store"), "JK_M2_LOCAL=" + filepath.Join(base, "m2"),
-		"JK_JDKS_DIR=" + filepath.Join(base, "jdks"), "JK_HTTP_PORT=" + strconv.Itoa(port),
-		"JK_SELF_UPDATE=0", "JK_NONINTERACTIVE=1"}
-	vars = append(vars, privateUserEnv(t, user)...)
-	if err := javatest.Check(vars); err != nil {
-		t.Fatal(err)
-	}
-	for _, kv := range vars {
-		if strings.Contains(kv, owner) || strings.Contains(kv, filepath.Join(u, ".m2")) {
-			t.Fatalf("would hand the owner's home to the Java jk: %s", kv)
-		}
-	}
-
-	// The JDK copies come out read-only, as jk installs them: make them removable again.
-	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", base).Run() })
-	tree := filepath.Join(base, "jk")
-	copySource(t, src, tree)
-	// The same work as jkd's: no GraalVM native image of the CLI (jkd builds none; it took
-	// minutes and 4 GiB) and no IntelliJ plugin (jkd plans no actions for it). The tree since the
-	// cutover (packs/java/jvm) asks for neither: an edit with nothing to change is logged, not fatal.
-	for _, ed := range []struct{ file, from, to string }{
-		{"clients/cli/jk.toml", "enabled = \"always\"", "enabled = true"},
-		{"jk.toml", "  \"clients/intellij\",\n", ""},
-	} {
-		p := filepath.Join(tree, ed.file)
-		b, err := os.ReadFile(p)
-		if err != nil || !strings.Contains(string(b), ed.from) {
-			t.Logf("%s holds no %q (%v): nothing to change", ed.file, ed.from, err)
-			continue
-		}
-		write(t, p, strings.Replace(string(b), ed.from, ed.to, 1))
-	}
-	rtGitInit(t, tree, vars)
-
-	engineDir := filepath.Join(h, "state", "engine")
-	root := func() int {
-		m, _ := filepath.Glob(filepath.Join(engineDir, "*.gen*.pid"))
-		for _, f := range m {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				continue
-			}
-			pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-			// Only an engine of this home: its command line names it.
-			if cmd, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil && strings.Contains(string(cmd), h) {
-				return pid
-			}
-		}
-		return 0
-	}
-	stopEngine := func() {
-		pid := root()
-		if pid <= 0 {
-			return
-		}
-		c := exec.Command(filepath.Join(h, "bin", "jk"), "engine", "stop", "--now")
-		c.Dir, c.Env = tree, vars
-		_ = c.Run()
-		for i := 0; i < 300 && root() == pid; i++ {
-			time.Sleep(100 * time.Millisecond)
-		}
-		if root() == pid {
-			t.Logf("private engine %d still up after stop; killing it", pid)
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
-	}
-	t.Cleanup(stopEngine)
-	out := newRTOut(t, "oldjk")
-	classify := func(pid, root int, argv []string) string {
-		if pid == root {
-			return "engine"
-		}
-		return javaMain(argv)
-	}
-	run := func(name string, args ...string) (bool, time.Duration, string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
-		defer cancel()
-		c := exec.CommandContext(ctx, filepath.Join(h, "bin", "jk"), args...)
-		c.Dir, c.Env = tree, vars
-		var buf strings.Builder
-		c.Stdout, c.Stderr = &buf, &buf
-		t0 := time.Now()
-		err := c.Run()
-		wall := time.Since(t0)
-		code := 0
-		if ee, ok := err.(*exec.ExitError); ok {
-			code = ee.ExitCode()
-		} else if err != nil {
-			t.Fatalf("jk %v: %v", args, err)
-		}
-		o := buf.String()
-		if b, err := os.ReadFile(filepath.Join(tree, "target", "jk-profile.json")); err == nil {
-			out.keep(name+".profile.json", string(b)) // the Java jk's build timeline
-		}
-		if cmd, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", root())); err == nil && name == "cold build" {
-			out.logf(t, "engine: %s", strings.ReplaceAll(string(cmd), "\x00", " "))
-		}
-		last := ""
-		sc := bufio.NewScanner(strings.NewReader(o))
-		for sc.Scan() {
-			if l := strings.TrimSpace(sc.Text()); l != "" {
-				last = l
-			}
-		}
-		out.logf(t, "%s: exit %d; %s", name, code, last)
-		switch name {
-		case "whole test suite":
-			return code == 0 || code == 1, wall, o
-		case "format check", "guard", "guard again":
-			return true, wall, o
-		}
-		return code == 0, wall, o
-	}
-	build := []string{"-x", "-u", "build", "-S"}
-	if os.Getenv("JK_RTB_OLD_JSONL") == "1" {
-		build = []string{"-x", "-u", "-v", "-O", "jsonl", "build", "-S"}
-	}
-	rtSequence(t, out, tree, root, classify, run, build,
-		[]string{"-x", "-u", "test", "--continue", "-b"}, []string{"-x", "-u", "format", "--check"}, []string{"-x", "-u", "guard", "--continue"})
-	logs, _ := filepath.Glob(filepath.Join(engineDir, "*.log"))
-	for _, l := range logs {
-		if b, err := os.ReadFile(l); err == nil {
-			out.keep("engine-"+filepath.Base(l), string(b))
-		}
-	}
-	stopEngine()
 }
 
 // rtGitInit makes the copy a git repository of its own, as a checkout is: jk's tests run git in
@@ -1195,7 +1017,6 @@ func TestRuntimeHostsGC(t *testing.T) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	rtGitInit(t, tree, e.vars)
 	out := newRTOut(t, "gc-"+cell)

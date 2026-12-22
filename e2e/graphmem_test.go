@@ -18,7 +18,7 @@ import (
 //
 //	JK_E2E_GRAPHMEM=repo|<jk checkout>|dir:<project> [JK_E2E_GRAPHMEM_QUERY=<name>] [JK_E2E_GRAPHMEM_EDIT=<rel path>] go test -tags bench ./e2e -run TestBenchGraphMemory -v -timeout 30m
 //
-// A jk checkout is copied and its manifests rewritten to jkd's format, as TestSelfHostJavaTree does.
+// A jk checkout is copied, as TestSelfHostJavaTree does.
 // Any other project (dir:, a TypeScript one for its anchors) is copied as it is, without .git,
 // target and node_modules; it needs JK_E2E_GRAPHMEM_QUERY and JK_E2E_GRAPHMEM_EDIT.
 func TestBenchGraphMemory(t *testing.T) {
@@ -39,7 +39,6 @@ func TestBenchGraphMemory(t *testing.T) {
 	} else {
 		dir = filepath.Join(t.TempDir(), "jk")
 		copySource(t, which, dir)
-		jkdForm(t, dir)
 		q, edit = "Hashing", "shared/host/src/test/java/cc/jumpkick/config/EnvValuesTest.java"
 		// Its manifests have [java] tables: the Java pack must be loaded (offline; its exact tier
 		// may say it cannot resolve the tree's dependencies, which the syntactic figures ignore).

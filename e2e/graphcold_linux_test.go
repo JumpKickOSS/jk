@@ -28,7 +28,6 @@ func TestBenchGraphCold(t *testing.T) {
 	e := newEnv(t)
 	dir := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, dir)
-	jkdForm(t, dir)
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)

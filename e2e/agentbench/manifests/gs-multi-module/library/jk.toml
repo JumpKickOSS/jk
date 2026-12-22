@@ -1,0 +1,25 @@
+name     = "library"
+version  = "0.0.1-SNAPSHOT"
+description = "Demo project for Spring Boot"
+
+[java]
+group    = "com.example"
+version  = 17
+
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+
+[java.resources]
+delimiters = ["@"]
+
+[java.javac]
+args = ["-parameters"]
+
+[java.platform-dependencies]
+spring-boot-starter-parent = "org.springframework.boot:spring-boot-starter-parent:3.5.11"
+
+[java.dependencies]
+spring-boot = "org.springframework.boot:spring-boot"
+
+[java.test-dependencies]
+spring-boot-starter-test = "managed"

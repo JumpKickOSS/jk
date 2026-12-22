@@ -82,8 +82,7 @@ func TestRole(t *testing.T) {
 		{[]string{"/x/jk", "build"}, "jk"},
 		{[]string{"/j/bin/java", "-Xmx512m", "-cp", "a/*", "cc.jumpkick.pack.PackHostMain"}, "jk-java (pack host)"},
 		{[]string{"/j/bin/java", "-cp", "a/*", "cc.jumpkick.pack.PackWorkerMain", "javac"}, "worker javac"},
-		{[]string{"/j/bin/java", "-cp", "e.jar", "cc.jumpkick.engine.EngineMain"}, "engine"},
-		{[]string{"/j/bin/java", "-cp", "p.jar", "cc.jumpkick.plugin.PluginMain", "--pull"}, "compiler (pull)"},
+		{[]string{"/j/bin/java", "-cp", "p.jar", "cc.jumpkick.plugin.process.PluginMain", "--pull", "--worker=1"}, "test JVM (pull)"},
 		{[]string{"/j/bin/java", "-jar", "/a/b/tool.jar"}, "java -jar tool.jar"},
 		{[]string{"/j/bin/java", "-Xmx1g", "org.junit.platform.console.ConsoleLauncher"}, "ConsoleLauncher"},
 	} {

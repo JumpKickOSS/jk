@@ -147,6 +147,17 @@ func selfHostTree(t *testing.T, src string) string {
 	return filepath.Join(root, "packs", "java", "jvm")
 }
 
+// lockTree runs this jk's `jk lock` over the copy of a Java tree at tree in e's private home and
+// stores, or fails the test saying why: a tree the released jk locked is in that jk's form.
+func lockTree(t testing.TB, e *env, tree string) {
+	t.Helper()
+	r := e.jk(tree, "lock")
+	if r.code != 0 {
+		t.Fatalf("jk lock of %s: %s", tree, r)
+	}
+	t.Logf("jk lock of the copy: %v", r.wall)
+}
+
 // env is one test's world: a jk home, a Go build cache, and the environment every process gets.
 type env struct {
 	t    *testing.T

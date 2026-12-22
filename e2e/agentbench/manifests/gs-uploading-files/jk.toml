@@ -1,0 +1,31 @@
+name     = "uploading-files-complete"
+version  = "0.0.1-SNAPSHOT"
+
+[java]
+group    = "com.example"
+version  = 17
+
+[java.spring-boot]
+version = "4.0.8"
+
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+
+[java.resources]
+filtered = ["src/main/resources"]
+delimiters = ["@"]
+
+[java.javac]
+args = ["-parameters"]
+
+[java.platform-dependencies]
+spring-boot-starter-parent = "org.springframework.boot:spring-boot-starter-parent:4.0.8"
+
+[java.dependencies]
+spring-boot-starter-thymeleaf = "managed"
+spring-boot-starter-webmvc = "managed"
+
+[java.test-dependencies]
+spring-boot-starter-restclient = "managed"
+spring-boot-starter-test = "managed"
+spring-boot-starter-webmvc-test = "managed"

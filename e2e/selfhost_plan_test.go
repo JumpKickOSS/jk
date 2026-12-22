@@ -73,7 +73,6 @@ func TestSelfHostPlanCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	r := e.jk(tree, "-O", "jsonl", "build", "-S")
 	if r.code != 0 {

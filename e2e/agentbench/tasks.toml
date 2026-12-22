@@ -1,8 +1,7 @@
 # The agent bench's tasks on the Go jk (e2e/agentbench/bench), beside the earlier harness's own
 # (its bench/agent-loop/tasks.toml, which this port reads and never writes). The fields are the earlier
 # harness's (its tasks.toml header), plus:
-#   fixture  a directory to materialise instead of a corpus repository: `fixtures/<name>` here, or
-#            `@old/<path>` under the earlier repository (its smoke fixture)
+#   fixture  a directory to materialise instead of a corpus repository: `fixtures/<name>` here
 #   corpus   true: `repo` is a corpus repository with no jk.toml (a Go module), copied as tracked
 #   lang     "go": the answer is graded as `Type.Method` / `pkg.Func`, and the question prompt is Go's
 #   tier     0 or 1: which list `bench` runs it in
@@ -15,7 +14,7 @@
 tier = 0
 kind = "question"
 repo = "smoke"
-fixture = "@old/bench/agent-loop/smoke/fixture"
+fixture = "fixtures/smoke-java"
 prompt = "Which methods call `Ledger.post(Entry)`? Count calls from Ledger's own methods too."
 answer = ["Billing.charge", "Refunds.refund", "Ledger.transfer"]
 
@@ -23,7 +22,7 @@ answer = ["Billing.charge", "Refunds.refund", "Ledger.transfer"]
 tier = 0
 kind = "rename"
 repo = "smoke"
-fixture = "@old/bench/agent-loop/smoke/fixture"
+fixture = "fixtures/smoke-java"
 prompt = "Rename the method `Ledger.post(Entry)` to `record`, keeping its behaviour, and update every caller. `Journal.post` is a different method and stays as it is."
 test = ["jk", "-u", "-x", "-a", "build", "-S"]
 
@@ -131,6 +130,6 @@ test = ["jk", "-u", "-x", "-a", "build", "-S"]
 tier = 1
 kind = "rename"
 repo = "smoke"
-fixture = "@old/bench/agent-loop/smoke/fixture"
+fixture = "fixtures/smoke-java"
 prompt = "Rename the field `Account.owner` to `holder`, with its getter and setter, and every use of them, including the template that shows it. The database column stays `owner`."
 test = ["sh", "-c", "jk -u -x -a build -S && { test ! -f smoke-check.sh || sh smoke-check.sh; }"]

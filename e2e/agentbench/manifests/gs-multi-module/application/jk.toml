@@ -1,0 +1,31 @@
+name     = "application"
+version  = "0.0.1-SNAPSHOT"
+description = "Demo project for Spring Boot"
+
+[java]
+group    = "com.example"
+version  = 17
+
+[java.spring-boot]
+version = "3.5.11"
+
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+
+[java.resources]
+filtered = ["src/main/resources"]
+delimiters = ["@"]
+
+[java.javac]
+args = ["-parameters"]
+
+[java.platform-dependencies]
+spring-boot-starter-parent = "org.springframework.boot:spring-boot-starter-parent:3.5.11"
+
+[java.dependencies]
+library.workspace = true
+spring-boot-starter-actuator = "managed"
+spring-boot-starter-web = "managed"
+
+[java.test-dependencies]
+spring-boot-starter-test = "managed"

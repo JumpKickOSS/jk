@@ -31,24 +31,21 @@ import (
 // seeded): the Go jk imports it (a Maven or Gradle build; a Go module needs nothing), builds it
 // without tests, tests it, answers one `jk code usages` question on a well-known symbol and runs
 // `jk guard`; then, opted in, the project's own tool (Maven, the Gradle wrapper, go) builds and
-// tests it, and the Java-only jk 0.60.0 (the release packs/java/build-home.sh pins) imports, builds
-// and tests it. Each step's exit, wall, the peak resident memory of every process the step's
+// tests it. Each step's exit, wall, the peak resident memory of every process the step's
 // system started (summed, sampled every 250 ms; Linux only) and test counts go to
 // <work>/results/<project>.json and a table row in the log.
 //
 //	JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1 go test -tags bench ./e2e -count=1 -timeout 0 -v \
 //	    -run 'TestRealProjects$'            (or 'TestRealProjects/commons-text$')
 //	JK_E2E_SCOREBOARD_REF=1   also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
-//	JK_E2E_SCOREBOARD_OLD=1   also the Java-only jk 0.60.0 (Maven and Gradle projects)
 //	JK_E2E_SCOREBOARD_M2_SETTINGS=<file> a Maven settings.xml put in the Go jk's private home (a mirror, say)
 //	JK_E2E_SCOREBOARD_REF_MIRROR=0 the project's own tool asks Maven Central itself; by default Maven gets
 //	                          a private settings.xml (-s) whose mirror of central is Google's copy of it, and
 //	                          the Gradle wrapper an init script (in its private Gradle home) that sends the
 //	                          repositories at Central's URLs there, so reference timings do not depend on
-//	                          Central's rate limit; the Java-only jk keeps its own behaviour (it asks the
-//	                          mirror first for release files and once Central refuses)
+//	                          Central's rate limit
 //	JK_E2E_SCOREBOARD_JK=0    leave the Go jk out (a reference-only run)
-//	JK_E2E_SCOREBOARD_RETEST=1 both jks test a second time (--rerun, same home): step "retest"
+//	JK_E2E_SCOREBOARD_RETEST=1 the Go jk tests a second time (--rerun, same home): step "retest"
 //	JK_E2E_SCOREBOARD_REPLAY=1 the Go jk tests once more as asked (same home and tree): step "replay"
 //	JK_E2E_SCOREBOARD_SECOND=1 the second run, Go rows, the Go jk and the reference alike: steps
 //	                          "build2" (nothing changed), "test2" and "test3" (again: a suite that writes
@@ -63,14 +60,13 @@ import (
 //	JK_E2E_JDKS=<dir>         where the reference tools' JDKs are found (default ~/.jdks)
 //	JK_E2E_SCOREBOARD_UNTIL=build every system stops after its build step (no test, usages or guard):
 //	                          alternating build-only runs of two jk trees on one machine
-//	JK_E2E_SCOREBOARD_WARM=1  both jks start their timed steps from a home whose stores already hold
+//	JK_E2E_SCOREBOARD_WARM=1  the Go jk starts its timed steps from a home whose stores already hold
 //	                          the project's dependencies: an untimed `import` and `build -S` in another
-//	                          copy first, then the daemon (engine) stopped and the action records
-//	                          removed, so neither side's timed import or build measures a cold
-//	                          download the other's does not (the stores keep what was fetched)
+//	                          copy first, then the daemon stopped and the action records removed, so
+//	                          its timed import and build measure no download (the stores keep what
+//	                          was fetched)
 //	JK_E2E_SCOREBOARD_JK_IMPORT=<file> the build file the Go jk's timed `jk import` reads (by default the
-//	                          project's jkImport, else none: spock-example's pom.xml, where the Java-only
-//	                          jk is given its Gradle settings file)
+//	                          project's jkImport, else none: spock-example's pom.xml)
 //	JK_E2E_SCOREBOARD_TRACE=1 also every sample's processes, per step, to <work>/logs/<project>/<system>-<step>.trace:
 //	                          "<ms> <pid> <ppid> <rss KiB> <comm> <cpu ms>" lines, a "# <ms> <pid> <cmdline>" line on a
 //	                          process's first sample (the process tree over time: what is alive at the peak)
@@ -122,7 +118,7 @@ type realProject struct {
 	// holding Maven's and Gradle's build files and both wrappers, where the Go jk imported the POM.
 	jkImport string
 	// main is the program's class, declared ([java.application] main) when the build refuses to
-	// package without one: the Java-only jk found it by scanning the classes, the pack does not.
+	// package without one.
 	main string
 	// limit bounds one command (30 minutes when zero).
 	limit time.Duration
@@ -187,8 +183,6 @@ type sbStep struct {
 	Note     string   `json:"note,omitempty"`
 	// TestJDKs are the runtimes the plan said ran the tests ("tests run on <identity>: <members>").
 	TestJDKs []string `json:"testJdks,omitempty"`
-	// Verdict is the Java-only jk's usages answer judged by sbGraphVerdict (step "usages").
-	Verdict string `json:"verdict,omitempty"`
 	// Network is the Go jk's registry traffic for the step, by host (its job outcome's network):
 	// requests, HTTP 429s, requests not sent while a host cooled down, and time waited.
 	Network []protocol.HostTraffic `json:"network,omitempty"`
@@ -209,7 +203,7 @@ type sbGraph struct {
 	Note      string         `json:"note,omitempty"`
 	// Why is the answer's completeness line: what it lacks, by file and member.
 	Why string `json:"why,omitempty"`
-	// Verdict is sbGraphVerdict's judgment of the answer, the rule both jks are judged by.
+	// Verdict is sbGraphVerdict's judgment of the answer, a complete answer or not, and why.
 	Verdict string  `json:"verdict,omitempty"`
 	Error   string  `json:"error,omitempty"`
 	WallS   float64 `json:"wallS"`
@@ -258,7 +252,6 @@ type sbResult struct {
 	Graph   *sbGraph           `json:"graph,omitempty"`
 	RefTool map[string]*sbStep `json:"reference,omitempty"`
 	RefJDK  string             `json:"referenceJdk,omitempty"`
-	Old     map[string]*sbStep `json:"javaOnlyJk,omitempty"`
 }
 
 func scoreProject(t *testing.T, work string, p realProject) {
@@ -282,7 +275,7 @@ func scoreProject(t *testing.T, work string, p realProject) {
 		// A run of one system keeps the others' last results.
 		var old sbResult
 		if json.Unmarshal(b, &old) == nil {
-			res.JK, res.Graph, res.RefTool, res.Old = old.JK, old.Graph, old.RefTool, old.Old
+			res.JK, res.Graph, res.RefTool = old.JK, old.Graph, old.RefTool
 		}
 	}
 	save := func() {
@@ -311,12 +304,6 @@ func scoreProject(t *testing.T, work string, p realProject) {
 		}
 		res.RefJDK = filepath.Base(jdk)
 		scoreReference(t, work, src, logs, p, limit, res.RefTool)
-		save()
-	}
-	if os.Getenv("JK_E2E_SCOREBOARD_OLD") == "1" && p.tool != "go" {
-		res.Old = map[string]*sbStep{}
-		clearLogs("old")
-		scoreOldJK(t, work, src, logs, p, limit, res.Old)
 		save()
 	}
 	t.Log(sbRow(res))
@@ -424,7 +411,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 		}
 	}
 	// jkd (and its pack host, still indexing for an answer that was not complete) stops with this
-	// system's turn: it would otherwise take the cores of the reference and Java-only jk runs.
+	// system's turn: it would otherwise take the cores of the reference runs.
 	defer func() { e.stopDaemon(); killMarked(markers) }()
 	step := func(name string, args ...string) (*sbStep, result) {
 		load := load1()
@@ -451,7 +438,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	if sbWarm() && p.tool != "go" {
 		// The stores warmed in another copy, untimed; the timed steps start with no daemon and no
-		// action records, as the Java-only jk's do.
+		// action records.
 		warm := sbCopy(t, src, t.TempDir())
 		r := e.jk(warm, importArgs...)
 		_ = os.WriteFile(filepath.Join(logs, "jk-warm-import.log"), []byte(r.String()), 0o644)
@@ -490,8 +477,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	}
 	if !st.OK && lintFailed(r.stdout) && res.JK["build-as-imported"] == nil {
 		// [java.lint] (the POM's Checkstyle, SpotBugs or PMD) failed the build where Maven runs
-		// them only at verify, or not at all: recorded, then built without it, as the Java-only
-		// jk's row is.
+		// them only at verify, or not at all: recorded, then built without it.
 		n := dropTable(t, dir, "java.lint")
 		res.JK["build-as-imported"] = st
 		st, r = step("build", buildArgs...)
@@ -788,29 +774,6 @@ func setTestJDK(t *testing.T, dir, jdk string) int {
 	return n
 }
 
-// setJavadocLenient turns every top-level javadoc = "strict" under dir (the Java-only jk's
-// manifests) into "lenient"; the files changed.
-func setJavadocLenient(t *testing.T, dir string) int {
-	t.Helper()
-	re := regexp.MustCompile(`(?m)^javadoc(\s*)=(\s*)"strict"`)
-	n := 0
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Name() != "jk.toml" {
-			return nil
-		}
-		b, err := os.ReadFile(p)
-		if err != nil || !re.Match(b) {
-			return nil
-		}
-		n++
-		if err := os.WriteFile(p, re.ReplaceAll(b, []byte(`javadoc$1=$2"lenient"`)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return nil
-	})
-	return n
-}
-
 // jkCasesFile is jkCases and testRuntimes over a file of events, read line by line.
 func jkCasesFile(path string) (passed, failed, skipped int, jdks []string) {
 	f, err := os.Open(path)
@@ -1036,7 +999,7 @@ func scoreReference(t *testing.T, work, src, logs string, p realProject, limit t
 	}
 }
 
-// sbBaseEnv is a private environment for a reference or Java-only jk run under root: PATH with
+// sbBaseEnv is a private environment for a reference run under root: PATH with
 // the JDK (feature release java, 0 for the newest), Maven and go; HOME and every user directory
 // in user; TMPDIR under root.
 func sbBaseEnv(t *testing.T, root, user string, java int) []string {
@@ -1058,7 +1021,7 @@ func sbBaseEnv(t *testing.T, root, user string, java int) []string {
 	path = append(path, "/usr/local/bin", "/usr/bin", "/bin")
 	tmp := filepath.Join(root, "tmp")
 	_ = os.MkdirAll(tmp, 0o755)
-	// Quarkus's build-time analytics stays off in every reference run (Maven's plugin, jk 0.60.0's).
+	// Quarkus's build-time analytics stays off in every reference run.
 	vars := []string{"PATH=" + strings.Join(path, ":"), "TMPDIR=" + tmp, "JK_FORGE_CLI=0", "NO_COLOR=1", "LANG=C.UTF-8", "QUARKUS_ANALYTICS_DISABLED=true"}
 	if jdk != "" {
 		vars = append(vars, "JAVA_HOME="+jdk)
@@ -1239,141 +1202,10 @@ func orArgs(a, b []string) []string {
 	return b
 }
 
-// ---- the Java-only jk 0.60.0 ----
-
-func scoreOldJK(t *testing.T, work, src, logs string, p realProject, limit time.Duration, out map[string]*sbStep) {
-	repo, err := repoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	homeSh := filepath.Join(repo, "packs", "java", "build-home.sh")
-	// One download of the pinned release, kept as a seed that is never used itself; each project
-	// gets a copy of its client and engine with empty stores.
-	seed := filepath.Join(work, "oldjk-seed")
-	if _, err := os.Stat(filepath.Join(seed, ".seeded")); err != nil {
-		cmd := exec.Command(homeSh, seed)
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(work, "gituser")}
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build-home.sh %s: %v\n%s", seed, err, b)
-		}
-	}
-	root := shortTempDir(t) // the engine's sockets live under its home: a short path
-	for _, d := range []string{"m2/repository", "jdks", "user", "tmp", "jkhome"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, d := range []string{"bin", "lib"} {
-		if b, err := exec.Command("cp", "-a", filepath.Join(seed, "jkhome", d), filepath.Join(root, "jkhome")).CombinedOutput(); err != nil {
-			t.Fatalf("copying the Java-only jk: %v %s", err, b)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(root, ".seeded"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	b, err := exec.Command(homeSh, root).Output()
-	if err != nil {
-		t.Fatalf("build-home.sh %s: %v", root, err)
-	}
-	t.Cleanup(func() { _ = exec.Command(homeSh, root, "--stop").Run(); killMarked([]string{root}) })
-	vars := sbBaseEnv(t, root, filepath.Join(root, "user"), 0)
-	vars = append(vars, strings.Fields(string(b))...)
-	jdk := jdkHome()
-	vars = append(vars, "PATH="+filepath.Join(root, "jkhome", "bin")+":"+filepath.Join(jdk, "bin")+":/usr/bin:/bin")
-	dir := sbCopy(t, src, root)
-	run := func(name string, args ...string) (*sbStep, string) {
-		load := load1()
-		s := sampleMarked([]string{root}, sbTrace(logs, "old-"+name))
-		code, wall, text := sbExec(t, dir, vars, limit, append([]string{filepath.Join(root, "jkhome", "bin", "jk")}, args...))
-		peak := s.stop()
-		_ = os.WriteFile(filepath.Join(logs, "old-"+name+".log"), []byte(text), 0o644)
-		st := &sbStep{OK: code == 0, Exit: code, WallS: wall.Seconds(), PeakMiB: peak >> 20, Load: load, AtPeak: s.atPeak}
-		if code != 0 {
-			st.Error = oldError(text)
-		}
-		out[name] = st
-		return st, text
-	}
-	file := "pom.xml"
-	if p.tool == "gradle" {
-		for _, f := range []string{"settings.gradle.kts", "settings.gradle", "build.gradle.kts", "build.gradle"} {
-			if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
-				file = f
-				break
-			}
-		}
-	}
-	if sbWarm() {
-		// As the Go jk's (JK_E2E_SCOREBOARD_WARM): the stores warmed in another copy, untimed, then
-		// the engine stopped and its action records removed.
-		warm := sbCopy(t, src, filepath.Join(root, "warm"))
-		jkBin := filepath.Join(root, "jkhome", "bin", "jk")
-		_, _, text := sbExec(t, warm, vars, limit, []string{jkBin, "import", file})
-		_ = os.WriteFile(filepath.Join(logs, "old-warm-import.log"), []byte(text), 0o644)
-		_, _, text = sbExec(t, warm, vars, limit, append([]string{jkBin, "-O", "jsonl", "build", "-S"}, p.jkBuild...))
-		_ = os.WriteFile(filepath.Join(logs, "old-warm-build.log"), []byte(text), 0o644)
-		_ = exec.Command(homeSh, root, "--stop").Run()
-		killMarked([]string{root})
-		if err := os.RemoveAll(filepath.Join(root, "jkhome", "cache", "actions")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	st, _ := run("import", "import", file)
-	keepManifests(dir, filepath.Join(logs, "old-manifests"))
-	if !st.OK {
-		return
-	}
-	oldBuild := append([]string{"-O", "jsonl", "build", "-S"}, p.jkBuild...)
-	st, text := run("build", oldBuild...)
-	if !st.OK {
-		// Its import turns the POM's Checkstyle, SpotBugs or PMD into [lint], which fails the
-		// build where Maven runs them only at verify (or not at all): recorded, then built
-		// without, as the Go jk's row is.
-		if n := dropTable(t, dir, "lint"); n > 0 {
-			out["build-as-imported"] = st
-			st, text = run("build", oldBuild...)
-			st.Note = fmt.Sprintf("after dropping [lint] from %d manifests (failed as imported)", n)
-		}
-	}
-	if !st.OK && strings.Contains(text, `"task":"package-javadoc"`) {
-		// Its import writes a POM's failing javadoc as javadoc = "strict", which the Go jk's import
-		// writes lenient (a strict javadoc Maven's `package` does not run): recorded, then built
-		// lenient, as the Go jk's row is.
-		if n := setJavadocLenient(t, dir); n > 0 {
-			if out["build-as-imported"] == nil {
-				out["build-as-imported"] = st
-			}
-			st, _ = run("build", oldBuild...)
-			st.Note = joinNote(st.Note, fmt.Sprintf("after javadoc = \"lenient\" in %d manifests (failed as imported)", n))
-		}
-	}
-	if !st.OK || sbBuildOnly() {
-		return
-	}
-	// The Java-only jk keeps going only when asked (-c); -m takes the same list.
-	oldTest := append([]string{"-O", "jsonl", "test"}, p.jkTest...)
-	oldTest = append(oldTest, "-c")
-	st, text = run("test", oldTest...)
-	st.Passed, st.Failed, st.Skipped = oldCases(text)
-	if os.Getenv("JK_E2E_SCOREBOARD_RETEST") == "1" {
-		st, text = run("retest", append(slices.Clone(oldTest), "--rerun")...)
-		st.Passed, st.Failed, st.Skipped = oldCases(text)
-	}
-	// The same graph question as the Go jk's, once, plain: its first lines (the count and whether
-	// it is complete) are the note.
-	st, text = run("usages", "code", "usages", p.usages)
-	st.Note = oldUsagesHead(text)
-	if st.OK && strings.Contains(st.Note, "Usages of ") {
-		st.Verdict = sbGraphVerdict(strings.Contains(st.Note, " / Complete"), st.Note)
-	}
-}
-
-// sbGraphVerdict is the rule both jks' usages answers are judged by: "complete"; "not complete:
+// sbGraphVerdict is the rule the usages answers are judged by: "complete"; "not complete:
 // dynamic calls named" when the answer says it is not complete because calls a language
 // dispatches at run time by name (dynamic Groovy) could not be bound, and lists them as inferred
-// (the Java-only jk: "Not complete: dynamic Groovy (…) calls methods by name at run time"; the Go
-// jk: "N calls are dynamic Groovy (resolved at run time), listed as inferred"); else "not
-// complete". An answer naming its dynamic calls is not complete: such a call may reach the method
+// ("N calls are dynamic Groovy (resolved at run time), listed as inferred"); else "not complete". An answer naming its dynamic calls is not complete: such a call may reach the method
 // whatever the receiver's type, so no answer that holds one counts every use as bound.
 func sbGraphVerdict(complete bool, why string) string {
 	switch {
@@ -1383,46 +1215,6 @@ func sbGraphVerdict(complete bool, why string) string {
 		return "not complete: dynamic calls named"
 	}
 	return "not complete"
-}
-
-// oldUsagesHead is the Java-only jk's usages answer's head: its "Usages of" line and the line
-// after it (whether it is complete, and why), joined; its progress lines before them left out.
-func oldUsagesHead(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if strings.HasPrefix(l, "Usages of ") {
-			head := strings.TrimSpace(l)
-			if i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
-				head += " / " + strings.TrimSpace(lines[i+1])
-			}
-			return head
-		}
-	}
-	return sbShort(strings.TrimSpace(text))
-}
-
-// oldCases sums the Java-only jk's class-finish events.
-func oldCases(out string) (passed, failed, skipped int) {
-	for _, ev := range looseEvents(out) {
-		if ev["type"] != "class-finish" {
-			continue
-		}
-		n, f, s := intOf(ev["tests"]), intOf(ev["failed"]), intOf(ev["skipped"])
-		passed += n - f - s
-		failed += f
-		skipped += s
-	}
-	return
-}
-
-// oldError is the Java-only jk's first error event's message, else its output's last line.
-func oldError(text string) string {
-	for _, ev := range looseEvents(text) {
-		if ev["type"] == "error" {
-			return firstLine(fmt.Sprint(ev["message"]))
-		}
-	}
-	return lastErrorLine(text)
 }
 
 // ---- measuring ----
@@ -1533,8 +1325,8 @@ func peakBreakdown(byName map[string][2]int64) string {
 	return strings.Join(parts, ", ")
 }
 
-// killMarked kills the processes left whose environment names a marker (a Gradle or Kotlin daemon,
-// an engine the Java-only jk left running): only this test's own.
+// killMarked kills the processes left whose environment names a marker (a Gradle or Kotlin
+// daemon): only this test's own.
 func killMarked(markers []string) {
 	for _, pid := range markedPIDs(markers) {
 		if pid != os.Getpid() {
@@ -1574,7 +1366,7 @@ func sbRow(r *sbResult) string {
 		}
 	}
 	return strings.Join([]string{"", r.Project, r.Shape, cell(r.JK, "import"), cell(r.JK, "build"), cell(r.JK, "test"), g,
-		cell(r.JK, "guard"), cell(r.RefTool, "build"), cell(r.RefTool, "test"), cell(r.Old, "build"), cell(r.Old, "test"), ""}, " | ")
+		cell(r.JK, "guard"), cell(r.RefTool, "build"), cell(r.RefTool, "test"), ""}, " | ")
 }
 
 func joinNote(a, b string) string {
@@ -1587,7 +1379,7 @@ func joinNote(a, b string) string {
 // TestRealProjectsTable prints docs/scoreboard.md's table from the results a TestRealProjects run
 // left in JK_E2E_SCOREBOARD (no build, no network): per project its import, build and test on the
 // Go jk (cases passed/failed/skipped), the graph answer and guard, then the test step's wall and
-// peak against the project's own tool and the Java-only jk.
+// peak against the project's own tool.
 func TestRealProjectsTable(t *testing.T) {
 	work := os.Getenv("JK_E2E_SCOREBOARD")
 	if work == "" {
@@ -1612,7 +1404,7 @@ func TestRealProjectsTable(t *testing.T) {
 		}
 		rows = append(rows, sbTableRow(&r))
 	}
-	t.Logf("\n| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference / Java-only jk (load) | test peak: jk / reference / Java-only jk |\n|---|---|---|---|---|---|---|---|---|\n%s",
+	t.Logf("\n| project | shape | import | build | test: passed/failed/skipped (reference) | graph answer | guard | test wall: jk / reference (load) | test peak: jk / reference |\n|---|---|---|---|---|---|---|---|---|\n%s",
 		strings.Join(rows, "\n"))
 }
 
@@ -1642,7 +1434,7 @@ func sbTableRow(r *sbResult) string {
 		}
 		return fmt.Sprintf("%d/%d/%d", s.Passed, s.Failed, s.Skipped)
 	}
-	jt, rt, ot := step(r.JK, "test"), step(r.RefTool, "test"), step(r.Old, "test")
+	jt, rt := step(r.JK, "test"), step(r.RefTool, "test")
 	test := verdict(jt)
 	if jt != nil {
 		test += " " + counts(jt)
@@ -1679,11 +1471,8 @@ func sbTableRow(r *sbResult) string {
 			g = "**error**: " + sbShort(r.Graph.Error)
 		}
 	}
-	if u := step(r.Old, "usages"); u != nil && u.Verdict != "" {
-		g += "; Java-only jk: " + u.Verdict
-	}
 	walls := func(f func(*sbStep) string) string {
-		return strings.Join([]string{f(jt), f(rt), f(ot)}, " / ")
+		return strings.Join([]string{f(jt), f(rt)}, " / ")
 	}
 	// A failing step's figures are marked †: they measure a different amount of work.
 	mark := func(s *sbStep) string {
@@ -1751,10 +1540,6 @@ func TestScoreboardParsers(t *testing.T) {
 				`{"type":"test-case","result":{"outcome":"skipped"}}` + "\n" +
 				`{"type":"test-container","result":{"outcome":"passed"}}` + "\n")
 		}, 1, 1, 1},
-		{"the Java-only jk's class-finish events", func() (int, int, int) {
-			return oldCases(`{"type":"class-finish","tests":4,"failed":1,"skipped":1}` + "\n" +
-				`{"type":"class-finish","tests":3,"failed":0,"skipped":0}` + "\n")
-		}, 5, 1, 1},
 	}
 	for _, c := range cases {
 		p, f, s := c.got()
@@ -1772,12 +1557,6 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 	if got, want := read(t, filepath.Join(dir, "jk.toml")), "name = \"a\"\n\n[java]\nversion = 17\n\n[java.manifest]\nk = \"v\"\n"; got != want {
 		t.Errorf("dropTable left:\n%s\nwant:\n%s", got, want)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "jk.toml"), []byte("name = \"a\"\njavadoc  = \"strict\"\n[x]\njavadoc = \"strict-ish\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if n := setJavadocLenient(t, dir); n != 1 || read(t, filepath.Join(dir, "jk.toml")) != "name = \"a\"\njavadoc  = \"lenient\"\n[x]\njavadoc = \"strict-ish\"\n" {
-		t.Errorf("setJavadocLenient: %d manifests, left %q", n, read(t, filepath.Join(dir, "jk.toml")))
 	}
 	events := filepath.Join(dir, "events.jsonl")
 	if err := os.WriteFile(events, []byte(`{"type":"test-case","result":{"test":{"container":["a.B"],"case":"ok()"},"outcome":"passed"}}`+"\n"+
@@ -1824,8 +1603,7 @@ func TestScoreboardParsers(t *testing.T) {
 	}
 }
 
-// Both jks' usages answers are judged by one rule (sbGraphVerdict): the Java-only jk's and the Go
-// jk's words for dynamic Groovy read alike, and an answer naming its dynamic calls is not complete.
+// An answer naming its dynamic calls is not complete (sbGraphVerdict).
 func TestScoreboardGraphVerdict(t *testing.T) {
 	for _, c := range []struct {
 		complete bool
@@ -1833,7 +1611,6 @@ func TestScoreboardGraphVerdict(t *testing.T) {
 		want     string
 	}{
 		{true, "Complete: a type checker read every file …", "complete"},
-		{false, "Usages of Publisher.send(): 0 in main sources, 0 in tests. / Not complete: dynamic Groovy (13 sources that can see it, not @CompileStatic) calls methods by name at run time", "not complete: dynamic calls named"},
 		{false, "Not complete: 3 calls are dynamic Groovy (resolved at run time), listed as inferred; 2 files no build compiles …", "not complete: dynamic calls named"},
 		{false, "Not complete: 2 of 3242 files have only syntactic facts …", "not complete"},
 	} {

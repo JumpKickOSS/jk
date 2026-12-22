@@ -35,7 +35,6 @@ func TestJavaFreshOnTree(t *testing.T) {
 	})
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	rtGitInit(t, tree, e.vars)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }

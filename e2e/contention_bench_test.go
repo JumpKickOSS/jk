@@ -160,7 +160,6 @@ func TestContention(t *testing.T) {
 	if needJK {
 		trees["jk"] = filepath.Join(t.TempDir(), "jk")
 		copySource(t, jkSrc, trees["jk"])
-		jkdForm(t, trees["jk"])
 		lockTree(t, e, trees["jk"])
 	}
 	if needAJ {

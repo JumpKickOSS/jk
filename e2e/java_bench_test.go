@@ -5,7 +5,6 @@ package e2e
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -17,18 +16,7 @@ import (
 	"jumpkick.build/jk/internal/transport"
 )
 
-// flatManifest rewrites a generated module's jk.toml in the Java implementation's flat format,
-// the only one the installed Java jk reads.
-func flatManifest(t *testing.T, dir string) {
-	t.Helper()
-	const flat = "group = \"com.example\"\nname = \"bench\"\nversion = \"0.1.0\"\njava = 25\n\n[dependencies]\ncommons-lang3 = \"3.21.0\"\n\n[test-dependencies]\njunit-jupiter = \"6.1.3\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "jk.toml"), []byte(flat), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestBenchJava measures the Java pack through the real binaries on a generated module, and the
-// same module built by the installed Java jk (its own resident engine, left running). Run with
+// TestBenchJava measures the Java pack through the real binaries on a generated module. Run with
 // JK_E2E_BENCH=1; JK_E2E_BENCH_CLASSES sets the module's size (default 300 classes). The numbers
 // go to the test log; e2e/BENCH.md records them.
 func TestBenchJava(t *testing.T) {
@@ -44,9 +32,6 @@ func TestBenchJava(t *testing.T) {
 	genModule(t, dir, n)
 	other := filepath.Join(t.TempDir(), "bench2")
 	genModule(t, other, n)
-	oldDir := filepath.Join(t.TempDir(), "bench-old")
-	genModule(t, oldDir, n)
-	flatManifest(t, oldDir)
 
 	must := func(what string, r result) result {
 		t.Helper()
@@ -115,44 +100,6 @@ func TestBenchJava(t *testing.T) {
 			t.Logf("Java worker RSS %s (%s)", rss(c.pid), c.cmd[strings.LastIndex(c.cmd, " ")+1:])
 		}
 	}
-
-	// The same module built by the installed Java jk, in its own copy, with its normal home and
-	// resident engine (already running; never stopped or reinstalled here). It is the one child
-	// process of this suite that runs with the owner's own jk home (the tool as the owner runs it;
-	// the test passes it no path), so it runs only when asked for by name.
-	if os.Getenv("JK_E2E_BENCH_INSTALLED_JK") != "1" {
-		t.Logf("installed jk comparison skipped (set JK_E2E_BENCH_INSTALLED_JK=1: it runs the owner's jk with the owner's home)")
-		return
-	}
-	jkJava, err := exec.LookPath("jk")
-	if err != nil {
-		t.Logf("no installed jk on PATH: no comparison")
-		return
-	}
-	run := func(what string) time.Duration {
-		cmd := exec.Command(jkJava, "build")
-		cmd.Dir = oldDir
-		cmd.Env = append(os.Environ(), "NO_COLOR=1")
-		t0 := time.Now()
-		out, err := cmd.CombinedOutput()
-		w := time.Since(t0)
-		if err != nil {
-			t.Fatalf("installed jk %s: %v\n%s", what, err, out)
-		}
-		return w
-	}
-	t.Logf("installed jk (%s) first build of the module, engine already warm: %v", jkJava, run("first build"))
-	var oldNoop []time.Duration
-	for range 5 {
-		oldNoop = append(oldNoop, run("no-op"))
-	}
-	t.Logf("installed jk warm no-op: median %v %v", median(oldNoop), oldNoop)
-	var oldEdit []time.Duration
-	for i := range 3 {
-		edit(oldDir, i)
-		oldEdit = append(oldEdit, run("edit"))
-	}
-	t.Logf("installed jk one-file body edit: median %v %v", median(oldEdit), oldEdit)
 }
 
 var nameBody = regexp.MustCompile(`return "[^"]*-" \+ x;`)
@@ -221,7 +168,7 @@ func childPIDs(pid int) []procInfo {
 
 // genModule writes a single-module Java project of n classes in packages of 30, each class
 // calling the one before it (so the module has a real dependency graph), with one JUnit test per
-// package. It builds under jkd's Java pack; flatManifest makes the copy the Java jk builds.
+// package.
 func genModule(t *testing.T, dir string, n int) {
 	t.Helper()
 	w := func(rel, s string) {

@@ -1,0 +1,42 @@
+name     = "commons-lang3"
+version  = "3.21.0"
+description = "Apache Commons Lang is a package of Java utility classes for the Java lang packages,\n  classes that could be considered standard to justify their existence in java.lang.\n\n  The code is tested using the latest revision of the JDK for supported LTS releases: 8, 11, 17, 21, and 25.\n  See https://github.com/apache/commons-lang/blob/master/.github/workflows/maven.yml\n\n  Please ensure your build environment is up-to-date and kindly report any build issues.\n\n  Starting with Commons Lang 3.9, we target Java 8 and use those features.\n\n  For advice on upgrading from 2.x to 3.x, see https://commons.apache.org/lang/article3_0.html"
+
+[java]
+group    = "org.apache.commons"
+javadoc  = false
+sources  = "always"
+version  = 17
+
+[java.manifest]
+"Specification-Title" = "Apache Commons Lang"
+"Specification-Version" = "3.21.0"
+"Specification-Vendor" = "The Apache Software Foundation"
+"Implementation-Title" = "Apache Commons Lang"
+"Implementation-Version" = "3.21.0"
+"Implementation-Vendor" = "The Apache Software Foundation"
+"Implementation-Vendor-Id" = "org.apache"
+"X-Compile-Source-JDK" = "1.8"
+"X-Compile-Target-JDK" = "1.8"
+"Automatic-Module-Name" = "org.apache.commons.lang3"
+
+[java.test]
+jvm-args = ["-Xmx1G", "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/java.util=ALL-UNNAMED", "--add-opens", "java.base/java.time=ALL-UNNAMED", "--add-opens", "java.base/java.time.chrono=ALL-UNNAMED", "--add-opens", "java.base/java.util.concurrent.atomic=ALL-UNNAMED", "-XX:+EnableDynamicAgentLoading"]
+
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+
+[java.javac]
+args = ["-proc:none"]
+
+[java.platform-dependencies]
+commons-parent = "org.apache.commons:commons-parent:105"
+
+[java.test-dependencies]
+commons-text = "1.15.0"
+easymock = "5.6.0"
+jmh-core = "org.openjdk.jmh:jmh-core:1.37"
+jmh-generator-annprocess = "org.openjdk.jmh:jmh-generator-annprocess:1.37"
+junit-jupiter = "managed"
+junit-pioneer = "org.junit-pioneer:junit-pioneer"
+mockito-inline = "org.mockito:mockito-inline"

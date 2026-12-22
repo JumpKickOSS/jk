@@ -8,7 +8,7 @@
 //	go run ./e2e/perfgate -moves <base> [-budgets e2e/perf-budgets.toml]
 //
 // The limit. A budget with `against` and `ratio` whose other arm the run measured (the same work
-// done by the Java-only jk, or by go alone, on the same machine in the same job) is judged by
+// done by go alone, on the same machine in the same job) is judged by
 // ratio × that figure: a slow runner is anchored to its own arm. Otherwise the limit is `max`,
 // for a wall multiplied by JK_PERF_SCALE (or -scale), for a runner slower than the machine the
 // budgets were set on. The verdict names the one it judged by. A metric measured more than once is

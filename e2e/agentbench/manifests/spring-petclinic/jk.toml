@@ -1,0 +1,65 @@
+name     = "spring-petclinic"
+version  = "4.0.0-SNAPSHOT"
+
+[java]
+group    = "org.springframework.samples"
+version  = 17
+
+[java.spring-boot]
+version = "4.1.0"
+
+[java.lint]
+exclude = ["**/.git/**/*", "**/.idea/**/*", "**/target/**/", "**/.flattened-pom.xml", "**/*.class"]
+checkstyle = "src/checkstyle/nohttp-checkstyle.xml"
+checkstyle-properties = { config_loc = "src/checkstyle" }
+checkstyle-classpath = ["io.spring.nohttp:nohttp-checkstyle:0.0.11"]
+checkstyle-version = "12.3.1"
+
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+
+[java.build-info]
+
+[java.resources]
+filtered = ["src/main/resources"]
+delimiters = ["@"]
+
+[java.javac]
+args = ["-parameters"]
+
+[java.platform-dependencies]
+spring-boot-starter-parent = "org.springframework.boot:spring-boot-starter-parent:4.1.0"
+
+[java.dependencies]
+cache-api = "javax.cache:cache-api"
+"jakarta.xml.bind-api" = "jakarta.xml.bind:jakarta.xml.bind-api"
+spring-boot-devtools = { group = "org.springframework.boot", optional = true }
+spring-boot-starter-actuator = "managed"
+spring-boot-starter-cache = "managed"
+spring-boot-starter-data-jpa = "managed"
+spring-boot-starter-thymeleaf = "managed"
+spring-boot-starter-validation = "managed"
+spring-boot-starter-webmvc = "managed"
+
+[java.runtime-dependencies]
+bootstrap = "org.webjars.npm:bootstrap:5.3.8"
+caffeine = "managed"
+font-awesome = "org.webjars.npm:font-awesome:4.7.0"
+h2 = "managed"
+mysql-connector-j = { group = "com.mysql", exclude = ["com.google.protobuf:protobuf-java"] }
+postgresql = "managed"
+webjars-locator-lite = "org.webjars:webjars-locator-lite:1.1.3"
+
+[java.test-dependencies]
+spring-boot-docker-compose = "managed"
+spring-boot-starter-actuator-test = "org.springframework.boot:spring-boot-starter-actuator-test"
+spring-boot-starter-cache-test = "org.springframework.boot:spring-boot-starter-cache-test"
+spring-boot-starter-data-jpa-test = "org.springframework.boot:spring-boot-starter-data-jpa-test"
+spring-boot-starter-restclient = "managed"
+spring-boot-starter-restclient-test = "org.springframework.boot:spring-boot-starter-restclient-test"
+spring-boot-starter-thymeleaf-test = "org.springframework.boot:spring-boot-starter-thymeleaf-test"
+spring-boot-starter-validation-test = "org.springframework.boot:spring-boot-starter-validation-test"
+spring-boot-starter-webmvc-test = "managed"
+spring-boot-testcontainers = "managed"
+testcontainers-junit-jupiter = "org.testcontainers:testcontainers-junit-jupiter"
+testcontainers-mysql = "org.testcontainers:testcontainers-mysql"

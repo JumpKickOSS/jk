@@ -1,8 +1,8 @@
 // Command jvmtree samples the process tree of one jk home and reports it: every process with its
 // role, its launch line (heap cap, collector, class-data archive, other JVM flags), its lifetime and
 // its resident memory as a timeline, and for a JVM its Java heap (committed and used, from the
-// JVM's own performance counters, which cost the JVM nothing to read). It is how e2e/BENCH.md
-// compares the Java-only jk's tree with jkd's: the same sampler on both, the same cases.
+// JVM's own performance counters, which cost the JVM nothing to read). TestJVMTree holds jkd's tree
+// to the memory budgets with it.
 //
 //	jvmtree sample -match JK_HOME=<home> [-match ...] [-hz 5] -out run.jsonl [-for 60s] [-- command args...]
 //	jvmtree report [-at 60s] [-json] run.jsonl...
@@ -344,8 +344,7 @@ func readStatus(pid int) status {
 	return st
 }
 
-// role names a process for a reader: a JVM by its main class (the pack's workers by their pool,
-// the Java-only jk's plugin JVMs by what they serve), any other process by its executable.
+// role names a process for a reader: a JVM by its main class (the pack's workers by their pool), any other process by its executable.
 func role(argv []string) string {
 	if len(argv) == 0 {
 		return "?"
@@ -434,19 +433,11 @@ func mainRole(main string, rest []string) string {
 		return "worker " + rest[0]
 	case n == "PackHostMain":
 		return "jk-java (pack host)"
-	case n == "EngineMain":
-		return "engine"
-	case n == "PluginMain": // the Java-only jk's plugin JVMs: what they serve is in their arguments
+	case n == "PluginMain":
 		for _, r := range rest {
 			if strings.HasPrefix(r, "--worker=") {
 				return "test JVM (pull)"
 			}
-		}
-		if len(rest) > 0 && rest[0] == "--pull" {
-			return "compiler (pull)"
-		}
-		if len(rest) > 0 && rest[0] == "--serve" {
-			return "warm plugin (serve)"
 		}
 		return "test JVM or plugin"
 	}

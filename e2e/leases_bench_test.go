@@ -15,7 +15,7 @@ import (
 
 // TestLeasesBench measures a Java tree's cold build and whole test run on the Go jk, for the
 // leases that learn (docs/design/leases.md): JK_E2E_LEASES names the tree (a commons-lang copy
-// with the Java-only jk's manifests, say), JK_RTB_TEACH=1 runs both once first, unmeasured,
+// this jk imported, say), JK_RTB_TEACH=1 runs both once first, unmeasured,
 // then stops the daemon and drops the action cache, so the measured pair starts from what jkd
 // remembered. JK_MEMORY_LEARN, JK_MEMORY_BUDGET and JK_LEASE_TRACE reach jkd; the figures go
 // to JK_E2E_RTBENCH_OUT, with the journal's memory file and step history beside them.
@@ -33,7 +33,6 @@ func TestLeasesBench(t *testing.T) {
 	e.timeout = 2 * time.Hour
 	tree := filepath.Join(t.TempDir(), "tree")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	out := newRTOut(t, "leases")
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }

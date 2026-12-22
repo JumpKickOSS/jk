@@ -105,7 +105,7 @@ def setup(base: Path, env: dict, log) -> None:
     """The JDK, Maven and its private repository, and the four projects under <base>/projects.
 
     $TSBENCH_JDK names a JDK 25 to copy (read only); $TSBENCH_COMMONS_LANG the earlier corpus's
-    commons-lang checkout (git, with its jk.toml), read only. Maven and pflag come from the network once.
+    commons-lang checkout (git), read only. Maven and pflag come from the network once.
     """
     t = tools_dir(base)
     (t / "bin").mkdir(parents=True, exist_ok=True)
@@ -150,21 +150,16 @@ def setup(base: Path, env: dict, log) -> None:
         archive = subprocess.run(["git", "-C", str(src), "archive", "HEAD"], capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(projects / "pflag")], input=archive, check=True)
     sh(["go", "test", "-count=1", "./..."], cwd=projects / "pflag", env=env, check=True)
-    # commons-lang: upstream's tracked files and the corpus's jk.toml, in this jk's format.
+    # commons-lang: upstream's tracked files and manifests/commons-lang's jk.toml.
     cl = projects / "commons-lang"
     if not cl.exists():
         corpus = Path(os.environ.get("TSBENCH_COMMONS_LANG") or "")
-        if not (corpus / "jk.toml").exists():
-            raise SystemExit("setup needs TSBENCH_COMMONS_LANG, the earlier corpus's commons-lang (with jk.toml)")
+        if not (corpus / ".git").exists():
+            raise SystemExit("setup needs TSBENCH_COMMONS_LANG, the earlier corpus's commons-lang checkout")
         cl.mkdir()
         archive = subprocess.run(["git", "-C", str(corpus), "archive", "HEAD"], capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(cl)], input=archive, check=True)
-        shutil.copy(corpus / "jk.toml", cl / "jk.toml")
-    form = base / "bin" / "jktree-form"
-    sh(["go", "build", "-o", str(form), "./e2e/jktree/jktree-form"], cwd=HERE.parents[2],
-       env={**os.environ, "CGO_ENABLED": "0"}, check=True)
-    for name in ("smoke-java", "commons-lang"):
-        sh([str(form), str(projects / name)], check=True)
+        shutil.copy(AGENTBENCH / "manifests" / "commons-lang" / "jk.toml", cl / "jk.toml")
     # Maven's repository: what upstream's build needs, fetched once (online), then checked offline.
     real = str(t / "maven" / "bin" / "mvn")
     online = [real, "-B", "-s", str(settings), f"-Dmaven.repo.local={base / 'm2'}"]

@@ -1,0 +1,9 @@
+name     = "gs-multi-module"
+version  = "0.0.1-SNAPSHOT"
+
+[java]
+group    = "org.springframework"
+version  = 25
+
+[workspace]
+members = ["library", "application"]

@@ -9,27 +9,22 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
-
-	"jumpkick.build/jk/e2e/jktree"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
 // TestSelfHostJavaTree builds the Java pack's own Java tree (packs/java/jvm, or the tree
-// JK_E2E_SELFHOST names) through the real jk, jkd and the Java pack: a copy of the tree with every
-// manifest put into this jk's format by the test-only translator (e2e/jktree) and locked by this jk (`jk lock`, offline
-// from private stores holding a copy of every package the source's jk-lock.toml names; that file is
-// the Java-only jk's and only says what to copy), `jk build -S` green over every
-// member the pack supports (the IntelliJ plugin is reported, not built), then a no-op from the
+// JK_E2E_SELFHOST names) through the real jk, jkd and the Java pack: a copy of the tree
+// locked by this jk (`jk lock`, offline from private stores holding a copy of every package the
+// tree's own lock names: the released jk that builds the pack wrote that one), `jk build -S` green
+// over every member, then a no-op from the
 // plan cache, a body edit in shared/host that recompiles that member alone, and an ABI edit there
 // that recompiles its dependents.
 //
@@ -66,9 +61,8 @@ func TestSelfHostJavaTree(t *testing.T) {
 	// idle-out are measured (the plan cache after an idle-out is proven in the gate by
 	// TestJavaPlanCacheAfterIdleOut):
 	// they come last, after the warm edits, since in production the host (which, in the Java
-	// pack's jk-java, is also the compiler) stays 10 minutes, as the Java-only jk's compiler did,
-	// and an edit loop runs warm. After the idle-out: a no-op (from the plan cache, no JVM) and a
-	// body edit, which starts the host again (the Java-only jk's after its own idle-out: 2.7–2.9 s).
+	// pack's jk-java, is also the compiler) stays 10 minutes and an edit loop runs warm. After the
+	// idle-out: a no-op (from the plan cache, no JVM) and a body edit, which starts the host again.
 	// JK_E2E_SELFHOST_KEEP_HOST=1 keeps the host (its 10 minutes) and leaves those steps out; the
 	// correctness run always does.
 	keepHost := !perf || os.Getenv("JK_E2E_SELFHOST_KEEP_HOST") == "1"
@@ -80,24 +74,6 @@ func TestSelfHostJavaTree(t *testing.T) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	// The tree is written in the Java-only jk's form; this jk builds its own, so the copy goes
-	// through the test-only translator first (every manifest the workspace lists) and gets a lock
-	// of this jk's.
-	rewritten := jkdForm(t, tree)
-	var root struct {
-		Workspace struct {
-			Modules []string `toml:"modules"`
-		} `toml:"workspace"`
-	}
-	if err := toml.Unmarshal([]byte(readFile(t, filepath.Join(src, "jk.toml"))), &root); err != nil {
-		t.Fatal(err)
-	}
-	if want := len(root.Workspace.Modules) + 1; len(rewritten) < want {
-		t.Fatalf("the translator changed %d manifests of the tree, want every member's and the root's (%d)", len(rewritten), want)
-	}
-	if again, err := jktree.RewriteWorkspace(tree, false); err != nil || len(again) != 0 {
-		t.Fatalf("a second rewrite would change %v (%v)", again, err)
-	}
 	lockTree(t, e, tree)
 
 	// JK_E2E_HOSTMEM_OUT=<dir>: the cold build's resident series of the tree goes there, and the
@@ -168,12 +144,6 @@ func TestSelfHostJavaTree(t *testing.T) {
 				t.Errorf("jk build -S installed the tests' JDK 17, though it runs no test")
 			}
 		}
-	}
-	// The Java-only jk's tree lists its IntelliJ plugin (a Gradle build the pack does not do);
-	// packs/java/jvm does not carry it.
-	if slices.Contains(root.Workspace.Modules, "clients/intellij") &&
-		(!strings.Contains(r.stdout, `"code":"java:unsupported"`) || !strings.Contains(r.stdout, "jumpkick-intellij")) {
-		t.Errorf("the IntelliJ plugin member is not reported as unsupported:\n%s", tail(r.stdout, 40))
 	}
 	for _, want := range []string{
 		"target/server/pack-host/jk-pack-host.jar",                             // [application] lib-dir
@@ -706,7 +676,6 @@ func TestSelfHostJavaTests(t *testing.T) {
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
-	jkdForm(t, tree)
 	lockTree(t, e, tree)
 	members := strings.Split(which, ",")
 	if which == "all" || which == "whole" {

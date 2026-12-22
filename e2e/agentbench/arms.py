@@ -7,8 +7,7 @@ Arms (Claude Code, file tools only, as the earlier harness drives it):
              list and refused on every route (mcp-nograph), and the graph lines out of jk's AGENTS.md
              section: an agent with a build tool and its own Read, Grep and Glob
   jk-agents  the jk under test as `jk agents` wires Claude Code in the project (CLAUDE.md, .mcp.json,
-             .claude/settings.json and its PreToolUse hook): on --system jkd the Go jk, on --system java
-             the Java-only jk
+             .claude/settings.json and its PreToolUse hook)
   lsp        vanilla plus the standard language server through Claude Code's official plugin
              (claude-plugins-official: jdtls-lsp for Java, gopls-lsp for Go), with a correct project
              model: for Java the Eclipse files `jk ide -s` writes (.project, .classpath with every jar)
@@ -41,7 +40,7 @@ HERE = Path(__file__).resolve().parent
 LSP_TOOLS = {"LSP"}
 NAV_FILE = {"Grep", "Glob", "Read"}
 
-STATE: dict = {"arm": None, "task": None, "run_dir": None, "system": None, "base": None}
+STATE: dict = {"arm": None, "task": None, "run_dir": None, "base": None}
 
 
 def spend_file(base: Path) -> Path:
@@ -71,11 +70,11 @@ def load_tasks(ct, old_repo: Path) -> dict:
     return out
 
 
-def fixture_dir(task: dict, old_repo: Path) -> Path | None:
+def fixture_dir(task: dict) -> Path | None:
     f = task.get("fixture")
     if not f:
         return None
-    return old_repo / f[len("@old/"):] if f.startswith("@old/") else HERE / f
+    return HERE / f
 
 
 def merged_task_files(ct, base: Path, old_repo: Path) -> Path:
@@ -94,11 +93,11 @@ def merged_task_files(ct, base: Path, old_repo: Path) -> Path:
     return root
 
 
-def install_materialise(ct, old_repo: Path) -> None:
+def install_materialise(ct) -> None:
     real = ct.materialise
 
     def materialise(task: dict, tool: str, sandbox: Path) -> None:
-        fixture = fixture_dir(task, old_repo)
+        fixture = fixture_dir(task)
         if fixture is None and not task.get("corpus"):
             return real(task, tool, sandbox)
         if fixture is not None:
@@ -123,7 +122,7 @@ def install_materialise(ct, old_repo: Path) -> None:
     real_rev = ct.corpus_rev
 
     def corpus_rev(task: dict) -> str:
-        fixture = fixture_dir(task, old_repo)
+        fixture = fixture_dir(task)
         if fixture is None:
             return real_rev(task)
         h = hashlib.sha1()
@@ -277,7 +276,7 @@ def lsp_plugin(base: Path, lang: str) -> Path:
     return out
 
 
-def install_wiring(ct, system: str, base: Path) -> None:
+def install_wiring(ct, base: Path) -> None:
     real_hooks = ct.install_hooks
 
     def install_hooks(kind, sandbox: Path, run_dir: Path) -> None:
@@ -416,9 +415,8 @@ def install_driver(agents) -> None:
 class RssSampler(threading.Thread):
     """Peak resident memory per kind of server this run started, sampled from /proc at 2 Hz and summed over
     a kind's processes: the language server (`jdtls`, `gopls`) and Gortex (`gortex`: its MCP proxy and its
-    daemon) where their environment names this run's directory, and jk (`jk`: jkd and its pack hosts, or the
-    Java-only jk's engine) where it names this system's JK_HOME. jk's daemon serves every run of a system, so
-    its figure is the shared daemon's while this run was on it."""
+    daemon) where their environment names this run's directory, and jk (`jk`: jkd and its pack hosts)
+    where it names this bench's JK_HOME. jk's daemon serves every run, so its figure is the shared daemon's while this run was on it."""
 
     def __init__(self, jk_home: str, run_dir: Path):
         super().__init__(daemon=True)
@@ -550,16 +548,16 @@ def adoption(row: dict, arm: str) -> float | None:
 
 # ------------------------------------------------------------------------------------------ the run
 
-def install_run(ct, base: Path, system: str) -> None:
+def install_run(ct, base: Path) -> None:
     real = ct.run_one
 
     def run_one(name, task, arm, run_no, ns, run_root):
         total = spent(base)
         if total >= cap():
             return {"date": ns.date, "driver": ns.driver, "task": name, "arm": arm, "run": run_no, "outcome": "error",
-                    "kind": task.get("kind"), "repo": task.get("repo"), "system": system,
+                    "kind": task.get("kind"), "repo": task.get("repo"),
                     "finding": f"not run: spend {total:.2f} USD is past the cap {cap():.0f} (JK_AGENTBENCH_SPEND_CAP)"}
-        STATE.update(arm=arm, task=task, system=system, base=base,
+        STATE.update(arm=arm, task=task, base=base,
                      run_dir=run_root / ns.driver / arm / f"{name}.{run_no}")
         for k in ("gortex_version", "gortex_init_s", "gortex_index_s", "gortex_nodes", "gortex_edges",
                   "gortex_daemon_mib", "gortex_tools", "plugin_dir", "lsp_server", "rss_mib"):
@@ -573,7 +571,6 @@ def install_run(ct, base: Path, system: str) -> None:
             ct.QUESTION_PROMPT = saved_q
             if arm.startswith("gortex"):
                 gortex_stop(STATE["run_dir"])
-        row["system"] = system
         row["tier"] = task.get("tier")
         row["lang"] = task.get("lang") or "java"
         for k in ("gortex_version", "gortex_init_s", "gortex_index_s", "gortex_nodes", "gortex_edges",
@@ -593,21 +590,21 @@ def install_run(ct, base: Path, system: str) -> None:
             row["outcome"] = "green" if row["accepted"] else ("claimed" if row.get("claimed") else "red")
         cost = row.get("cost_usd") or 0
         with spend_file(base).open("a") as f:
-            f.write(f"{ns.date}\t{system}\t{arm}\t{cost}\t{name}\t{run_no}\n")
+            f.write(f"{ns.date}\tjkd\t{arm}\t{cost}\t{name}\t{run_no}\n")
         row["spent_usd"] = round(spent(base), 2)
         return row
 
     ct.run_one = run_one
 
 
-def install(ct, agents, system: str, base: Path, old_repo: Path) -> None:
+def install(ct, agents, base: Path, old_repo: Path) -> None:
     ct._old_tasks = ct.tasks
     ct.tasks = lambda: load_tasks(ct, old_repo)
     ct.TASK_FILES = merged_task_files(ct, base, old_repo)
-    install_materialise(ct, old_repo)
+    install_materialise(ct)
     install_grading(ct)
     install_arms(ct)
-    install_wiring(ct, system, base)
+    install_wiring(ct, base)
     install_driver(agents)
     install_navigation(ct)
-    install_run(ct, base, system)
+    install_run(ct, base)

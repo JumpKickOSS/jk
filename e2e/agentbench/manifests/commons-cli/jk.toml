@@ -1,0 +1,40 @@
+name     = "commons-cli"
+version  = "1.12.0-SNAPSHOT"
+description = "Apache Commons CLI provides a simple API for presenting, processing, and validating a Command Line Interface."
+
+[java]
+group    = "commons-cli"
+sources  = "always"
+version  = 17
+
+[java.manifest]
+"Specification-Title" = "Apache Commons CLI"
+"Specification-Version" = "1.12.0-SNAPSHOT"
+"Specification-Vendor" = "The Apache Software Foundation"
+"Implementation-Title" = "Apache Commons CLI"
+"Implementation-Version" = "1.12.0-SNAPSHOT"
+"Implementation-Vendor" = "The Apache Software Foundation"
+"Implementation-Vendor-Id" = "org.apache"
+"X-Compile-Source-JDK" = "1.8"
+"X-Compile-Target-JDK" = "1.8"
+
+[java.test]
+jvm-args = ["-XX:+EnableDynamicAgentLoading"]
+
+[java.test.suites.integration]
+classes = ["IT*", "*IT", "*ITCase"]
+
+[java.javac]
+args = ["-proc:none"]
+
+[java.platform-dependencies]
+commons-parent = "org.apache.commons:commons-parent:105"
+
+[java.test-dependencies]
+commons-io = "2.22.0"
+commons-text = "1.15.0"
+junit-jupiter-api = "managed"
+junit-jupiter-engine = "managed"
+junit-jupiter-params = "managed"
+junit-pioneer = "org.junit-pioneer:junit-pioneer"
+mockito-core = "managed"

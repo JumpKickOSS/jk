@@ -2,27 +2,23 @@
 
 package e2e
 
-// The JVM tree, the Java-only jk against jkd (e2e/BENCH.md "The JVM tree, old against new"): the
-// same cases on both systems, every process of the home's tree sampled five times a second by
+// The JVM tree (e2e/BENCH.md "The JVM tree, old against new" is its first record): every process of
+// the home's tree sampled five times a second by
 // e2e/jvmtree (role, launch line, lifetime, RSS, the Java heap from the JVM's own counters), one
 // sample file per step and a report beside it.
 //
-//	JK_E2E_JVMTREE=jkd JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> go test -tags bench ./e2e -run 'TestJVMTree$' -v -timeout 90m
-//	JK_E2E_JVMTREE=old JK_JVMTREE_OLD=<build-home.sh dir> JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> ...
+//	JK_E2E_JVMTREE=1 JK_JVMTREE_CASE=self JK_JVMTREE_OUT=<dir> go test -tags bench ./e2e -run 'TestJVMTree$' -v -timeout 90m
 //
-// JK_JVMTREE_JDKS=<home>[:<home>...] gives jkd's private user home those JDKs in ~/.jdks, as the
-// old jk's home has them (commons-lang's java = 17 binds a 17 then, not PATH's 25).
+// JK_JVMTREE_JDKS=<home>[:<home>...] gives jkd's private user home those JDKs in ~/.jdks (commons-lang's
+// version = 17 binds a 17 then, not PATH's 25).
 //
 // Cases: self (jk's own Java tree: a cold build, the 5 minutes after it, a test of three
 // members, the minute after), two (jk's own tree copied twice, two workspaces of one home at once:
 // both cold builds started together, the minute after, both tests of three members together, the
-// minute after; one daemon, or one engine, serves both) and cl (JK_JVMTREE_CL: a commons-lang tree whose manifests the
-// Java-only jk's import wrote: a cold build, the minute after, the full test, the minute after,
-// then the full test again on a cold daemon). The old jk is the released one build-home.sh pins
-// (packs/java/jvm/.jk/ci), in its own private home; its store is primed by an unmeasured `jk
-// sync`. The jkd side is the scoreboard's gate: a figure over its jvmtree.* budget's max in
-// e2e/perf-budgets.toml (the Java-only jk's recorded figure and that system's own spread) fails the
-// test.
+// minute after; one daemon serves both) and cl (JK_JVMTREE_CL: a commons-lang tree this jk
+// imported and locked: a cold build, the minute after, the full test, the minute after,
+// then the full test again on a cold daemon). A figure over its jvmtree.* budget's max in
+// e2e/perf-budgets.toml fails the test.
 // The whole test runs under /var/tmp/jkd-selfhost.lock (rtLock).
 
 import (
@@ -32,9 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -43,7 +37,7 @@ import (
 	"jumpkick.build/jk/packs/java/javatest"
 )
 
-// jvmTreeMembers are the members the self case tests: three mid-sized suites that pass on both.
+// jvmTreeMembers are the members the self case tests: three mid-sized suites that pass.
 var jvmTreeMembers = []string{"shared/wire", "server/guard", "plugins/java-compiler"}
 
 // jtSystem is one system under test: how to run jk, the environment entry that marks its tree,
@@ -62,9 +56,8 @@ type jtSystem struct {
 }
 
 func TestJVMTree(t *testing.T) {
-	which := os.Getenv("JK_E2E_JVMTREE")
-	if which != "jkd" && which != "old" {
-		t.Skip("measurement: set JK_E2E_JVMTREE=jkd or old")
+	if os.Getenv("JK_E2E_JVMTREE") != "1" {
+		t.Skip("measurement: set JK_E2E_JVMTREE=1")
 	}
 	out := os.Getenv("JK_JVMTREE_OUT")
 	if out == "" {
@@ -74,7 +67,7 @@ func TestJVMTree(t *testing.T) {
 	if cs == "" {
 		cs = "self"
 	}
-	dir := filepath.Join(out, which+"-"+cs)
+	dir := filepath.Join(out, cs)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -90,18 +83,13 @@ func TestJVMTree(t *testing.T) {
 	case "cl":
 		src = os.Getenv("JK_JVMTREE_CL")
 		if src == "" {
-			t.Skip("set JK_JVMTREE_CL to a commons-lang tree with the Java-only jk's manifests")
+			t.Skip("set JK_JVMTREE_CL to a commons-lang tree this jk imported and locked")
 		}
 	default:
 		t.Fatalf("JK_JVMTREE_CASE %q: self, two or cl", cs)
 	}
-	var sys *jtSystem
 	tree := filepath.Join(shortTempDir(t), "tree")
-	if which == "jkd" {
-		sys = jvmTreeJkd(t, src, tree, cs)
-	} else {
-		sys = jvmTreeOld(t, src, tree)
-	}
+	sys := jvmTreeJkd(t, src, tree, cs)
 	defer sys.stop()
 	tree2 := ""
 	if cs == "two" {
@@ -135,7 +123,7 @@ func TestJVMTree(t *testing.T) {
 		figures = append(figures, fmt.Sprintf("%s: exit %d, wall %.1f s, tree peak %d MiB, JVMs' peak %d MiB (at most %d JVMs), load %s",
 			name, code, wall.Seconds(), s.TreePeakMiB, s.JVMPeakMiB, s.MostJVMs, s.Load))
 		t.Log(figures[len(figures)-1])
-		if code != 0 && !(strings.HasPrefix(name, "test") && code == 4 || strings.HasPrefix(name, "test") && which == "old" && code == 1) {
+		if code != 0 && !(strings.HasPrefix(name, "test") && code == 4) {
 			t.Fatalf("%s failed (exit %d):\n%s", name, code, tail(o.String(), 40))
 		}
 		s.WallS = wall.Seconds()
@@ -172,7 +160,7 @@ func TestJVMTree(t *testing.T) {
 			name, ca, cb, wall.Seconds(), s.TreePeakMiB, s.JVMPeakMiB, s.MostJVMs, s.Load))
 		t.Log(figures[len(figures)-1])
 		for i, code := range []int{ca, cb} {
-			if code != 0 && !(strings.HasPrefix(name, "test") && (code == 4 || which == "old" && code == 1)) {
+			if code != 0 && !(strings.HasPrefix(name, "test") && code == 4) {
 				o, _ := os.ReadFile([]string{outA, outB}[i])
 				t.Fatalf("%s failed in tree %d (exit %d):\n%s", name, i+1, code, tail(string(o), 40))
 			}
@@ -199,9 +187,6 @@ func TestJVMTree(t *testing.T) {
 	}
 
 	prefix := "jvmtree." + cs + "."
-	if which == "old" {
-		prefix = "jvmtree.old." + cs + "."
-	}
 	recorded := map[string]float64{}
 	m := func(name string, v float64, unit string) {
 		metric(t, name, v, unit)
@@ -256,9 +241,7 @@ func TestJVMTree(t *testing.T) {
 			return nil
 		})
 	}
-	if which == "jkd" {
-		jvmTreeGate(t, recorded, filepath.Join(dir, "figures.txt"))
-	}
+	jvmTreeGate(t, recorded, filepath.Join(dir, "figures.txt"))
 }
 
 // jtSummary is the sampler's report -json line.
@@ -303,9 +286,7 @@ func jtReport(t *testing.T, sampler, file string, at time.Duration) jtSummary {
 	return s
 }
 
-// jvmTreeGate fails the test when a jvmtree metric this run recorded is over its budget's max: the
-// Java-only jk's figure for the same work with that system's own spread between runs, so the JVM
-// tree may not use more memory than the Java-only jk's.
+// jvmTreeGate fails the test when a jvmtree metric this run recorded is over its budget's max.
 func jvmTreeGate(t *testing.T, recorded map[string]float64, figures string) {
 	t.Helper()
 	root, err := repoRoot()
@@ -335,7 +316,7 @@ func jvmTreeGate(t *testing.T, recorded map[string]float64, figures string) {
 			continue
 		}
 		if v > bu.Max {
-			t.Errorf("%s = %.0f MiB, over its limit %.0f MiB, the Java-only jk's figure with its spread (%s)", bu.Metric, v, bu.Max, figures)
+			t.Errorf("%s = %.0f MiB, over its limit %.0f MiB (%s)", bu.Metric, v, bu.Max, figures)
 		}
 	}
 }
@@ -360,7 +341,7 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 	}
 	e.timeout = time.Hour
 	// JK_JVMTREE_JDKS (a path list of JDK homes) are linked into the private user home's ~/.jdks,
-	// where jkd's discovery finds them: the JDKs the Java-only jk's home holds (a java = 17
+	// where jkd's discovery finds them: a JDK 17 say (a version = 17
 	// tree's tests run on a 17 there), which jkd's home otherwise lacks (it sees PATH's 25 alone).
 	for _, h := range filepath.SplitList(os.Getenv("JK_JVMTREE_JDKS")) {
 		if h == "" {
@@ -375,7 +356,6 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 	}
 	prepare := func(tree string) {
 		copySource(t, src, tree)
-		jkdForm(t, tree)
 		lockTree(t, e, tree)
 		if cs == "self" || cs == "two" {
 			rtGitInit(t, tree, e.vars)
@@ -400,148 +380,6 @@ func jvmTreeJkd(t *testing.T, src, tree, cs string) *jtSystem {
 			a := []string{"-O", "jsonl", "test"}
 			if len(members) > 0 {
 				a = append(a, "-X", "-m", strings.Join(members, ","))
-			}
-			return a
-		},
-	}
-}
-
-// jvmTreeOld is the Java-only jk in a fresh private home per run, copied from the template
-// build-home.sh made (JK_JVMTREE_OLD): its client, engine and store, and the AOT caches an
-// installed jk keeps (state/aot, state/engine-aot), but no action cache, test ledger, learned heaps
-// or recorded walls, as jkd's home is fresh for every run (a home kept across runs replayed the
-// test classes of the run before). Its store is primed by an unmeasured `jk sync`.
-func jvmTreeOld(t *testing.T, src, tree string) *jtSystem {
-	t.Helper()
-	return jvmTreeOldWith(t, src, tree, nil)
-}
-
-// jvmTreeOldWith is jvmTreeOld with the commands run (unmeasured) in the copied tree before its
-// store is primed: `jk update`, for a tree whose pins the Java-only jk's repository no longer has.
-func jvmTreeOldWith(t *testing.T, src, tree string, prep [][]string) *jtSystem {
-	t.Helper()
-	tmpl := os.Getenv("JK_JVMTREE_OLD")
-	if tmpl == "" {
-		t.Skip("set JK_JVMTREE_OLD to a directory packs/java/build-home.sh made")
-	}
-	return jvmTreeOldFrom(t, tmpl, src, tree, prep)
-}
-
-// jvmTreeOldFrom is the Java-only jk of the build home tmpl (a directory packs/java/build-home.sh
-// made), in a private copy of that home, over a copy of src at tree, its store primed.
-func jvmTreeOldFrom(t *testing.T, tmpl, src, tree string, prep [][]string) *jtSystem {
-	t.Helper()
-	root, err := repoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines, err := exec.Command(filepath.Join(root, "packs", "java", "build-home.sh"), tmpl).Output()
-	if err != nil {
-		t.Fatalf("build-home.sh: %v", err)
-	}
-	base := shortTempDir(t)
-	cp := func(from, to string) {
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if b, err := exec.Command("cp", "-a", "--reflink=auto", from, to).CombinedOutput(); err != nil {
-			t.Fatalf("cp %s: %v\n%s", from, err, b)
-		}
-	}
-	for _, rel := range []string{"jkhome/bin", "jkhome/lib", "jkhome/store", "jkhome/config.toml",
-		"jkhome/state/aot", "jkhome/state/engine-aot", "jkhome/state/jk-jdks.toml"} {
-		if _, err := os.Stat(filepath.Join(tmpl, rel)); err == nil {
-			cp(filepath.Join(tmpl, rel), filepath.Join(base, rel))
-		}
-	}
-	for _, d := range []string{"m2/repository", "user", "tmp"} {
-		if err := os.MkdirAll(filepath.Join(base, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	vars := []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TERM=dumb", "NO_COLOR=1"}
-	home := ""
-	for _, l := range strings.Split(strings.TrimSpace(string(lines)), "\n") {
-		// The template's JDKs are read in place; everything else is the fresh copy's.
-		if !strings.HasPrefix(l, "JK_JDKS_DIR=") {
-			l = strings.ReplaceAll(l, tmpl, base)
-		}
-		vars = append(vars, l)
-		if v, ok := strings.CutPrefix(l, "JK_HOME="); ok {
-			home = v
-		}
-	}
-	if err := javatest.Check(vars); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = exec.Command("chmod", "-R", "u+w", base).Run() })
-	jk := filepath.Join(home, "bin", "jk")
-	engineDir := filepath.Join(home, "state", "engine")
-	pid := func() int {
-		m, _ := filepath.Glob(filepath.Join(engineDir, "*.pid"))
-		for _, f := range m {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				continue
-			}
-			p, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-			if env, err := os.ReadFile("/proc/" + strconv.Itoa(p) + "/environ"); err == nil && strings.Contains(string(env), "JK_HOME="+home+"\x00") {
-				return p
-			}
-		}
-		return 0
-	}
-	stop := func() {
-		p := pid()
-		if p <= 0 {
-			return
-		}
-		c := exec.Command(jk, "engine", "stop", "--now")
-		c.Dir, c.Env = tree, vars
-		_ = c.Run()
-		for i := 0; i < 300 && pid() == p; i++ {
-			time.Sleep(100 * time.Millisecond)
-		}
-		if pid() == p {
-			_ = syscall.Kill(p, syscall.SIGKILL)
-		}
-	}
-	prepare := func(tree string) {
-		copySource(t, src, tree)
-		if _, err := os.Stat(filepath.Join(tree, ".git")); err != nil {
-			rtGitInit(t, tree, vars)
-		}
-		for _, args := range prep {
-			c := exec.Command(jk, args...)
-			c.Dir, c.Env = tree, vars
-			if b, err := c.CombinedOutput(); err != nil {
-				t.Fatalf("jk %s: %v\n%s", strings.Join(args, " "), err, tail(string(b), 30))
-			}
-		}
-		// Prime the store (unmeasured): the dependencies fetched, nothing built.
-		c := exec.Command(jk, "-x", "-u", "sync")
-		c.Dir, c.Env = tree, vars
-		if b, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("jk sync: %v\n%s", err, tail(string(b), 30))
-		}
-		stop()
-	}
-	prepare(tree)
-	return &jtSystem{
-		name: "old", home: home, jk: jk, vars: vars, marker: "JK_HOME=" + home, stop: stop, prepare: prepare,
-		argv: func(step string, members []string) []string {
-			switch step {
-			case "build": // -r: nothing from the action cache (the import built the tree once)
-				return []string{"-x", "-u", "-r", "build", "-S"}
-			case "retest":
-				return []string{"-x", "-u", "-r", "test", "--continue", "-b"}
-			}
-			a := []string{"-x", "-u", "test", "--continue", "-b"}
-			if len(members) > 0 {
-				a = append(a, "-X")
-			}
-			for _, m := range members {
-				a = append(a, "-m", m)
 			}
 			return a
 		},
