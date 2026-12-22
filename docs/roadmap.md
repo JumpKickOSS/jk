@@ -844,7 +844,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   complete (the two `.java` resources no build compiles no longer count). Gortex is used with its hooks and ignored without them. Not
   run: Codex and the agents without hooks, tier 2.
 - **Repository cutover: partly.** The tree is cut (this repository: module `jumpkick.build/jk`,
-  the pack's Java in `packs/java/jvm`, built by a pinned Java jk 0.60.0) and proven from a clean
+  the pack's Java in `packs/java/jvm`, built by a pinned released jk) and proven from a clean
   clone with the old trees hidden: the checks, the e2e and pack suites, the self-host build and the
   pack host's own tests pass (`docs/design/cutover.md`, Appendix A). The house rules about what
   stayed behind are gone and the 113 older sites in code that came over are fixed; `jk guard` over

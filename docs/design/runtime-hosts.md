@@ -831,8 +831,8 @@ Each step ends with the full check list green and a measurement in `e2e/BENCH.md
 
 ## 9. Prototypes
 
-- `e2e/runtimehosts_bench_test.go` (`TestRuntimeHostsJkd`, `TestRuntimeHostsOldJk`): the
-  measurement harness of section 3. Opt-in (`JK_E2E_RTBENCH=jkd|old`), skipped otherwise.
+- `e2e/runtimehosts_bench_test.go` (`TestRuntimeHostsJkd`): the
+  measurement harness of section 3. Opt-in (`JK_E2E_RTBENCH=jkd`), skipped otherwise.
 - `packs/java/proto/JavacWarm.java`: the same sources compiled in a fresh JVM, with and without
   an AOT cache, and repeatedly in one JVM.
 - `TestRuntimeHostsGC` (same file as the harness, `JK_E2E_RTBENCH=gc`, `JK_RTB_CELL`,

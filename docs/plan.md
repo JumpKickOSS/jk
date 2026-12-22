@@ -757,6 +757,14 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**The Java pack is built by the released Go jk (branch `pack-build074`, 2026-12-22).** jk 0.74.0 and
+its Java pack, pinned by `packs/java/build-jk.sha256`, build `packs/java/jvm`, whose manifests are in
+this jk's format and whose lock that release writes; `move-pin.sh` moves the pin to a later release.
+The Java-only jk 0.60.0, its pin, the flat-format translator (`e2e/jktree`), the guards that held the
+lock to what 0.60.0 read, and every bench arm that ran a Java-only jk are gone.
+`prove-bootstrap.sh` builds the pack again with the pack just built and compares the two byte for
+byte.
+
 **Released: 0.74.0 (2026-12-22).** Tag `v0.74.0` on `2b0ab509`. Full CI green on `18b6dc94` (run
 51028160016), from which the tag differs only in a unit test, the release workflow and its
 documentation; the push's checks green on the tag's commit; `rehearse.sh` passed on it (the published
@@ -1185,9 +1193,7 @@ user's home: the e2e harness gives every child a private `HOME`, `USERPROFILE`, 
 `APPDATA`/`LOCALAPPDATA` and `-Duser.home` (through `JAVA_TOOL_OPTIONS`; the JVM ignores `HOME`
 here), and refuses an environment naming `~/.m2`. Whether the pack host reads a settings file is
 not observed directly: on this host none exists, and its `user.home` is now the private one.
-The tree's 65 manifests are jk's flat format; the self-host test puts a copy through a test-only
-translator (`e2e/jktree`; until branch `rewriter` the pack's rewriter) before building it, so they
-reach jkd in its own format, and the pack host reads that format through a translation back to jk's flat text at its
+The tree's manifests are in this jk's own format, and the pack host reads that format through a translation back to jk's flat text at its
 edge (`ManifestTranslation`; `Manifests` binds jk's `ManifestOverlay` around every request, and
 jk's `TomlScan` now honours the overlay too, the one change outside `server/pack-host`). Since
 the overlay turns off jk's parse memo, the host answers member/read from memory while every
@@ -1281,7 +1287,7 @@ write; `[test]`, `[publish]` and `[format]` are split into a neutral core half t
 a pack half (`[java.test]`, …). The descriptor's manifest section is now the table's toolchain kind
 and its keys for suggestions; the core keeps no list of a pack's names. The rewriter from jk's flat
 format this branch added is gone since branch `rewriter` (below): `jk new` and `jk import` write
-the format, and only tests that build a copy of jk's own tree translate it (`e2e/jktree`). Not done: nothing reads `[release]`,
+the format. Not done: nothing reads `[release]`,
 `[run]` or `[dev]` yet, nor `[graph]` but its `aliases` (`jk code query`, branch `ws-root`) (the Java pack reads `[guards]` and `[audit]` through its
 translation, branch `quality`); the core reads one lane key itself, `[format] enforce`, to format
 before a guard run (`internal/pipeline/formatfirst.go`).
@@ -2031,10 +2037,10 @@ features are not in jkd). MCP: deps (relocks through a lock job), why, outdated,
 and slowest are listed and work; `tests=["C#m"]` reaches the job as a container and a case;
 `affected` and `deadline_s` are gone from `build` (`TestEveryJobFieldIsServed`); `check=true` reaches a format job; flaky lists, shows, tracks and releases (list and show only until branch `rest`); a file's
 usages lead with its stale anchors. The benches: `TestAgentBenchTier0` (the smoke tasks, scripted,
-no model) and `TestGraphRetrievalBench` (the earlier bench's questions over MCP) run both systems;
-`e2e/agentbench/run` runs the earlier harness's tiers 1 and 2 against either (`e2e/BENCH.md`,
-"Agent benches"), and `e2e/agentbench/bench` runs tiers 0 and 1 with a model on five arms (vanilla,
-standard LSP, Gortex, the Java-only jk, the Go jk) with Java and Go tasks; tier 1 ran three times per
+no model) and `TestGraphRetrievalBench` (the earlier bench's questions over MCP) run jkd;
+`e2e/agentbench/run` runs the earlier harness's tiers 1 and 2 (`e2e/BENCH.md`,
+"Agent benches"), and `e2e/agentbench/bench` runs tiers 0 and 1 with a model on four arms (vanilla,
+standard LSP, Gortex, jk) with Java and Go tasks; tier 1 ran three times per
 cell, all green (`e2e/BENCH.md`, "Agent bench, tier 1"). Since wave A was integrated, rename and delete (`internal/refactor`) are listed,
 `build(kind=install)` installs, and `publish` is a tool of its own (a dry run unless `upload=true`;
 `build` never starts a publish). Not done: run (no app backend), an instance move and
@@ -2229,8 +2235,9 @@ an edit landing just after a build, before the graph read that build's report, c
 compiled and the fresh-facts step skipped it (fixed on `graphlean`, `TestEditBeforeReportReadIsChanged`); `jk format --check` offline fails with a raw worker error when
 the formatter is not in the store; Scala's first resolve needs the network once (a version listing);
 a simple-layout member's Kotlin files are not counted as unread. The pack is built under a private
-home `build-home.sh` makes once (`JK_PACK_BUILD_HOME`, `packs/java/README.md`): since the cutover
-with the released Java jk 0.60.0 that `packs/java/jvm/.jk/ci` pins by SHA-256, no installed jk.
+home `build-home.sh` makes once (`JK_PACK_BUILD_HOME`, `packs/java/README.md`), with the released jk
+that `packs/java/build-jk.sha256` pins (from the cutover until 2026-12-22 the Java-only jk 0.60.0),
+no installed jk.
 
 Branch `solid` (worker C3; `e2e/BENCH.md` "Branch `solid`", shared machine, load 6–62): offline is
 offline. jkd refuses the `fetch/get` of a request that asked for no network (by its token or
@@ -4650,9 +4657,7 @@ what the rewriter decided after it: a module whose node build is all it has is t
 template made as a workspace member drops its inherited identity from the format directly
 (`MemberScaffold`, reading the root without the flat overlay). The pack's reader of the format
 moved to `shared/core` (`cc.jumpkick.config.ManifestTranslation`) so the renderer's tests and the
-engine's POM shadow read what it renders. Tests and benches that build copies of jk's own trees
-(packs/java/jvm stays flat for the pinned Java jk 0.60.0) and the agent bench's corpus translate
-them with a test-only package, `e2e/jktree` (command `e2e/jktree/jktree-form`), never shipped.
+engine's POM shadow read what it renders.
 `TestJavaNewEveryTemplate` reads every manifest `jk new` wrote with the core's loader. Measured in
 `e2e/BENCH.md` ("jk new and jk import without the rewriter").
 

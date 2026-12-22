@@ -148,7 +148,7 @@ go build -o <dir>/ ./cmd/jk
 ```
 
 That is enough for Go projects. The Java harness also needs its JVM side built from
-`packs/java/jvm` by `packs/java/assemble.sh`, which downloads the pinned released Java jk 0.60.0 to
+`packs/java/jvm` by `packs/java/assemble.sh`, which downloads the released jk it pins to
 build it (`JK_PACK_BUILD_HOME=/var/tmp/<dir> packs/java/assemble.sh`; see `packs/java/README.md`).
 Point jkd at it with `JK_PACKS=<repo>/packs`.
 

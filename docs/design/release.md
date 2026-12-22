@@ -277,7 +277,7 @@ is never held up by slow runners:
   `GORACE=atexit_sleep_ms=0` (a race-built helper otherwise sleeps a second at exit), and beside it
   gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse and
   the dashboard's node suites (`web/test`).
-- `guard`: `scripts/ci/gate.sh guard`: the pinned Java jk's `jk guard` over `packs/java/jvm` (house
+- `guard`: `scripts/ci/gate.sh guard`: the pinned release's `jk guard` over `packs/java/jvm` (house
   rules, `KeyContract` tokens, size caps; with `CI` set an unformatted file fails it).
 
 Once a day and on request it runs everything else:
@@ -291,7 +291,7 @@ Once a day and on request it runs everything else:
 - the Java job: assembles the pack (`scripts/ci/java-pack.sh`), runs the e2e and pack Go suites with
   it, and passes the pack on as an artifact;
 - the pack's own Java suite (`scripts/ci/gate.sh packtests`, `scripts/ci/java-pack-tests.sh`) under
-  `JK_WORKER_BUDGET_MB`, the pinned jk's lease budget for its workers and test JVMs, so it fits a
+  `JK_WORKER_MEMORY`, the leases the pinned jk admits its test JVMs and compilers by, so it fits a
   hosted runner's 16 GiB;
 - the plugin batteries (`JK_E2E_NETWORK=1`, the e2e tests named `TestJavaQuarkus`,
   `TestJavaHibernate`, `TestJavaJavaFX`, `TestJavaLint`, `TestJavaThirdPartyPlugin`,
@@ -302,17 +302,15 @@ Once a day and on request it runs everything else:
   workflow's own run history, so the run names the commits it covers). Its budgets are in
   `e2e/perf-budgets.toml`, each with its dated reason (`set`), set from a series on the 24-thread
   workstation: there (`scripts/ci/selfhost-perf.sh`, or any quiet box) every row is judged by its
-  absolute `max`. A 4-vCPU hosted runner cannot hold the workstation's seconds: the job first
-  builds the same tree with the Java-only jk 0.60.0 the build home pins (`TestSelfHostJavaOnly`),
-  and the cold, ABI-edit and after-idle walls are judged by `ratio` (1.0, 1.0, 0.5) × that arm's figure on
-  the same runner (`against`), printed beside ours; `max` is not consulted for a row whose arm was
-  measured. On CI the gate proves jkd is no slower than the Java-only jk on that machine. The first
-  Go build in the e2e jobs is held the same way to 1.5 × go alone on the runner, measured right
-  after it while nothing else runs. `JK_PERF_SCALE` scales the other wall budgets and
-  `JK_PERF_RUNNER` names a quieter runner. perfgate names the limit each row was judged by, marks
+  absolute `max`. A 4-vCPU hosted runner cannot hold the workstation's seconds: there `max` is
+  multiplied by `JK_PERF_SCALE` (memory never is), or `JK_PERF_RUNNER` names a runner that can. The
+  first Go build in the e2e jobs is judged by `ratio` instead, 1.5 × go alone on the same runner
+  (`against`), measured right after it while nothing else runs; `max` is not consulted for a row
+  whose other arm was measured. The job then builds the pack with itself and compares the two byte
+  for byte (`packs/java/prove-bootstrap.sh`). perfgate names the limit each row was judged by, marks
   a row at 90% of its limit or more NEAR (not a failure) and counts those in its summary line.
 
-The jk that builds `packs/java/jvm` is the released Java jk that `packs/java/jvm/.jk/ci/` pins by
+The jk that builds `packs/java/jvm` is the released one that `packs/java/build-jk.sha256` pins by
 version and SHA-256, downloaded into a private build home by `packs/java/build-home.sh`; no job
 needs a repository variable or an installed jk. That build home (the jk, its store with every
 package the tree and the test fixtures resolved, its action cache) is kept with `actions/cache`,
@@ -352,11 +350,11 @@ conflict marker. Each stage's exit status, wall time and log (`JK_GATE_LOGS`, de
 `target/gate/logs`) are reported as it ends, the failing tests are listed, and the gate fails when
 any stage or the working tree changed; a selected stage that could not run is listed with its
 reason at the end, as not proven by that run. `assemble` (`packs/java/assemble.sh`) runs first; then
-five lanes side by side: `guard` (the build home's engine stopped first; `build-home.sh --stop` returns
+five lanes side by side: `guard` (the build home's daemon stopped first; `build-home.sh --stop` returns
 once it has exited); `checks`; `suites`
 (`go test ./e2e ./packs/java/...`); `longtmp` (the tests about temp-path length, `cmd/jk`,
 `internal/tui` and the e2e output goldens, under a long `TMPDIR` as on a
-hosted runner); `windows` (below). After the lanes, each alone: `packtests`, in the guard's engine (its tests carry their
+hosted runner); `windows` (below). After the lanes, each alone: `packtests`, in the guard's daemon (its tests carry their
 own time limits); then `selfhost` (`TestSelfHostJavaTree`'s correctness legs, network on, under
 `flock $JK_GATE_SELFHOST_LOCK` when set: the cold build, a no-op from the plan cache, a body edit
 compiling one member, an ABI edit compiling its dependents). Those stages judge no timing: run
@@ -421,7 +419,8 @@ the checkout, and CI uses `$HOME/jkb`. The Go suites copy the fixtures' packages
 home's store (`packs/java/test-seed.sh --templates`, run once before the lanes), as on a fresh
 runner: the sandbox's `HOME` holds no store.
 
-On a 24-core workstation (2026-12-01, load 5–16, one run each): the guard with the store warm and
+On a 24-core workstation (2026-12-01, with the Java-only jk 0.60.0 then pinned, load 5–16, one run
+each): the guard with the store warm and
 nothing compiled 69 s and an engine peak of 5,722 MiB; with everything compiled 3–9 s and
 532–1,738 MiB. The pack's suite with every test rerun (`--rerun`, all
 17,660 tests in 46 modules passing): uncapped 78 s and 6,804 MiB; as CI runs it
@@ -974,9 +973,9 @@ as jk-java has it.
   it. Old Java clients now read a pointer they cannot verify and stop updating (accepted by the owner).
   `releases/latest/VERSION`, which only the old clients wrote, stays and is read by nothing.
 - `releases/0.x/` of the Java jk are no longer offered (owner's decision, December 2026), 0.60.0
-  included, nor the 0.60.0 first-party artifacts under `repo/`. `packs/java/build-home.sh`
-  downloads the pinned 0.60.0 jk, and that jk its plugin workers, from `gs://jumpkick/bootstrap/`
-  (`0.60.0/`: the five pinned files, `SHA256SUMS`, `SHA256SUMS.sig`, `jk-repo-0.60.0.sha256`;
+  included, nor the 0.60.0 first-party artifacts under `repo/`. Commits up to 0.74.0 build the pack
+  with 0.60.0, which their `packs/java/build-home.sh` downloads, and that jk its plugin workers, from
+  `gs://jumpkick/bootstrap/`; it stays for them, and nothing on `main` reads it (`0.60.0/`: the five pinned files, `SHA256SUMS`, `SHA256SUMS.sig`, `jk-repo-0.60.0.sha256`;
   `repo/`: the jars and POMs `jk-repo-0.60.0.sha256` lists), byte-identical copies that are not a
   release, served only as `https://storage.googleapis.com/jumpkick/bootstrap/` (the site redirects
   `/releases` and `/repo`, not `/bootstrap`); docs/design/cutover.md section 3. The Go `jk self update 0.60.0` is refused (its
@@ -1126,8 +1125,7 @@ without being read.
    rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
    release's version (the version commit), the candidate is the tree's and the rehearsal takes the
    pack's built files from the checkout: assemble the pack there first (`JK_PACK_BUILD_HOME=…
-   packs/java/assemble.sh`), which also rewrites `packs/java/jvm/jk-lock.toml`'s
-   `manifests-sha256` for the new version; that line belongs in the version commit. Only a tree
+   packs/java/assemble.sh`); the version is no input of `packs/java/jvm/jk-lock.toml`. Only a tree
    still at the previous release's version gets the next patch set in the rehearsal's clone; a
    minor or major version is set in the tree (or `JK_REHEARSE_VERSION`).
 3. **O**, on the signing host, the key, unseen, into a private directory (mode 700):
@@ -1259,6 +1257,18 @@ without being read.
       release to it (`README.md`, `docs/user/README.md`, `docs/user/install.md`; for 0.70.2,
       `fad23d84`): they say what is true, so they change once the release is live, not in the
       version commit.
+16. **O**, when it suits, on `main`: the jk that builds `packs/java/jvm` may move to $V, now that it
+    is published. Nothing needs it at once: move it when the Java tree's manifests or its build want
+    something the pinned release lacks.
+    ```
+    export JK_PACK_BUILD_HOME=/var/tmp/<dir>
+    packs/java/move-pin.sh $V          # packs/java/build-jk.sha256, then packs/java/jvm/jk-lock.toml
+    packs/java/assemble.sh && packs/java/prove-bootstrap.sh
+    git add packs/java/build-jk.sha256 packs/java/jvm/jk-lock.toml
+    ```
+    `move-pin.sh` verifies the release's `SHA256SUMS` against the key `install.sh` carries before it
+    writes it, and $V rewrites the lock: the tree is always locked by the jk that builds it, never by
+    one built from it.
 
 ### Rehearsing the release workflow
 

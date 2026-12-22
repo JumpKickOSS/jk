@@ -61,8 +61,8 @@ gocacheprog`). That is enough for Go projects. For Java, build the harness's JVM
 JK_PACK_BUILD_HOME=/var/tmp/jk-pack-build packs/java/assemble.sh
 ```
 
-It downloads the released Java jk 0.60.0 into that private directory, checks it against the
-SHA-256 digests in `packs/java/jvm/.jk/ci/ci-bootstrap.sha256`, and fetches the Java dependencies
+It downloads the released jk that `packs/java/build-jk.sha256` pins into that private directory,
+checks it against the SHA-256 digests there, and fetches the Java dependencies
 from Maven Central; it needs a JDK 25 (or lets jk install one) and never writes your `~/.jk` or
 `~/.m2`. Point jkd at the result with `JK_PACKS=<this repo>/packs`.
 

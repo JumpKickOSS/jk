@@ -13,13 +13,12 @@ other projects, run from a fresh home each, against the project's own tool and t
 JK_E2E_SCOREBOARD=<work dir> JK_E2E_NETWORK=1 go test -tags bench ./e2e -count=1 -timeout 0 -v \
     -run 'TestRealProjects/(commons-text|cobra)$'      # or 'TestRealProjects$' for all
 JK_E2E_SCOREBOARD_REF=1      # also the project's own tool (JK_E2E_MAVEN=<a Maven home>, else mvn on PATH)
-JK_E2E_SCOREBOARD_OLD=1      # also the Java-only jk 0.60.0, from packs/java/build-home.sh's pinned release
 JK_E2E_SCOREBOARD_JK=0       # leave the Go jk out
 JK_E2E_JDKS=<dir>            # where the reference tools' JDKs are (default ~/.jdks)
 JK_E2E_SCOREBOARD_UNTIL=build # every system stops after its build step
-JK_E2E_SCOREBOARD_WARM=1     # both jks warm their stores first (import + build -S in another copy, untimed),
-                             # then stop their daemon and drop their action records: no step measures a
-                             # download the other side's does not
+JK_E2E_SCOREBOARD_WARM=1     # jk warms its store first (import + build -S in another copy, untimed),
+                             # then stops its daemon and drops its action records: no timed step
+                             # measures a download
 JK_E2E_SCOREBOARD_JK_IMPORT=<file>  # the build file the Go jk imports (default: the project's jkImport, else none)
 JK_E2E_SCOREBOARD=<work dir> go test -tags bench ./e2e -run 'TestRealProjectsTable$' -v   # this page's table
 ```

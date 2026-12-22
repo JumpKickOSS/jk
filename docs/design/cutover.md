@@ -131,40 +131,22 @@ baselines and `package-owners.txt` stay valid; everything of the Java pack in on
 
 ## 3. Building the pack from a clean clone
 
-**Option A, done: a pinned released Java jk in a private home.**
-- `packs/java/jvm/.jk/ci/ci-bootstrap-version` names 0.60.0; `ci-bootstrap.sha256` pins the engine
-  jar and the Linux x86_64, Linux aarch64 and macOS aarch64 clients. The digests were copied from
-  the release's `SHA256SUMS` after its `SHA256SUMS.sig` verified (`openssl dgst -sha256 -verify`)
-  against the release key `install.sh` carries, the same key as in the old repository's committed
-  `install.sh`.
-- `packs/java/build-home.sh <dir>` downloads the client for the host and the engine jar from
-  `https://storage.googleapis.com/jumpkick/bootstrap/0.60.0/` (`JK_BOOTSTRAP_URL` overrides the
-  base), refuses either unless it hashes to its pinned line (nothing the location says at build
-  time is trusted), unpacks the client into `<dir>/jkhome/bin`,
-  materializes the engine (`jk self materialize`) and prints the private environment. The store and
-  Maven repository start empty; jk installs the JDK it needs into `<dir>/jdks`.
-  jumpkick.build no longer offers any Java-era release, so neither `releases/0.60.0/` nor
-  `repo/cc/jumpkick/*/0.60.0/` is read. The bootstrap location (`gs://jumpkick/bootstrap/`) is
-  not a release and offers nothing to install: byte-identical copies of what the pinned jk needs
-  to build this tree. `0.60.0/` holds the five pinned files (engine jar; Linux x86_64 and
-  aarch64, macOS aarch64, Windows x86_64 clients) and the release's `SHA256SUMS`,
-  `SHA256SUMS.sig` and `jk-repo-0.60.0.sha256`; `repo/` holds the 0.60.0 first-party jars and
-  POMs `jk-repo-0.60.0.sha256` lists. The pinned jk fetches its plugin workers (the Java, Kotlin
-  and Groovy compilers, the test runner, the formatter, ...) on first use from `repo/` because
-  `build-home.sh` prints `JK_OFFICIAL_REPO_URL=<base>/repo/` and `JK_RELEASES_URL=<base>`; it
-  checks each against `jk-repo-0.60.0.sha256`, that against `SHA256SUMS`, and `SHA256SUMS`
-  against its signature by the release key built into the client, whose own digest the tree
-  pins. So the digests in the tree remain the trust root; nothing else at the location is
-  believed.
-  `JK_PACK_SEED_M2` and `JK_PACK_SEED_JDKS` optionally start them from reflinked copies.
-- `packs/java/assemble.sh` builds `$here/jvm` by default (`JK_PACK_HOST_TREE` still names another
-  tree) and takes `JAVA_HOME` from the build home's JDK when it is unset.
-- Nothing reads `~/src/oss/jk`, `~/src/oss/jk-wt`, an installed jk, `~/.jdks`, `~/.m2` or `~/.jk`.
+**A pinned released jk in a private home.** Since 2026-12-22 that jk is the Go one:
+- `packs/java/build-jk.sha256` is a release's `SHA256SUMS`, copied after its signature verified
+  against the release key `install.sh` carries (`packs/java/move-pin.sh`).
+- `packs/java/build-home.sh <dir>` downloads that release's jk for the host and its Java pack,
+  refuses either unless it hashes to its pinned line (nothing the site says at build time is
+  trusted), installs both into `<dir>/jkhome` and prints the private environment. The Maven
+  repository starts empty, or from a reflinked copy (`JK_PACK_SEED_M2`).
+- `packs/java/assemble.sh` builds `$here/jvm` with it (`JK_PACK_HOST_TREE` names another tree).
+- Nothing reads an installed jk, `~/.m2` or `~/.jk`.
 
-Option B (a plain `javac`/`jar` bootstrap) stays rejected: it would re-implement resolution of the
-lock, the processor paths, resources and the lib-dir layout. **Option C** (the Go jk with the Java
-pack builds the pack, pinned to the previous pack release) stays the target after the first
-release, with A kept until C has held twice.
+From the cut until then the pinned jk was the Java-only 0.60.0, from copies at
+`gs://jumpkick/bootstrap/` (its client, engine jar and plugin workers). Commits of that time still
+build from there, so nothing at that location is deleted; no current script reads it.
+
+A plain `javac`/`jar` bootstrap stays rejected: it would re-implement resolution of the lock, the
+processor paths, resources and the lib-dir layout.
 
 ## 4. What else came over
 

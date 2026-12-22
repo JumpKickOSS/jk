@@ -372,9 +372,7 @@ writes, and no job there writes any other part of the lock by itself (it warns, 
 ## The Java pack's edge
 
 The pack host reuses the Java engine's model (`JkBuildParser`, `TomlScan` and everything above
-them), which reads a flat form of its own; the Java tree's own `jk.toml` files are in that form
-because the pinned Java jk builds them (tests that build a copy of that tree put the copy into this
-format first with a test-only translator, `e2e/jktree`). The host reads this format at its edge:
+them), which reads a flat form of its own. The host reads this format at its edge:
 `ManifestTranslation` (`shared/core`, `cc.jumpkick.config`) turns a `jk.toml` into the model's text
 (`[java] version` → `java`, `java.<key>` → `<key>` so `[java.test]` merges into `[test]`,
 `[workspace.java]` → `[workspace]`, `[profiles.<n>.java]` → `[profiles.<n>]`, and `members` →

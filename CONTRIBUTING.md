@@ -13,7 +13,7 @@ of work.
     JDK through `javac` on `PATH`; `JAVA_HOME` alone does not reach it);
   - the pack assembled into `packs/java` from `packs/java/jvm`
     (`JK_PACK_BUILD_HOME=/var/tmp/<dir> packs/java/assemble.sh`, which downloads the pinned
-    released Java jk; `packs/java/README.md`; `scripts/ci/java-pack.sh` is CI's route).
+    released jk; `packs/java/README.md`; `scripts/ci/java-pack.sh` is CI's route).
   - Without the pack, the Java tests skip and say why.
 - Optional, used when present: `shellcheck`, `pwsh` (PowerShell 7, which runs `install.ps1`'s
   tests), `actionlint`, `bwrap` (bubblewrap: the merge gate runs the Go suites in a runner-shaped
@@ -85,8 +85,8 @@ CI runs `scripts/ci/checks.sh` on Linux on every push and pull request, and the 
 - **Vendored dashboard assets** live in `web/static/vendor/<name>-<version>/` with their licence
   file and a row in `web/static/vendor/README.md`. The dashboard loads nothing from another origin,
   and its tests check that.
-- **The Java pack's source** (`packs/java/jvm`) is a jk workspace in the Java-only jk's flat
-  `jk.toml` format, built by the released Java jk that `packs/java/jvm/.jk/ci/` pins. Its own rules
+- **The Java pack's source** (`packs/java/jvm`) is a jk workspace, built by the released jk that
+  `packs/java/build-jk.sha256` pins, never by a jk built from this tree. Its own rules
   hold there: Error Prone and NullAway per module, `jk-guards.toml` and its baselines, the lock
   (`jk-lock.toml`, relocked by that release). A change to it is built with `packs/java/assemble.sh`
   and tested with its module's suite under a private build home (`packs/java/README.md`).
