@@ -84,6 +84,13 @@ lock), so a moved pin of theirs is no warning, and a missing lock that would hol
 the info fact it was. `jk sync` and the IDE model judge the CI by the asker's
 environment, which their params carry (`env`). `jk toolchain pin` is a command whose purpose is the write.
 
+Beside a held lock, a program that opens `jk-lock.toml` itself (a script a build step runs, a test)
+reads the lock on disk, not what the job resolved: nothing hands it the difference but the warning.
+`jk deps`, `jk why` and `jk export` do not read it so: each resolves as a build would, from the
+committed lock, and writes no lock, so they show the moved pin the lock lacks. They are resolutions
+of their own, and say nothing of the lock being out of date; a version the manifest leaves open may
+be chosen anew in each.
+
 **Shipping needs a committed lock.** On a CI a job that ships (`jk publish`, its dry run too, and `jk
 image` when it pushes: `shipping`) or whose build is a release (the release tag's clean checkout, `jk
 release`'s own jobs) ends with an error where the lock is missing, out of date or does not parse:
