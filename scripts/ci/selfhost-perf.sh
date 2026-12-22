@@ -107,7 +107,9 @@ sed 's/^/  /' "$run/range.txt"
 # nothing about the commits: a weekly trim doubled the cold build's on an idle machine.
 stalled() { awk '$1 == "full" { sub("avg60=", "", $3); print $3 }' /proc/pressure/io 2>/dev/null || true; }
 busydisk() { s=$(stalled); [ -n "$s" ] && awk -v s="$s" 'BEGIN { exit !(s >= 10) }'; }
-# What ran before this (a gate's suites, the pack built twice) leaves writes behind: five minutes to settle.
+# What ran before this (a gate's suites, the pack built twice) leaves writes behind that would be
+# paid for during the run: they go out first, and the disk gets five minutes to settle.
+sync
 for _ in $(seq 30); do
   busydisk || break
   sleep 10

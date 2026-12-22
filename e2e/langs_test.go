@@ -20,7 +20,10 @@ import (
 // store's central records (reflinked where the file system can, never linked): the compilers'
 // closures are hundreds of packages, which the fixture seed does not list. Offline unless
 // JK_E2E_NETWORK=1.
-func langEnv(t *testing.T) *env {
+//
+// without names Maven directories (com/facebook/ktfmt) the private copies lack, whatever this
+// machine's stores hold.
+func langEnv(t *testing.T, without ...string) *env {
 	t.Helper()
 	return javaEnvWith(t, func(dir string) javatest.Stores {
 		s := javatest.Seed(t, dir, nil)
@@ -33,6 +36,11 @@ func langEnv(t *testing.T) *env {
 				t.Fatal(err)
 			}
 			seedTree(t, c[0], c[1])
+			for _, d := range without {
+				if err := os.RemoveAll(filepath.Join(c[1], filepath.FromSlash(d))); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		return s
 	})

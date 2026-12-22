@@ -263,11 +263,13 @@ func TestJavaGraphGroovyCrossMemberWrite(t *testing.T) {
 	}
 }
 
+// formatterDirs are the Maven directories of the formatters jk format resolves.
+var formatterDirs = []string{"com/facebook/ktfmt", "com/google/googlejavaformat", "com/palantir/javaformat"}
+
 // jk format offline with its formatters' jars not in the store fails saying so in words, not as
-// the repository's exception (google-java-format 1.34.1, which the pack's formatter uses beside
-// palantir, is in no store on this machine).
+// the repository's exception.
 func TestJavaFormatOfflineSaysWhy(t *testing.T) {
-	e := langEnv(t)
+	e := langEnv(t, formatterDirs...)
 	dir := fixture(t, "langmixed")
 	// The project's own packages must be there and only the formatters' missing: a machine whose
 	// stores lack them (a remote host's seed) fetches them first when the network is allowed.
@@ -280,7 +282,7 @@ func TestJavaFormatOfflineSaysWhy(t *testing.T) {
 	out := r.stdout + r.stderr
 	t.Logf("jk --offline format --check (exit %d):\n%s", r.code, tail(out, 20))
 	if r.code == 0 {
-		t.Skip("the formatters' jars are all in this machine's stores: nothing to say")
+		t.Fatal("jk format passed offline without its formatters' jars")
 	}
 	if strings.Contains(out, "The project depends on") {
 		t.Skip("this machine's stores lack the fixture's own packages (set JK_E2E_NETWORK=1 to fetch them first)")
@@ -294,7 +296,7 @@ func TestJavaFormatOfflineSaysWhy(t *testing.T) {
 // not in the store: the format step fails, the guard's rules still judge the tree, and jk guard
 // fails (a failed step fails the verb), where it exited 0.
 func TestJavaGuardOfflineFormatFails(t *testing.T) {
-	e := langEnv(t)
+	e := langEnv(t, formatterDirs...)
 	dir := fixture(t, "langmixed")
 	toml := filepath.Join(dir, "jk.toml")
 	write(t, toml, readFile(t, toml)+"\n[format]\nenforce = true\n")
@@ -304,7 +306,7 @@ func TestJavaGuardOfflineFormatFails(t *testing.T) {
 		}
 	}
 	if r := e.jk(dir, "--offline", "format", "--check"); r.code == 0 {
-		t.Skip("the formatters' jars are all in this machine's stores: the format step passes")
+		t.Fatal("jk format passed offline without its formatters' jars")
 	} else if strings.Contains(r.stdout+r.stderr, "The project depends on") {
 		t.Skip("this machine's stores lack the fixture's own packages (set JK_E2E_NETWORK=1 to fetch them first)")
 	}
