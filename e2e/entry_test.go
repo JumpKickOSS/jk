@@ -370,25 +370,35 @@ func TestEntryRefusesForeignBin(t *testing.T) {
 }
 
 // TestEntryMCPRelay: jk mcp through an entry point installs jk first and relays to the home's
-// jk: the client gets its answers.
+// jk: the client gets its answers. An install that outlasts the client's patience (a busy machine)
+// answers from the entry point's own jk, says so, and a later start finishes it.
 func TestEntryMCPRelay(t *testing.T) {
 	p, _ := freshEntry(t, "2.0.0", "2.0.1", "")
-	cmd := exec.Command(p.jk, "mcp")
-	cmd.Dir = t.TempDir()
-	cmd.Env = append([]string{}, p.e.vars...)
-	if err := p.e.checkEnv(cmd.Env); err != nil {
-		t.Fatal(err)
-	}
-	c := startMCP(t, cmd)
-	init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
-	info, _ := init["serverInfo"].(map[string]any)
-	if info == nil {
-		t.Fatalf("initialize: %v\nstderr: %s", init, c.stderrText())
-	}
-	if st := release.State(p.e.home); st.Current != "2.0.1" {
-		t.Errorf("the home after jk mcp: %+v\nstderr: %s", st, c.stderrText())
-	}
-	if !strings.Contains(c.stderrText(), "jk 2.0.1 installed in") {
-		t.Errorf("stderr: %s", c.stderrText())
+	const starts = 4
+	for n := 1; ; n++ {
+		cmd := exec.Command(p.jk, "mcp")
+		cmd.Dir = t.TempDir()
+		cmd.Env = append([]string{}, p.e.vars...)
+		if err := p.e.checkEnv(cmd.Env); err != nil {
+			t.Fatal(err)
+		}
+		c := startMCP(t, cmd)
+		init := c.call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "e2e", "version": "1"}})
+		info, _ := init["serverInfo"].(map[string]any)
+		if info == nil {
+			t.Fatalf("initialize: %v\nstderr: %s", init, c.stderrText())
+		}
+		said := c.stderrText()
+		if n < starts && strings.Contains(said, "; jk mcp runs as ") && strings.Contains(said, "its next start tries again") {
+			t.Logf("start %d answered before the install ended", n)
+			continue
+		}
+		if st := release.State(p.e.home); st.Current != "2.0.1" {
+			t.Errorf("the home after jk mcp: %+v\nstderr: %s", st, said)
+		}
+		if !strings.Contains(said, "jk 2.0.1 installed in") {
+			t.Errorf("stderr: %s", said)
+		}
+		return
 	}
 }
