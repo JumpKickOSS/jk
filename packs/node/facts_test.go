@@ -934,8 +934,8 @@ func TestTSHostThrowSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
-		winTS   = `C:\Users\bryan\AppData\Local\Temp\jkrw-5f7ad\28\TEMPOR~1\TestTSHostFactsCompilerThatThrows4073198102\001\proj\node_modules\typescript`
-		winHost = `C:\Users\bryan\.jk\cache\packs\node\tshost\0123456789abcdef`
+		winTS   = `C:\Users\ada\AppData\Local\Temp\jkrw-5f7ad\28\TEMPOR~1\TestTSHostFactsCompilerThatThrows4073198102\001\proj\node_modules\typescript`
+		winHost = `C:\Users\ada\.jk\cache\packs\node\tshost\0123456789abcdef`
 		linTS   = "/var/tmp/orch/p/pchain/node_modules/typescript"
 		linHost = "/home/u/.jk/cache/packs/node/tshost/0123456789abcdef"
 	)
