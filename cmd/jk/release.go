@@ -428,7 +428,7 @@ func releasePreflight(git gitRunner, tag string) string {
 	if inside, _ := git.output("rev-parse", "--is-inside-work-tree"); inside != "true" {
 		return "not inside a git work tree"
 	}
-	dirty, ok := git.output("status", "--porcelain")
+	dirty, ok := git.output("status", "--porcelain", "--untracked-files=normal")
 	if !ok {
 		return "git status failed here"
 	}
@@ -598,7 +598,7 @@ func releasePushed(git gitRunner, cut cutRelease) string {
 
 func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitRunner, dir, declared string, settings releaseSettings, dryRun bool,
 	fail func(int, string) int, emit func(releasePlan, string) int) int {
-	dirty, ok := git.output("status", "--porcelain")
+	dirty, ok := git.output("status", "--porcelain", "--untracked-files=normal")
 	switch {
 	case !ok:
 		return fail(tui.ExitConfig, "not inside a git work tree")

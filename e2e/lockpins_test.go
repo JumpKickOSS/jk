@@ -297,7 +297,7 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 		held, _ := os.ReadFile(lock)
 		r := e.runEnv(dir, extra, args...)
 		if r.code != protocol.ExitConfig || !strings.Contains(r.stdout, `"severity":"error"`) ||
-			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and a release or an upload is made only from a committed lock that is current: run jk lock, commit the file") {
+			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and a release") || !strings.Contains(r.stdout, "run jk lock, commit the file") {
 			t.Errorf("%s: want the refusal, got %s", name, r)
 		}
 		if st := stepStatuses(t, r.stdout); len(st) > 0 {
@@ -416,5 +416,76 @@ func TestJavaShipsFromACRLFCheckout(t *testing.T) {
 	}
 	if got := repo.paths(); !slices.ContainsFunc(got, func(p string) bool { return strings.HasSuffix(p, "/hello-1.2.0.jar") }) {
 		t.Errorf("published %v", got)
+	}
+}
+
+// A lock git ignores, or that git status is told not to show, is in no commit, however current it
+// is: nothing is released from it, on a CI or off one, whichever command wrote it, and jk release
+// refuses before it tags. So in a workspace below the checkout's top and in a linked worktree;
+// committed there, it ships.
+func TestJavaShipsNoLockGitDoesNotHold(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, repo := releaseApp(t, e, nil)
+	refused := func(name, state, at string, extra []string, args ...string) {
+		t.Helper()
+		r := e.runEnv(at, extra, append([]string{"-O", "jsonl"}, args...)...)
+		if r.code != protocol.ExitConfig || !strings.Contains(r.stdout, "jk-lock.toml is "+state+", and a release is made only from the lock its commit holds") {
+			t.Errorf("%s: want the refusal, got %s", name, r)
+		}
+		if st := stepStatuses(t, r.stdout); len(st) > 0 {
+			t.Errorf("%s: steps ran: %v", name, st)
+		}
+		if got := repo.paths(); len(got) > 0 {
+			t.Fatalf("%s: the repository holds %v", name, got)
+		}
+	}
+	onCI := []string{"CI=true"}
+	publish, dry := []string{"publish", "-S"}, []string{"publish", "-S", "--dry-run"}
+
+	// Ignored: present and current.
+	write(t, filepath.Join(dir, ".gitignore"), "target/\njk-lock.toml\n")
+	releaseGit(t, e, dir, "rm", "-q", "--cached", "jk-lock.toml")
+	commit("Ignore the lock")
+	refused("a publish off a CI", "not committed", dir, nil, publish...)
+	refused("a dry run", "not committed", dir, nil, dry...)
+	if r := e.runEnv(dir, onCI, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	refused("a publish on a CI after jk lock", "not committed", dir, onCI, publish...)
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	manifest := read(t, filepath.Join(dir, "jk.toml"))
+	refused("jk release", "not committed", dir, nil, "release", "-S", "--no-push")
+	if tags, now := releaseGit(t, e, dir, "tag", "--list"), read(t, filepath.Join(dir, "jk.toml")); tags != "" || now != manifest {
+		t.Errorf("the refused release left tags %q, jk.toml changed %v", tags, now != manifest)
+	}
+
+	// Untracked, with git status told to say nothing of it: the tree differs from the tag.
+	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+	releaseGit(t, e, dir, "add", ".gitignore")
+	releaseGit(t, e, dir, "commit", "-q", "-m", "No ignore")
+	releaseGit(t, e, dir, "tag", "v1.2.0")
+	releaseGit(t, e, dir, "config", "status.showUntrackedFiles", "no")
+	if r := e.jk(dir, "--no-ansi", "publish", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "the tree differs from it") || len(repo.paths()) > 0 {
+		t.Errorf("a publish beside an untracked lock: %s", r)
+	}
+
+	// Below the checkout's top, in a linked worktree: held by the commit, it ships.
+	top := filepath.Join(t.TempDir(), "top")
+	mkdir(t, top)
+	releaseGit(t, e, top, "init", "-q", "-b", "main")
+	for k, v := range map[string]string{"user.name": "Ada", "user.email": "ada@example.invalid", "commit.gpgsign": "false", "tag.gpgsign": "false"} {
+		releaseGit(t, e, top, "config", k, v)
+	}
+	copyTree(t, filepath.Join(dir, "src"), filepath.Join(top, "ws", "src"))
+	for _, f := range []string{"jk.toml", "jk-lock.toml", ".gitignore"} {
+		write(t, filepath.Join(top, "ws", f), read(t, filepath.Join(dir, f)))
+	}
+	releaseGit(t, e, top, "add", "-A")
+	releaseGit(t, e, top, "commit", "-q", "-m", "Start")
+	releaseGit(t, e, top, "tag", "v1.2.0")
+	wt := filepath.Join(t.TempDir(), "wt")
+	releaseGit(t, e, top, "worktree", "add", "-q", "--detach", wt, "v1.2.0")
+	if r := e.jk(filepath.Join(wt, "ws"), "--no-ansi", "publish", "-S"); r.code != 0 || len(repo.paths()) == 0 {
+		t.Errorf("a publish from a workspace below a worktree's top: %s", r)
 	}
 }

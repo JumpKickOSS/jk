@@ -117,6 +117,15 @@ func TestDecideInGit(t *testing.T) {
 		}, verb: Build, version: "1.0.0",
 			line:    "HEAD is v1.0.0 but the tree differs from it, so this build is a snapshot",
 			refusal: "HEAD is v1.0.0 but the tree differs from it, so this build is a snapshot; commit or stash, then publish"},
+		{name: "untracked file git status is told not to show", setup: func(t *testing.T, d string) {
+			git(t, d, "tag", "v1.0.0")
+			git(t, d, "config", "status.showUntrackedFiles", "no")
+			if err := os.WriteFile(filepath.Join(d, "notes.txt"), []byte("wip"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, verb: Publish, version: "1.0.0",
+			line:    "HEAD is v1.0.0 but the tree differs from it, so this build is a snapshot",
+			refusal: "commit or stash, then publish"},
 		{name: "no version declared", setup: func(t *testing.T, d string) { git(t, d, "tag", "v1.0.0") },
 			verb: Build, refusal: "declares no version"},
 	}
@@ -136,6 +145,53 @@ func TestDecideInGit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Committed reads the commit itself, so what git status leaves out (an ignored file, one told to be
+// assumed unchanged) is told apart from the file HEAD holds, in a directory below the checkout's
+// top and in a linked worktree too.
+func TestCommitted(t *testing.T) {
+	ctx := context.Background()
+	dir := checkout(t)
+	put := func(file, text string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	is := func(name, file string, want bool) {
+		t.Helper()
+		if got := Committed(ctx, file); got != want {
+			t.Errorf("%s: Committed = %v, want %v", name, got, want)
+		}
+	}
+	lock := put(filepath.Join(dir, "ws", "a.lock"), "a = 1\nb = 2\n")
+	is("untracked", lock, false)
+	put(filepath.Join(dir, ".gitignore"), "a.lock\n")
+	git(t, dir, "add", ".gitignore")
+	git(t, dir, "commit", "-q", "-m", "Ignore")
+	is("ignored", lock, false)
+	git(t, dir, "add", "-f", "ws/a.lock")
+	is("staged alone", lock, false)
+	git(t, dir, "commit", "-q", "-m", "Lock")
+	is("committed, below the top", lock, true)
+	wt := filepath.Join(t.TempDir(), "wt")
+	git(t, dir, "worktree", "add", "-q", "--detach", wt, "HEAD")
+	is("a linked worktree", filepath.Join(wt, "ws", "a.lock"), true)
+	put(lock, "a = 1\r\nb = 2\r\n")
+	is("CRLF line ends", lock, true)
+	git(t, dir, "update-index", "--assume-unchanged", "ws/a.lock")
+	put(lock, "a = 1\nb = 3\n")
+	is("edited, git told to assume it unchanged", lock, false)
+	is("missing", filepath.Join(dir, "ws", "gone.lock"), false)
+
+	fresh := t.TempDir()
+	git(t, fresh, "init", "-q")
+	is("a checkout with no commit", put(filepath.Join(fresh, "a.lock"), "a = 1\n"), false)
 }
 
 // A linked worktree (.git a file naming its git directory, refs in the common one) and a member

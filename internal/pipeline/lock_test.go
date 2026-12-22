@@ -694,6 +694,8 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		return &workspace.Lock{Inputs: map[string]string{"x": "in"}, Packs: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}
 	}
 	const refused = "a release or an upload is made only from a committed lock that is current: run jk lock, commit the file"
+	const release = "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
+	yes, no := func() bool { return true }, func() bool { return false }
 	for _, c := range []struct {
 		name string
 		ls   lockState
@@ -705,9 +707,12 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		{"a CI ships, a lock that does not parse", lockState{exists: true, foreign: errors.New("x"), ci: "CI", ships: true}, moved, "jk-lock.toml does not parse, and " + refused},
 		{"a CI ships, a current lock", lockState{lock: lock(), exists: true, ci: "CI", ships: true}, same, ""},
 		{"a CI builds", lockState{lock: lock(), exists: true, ci: "CI"}, moved, "this run went on with what it resolved"},
-		{"a release, a stale lock", lockState{lock: lock(), exists: true, ships: true, committed: true}, moved, refused},
-		{"a release, a fresh lock asked for", lockState{lock: lock(), exists: true, ships: true, committed: true, asked: true}, moved, refused},
-		{"a release, a current lock", lockState{lock: lock(), exists: true, ships: true, committed: true}, same, ""},
+		{"a release, a stale lock", lockState{lock: lock(), exists: true, ships: true, release: true}, moved, release},
+		{"a release, a fresh lock asked for", lockState{lock: lock(), exists: true, ships: true, release: true, asked: true}, moved, release},
+		{"a release, a current lock", lockState{lock: lock(), exists: true, ships: true, release: true, atHead: yes}, same, ""},
+		{"a release, a current lock its commit does not hold", lockState{lock: lock(), exists: true, ships: true, release: true, atHead: no}, same,
+			"jk-lock.toml is not committed, and a release is made only from the lock its commit holds: commit the file"},
+		{"a release that locks nothing", lockState{exists: true, ships: true, release: true, atHead: no}, &pack.Plan{}, ""},
 		{"an upload that is no release of a checkout", lockState{lock: lock(), exists: true, ships: true}, moved, ""},
 		{"jk lock", lockState{lock: lock(), exists: true, ci: "CI", explicit: true}, moved, ""},
 	} {

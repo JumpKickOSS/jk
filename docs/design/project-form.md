@@ -108,6 +108,11 @@ Every lock write goes through `writeLockFile`, which never writes a lower form o
 (`workspace.ReadForm`, the client's) reads past its first KiB when that does not settle it, and
 stops at a merge's conflict marker.
 
+A release from a git checkout asks one thing more (`lockState.fault`, `releasetree.Committed`): that
+HEAD holds the lock as it is on disk, read from the commit and not from `git status`, which says
+nothing of an ignored file. A current lock git ignores is refused as `is not committed`. A plan that
+locks nothing asks nothing of the file.
+
 **A lock that does not parse** (an unresolved merge's conflict markers, any TOML error, a key this
 jk does not know at a form it reads) names no form, whatever its text says: a form is trusted only
 from a lock that parses (`ParseLock`, or for a newer or older layout the TOML document's `form`

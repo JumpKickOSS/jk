@@ -112,6 +112,19 @@ func (v Verdict) PublishRefusal(ctx context.Context) string {
 	return head + ", so this is a snapshot; publish from a clean checkout of " + v.Tag
 }
 
+// Committed reports whether HEAD holds file as it is on disk (CRLF line ends read as LF, git's
+// autocrlf), read from the commit itself: git status says nothing of a file git ignores. False
+// where there is no commit, and where git could not say.
+func Committed(ctx context.Context, file string) bool {
+	disk, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	held, ok := runGit(ctx, filepath.Dir(file), "cat-file", "blob", "HEAD:./"+filepath.Base(file))
+	lf := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return ok && lf(held) == lf(string(disk))
+}
+
 // repo is a git checkout as its files lay it out: the working tree, its git directory (a
 // worktree's own) and the common directory the refs and objects live in.
 type repo struct {
@@ -219,9 +232,9 @@ func (r repo) headCarries(ctx context.Context, tag string) bool {
 }
 
 // dirty reports whether the working tree or the index differs from HEAD, untracked files
-// included; ok false when git could not say.
+// included whatever status.showUntrackedFiles says; ok false when git could not say.
 func (r repo) dirty(ctx context.Context) (dirty, ok bool) {
-	out, ok := runGit(ctx, r.top, "status", "--porcelain")
+	out, ok := runGit(ctx, r.top, "status", "--porcelain", "--untracked-files=normal")
 	return out != "", ok
 }
 

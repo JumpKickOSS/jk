@@ -24,7 +24,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   everywhere; updates turned off alone (`JK_AUTO_UPDATE=0`) keep no lock from being written.
   Shipping refuses: `jk publish` (`--dry-run` too), an image push and any build of a release tag on a
   CI, and `jk publish` or `jk release` in a git checkout anywhere, fail before they run a step while the
-  committed lock is missing or out of date.
+  committed lock is missing or out of date, or where git does not hold it (a `.gitignore` that names
+  it). `jk release` refuses before it tags. An untracked file counts as a change even where
+  `status.showUntrackedFiles` is `no`.
 - **No login lookup carries the signing passphrase or the remote-cache token.** `jk deps`, `jk
   sync`, `jk ide`, `jk export`, `jk new` and `jk import` handed a pack's host `JK_GPG_PASSPHRASE` and
   `JK_CACHE_REMOTE_TOKEN` from your shell when it looked up a repository's login; builds did not.

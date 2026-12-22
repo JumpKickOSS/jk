@@ -72,9 +72,11 @@ type lockState struct {
 	// (asked: --update-lock), does.
 	ci    string
 	asked bool
-	// ships is a job whose results leave this machine or are a release (shipping), committed one
-	// that ships a release from a git checkout: a lock not as committed stops it (held).
-	ships, committed bool
+	// ships is a job whose results leave this machine or are a release (shipping), release one that
+	// makes a release from a git checkout: it is made from the lock its commit holds, or not at all
+	// (held). atHead asks git whether that commit holds the file as it is.
+	ships, release bool
+	atHead         func() bool
 }
 
 // newer reports whether the lock is of a form newer than this jk's: nothing reads or writes it.
@@ -367,27 +369,48 @@ func (ls *lockState) sections(plan *pack.Plan) (*workspace.Lock, bool) {
 }
 
 // held is why this job may not write a lock whose sections moved (errLockHeld), nil when it may or
-// none did: on a CI a job that did not ask for the lock, and anywhere one that ships a release from
-// a git checkout (committed), asked or not, since what it ships would then be in no commit's lock.
+// none did: on a CI a job that did not ask for the lock, and anywhere one that makes a release from
+// a git checkout, asked or not, since what it ships would then be in no commit's lock: that one is
+// held by a current lock too where its commit does not hold the file (fault).
 // jk lock is never held.
 func (ls *lockState) held(plan *pack.Plan) error {
-	if ls.explicit || ls.newer() || !ls.committed && (ls.ci == "" || ls.asked) {
+	if ls.explicit || ls.newer() || !ls.release && (ls.ci == "" || ls.asked) {
 		return nil
 	}
-	e := errLockHeld{state: "is out of date", ci: ls.ci, ships: ls.ships}
-	switch {
-	case ls.foreign != nil:
-		if !ls.ships || len(plan.Locks) == 0 {
-			return nil // the job's warning said so (brokenWarning)
+	if ls.foreign != nil && !ls.ships {
+		return nil // the job's warning said so (brokenWarning)
+	}
+	if state := ls.fault(plan); state != "" {
+		return errLockHeld{state: state, ci: ls.ci, ships: ls.ships, release: ls.release}
+	}
+	return nil
+}
+
+// The states of a lock that is not the one a job's plan was made from.
+const (
+	lockMissing     = "is missing"
+	lockMoved       = "is out of date"
+	lockBroken      = "does not parse"
+	lockUncommitted = "is not committed"
+)
+
+// fault is what the lock is where the plan was not made from it as it is, and for a release where
+// it was but the commit does not hold the file (ignored by git, or hidden from its status), "" for
+// neither. A plan that locks nothing asks nothing of the file.
+func (ls *lockState) fault(plan *pack.Plan) string {
+	if _, moved := ls.sections(plan); moved {
+		switch {
+		case ls.foreign != nil:
+			return lockBroken
+		case !ls.exists:
+			return lockMissing
 		}
-		e.state = "does not parse"
-	case !ls.exists:
-		e.state = "is missing"
+		return lockMoved
 	}
-	if _, moved := ls.sections(plan); !moved {
-		return nil
+	if ls.release && len(plan.Locks)+len(ls.sources) > 0 && !ls.atHead() {
+		return lockUncommitted
 	}
-	return e
+	return ""
 }
 
 // shipping reports whether the job sends what it builds away from this machine: jk publish (a dry
@@ -412,10 +435,18 @@ func shipping(verb string, plan *pack.Plan) bool {
 type errLockHeld struct {
 	state string // what the lock is
 	ci    string // the CI's variable
-	ships bool
+	// ships is a job that uploads or makes a release, release one that makes a release from a git
+	// checkout.
+	ships, release bool
 }
 
 func (e errLockHeld) Error() string {
+	if e.state == lockUncommitted {
+		return fmt.Sprintf("%s %s, and a release is made only from the lock its commit holds: commit the file (out of .gitignore, if a line there names it) and run this again from that commit", workspace.LockName, e.state)
+	}
+	if e.release {
+		return fmt.Sprintf("%s %s, and a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit", workspace.LockName, e.state)
+	}
 	if e.ships {
 		return fmt.Sprintf("%s %s, and a release or an upload is made only from a committed lock that is current: run jk lock, commit the file and run this again from that commit", workspace.LockName, e.state)
 	}

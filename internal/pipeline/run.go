@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/creds"
@@ -419,7 +420,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// a lock its commit does not hold: it stops here, with nothing scheduled and nothing written.
 	ships := shipping(verb, plan)
 	ls.ships = ships || req.Release && verb != "uninstall"
-	ls.committed = v.Checkout != "" && ls.ships && (ships && v.Release || req.Cut)
+	ls.release = v.Checkout != "" && ls.ships && (ships && v.Release || req.Cut)
+	ls.atHead = sync.OnceValue(func() bool { return releasetree.Committed(ctx, ls.file) })
 	if err := ls.held(plan); err != nil && ls.ships {
 		early.Stop()
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:lock"})
