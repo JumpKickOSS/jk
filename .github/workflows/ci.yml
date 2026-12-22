@@ -501,11 +501,22 @@ jobs:
         run: scripts/ci/job-memory.sh
 
   network:
-    name: network-gated tests (ubuntu)
+    name: network-gated tests (${{ matrix.part }})
     needs: java
     if: ${{ !cancelled() && needs.java.outputs.pack == 'ready' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Two parts side by side: one run of all of it passed go test's 40 minutes on a slow runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: java
+            select: -run ^TestJava
+            skip: ^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)
+          - part: rest
+            select: ""
+            skip: ^TestJava|^TestKill
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -556,11 +567,15 @@ jobs:
         shell: bash
         env:
           JK_E2E_NETWORK: "1"
-        run: scripts/ci/e2e.sh -v -skip '^TestJava(Quarkus|Hibernate|JavaFX|Lint|ThirdPartyPlugin|Grails|Plugin)|^TestKill'
+          SELECT: ${{ matrix.select }}
+          SKIP: ${{ matrix.skip }}
+        run: |
+          # shellcheck disable=SC2086 # two words, or none
+          scripts/ci/e2e.sh -v $SELECT -skip "$SKIP"
       # The one slow test that needs the assembled Java pack, which the slow job lacks: alone, after
       # the suite.
       - name: The release with the Java pack
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         shell: bash
         env:
           JK_E2E_NETWORK: "1"
