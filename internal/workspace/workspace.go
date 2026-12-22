@@ -17,6 +17,8 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/protocol"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // LockName is the file name of the lock, beside the workspace root's manifest.
@@ -56,7 +58,7 @@ type NativeMatch struct {
 	File string
 	Role string
 	// Digest is the file's content digest (sha256:<hex>) for truth and lock files, which define
-	// the member and its lock; "" for the other roles.
+	// the member and its lock, a text's over LF line ends (lineEndings); "" for the other roles.
 	Digest string
 }
 
@@ -434,10 +436,8 @@ func (l *loader) member(id string, rootMan *Manifest, rootPrimary string) (*Memb
 		nm := NativeMatch{Pack: n.Pack, File: n.File, Role: n.Role}
 		if n.Role == RoleTruth || n.Role == RoleLock {
 			file := filepath.Join(dir, n.File)
-			if _, err := l.readFile(file); err == nil {
-				l.mu.Lock()
-				nm.Digest = "sha256:" + l.files[file].digest.String()
-				l.mu.Unlock()
+			if data, err := l.readFile(file); err == nil {
+				nm.Digest = "sha256:" + cas.Sum(lineEndings(data)).String()
 			}
 		}
 		m.Native = append(m.Native, nm)

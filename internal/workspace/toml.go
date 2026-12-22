@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -65,9 +66,23 @@ type document struct {
 // pathKey joins a key path. Array elements are their decimal index.
 func pathKey(path []string) string { return strings.Join(path, "\x00") }
 
+// lineEndings is a text with each CRLF as LF, and any other data (one with a NUL) as it is. What a
+// lock is produced from is compared and digested so: git's autocrlf (Git for Windows' default)
+// gives one commit's files either ending, and they are one state of the project.
+func lineEndings(data []byte) []byte {
+	if !bytes.Contains(data, []byte("\r\n")) || bytes.IndexByte(data, 0) >= 0 {
+		return data
+	}
+	return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+}
+
 // parseDocument parses data as TOML. A syntax or semantic error (a key defined twice, a table
 // redefined) is an *Error at the offending position.
+//
+// It is read with LF line ends (lineEndings): TOML keeps a multi-line string's own, and one file is
+// one document however git checked it out.
 func parseDocument(file string, data []byte) (*document, error) {
+	data = lineEndings(data)
 	var root map[string]any
 	if err := toml.Unmarshal(data, &root); err != nil {
 		var de *toml.DecodeError

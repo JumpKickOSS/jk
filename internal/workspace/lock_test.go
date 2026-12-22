@@ -277,6 +277,56 @@ func TestLockFreshness(t *testing.T) {
 	}
 }
 
+// One commit's files are one state of the lock's inputs whichever line ends git gave them
+// (autocrlf): truth and lock files, and a manifest's multi-line strings, whose line ends TOML
+// keeps. The lock itself reads the same too. A binary file's bytes are its own.
+func TestLockInputsIgnoreLineEnds(t *testing.T) {
+	lf := map[string]string{
+		"jk.toml":      "name = \"ws\"\n[workspace]\nmembers = [\"core\", \"cli\"]\n[java]\nversion = 25\n",
+		"core/jk.toml": "name = \"core\"\n[java.javac]\nnote = \"\"\"one\ntwo\"\"\"\n",
+		"cli/go.mod":   "module cli\n",
+		"cli/go.sum":   "a h1:x\nb h1:y\n",
+	}
+	crlf := map[string]string{}
+	for f, text := range lf {
+		crlf[f] = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	a, b := t.TempDir(), t.TempDir()
+	writeTree(t, a, lf)
+	writeTree(t, b, crlf)
+	want := load(t, a).LockInputs()
+	if got := load(t, b).LockInputs(); !reflect.DeepEqual(got, want) {
+		t.Errorf("a CRLF checkout's inputs %v, want the LF one's %v", got, want)
+	}
+	writeTree(t, b, map[string]string{"cli/go.sum": "a h1:x\r\nb h1:z\r\n"})
+	if got := load(t, b).LockInputs(); got["go"] == want["go"] {
+		t.Error("an edit of a CRLF go.sum moved nothing")
+	}
+	if got := lineEndings([]byte("a\x00\r\n")); string(got) != "a\x00\r\n" {
+		t.Errorf("a binary file read as %q", got)
+	}
+
+	l := &Lock{Form: 1, Inputs: want, Packs: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{"core":"version = 1\nrow = 2\n"}}`)}}
+	data, err := l.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "\nrow = 2\n") {
+		t.Fatalf("the section is no multi-line string:\n%s", data)
+	}
+	got, err := ParseLock("jk-lock.toml", []byte(strings.ReplaceAll(string(data), "\n", "\r\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := ParseLock("jk-lock.toml", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, one) {
+		t.Errorf("the lock with CRLF reads as %s, want %s", got.Packs["java"], one.Packs["java"])
+	}
+}
+
 // A [[toolchain]] row carries the protocol pin's vendor and exact, round-trips them, and reads as
 // the protocol's ToolchainPin.
 func TestLockPinIsProtocolPin(t *testing.T) {

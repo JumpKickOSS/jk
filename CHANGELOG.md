@@ -25,6 +25,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   Shipping refuses: `jk publish` (`--dry-run` too), an image push and any build of a release tag on a
   CI, and `jk publish` or `jk release` in a git checkout anywhere, fail before they run a step while the
   committed lock is missing or out of date.
+- **A lock is as current in a CRLF checkout as in an LF one.** With Git for Windows' `autocrlf` a
+  current committed lock read as out of date wherever the project has a `jk-guards.toml`, and the
+  lock `jk lock` wrote there was out of date everywhere else. Line ends no longer count.
 - **`jk agents` at a group root says how to work there.** Where `jk.toml` only lists `[workspaces]`,
   the `AGENTS.md` section named verbs that answer only in a project; it now says to work inside one
   member, which verbs run over every member and which run only in one. Run `jk agents` there again.

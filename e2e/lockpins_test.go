@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -356,5 +357,64 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	}
 	if r := e.runEnv(dir, onCI, publish...); r.code != 0 || len(repo.paths()) == 0 {
 		t.Fatalf("a publish with a current lock: %s\nrepository %v", r, repo.paths())
+	}
+}
+
+// releaseApp is bundleApp with [java.publish] to a repository on the loopback and extra files,
+// its lock current and committed at the tag of its version, v1.2.0. commit commits everything and
+// moves the tag there.
+func releaseApp(t *testing.T, e *env, files map[string]string) (dir string, commit func(msg string), repo *loopbackRepo) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	repo = newLoopbackRepo(t)
+	dir = bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n")
+	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+	for f, text := range files {
+		write(t, filepath.Join(dir, f), text)
+	}
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	releaseGit(t, e, dir, "init", "-q", "-b", "main")
+	for k, v := range map[string]string{"user.name": "Ada", "user.email": "ada@example.invalid", "commit.gpgsign": "false", "tag.gpgsign": "false"} {
+		releaseGit(t, e, dir, "config", k, v)
+	}
+	commit = func(msg string) {
+		t.Helper()
+		releaseGit(t, e, dir, "add", "-A")
+		releaseGit(t, e, dir, "commit", "-q", "-m", msg)
+		releaseGit(t, e, dir, "tag", "-f", "v1.2.0")
+	}
+	commit("Start")
+	e.stdin = shipPass
+	if r := e.jk(dir, "repo", "login", "corp", "--url", repo.srv.URL+"/maven", "-s", shipUser); r.code != 0 {
+		t.Fatalf("jk repo login: %s", r)
+	}
+	e.stdin = ""
+	return dir, commit, repo
+}
+
+// A checkout with CRLF line ends (Git for Windows' autocrlf) of a commit whose lock is current
+// ships: the files the lock is produced from are the ones it names, whatever their line ends.
+func TestJavaShipsFromACRLFCheckout(t *testing.T) {
+	e := javaEnv(t)
+	dir, _, repo := releaseApp(t, e, map[string]string{
+		"jk-guards.toml": "[guards.no-soft-reference]\nkind = \"forbid\"\nsignatures = [\"java.lang.ref.SoftReference\"]\ninstead = \"a bounded cache\"\nwhy = \"unbounded\"\n"})
+	crlf := filepath.Join(t.TempDir(), "crlf")
+	releaseGit(t, e, filepath.Dir(crlf), "clone", "-q", "-c", "core.autocrlf=true", dir, crlf)
+	for _, f := range []string{"jk-guards.toml", "jk-lock.toml", "jk.toml"} {
+		if !strings.Contains(read(t, filepath.Join(crlf, f)), "\r\n") {
+			t.Fatalf("%s has no CRLF: the checkout tests nothing", f)
+		}
+	}
+	for _, args := range [][]string{{"build", "-S"}, {"publish", "-S", "--dry-run"}, {"publish", "-S"}} {
+		if r := e.runEnv(crlf, []string{"CI=true"}, append([]string{"--no-ansi"}, args...)...); r.code != 0 || strings.Contains(r.stdout+r.stderr, "out of date") {
+			t.Fatalf("jk %v in a CRLF checkout: %s", args, r)
+		}
+	}
+	if got := repo.paths(); !slices.ContainsFunc(got, func(p string) bool { return strings.HasSuffix(p, "/hello-1.2.0.jar") }) {
+		t.Errorf("published %v", got)
 	}
 }
