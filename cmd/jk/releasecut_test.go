@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +47,10 @@ func newCutBench(t *testing.T) *cutBench {
 	b.d.submit = func(_ context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error) {
 		_ = req.Conn().Notify(context.Background(), protocol.MethodJobEvent, protocol.Stamp(&protocol.JobStarted{Origin: p.Origin, Verb: p.Verb, Dir: p.Dir}, 7, 1))
 		b.verbs = append(b.verbs, p.Verb)
+		if p.Verb == "publish" {
+			_ = req.Conn().Notify(context.Background(), protocol.MethodJobEvent, protocol.Stamp(&protocol.Plan{Members: []protocol.PlanMember{{Member: ".",
+				Steps: []protocol.PlanStep{{Step: "x", Kind: "x:publish", Stage: "publish", Label: "publish app:1.2.0 to https://repo.example/"}}}}}, 7, 2))
+		}
 		out := protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}
 		if f := b.on[p.Verb]; f != nil {
 			out.Wrote = f()
@@ -155,7 +161,7 @@ func (b *cutBench) asBefore(head, status string) {
 	if st := b.git(b.dir, "status", "--porcelain", "--untracked-files=all"); st != status {
 		b.t.Errorf("git status:\n%s\nwant:\n%s", st, status)
 	}
-	if left, _ := filepath.Glob(filepath.Join(b.git(b.dir, "rev-parse", "--absolute-git-dir"), "jk-releases", "*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(b.git(b.dir, "rev-parse", "--absolute-git-dir"), "jk-releases", "*.json")); len(left) > 0 {
 		b.t.Errorf("records left: %v", left)
 	}
 }
@@ -302,7 +308,7 @@ func TestReleaseTakesBackOnlyItsOwnBytes(t *testing.T) {
 		b := newCutBench(t)
 		b.hook("pre-commit", "git tag -f -a v1.2.0 -m theirs HEAD >/dev/null; exit 1")
 		_, said := b.release("--no-push")
-		b.says("a moved tag", said, "left as they are: tag v1.2.0 (it names something else now)")
+		b.says("a moved tag", said, "left as they are: tag v1.2.0 (it is not the one jk made)")
 		if got := b.git(b.dir, "for-each-ref", "--format=%(contents:subject)", "refs/tags"); got != "theirs" {
 			t.Errorf("the tag: %q", got)
 		}
@@ -579,4 +585,328 @@ func TestReleaseWritesThroughALinkedManifest(t *testing.T) {
 	if to, err := os.Readlink(b.at("jk.toml")); err != nil || to != "real.toml" || !strings.Contains(b.read("real.toml"), "1.2.1") {
 		t.Errorf("jk.toml leads to %q (%v)", to, err)
 	}
+}
+
+// again is another jk in the same checkout, with the same daemon.
+func (b *cutBench) again() *cutBench {
+	o := *b
+	o.harness = newHarness(b.t, nil)
+	o.c.environ, o.c.getwd, o.d.submit = b.c.environ, b.c.getwd, b.d.submit
+	return &o
+}
+
+// remote gives the checkout an origin that has its main branch.
+func (b *cutBench) remote() string {
+	b.t.Helper()
+	bare := filepath.Join(b.t.TempDir(), "remote.git")
+	b.git(filepath.Dir(bare), "init", "-q", "--bare", "-b", "main", bare)
+	b.git(b.dir, "remote", "add", "origin", bare)
+	b.git(b.dir, "push", "-q", "-u", "origin", "main")
+	return bare
+}
+
+// before runs script, with $GIT the real git, right before jk's git gets an argument like arg.
+func (b *cutBench) before(arg, script string) {
+	b.t.Helper()
+	if runtime.GOOS == "windows" {
+		b.t.Skip("no shell script stands in for git.exe")
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	bin := b.t.TempDir()
+	b.put(filepath.Join(bin, "git"), "#!/bin/sh\nGIT='"+git+"'\ncase \" $* \" in *\" "+arg+" \"*)\ncd '"+b.dir+"'\n"+script+"\n;; esac\nexec \"$GIT\" \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	b.t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func (b *cutBench) records() string {
+	return filepath.Join(b.git(b.dir, "rev-parse", "--absolute-git-dir"), "jk-releases")
+}
+
+// While a release runs, a second one and an undo in its checkout say so and touch nothing.
+func TestReleaseRunsAloneInItsCheckout(t *testing.T) {
+	b := newCutBench(t)
+	asked := false
+	busy := func() {
+		if asked {
+			return // by a second release, which should not have come this far
+		}
+		asked = true
+		defer func() { asked = false }()
+		for _, args := range [][]string{{"--no-push"}, {"--undo"}, {"--undo", "--dry-run"}, {"--dry-run"}} {
+			code, said := b.again().release(args...)
+			if want := "a release is running here (pid " + strconv.Itoa(os.Getpid()) + ")"; code == 0 || !strings.Contains(said, want) {
+				t.Errorf("jk release %v meanwhile: exit %d: %s", args, code, said)
+			}
+		}
+	}
+	b.on["install"] = func() []protocol.FileWrite { busy(); return nil }
+	b.on["lock"] = func() []protocol.FileWrite { busy(); return b.writes(relock)() }
+	if code, said := b.release("--no-push"); code != 0 {
+		t.Fatalf("exit %d: %s", code, said)
+	}
+	if got := b.git(b.dir, "tag", "--list") + b.git(b.dir, "status", "--porcelain"); got != "v1.2.0" {
+		t.Errorf("after the release: %q", got)
+	}
+	if code, said := b.release("--undo"); code != 0 {
+		t.Errorf("undo: exit %d: %s", code, said)
+	}
+}
+
+// A tag that is not the one jk made is neither pushed nor uploaded.
+func TestReleasePushesOnlyItsOwnTag(t *testing.T) {
+	for _, args := range [][]string{{"--publish", "local"}, {"--no-push", "--publish", "local"}} {
+		b := newCutBench(t)
+		bare := b.remote()
+		b.hook("post-commit", "git tag -f v1.2.0 HEAD >/dev/null")
+		code, said := b.release(args...)
+		if code == 0 || !strings.Contains(said, "tag v1.2.0 is no longer the one jk made") {
+			t.Errorf("%v: exit %d: %s", args, code, said)
+		}
+		if got := b.git(bare, "tag", "--list") + b.git(bare, "log", "-1", "--format=%s", "main"); got != "Start" {
+			t.Errorf("%v: the remote has %q", args, got)
+		}
+		if n := strings.Count(strings.Join(b.verbs, " "), "publish"); n != 1 {
+			t.Errorf("%v: jobs %v, want the dry run alone", args, b.verbs)
+		}
+	}
+}
+
+// An upload is on record before it starts, and a release that has one is not undone.
+func TestReleaseUndoRefusesAnUploadedRelease(t *testing.T) {
+	b := newCutBench(t)
+	uploads := 0
+	b.on["publish"] = func() []protocol.FileWrite {
+		files, _ := filepath.Glob(filepath.Join(b.records(), "*.json"))
+		if uploads++; uploads == 2 {
+			if len(files) != 1 {
+				t.Fatalf("records %v", files)
+			}
+			if data, _ := os.ReadFile(files[0]); !strings.Contains(string(data), "https://repo.example/") {
+				t.Errorf("the upload is not on record as it starts: %s", data)
+			}
+		}
+		return nil
+	}
+	if code, said := b.release("--no-push", "--publish", "local"); code != 0 || uploads != 2 {
+		t.Fatalf("exit %d, %d publish jobs: %s", code, uploads, said)
+	}
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	code, said := b.release("--undo")
+	if code == 0 || !strings.Contains(said, "publish app:1.2.0 to https://repo.example/") {
+		t.Errorf("undo: exit %d: %s", code, said)
+	}
+	if b.git(b.dir, "rev-parse", "HEAD") != head || b.git(b.dir, "tag", "--list") != "v1.2.0" {
+		t.Error("it was taken back")
+	}
+}
+
+// A tag somebody else made meanwhile stays, though it reads as jk's does.
+func TestReleaseLeavesATagItDidNotMake(t *testing.T) {
+	b := newCutBench(t)
+	b.before("tag -a", "\"$GIT\" tag -a v1.2.0 -m 'Release 1.2.0' HEAD")
+	theirs := func() string { return b.git(b.dir, "tag", "--list") }
+	code, said := b.release("--no-push")
+	if code == 0 || !strings.Contains(said, "already exists") || !strings.Contains(said, "tag v1.2.0 (it is not the one jk made)") {
+		t.Errorf("exit %d: %s", code, said)
+	}
+	if theirs() != "v1.2.0" {
+		t.Error("their tag is gone")
+	}
+}
+
+// A pushed release stays, whatever became of its tag in this checkout.
+func TestReleaseUndoAsksTheRemoteWithoutALocalTag(t *testing.T) {
+	for _, change := range [][]string{{"tag", "-d", "v1.2.0"}, {"tag", "-f", "v1.2.0", "HEAD"}} {
+		b := newCutBench(t)
+		b.remote()
+		if code, said := b.release(); code != 0 {
+			t.Fatalf("exit %d: %s", code, said)
+		}
+		b.git(b.dir, change...)
+		head := b.git(b.dir, "rev-parse", "HEAD")
+		if code, said := b.release("--undo"); code == 0 || !strings.Contains(said, "tag v1.2.0 is on origin") || b.git(b.dir, "rev-parse", "HEAD") != head {
+			t.Errorf("git %v, then undo: exit %d: %s", change, code, said)
+		}
+	}
+}
+
+// Hooks that add to the commit leave the index at it, and what somebody staged as it was.
+func TestReleaseIndexFollowsWhatAHookAdds(t *testing.T) {
+	for _, c := range []struct{ name, hook, status string }{
+		{"a formatter", "echo '# formatted' >> jk.toml; git add jk.toml", "AM staged.txt\n?? new.txt"},
+		{"git add -A", "git add -A", "MM staged.txt"},
+	} {
+		b := newCutBench(t)
+		b.on["lock"] = func() []protocol.FileWrite {
+			b.put(b.at("staged.txt"), "one\n")
+			b.git(b.dir, "add", "staged.txt")
+			b.put(b.at("staged.txt"), "two\n")
+			b.put(b.at("new.txt"), "new\n")
+			return b.writes(relock)()
+		}
+		b.hook("pre-commit", c.hook)
+		if code, said := b.release("--no-push"); code != 0 {
+			t.Fatalf("%s: exit %d: %s", c.name, code, said)
+		}
+		if st := b.git(b.dir, "status", "--porcelain"); st != c.status {
+			t.Errorf("%s: git status:\n%s\nwant:\n%s", c.name, st, c.status)
+		}
+		if got := b.git(b.dir, "show", ":staged.txt"); got != "one" {
+			t.Errorf("%s: staged %q", c.name, got)
+		}
+	}
+}
+
+// A commit somebody makes right before jk's stays, and the release is taken back off it.
+func TestReleaseBesideACommitMadeMeanwhile(t *testing.T) {
+	b := newCutBench(t)
+	b.on["lock"] = b.writes(relock)
+	b.before("commit -q", "[ -e .git/once ] || { touch .git/once; \"$GIT\" commit -q --allow-empty -m Mine; }")
+	code, said := b.release("--no-push")
+	if code == 0 {
+		t.Errorf("it released: %s", said)
+	}
+	b.says("a commit", said, "a commit was made while the release ran", "took back the version commit, tag v1.2.0", "HEAD stays at", "(Mine)")
+	if strings.Contains(said, "the checkout is as it was") {
+		t.Errorf("it is not: %s", said)
+	}
+	if got := b.git(b.dir, "log", "-1", "--format=%s"); got != "Mine" {
+		t.Errorf("HEAD is %q", got)
+	}
+	b.asBefore(b.git(b.dir, "rev-parse", "HEAD"), "")
+}
+
+// A record that does not read, or of a release that is not at HEAD any more, stops the release
+// before its build and is named.
+func TestReleaseFindsABadRecordBeforeTheBuild(t *testing.T) {
+	refused := func(name string, b *cutBench, args ...string) {
+		t.Helper()
+		files, _ := filepath.Glob(filepath.Join(b.records(), "*.json"))
+		if len(files) != 1 {
+			t.Fatalf("%s: records %v", name, files)
+		}
+		b.verbs = nil
+		code, said := b.release(args...)
+		if code == 0 || !strings.Contains(said, "delete "+files[0]) || len(b.verbs) != 0 {
+			t.Errorf("%s: exit %d after %v: %s", name, code, b.verbs, said)
+		}
+	}
+	b := newCutBench(t)
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	b.put(recordFile(b.records(), head, "v1.2.0"), "{\"version\": \"1.2")
+	refused("a torn record", b, "--no-push")
+	refused("an undo of a torn record", b, "--undo")
+
+	b = newCutBench(t)
+	if code, said := b.release("--no-push"); code != 0 {
+		t.Fatalf("exit %d: %s", code, said)
+	}
+	b.git(b.dir, "tag", "-d", "v1.2.0")
+	b.git(b.dir, "checkout", "-q", "-b", "side", "HEAD^")
+	refused("a stale record", b, "--no-push")
+}
+
+// A release killed once git had made its version commit was neither pushed nor uploaded: the next
+// jk release says so before it does anything, and what to run.
+func TestReleaseSaysWhatACutOffReleaseLacks(t *testing.T) {
+	killed := func(args ...string) *cutBench {
+		b := newCutBench(t)
+		b.remote()
+		saved := filepath.Join(t.TempDir(), "saved")
+		b.hook("post-commit", "mkdir '"+filepath.ToSlash(saved)+"' && cp -R . '"+filepath.ToSlash(saved)+"'")
+		b.on["lock"] = b.writes(relock)
+		if code, said := b.release(args...); code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, code, said)
+		}
+		b.dir, b.top, b.verbs = saved, saved, nil
+		_ = os.Remove(b.at(".git/hooks/post-commit"))
+		// The copy's origin is one of its own: the first release went on and pushed.
+		b.git(b.dir, "remote", "remove", "origin")
+		b.remote()
+		b.git(b.dir, "push", "-q", "-f", "origin", "HEAD^:main")
+		b.git(b.dir, "fetch", "-q")
+		return b
+	}
+	b := killed("--publish", "none")
+	code, said := b.release()
+	if code == 0 || len(b.verbs) != 0 {
+		t.Errorf("exit %d after %v", code, b.verbs)
+	}
+	b.says("killed before the push", said, "1.2.0 was cut off after its version commit", "neither pushed nor uploaded", "`git push --follow-tags`", "`jk release --undo`")
+	b.git(b.dir, "push", "-q", "--follow-tags")
+	b.on["lock"] = b.writes(map[string]string{"jk-lock.toml": "lock = 3\n"})
+	if code, said := b.release("--publish", "none"); code != 0 || !strings.Contains(said, "Released 1.2.1") {
+		t.Errorf("once pushed: exit %d: %s", code, said)
+	}
+
+	b = killed("--publish", "local")
+	_, said = b.release()
+	b.says("killed before the push and the upload", said, "neither pushed nor uploaded", "`git push --follow-tags`", "`jk publish` in a checkout of v1.2.0")
+
+	b = killed("--no-push")
+	if code, said = b.release("--no-push"); code == 0 || !strings.Contains(said, "neither pushed nor uploaded, as asked") || len(b.verbs) != 0 {
+		t.Errorf("killed with --no-push: exit %d after %v: %s", code, b.verbs, said)
+	}
+	if code, said = b.release("--undo"); code != 0 {
+		t.Errorf("undo: exit %d: %s", code, said)
+	}
+	b.asBefore(b.git(b.dir, "rev-parse", "HEAD"), "")
+}
+
+// A relock whose jkd died after it wrote a wiring file and before it said so: the file is named.
+func TestReleaseNamesWiringNobodyAccountsFor(t *testing.T) {
+	b := newCutBench(t)
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	plain := b.d.submit
+	b.d.submit = func(ctx context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error) {
+		if p.Verb == "lock" {
+			b.put(b.at("AGENTS.md"), "wiring = 2\n")
+			return nil, errors.New("jkd is gone")
+		}
+		return plain(ctx, req, p)
+	}
+	code, said := b.release("--no-push")
+	if code == 0 {
+		t.Error("it released")
+	}
+	b.says("a dead jkd", said, "left as they are: AGENTS.md (changed, and jk cannot tell by whom)")
+	b.asBefore(head, " M AGENTS.md")
+}
+
+// A tag somebody pushed while the release was still to be taken back is on the remote yet.
+func TestReleaseTakenBackNamesATagOnTheRemote(t *testing.T) {
+	b := newCutBench(t)
+	head := b.git(b.dir, "rev-parse", "HEAD")
+	b.remote()
+	b.hook("pre-commit", "git push -q origin v1.2.0; exit 1")
+	_, said := b.release()
+	b.says("a pushed tag", said, "took back tag v1.2.0", "still on origin", "git push origin :refs/tags/v1.2.0")
+	b.asBefore(head, "")
+}
+
+// An interrupt is either within the hold, and close then says so, or ends the process.
+func TestInterruptHoldClosesWithNoGap(t *testing.T) {
+	h := newHarness(t, nil)
+	exits, said := 0, 0
+	h.c.exit = func(int) { exits++ }
+	hold := h.c.holdInterrupts(func() { said++ })
+	h.c.onSignal(os.Interrupt)
+	if hold.close() || said != 1 || exits != 0 {
+		t.Errorf("closed over an interrupt; said %d, exits %d", said, exits)
+	}
+	hold.release()
+	hold = h.c.holdInterrupts(func() { said++ })
+	if !hold.close() {
+		t.Error("it did not close")
+	}
+	h.c.onSignal(os.Interrupt)
+	if said != 1 || exits != 1 {
+		t.Errorf("after the hold: said %d, exits %d", said, exits)
+	}
+	hold.release()
 }

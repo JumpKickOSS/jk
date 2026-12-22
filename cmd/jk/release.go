@@ -341,12 +341,30 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	}
 	head := ""
 	if hasGit {
+		// Held until the release, its push and its upload are over.
+		unlock, why := lockReleases(git, dryRun)
+		if why != "" {
+			return fail(tui.ExitConfig, why)
+		}
+		defer unlock()
 		head, _ = git.output("rev-parse", "-q", "--verify", "HEAD")
-		if rec := findRelease(git, c.jkHome(), top, dir, head); rec != nil && rec.open() {
+		rec, err := findRelease(git, c.jkHome(), top, dir, head)
+		if err != nil {
+			return fail(tui.ExitConfig, err.Error())
+		}
+		if rec != nil && rec.open() {
 			return fail(tui.ExitConfig, "releasing "+rec.Version+" was cut off half way; run `jk release --undo` to take it back, then release again")
+		}
+		if rec != nil {
+			if why := rec.unfinished(dryRun); why != "" {
+				return fail(tui.ExitConfig, why)
+			}
 		}
 		if msg := releasePreflight(git, tag); msg != "" {
 			return fail(tui.ExitConfig, msg)
+		}
+		if why := staleRecord(git, head, tag); why != "" {
+			return fail(tui.ExitConfig, why)
 		}
 		plan.Tag = tag
 	}
@@ -377,11 +395,15 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	}
 	// A release this machine publishes is checked before anything changes: the publish planned
 	// as a dry run (the target, its signing, a snapshot) refuses what the upload would.
+	var ships []string
 	if mode == "local" {
 		dry := *req
 		dry.Publish = &protocol.PublishRequest{DryRun: true}
 		if code := c.runJobAt(ctx, inv, "publish", "Publish", dir, &dry); code != tui.ExitOK {
 			return fail(code, "the release would not publish: nothing was tagged or changed")
+		}
+		if ships = c.ships; len(ships) == 0 {
+			ships = []string{"to the repository jk.toml names"}
 		}
 	}
 	if !hasGit {
@@ -407,7 +429,7 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	}
 
 	cut := &releaseCut{c: c, con: con, git: git, top: top, dir: dir, home: c.jkHome(),
-		rec: releaseRecord{Version: version, Next: next, Tag: tag, Head: head}}
+		rec: releaseRecord{Version: version, Next: next, Tag: tag, Head: head, Push: plan.Push, Upload: mode == "local"}}
 	code, msg := cut.run(ctx, inv, req.Offline)
 	plan.Bumped = cut.bumped
 	if msg != "" {
@@ -418,7 +440,11 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		con.Warn(releaseTitle, "changed outside this checkout, and not in the version commit: "+strings.Join(out, ", "))
 	}
 	if plan.Push {
+		if cut.tagGone() {
+			return fail(tui.ExitConfig, "released "+version+" locally, but tag "+tag+" is no longer the one jk made: nothing was pushed or uploaded")
+		}
 		if err := git.run("push", "--follow-tags"); err != nil {
+			cut.rec.done()
 			return fail(tui.ExitConfig, "released "+version+" locally but the push failed: "+err.Error()+"; run `git push --follow-tags` later")
 		}
 	}
@@ -432,7 +458,18 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		line += "; push with `git push --follow-tags`"
 	}
 	if mode == "local" {
+		if cut.tagGone() {
+			return fail(tui.ExitConfig, "released "+version+", but tag "+tag+" is no longer the one jk made: nothing was uploaded")
+		}
+		// On record before a byte goes: an upload is never taken back, whatever becomes of this one.
+		cut.rec.Publishing = ships
+		if err := cut.rec.save(false); err != nil {
+			return fail(tui.ExitConfig, "released "+version+", but nothing was uploaded: the upload could not be recorded: "+err.Error())
+		}
 		if code := c.publishTag(ctx, inv, git, top, dir, tag, req); code != tui.ExitOK {
+			if code != tui.ExitInterrupted {
+				cut.rec.done()
+			}
 			pushed := ""
 			if plan.Push {
 				pushed = " and pushed it"
@@ -444,6 +481,7 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	if mode == "ci" && plan.Push {
 		line += "; CI publishes " + tag
 	}
+	cut.rec.done()
 	return emit(plan, line)
 }
 
@@ -489,6 +527,14 @@ func (c *client) publishTag(ctx context.Context, inv *args.Invocation, git gitRu
 	return c.runJobAt(ctx, inv, "publish", "Publish", filepath.Join(checkout, rel), &pub)
 }
 
+// remoteTag is the id of the object tag names on remote, "" for none; ok is false when it could not
+// be asked.
+func remoteTag(git gitRunner, remote, tag string) (id string, ok bool) {
+	found, ok := git.output("ls-remote", "--tags", remote, "refs/tags/"+tag)
+	id, _, _ = strings.Cut(found, "\t")
+	return id, ok
+}
+
 // releasePushed is why the release of rec is out of this checkout's hands, or "" when it can be
 // taken back.
 func releasePushed(git gitRunner, rec *releaseRecord) string {
@@ -497,7 +543,7 @@ func releasePushed(git gitRunner, rec *releaseRecord) string {
 		return "git remote failed here"
 	}
 	for _, r := range strings.Fields(remotes) {
-		found, ok := git.output("ls-remote", "--tags", r, "refs/tags/"+rec.Tag)
+		found, ok := remoteTag(git, r, rec.Tag)
 		if !ok {
 			return "could not ask " + r + " for tag " + rec.Tag + "; try again online"
 		}

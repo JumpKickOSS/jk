@@ -129,7 +129,8 @@ commit fails, or an interrupt comes before the commit, the tag and those changes
 (`cmd/jk/releasecut.go`). The relock's outcome names each file jkd wrote with the digests of its
 bytes before and after (`JobOutcome.wrote`), so `jk release` commits and puts back what jkd wrote
 and leaves what a person did. A record in the git directory (`jk-releases/`), there before the tag
-is, holds the same for `jk release --undo` after a kill or a power loss.
+is, holds the same for `jk release --undo` after a kill or a power loss, and says when an upload
+began. A lock file beside it is held for the release's life.
 
 An upload that is no such release (`jk image` pushing a snapshot, `jk publish` outside git:
 `shipping`) writes the lock off a CI as any job does, a first one with its form line (unless the

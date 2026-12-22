@@ -122,6 +122,8 @@ type client struct {
 	program *protocol.RunCommand
 	// wrote is what the last job says it wrote in the project (protocol.JobOutcome.Wrote).
 	wrote []protocol.FileWrite
+	// ships is what the last job's plan publishes, a label per step ("publish <name> to <where>").
+	ships []string
 	// startProgram stands in for starting it (tests); nil execs it.
 	startProgram func(argv []string) int
 	// runHook stands in for running an installed hook command for jk doctor (tests); nil execs it.
@@ -378,15 +380,20 @@ func (c *client) startHub() {
 					h(s)
 					continue
 				}
-				term.Shutdown()
-				if c.exit != nil {
-					c.exit(tui.ExitInterrupted)
-				} else {
-					os.Exit(tui.ExitInterrupted)
-				}
+				c.endInterrupted()
 			}
 		}()
 	})
+}
+
+// endInterrupted ends the process as an interrupt nobody handles does.
+func (c *client) endInterrupted() {
+	term.Shutdown()
+	if c.exit != nil {
+		c.exit(tui.ExitInterrupted)
+	} else {
+		os.Exit(tui.ExitInterrupted)
+	}
 }
 
 // handleSignals makes h the receiver of interrupts until the returned func is called.
@@ -407,6 +414,7 @@ func (c *client) handleSignals(h func(os.Signal)) (restore func()) {
 type interruptHold struct {
 	mu      sync.Mutex
 	presses int
+	closed  bool // over: a press ends the process again
 	cancel  context.CancelFunc
 	// waits says no press ends a step by force: Windows knows no soft end for a process, and one git
 	// is killed at leaves its lock files. A console's Ctrl-C reaches git there by itself.
@@ -419,7 +427,10 @@ type interruptHold struct {
 func (c *client) holdInterrupts(say func()) *interruptHold {
 	h := &interruptHold{waits: c.windows}
 	unhandle := c.handleSignals(func(os.Signal) {
-		if h.press() == 1 {
+		switch h.press() {
+		case 0:
+			c.endInterrupted()
+		case 1:
 			say()
 		}
 	})
@@ -430,10 +441,23 @@ func (c *client) holdInterrupts(say func()) *interruptHold {
 
 func (h *interruptHold) release() { h.restore() }
 
-// press notes an interrupt and is how many there were. The second ends the step under way.
+// close ends the hold unless an interrupt came during it: from then on one is what it is without a
+// hold, so no interrupt is both noted and passed over.
+func (h *interruptHold) close() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = h.presses == 0
+	return h.closed
+}
+
+// press notes an interrupt and is how many there were, 0 once the hold is over. The second ends the
+// step under way.
 func (h *interruptHold) press() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return 0
+	}
 	h.presses++
 	if h.presses > 1 && h.cancel != nil && !h.waits {
 		h.cancel()

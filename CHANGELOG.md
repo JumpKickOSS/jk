@@ -44,7 +44,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   files alone: what else you staged or edited stays as it was. Taking a release back puts back only
   the files that still hold what jk wrote and the tag it made, and names what it left. A release that
   a kill or a power loss cut off is taken back by `jk release --undo`, which touches only a release
-  jk cut in that checkout: not a tag you made, nor a version commit you amended.
+  jk cut in that checkout: not a tag you made, nor a version commit you amended, nor a release that
+  was pushed or whose upload began. While a release runs, a second one or an undo in its checkout
+  says so and stops.
 - **`jk release` works in a checkout inside another project's**: a worktree nested in its main
   checkout, a workspace member that is a git repository of its own.
 - **A git filter that hangs stops a build after 30 seconds**, with an error naming the git command,

@@ -368,6 +368,7 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 
 	origin := "jk-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	var job, events atomic.Int64
+	var ships atomic.Value
 	var render struct {
 		sync.Mutex
 		r tui.Renderer
@@ -394,6 +395,9 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		}
 		if h.Job != job.Load() {
 			return // another submit's job on this connection
+		}
+		if p, ok := e.(*protocol.Plan); ok {
+			ships.Store(shippedBy(p))
 		}
 		render.Lock()
 		r := render.r
@@ -495,9 +499,10 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	}
 	var outcome protocol.JobOutcome
 	submitStart := time.Now()
-	c.wrote = nil
+	c.wrote, c.ships = nil, nil
 	err = conn.Call(callCtx, "job/submit", params, &outcome)
 	c.wrote = outcome.Wrote
+	c.ships, _ = ships.Load().([]string)
 	phases.Mark("jk.submit", submitStart, "events", events.Load())
 	if err != nil {
 		return c.finishJob(r, nil, err, &interrupted)
@@ -629,6 +634,19 @@ func (h *heldLines) release() {
 		_, _ = c.w.Write(c.b)
 	}
 	h.chunks, h.released = nil, true
+}
+
+// shippedBy is the labels of p's steps that publish.
+func shippedBy(p *protocol.Plan) []string {
+	var out []string
+	for _, m := range p.Members {
+		for _, s := range m.Steps {
+			if s.Stage == "publish" && s.Label != "" {
+				out = append(out, s.Label)
+			}
+		}
+	}
+	return out
 }
 
 // cancelWait is how long a cancelled job that is waited for may take to end.

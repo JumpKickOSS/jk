@@ -68,6 +68,11 @@ func TestJavaReleaseCutOff(t *testing.T) {
 		if st := releaseGit(t, e, dir, "status", "--porcelain"); !strings.Contains(st, agents.GuideFile) {
 			t.Errorf("the relock moved no wiring, the test shows less: %q", st)
 		}
+		for _, args := range [][]string{{"release", "--undo"}, {"release", "-S", "--no-push"}} {
+			if r := e.jk(dir, append([]string{"--no-ansi"}, args...)...); r.code == 0 || !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("a release is running here (pid %d)", cmd.Process.Pid)) {
+				t.Errorf("jk %v beside a running release: %s", args, r)
+			}
+		}
 		stop(cmd.Process)
 		_ = cmd.Wait()
 		return cmd.ProcessState.ExitCode(), out.String()
@@ -122,6 +127,8 @@ func TestJavaReleaseCutOff(t *testing.T) {
 			if r := e.jk(dir, "--no-ansi", "release", "-S", "--no-push"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "run `jk release --undo`") {
 				t.Errorf("%s: jk release again: %s", c.name, r)
 			}
+		} else if r := e.jk(dir, "--no-ansi", "release", "-S", "--no-push"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "1.2.0 was cut off after its version commit") {
+			t.Errorf("%s: jk release again: %s", c.name, r)
 		}
 		if r := e.jk(dir, "--no-ansi", "release", "--undo"); r.code != 0 {
 			t.Errorf("%s: jk release --undo: %s", c.name, r)
