@@ -520,7 +520,7 @@ func TestJavaShipsNoLockGitDoesNotHold(t *testing.T) {
 }
 
 // At a release tag whose commit does not hold the lock, a verb that makes nothing for others still
-// runs: jk test, guard and run warn on a CI as anywhere, and are planned as a snapshot, so the jar
+// runs: jk test, guard and run warn, once, on a CI as anywhere, and are planned as a snapshot, so the jar
 // they package on the way never carries the release's name.
 func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 	e := javaEnv(t)
@@ -541,8 +541,7 @@ func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 		return release, snapshot
 	}
 	verbs := [][]string{{"test"}, {"guard"}, {"run"}}
-	const warned = "jk writes no lock by itself on a CI (CI is set): this run went on with what it resolved"
-	run := func(state string, extra []string, warns bool) {
+	run := func(state, went string, extra []string) {
 		t.Helper()
 		packaged := 0
 		for _, v := range verbs {
@@ -550,7 +549,7 @@ func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := e.runEnv(dir, extra, append([]string{"-O", "jsonl"}, v...)...)
-			if r.code != 0 || strings.Count(r.stdout, "HEAD is v1.2.0 but jk-lock.toml "+state+", so this run is of 1.2.0-SNAPSHOT, not the release: ") != 1 || strings.Contains(r.stdout, warned) != warns {
+			if r.code != 0 || strings.Count(r.stdout, "HEAD is v1.2.0 but jk-lock.toml "+state+", so this run "+went+"1.2.0-SNAPSHOT, not the release: ") != 1 || strings.Contains(r.stdout, "jk writes no lock by itself") {
 				t.Errorf("jk %v, the lock %s: %s", v, state, r)
 			}
 			release, snapshot := jars()
@@ -566,7 +565,7 @@ func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 	manifest := read(t, filepath.Join(dir, "jk.toml"))
 	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "commons-lang3 = \"3.21.0\"", "commons-lang3 = \"3.21.0\"\njspecify = \"1.0.0\"", 1))
 	commit("Stale lock")
-	run("is out of date", []string{"CI=true"}, true)
+	run("is out of date", "went on with what it resolved, as ", []string{"CI=true"})
 
 	if r := e.jk(dir, "lock"); r.code != 0 {
 		t.Fatalf("jk lock: %s", r)
@@ -574,7 +573,7 @@ func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 	write(t, filepath.Join(dir, ".gitignore"), "target/\njk-lock.toml\n")
 	releaseGit(t, e, dir, "rm", "-q", "--cached", "jk-lock.toml")
 	commit("Ignored lock")
-	run("is not committed", nil, false)
+	run("is not committed", "is of ", nil)
 
 	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
 	commit("Current lock")
@@ -637,7 +636,7 @@ class VersionTest {
 		t.Fatal(err)
 	}
 	commit("No lock")
-	const why = "HEAD is v1.2.0 but jk-lock.toml is missing, so this run is of 1.2.0-SNAPSHOT, not the release"
+	const why = "HEAD is v1.2.0 but jk-lock.toml is missing, so this run went on with what it resolved, as 1.2.0-SNAPSHOT, not the release"
 	for _, c := range [][]string{{"--no-ansi", "test"}, {"-q", "--no-ansi", "test"}, {"--agent", "test"}} {
 		r := e.runEnv(dir, []string{"CI=true"}, c...)
 		if r.code == 0 || !strings.Contains(strings.Join(strings.Fields(r.stdout+r.stderr), " "), why) {
@@ -696,5 +695,132 @@ func TestJavaShipsFromAFilteredLock(t *testing.T) {
 	releaseGit(t, e, dir, "config", "filter.flip.smudge", "false")
 	if r := e.jk(dir, "-O", "jsonl", "build", "-S"); r.code != protocol.ExitConfig || !strings.Contains(r.stdout, "cannot be compared with the one HEAD holds (git: ") {
 		t.Errorf("a build whose filter fails: %s", r)
+	}
+}
+
+// No job at a release's checkout writes into the tree by itself, whichever verb ran: not jk's
+// section of AGENTS.md, out of date within this form, which the refresh after a build off the tag
+// rewrites; not the lock, for a verb that runs there without a current one. The publish after them would be
+// refused as a snapshot.
+func TestJavaReleaseCheckoutStaysClean(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, repo := releaseApp(t, e, nil)
+	if r := e.jk(dir, "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	guide := filepath.Join(dir, agents.GuideFile)
+	const old = "A line an earlier jk of this form wrote.\n"
+	write(t, guide, strings.Replace(read(t, guide), agents.End, old+agents.End, 1))
+	commit("A section out of date")
+	clean := func(args ...string) {
+		t.Helper()
+		refreshesSettled(t, e)
+		if st := releaseGit(t, e, dir, "status", "--porcelain"); st != "" {
+			t.Errorf("jk %v at the tag changed the checkout:\n%s", args, st)
+			releaseGit(t, e, dir, "checkout", "-q", "--", ".")
+		}
+	}
+	for _, args := range [][]string{{"build", "-S"}, {"test"}, {"publish", "-S"}} {
+		if r := e.jk(dir, append([]string{"--no-ansi"}, args...)...); r.code != 0 {
+			t.Errorf("jk %v at the tag: %s", args, r)
+		}
+		clean(args...)
+	}
+	if len(repo.paths()) == 0 {
+		t.Error("nothing was published")
+	}
+
+	manifest := read(t, filepath.Join(dir, "jk.toml"))
+	write(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "commons-lang3 = \"3.21.0\"", "commons-lang3 = \"3.21.0\"\njspecify = \"1.0.0\"", 1))
+	commit("Stale lock")
+	if r := e.jk(dir, "--no-ansi", "test"); r.code != 0 {
+		t.Errorf("jk test at the tag, its lock stale: %s", r)
+	}
+	clean("test", "with a stale lock")
+
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	if r := e.jk(dir, "--no-ansi", "build", "-S"); r.code != 0 {
+		t.Errorf("a build off the tag: %s", r)
+	}
+	refreshesSettled(t, e)
+	if strings.Contains(read(t, guide), old) {
+		t.Error("a build off the tag left the section out of date: the test shows nothing")
+	}
+}
+
+// jk release leaves a clean tree, whatever happens: what its relock changes (the lock's form line
+// and the wiring beside it, of an older form) is in the version commit; and where the version move,
+// the relock or the commit fails, the tag and every change are taken back.
+func TestJavaReleaseLeavesACleanTree(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, _ := releaseApp(t, e, nil)
+	if r := e.jk(dir, "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	refreshesSettled(t, e)
+	lock, guide, manifest := filepath.Join(dir, "jk-lock.toml"), filepath.Join(dir, agents.GuideFile), filepath.Join(dir, "jk.toml")
+	formLine := "form = " + strconv.Itoa(release.Form) + "\n"
+	write(t, lock, strings.Replace(read(t, lock), formLine, "", 1))
+	write(t, guide, reBegin(read(t, guide), agents.BeginPrefix+" -->"))
+	good := read(t, manifest)
+	const notes = "Unreleased\n"
+	write(t, filepath.Join(dir, "NOTES"), notes)
+	untagged := func(msg string) {
+		t.Helper()
+		commit(msg)
+		releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	}
+
+	fails := func(name, says string) {
+		t.Helper()
+		head := releaseGit(t, e, dir, "rev-parse", "HEAD")
+		r := e.jk(dir, "--no-ansi", "release", "-S", "--no-push")
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, says) || !strings.Contains(r.stdout+r.stderr, "nothing was tagged or changed") {
+			t.Errorf("%s: %s", name, r)
+		}
+		if st, tags, now := releaseGit(t, e, dir, "status", "--porcelain"), releaseGit(t, e, dir, "tag", "--list"), releaseGit(t, e, dir, "rev-parse", "HEAD"); st != "" || tags != "" || now != head {
+			t.Errorf("%s left changes %q, tags %q, HEAD moved %v", name, st, tags, now != head)
+			releaseGit(t, e, dir, "reset", "-q", "--hard", head)
+		}
+	}
+	lang := `commons-lang3 = \"(3\\.21\\.0)\"`
+	write(t, manifest, good+"\n[[release.files]]\npath = \"NOTES\"\npattern = \"version ([0-9.]+)\"\n")
+	untagged("A pattern that matches nothing")
+	fails("a version move that fails", "could not move jk.toml to 1.2.1")
+	write(t, manifest, good+"\n[[release.files]]\npath = \"jk.toml\"\npattern = \""+lang+"\"\n")
+	untagged("A dependency no repository has once moved")
+	fails("a relock that fails", "relocking failed")
+	write(t, manifest, good)
+	untagged("Good")
+	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
+	mkdir(t, filepath.Dir(hook))
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no commits today >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fails("a commit that fails", "no commits today")
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := e.jk(dir, "--no-ansi", "release", "-S", "--no-push"); r.code != 0 {
+		t.Fatalf("jk release: %s", r)
+	}
+	if st := releaseGit(t, e, dir, "status", "--porcelain"); st != "" {
+		t.Errorf("jk release left changes:\n%s", st)
+	}
+	files := strings.Fields(releaseGit(t, e, dir, "show", "--name-only", "--format=", "HEAD"))
+	for _, f := range []string{"jk.toml", "jk-lock.toml", agents.GuideFile} {
+		if !slices.Contains(files, f) {
+			t.Errorf("the version commit holds no %s: %v", f, files)
+		}
+	}
+	if !strings.Contains(read(t, lock), formLine) || strings.Contains(read(t, guide), agents.BeginPrefix+" -->") {
+		t.Error("the relock moved no form: the test shows nothing")
+	}
+	if r := e.jk(dir, "--no-ansi", "release", "--undo"); r.code != 0 {
+		t.Errorf("jk release --undo: %s", r)
+	}
+	if st, now := releaseGit(t, e, dir, "status", "--porcelain"), read(t, manifest); st != "" || now != good {
+		t.Errorf("the undo left changes %q, jk.toml as released %v", st, now == good)
 	}
 }

@@ -171,7 +171,7 @@ func TestRegenerateTakesOutWhatTheFormNoLongerWrites(t *testing.T) {
 		t.Fatalf("form %d", m.Form)
 	}
 	for _, f := range m.Files {
-		if !slices.Contains(formFiles(), f.Path) {
+		if !slices.Contains(WiredFiles(), f.Path) {
 			t.Errorf("the new list names %s", f.Path)
 		}
 	}
@@ -652,7 +652,7 @@ func sharedHoldsAny(rel, text string) bool {
 // Every file this form writes is a path a list may name, and the files wholly jk's are exactly its
 // files named jk.<ext> in an agent's directory; nothing at the root, no jk.toml, is.
 func TestTheFormsFilesAreListable(t *testing.T) {
-	for _, f := range formFiles() {
+	for _, f := range WiredFiles() {
 		if !listable(f) {
 			t.Errorf("%s is not listable", f)
 		}

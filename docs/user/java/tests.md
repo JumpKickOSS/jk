@@ -171,7 +171,8 @@ their findings without starting a tool. Beside the test JVMs they run one at a t
 
 `jk flaky list|show|issue|release`. A test container that failed and then passed under the same
 action key is marked `passedOnRerun`, and the run warns. With `[test] quarantine` (by default two
-re-run passes in twenty runs since the last release), it is added to `.jk/test/quarantine.toml`.
+re-run passes in twenty runs since the last release), it is added to `.jk/test/quarantine.toml`
+(not at a release tag's clean checkout, whose tree jk leaves as it is).
 A test action whose failures are all in quarantined containers succeeds, is not cached, and says
 `quarantined flaky test failed, not your change`. `jk flaky issue` tracks one under an issue;
 `jk flaky release C` ends its quarantine. Tested end to end by `TestJavaQuarantine`.

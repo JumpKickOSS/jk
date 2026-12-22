@@ -52,9 +52,10 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if job.Request.Build != nil {
 		req = *job.Request.Build
 	}
-	if check, ok := p.formatsFirst(job, &req); ok {
+	if check, ok := p.formatsFirst(ctx, job, &req); ok {
 		// The guard lanes read the tree as the formatter leaves it: [format] enforce formats first
-		// (under CI it only checks), as the rules' sizes and spellings are of formatted code.
+		// (under CI, and at a release's checkout, it only checks), as the rules' sizes and spellings
+		// are of formatted code.
 		freq := req
 		freq.Check, freq.Guard, freq.Members = check, nil, nil
 		out, err := p.runVerb(ctx, job, "format", freq, emit)
@@ -242,8 +243,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// verdict from the request, and a publish ships only a release.
 	var v releasetree.Verdict
 	effect := effectOf(verb)
+	sealed := false // at a release's checkout: nothing is written into the tree by itself
 	if verb != "lock" {
 		v = releaseVerdict(ctx, w, verb, req.Cut)
+		sealed = v.Release && v.Checkout != ""
 		req.Release = v.Release
 		if verb == "publish" {
 			if why := v.PublishRefusal(ctx); why != "" {
@@ -267,6 +270,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		ls, locks, modes := readLockState(p.cfg.Home, w, freshen, frozen)
 		ls.ci, ls.asked = p.ciName(job.Request.Env), freshen
 		ls.atHead, ls.tag, ls.verb, ls.cut = atHead, v.Tag, verb, req.Cut
+		ls.sealed = sealed
 		ls.explicit = verb == "lock" // jk lock, jk update: the write is the command's purpose
 		return ls, locks, modes
 	}
@@ -453,8 +457,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// that uploads: the lock's form line and the wiring would differ from the commit, and the publish
 	// after a build or a dry run be refused for it. The next job off the release moves it. A lock of a
 	// form jk does not read as it is has to be written anew for an upload that writes one.
-	release := v.Checkout != "" && req.Release
-	move := !release && (!ls.ships || ls.stale)
+	move := !sealed && (!ls.ships || ls.stale)
 	wroteLock := p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
 		func() { emit(lockNote(verb, true)) })
 	e.noteReports(plan)
@@ -522,7 +525,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	phases.Mark("sched", schedStart)
 	e.noteReportKeys(plan, x.Key)
-	r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
+	if !sealed { // the quarantine is a file of the tree; the marks are the journal's, and count
+		r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
+	}
 	out := r.outcome(ctx, res)
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
@@ -802,6 +807,22 @@ func (p *Pipeline) snapshotOf(w *workspace.Workspace, members []pack.Member) str
 		}
 	}
 	return "a snapshot of " + version
+}
+
+// AtRelease reports whether dir is in a release's checkout, whose tree nothing jk does by itself may
+// change: a publish from it would be refused as a snapshot.
+func (p *Pipeline) AtRelease(ctx context.Context, dir string) bool {
+	e, _, err := p.workspace(dir)
+	if err != nil {
+		return false
+	}
+	w, _ := e.current()
+	return atRelease(ctx, w)
+}
+
+func atRelease(ctx context.Context, w *workspace.Workspace) bool {
+	v := releaseVerdict(ctx, w, "build", false)
+	return v.Release && v.Checkout != ""
 }
 
 // releaseVerdict is what verb builds of workspace w: the release its root manifest declares or a

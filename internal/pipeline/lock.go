@@ -81,10 +81,13 @@ type lockState struct {
 	// holds the file as it is (releasetree.Committed). tag is the release tag, cut a job of jk
 	// release's own, before it: with verb, what the refusal says to do (remedy).
 	ships, release bool
-	atHead         func() error
-	tag            string
-	verb           string
-	cut            bool
+	// sealed is a job at a release's checkout, whatever its verb: it writes nothing into the tree by
+	// itself (atRelease), so a lock its plan moved stays as it is.
+	sealed bool
+	atHead func() error
+	tag    string
+	verb   string
+	cut    bool
 }
 
 // newer reports whether the lock is of a form newer than this jk's: nothing reads or writes it.
@@ -312,8 +315,8 @@ func (ls *lockState) brokenWarning() *protocol.Diagnostic {
 // stamps, with the wiring beside it. Without it the lock keeps the form it named. A lock nobody
 // changed is not rewritten. A lock this job may not write (held) is left, and is the error.
 func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
-	if ls.newer() {
-		return false, nil
+	if ls.newer() || ls.sealed && !ls.explicit && !ls.asked {
+		return false, nil // what a sealed job says of a moved lock is snapshotWarning
 	}
 	if err := ls.held(plan); err != nil {
 		return false, err
@@ -473,7 +476,11 @@ const SnapshotCode = "core:snapshot"
 // release tag without the lock its commit holds (f): what it built on the way, and what its tests
 // saw, is version, not the release.
 func (ls *lockState) snapshotWarning(f lockFault, version string) string {
-	return fmt.Sprintf("HEAD is %s but %s %s, so this run is of %s, not the release: %s", ls.tag, workspace.LockName, f, version, ls.remedy(f))
+	went := "is of " + version
+	if f.state != lockUncommitted && f.state != lockUnread {
+		went = "went on with what it resolved, as " + version
+	}
+	return fmt.Sprintf("HEAD is %s but %s %s, so this run %s, not the release: %s", ls.tag, workspace.LockName, f, went, ls.remedy(f))
 }
 
 // shipping reports whether the job sends what it builds away from this machine: jk publish (a dry

@@ -139,8 +139,8 @@ func validSum(s string) bool {
 	return true
 }
 
-// formFiles is every project file this jk's wiring writes, for any agent, sorted.
-func formFiles() []string {
+// WiredFiles is every project file this jk's wiring writes, for any agent, sorted.
+func WiredFiles() []string {
 	var out []string
 	for _, fs := range hostFiles {
 		for _, f := range fs {
@@ -156,7 +156,7 @@ func formFiles() []string {
 // wired (a file of an agent wired before stays jk's).
 func wiringList(root string, p *plan) []WiringFile {
 	var out []WiringFile
-	for _, f := range formFiles() {
+	for _, f := range WiredFiles() {
 		b, ok := p.final(root, f)
 		if !ok || !holdsJKIn(f, b) {
 			continue
@@ -202,7 +202,7 @@ func (p *plan) final(root, rel string) ([]byte, bool) {
 // next is the run that finishes once the person fixed what stopped it ("build", "run jk agents
 // again"), for the remedy.
 func (r *Result) retire(root string, old []WiringFile, next string) {
-	known := formFiles()
+	known := WiredFiles()
 	for _, e := range old {
 		if slices.Contains(known, e.Path) || sameAsAny(root, e.Path, known) {
 			continue

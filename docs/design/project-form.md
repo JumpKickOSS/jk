@@ -106,19 +106,26 @@ job's own write would come after the tree was judged clean, and what it made wou
 lock. `jk uninstall` makes nothing and is never stopped.
 
 A verb whose answer is its own (`checksOnly`: `test`, `guard`, `run`, `compile`, `check`, `format`,
-`audit`, `deny`, …) runs there all the same, with the warning any job gives. A pack may package on
+`audit`, `deny`, …) runs there all the same. A pack may package on
 the way to its answer (the Java pack's `test`, `guard` and `run` make the jar), so the job is planned
 again as a snapshot, and warns with the version it is of (`core:snapshot`: `HEAD is v1.2.0 but
-jk-lock.toml is out of date, so this run is of 1.2.0-SNAPSHOT, not the release: …`; the suffix is the
-pack's, `snapshotSuffix` in its `pack.json`): nothing it leaves is named for the release, and a test
+jk-lock.toml is out of date, so this run went on with what it resolved, as 1.2.0-SNAPSHOT, not the
+release: …`, in place of the CI's own warning; the suffix is the pack's, `snapshotSuffix` in its
+`pack.json`): nothing it leaves is named for the release, and a test
 that asserts the release's version and fails there has its reason beside it, in the agent's verdict
-too. A new verb is placed in that list, or
-`TestEveryVerbIsPlaced` fails.
+too. A new verb is placed in that list, or `TestEveryVerbIsPlaced` fails.
 
-No job at a release's checkout moves the form, whatever its verb, nor does an upload: the form line
-and the wiring would differ from the commit, so a `jk publish --dry-run` or a build would stop the
-publish after it. A lock current but for its form line ships as it is; the first job off the release
-moves it.
+No job at a release's checkout writes into the tree by itself, whatever its verb (`sealed` in
+`runVerbOnce`, `Pipeline.AtRelease`): a changed file would stop the publish after it. It moves no
+form (nor does an upload), writes no lock its plan moved (a `checksOnly` verb's warning says so),
+quarantines no flaky test (the re-run is counted all the same) and only checks where `[format]
+enforce` formats first; and the `AGENTS.md` refresh after a build leaves the section. What was asked
+for is written: `jk lock`, `--update-lock` on a verb that makes no release, `jk format`. A lock
+current but for its form line ships as it is; the first job off the release moves it.
+
+`jk release` relocks after it moved the version, and that relock may move the form: the version
+commit holds what it changed of the lock and the wiring (`relockFiles`, `cmd/jk/release.go`). Where
+the version move, the relock or the commit fails, the tag and those changes are taken back.
 
 An upload that is no such release (`jk image` pushing a snapshot, `jk publish` outside git:
 `shipping`) writes the lock off a CI as any job does, a first one with its form line (unless the

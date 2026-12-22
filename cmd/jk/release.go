@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/releasetree"
@@ -360,7 +362,7 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 				return fail(code, version+" was not published; fix the publish and run `jk release` again")
 			}
 		}
-		bumped, err := bumpVersions(dir, text, version, next, settings)
+		bumped, _, err := bumpVersions(dir, text, version, next, settings)
 		plan.Bumped = bumped
 		if err != nil {
 			return fail(tui.ExitConfig, "released "+version+" but could not move jk.toml to "+next+": "+err.Error())
@@ -374,24 +376,34 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	if err := git.run("tag", "-a", tag, "-m", "Release "+version); err != nil {
 		return fail(tui.ExitConfig, "could not tag "+tag+": "+err.Error())
 	}
-	bumped, err := bumpVersions(dir, text, version, next, settings)
+	// The version commit holds all of it or, where a step of it fails, the tag and every change are
+	// taken back: the tree is clean either way, and jk release can run again.
+	relocked := relockFiles(workspaceRoot(dir))
+	bumped, was, err := bumpVersions(dir, text, version, next, settings)
 	plan.Bumped = bumped
+	undone := func(code int, msg string) int {
+		if err := takeBack(git, top, tag, was, relocked); err != nil {
+			return fail(code, msg+"; tag "+tag+" and the changes could not all be taken back: "+err.Error())
+		}
+		return fail(code, msg+"; nothing was tagged or changed: fix it and run `jk release` again")
+	}
 	if err != nil {
-		return fail(tui.ExitConfig, "tagged "+tag+" but could not move jk.toml to "+next+": "+err.Error()+"; set the version by hand and commit it")
+		return undone(tui.ExitConfig, "could not move jk.toml to "+next+": "+err.Error())
 	}
 	if code := c.runJobAt(ctx, inv, "lock", "Lock", dir, &protocol.BuildRequest{Offline: req.Offline}); code != tui.ExitOK {
-		return fail(code, "tagged "+tag+" and moved jk.toml to "+next+", but relocking failed; run `jk lock`")
+		return undone(code, "relocking failed with jk.toml moved to "+next)
 	}
-	add := append([]string{"add", "--"}, bumped...)
-	if _, err := os.Stat(filepath.Join(dir, "jk-lock.toml")); err == nil {
-		add = append(add, filepath.Join(dir, "jk-lock.toml"))
+	// What the relock changed beside the lock is its commit's too: the wiring, when it moved the form.
+	changed, err := changedOf(git, top, relocked)
+	if err == nil {
+		add := append([]string{"--literal-pathspecs", "add", "--"}, bumped...)
+		err = git.run(append(add, slices.Sorted(maps.Keys(changed))...)...)
 	}
-	err = git.run(add...)
 	if err == nil {
 		err = git.run("commit", "-q", "-m", "Start "+next)
 	}
 	if err != nil {
-		return fail(tui.ExitConfig, "tagged "+tag+" and moved jk.toml to "+next+", but the commit failed: "+err.Error()+"; commit the version change by hand")
+		return undone(tui.ExitConfig, "could not commit the move to "+next+": "+err.Error())
 	}
 	if plan.Push {
 		if err := git.run("push", "--follow-tags"); err != nil {
@@ -441,51 +453,106 @@ func releasePreflight(git gitRunner, tag string) string {
 	return ""
 }
 
+// relockFiles is every file a relock of the project at root may write: the lock, and the wiring it
+// regenerates when it moves the form, with what the wiring there names and this jk no longer writes.
+func relockFiles(root string) []string {
+	files := append([]string{workspace.LockName, agents.GuideFile}, agents.WiredFiles()...)
+	for _, f := range agents.ReadMarker(root).Files {
+		files = append(files, f.Path)
+	}
+	for i, f := range files {
+		files[i] = filepath.Join(root, filepath.FromSlash(f))
+	}
+	return files
+}
+
+// changedOf is those of files git status shows, by their absolute path in the checkout at top, and
+// whether git tracks each.
+func changedOf(git gitRunner, top string, files []string) (map[string]bool, error) {
+	out, said, err := git.exec(append([]string{"--literal-pathspecs", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--"}, files...)...)
+	if err != nil {
+		return nil, fmt.Errorf("git status: %s", firstNonEmpty(strings.TrimSpace(said), err.Error()))
+	}
+	changed := map[string]bool{}
+	for _, l := range strings.Split(out, "\x00") {
+		if len(l) > 3 {
+			changed[filepath.Join(top, filepath.FromSlash(l[3:]))] = l[:2] != "??"
+		}
+	}
+	return changed, nil
+}
+
+// takeBack undoes a release whose version commit was not made: the tag, the moved versions (was,
+// their files' text before) and what the relock changed of files.
+func takeBack(git gitRunner, top, tag string, was map[string][]byte, files []string) error {
+	errs := []error{git.run("tag", "-d", tag), git.run("reset", "-q")}
+	for f, b := range was {
+		errs = append(errs, os.WriteFile(f, b, 0o644)) // the file is there: it keeps its mode
+	}
+	changed, err := changedOf(git, top, files)
+	errs = append(errs, err)
+	for f, tracked := range changed {
+		if tracked {
+			errs = append(errs, git.run("--literal-pathspecs", "checkout", "-q", "HEAD", "--", f))
+		} else {
+			errs = append(errs, os.Remove(f))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // bumpVersions moves the manifest at dir, the workspace members whose manifests declare the same
-// version, and the [release] files to next; it returns the files it changed.
-func bumpVersions(dir, text, version, next string, settings releaseSettings) ([]string, error) {
-	var bumped []string
+// version, and the [release] files to next; it returns the files it changed, and their text before.
+func bumpVersions(dir, text, version, next string, settings releaseSettings) (bumped []string, was map[string][]byte, err error) {
+	was = map[string][]byte{}
 	write := func(path, content string) error {
 		fi, err := os.Stat(path)
 		if err != nil {
 			return err
 		}
+		old, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
 		tmp := path + ".jk-release"
 		if err := os.WriteFile(tmp, []byte(content), fi.Mode().Perm()); err != nil {
+			os.Remove(tmp)
 			return err
 		}
 		if err := os.Rename(tmp, path); err != nil {
 			os.Remove(tmp)
 			return err
 		}
-		bumped = append(bumped, path)
+		if _, had := was[path]; !had {
+			was[path], bumped = old, append(bumped, path)
+		}
 		return nil
 	}
 	manifest := filepath.Join(dir, "jk.toml")
 	out, err := workspace.SetVersion(text, next)
 	if err != nil {
-		return bumped, err
+		return bumped, was, err
 	}
 	if err := write(manifest, out); err != nil {
-		return bumped, err
+		return bumped, was, err
 	}
 	for _, f := range settings.Files {
 		p := filepath.Join(dir, filepath.FromSlash(f.Path))
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return bumped, fmt.Errorf("%s: %v", f.Path, err)
+			return bumped, was, fmt.Errorf("%s: %v", f.Path, err)
 		}
 		moved, err := workspace.ReplaceGroup(string(b), f.Pattern, next)
 		if err != nil {
-			return bumped, fmt.Errorf("%s: %v", f.Path, err)
+			return bumped, was, fmt.Errorf("%s: %v", f.Path, err)
 		}
 		if err := write(p, moved); err != nil {
-			return bumped, err
+			return bumped, was, err
 		}
 	}
 	patterns, err := workspace.MemberPatterns(text)
 	if err != nil {
-		return bumped, err
+		return bumped, was, err
 	}
 	seen := map[string]bool{manifest: true}
 	for _, pat := range patterns {
@@ -504,14 +571,14 @@ func bumpVersions(dir, text, version, next string, settings releaseSettings) ([]
 			}
 			moved, err := workspace.SetVersion(string(b), next)
 			if err != nil {
-				return bumped, err
+				return bumped, was, err
 			}
 			if err := write(m, moved); err != nil {
-				return bumped, err
+				return bumped, was, err
 			}
 		}
 	}
-	return bumped, nil
+	return bumped, was, nil
 }
 
 // publishTag runs jk publish on the tag just cut, from a detached checkout of it (the release

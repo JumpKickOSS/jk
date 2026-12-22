@@ -31,8 +31,12 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   filter (git-lfs, git-crypt) or a link inside the checkout counts as the file it stands for; a
   filter that is missing or fails is refused with git's reason. `jk test`, `jk guard`, `jk run` and
   the like still run there, as a snapshot, and warn with the version they ran as.
-- **A dry run or a build at the release tag leaves the tree clean.** No job there moves the project's
-  form, which made the publish after it a refused snapshot. An untracked file counts as a change to
+- **A job at the release tag leaves the tree clean, and so does `jk release`.** No job there moves the
+  project's form, refreshes jk's section of `AGENTS.md`, writes a moved lock, formats before
+  `jk guard` (it checks) or quarantines a flaky test: any of these made the publish after it a
+  refused snapshot. `jk release` commits everything its relock rewrites, `AGENTS.md` and the agent
+  files included, and where moving the version, the relock or the commit fails it takes the tag and
+  the changes back, so you can fix the cause and run it again. An untracked file counts as a change to
   the tree even where `status.showUntrackedFiles` is `no`.
 - **No login lookup carries the signing passphrase or the remote-cache token.** `jk import`, and a
   build that looked for a toolchain, could hand a pack's host `JK_GPG_PASSPHRASE` and

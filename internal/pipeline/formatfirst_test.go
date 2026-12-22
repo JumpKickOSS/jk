@@ -1,8 +1,11 @@
 package pipeline
 
 import (
+	"context"
+	"os/exec"
 	"testing"
 
+	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -72,4 +75,41 @@ func TestAFailedFormatPassFailsTheVerb(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The pass before jk guard only checks at a release's checkout, whose sources stay as the tag has
+// them, and rewrites elsewhere; the same rule tells the AGENTS.md refresh (AtRelease).
+func TestFormatFirstOnlyChecksAtARelease(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"app\"\nversion = \"1.2.0\"\n\n[format]\nenforce = true\n"})
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "Start")
+	p, err := New(Config{Home: t.TempDir(), Packs: []string{}, LookupEnv: func(string) (string, bool) { return "", false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	is := func(where string, want bool) {
+		t.Helper()
+		check, ok := p.formatsFirst(context.Background(), &daemon.Job{Verb: "guard", Dir: root}, &protocol.BuildRequest{})
+		if at := p.AtRelease(context.Background(), root); !ok || check != want || at != want {
+			t.Errorf("%s: formats first %v, only checks %v, at a release %v; want %v", where, ok, check, at, want)
+		}
+	}
+	is("off the tag", false)
+	git("tag", "v1.2.0")
+	is("at the tag", true)
+	writeFiles(t, root, map[string]string{"new.txt": "x"})
+	is("at the tag, the tree changed", false)
 }

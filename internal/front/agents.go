@@ -358,8 +358,8 @@ type formFrozen interface {
 // refresh rewrites jk's section of the workspace's AGENTS.md after a build job, where the file
 // has one (as the earlier client did after every build), so it follows the tools and packs. The
 // packs come from the workspace itself: no pack host is asked. It is an implicit write, so where
-// the job's environment freezes the project (CI, the off switch: env, the job's client's) it
-// writes nothing. It ends with one line in jkd's log, whatever it did (RefreshEnded), so a reader
+// the job's environment freezes the project (CI, the off switch: env, the job's client's), or at a
+// release's checkout, it writes nothing. It ends with one line in jkd's log, whatever it did (RefreshEnded), so a reader
 // can tell the refresh after a job is over.
 func (a *agentsService) refresh(job int64, dir string, env map[string]string) {
 	mp, ok := a.f.cfg.Pipeline.(memberPacks)
@@ -379,8 +379,13 @@ func (a *agentsService) refresh(job int64, dir string, env map[string]string) {
 }
 
 // RefreshEnded is the message of the jkd log line that ends the AGENTS.md refresh after a build
-// job; its result is updated, unchanged, no section, no workspace or an error's text.
+// job; its result is updated, unchanged, no section, no workspace, a release's checkout or an error's text.
 const RefreshEnded = "AGENTS.md refresh ended"
+
+// atRelease is a pipeline that knows a release's checkout, whose tree stays as its tag has it.
+type atRelease interface {
+	AtRelease(ctx context.Context, dir string) bool
+}
 
 func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root string) {
 	// A workspace that does not load (the build just refused it) is not written into: the section
@@ -392,6 +397,9 @@ func (a *agentsService) refreshGuide(mp memberPacks, dir string) (result, root s
 	b, err := os.ReadFile(filepath.Join(root, agents.GuideFile))
 	if err != nil || !strings.Contains(string(b), agents.BeginPrefix) {
 		return "no section", root
+	}
+	if r, ok := mp.(atRelease); ok && r.AtRelease(context.Background(), dir) {
+		return "a release's checkout", root
 	}
 	c, err := agents.RefreshGuide(root, agents.Section(a.caps(used), a.workspacePacks(used)))
 	if err != nil {

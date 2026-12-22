@@ -75,6 +75,26 @@ class ShakyTest {
 	if r := e.jk(dir, "flaky"); r.code != 0 || !strings.Contains(r.stdout, "ShakyTest") || !strings.Contains(r.stdout, "R") {
 		t.Errorf("jk flaky after one re-run pass: %s", r)
 	}
+	// The second at a release's checkout, whose tree jk leaves as the tag has it: the re-run is said
+	// and counted, and the next one off the tag quarantines.
+	git := gitOrSkip(t)
+	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+	write(t, filepath.Join(dir, "src/test/java/com/example/TaggedTest.java"), "package com.example;\n\nclass TaggedTest {}\n")
+	formGit(t, git, dir, "init", "-q")
+	commitAll(t, git, dir, "Release")
+	formGit(t, git, dir, "tag", "v0.1.0")
+	rain(true)
+	if r := e.jk(dir, "test"); r.code == 0 {
+		t.Fatalf("the red run at the tag passed: %s", r)
+	}
+	rain(false)
+	if r := e.jk(dir, "test"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "passed on a re-run with no input changed") {
+		t.Fatalf("the green run at the tag: %s", r)
+	}
+	if st := status(t, git, dir); st != "" {
+		t.Fatalf("jk test at the tag changed the checkout:\n%s", st)
+	}
+	formGit(t, git, dir, "tag", "-d", "v0.1.0")
 	r := flip(2)
 	if !strings.Contains(r.stdout+r.stderr, "quarantined com.example.ShakyTest") {
 		t.Errorf("the second re-run pass does not say it quarantined:\n%s", r)

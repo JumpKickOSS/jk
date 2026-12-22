@@ -30,7 +30,11 @@ type packsOnly struct {
 	err   error
 	dirs  map[string]string // pack -> agents directory
 	asked int
+	// atRelease is a root that is a release's checkout.
+	atRelease bool
 }
+
+func (p *packsOnly) AtRelease(context.Context, string) bool { return p.atRelease }
 
 func (p *packsOnly) Root(string) (string, error)   { return p.root, p.err }
 func (p *packsOnly) Journal() *journal.Journal     { return nil }
@@ -65,9 +69,11 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 		packs     []string
 		err       error
 		want, not []string
+		atRelease bool
 		results   string // what the log lines that end two refreshes in a row say
 	}{
 		{name: "one pack", file: marked, packs: []string{"alpha"}, want: []string{"## JumpKick", "alpha's line"}, not: []string{"beta's line"}, results: "updated unchanged"},
+		{name: "a release's checkout", file: marked, packs: []string{"alpha"}, atRelease: true, not: []string{"## JumpKick"}, results: "a release's checkout a release's checkout"},
 		{name: "both packs", file: marked, packs: []string{"beta", "alpha"}, want: []string{"alpha's line", "beta's line"}, results: "updated unchanged"},
 		{name: "an older form's section is the lock's job's to regenerate", file: "# notes\n\n" + agents.BeginAt(0) + "\n" + agents.End + "\n", packs: []string{"alpha"}, not: []string{"## JumpKick"}, results: "unchanged unchanged"},
 		{name: "no markers", file: "# notes\n", packs: []string{"alpha"}, not: []string{"## JumpKick"}, results: "no section no section"},
@@ -79,7 +85,7 @@ func TestAgentsRefreshAsksNoPackHost(t *testing.T) {
 			if err := os.WriteFile(guide, []byte(tc.file), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			pl := &packsOnly{root: root, packs: tc.packs, err: tc.err,
+			pl := &packsOnly{root: root, packs: tc.packs, err: tc.err, atRelease: tc.atRelease,
 				dirs: map[string]string{"alpha": filepath.Join(sections, "alpha"), "beta": filepath.Join(sections, "beta")}}
 			var logged bytes.Buffer
 			f := &Front{cfg: Config{Pipeline: pl}, log: slog.New(slog.NewJSONHandler(&logged, nil))}
