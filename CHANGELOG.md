@@ -323,6 +323,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   jar's own native-image settings (Netty's), the jar's are left out, and entries are chosen by its
   `default-for` ranges, for every project. A Micronaut image embeds the application's own
   resources (`application.yml`, `logback.xml`) and no longer initializes Logback at build time.
+- **`jk native` on Windows takes the class path whole.** With a program and its Maven repository on
+  different drives, the GraalVMs of 25.5 and later left the libraries out of the image without a
+  word. Paths outside the machine's code page work too.
 - **`jk native` builds Spring Boot applications.** It runs Spring's ahead-of-time step first, cached,
   with `[java.spring-boot] aot-args` and `aot-jvm-args`; a wrong bean definition fails there with
   Spring's error, before the image. The boot jar, `jk run` and `jk image` are as they were, and a

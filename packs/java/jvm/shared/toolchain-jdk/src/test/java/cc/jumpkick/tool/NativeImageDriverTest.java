@@ -2,6 +2,7 @@
 package cc.jumpkick.tool;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.Os;
@@ -9,15 +10,15 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class NativeImageDriverTest {
@@ -185,15 +186,19 @@ class NativeImageDriverTest {
     }
 
     @Test
-    void arg_file_is_used_only_past_the_command_line_cap() {
+    void arg_file_is_used_only_past_the_command_line_cap_or_outside_ascii() {
         List<String> shortCmd = List.of(BIN.toString(), "-cp", "app.jar", "-o", "out", "com.example.Main");
         List<String> longCmd = new ArrayList<>(List.of(BIN.toString(), "-cp"));
         longCmd.add("C:\\repo\\libs\\artifact-1.2.3.jar;".repeat(300));
+
+        List<String> outsideAscii =
+                List.of(BIN.toString(), "-cp", "D:\\\u65e5\\app.jar", "-o", "out", "com.example.Main");
 
         String saved = System.getProperty("os.name");
         try {
             System.setProperty("os.name", "Windows 11");
             assertThat(NativeImageDriver.needsArgFile(shortCmd)).isFalse();
+            assertThat(NativeImageDriver.needsArgFile(outsideAscii)).isTrue();
             assertThat(NativeImageDriver.needsArgFile(longCmd)).isTrue();
             // POSIX has no command-line cap worth working around, so length never trips the gate.
             System.setProperty("os.name", "Linux");
@@ -203,60 +208,68 @@ class NativeImageDriverTest {
         }
     }
 
+    /** On Windows as elsewhere: nothing stands for the class path, which GraalVMs would read differently. */
     @Test
-    void pathing_jar_lists_relativized_forward_slash_class_path_entries(@TempDir Path tmp) throws Exception {
-        Path outputDir = Files.createDirectories(tmp.resolve("build").resolve("native"));
-        Path libs = Files.createDirectories(tmp.resolve("libs"));
-        Path a = Files.createFile(libs.resolve("a.jar"));
-        Path b = Files.createFile(libs.resolve("b.jar"));
+    @DisabledOnOs(OS.WINDOWS)
+    void on_windows_the_launcher_gets_every_class_path_entry(@TempDir Path tmp) throws Exception {
+        Path launcher = tmp.resolve("native-image");
+        Files.writeString(launcher, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        assertThat(launcher.toFile().setExecutable(true)).isTrue();
+        List<Path> cp = List.of(tmp.resolve("classes"), tmp.resolve("lib.jar"));
+        List<String> out = Collections.synchronizedList(new ArrayList<>());
 
-        Path jar = requireNonNull(NativeImageDriver.writePathingJar(outputDir, List.of(a, b)));
-
-        assertThat(jar).isNotNull();
-        try (JarFile jf = new JarFile(jar.toFile())) {
-            assertThat(jf.getManifest().getMainAttributes().getValue("Class-Path"))
-                    .isEqualTo("../../libs/a.jar ../../libs/b.jar");
+        String saved = System.getProperty("os.name");
+        try {
+            System.setProperty("os.name", "Windows 11");
+            NativeImageDriver.run(
+                    new NativeImageDriver.Request(
+                            launcher, cp, "demo.Main", tmp.resolve("out/app"), List.of(), false, null, false),
+                    null,
+                    out::add);
+        } finally {
+            System.setProperty("os.name", saved);
         }
+
+        assertThat(out)
+                .containsSubsequence(
+                        "-cp", cp.stream().map(Path::toString).collect(joining(File.pathSeparator)), "demo.Main");
     }
 
     /**
-     * Windows' one jar is a list, not a merge: native-image opens each entry of its {@code
-     * Class-Path} and matches {@code --exclude-config}'s jar pattern against that entry's path, so a
-     * jar must be listed under its own name, and none of its {@code META-INF/native-image/} copied.
+     * The class path goes to native-image as it is, whatever its length: each jar under its own name
+     * and on its own drive, where {@code --exclude-config} finds it.
      */
     @Test
-    void a_jars_own_configuration_can_still_be_excluded_by_name_through_the_pathing_jar(@TempDir Path tmp)
-            throws Exception {
-        Path codec = Files.createFile(
-                Files.createDirectories(tmp.resolve("store/1a")).resolve("codec-4.2.jar"));
-        Path common = Files.createFile(
-                Files.createDirectories(tmp.resolve("store/2b")).resolve("common-4.2.jar"));
-        Path jar = requireNonNull(NativeImageDriver.writePathingJar(tmp.resolve("target"), List.of(codec, common)));
+    void a_long_class_path_reaches_the_driver_whole_through_the_arg_file(@TempDir Path tmp) throws Exception {
+        List<Path> cp = new ArrayList<>();
+        cp.add(tmp.resolve("classes"));
+        for (int i = 0; i < 400; i++) cp.add(tmp.resolve("store").resolve("lib-" + i + ".jar"));
+        List<String> command = NativeImageDriver.buildCommand(new NativeImageDriver.Request(
+                Path.of("native-image.cmd"),
+                cp,
+                "demo.Main",
+                tmp.resolve("app"),
+                List.of("--exclude-config", "[/\\\\]\\Qlib-7.jar\\E$", "/META-INF/native-image/"),
+                false,
+                null,
+                false));
+        Path argFile = tmp.resolve("args.txt");
 
-        try (JarFile jf = new JarFile(jar.toFile())) {
-            assertThat(jf.stream().map(JarEntry::getName)).containsExactly("META-INF/MANIFEST.MF");
-            String[] listed =
-                    jf.getManifest().getMainAttributes().getValue("Class-Path").split(" ");
-            assertThat(Stream.of(listed)
-                            .map(e -> jar.resolveSibling(e).normalize().toString())
-                            .filter(Pattern.compile("[/\\\\]\\Qcodec-4.2.jar\\E$")
-                                    .asPredicate()))
-                    .containsExactly(codec.toAbsolutePath().normalize().toString());
-        }
+        assertThat(NativeImageDriver.withArgFile(command, argFile))
+                .containsExactly("native-image.cmd", "@" + argFile.toAbsolutePath());
+        assertThat(Files.readAllLines(argFile))
+                .startsWith("-cp", cp.stream().map(Path::toString).collect(joining(File.pathSeparator)))
+                .contains("[/\\\\]\\Qlib-7.jar\\E$");
     }
 
+    /** A quote opens a quoted run in an argument file, and a {@code #} a comment: such a token is quoted itself. */
     @Test
-    void pathing_jar_is_refused_when_an_entry_contains_a_space(@TempDir Path tmp) throws Exception {
-        Path outputDir = Files.createDirectories(tmp.resolve("build").resolve("native"));
-        Path spaced =
-                Files.createFile(Files.createDirectories(tmp.resolve("my libs")).resolve("a.jar"));
-
-        assertThat(NativeImageDriver.writePathingJar(outputDir, List.of(spaced)))
-                .isNull();
-        // Refusing must not leave a half-built jar for run()'s finally block to guess at.
-        try (Stream<Path> leftovers = Files.list(outputDir)) {
-            assertThat(leftovers).isEmpty();
-        }
+    void an_arg_file_token_with_a_quote_or_a_leading_hash_is_quoted(@TempDir Path tmp) throws Exception {
+        Path argFile = tmp.resolve("args.txt");
+        NativeImageDriver.withArgFile(
+                List.of("native-image.cmd", "C:\\O'Brien\\a.jar", "#x", "D:\\my libs\\b.jar", "D:\\é\\c.jar"), argFile);
+        assertThat(Files.readAllLines(argFile))
+                .containsExactly("\"C:\\\\O'Brien\\\\a.jar\"", "\"#x\"", "\"D:\\\\my libs\\\\b.jar\"", "D:\\é\\c.jar");
     }
 
     @Test

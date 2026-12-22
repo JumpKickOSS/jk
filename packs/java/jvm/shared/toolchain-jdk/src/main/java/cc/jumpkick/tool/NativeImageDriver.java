@@ -2,7 +2,6 @@
 package cc.jumpkick.tool;
 
 import cc.jumpkick.host.Classpaths;
-import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.Forks;
 import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Os;
@@ -11,7 +10,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,9 +20,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.jar.Attributes;
-import java.util.jar.JarOutputStream;
-import java.util.jar.Manifest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -147,9 +142,13 @@ public final class NativeImageDriver {
      * invoked. {@code out} may be {@code null} — output is then discarded. The sink is invoked from
      * the reader daemon threads, so callers must tolerate that.
      *
-     * <p>On Windows an over-long command line is handed over as an {@code @argfile} and a multi-entry
-     * classpath as a pathing jar; both are temp files in the output directory, removed on the way
-     * out. A killed JVM leaves them behind.
+     * <p>On Windows a command line that is over-long or holds a character outside ASCII is handed
+     * over as an {@code @argfile}, a temp file in the output directory removed on the way out; a
+     * killed JVM leaves it behind. The class path is passed whole there too: the driver starts its
+     * builder from argument files of its own (every GraalVM since 22.3), so its length never meets
+     * CreateProcess's limit. Nothing stands for it: a jar whose {@code Class-Path} lists the entries
+     * is read as file paths by some GraalVMs and as URIs by others (from 25.5), which leave out,
+     * without a word, a jar on another drive.
      */
     public static int run(Request request, @Nullable ProgressListener listener, @Nullable Consumer<String> out)
             throws IOException, InterruptedException {
@@ -161,36 +160,15 @@ public final class NativeImageDriver {
         // above the TUI progress bar. No System.out/err, no reliance on a stream swap.
         Consumer<String> sink = (out == null) ? line -> {} : out;
         Path argFile = null;
-        Path pathingJar = null;
         try {
-            Request effective = request;
-            // Windows: Graal's launcher re-execs java with our -cp, so the classpath also lands in
-            // a CreateProcess (~8191 chars) we never assemble and an outer @argfile cannot shorten.
-            // That inner command line is not measurable from here, which is why this is not
-            // length-gated the way needsArgFile is: any multi-entry classpath collapses.
-            if (Os.isWindows() && !request.verbatim() && request.classpath().size() > 1) {
-                pathingJar = writePathingJar(tempDir(request), request.classpath());
-                if (pathingJar != null) {
-                    effective = new Request(
-                            request.launcher(),
-                            List.of(pathingJar),
-                            request.mainClass(),
-                            request.outputPath(),
-                            request.extraArgs(),
-                            request.shared(),
-                            request.workingDir(),
-                            request.verbatim());
-                }
-            }
-            List<String> command = buildCommand(effective);
+            List<String> command = buildCommand(request);
             if (needsArgFile(command)) {
                 argFile = Files.createTempFile(tempDir(request), "ni-args-", ".txt");
                 command = withArgFile(command, argFile);
             }
             ProcessBuilder pb = new ProcessBuilder(command);
             sizeBuilderFromOwnLimit(pb.environment());
-            if (effective.workingDir() != null)
-                pb.directory(effective.workingDir().toFile());
+            if (request.workingDir() != null) pb.directory(request.workingDir().toFile());
             Process process = Forks.start(pb);
             if (listener != null) listener.onStarted(process.pid());
             try {
@@ -205,7 +183,6 @@ public final class NativeImageDriver {
             }
         } finally {
             if (argFile != null) Files.deleteIfExists(argFile);
-            if (pathingJar != null) Files.deleteIfExists(pathingJar);
         }
     }
 
@@ -222,8 +199,8 @@ public final class NativeImageDriver {
     }
 
     /**
-     * Where the {@code @argfile} and pathing jar are written: the image's own output directory, so a
-     * relative {@code Class-Path} entry is short and nothing leaks into a shared temp dir.
+     * Where the {@code @argfile} is written: the image's own output directory, so nothing leaks into
+     * a shared temp dir.
      */
     private static Path tempDir(Request request) {
         Path parent = request.outputPath().toAbsolutePath().getParent();
@@ -231,11 +208,15 @@ public final class NativeImageDriver {
     }
 
     /**
-     * Windows only, and only once the command approaches the CreateProcess cap — a short invocation
-     * keeps a command line the user can copy out of a log and re-run.
+     * Windows only: once the command approaches the CreateProcess cap, or holds a character outside
+     * ASCII. The launcher reads its command line in the machine's ANSI code page, where a character
+     * the page lacks becomes {@code ?}, and an argument file as UTF-8. Any other invocation keeps a
+     * command line the user can copy out of a log and re-run.
      */
     static boolean needsArgFile(List<String> command) {
-        return Os.isWindows() && commandLineChars(command) > ARG_FILE_THRESHOLD;
+        return Os.isWindows()
+                && (commandLineChars(command) > ARG_FILE_THRESHOLD
+                        || command.stream().skip(1).anyMatch(a -> a.chars().anyMatch(c -> c > 0x7f)));
     }
 
     /** Rough CreateProcess command-line length (quoted the way the JVM typically does). */
@@ -262,8 +243,8 @@ public final class NativeImageDriver {
                 out.add(a);
                 continue;
             }
-            // Quote when the token has whitespace or is empty — matches javac @argfile rules.
-            if (a.isEmpty() || a.indexOf(' ') >= 0 || a.indexOf('\t') >= 0) {
+            // Quoted where the file's grammar (java's own) would end, open or comment out the token.
+            if (a.isEmpty() || a.startsWith("#") || a.chars().anyMatch(c -> " \t'\"".indexOf(c) >= 0)) {
                 body.append('"')
                         .append(a.replace("\\", "\\\\").replace("\"", "\\\""))
                         .append('"');
@@ -446,47 +427,6 @@ public final class NativeImageDriver {
                 .append(INSTALLABLE)
                 .append("\"")
                 .toString());
-    }
-
-    /**
-     * Empty jar whose manifest {@code Class-Path} lists {@code classpath} relative to the jar's own
-     * directory, forward-slashed. Graal's driver resolves each entry as a plain filesystem path — not
-     * a {@code file:} URL. Keeps {@code -cp} to one short token so Windows CreateProcess stays under
-     * the length cap.
-     *
-     * <p>{@code null} when any entry contains a space: {@code Class-Path} is space-separated and no
-     * escaping survives a consumer that does not URL-decode. The caller then passes the full {@code
-     * -cp} — a command line that may be too long fails loudly, an entry that silently does not
-     * resolve does not.
-     */
-    static @Nullable Path writePathingJar(Path dir, List<Path> classpath) throws IOException {
-        Path jarDir = dir.toAbsolutePath().normalize();
-        StringBuilder cp = new StringBuilder();
-        for (Path p : classpath) {
-            Path abs = p.toAbsolutePath().normalize();
-            String entry;
-            try {
-                entry = jarDir.relativize(abs).toString().replace('\\', '/');
-            } catch (IllegalArgumentException differentRoot) {
-                entry = abs.toString().replace('\\', '/');
-            }
-            if (entry.indexOf(' ') >= 0) return null;
-            if (!cp.isEmpty()) cp.append(' ');
-            cp.append(entry);
-        }
-        Files.createDirectories(dir);
-        Path jar = Files.createTempFile(dir, "ni-cp-", ".jar");
-        Manifest mf = new Manifest();
-        Attributes attrs = mf.getMainAttributes();
-        attrs.put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        attrs.putValue("Class-Path", cp.toString());
-        // A manifest-only classpath jar: tiny, but it goes through the one owner like every
-        // other archive so the buffering question is not re-decided here.
-        try (OutputStream out = DeterministicZip.archiveStream(jar);
-                JarOutputStream jos = new JarOutputStream(out, mf)) {
-            // manifest-only
-        }
-        return jar;
     }
 
     /** Parsed {@code [N/M] label…} header, or {@code null} when the line is not a step header. */

@@ -114,8 +114,7 @@ final class Reachability {
     /**
      * {@code --exclude-config} for each runtime jar whose own {@code META-INF/native-image/} the
      * repository's entry overrides. The jar is named by its file name, under whatever directory jkd
-     * lays it in; native-image searches both patterns in the jar's path and the entry's. On
-     * Windows it finds each jar through the one the driver passes, which only lists them.
+     * lays it in; native-image searches both patterns in the jar's path and the entry's.
      */
     static List<String> excluded(List<ReachabilityMetadata.Config> configs, List<Resolutions.Pkg> runtime) {
         List<String> out = new ArrayList<>();
