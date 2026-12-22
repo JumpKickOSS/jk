@@ -360,13 +360,14 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	}
 
 	// Docker Compose support starts the project's services under jk run, which starts the boot jar.
+	// With the network jkd takes Boot's own jar over the stand-in: it is told to start nothing.
 	table := filepath.Join(dir, "jk.toml")
 	plain := read(t, table)
 	app := filepath.Join(dir, "src", "main", "java", "sb", "App.java")
 	source := read(t, app)
 	write(t, table, withCompose(plain))
-	write(t, app, strings.Replace(source, `" param=" + param`, `" compose=" + (App.class.getResource("/compose-stand-in") != null)`, 1))
-	if r = e.jk(dir, "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada compose=true") {
+	write(t, app, strings.Replace(source, `" param=" + param`, `" compose=" + (App.class.getResource("/compose-stand-in") != null || App.class.getResource("/org/springframework/boot/docker/compose/lifecycle/DockerComposeListener.class") != null)`, 1))
+	if r = e.run(dir, []string{"SPRING_DOCKER_COMPOSE_ENABLED=false"}, filepath.Join(bin, exe("jk")), "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada compose=true") {
 		t.Fatalf("jk run with Docker Compose support: %s", r)
 	}
 	write(t, table, plain)
