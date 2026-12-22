@@ -10,19 +10,15 @@
 # scripts/ci/checks.sh, fails otherwise.
 #
 # Which limit applies where. On the workstation the budgets were set on (24 threads, 30 GB) and on
-# any quiet machine like it, `max`: scripts/ci/selfhost-perf.sh measures jkd alone, so every
-# self-host row there is judged by max. On a slower runner a budget with `against` and `ratio` is
-# judged by ratio × the other arm, measured in the same job on the same runner, and max is not
-# consulted: CI's self-host job runs the Java-only jk 0.60.0 over the same steps first
-# (TestSelfHostJavaOnly) and passes its figures in JK_PERF_METRICS, and every e2e job measures go
-# alone right after jk's first Go build. The self-host ratios: cold and ABI edit 1.0 (jkd no slower
-# than the Java-only jk on the same machine), the body edit after the idle-out 0.5. On the
-# workstation the Java-only arm is not measured, so it never fails the gate there. The walls without an other arm have their max multiplied by
-# JK_PERF_SCALE on a slower runner; memory is never scaled. perfgate's table names the limit each
-# row was judged by, and prints the other arm beside ours where the run measured it.
+# any quiet machine like it, `max`. On a slower runner a budget with `against` and `ratio` is judged
+# by ratio × the other arm, measured in the same job on the same runner, and max is not consulted:
+# every e2e job measures go alone right after jk's first Go build. The walls without an other arm
+# have their max multiplied by JK_PERF_SCALE on a slower runner; memory is never scaled. perfgate's
+# table names the limit each row was judged by, and prints the other arm beside ours where the run
+# measured it.
 #
 # The self-host series of 2026-12-10 (e2e/BENCH.md, branch `tk-budget-policy`): five alternated
-# pairs of TestSelfHostJavaTree (jkd) and TestSelfHostJavaOnly (the Java-only jk 0.60.0) on the
+# pairs of TestSelfHostJavaTree (jkd) and the Java-only jk 0.60.0 over the same steps on the
 # workstation, each started at a 1-minute load under 2 (JK-QPT8Q). The self-host limits are its worst value × 1.25, walls rounded up to
 # 0.1 s under 5 s and to 0.5 s above, memory up to the next 50 MiB.
 
@@ -189,18 +185,13 @@ set = "2026-12-09: the burst line; two runs read 155-156 MiB"
 # jk's own Java tree through jkd (TestSelfHostJavaTree, JK_E2E_SELFHOST=1 JK_E2E_SELFHOST_PERF=1:
 # scripts/ci/selfhost-perf.sh on a quiet machine, the gate's perf stage, and CI's self-host job;
 # the gate's selfhost stage runs the correctness legs alone and records none of these). The limits
-# are the series of 2026-12-10's worst × 1.25 (header). The three walls with `against` are held on a
-# slower runner to the Java-only jk's same step on it (TestSelfHostJavaOnly); the body edit after
-# the idle-out is against the Java-only jk's body edit with its engine started again, which errs in
-# jkd's favour (the old jk's own compiler idle-out is 15 minutes, too long for the job).
+# are the series of 2026-12-10's worst × 1.25 (header).
 [[budget]]
 metric = "selfhost.cold.wall"
 max = 33.0
 unit = "s"
 required = true
-against = "selfhost.cold.java-only.wall"
-ratio = 1.0
-set = "2026-12-10: the series' worst 26.32 s × 1.25; ratio 1.0 (the Java-only jk's 32.1-35.2 s in the same pairs)"
+set = "2026-12-10: the series' worst 26.32 s × 1.25; since 2026-12-22 on every machine, the Java-only jk's arm being gone"
 
 [[budget]]
 metric = "selfhost.cold.tree-peak"
@@ -242,18 +233,14 @@ set = "2026-12-10: the series' worst 0.276 s × 1.25"
 metric = "selfhost.body-edit-after-idle.wall"
 max = 1.9
 unit = "s"
-against = "selfhost.body-edit-after-idle.java-only.wall"
-ratio = 0.5
-set = "2026-12-10: the series' worst 1.482 s × 1.25, pair 4's 2.735 s excluded (another agent's burst took the load to 12.7 during the step); ratio 0.5 (the Java-only jk's restart 3.83-4.07 s, jkd's worst pair 0.38 of it)"
+set = "2026-12-10: the series' worst 1.482 s × 1.25, pair 4's 2.735 s excluded (another agent's burst took the load to 12.7 during the step); since 2026-12-22 on every machine, the Java-only jk's arm being gone"
 
 [[budget]]
 metric = "selfhost.abi-edit.wall"
 max = 10.0
 unit = "s"
 required = true
-against = "selfhost.abi-edit.java-only.wall"
-ratio = 1.0
-set = "2026-12-10: the series' worst 7.644 s × 1.25; ratio 1.0 (the Java-only jk's 7.59-8.31 s)"
+set = "2026-12-10: the series' worst 7.644 s × 1.25; since 2026-12-22 on every machine, the Java-only jk's arm being gone"
 
 [[budget]]
 metric = "selfhost.abi-edit.tree-peak"
@@ -290,7 +277,7 @@ max = 60.0
 unit = "s"
 set = "2026-11-29: a first build of one Java module in a fresh home, with room for a CI runner (30.3 s at load 29)"
 
-# The JVM tree against the Java-only jk's for the same work (TestJVMTree, JK_E2E_JVMTREE=jkd; the
+# The JVM tree against the Java-only jk's for the same work (TestJVMTree, JK_E2E_JVMTREE=1; the
 # owner's rule of 2026-11-29: never more JVM memory than the Java-only jk at peak or at rest). The
 # figures are the sum of the resident sets of every JVM of the jk home's tree, sampled five times a
 # second by e2e/jvmtree; TestJVMTree fails over these maxes itself. Each max is the Java-only jk
