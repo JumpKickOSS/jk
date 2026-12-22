@@ -241,6 +241,7 @@ func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != p.SHA256 {
 		if f.From == "" {
+			in.Close()
 			_ = root.Remove(download) // never resumed from: its bytes are wrong
 		}
 		return "", fmt.Errorf("%s: sha256 %s, the release's pack names %s: refused, nothing unpacked", from, got, p.SHA256)
@@ -407,9 +408,35 @@ func (f *PackFetch) url() (string, error) {
 	return strings.TrimRight(site, "/") + "/" + p.Version + "/" + p.Archive, nil
 }
 
-// fetchPayload fetches f's payload from url into file under root, resuming a partial one when the server
-// answers a range request with 206, never writing more than the payload's size.
+// fetchPayload downloads f's payload from url into file under root, resuming what an earlier attempt
+// left. That may be another site's bytes: when the whole does not have the payload's digest, it is
+// deleted and url is asked for all of it, so a site is blamed only for what it served.
 func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, file string) error {
+	resumed, err := downloadPayload(ctx, f, url, root, file)
+	if err != nil || !resumed {
+		return err
+	}
+	in, err := root.Open(file)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, in)
+	in.Close()
+	if err != nil || hex.EncodeToString(h.Sum(nil)) == f.Payload.SHA256 {
+		return err
+	}
+	if err := root.Remove(file); err != nil {
+		return err
+	}
+	_, err = downloadPayload(ctx, f, url, root, file)
+	return err
+}
+
+// downloadPayload is one download of f's payload from url into file under root. It goes on from a
+// partial file when the server answers a range request with 206, and never writes more than the
+// payload's size. resumed: file holds bytes an earlier attempt left.
+func downloadPayload(ctx context.Context, f PackFetch, url string, root *os.Root, file string) (resumed bool, err error) {
 	p := f.Payload
 	client := f.Client
 	if client == nil {
@@ -424,10 +451,10 @@ func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, f
 		}
 	}
 	if have == p.Size {
-		return nil // complete from an interrupted run; the digest decides
+		return true, nil // complete from an interrupted run; the digest decides
 	}
-	refuse := func(err error) error {
-		return fmt.Errorf("the %s pack %s is not on this machine and could not be fetched from %s: %v; %s", p.Pack, p.Version, url, err, PackRemedy(p.Pack, p.Version))
+	refuse := func(err error) (bool, error) {
+		return false, fmt.Errorf("the %s pack %s is not on this machine and could not be fetched from %s: %v; %s", p.Pack, p.Version, url, err, PackRemedy(p.Pack, p.Version))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -455,7 +482,7 @@ func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, f
 	}
 	out, err := root.OpenFile(file, flags, 0o644)
 	if err != nil {
-		return err
+		return false, err
 	}
 	pr := &progressWriter{done: have, total: p.Size, report: func(done, total int64) {
 		f.Progress(Step{Phase: "download", Done: done, Total: total})
@@ -469,12 +496,12 @@ func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, f
 	}
 	if have+n > p.Size {
 		_ = root.Remove(file)
-		return fmt.Errorf("%s: the server sent more than the %d bytes the release's pack is: refused, nothing unpacked", url, p.Size)
+		return false, fmt.Errorf("%s: the server sent more than the %d bytes the release's pack is: refused, nothing unpacked", url, p.Size)
 	}
 	if have+n < p.Size {
 		return refuse(fmt.Errorf("the download stopped at %d of %d bytes; the next attempt resumes it", have+n, p.Size))
 	}
-	return nil
+	return have > 0, nil
 }
 
 func mib(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }

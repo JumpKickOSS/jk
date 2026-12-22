@@ -338,6 +338,47 @@ func TestPackPayloadInterrupted(t *testing.T) {
 	}
 }
 
+// What an interrupted download of another site left is not this site's fault: when the bytes do not
+// add up, they are deleted and the site asked is asked for the whole file, once.
+func TestPackPayloadLeftoverOfAnotherSite(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		size     func(whole int) int // what the other site left
+		tampered bool                // the site asked serves wrong bytes too
+		gets     int32
+	}{
+		{"half a file", func(n int) int { return n / 2 }, false, 2},
+		{"a whole file", func(n int) int { return n }, false, 1},
+		{"half a file, and this site's is wrong too", func(n int) int { return n / 2 }, true, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newPayloadSite(t)
+			home := t.TempDir()
+			left := filepath.Join(home, "pack-payloads", "demo", ".1.2.3.download")
+			if err := os.MkdirAll(filepath.Dir(left), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(left, make([]byte, c.size(len(s.archive))), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if c.tampered {
+				s.archive = slices.Clone(s.archive)
+				s.archive[len(s.archive)-1] ^= 1
+			}
+			_, err := InstallPackPayload(context.Background(), s.fetch(home))
+			if c.tampered != (err != nil) || (err != nil && !strings.Contains(err.Error(), "refused, nothing unpacked")) {
+				t.Errorf("install: %v", err)
+			}
+			if n := s.gets.Load(); n != c.gets {
+				t.Errorf("%d requests, want %d", n, c.gets)
+			}
+			if _, err := os.Stat(left); err == nil {
+				t.Error("the download was kept")
+			}
+		})
+	}
+}
+
 // Two installs at once (two daemons): one downloads, both get the pack.
 func TestPackPayloadRace(t *testing.T) {
 	s := newPayloadSite(t)

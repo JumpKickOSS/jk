@@ -167,13 +167,15 @@ build, the e2e suites and a developer's tree never fetch.
   build (`--offline`) refuses without trying. A digest that differs, or a longer file: refused,
   naming the URL, the download deleted, nothing unpacked. An interrupted download:
   the partial file stays beside the destination and the next attempt resumes it with a range
-  request (or restarts on a server that ignores ranges); a pack directory appears only by a rename
-  once complete. Two daemons (or a daemon and `jk pack install`) at once: a file lock per pack and
-  version; the second finds the first's install. Each is a test in
-  `internal/release/packpayload_test.go` (`TestPackPayloadFirstUse`, `…FromTheHomesSite`, `…NoNetwork`,
-  `…DigestMismatch`, `…Interrupted`, `…Race`); `TestReleaseShipsJavaPack` (slow) builds and tests a
-  Java project through a first-use fetch from a served release, after a refused offline first use,
-  and again from a package manager's layout on CI, where its jk runs as itself.
+  request (or restarts on a server that ignores ranges). A resumed file with the wrong digest may
+  begin with another site's bytes: it is deleted and the site asked for the whole file, once, before
+  it is refused. A pack directory appears only by a rename once complete. Two daemons (or a daemon
+  and `jk pack install`) at once: a file lock per pack and version; the second finds the first's
+  install. Each is a test in `internal/release/packpayload_test.go` (`TestPackPayloadFirstUse`,
+  `…FromTheHomesSite`, `…NoNetwork`, `…DigestMismatch`, `…Interrupted`, `…LeftoverOfAnotherSite`,
+  `…Race`); `TestReleaseShipsJavaPack` (slow) builds and tests a Java project through a first-use
+  fetch from a served release, after a refused offline first use, and again from a package manager's
+  layout on CI, where its jk runs as itself.
 - **Upgrades.** A binary loads only the payload its own stub names. `jk self update` installs the
   new version and, when the home holds a payload of another version of a pack (it uses that pack),
   fetches the new version's at once (a failure only says the first build will); it then removes the
