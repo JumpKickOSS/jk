@@ -1,12 +1,15 @@
 package e2e
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"jumpkick.build/jk/internal/agents"
 )
@@ -44,10 +47,21 @@ include = ["gamma"]
 
 	// jk agents writes the group's section there, not a project's; a member keeps a project's.
 	for dir, want := range map[string]string{root: agents.GroupSection(), filepath.Join(root, "libs/beta"): "`jk` builds and tests this project."} {
-		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
+		r := e.jk(dir, "agents", "--all")
+		if r.code != 0 {
 			t.Fatalf("jk agents in %s: %s", dir, r)
 		}
-		if b, _ := os.ReadFile(filepath.Join(dir, agents.GuideFile)); !strings.Contains(string(b), want) || strings.Count(string(b), "## JumpKick") != 1 {
+		// On Windows another process (a virus scanner) may hold a file just written; one that is not
+		// there is jk's failure, at once.
+		b, err := os.ReadFile(filepath.Join(dir, agents.GuideFile))
+		for i := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && i < 50; i++ {
+			time.Sleep(100 * time.Millisecond)
+			b, err = os.ReadFile(filepath.Join(dir, agents.GuideFile))
+		}
+		if err != nil {
+			t.Fatalf("after jk agents in %s: %v\n%s", dir, err, r)
+		}
+		if !strings.Contains(string(b), want) || strings.Count(string(b), "## JumpKick") != 1 {
 			t.Errorf("AGENTS.md in %s lacks %q:\n%s", dir, want, b)
 		}
 	}

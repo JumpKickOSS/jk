@@ -47,6 +47,8 @@ ro() { local p; for p in "$@"; do [ -n "$p" ] && [ -e "$p" ] && binds+=(--ro-bin
 rw() { local p; for p in "$@"; do [ -n "$p" ] && mkdir -p "$p" && binds+=(--bind "$p" "$p"); done; }
 if java=$(command -v java 2>/dev/null); then
   jdk=$(dirname "$(dirname "$(readlink -f "$java")")")
+  # A runtime alone fails the Java tests one by one, each for a reason that names no JDK.
+  [ -x "$jdk/bin/javac" ] || { echo "sandbox: the java on PATH ($jdk) has no javac: put a JDK's bin first on PATH" >&2; exit 2; }
   vars+=(JAVA_HOME="$jdk")
   ro "$jdk"
 fi
