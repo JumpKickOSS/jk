@@ -148,7 +148,7 @@ func TestOriginCheck(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			resp := req(t, ts, c.method, c.path, `{"verb":"build","dir":"/w"}`, c.hdr)
+			resp := req(t, ts, c.method, c.path, `{"verb":"build","dir":"`+dirW+`"}`, c.hdr)
 			body := readAll(t, resp)
 			if resp.StatusCode != c.want {
 				t.Fatalf("status %d, want %d: %s", resp.StatusCode, c.want, body)
@@ -203,7 +203,7 @@ func TestRoutes(t *testing.T) {
 		{"identity", "GET", "/api/identity", "", 200, `"id":"abc"`, ""},
 		{"status", "GET", "/api/status", "", 200, `"pid":42`, "status"},
 		{"status HEAD", "HEAD", "/api/status", "", 200, "", "status"},
-		{"submit", "POST", "/api/jobs", `{"verb":"build","dir":"/w","build":{"members":["app"]}}`, 202, `"status":"detached"`, "submit"},
+		{"submit", "POST", "/api/jobs", `{"verb":"build","dir":"` + dirW + `","build":{"members":["app"]}}`, 202, `"status":"detached"`, "submit"},
 		{"submit body not an object", "POST", "/api/jobs", `[1]`, 400, "JSON object", ""},
 		{"submit malformed", "POST", "/api/jobs", `{`, 400, "JSON object", ""},
 		{"job", "GET", "/api/jobs/3", "", 200, `"job":3`, "job"},
@@ -211,13 +211,13 @@ func TestRoutes(t *testing.T) {
 		{"job id not a number", "GET", "/api/jobs/x", "", 400, "positive integer", ""},
 		{"job id zero", "GET", "/api/jobs/0", "", 400, "positive integer", ""},
 		{"cancel by path", "POST", "/api/jobs/3/cancel", "", 200, `"cancelled":true`, "cancel"},
-		{"cancel by params", "POST", "/api/cancel", `{"dir":"/w"}`, 200, `"cancelled":true`, "cancel"},
+		{"cancel by params", "POST", "/api/cancel", `{"dir":"` + dirW + `"}`, 200, `"cancelled":true`, "cancel"},
 		{"suspend", "POST", "/api/jobs/3/suspend", "", 200, `"applied":true`, "suspend"},
 		{"resume", "POST", "/api/jobs/3/resume", "{}", 200, `"applied":true`, "resume"},
-		{"project", "GET", "/api/project?dir=%2Fw&member=app", "", 200, `"name":"demo"`, "project"},
+		{"project", "GET", "/api/project?dir=" + url.QueryEscape(dirW) + "&member=app", "", 200, `"name":"demo"`, "project"},
 		{"project needs dir", "GET", "/api/project", "", 400, "dir is required", ""},
-		{"project unknown param", "GET", "/api/project?dir=/w&project=x", "", 400, "unknown query parameter", ""},
-		{"history", "GET", "/api/history?dir=/w&limit=10&since=5", "", 200, `"id":"r1"`, "history"},
+		{"project unknown param", "GET", "/api/project?dir=" + dirW + "&project=x", "", 400, "unknown query parameter", ""},
+		{"history", "GET", "/api/history?dir=" + dirW + "&limit=10&since=5", "", 200, `"id":"r1"`, "history"},
 		{"history bad since", "GET", "/api/history?since=x", "", 400, "since", ""},
 		{"history bad limit", "GET", "/api/history?limit=0", "", 400, "limit", ""},
 		{"record", "GET", "/api/history/" + url.PathEscape(histID(1)), "", 200, `"id":` + quoteJSON(histID(1)), "record:" + histID(1)},
@@ -269,13 +269,13 @@ func TestRoutes(t *testing.T) {
 
 func TestSubmitIsDetachedAndDefaulted(t *testing.T) {
 	_, ts, f := testServer(t, nil)
-	resp := req(t, ts, "POST", "/api/jobs", `{"verb":"test","dir":"/w","detach":false}`, nil)
+	resp := req(t, ts, "POST", "/api/jobs", `{"verb":"test","dir":"`+dirW+`","detach":false}`, nil)
 	readAll(t, resp)
 	p := f.param("submit")
 	if p["detach"] != true || p["trigger"] != "web" || !strings.HasPrefix(p["origin"].(string), "http-") || p["verb"] != "test" {
 		t.Fatalf("params %v", p)
 	}
-	resp = req(t, ts, "POST", "/api/jobs", `{"verb":"test","dir":"/w","origin":"tab-1","trigger":"mcp"}`, nil)
+	resp = req(t, ts, "POST", "/api/jobs", `{"verb":"test","dir":"`+dirW+`","origin":"tab-1","trigger":"mcp"}`, nil)
 	readAll(t, resp)
 	p = f.param("submit")
 	if p["origin"] != "tab-1" || p["trigger"] != "mcp" {
@@ -291,7 +291,7 @@ func TestSubmitIsDetachedAndDefaulted(t *testing.T) {
 func TestSubmitTakesOnlyTheAllowedVerbs(t *testing.T) {
 	_, ts, f := testServer(t, nil)
 	for _, verb := range []string{"build", "test", "publish", "install", "image", "uninstall", "run"} {
-		resp := req(t, ts, "POST", "/api/jobs", `{"verb":"`+verb+`","dir":"/w"}`, nil)
+		resp := req(t, ts, "POST", "/api/jobs", `{"verb":"`+verb+`","dir":"`+dirW+`"}`, nil)
 		if body := readAll(t, resp); resp.StatusCode != 202 {
 			t.Errorf("%s: status %d, want 202: %s", verb, resp.StatusCode, body)
 		}
@@ -300,7 +300,7 @@ func TestSubmitTakesOnlyTheAllowedVerbs(t *testing.T) {
 		}
 	}
 	// The request names no environment for the job.
-	readAll(t, req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":"/w","env":{"GOFLAGS":"-toolexec=/x"}}`, nil))
+	readAll(t, req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":"`+dirW+`","env":{"GOFLAGS":"-toolexec=/x"}}`, nil))
 	if p := f.param("submit"); p["env"] != nil {
 		t.Errorf("env reached the backend: %v", p)
 	}
@@ -327,7 +327,7 @@ func TestErrorMapping(t *testing.T) {
 		t.Run(c.err.Error(), func(t *testing.T) {
 			_, ts, f := testServer(t, nil)
 			f.failNext = c.err
-			resp := req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":"/w"}`, nil)
+			resp := req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":"`+dirW+`"}`, nil)
 			body := readAll(t, resp)
 			if resp.StatusCode != c.want {
 				t.Fatalf("status %d, want %d: %s", resp.StatusCode, c.want, body)
@@ -354,7 +354,7 @@ func TestUnsupportedBackends(t *testing.T) {
 	})
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/status"}, {"POST", "/api/jobs"}, {"GET", "/api/jobs/1"}, {"GET", "/api/jobs/1/events"},
-		{"POST", "/api/cancel"}, {"GET", "/api/project?dir=/w"}, {"GET", "/api/history"}, {"GET", "/api/config"},
+		{"POST", "/api/cancel"}, {"GET", "/api/project?dir=" + dirW}, {"GET", "/api/history"}, {"GET", "/api/config"},
 		{"GET", "/api/toolchains"},
 	} {
 		resp := req(t, ts, c.method, c.path, "{}", nil)
@@ -472,7 +472,7 @@ func TestStatusForTable(t *testing.T) {
 
 // histID is a history id as GET /api/history gives it: "<build>@<absolute workspace>".
 func histID(build int) string {
-	ws := "/w/ws"
+	ws := dirW + "/ws"
 	if runtime.GOOS == "windows" {
 		ws = `C:\w\ws`
 	}

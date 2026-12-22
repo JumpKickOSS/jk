@@ -6,12 +6,22 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 )
+
+// dirW is the workspace the tests' requests name: an absolute path on the platform, since the server
+// refuses any other.
+var dirW = func() string {
+	if runtime.GOOS == "windows" {
+		return "C:/w"
+	}
+	return "/w"
+}()
 
 const testToken = "test-token-0123456789"
 
@@ -163,7 +173,7 @@ func (f *fakeBackend) ProjectInfo(ctx context.Context, params json.RawMessage) (
 	if err := f.record("project", params); err != nil {
 		return nil, err
 	}
-	return json.RawMessage(`{"dir":"/w","workspaceRoot":"/w","name":"demo"}`), nil
+	return json.RawMessage(`{"dir":"` + dirW + `","workspaceRoot":"` + dirW + `","name":"demo"}`), nil
 }
 
 func (f *fakeBackend) History(ctx context.Context, q HistoryQuery) (json.RawMessage, error) {
