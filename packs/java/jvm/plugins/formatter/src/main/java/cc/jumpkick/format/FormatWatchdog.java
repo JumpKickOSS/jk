@@ -46,9 +46,9 @@ final class FormatWatchdog implements AutoCloseable {
      * <p>What the measurements say is the <em>shape</em> of the risk, not the number. The slowest
      * single file across a 3,000-file Java and Kotlin tree is ~120&nbsp;ms, ~160&nbsp;ms on a
      * fresh host (cold JIT), and ~150&nbsp;ms with the engine pinned to two
-     * cores — because {@code CodeFormatter.concurrency} sizes the pool to the visible cores, so a
+     * cores — because {@link FormatSlots} holds this JVM's runs together to the visible cores, so a
      * small host lengthens the <em>run</em> rather than its files. Only eight-to-one
-     * oversubscription, which the run never chooses for itself, reaches ~785&nbsp;ms.
+     * oversubscription, which the runs never choose for themselves, reaches ~785&nbsp;ms.
      *
      * <p>All of which is one machine. A fractional-vCPU runner, a host with bad I/O, or a
      * multi-megabyte generated source are not in that sample, and the point of the ceiling is to be
@@ -89,10 +89,11 @@ final class FormatWatchdog implements AutoCloseable {
 
     /**
      * Open the bound for the file at spec index {@code index}, on the calling thread. Close it when
-     * that file is done; nothing outside the window is timed.
+     * that file is done; nothing outside the window is timed. {@code abandoned} runs once if the
+     * window is given up on instead: what the file held that others wait for.
      */
-    Watch watch(int index, File file) {
-        Watch w = new Watch(index, file, clock.nanos());
+    Watch watch(int index, File file, Runnable abandoned) {
+        Watch w = new Watch(index, file, abandoned, clock.nanos());
         inFlight.put(index, w);
         return w;
     }
@@ -151,6 +152,7 @@ final class FormatWatchdog implements AutoCloseable {
         // real verdict.
         if (!inFlight.remove(w.index, w)) return;
         verdicts.put(w.index, "timed out after " + human(millis(elapsed)) + " " + timeout.describe());
+        w.abandoned.run();
         onAbandon.run();
     }
 
@@ -175,12 +177,14 @@ final class FormatWatchdog implements AutoCloseable {
 
         private final int index;
         private final File file;
+        private final Runnable abandoned;
         private volatile long startNanos;
         private volatile long nextNoticeNanos = warnNanos;
 
-        private Watch(int index, File file, long startNanos) {
+        private Watch(int index, File file, Runnable abandoned, long startNanos) {
             this.index = index;
             this.file = file;
+            this.abandoned = abandoned;
             this.startNanos = startNanos;
         }
 

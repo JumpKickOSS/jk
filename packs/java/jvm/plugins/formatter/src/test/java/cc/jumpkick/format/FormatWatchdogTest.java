@@ -27,7 +27,7 @@ class FormatWatchdogTest {
     @Test
     void a_file_inside_the_warn_threshold_says_nothing() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             advanceMs(400);
             dog.tick();
 
@@ -39,7 +39,7 @@ class FormatWatchdogTest {
     @Test
     void a_file_past_the_warn_threshold_is_named_with_its_elapsed_time() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             advanceMs(600);
             dog.tick();
 
@@ -52,7 +52,7 @@ class FormatWatchdogTest {
     @Test
     void a_long_peg_is_named_on_a_backoff_rather_than_every_tick() {
         FormatWatchdog dog = watchdog(500, 0);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             for (int i = 0; i < 200; i++) {
                 advanceMs(100);
                 dog.tick();
@@ -70,7 +70,7 @@ class FormatWatchdogTest {
     @Test
     void time_spent_untimed_does_not_count_toward_the_bound() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             advanceMs(300);
             String built = window.untimed(() -> {
                 advanceMs(5_000);
@@ -95,7 +95,7 @@ class FormatWatchdogTest {
     @Test
     void a_file_past_the_hard_threshold_is_abandoned_and_named_in_its_verdict() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        try (var window = dog.watch(3, FILE)) {
+        try (var window = dog.watch(3, FILE, () -> {})) {
             advanceMs(2_100);
             dog.tick();
 
@@ -108,7 +108,7 @@ class FormatWatchdogTest {
     @Test
     void an_abandoned_file_is_not_abandoned_twice() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             advanceMs(2_100);
             dog.tick();
             advanceMs(60_000);
@@ -122,7 +122,7 @@ class FormatWatchdogTest {
     @Test
     void a_file_that_closed_its_window_can_no_longer_be_abandoned() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        var window = dog.watch(0, FILE);
+        var window = dog.watch(0, FILE, () -> {});
         advanceMs(2_100);
         window.close();
 
@@ -135,7 +135,7 @@ class FormatWatchdogTest {
     @Test
     void both_thresholds_off_leaves_the_file_alone_forever() {
         FormatWatchdog dog = watchdog(0, 0);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             advanceMs(600_000);
             dog.tick();
 
@@ -147,9 +147,10 @@ class FormatWatchdogTest {
     @Test
     void a_verdict_is_only_ever_about_the_file_that_earned_it() {
         FormatWatchdog dog = watchdog(500, 2_000);
-        var slow = dog.watch(7, FILE);
+        AtomicInteger given = new AtomicInteger();
+        var slow = dog.watch(7, FILE, given::incrementAndGet);
         advanceMs(1_000);
-        try (var quick = dog.watch(8, new File("/w/Fine.java"))) {
+        try (var quick = dog.watch(8, new File("/w/Fine.java"), given::decrementAndGet)) {
             advanceMs(1_200);
             dog.tick();
         }
@@ -157,6 +158,7 @@ class FormatWatchdogTest {
         assertThat(dog.verdict(7)).startsWith("timed out after 2.2s");
         assertThat(dog.verdict(8)).isNull();
         slow.close();
+        assertThat(given).as("what the abandoned file held is given back, once").hasValue(1);
     }
 
     @Test
@@ -176,7 +178,7 @@ class FormatWatchdogTest {
                 clock,
                 (file, elapsedMs) -> notices.add(file + " @ " + elapsedMs + " ms"),
                 replacements::incrementAndGet);
-        try (var window = dog.watch(0, FILE)) {
+        try (var window = dog.watch(0, FILE, () -> {})) {
             advanceMs(6_000);
             dog.tick();
 

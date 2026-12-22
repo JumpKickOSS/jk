@@ -115,10 +115,13 @@ public final class CodeFormatter implements Plugin {
                 if (fmt == null) {
                     return new FileResult(ref.file(), "error", "no " + ref.kind() + " formatter jars were provided");
                 }
-                try (var window = dog.watch(i, ref.file())) {
+                // Untimed too: the wait for a processor is the other runs' cost.
+                FormatSlots.Slot slot = FormatSlots.SHARED.take();
+                try (var window = dog.watch(i, ref.file(), slot::free)) {
                     // Building the index is the run's cost, not this file's: it is not timed.
                     return formatOne(ref, fmt, spec, stampCache, types == null ? null : () -> window.untimed(types));
                 } finally {
+                    slot.free();
                     formatters.giveBack(ref.kind(), fmt);
                 }
             });
@@ -163,7 +166,7 @@ public final class CodeFormatter implements Plugin {
      * before it.
      */
     interface FileWork {
-        FileResult apply(FileRef ref, int index, FormatWatchdog dog);
+        FileResult apply(FileRef ref, int index, FormatWatchdog dog) throws InterruptedException;
     }
 
     /**
@@ -434,9 +437,8 @@ public final class CodeFormatter implements Plugin {
     }
 
     /**
-     * How many files to format at once. The work is per-file independent and CPU-bound, and the host
-     * launches this worker as its only fork, so {@code ActiveProcessorCount} is the whole machine.
-     * Capped at 8, and at one thread per 256 MiB of heap since every thread holds a live Spotless
+     * How many files one run formats at once; runs side by side in this JVM share the processors
+     * through {@link FormatSlots}. The work is per-file independent and CPU-bound. Capped at 8, and at one thread per 256 MiB of heap since every thread holds a live Spotless
      * step chain. {@code FormatThreadsBenchTest} measures the curve the cap is set from; {@link
      * Spec#threads} overrides for measurement.
      */

@@ -122,7 +122,7 @@ class CodeFormatterTimeoutTest {
         Emissions out = new Emissions();
 
         CodeFormatter.Tally tally = CodeFormatter.formatAll(spec, out.writer(), null, (ref, index, dog) -> {
-            try (var window = dog.watch(index, ref.file())) {
+            try (var window = dog.watch(index, ref.file(), () -> {})) {
                 holdFor(spec.fileTimeoutMs + 150);
                 return new CodeFormatter.FileResult(ref.file(), "changed", null);
             }
@@ -148,7 +148,7 @@ class CodeFormatterTimeoutTest {
         Emissions out = new Emissions();
 
         CodeFormatter.Tally tally = CodeFormatter.formatAll(spec, out.writer(), memo, (ref, index, dog) -> {
-            try (var window = dog.watch(index, ref.file())) {
+            try (var window = dog.watch(index, ref.file(), () -> {})) {
                 holdFor(spec.fileTimeoutMs + 150);
                 return new CodeFormatter.FileResult(ref.file(), "changed", null, formatted, stamp);
             }
@@ -171,7 +171,7 @@ class CodeFormatterTimeoutTest {
         Emissions out = new Emissions();
 
         CodeFormatter.Tally tally = CodeFormatter.formatAll(spec, out.writer(), memo, (ref, index, dog) -> {
-            try (var window = dog.watch(index, ref.file())) {
+            try (var window = dog.watch(index, ref.file(), () -> {})) {
                 return new CodeFormatter.FileResult(ref.file(), "changed", null, formatted, stamp);
             }
         });
@@ -270,7 +270,7 @@ class CodeFormatterTimeoutTest {
      */
     private CodeFormatter.FileWork work() {
         return (ref, index, dog) -> {
-            try (var window = dog.watch(index, ref.file())) {
+            try (var window = dog.watch(index, ref.file(), () -> {})) {
                 boolean wedges = ref.file().getName().startsWith("Wedged");
                 while (wedges && wedged.getCount() > 0) {
                     try {

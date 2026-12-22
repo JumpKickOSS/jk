@@ -30,6 +30,8 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
   (`SECURITY.md`).
 - **Java: `jk guard` and `jk format --check` failed on files the formatter skipped** ("not
   formatted: skipped"), on the first run after the cache was cleared. A skipped file is clean.
+- **Java: `jk guard` could time out formatting a large workspace** ("not formatted: timed out after
+  3.1s") when many members were formatted at once: they now share the machine's processors.
 - **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.
 - **Homebrew and Scoop install a small script in place of a second jk.** The package was a whole
   copy of jk (60 MB) that only started the one in `~/.jk`; it is now 19 KB. With Homebrew the first
