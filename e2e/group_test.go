@@ -21,7 +21,10 @@ import (
 // member with no project refuses the run.
 func TestGroupRoot(t *testing.T) {
 	e := newEnv(t)
-	root := t.TempDir()
+	// The group lies in somebody else's project, which none of its verbs may take for its own.
+	outer := t.TempDir()
+	write(t, filepath.Join(outer, "go.mod"), "module example.com/outer\n\ngo 1.25\n")
+	root := filepath.Join(outer, "work", "group")
 	mod := func(dir, name string, broken bool) {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)

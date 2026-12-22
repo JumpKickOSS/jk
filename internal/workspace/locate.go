@@ -91,6 +91,7 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 	var groups []string
 	probe := newClimbProbe(ClimbNames(claims))
 	ask := opts.Load.NativeMembers != nil
+climb:
 	for dir := abs; dir != ""; dir = above(dir, opts.Ceilings) {
 		names := probe.names(dir)
 		hasManifest := slices.Contains(names, ManifestName)
@@ -101,6 +102,11 @@ func Open(start string, opts LocateOptions) (*Workspace, Location, error) {
 		switch kind {
 		case "group":
 			groups = append(groups, dir)
+			if project == "" && wsRoot == "" && nativeRoot == "" {
+				// Start is the group's own: a project above that it lies in by chance (a
+				// package.json in a home directory) is not Start's.
+				break climb
+			}
 			continue
 		case "workspace":
 			if wsRoot == "" {

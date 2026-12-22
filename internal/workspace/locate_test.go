@@ -79,6 +79,37 @@ func TestOpen(t *testing.T) {
 	}
 }
 
+// A group root bounds the search of what lies in none of its members: a project above it, which it
+// is in by chance, is not theirs.
+func TestOpenStopsAtAGroupRoot(t *testing.T) {
+	for name, outer := range map[string]map[string]string{
+		"a native project":  {"package.json": "{}"},
+		"a jk.toml project": {"jk.toml": "name = \"outer\"\n"},
+		"a workspace":       {"jk.toml": "name = \"outer\"\n[workspace]\nmembers = [\"lib\"]\n", "lib/jk.toml": "name = \"lib\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := t.TempDir()
+			writeTree(t, top, outer)
+			writeTree(t, top, map[string]string{
+				"work/group/jk.toml":     "[workspaces]\nmembers = [\"a\"]\n",
+				"work/group/a/go.mod":    "module a\n",
+				"work/group/docs/x.md":   "",
+				"work/group/loose/a.txt": "",
+			})
+			group := filepath.Join(top, "work", "group")
+			for start, root := range map[string]string{".": "", "docs": "", "a": filepath.Join(group, "a")} {
+				_, loc, err := Open(filepath.Join(group, start), LocateOptions{Load: LoadOptions{Claims: testClaims(t)}, Ceilings: []string{filepath.Dir(top)}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if loc.Root != root || loc.Group != group {
+					t.Errorf("%s: root %q group %q, want %q %q", start, loc.Root, loc.Group, root, group)
+				}
+			}
+		})
+	}
+}
+
 func TestOpenCeiling(t *testing.T) {
 	top := t.TempDir()
 	writeTree(t, top, map[string]string{
