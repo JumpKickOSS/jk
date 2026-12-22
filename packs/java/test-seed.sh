@@ -1,15 +1,17 @@
 #!/bin/sh
 # Puts the packages the Java tests' fixtures use (javatest.FixturePackages: commons-lang3, JUnit
-# Jupiter and its launcher, Lombok, their parents and BOMs, jspecify 1.0.0 and the 1.0.1 the plugin
-# SDK's jk-host names), JUnit 4.13.2 with its Hamcrest and the Vintage engine (the JUnit 4
-# fixtures' packages, runnerview_test.go's junit4Packages), Groovy 6.0.0 (the Groovy fixtures'
-# one dependency, which also compiles them) and the closure of the Kotlin 2.4.21
-# compiler the Kotlin fixtures build with into a build home's store, by having its pinned Java jk
-# build a one-class Java project and a one-file Kotlin project that declare them. Then prints the
-# variables a `go test ./e2e ./packs/java/...` takes them from (one VAR=value per line). The tests
-# copy what they need out of that store into private ones and never hand it to a child process
-# (packs/java/javatest). Without it, on a machine with no ~/.m2 and no jk store, every Java test
-# skips naming what is missing, and the Kotlin ones fail offline.
+# Jupiter and its launcher, Lombok, their parents and BOMs, jspecify 1.0.0 and the 1.0.1 the
+# plugin SDK's jk-host names), JUnit 4.13.2 with its Hamcrest and the Vintage engine (the JUnit 4
+# fixtures' packages, runnerview_test.go's junit4Packages), Groovy 6.0.0 (the Groovy fixtures' one
+# dependency, which also compiles them), ANTLR 4.13.2 (plugins_test.go's antlrPackages) and the
+# closure of the Kotlin 2.4.21 compiler the Kotlin fixtures build with into a build home's store,
+# by having its pinned Java jk build a one-class Java project and a one-file Kotlin project that
+# declare them. Also Spring Boot 4.1.2 by a one-class project of its own: what e2e's bootPackages
+# names (the framework, its loader and jarmode tools, devtools, the JUnit its BOM pins). Then
+# prints the variables a `go test ./e2e ./packs/java/...` takes them from (one VAR=value per
+# line). The tests copy what they need out of that store into private ones and never hand it to a
+# child process (packs/java/javatest). Without it, on a machine with no ~/.m2 and no jk store,
+# every Java test skips naming what is missing, and the Kotlin ones fail offline.
 #
 # With --templates it also seeds what the shipped templates resolve with their default answers
 # (TestJavaNewEveryTemplate offline): every template of the Java pack's engine that is a language's
@@ -40,7 +42,7 @@ templates=${2:-}
 case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home> [--templates]" >&2; exit 2 ;; esac
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
-if [ ! -f "$dir/.test-seeded-5" ]; then
+if [ ! -f "$dir/.test-seeded-6" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
     mkdir -p "$p/src/main/java/fx" "$p/src/test/java/fx"
@@ -56,6 +58,7 @@ jspecify = { group = "org.jspecify", version = "1.0.0" }
 groovy = { group = "org.apache.groovy", version = "6.0.0" }
 
 [provided-dependencies]
+antlr4 = { group = "org.antlr", version = "4.13.2" }
 lombok = "1.18.48"
 
 [processor-dependencies]
@@ -86,12 +89,44 @@ junit-jupiter = "6.1.3"
 EOF
     printf 'package fx\n\nfun k(): String = "k"\n' > "$k/src/main/kotlin/fx/K.kt"
     printf 'package fx\n\nimport org.junit.jupiter.api.Assertions.assertEquals\nimport org.junit.jupiter.api.Test\n\nclass KTest {\n    @Test\n    fun t() = assertEquals("k", k())\n}\n' > "$k/src/test/kotlin/fx/KTest.kt"
+    b=$dir/tmp/test-seed-boot
+    rm -rf "$b"
+    mkdir -p "$b/src/main/java/fx" "$b/src/test/java/fx"
+    # The packager's tools as provided dependencies: their POMs are fetched beside their jars.
+    cat > "$b/jk.toml" <<'EOF'
+group = "build.jumpkick.fixtures"
+name = "fixtures-boot"
+version = "0.1.0"
+java = 25
+
+[application]
+main = "fx.App"
+
+[spring-boot]
+version = "4.1.2"
+
+[dependencies]
+spring-boot = { group = "org.springframework.boot" }
+spring-boot-devtools = { group = "org.springframework.boot" }
+
+[provided-dependencies]
+spring-boot-loader = { group = "org.springframework.boot" }
+spring-boot-jarmode-tools = { group = "org.springframework.boot" }
+
+[test-dependencies]
+junit-jupiter = { group = "org.junit.jupiter" }
+junit-platform-launcher = { group = "org.junit.platform" }
+EOF
+    printf 'package fx;\n\npublic class App {\n    public static void main(String[] args) {\n        org.springframework.boot.SpringApplication.run(App.class, args);\n    }\n}\n' > "$b/src/main/java/fx/App.java"
+    printf 'package fx;\n\nclass AppTest {\n    @org.junit.jupiter.api.Test\n    void t() {}\n}\n' > "$b/src/test/java/fx/AppTest.java"
     trap '"$here/build-home.sh" "$dir" --stop' EXIT
     # shellcheck disable=SC2086
     (cd "$p" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
     # shellcheck disable=SC2086
     (cd "$k" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    : > "$dir/.test-seeded-5"
+    # shellcheck disable=SC2086
+    (cd "$b" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
+    : > "$dir/.test-seeded-6"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"
 [ "$templates" = --templates ] || exit 0

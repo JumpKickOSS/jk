@@ -68,8 +68,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// the BOM and the Boot loader are fetched, not seeded. IntelliJ is carried too; its lock
 		// pins the IDE distribution (about 1 GiB), so it is e2e TestJavaIntellij's, not a case here.
 		{name: "grails", table: "[java.grails]\nversion = \"8.0.0\"", built: true, plans: ":java:jar", network: true},
-		// Spring Boot's jar is carried; its AOT step runs for jk native alone: built, and said.
-		{name: "spring boot aot", table: "[java.spring-boot]\nversion = \"3.5.6\"\naot = true", built: true, says: "built without [spring-boot] step spring-aot, which runs for jk native only"},
+		// Spring Boot is carried; its AOT step runs for jk native alone (e2e TestJavaNativeSpringBoot).
 		// jk's model refuses a battery table no installed plugin reads: the member is said not
 		// built for what the pack lacks, never told to add a plugin under [plugins].
 		// Checkstyle, PMD, SpotBugs and detekt run through the plugin bridge as checks after the
@@ -112,12 +111,6 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 			}
 			if c.network && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
 				t.Skip("JK_PACK_JAVA_NETWORK=1: the case fetches what the seed lacks")
-			}
-			if c.name == "spring boot aot" && os.Getenv("JK_PACK_JAVA_NETWORK") != "1" {
-				// Boot's BOM, the JUnit it pins and its loader are not in the seed (the owner's
-				// ~/.m2 holds the loader without its POM); offline this case only passed by
-				// reaching Maven Central, which offline no longer does.
-				t.Skip("JK_PACK_JAVA_NETWORK=1: Spring Boot's BOM and loader are not seeded")
 			}
 			id := strings.ReplaceAll(c.name, " ", "-")
 			dir := filepath.Join(root, id)

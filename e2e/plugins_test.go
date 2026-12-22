@@ -1,12 +1,15 @@
 package e2e
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -253,6 +256,35 @@ func TestJavaPluginProtobuf(t *testing.T) {
 	}
 }
 
+// bootPackages are what testdata/javaboot resolves on Spring Boot 4.1.2 (with the JUnit its BOM
+// pins), its packager's tools, and devtools, which a test adds. packs/java/test-seed.sh seeds them.
+var bootPackages = []string{
+	"commons-logging/commons-logging/1.3.6",
+	"io/micrometer/micrometer-commons/1.17.2",
+	"io/micrometer/micrometer-observation/1.17.2",
+	"org/apiguardian/apiguardian-api/1.1.2",
+	"org/jspecify/jspecify/1.0.1",
+	"org/junit/jupiter/junit-jupiter/6.0.3",
+	"org/junit/jupiter/junit-jupiter-api/6.0.3",
+	"org/junit/jupiter/junit-jupiter-engine/6.0.3",
+	"org/junit/jupiter/junit-jupiter-params/6.0.3",
+	"org/junit/platform/junit-platform-commons/6.0.3",
+	"org/junit/platform/junit-platform-engine/6.0.3",
+	"org/junit/platform/junit-platform-launcher/6.0.3",
+	"org/opentest4j/opentest4j/1.3.0",
+	"org/springframework/spring-aop/7.0.10",
+	"org/springframework/spring-beans/7.0.10",
+	"org/springframework/spring-context/7.0.10",
+	"org/springframework/spring-core/7.0.10",
+	"org/springframework/spring-expression/7.0.10",
+	"org/springframework/boot/spring-boot/4.1.2",
+	"org/springframework/boot/spring-boot-autoconfigure/4.1.2",
+	"org/springframework/boot/spring-boot-dependencies/4.1.2",
+	"org/springframework/boot/spring-boot-devtools/4.1.2",
+	"org/springframework/boot/spring-boot-jarmode-tools/4.1.2",
+	"org/springframework/boot/spring-boot-loader/4.1.2",
+}
+
 // springBootEnv is an environment whose stores hold what testdata/javaboot builds from.
 func springBootEnv(t *testing.T) *env {
 	t.Helper()
@@ -264,22 +296,7 @@ func springBootEnv(t *testing.T) *env {
 		t.Skip("the Java pack was assembled without jk's spring-boot plugin")
 	}
 	return javaEnvWith(t, func(dir string) javatest.Stores {
-		// The packages a lock of the same manifest names (jk's lock, testdata/javaboot.seed-lock.toml),
-		// with their parents and imported BOMs, and the packager's tools.
-		s, missing := javatest.SeedLock(t, dir, filepath.Join("testdata", "javaboot.seed-lock.toml"))
-		if len(missing) > 0 {
-			t.Skipf("Spring Boot's packages are not all on this machine: %v", missing)
-		}
-		boot := []string{
-			"org/springframework/boot/spring-boot-loader/4.1.2",
-			"org/springframework/boot/spring-boot-jarmode-tools/4.1.2",
-			"org/springframework/boot/spring-boot-dependencies/4.1.2",
-			"org/springframework/boot/spring-boot/4.1.2",
-		}
-		for _, p := range boot {
-			seedFiles(t, s, p)
-		}
-		javatest.SeedPOMChains(s)
+		s := javatest.Seed(t, dir, bootPackages)
 		seedListings(t, s, nil)
 		return s
 	})
@@ -318,25 +335,46 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 	}
 
 	// The image starts the main class from a class path, where a boot jar shows none of its
-	// classes: it holds the compiled classes and the runtime jars, and no boot jar.
+	// classes: it holds them in a jar of their own, whose manifest the application's classes read
+	// their version from. Devtools, on the runtime class path as a Maven import writes it, is a
+	// development run's: neither the boot jar nor the image ships it.
 	reg := newOCIRegistry(t)
 	reg.seedBase(t, "e2e/base", "25-jre")
 	declared, err := os.ReadFile(filepath.Join(dir, "jk.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, "jk.toml"), string(declared)+"\n[java.image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
-	archive := filepath.Join(t.TempDir(), "sb.tar")
-	if r = e.jk(dir, "image", "--tarball", archive); r.code != 0 {
-		t.Fatalf("jk image: %s", r)
-	}
-	_, files := tarEntries(t, archive)
-	if !slices.Contains(files, "app/classes/sb/App.class") {
-		t.Errorf("the image has no app/classes/sb/App.class: %v", files)
-	}
-	for _, f := range files {
-		if strings.HasPrefix(f, "app/classpath/") && strings.HasSuffix(f, ".jar") {
-			t.Errorf("the image ships the boot jar on its class path: %s", f)
+	const mainTable = "[java.application]\nmain = \"sb.App\"\n"
+	shipped := string(declared) + "\n[java.runtime-dependencies]\ndevtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n" +
+		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[java.image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
+	for _, c := range []struct{ name, toml string }{
+		{"with a declared main", shipped},
+		{"with the main class found", strings.Replace(shipped, mainTable, "", 1)},
+	} {
+		write(t, filepath.Join(dir, "jk.toml"), c.toml)
+		archive := filepath.Join(t.TempDir(), "sb.tar")
+		if r = e.jk(dir, "image", "--tarball", archive); r.code != 0 {
+			t.Fatalf("jk image %s: %s", c.name, r)
+		}
+		files := layerFiles(t, archive)
+		names := slices.Sorted(maps.Keys(files))
+		app := files["app/classpath/sb_1.0.0-SNAPSHOT.jar"]
+		if app == nil {
+			t.Fatalf("the image %s has no app/classpath/sb_1.0.0-SNAPSHOT.jar: %v", c.name, names)
+		}
+		if m := zipEntries(t, app); m["sb/App.class"] == "" || !strings.Contains(m["META-INF/MANIFEST.MF"], "Implementation-Version: 1.0.0-e2e") {
+			t.Errorf("the image's jar %s: %v", c.name, m["META-INF/MANIFEST.MF"])
+		}
+		if !slices.Contains(names, "app/libs/spring-boot-4.1.2.jar") {
+			t.Errorf("the image %s has no spring-boot: %v", c.name, names)
+		}
+		for _, n := range names {
+			if strings.Contains(n, "devtools") {
+				t.Errorf("the image %s ships %s", c.name, n)
+			}
+		}
+		if b, err := os.ReadFile(jar); err != nil || strings.Contains(string(b), "BOOT-INF/lib/spring-boot-devtools") {
+			t.Errorf("the boot jar %s ships devtools (%v)", c.name, err)
 		}
 	}
 	write(t, filepath.Join(dir, "jk.toml"), string(declared))
@@ -415,6 +453,7 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 		return e.run(dir, []string{"GRAALVM_HOME=" + home}, filepath.Join(bin, exe("jk")), "-O", "jsonl", "native")
 	}
 	const aot, image = ". sb:java:plugin:spring-aot", ". sb:java:native"
+	const mainTable = "[java.application]\nmain = \"sb.App\"\n"
 	toml := filepath.Join(dir, "jk.toml")
 	b, err := os.ReadFile(toml)
 	if err != nil {
@@ -484,6 +523,49 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	step := func(what, status string) {
+		t.Helper()
+		if r = native(); r.code != 0 || stepStatuses(t, r.stdout)[aot] != status {
+			t.Fatalf("jk native %s: %s is %q, want %q: %s", what, aot, stepStatuses(t, r.stdout)[aot], status, r)
+		}
+	}
+	// A profile's file in the module directory, read when Spring runs there, is the step's input.
+	write(t, filepath.Join(dir, "application-prod.properties"), "a=1\n")
+	step("after a profile's file appeared", "succeeded")
+	write(t, filepath.Join(dir, "application-prod.properties"), "a=2\n")
+	step("after a profile's file changed", "succeeded")
+
+	// The step is of the program the image starts: [java.native] main's, else the declared one,
+	// else the one compiled.
+	generated := func(class string) bool {
+		_, err := os.Stat(filepath.Join(dir, "target", "plugin", "spring-aot", "sources", "sb", class+"__ApplicationContextInitializer.java"))
+		return err == nil
+	}
+	write(t, filepath.Join(dir, "src", "main", "java", "sb", "Admin.java"), strings.NewReplacer("class App", "class Admin", "App.class", "Admin.class").Replace(string(src)))
+	write(t, toml, declared+"\n[java.native]\nmain = \"sb.Admin\"\n")
+	if r = native(); r.code != 0 || !generated("Admin") || generated("App") {
+		t.Fatalf("jk native with another [java.native] main: Admin's context %v, App's %v: %s", generated("Admin"), generated("App"), r)
+	}
+	write(t, toml, strings.Replace(declared, mainTable, "", 1))
+	if r = native(); r.code == 0 || strings.Count(r.stdout, `"message":"plugin spring-boot packager: several classes declare a main method (sb.`) != 1 || strings.Count(r.stdout, `"severity":"error"`) != 1 {
+		t.Fatalf("two mains and none named: %s", r)
+	}
+	admin := filepath.Join(dir, "src", "main", "java", "sb", "Admin.java")
+	if err := os.Remove(admin); err != nil {
+		t.Fatal(err)
+	}
+	write(t, toml, strings.Replace(declared, mainTable, "", 1)+"\n[java.native]\nmain = \"sb.App\"\n")
+	if r = native(); r.code != 0 || !generated("App") || generated("Admin") {
+		t.Fatalf("jk native with [java.native] main alone: %s", r)
+	}
+	write(t, toml, strings.Replace(declared, mainTable, "", 1))
+	if r = native(); r.code != 0 || !generated("App") {
+		t.Fatalf("jk native with the main class found: %s", r)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "target", "sb")); err != nil || !strings.HasSuffix(string(b), "\nsb.App\n") {
+		t.Errorf("the image's main class (%v): %s", err, b)
+	}
+
 	bean := func(body string) {
 		write(t, filepath.Join(dir, "src", "main", "java", "sb", "Extra.java"),
 			"package sb;\n\n@org.springframework.context.annotation.Configuration\nclass Extra {\n"+body+"}\n")
@@ -510,6 +592,64 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 	if r = native(); r.code == 0 || !strings.Contains(r.stdout, "it cannot start without the output of the spring-aot step, which [spring-boot] aot = false turns off") {
 		t.Errorf("a table that turns the step off: %s", r)
 	}
+}
+
+// layerFiles are the files of every layer of the image in archive, by path.
+func layerFiles(t *testing.T, archive string) map[string][]byte {
+	t.Helper()
+	f, err := os.Open(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	out := map[string][]byte{}
+	for tr := tar.NewReader(f); ; {
+		if _, err := tr.Next(); err == io.EOF {
+			return out
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(b))
+		if err != nil {
+			continue // a manifest or a config blob
+		}
+		for lr := tar.NewReader(zr); ; {
+			h, err := lr.Next()
+			if err != nil {
+				break
+			}
+			if out[h.Name], err = io.ReadAll(lr); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// zipEntries are the entries of the zip b, by name.
+func zipEntries(t *testing.T, b []byte) map[string]string {
+	t.Helper()
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, f := range z.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f.Name] = string(data)
+	}
+	return out
 }
 
 // bootStartClass is the Start-Class of the boot jar at path.

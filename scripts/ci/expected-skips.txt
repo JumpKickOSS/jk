@@ -33,8 +33,8 @@ batch suites e2e TestJavaLintCancel
 batch suites e2e TestJavaLockRestoresMissingPins
 batch suites e2e TestJavaMinified
 batch suites e2e TestJavaNativeImage
+batch suites e2e TestJavaNativeSpringBootImage
 batch suites e2e TestJavaPluginProtobuf
-batch suites e2e TestJavaPluginSpringBoot
 batch suites e2e TestJavaQuarkus
 batch suites e2e TestJavaQuarkusConditionalDependencies
 batch suites e2e TestJavaQuarkusRepositoryLogin
@@ -59,7 +59,6 @@ batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
 batch suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
-batch suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
 batch suites packs/java TestTestsRunOnTheirOwnLine
@@ -89,8 +88,8 @@ merge suites e2e TestJavaLintCancel
 merge suites e2e TestJavaLockRestoresMissingPins
 merge suites e2e TestJavaMinified
 merge suites e2e TestJavaNativeImage
+merge suites e2e TestJavaNativeSpringBootImage
 merge suites e2e TestJavaPluginProtobuf
-merge suites e2e TestJavaPluginSpringBoot
 merge suites e2e TestJavaQuarkus
 merge suites e2e TestJavaQuarkusConditionalDependencies
 merge suites e2e TestJavaQuarkusRepositoryLogin
@@ -116,7 +115,6 @@ merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_guard
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/lint_run-on_build
 merge suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
-merge suites packs/java TestJavaSaysWhatItDoesNotBuild/spring_boot_aot
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 merge suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
 merge suites packs/java TestTestsRunOnTheirOwnLine
