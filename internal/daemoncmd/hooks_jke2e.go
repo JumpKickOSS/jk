@@ -35,7 +35,7 @@ func e2eRefusal() string {
 	if root == "" || !filepath.IsAbs(root) {
 		return "JK_E2E_TMP does not name the test's temporary directory"
 	}
-	// Compared by their real paths: a home a jk names by its real path (an entry point's, a link
+	// Compared by their real paths: a home a jk names by its real path (a link
 	// resolved, a Windows 8.3 short name spelled long) is under the directory the harness spelled
 	// another way, and one whose links lead out of it is not.
 	realRoot := osfile.RealPath(root)

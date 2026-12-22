@@ -7,8 +7,8 @@
 #
 #   1. checks DIR as a client does: SHA256SUMS signed by a trusted key, every file it lists present
 #      in DIR with that digest (jk-dist verify; a missing archive or another digest is refused);
-#   2. writes the formula and the manifest from that SHA256SUMS (jk-dist manifests), each archive's
-#      URL under the release site;
+#   2. writes the formula and the manifest from that SHA256SUMS (jk-dist manifests), the installer
+#      each fetches under the release site;
 #   3. when DIR holds the release's jk.rb and jk.json (a GitHub release does), refuses unless they
 #      are byte-identical to what step 2 wrote: the tap and the bucket get what the release
 #      published, and a generator changed since the tag is said, not shipped silently;
@@ -21,7 +21,7 @@
 #
 #   DIR                 a flat download of the release (gh release download vVERSION), or a site
 #                       directory holding VERSION/SHA256SUMS
-#   JK_RELEASES_URL     the public URL of the release site the archives' URLs name
+#   JK_RELEASES_URL     the public URL of the release site the files' URLs name
 #                       (default https://jumpkick.build/releases)
 #   JK_RELEASE_KEYS     the trusted keys (default install.sh's BUILTIN_KEYS)
 set -euo pipefail

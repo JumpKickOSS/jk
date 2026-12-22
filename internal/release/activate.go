@@ -289,7 +289,7 @@ func (h *homeFS) sweep() {
 }
 
 // staleAsideGlobs are the unpacked or moved-aside versions of a fetch (versions/<v>.part-<n>,
-// versions/<v>.old-<n>) or an installer (versions/<v>.part, versions/<v>.old-<pid>), relative to
+// versions/<v>.old-<n>) or an installer (install.ps1's versions/<v>.part among them), relative to
 // the home.
 var staleAsideGlobs = []string{"versions/*.part-*", "versions/*.part", "versions/*.old-*"}
 

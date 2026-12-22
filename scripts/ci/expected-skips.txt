@@ -62,6 +62,8 @@ batch suites packs/java TestJavaSaysWhatItDoesNotBuild/quarkus
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/an_older_JDK_runs_its_own_level's_tests
 batch suites packs/java TestTestsRunOnTheJDKTheirKeyNames/another_install_of_the_pack's_level
 batch suites packs/java TestTestsRunOnTheirOwnLine
+merge longtmp cmd/jk TestActivatePowerShellExec
+merge longtmp cmd/jk TestActivateUnixExec/fish
 merge suites e2e TestBenchRepository
 merge suites e2e TestCodeGraphOnRepository
 merge suites e2e TestGoOldGoLineDownloadsCurrentGo
@@ -94,9 +96,11 @@ merge suites e2e TestJavaQuarkus
 merge suites e2e TestJavaQuarkusConditionalDependencies
 merge suites e2e TestJavaQuarkusRepositoryLogin
 merge suites e2e TestJavaTestJdkNeverOlder
+merge suites e2e TestJavaTestJvmThatDoesNotExit
 merge suites e2e TestJavaToolRun
 merge suites e2e TestLeakHelper
 merge suites e2e TestNodeDownloaded
+merge suites e2e TestNodeTSGraphLargeExact
 merge suites e2e TestReleaseShipsJavaPack
 merge suites e2e TestRemoveHeldOutlastsAHolder
 merge suites e2e TestRepository

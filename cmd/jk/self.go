@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"jumpkick.build/jk/protocol"
 	"os"
@@ -186,29 +185,6 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 	check := release.LastCheck(home, time.Now())
 	refusals := release.Refusals(home)
 	vs := release.Versions(home, release.RetainOptions{Running: []string{version}})
-	// An entry point (a package manager's jk) with nothing installed: what its next command does.
-	var entry string
-	var entryRecord any
-	if e := c.entry; e != nil {
-		why := ""
-		switch {
-		case e.refused != "":
-			entry = "this jk runs no home and installs none, and its commands fail: " + e.refused
-		case e.home == "":
-			why = c.entryNoInstall(inv)
-			entry = "this jk runs as itself (" + why + ")"
-		case e.unusable != "":
-			why = c.entryNoInstall(inv)
-			entry = "this jk runs as itself: " + e.home + " cannot be read (" + e.unusable + ")"
-		default:
-			why = c.entryNoInstall(inv)
-			entry = "this jk installs jk into " + e.home + " at its next command, then runs that one"
-			if why != "" {
-				entry = "this jk runs as itself (" + why + "); jk self update installs jk into " + e.home
-			}
-		}
-		entryRecord = map[string]any{"executable": e.exe, "home": e.home, "noInstall": why, "refused": e.refused, "unusable": e.unusable}
-	}
 	if d.Machine {
 		type row struct {
 			Version  string `json:"version"`
@@ -239,14 +215,12 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 		_ = output.NewPrinter(c.stdout).Emit("self", output.F("version", version), output.F("form", release.Form), output.F("current", st.Current),
 			output.F("previous", st.Previous), output.F("rollback", rollTo), output.F("rollbackRefused", rollWhy), output.F("staged", release.Staged(home)), output.F("autoUpdate", auto), output.F("daemonUpdates", held),
 			output.F("lastCheck", last), output.F("refused", refusalRows(refusals)), output.F("versions", rows),
-			output.F("executable", exe), output.F("home", home), output.F("entryPoint", entryRecord))
+			output.F("executable", exe), output.F("home", home))
 		return tui.ExitOK
 	}
 	t := con.OutTheme()
 	cur := st.Current
 	switch {
-	case cur == "" && c.entry != nil:
-		cur = "none"
 	case cur == "":
 		cur = "none (this jk was not installed by the installer)"
 	}
@@ -258,9 +232,6 @@ func (c *client) cmdSelfStatus(ctx context.Context, inv *args.Invocation) int {
 		prev = "none"
 	}
 	lines := []string{tui.DetailRow(t, "Running", version+" at "+exe), tui.DetailRow(t, "Installed", cur), tui.DetailRow(t, "Rollback to", prev)}
-	if entry != "" {
-		lines = append(lines, tui.DetailRow(t, "Entry point", entry))
-	}
 	if s := release.Staged(home); s != "" {
 		lines = append(lines, tui.DetailRow(t, "Staged", s+" (swapped in when no job runs)"))
 	}
@@ -355,33 +326,6 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	d := c.decide(inv, true)
 	con := c.console(d)
 	defer con.Close()
-	// From an entry point with nothing installed, the home is checked (and made, to install into)
-	// before its config.toml is read: the keys found there join the trusted set.
-	var entryHome release.Target
-	if e := c.entry; e != nil && e.refused != "" {
-		con.Fail("Update", e.refused)
-		return tui.ExitConfig
-	} else if e != nil && e.run == "" {
-		var err error
-		switch {
-		case e.home == "":
-			err = errors.New(noEntryHome)
-		case inv.IsSet("check"):
-			if err = release.CheckEntryHome(e.home); release.IsHomeRefusal(err) {
-				err = &homeRefusal{err}
-			}
-		default:
-			entryHome, err = prepareEntryHome(e.home)
-		}
-		var refused *homeRefusal
-		if errors.As(err, &refused) {
-			con.Fail("Update", refused.Error())
-			return tui.ExitConfig
-		}
-		if err != nil {
-			return c.fail(con, "Update", err.Error())
-		}
-	}
 	cfg, note, err := c.releaseConfig()
 	if err != nil {
 		return c.fail(con, "Update", err.Error())
@@ -412,9 +356,6 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	}
 	if cfg.Version != "" && !release.ValidVersion(cfg.Version) {
 		return c.fail(con, "Update", fmt.Sprintf("%q is not a release version", cfg.Version))
-	}
-	if e := c.entry; e != nil && e.run == "" {
-		return c.selfUpdateEntry(ctx, d.Machine, con, cfg, entryHome)
 	}
 	own, err := c.ownHome()
 	if err != nil {
@@ -460,29 +401,6 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	if exe, err := os.Executable(); err == nil && !release.SameDir(filepath.Dir(exe), filepath.Join(own.Dir(), "bin")) {
 		con.Hint("this jk runs from " + filepath.Dir(exe) + "; the update is in " + filepath.Join(own.Dir(), "bin"))
 	}
-	return tui.ExitOK
-}
-
-// selfUpdateEntry is jk self update from an entry point whose home has nothing installed: an
-// install into the home, as the installers make one, from the site and keys a person's update
-// reads (JK_RELEASES_URL and JK_RELEASE_KEYS included: a person typed it), on CI and with the off
-// switch too. The next command runs the home's jk.
-func (c *client) selfUpdateEntry(ctx context.Context, machine bool, con *tui.Console, cfg release.Config, t release.Target) int {
-	cfg.Installed = version
-	v, err := c.installEntry(ctx, t, cfg, true)
-	var refused *homeRefusal
-	if errors.As(err, &refused) {
-		con.Fail("Update", refused.Error())
-		return tui.ExitConfig
-	}
-	if err != nil {
-		return c.fail(con, "Update", err.Error())
-	}
-	if machine {
-		_ = output.NewPrinter(c.stdout).Emit("self-update", output.F("from", ""), output.F("to", v), output.F("home", t.Dir()))
-		return tui.ExitOK
-	}
-	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Update", "jk "+v+" is installed in "+filepath.Join(t.Dir(), "bin")))
 	return tui.ExitOK
 }
 

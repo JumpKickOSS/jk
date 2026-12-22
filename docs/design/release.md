@@ -25,6 +25,7 @@ files by `scripts/release/channels.sh` ("Homebrew tap and Scoop bucket").
 <base>/<v>/jk-<v>-<os>-<arch>.tar.gz       linux, darwin × amd64, arm64
 <base>/<v>/jk-<v>-windows-<arch>.zip       windows × amd64, arm64
 <base>/<v>/jk-pack-java-<v>.tar.gz         the Java pack's jars, plugin bundles and guard packs (every platform)
+<base>/<v>/install.sh, install.ps1         the installers as of the version: what Homebrew and Scoop fetch
 <base>/<v>/jk-repo-<v>.sha256              "<64 hex>  <path>" of every file of the plugin SDK under <repo>
 <base>/<v>/<file>.sigstore.json            Sigstore bundle (cosign keyless) for each file SHA256SUMS lists, and SHA256SUMS
 <base>/<v>/jk.rb, jk.json                  the Homebrew formula and the Scoop manifest of the version
@@ -96,11 +97,6 @@ Two things about the jars are not covered:
 2. the `packs/` beside the `bin/` its own executable is in, through symlinks;
 3. `<home>/packs`.
 
-The second is how a package manager's jk reaches its pack when it runs as itself (on CI, with the
-off switch, offline: "Package managers: the entry point" below):
-- Homebrew keeps the archive in `libexec/` and links `bin/` into the prefix.
-- Scoop shims `bin\*.exe` and keeps `packs\` beside it.
-
 `jkd` reads these directories once, when it starts. A table named for a pack it did not load is
 refused at its line, saying why when it knows:
 - The pack is in one of the directories now: it came after this daemon started, and `jk daemon
@@ -155,7 +151,7 @@ build, the e2e suites and a developer's tree never fetch.
   there would choose the site for every other project. A job jkd starts itself uses the home's. One
   site is asked, with no fallback to another; a `config.toml` that is there and does not read stops
   the fetch rather than have the default site asked. A site with a login in its URL is refused, for a
-  pack, an update and an entry point's install alike (`release.CheckSite`), and the refusal does not
+  pack and an update alike (`release.CheckSite`), and the refusal does not
   repeat it. An update fetches the new version's payload from the site it fetched the version from.
   `JK_PACKS=<dir>` names an unpacked pack directory (a developer's assembled pack).
 - **What a mirror can and cannot do.** It holds the site's files under the same paths and needs no
@@ -458,10 +454,9 @@ gate: assemble 7 s, guard 23 s (20 of them the wait), checks 201 s, suites 262 s
   System32's and Git for Windows' `ssh-keygen` (a refused `LATEST` 0.5–0.9 s end to end, from 40 s
   before). A path holding `%` takes the pipe instead, where the OpenSSH Client's copy times out
   after 20 s and the next candidate is tried.
-- **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin each archive's digest from the
-  verified `SHA256SUMS`. Scoop's `autoupdate` reads the next version's `SHA256SUMS`. The jk they
-  install is an entry point: it installs jk into a home the way the installers do, and runs that
-  one, which updates itself (below).
+- **Homebrew and Scoop.** The release's `jk.rb` and `jk.json` pin the digest of `install.sh` and
+  `install.ps1` from the verified `SHA256SUMS`; the installer then checks the release it installs
+  as above ("Package managers", below).
 
 Under the jk home:
 
@@ -489,105 +484,32 @@ A client refuses a daemon of another version, and the next command starts the ne
 The daemon can also run as a user service (`jk daemon install-service`,
 `docs/design/daemon-service.md`).
 
-### Package managers: the entry point
+### Package managers
 
-Every platform archive carries `ENTRY` at its root (`jk-dist verify` refuses one without it). A jk
-whose real path is `<root>/bin/jk` (or `jkx`, `.exe` on Windows), with `<root>/ENTRY` a regular file
-and `<root>` not a home's `versions/<v>`, is an entry point (`release.IsEntry`): the jk Homebrew
-keeps in `libexec` and Scoop in its app directory. A binary without `ENTRY` beside it (a test's, a
-development build, a home's) is never one, and a home's own jk is told apart by comparing two
-strings (its directory is `<home>/bin`), so it pays nothing on start. The roles (`jk daemon run`,
-`supervise`, `graph-parse`, `jk gocacheprog`) are never handed over.
+Homebrew and Scoop are a way to get jk with a tool people know, and nothing more: the package holds
+a script, never a second jk, and the jk in `~/.jk` updates itself.
 
-**Its home** is the one the installers choose: `JK_HOME`, else `.jk` in the user's home directory
-(`HOME`; `USERPROFILE` on Windows). A relative `JK_HOME` is refused (a repository could carry
-`.jk/bin/jk`). With neither variable set the entry point has no home: it runs every command as
-itself, and only `jk self update` fails, naming `JK_HOME`.
-
-**An installed home** (`versions/current` names a version and `bin/jk` is there) is run in the entry
-point's place, before anything else, with the same arguments (`jkx` stays `jkx`) and environment:
-on Unix by `exec`; on Windows as a child in a job object that ends it when the entry point ends,
-whose own children (its daemon) break away, on the same console (Ctrl-C reaches the child, and the
-entry point waits for its exit code). The home's jk is whatever its updates made current, older or
-newer than the entry point.
-
-**A home with nothing installed** is installed by the first command, as the installers install:
-`LATEST` resolved and verified, `SHA256SUMS` and the archive verified, the archive unpacked into
-`versions/<v>` with its `INSTALLED` record, then made current by the unpacked jk's own `jk self
-activate <v>`, the one activation; then the command runs there. The site and keys come only from
-the binary and the home's `config.toml`, never the environment. A `LATEST` naming a version older
-than the entry point is refused ("the site's latest release (v) is older than this jk (X): nothing
-was installed"), and so is a replayed one (`versions/latest-issued`). The entry point writes
-nothing but `versions/<v>`, `versions/latest-issued` and `versions/last-check`; two first runs at
-once share one install. A person sees the download and one notice on stderr ("jk <v> installed in
-~/.jk; it updates itself there"); `-O jsonl` gets a `download` and a `self-installed` record; under
-`jk mcp` stdout carries nothing of it and the whole install takes at most 20 s (past that the relay
-runs as the entry point, and its next start tries again). A failure is one warning, recorded in
-`versions/last-check`, and the command runs as the entry point; a site that has not named its latest
-release within 10 s is a failure (the download that follows has the client's own limits; `jk mcp`
-has its 20 s alone).
-
-It runs as itself, fetching and installing nothing, for `--version`, `--help`, `help`, `version`,
-`completion`, `agent-hook` and `jk self`; on CI and with the off switch (as the background update:
-"The off switch"); offline; and for an hour after a failed install. `jk self update` from an entry
-point with nothing installed installs into the home, from the site and keys the environment names
-as for any `jk self update`, after the home and its `config.toml` pass the checks below (the keys
-`config.toml` names are trusted too); `jk self status` has an `Entry point` row saying what its next
-command does and why.
-
-**What a home must be before anything of it runs or is written** (`release.Runnable`,
-`release.PrepareInstall`, `release.CheckConfig`). A home that fails one of these checks is a
-refusal (`release.HomeRefusal`): every command fails with exit 2 and a message naming each path
-and the remedy, `jk self update` included, while `--version`, `--help`, `jk self status` (which
-says why), `completion` and `agent-hook` answer as the entry point: the shell's completion runs on
-every Tab and an agent's hook on every tool call, and neither may ever fail. The checks:
-- On Unix, every directory above the home's real path, up to the root, is owned by the effective
-  user or root and writable by neither its group nor others unless sticky (ssh's `StrictModes`
-  rule: `/tmp` passes, a group-writable parent does not). For a home not made yet the walk starts
-  at its nearest existing directory, before anything is made. Run as root, only root's directories
-  pass, so `sudo -E` with a user's `HOME` neither makes a root-owned home under the user's
-  directory nor runs a jk by a path the user can rename.
-- `bin`, `versions`, `packs` and `pack-payloads` are real directories inside the home
-  (`CheckLayout`); `bin/jk` is a regular file, not a link, and not itself an entry point (`ENTRY` at
-  the home's root would make the hand-over run itself: the message says to set `JK_HOME` to the
-  installed home or move `ENTRY` out).
-- On Unix the home, `bin` and `bin/jk` (before an install, the home and `versions`) are owned by the
-  effective user and writable by no one else; one message lists every path that is not, with one
-  remedy, `chmod go-w <home> <home>/bin <home>/bin/jk`. Root never runs or installs into another
-  user's home.
-- Before an implicit install reads its site and keys, `config.toml`, when present, is a regular
-  file owned by the effective user and writable by no one else.
-- On Windows the home, `bin`, `jk.exe`, `versions` and `config.toml` are no reparse point, and each
-  is owned by the process token's user or by the token's default owner (for an elevated
-  administrator `BUILTIN\Administrators`, which owns what such a process creates: the rule
-  `osfile.OwnedByMe` applies to jk's private files). An entry point run from an elevated prompt
-  makes the user the owner of the directories it makes and, once the install is done, of
-  everything in the home its default owner owns (`release.GiveHomeToUser`), so the same user's jk
-  without elevation runs it. A home owned by anyone else is refused naming the owner found, with
-  `takeown` or `JK_HOME` as the remedy; nothing tells the person to delete it.
-
-**No home.** A home that cannot be read or made (permission denied, a read-only file system, a
-file where a directory must be, a parent that is missing and cannot be made: `HOME=/` for a user,
-an unreadable `HOME`, `HOME` naming a file) is no refusal: the entry point has no home and runs
-every command as itself. With CI, the off switch or offline it tries nothing and says nothing;
-otherwise each command tries the install and gives the one warning, naming the home and the
-cause (no record of the attempt can be kept in such a home, so it is not held back for an hour).
-`jk self update`, asked for, fails naming the path (exit 1).
-
-Limits: once these pass, only the effective user (or root, or an administrator on Windows) can
-change what runs before it starts. Windows checks no directory above the home (a junction there is
-followed; the home itself may be none) and reads no ACL beyond the owner. Unix modes are the check; a POSIX ACL granting another user write is not read.
-
-The package manager's upgrade replaces only the entry point: the home keeps its version and
-updates itself; its uninstall leaves the home.
+- **Homebrew** installs `install.sh` and a script as `jk` and `jkx`
+  (`internal/release/dist/launcher.sh`, written into the formula). It runs `<home>/bin/jk` by `exec`
+  with the arguments as given; with no jk there (`JK_HOME`, else `~/.jk`) it runs `install.sh`
+  first, for any command, on CI too. The installer's lines go to stderr and it reads no stdin, so
+  the first `jk mcp` or `-O jsonl` run has its own streams. A failed install is exit 1 with the
+  installer's reason. Several first runs at once each unpack into a directory of their own, and one
+  stays.
+- **Scoop** runs `install.ps1` at `scoop install`, unless the home has a jk, and points its own
+  shims (`jk.exe`, `jkx.exe`) at `<home>\bin\jk.exe`. No script of jk's runs after that: a `.cmd`
+  is not found by a program that starts `jk` by name without a shell. The shims are made in
+  `post_install` and removed in `uninstaller`, since a manifest's `bin` cannot name a path in the
+  user's home. `--global` is refused: a home is one user's.
+- The installers run with `JK_INSTALL_VIA` set, and then say nothing about `PATH`.
+- The package manager's upgrade changes the script alone, and its uninstall leaves the home.
 
 ## Updates without asking
 
 jk updates itself as coding agents do (epic JK-PDQQ5, JK-EFKH0): upgrade only, in the background,
 and the next invocation runs the new release. Nothing waits on the network, nothing is swapped
 while a job runs, and a new release that cannot reach its daemon is rolled back by itself. It
-applies to a home's jk, whichever installed it: an installer, or a package manager's entry point,
-which never updates itself and runs the home's jk ("Package managers: the entry point"). A
+applies to a home's jk, whoever ran the installer: a person, Homebrew's script or Scoop. A
 development build never updates.
 
 **The home an update belongs to is the binary's, never the environment's.** The real path of the
@@ -1123,16 +1045,13 @@ jk's. (The 0.70.0 and 0.70.1 SDK POMs lost that edge, JK-SKECW: a plugin on them
 
 ## Homebrew tap and Scoop bucket
 
-`jk-dist manifests` writes `jk.rb` (a formula: macOS and Linux, arm and intel, each archive's URL
-under the release site and its SHA-256 from the verified `SHA256SUMS`; the archive kept in
-`libexec`, `ENTRY` included, the executables linked into the prefix; `brew test` runs `jk --version`
-in a `JK_HOME` of its own, which installs nothing) and `jk.json` (a Scoop manifest: amd64 and arm64,
-hashes pinned, `checkver` reading `LATEST`, `autoupdate` reading the next version's `SHA256SUMS`).
-The jk either installs is an entry point ("Package managers: the entry point"): the caveats and
-notes say it installs jk into `~/.jk` at its first command, that jk updates itself there, the
-manager's upgrade changes only the entry point and its uninstall leaves `~/.jk`.
-`build.sh` makes them; the publish job makes them again after the
-Authenticode swap, before the signature, so they pin the signed Windows archives. They are release
+`jk-dist manifests` writes `jk.rb` (a formula: `install.sh`'s URL under the release site and its
+SHA-256 from the verified `SHA256SUMS`, and the script; `brew test` runs the script over a stand-in
+home, with no network) and `jk.json` (a Scoop manifest: `install.ps1`, its hash pinned, `checkver`
+reading `LATEST`, `autoupdate` reading the next version's `SHA256SUMS`). What they install is
+"Package managers", above. Either works with any later release, since the installer installs the
+latest: a release whose tap and bucket are not updated leaves nobody behind.
+`build.sh` makes them, and the publish job again before the signature. They are release
 files, published with the version, and committed into the tap and the bucket below.
 
 Both repositories are jk's own and public since 2026-12-04 (the names first redirected to
@@ -1161,9 +1080,9 @@ is refused), writes `OUT/homebrew-tap/Formula/jk.rb` and `OUT/scoop-bucket/jk.js
 `jk.rb` and `jk.json` when DIR holds them (run it from the tag: a generator changed since is said,
 not shipped). It pushes nothing and needs no credential. For 0.70.2 its output is byte-identical to
 both repositories' files. `scripts/release/channels-test.sh` (in `scripts/ci/checks.sh`) runs it on
-a fixture release signed with a throwaway key, with the refusals. Checked here: `TestManifests` (contents), `TestHomebrewFormulaStructure` (blocks, strings,
-one URL per platform: no Ruby on this machine), and the rehearsal, which checks every URL and digest
-in both files against the signed `SHA256SUMS`.
+a fixture release signed with a throwaway key, with the refusals. Checked here: `TestManifests` (contents), `TestLauncher*` (the script, over a
+local site), and the rehearsal, which checks both files against the signed `SHA256SUMS` and runs the
+formula's script.
 
 Tested on 2026-12-03 with 0.70.1's published `jk.rb` and `jk.json`, in throwaway local copies of
 the two repositories (nothing pushed); neither generated file needed a change:
@@ -1176,16 +1095,17 @@ the two repositories (nothing pushed); neither generated file needed a change:
   layout as intended; the cask in `Casks/` still resolves beside `Formula/`.
 - `brew livecheck jk` fails: the formula has no `livecheck` block, and adding one trips one of two
   style rules that conflict. The formula stays as it is.
-- **The entry point** (2026-12-21, a scratch-signed 0.74.0 and 0.74.1; Homebrew 7.0.22 on macOS
-  arm64, Scoop on Windows x86-64): install, first command, hand-over, the home's update, the
-  manager's upgrade and uninstall. Scoop runs `apps\jk\current\bin\jk.exe`, `current` a junction,
-  which `filepath.EvalSymlinks` refuses since Go 1.23: paths of the entry point and the home are
-  resolved by `osfile.EvalLinks`. Scoop refuses to uninstall jk while a `jk mcp` started through its
-  shim runs.
-- Not tested: the live repositories with an entry-point release, `brew audit --online` on one, an
-  Intel Mac, Homebrew on Linux, Windows on arm64, a jk without elevation on Windows (only an
-  elevated ssh login), the background update on Windows (only `jk self update`), signed archives
-  through Scoop since the entry point, a Java project's first build through either manager.
+- **The scripts** (2026-12-22, manifests naming a 0.75.0 of this tree's installers, installing the
+  published 0.74.0): Homebrew 7.0.22 on macOS arm64 (a private prefix): `brew style`, install (19
+  KB), `brew test`, a plain `jk` that installs and runs, `jkx`, `jk self update`, uninstall. Scoop on
+  Windows x86-64 (a private root): install, the shims from PowerShell and started by a program with
+  no shell, exit codes, `jkx`, install over a home that has a jk, uninstall, `--global` refused.
+  Uninstalling while a `jk mcp` started through the shim runs leaves Scoop's `jk.exe` behind.
+- Testing Scoop writes the user's `PATH` in the registry whatever `SCOOP` says (`scoop install`
+  updates Scoop first, undoing a patched copy): note the value before, and put it back.
+- Not tested: the live repositories with these files, `brew audit --online` on one, an Intel Mac,
+  Homebrew on Linux, Windows on arm64, a Scoop without elevation (only an elevated ssh login), a
+  Java project's first build through either manager.
 
 ## Releasing a version (the runbook; first run for 0.70.0)
 
@@ -1264,7 +1184,7 @@ without being read.
    signs (`SHA256SUMS.sig`, `LATEST`, `LATEST.sig`), makes the Sigstore bundles and the SLSA
    provenance, verifies as a client (every archive, every stub's pin of the pack archive) and makes a
    **draft** GitHub release with every file. Verify: `gh release view v$V --repo JumpKickOSS/jk`
-   lists the six archives, `jk-pack-java-$V.tar.gz`, `jk-repo-$V.sha256`, `SHA256SUMS` and
+   lists the six archives, `install.sh`, `install.ps1`, `jk-pack-java-$V.tar.gz`, `jk-repo-$V.sha256`, `SHA256SUMS` and
    its signature, `LATEST` and its signature, `jk.rb`, `jk.json` and the `.sigstore.json` bundles.
 10. **O**, a machine with `gh` logged in, the release's files and the SDK's:
     ```
@@ -1353,7 +1273,7 @@ without being read.
 
 The build job is the release's own, on the same runner: the Java pack assembled, the checks, the
 plugin SDK staged, six platforms built twice and compared, the Windows executables taken out, and
-the files checked ("What was built": the six archives, `jk-pack-java-<v>.tar.gz`,
+the files checked ("What was built": the six archives, the two installers, `jk-pack-java-<v>.tar.gz`,
 `jk-repo-<v>.sha256`, `SHA256SUMS`, `jk.rb`, `jk.json`, the two Windows executables). A rehearsal
 differs in three things only: its version is `packs/java/jvm/jk.toml`'s; the pack is a snapshot
 build (`JK_RELEASE_SNAPSHOT_PACK=1`, `jk-dist sdk -allow-snapshot`), since only a checkout of the
@@ -1417,7 +1337,7 @@ assembled from that tree (a snapshot build: `JK_RELEASE_SNAPSHOT_PACK=1`, `jk-di
 | sign.sh | another key refused; signed; `jk-dist verify`: every file matches, every stub pins the pack archive as `SHA256SUMS` lists it |
 | publish.sh | a draft (stub `gh`), the pack archive among the assets |
 | upload-site.sh, upload-repo.sh | the site and the repository laid out locally; a changed SDK jar refused against the signed list; `verify.sh` (no cosign, no attestation here) |
-| tap, bucket | `Formula/jk.rb` (4 archives) and the bucket's `jk.json` (2), every URL under the site and every digest the signed `SHA256SUMS`'s |
+| tap, bucket | `Formula/jk.rb` (`install.sh`) and the bucket's `jk.json` (`install.ps1`), each URL under the site and each digest the signed `SHA256SUMS`'s |
 | hosting.sh | the staged installers are the clone's |
 | install.sh, home B | 0.70.0; the stub only; 141 MB on disk |
 | Go project | built; no pack fetched |

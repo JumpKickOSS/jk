@@ -7,7 +7,8 @@
 # comma separated), as install.sh; JK_INSTALL_PLATFORM=<os>/<arch> installs another platform's
 # build (windows/arm64 on an x64 machine, or into a folder shared with one); JK_INSTALL_WITH=java
 # also installs the Java pack's files now (otherwise jk fetches them the first time a Java project
-# needs them; `jk pack install java` does it later). The layout is
+# needs them; `jk pack install java` does it later); JK_INSTALL_VIA names the package manager that
+# runs this (nothing is said about PATH then). The layout is
 # docs/design/release.md's: LATEST and SHA256SUMS are signed (ed25519 SSH signatures, namespace
 # jk-release) and checked with ssh-keygen (OpenSSH 8.0 or later: Windows' OpenSSH Client, else one
 # on PATH, else Git for Windows') before anything they name is used; the archive is checked against
@@ -273,7 +274,8 @@ function Install-Jk {
             if ($LASTEXITCODE -ne 0) { throw "jk install: jk pack install $p failed" }
         }
         $sep = [IO.Path]::PathSeparator
-        if (-not (($env:PATH -split [regex]::Escape($sep)) -contains $bin)) {
+        # A package manager's jk is on PATH already, and runs this one.
+        if (-not $env:JK_INSTALL_VIA -and -not (($env:PATH -split [regex]::Escape($sep)) -contains $bin)) {
             if ($onWindows) {
                 Write-Host "jk install: add $bin to your PATH: [Environment]::SetEnvironmentVariable('Path', `"$bin;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
             } else {

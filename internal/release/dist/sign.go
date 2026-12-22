@@ -17,7 +17,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -240,12 +239,9 @@ func platformArchive(version, name string) bool {
 	return strings.HasPrefix(name, "jk-"+version+"-") && (strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".zip"))
 }
 
-// checkPlatformArchive fails unless a platform archive carries ENTRY at its root (release.EntryFile:
-// without it a package manager's jk never installs into a home, nor updates) and the packs'
-// payload.json files in it each name an archive SHA256SUMS lists, with the digest it lists: a stub
+// checkPlatformArchive fails unless the packs' payload.json files in a platform archive each name an archive SHA256SUMS lists, with the digest it lists: a stub
 // that pins another payload than the one published would refuse it on every first use.
 func checkPlatformArchive(name string, data []byte, table map[string]string) error {
-	entry := false
 	var pins [][]byte
 	isPin := func(p string) bool {
 		parts := strings.Split(p, "/")
@@ -258,9 +254,6 @@ func checkPlatformArchive(name string, data []byte, table map[string]string) err
 			return err
 		}
 		for _, f := range zr.File {
-			if path.Clean(f.Name) == release.EntryFile {
-				entry = true
-			}
 			if !isPin(f.Name) {
 				continue
 			}
@@ -289,9 +282,6 @@ func checkPlatformArchive(name string, data []byte, table map[string]string) err
 			if err != nil {
 				return err
 			}
-			if path.Clean(h.Name) == release.EntryFile && h.Typeflag == tar.TypeReg {
-				entry = true
-			}
 			if isPin(h.Name) {
 				b, err := io.ReadAll(io.LimitReader(tr, 1<<16))
 				if err != nil {
@@ -300,9 +290,6 @@ func checkPlatformArchive(name string, data []byte, table map[string]string) err
 				pins = append(pins, b)
 			}
 		}
-	}
-	if !entry {
-		return fmt.Errorf("it has no %s at its root: a package manager's jk would never install into a home", release.EntryFile)
 	}
 	for _, b := range pins {
 		var p release.PackPayload

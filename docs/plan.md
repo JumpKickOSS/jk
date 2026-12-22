@@ -3424,9 +3424,8 @@ Done, each run here:
   (`TestReleasePipeline`: this platform's `.tar.gz` and the Windows `.zip`, refusals of an
   untrusted key, no key, and a tampered archive).
 - **How packs ship and are found.** The Java pack ships inside each archive (about 125 MiB each).
-  jkd finds the packs beside its own `bin/`, which is how a Homebrew or Scoop layout is served
-  (`TestReleaseShipsJavaPack`: installed, then `jk test` with no `JK_PACKS`, then a package
-  manager's layout). `jk self update` refuses a package-managed jk and names the installer.
+  jkd finds the packs beside its own `bin/` (`TestReleaseShipsJavaPack`: installed, then `jk test`
+  with no `JK_PACKS`). Homebrew and Scoop install a script that runs the jk in `~/.jk`.
 - **CI** (`.github/workflows`, actions pinned by commit, `actionlint` clean):
   - checks and e2e on three OSes;
   - Java pack, slow, network and self-host jobs;
@@ -4590,7 +4589,7 @@ plugin fixture to it); `jk-dist sdk` stages `jk-host` and `jk-plugin-sdk` for ju
 and `jk-repo-<v>.sha256` joins the signed release (`upload-repo.sh`); `jk-dist verify` checks each
 stub's pin; `scripts/release/rehearse.sh` (was `dry-run.sh`) runs the runbook's steps 8–15 against
 a local site (`docs/design/release.md`, the runbook and the pre-tag checklist). Tests:
-`TestPackPayload*`, `TestBuildPayload`, `TestStageSDK`, `TestHomebrewFormulaStructure`,
+`TestPackPayload*`, `TestBuildPayload`, `TestStageSDK`,
 `TestReleasePipeline` (a payload pack through `jk pack install` and both installers),
 `TestReleaseShipsJavaPack` (slow: a Java build through a first-use fetch). A release binary
 records the packs it ships (`release.Packs`, stamped by `jk-dist`): a table named for one the home

@@ -21,9 +21,8 @@
 #   refused by the precondition), and a withdrawal onto an unserved successor refused; `jk self update` of home A from the previous release to the candidate (fetched, verified,
 #   swapped in), a Java project then made, locked, built, tested and guarded by the candidate,
 #   rollback refused (the previous release's installer recorded nothing it unpacked); a home that never used Java updated without
-#   fetching a pack; a package manager's jk (the archive in libexec, linked from a prefix)
-#   installing the candidate into a fresh home at its first command, then following that home's
-#   updates (when the previous release carries FORM; else its update to it refused); and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
+#   fetching a pack; the jk Homebrew installs (the script in the published formula) installing the
+#   candidate into a fresh home at its first command, and running it from then on; and the refusals: a replayed LATEST, a SHA256SUMS changed under its signature, a
 #   tampered archive, a LATEST signed by another key, a tampered pack archive, a first use with the
 #   site unreachable.
 #
@@ -467,18 +466,12 @@ python3 -I - "$S/www/releases/$V/SHA256SUMS" "$S/tap/Formula/jk.rb" "$S/bucket/j
 import json, re, sys
 sums = dict(reversed(l.split()) for l in open(sys.argv[1]))
 rb, js, base, v = open(sys.argv[2]).read(), json.load(open(sys.argv[3])), sys.argv[4], sys.argv[5]
-pairs = re.findall(r'url "([^"]+)"\s+sha256 "([0-9a-f]{64})"', rb)
-assert len(pairs) == 4, pairs
-for url, digest in pairs:
-    name = url.rsplit('/', 1)[1]
-    assert url == f"{base}/{v}/{name}" and sums[name] == digest, (url, digest)
-assert f'version "{v}"' in rb and rb.count(' do\n') + rb.count(' do ') >= 6
-assert js["version"] == v
-for arch, a in js["architecture"].items():
-    name = a["url"].rsplit('/', 1)[1]
-    assert a["url"] == f"{base}/{v}/{name}" and sums[name] == a["hash"], (arch, a)
+pairs = re.findall(r'url "([^"]+)"\s+version "[^"]+"\s+sha256 "([0-9a-f]{64})"', rb)
+assert pairs == [(f"{base}/{v}/install.sh", sums["install.sh"])], pairs
+assert f'version "{v}"' in rb and js["version"] == v
+assert (js["url"], js["hash"]) == (f"{base}/{v}/install.ps1", sums["install.ps1"]), js
 assert js["autoupdate"]["hash"]["url"] == "$baseurl/SHA256SUMS"
-print("tap formula: 4 archives, bucket manifest:", len(js["architecture"]), "archives; every digest the signed SHA256SUMS's")
+print("tap formula: install.sh, bucket manifest: install.ps1; each digest the signed SHA256SUMS's")
 PY
 
 if [ -n "$JAVA_REPO" ]; then
@@ -633,47 +626,19 @@ ok "$P's jk self rollback returned home A to $V"
 ok "jk $V built its project after the rollback"
 fi
 
-step "a package manager's jk: $V's archive in libexec, linked from a prefix; a fresh home installed by its first command, then updated"
-# As Homebrew and Scoop lay it out: the archive unpacked whole (ENTRY at its root), jk linked into
-# a prefix. The home names only the site (a release's own is https://jumpkick.build/releases); the
-# key is the one built into $V.
+step "Homebrew's jk: the script in $V's formula; a fresh home installed by its first command"
 F=$S/homes/f; PM=$S/pm
-mkdir -p "$F" "$S/homes/f-user" "$PM/libexec" "$PM/prefix/bin"
-tar -xzf "$R/$V/jk-$V-linux-amd64.tar.gz" -C "$PM/libexec"
-[ -f "$PM/libexec/ENTRY" ] || fail "$V's archive has no ENTRY at its root"
-ln -s "$PM/libexec/bin/jk" "$PM/prefix/bin/jk"
-printf '[release]\nsite = "%s"\n' "$BASE" >"$F/config.toml"
-jkf() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASE_KEYS= "$PM/prefix/bin/jk" "$@"; }
-[ "$(jkf --version)" = "jk $V" ] || fail "the entry point's --version is not jk $V"
-jkf self status | grep -q "Entry point" || fail "the entry point's self status has no Entry point row"
-[ -e "$F/versions" ] && fail "--version or self status installed something"
-jkf config >/dev/null 2>"$S/work/entry-first.log" || { cat "$S/work/entry-first.log"; fail "the entry point's first command failed"; }
-grep -q "jk $V installed in" "$S/work/entry-first.log" || fail "the first command did not say it installed jk $V: $(cat "$S/work/entry-first.log")"
+mkdir -p "$S/homes/f-user" "$PM/bin"
+cp "$R/$V/install.sh" "$PM/install.sh"
+sed -n '/(bin\/"jk").write <<~SH$/,/^ *SH$/p' "$R/$V/jk.rb" | sed -e '1d;$d' -e 's/^      //' -e "s|#{opt_libexec}|$PM|" >"$PM/bin/jk"
+chmod +x "$PM/bin/jk"
+grep -qF "sh \"$PM/install.sh\"" "$PM/bin/jk" || fail "the formula's script does not run install.sh: $(cat "$PM/bin/jk")"
+jkf() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASES_URL="$BASE" "$PM/bin/jk" "$@"; }
+[ "$(jkf --version 2>"$S/work/brew-first.log")" = "jk $V" ] || { cat "$S/work/brew-first.log"; fail "the first command did not install and run jk $V"; }
+grep -q "installed jk $V" "$S/work/brew-first.log" || fail "the first command did not say it installed jk $V: $(cat "$S/work/brew-first.log")"
 [ "$(JK_HOME=$F HOME=$S/homes/f-user "$F/bin/jk" --version)" = "jk $V" ] || fail "home F does not run jk $V"
-jkf config >/dev/null 2>"$S/work/entry-second.log"
-grep -q "installed in" "$S/work/entry-second.log" && fail "the second command installed again"
-ok "a package manager's jk installed $V into a fresh home at its first command, and runs it there"
-# An update of the home, through the entry point: to $P by name and back to $V ($P's files are
-# signed by the key its tag built in when they are the published ones; $V's by the throwaway key).
-upkeys=$pub${PREV_KEYS:+,$PREV_KEYS}
-jkf_up() { env HOME="$S/homes/f-user" JK_HOME="$F" JK_RELEASE_KEYS="$upkeys" "$PM/prefix/bin/jk" self update "$@"; }
-if ! tar -tzf "$R/$P/jk-$P-linux-amd64.tar.gz" | grep -qx FORM; then
-  # $P's archive has no FORM: $V does not install it, so the home has no other release to follow
-  # until the previous release carries FORM.
-  refused "jk self update $P through the entry point ($P's archive has no FORM)" "archive has no FORM" -- jkf_up "$P"
-  [ -e "$F/versions/$P" ] && fail "the refused update to $P left versions/$P"
-  [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after the refused update"
-  ok "the home stays on $V; following its updates is rehearsed once the previous release carries FORM"
-else
-  jkf_up "$P" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $P through the entry point"; }
-  [ "$(jkf --version)" = "jk $P" ] || fail "the entry point does not run the home's jk $P after its update"
-  if [ "$PREV_RAW" = 0 ]; then
-    jkf_up "$V" >"$S/work/entry-update.log" 2>&1 || { cat "$S/work/entry-update.log"; fail "jk self update $V through the entry point"; }
-    [ "$(jkf --version)" = "jk $V" ] || fail "the entry point does not run the home's jk $V after its update"
-  fi
-  ok "the entry point runs whatever the home's updates make current"
-fi
-jkf daemon stop >/dev/null 2>&1 || true
+[ "$(jkf --version 2>&1)" = "jk $V" ] || fail "the second command says or runs something else"
+ok "Homebrew's jk installed $V into a fresh home at its first command, and runs it there"
 
 step "refusals: replayed LATEST, tampered SHA256SUMS, tampered archive, another key"
 cp -r "$R/latest" "$S/latest-$V"

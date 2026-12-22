@@ -50,10 +50,6 @@ import (
 // Platforms are the release's GOOS/GOARCH pairs.
 var Platforms = notices.Platforms
 
-// EntryText is the content of an archive's ENTRY (release.EntryFile), for a person who finds it.
-const EntryText = "This jk is an entry point: run from here, it runs the jk installed in ~/.jk (JK_HOME to move it),\n" +
-	"installing it there first, and that jk updates itself.\n"
-
 // RootFiles are the repository files every archive carries at its top.
 var RootFiles = []string{"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"}
 
@@ -379,9 +375,6 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		form = o.Form
 	}
 	rootEntries = append(rootEntries, release.Entry{Path: release.FormFile, Data: []byte(strconv.Itoa(form) + "\n"), Mode: 0o644})
-	// ENTRY makes the archive's jk an entry point wherever a package manager unpacks it: it runs the
-	// home's jk, installing one there first (release.IsEntry).
-	rootEntries = append(rootEntries, release.Entry{Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644})
 	type packIn struct {
 		name    string
 		dir     string
@@ -467,7 +460,7 @@ func Build(ctx context.Context, o Options) ([]Artifact, error) {
 		h := sha256.Sum256(data)
 		arts = append(arts, Artifact{Name: name, SHA256: hex.EncodeToString(h[:]), Size: int64(len(data))})
 	}
-	for _, f := range o.Extra {
+	for _, f := range append([]string{filepath.Join(o.Root, InstallSh), filepath.Join(o.Root, InstallPs1)}, o.Extra...) {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err

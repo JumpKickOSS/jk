@@ -514,7 +514,26 @@ func LastCheck(home string, now time.Time) CheckRecord {
 }
 
 // RecordCheck writes the last background check.
-func RecordCheck(o Owned, at time.Time, err error) { o.target().RecordCheck(at, err) }
+func RecordCheck(o Owned, at time.Time, err error) {
+	line := strconv.FormatInt(at.Unix(), 10) + " ok"
+	if err != nil {
+		line = strconv.FormatInt(at.Unix(), 10) + " failed " + strings.Join(strings.Fields(err.Error()), " ")
+	}
+	_ = o.writeLine(lastCheckFile, line)
+}
+
+// writeLine writes versions/name durably in the home o owns (nothing in the zero Owned).
+func (o Owned) writeLine(name, line string) error {
+	if o.IsZero() {
+		return nil
+	}
+	h, err := ownFS(o)
+	if err != nil {
+		return err
+	}
+	defer h.close()
+	return h.writeLine(name, line)
+}
 
 // ChooseTarget is the version a home running running should move to ("" none), from LATEST's
 // version (latest, "" unknown), the index (nil unknown) and the refused versions: the running
@@ -580,8 +599,7 @@ type Updater struct {
 }
 
 // Eligible says why the daemon of version, run from exe, must not update home ("" when it may): a
-// development build, a jk that is not installed in a home (an entry point running as itself, a
-// checkout's), a home named by the environment that is not the one the binary is installed in, a
+// development build, a jk that is not installed in a home (a checkout's), a home named by the environment that is not the one the binary is installed in, a
 // home whose bin, versions or packs lead out of it, no release key to verify against, or not the
 // version the home's installer made current. The home an update belongs to is the binary's (InstalledHome),
 // never the environment's: home must resolve to it.
@@ -730,7 +748,7 @@ func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 		res.Staged = target
 		return res, nil
 	}
-	if err := fetch(ctx, c, c.Home.target(), target); err != nil {
+	if err := fetch(ctx, c, target); err != nil {
 		return res, err
 	}
 	pre := u.PreFlight

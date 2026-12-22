@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,8 +167,8 @@ func site(t *testing.T, priv ed25519.PrivateKey) (string, [][2]string) {
 	dir := t.TempDir()
 	plats := [][2]string{{"linux", "amd64"}, {"windows", "arm64"}}
 	if err := release.Layout(dir, "1.2.3", priv, map[string][]release.Entry{
-		release.ArchiveName("1.2.3", "linux", "amd64"):   {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
-		release.ArchiveName("1.2.3", "windows", "arm64"): {{Path: "bin/jk.exe", Data: []byte("w"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
+		release.ArchiveName("1.2.3", "linux", "amd64"):   {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}},
+		release.ArchiveName("1.2.3", "windows", "arm64"): {{Path: "bin/jk.exe", Data: []byte("w"), Mode: 0o755}},
 	}, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -214,21 +215,11 @@ func TestSignAndVerify(t *testing.T) {
 	if _, err := Verify(ctx, SiteFetcher(dir, nil), "", keys, plats); err == nil || !strings.Contains(err.Error(), "LATEST") {
 		t.Errorf("a tampered LATEST: %v", err)
 	}
-	// A platform archive without ENTRY (its jk would never install into a home) is refused.
-	noEntry := t.TempDir()
-	if err := release.Layout(noEntry, "1.2.3", priv, map[string][]release.Entry{
-		release.ArchiveName("1.2.3", "linux", "amd64"): {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}},
-	}, true, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Verify(ctx, SiteFetcher(noEntry, nil), "1.2.3", keys, [][2]string{{"linux", "amd64"}}); err == nil || !strings.Contains(err.Error(), "no ENTRY") {
-		t.Errorf("an archive without ENTRY: %v", err)
-	}
 	// The other files SHA256SUMS lists (a pack's archive, the plugin SDK's manifest) are no
-	// platform archives: no ENTRY is asked of them.
+	// platform archives.
 	extra := t.TempDir()
 	if err := release.Layout(extra, "1.2.3", priv, map[string][]release.Entry{
-		release.ArchiveName("1.2.3", "linux", "amd64"): {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}, {Path: release.EntryFile, Data: []byte(EntryText), Mode: 0o644}},
+		release.ArchiveName("1.2.3", "linux", "amd64"): {{Path: "bin/jk", Data: []byte("l"), Mode: 0o755}},
 		"jk-pack-java-1.2.3.tar.gz":                    {{Path: "lib/host.jar", Data: []byte("j"), Mode: 0o644}},
 	}, false, time.Now()); err != nil {
 		t.Fatal(err)
@@ -257,24 +248,28 @@ func TestSignAndVerify(t *testing.T) {
 }
 
 func TestManifests(t *testing.T) {
-	sums := Sums{}
-	for _, p := range Platforms {
-		sums[release.ArchiveName("1.2.3", p[0], p[1])] = strings.Repeat(p[1][:1], 64)
-	}
+	sh, ps := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	sums := Sums{InstallSh: sh, InstallPs1: ps}
 	rb, err := Homebrew("https://example.test/releases/", "1.2.3", sums)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`version "1.2.3"`, `url "https://example.test/releases/1.2.3/jk-1.2.3-darwin-arm64.tar.gz"`,
-		`url "https://example.test/releases/1.2.3/jk-1.2.3-linux-amd64.tar.gz"`, "sha256 \"" + strings.Repeat("a", 64) + "\"",
-		`license "Apache-2.0"`, "libexec.install", `bin.install_symlink libexec/"bin/jk" => "` + args.JkxName + `"`, `shell_output("#{bin}/jk --version")`,
-		`ENV["JK_HOME"] = "#{testpath}/.jk"`, "installs jk into ~/.jk", "brew upgrade changes only this entry point", "brew uninstall leaves ~/.jk"} {
+	for _, want := range []string{"url \"https://example.test/releases/1.2.3/install.sh\"\n  version \"1.2.3\"\n  sha256 \"" + sh + "\"\n",
+		`license "Apache-2.0"`, `libexec.install "install.sh"`, `(bin/"jk").write <<~SH`, "      #!/bin/sh\n      # jk, as Homebrew installs it",
+		`sh "#{opt_libexec}/install.sh" </dev/null`, `bin.install_symlink "jk" => "` + args.JkxName + `"`,
+		"brew upgrade changes only the script", "brew uninstall leaves ~/.jk", `ENV["JK_HOME"] = home`} {
 		if !strings.Contains(rb, want) {
 			t.Errorf("formula lacks %q:\n%s", want, rb)
 		}
 	}
-	if strings.Contains(rb, "not jk self update") {
-		t.Errorf("the formula still sends updates to brew:\n%s", rb)
+	if n := strings.Count(rb, "url "); n != 1 {
+		t.Errorf("%d urls, want install.sh's alone", n)
+	}
+	// Homebrew's heredocs read a backslash and #{ }, #$ and #@ as Ruby does: the launcher has none.
+	for _, bad := range []string{`\`, "#{", "#$", "#@"} {
+		if strings.Contains(launcherSh, bad) {
+			t.Errorf("launcher.sh holds %q, which the formula's heredoc would change", bad)
+		}
 	}
 	if ruby, err := exec.LookPath("ruby"); err == nil {
 		f := filepath.Join(t.TempDir(), "jk.rb")
@@ -283,42 +278,43 @@ func TestManifests(t *testing.T) {
 			t.Errorf("ruby -c: %v\n%s", err, out)
 		}
 	}
-	js, err := Scoop("https://example.test/releases", "1.2.3", sums)
+	js, err := Scoop("https://example.test/releases/", "1.2.3", sums)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var m struct {
-		Notes        string
-		Version      string
-		Architecture map[string]struct{ URL, Hash string }
-		Bin          []json.RawMessage
-		Autoupdate   struct {
+		Version, URL, Hash, Notes string
+		Installer, Uninstaller    struct{ Script []string }
+		PostInstall               []string `json:"post_install"`
+		Autoupdate                struct {
+			URL  string
 			Hash struct{ URL string }
 		}
 	}
 	if err := json.Unmarshal([]byte(js), &m); err != nil {
 		t.Fatal(err)
 	}
-	var bin0 string
-	var bin1 []string
-	if len(m.Bin) == 2 {
-		_ = json.Unmarshal(m.Bin[0], &bin0)
-		_ = json.Unmarshal(m.Bin[1], &bin1)
-	}
-	if m.Version != "1.2.3" || m.Architecture["64bit"].URL != "https://example.test/releases/1.2.3/jk-1.2.3-windows-amd64.zip" ||
-		m.Architecture["arm64"].Hash != strings.Repeat("a", 64) ||
-		bin0 != `bin\jk.exe` || len(bin1) != 3 || bin1[0] != `bin\jk.exe` || bin1[1] != args.JkxName || bin1[2] != strings.Join(args.JkxPrefix, " ") ||
-		m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
+	if m.Version != "1.2.3" || m.URL != "https://example.test/releases/1.2.3/install.ps1" || m.Hash != ps ||
+		m.Autoupdate.URL != "https://example.test/releases/$version/install.ps1" || m.Autoupdate.Hash.URL != "$baseurl/SHA256SUMS" {
 		t.Errorf("scoop manifest: %+v\n%s", m, js)
 	}
-	for _, want := range []string{`installs jk into ~\.jk`, "scoop update changes only this entry point", `scoop uninstall leaves ~\.jk`} {
-		if !strings.Contains(m.Notes, want) || strings.Contains(m.Notes, "not jk self update") {
-			t.Errorf("scoop notes lack %q: %s", want, m.Notes)
+	for what, has := range map[string]bool{
+		"the installer run from the package":  strings.Contains(strings.Join(m.Installer.Script, "\n"), `& "$dir\install.ps1"`),
+		"jk shimmed to the home's jk.exe":     slices.Contains(m.PostInstall, `shim "$jkhome\bin\jk.exe" $global 'jk'`),
+		"jkx shimmed as jk tool run":          slices.Contains(m.PostInstall, `shim "$jkhome\bin\jk.exe" $global 'jkx' 'tool run'`),
+		"both shims removed":                  strings.Contains(strings.Join(m.Uninstaller.Script, "\n"), `'jk', 'jkx' | ForEach-Object { rm_shim $_`),
+		"what an uninstall leaves, in a note": strings.Contains(m.Notes, `scoop uninstall leaves ~\.jk`),
+		"no HTML escapes (& stays itself)":    !strings.Contains(js, `\u0026`),
+	} {
+		if !has {
+			t.Errorf("the scoop manifest lacks %s:\n%s", what, js)
 		}
 	}
-	delete(sums, release.ArchiveName("1.2.3", "windows", "arm64"))
-	if _, err := Scoop("x", "1.2.3", sums); err == nil {
-		t.Error("a missing archive made a manifest")
+	if _, err := Homebrew("x", "1.2.3", Sums{InstallPs1: ps}); err == nil {
+		t.Error("no install.sh in SHA256SUMS made a formula")
+	}
+	if _, err := Scoop("x", "1.2.3", Sums{InstallSh: sh}); err == nil {
+		t.Error("no install.ps1 in SHA256SUMS made a manifest")
 	}
 }
 
@@ -458,71 +454,5 @@ func TestBuildPayload(t *testing.T) {
 	spec.Payload = []string{"bin/*"}
 	if _, _, _, err := buildPayload(dir, "demo", spec, files, "1.2.3", epoch, t.TempDir()); err == nil {
 		t.Error("a payload glob that matches nothing")
-	}
-}
-
-// With no ruby or brew here, the formula is checked as Homebrew reads it: one class deriving from
-// Formula, every block closed, every string closed, each platform block holding exactly one url
-// under the release site with its digest, and the methods a formula needs.
-func TestHomebrewFormulaStructure(t *testing.T) {
-	sums := Sums{}
-	for _, p := range Platforms {
-		sums[release.ArchiveName("1.2.3", p[0], p[1])] = strings.Repeat("0", 63) + p[1][:1]
-	}
-	rb, err := Homebrew("https://example.test/releases", "1.2.3", sums)
-	if err != nil {
-		t.Fatal(err)
-	}
-	depth, urls := 0, 0
-	var stack []string
-	for i, line := range strings.Split(rb, "\n") {
-		l := strings.TrimSpace(line)
-		if strings.HasPrefix(l, "#") || l == "" {
-			continue
-		}
-		if strings.Count(l, `"`)%2 != 0 {
-			t.Errorf("line %d: an open string: %s", i+1, l)
-		}
-		switch {
-		case strings.HasPrefix(l, "class "):
-			if l != "class Jk < Formula" {
-				t.Errorf("line %d: %s", i+1, l)
-			}
-			stack = append(stack, "class")
-		case strings.HasSuffix(l, " do") || strings.HasPrefix(l, "def "):
-			stack = append(stack, l)
-		case strings.HasPrefix(l, "<<~EOS"), strings.HasSuffix(l, "<<~EOS"):
-			stack = append(stack, "heredoc")
-		case l == "EOS":
-			if len(stack) == 0 || stack[len(stack)-1] != "heredoc" {
-				t.Errorf("line %d: EOS closes nothing", i+1)
-			} else {
-				stack = stack[:len(stack)-1]
-			}
-		case l == "end":
-			if len(stack) == 0 {
-				t.Fatalf("line %d: end closes nothing", i+1)
-			}
-			stack = stack[:len(stack)-1]
-		case strings.HasPrefix(l, "url "):
-			urls++
-			if !strings.HasPrefix(l, `url "https://example.test/releases/1.2.3/jk-1.2.3-`) {
-				t.Errorf("line %d: %s", i+1, l)
-			}
-		}
-		if len(stack) > depth {
-			depth = len(stack)
-		}
-	}
-	if len(stack) != 0 {
-		t.Errorf("unclosed blocks: %v", stack)
-	}
-	if urls != 4 || depth != 3 {
-		t.Errorf("%d urls (want 4: macOS and Linux, arm and intel), nesting %d", urls, depth)
-	}
-	for _, want := range []string{"def install", "def caveats", "test do", "bin.install_symlink", "jk pack install java", `ENV["JK_HOME"]`} {
-		if !strings.Contains(rb, want) {
-			t.Errorf("the formula has no %q", want)
-		}
 	}
 }

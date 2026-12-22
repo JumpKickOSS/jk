@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests scripts/release/channels.sh on a fixture release: six small archives, SHA256SUMS signed
+# Tests scripts/release/channels.sh on a fixture release: six small archives and the two installers, SHA256SUMS signed
 # with a throwaway key, the release's jk.rb and jk.json from jk-dist manifests (as build.sh makes
 # them). No network. Run by scripts/ci/checks.sh; it runs the same on a workstation.
 #
@@ -25,32 +25,28 @@ export JK_RELEASE_KEYS
 JK_RELEASE_KEYS="$(cat "$work/keys/release.pub")"
 export JK_RELEASES_URL="$BASE"
 
-# The fixture release: real archives, each naming itself, so every digest differs, each with
-# ENTRY at its root (jk-dist verify refuses a platform archive without it). A .tar.gz holds bin/jk
-# and ENTRY; a .zip holds an empty ENTRY, stored, whose comment is its name: no zip tool.
+# The fixture release: real archives, each naming itself, so every digest differs. A .tar.gz holds
+# bin/jk; a .zip holds nothing and its name as its comment: no zip tool.
 rel="$work/site/$V"
 for a in $archives; do
   case "$a" in
     *.tar.gz)
-      mkdir -p "$work/tree/bin" && printf 'fixture %s\n' "$a" >"$work/tree/bin/jk" && : >"$work/tree/ENTRY"
+      mkdir -p "$work/tree/bin" && printf 'fixture %s\n' "$a" >"$work/tree/bin/jk"
       # Through stdout: GNU tar reads "D:..." after -f (the Windows runner's temp) as a remote host.
-      (cd "$work/tree" && tar -czf - bin ENTRY) >"$rel/$a"
+      (cd "$work/tree" && tar -czf - bin) >"$rel/$a"
       ;;
     *.zip)
-      # A local header (30 bytes and the name: version 20, nothing else but the name's length 5),
-      # the central directory's one entry (46 and the name), then the end record: one entry, the
-      # directory 51 bytes long at offset 35, and the comment's length, two bytes little-endian.
+      # The end record alone: no entries, and the comment's length, two bytes little-endian.
       # shellcheck disable=SC2059
       {
-        printf 'PK\003\004\024\000'; printf '\000%.0s' $(seq 20); printf '\005\000\000\000ENTRY'
-        printf 'PK\001\002\024\000\024\000'; printf '\000%.0s' $(seq 20); printf '\005\000'; printf '\000%.0s' $(seq 16); printf 'ENTRY'
-        printf 'PK\005\006\000\000\000\000\001\000\001\000\063\000\000\000\043\000\000\000'
+        printf 'PK\005\006'; printf '\000%.0s' $(seq 16)
         printf "\\$(printf %03o ${#a})\\000"; printf '%s' "$a"
       } >"$rel/$a"
       ;;
   esac
 done
-(cd "$rel" && for a in $archives; do printf '%s  %s\n' "$(sha "$a")" "$a"; done) >"$rel/SHA256SUMS"
+cp install.sh install.ps1 "$rel/"
+(cd "$rel" && for a in $archives install.sh install.ps1; do printf '%s  %s\n' "$(sha "$a")" "$a"; done) >"$rel/SHA256SUMS"
 "$distcmd" manifests -site "$work/site" -version "$V" -base "$BASE" -out "$rel" >/dev/null
 "$distcmd" sign -site "$work/site" -version "$V" -key-file "$work/keys/release.key" >/dev/null
 pristine="$work/pristine"
@@ -78,25 +74,12 @@ js="$work/out/scoop-bucket/jk.json"
 [ "$(find "$work/out" -type f | wc -l | tr -d ' ')" = 2 ] || fail "out/ holds more than the two files: $(find "$work/out" -type f)"
 cmp -s "$rb" "$rel/jk.rb" || fail "jk.rb is not the release's"
 cmp -s "$js" "$rel/jk.json" || fail "jk.json is not the release's"
-for a in $archives; do
-  d="$(sha "$rel/$a")"
-  case "$a" in
-    *windows*) f="$js" pat="\"url\": \"$BASE/$V/$a\",\$" next="\"hash\": \"$d\"" ;;
-    *) f="$rb" pat="url \"$BASE/$V/$a\"\$" next="sha256 \"$d\"" ;;
-  esac
-  grep -A1 -- "$pat" "$f" | tail -1 | grep -qF -- "$next" || fail "$(basename "$f") does not pin $a at $BASE/$V/$a with $d"
-done
+grep -A2 -F "url \"$BASE/$V/install.sh\"" "$rb" | grep -qF "sha256 \"$(sha "$rel/install.sh")\"" || fail "jk.rb does not pin install.sh at $BASE/$V with its digest"
+grep -qF "\"url\": \"$BASE/$V/install.ps1\"" "$js" || fail "jk.json does not name install.ps1 at $BASE/$V"
+grep -qF "\"hash\": \"$(sha "$rel/install.ps1")\"" "$js" || fail "jk.json does not pin install.ps1's digest"
 grep -qx '  version "'"$V"'"' "$rb" || fail "jk.rb does not say version $V"
 grep -qx '  "version": "'"$V"'"' "$js" || fail "jk.json does not say version $V"
-# The jk they install is an entry point: it installs jk into ~/.jk and that one updates itself; the
-# manager's upgrade changes only the entry point, and the formula's test runs in a home of its own.
-grep -qF "This jk installs jk into ~/.jk (JK_HOME to move it) at its first command" "$rb" || fail "jk.rb's caveats do not say the entry point installs jk into ~/.jk"
-grep -qF "brew upgrade changes only this entry point" "$rb" || fail "jk.rb's caveats do not say what brew upgrade changes"
-grep -qF 'ENV["JK_HOME"] = "#{testpath}/.jk"' "$rb" || fail "jk.rb's test does not run in a home of its own"
-grep -qF 'This jk installs jk into ~\\.jk (JK_HOME to move it) at its first command' "$js" || fail "jk.json's notes do not say the entry point installs jk into ~\\.jk"
-grep -qF "scoop update changes only this entry point" "$js" || fail "jk.json's notes do not say what scoop update changes"
-if grep -qF "not jk self update" "$rb" "$js"; then fail "the formula or the manifest still tells a person not to run jk self update"; fi
-echo "ok: flat download: Formula/jk.rb (4 archives) and jk.json (2), the release's bytes, every digest the signed SHA256SUMS's, the entry point's text"
+echo "ok: flat download: Formula/jk.rb (install.sh) and jk.json (install.ps1), the release's bytes, each digest the signed SHA256SUMS's"
 
 # A site directory (VERSION/ under DIR), the release's jk.rb and jk.json absent: written from
 # SHA256SUMS alone, and the same bytes.

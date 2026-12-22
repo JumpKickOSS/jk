@@ -123,7 +123,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: go run ./internal/release/cmd/jk-dist windows-exes -site "$RUNNER_TEMP/site" -version "$VERSION" -out "$RUNNER_TEMP/windows-exes"
       # What the runbook's step 8 checks in the log, checked here for the release and the
-      # rehearsal alike: the six archives, the pack archive, the SDK's file list, SHA256SUMS, the
+      # rehearsal alike: the six archives, the pack archive, the SDK's file list, the installers, SHA256SUMS, the
       # two executables for Authenticode (jk.exe, one per Windows architecture).
       - name: What was built
         shell: bash
@@ -133,7 +133,7 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/site/$VERSION"
           ls -l "$d"
-          for f in SHA256SUMS "jk-pack-java-$VERSION.tar.gz" "jk-repo-$VERSION.sha256" jk.rb jk.json \
+          for f in SHA256SUMS "jk-pack-java-$VERSION.tar.gz" "jk-repo-$VERSION.sha256" jk.rb jk.json install.sh install.ps1 \
             "jk-$VERSION-linux-amd64.tar.gz" "jk-$VERSION-linux-arm64.tar.gz" "jk-$VERSION-darwin-amd64.tar.gz" \
             "jk-$VERSION-darwin-arm64.tar.gz" "jk-$VERSION-windows-amd64.zip" "jk-$VERSION-windows-arm64.zip"; do
             [ -s "$d/$f" ] || { echo "::error::no $f"; exit 1; }

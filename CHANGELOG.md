@@ -8,7 +8,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 Commit the files the first build in each project rewrites (`jk-lock.toml`, `AGENTS.md`,
 `.claude/settings.json`). They are of project form 2, which 0.74.0 does not read: update jk
-wherever the project is built.
+wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once;
+`~/.jk` is kept.
 
 - **jk no longer decides what an agent may do.** That is the agent host's job: its permissions, its
   sandbox. jk runs an agent's call as it runs yours, over the command line, MCP and HTTP. Removed:
@@ -27,6 +28,12 @@ wherever the project is built.
 - **Java: `jk guard` and `jk format --check` failed on files the formatter skipped** ("not
   formatted: skipped"), on the first run after the cache was cleared. A skipped file is clean.
 - **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.
+- **Homebrew and Scoop install a small script in place of a second jk.** The package was a whole
+  copy of jk (60 MB) that only started the one in `~/.jk`; it is now 19 KB. With Homebrew the first
+  `jk`, whatever the command (plain `jk` printed help and installed nothing), installs jk into
+  `~/.jk` with the same installer as `install.sh` and runs it, on CI too. With Scoop, `scoop install`
+  does. jk updates itself there as before.
+- **Two `install.sh` runs at once on one home no longer spoil each other's files.**
 
 ## 0.74.0
 

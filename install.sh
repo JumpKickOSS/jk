@@ -14,6 +14,7 @@
 #   JK_RELEASES_URL  the release site (default https://jumpkick.build/releases)
 #   JK_RELEASE_KEYS  trusted ed25519 public keys, base64, comma separated, beside the ones
 #                    built in below
+#   JK_INSTALL_VIA   the package manager whose jk runs this: nothing is said about PATH then
 #   JK_INSTALL_PLATFORM  <os>/<arch> to unpack another platform's build (darwin/arm64 into a
 #                    folder shared with a Mac, say), made current on that machine by
 #                    <home>/versions/<v>/bin/jk self activate <v>; default this machine's
@@ -189,29 +190,29 @@ main() {
   [ "$(sha256 "$tmp/$name")" = "$want" ] || die "$name does not match SHA256SUMS"
 
   dest="$home/versions/$version"
-  # Writable by its owner alone, whatever the shell's umask: a package manager's jk runs the home's
-  # jk only when no one else can change it.
+  # Writable by its owner alone, whatever the shell's umask.
   umask 022
   mkdir -p "$home/versions" "$home/bin"
-  rm -rf "$dest.part"
-  mkdir -p "$dest.part"
-  tar -xzf "$tmp/$name" -C "$dest.part"
-  [ -x "$dest.part/bin/jk" ] || die "$name holds no bin/jk"
+  # A name of this run's own: two first runs of a package manager's jk may install at once.
+  part="$dest.part-${tmp##*.}"
+  mkdir "$part"
+  tar -xzf "$tmp/$name" -C "$part"
+  [ -x "$part/bin/jk" ] || die "$name holds no bin/jk"
   # What was unpacked, for jk to check before it makes this version current again (a rollback).
-  installed_record "$dest.part" "$name" "$want" >"$dest.part/INSTALLED"
+  installed_record "$part" "$name" "$want" >"$part/INSTALLED"
   # The signed SHA256SUMS beside the record: jk checks the record against it, and it against a
   # release key, before it makes this version current (now or at a rollback).
-  cp "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" "$dest.part/"
+  cp "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" "$part/"
   # One unpacked before from the same archive, its files unchanged, is kept (a daemon of that
   # version reads its packs there); anything else goes aside and the new one in.
-  if [ -f "$dest/INSTALLED" ] && cmp -s "$dest/INSTALLED" "$dest.part/INSTALLED"; then
-    rm -rf "$dest.part"
+  if [ -f "$dest/INSTALLED" ] && cmp -s "$dest/INSTALLED" "$part/INSTALLED"; then
+    rm -rf "$part"
   else
-    if [ -e "$dest" ]; then
-      mv "$dest" "$dest.old-$$"
-    fi
-    mv "$dest.part" "$dest"
-    rm -rf "$dest.old-$$"
+    old="$dest.old-${tmp##*.}"
+    [ ! -e "$dest" ] || mv "$dest" "$old" || [ ! -e "$dest" ] || die "cannot replace $dest"
+    mv "$part" "$dest"
+    # Another run's, placed since the look above, took this one inside it: that one stays.
+    rm -rf "$old" "${dest:?}/${part##*/}"
   fi
   if [ -n "${issued:-}" ] && [ "$issued" -gt "${seen:-0}" ]; then
     printf '%s\n' "$issued" >"$home/versions/latest-issued"
@@ -238,6 +239,8 @@ main() {
     [ "$(sha256 "$tmp/$pa")" = "$pwant" ] || die "$pa does not match SHA256SUMS"
     JK_HOME="$home" "$home/bin/jk" pack install "$p" --from "$tmp/$pa" >&2 || die "jk pack install $p failed"
   done
+  # A package manager's jk is on PATH already, and runs this one.
+  [ -z "${JK_INSTALL_VIA:-}" ] || return 0
   case ":${PATH:-}:" in
     *":$home/bin:"*) ;;
     *) say "add jk to your PATH: export PATH=\"$home/bin:\$PATH\"" ;;

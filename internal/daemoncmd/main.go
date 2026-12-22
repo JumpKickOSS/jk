@@ -19,9 +19,8 @@
 //
 // Language packs other than Go are loaded from <dir>/<pack>/pack.json under --packs (a path
 // list), then $JK_PACKS (a path list: how a development tree's packs reach a daemon a client
-// spawned), then the packs of the release this jk came from (packs/ beside its bin/ directory:
-// how a package manager's entry point running as itself, on CI, with the off switch or offline,
-// reaches its packs), then <home>/packs; a pack found twice is taken from the first.
+// spawned), then the packs of the release this jk came from (packs/ beside its bin/ directory),
+// then <home>/packs; a pack found twice is taken from the first.
 //
 // The daemon runs with a soft memory limit (see memlimit.go): GOMEMLIMIT if set, else
 // --memory-limit, else a sixteenth of the host's memory within 768 MiB..2 GiB.

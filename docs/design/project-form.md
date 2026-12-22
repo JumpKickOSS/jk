@@ -592,7 +592,7 @@ failed runs the release that reads `L` instead:
 
 1. **Who.** The client's check (`cmd/jk/form.go`, `formSelect`), before every command it checks,
    when the record is one this jk does not read as it is and jk is frozen. A jk not installed in
-   its home (`release.Own`: a package manager's, a checkout's, `JK_HOME` naming another) cannot
+   its home (`release.Own`: a checkout's, `JK_HOME` naming another) cannot
    choose: a newer form is error 4 as before, an older lock the job's error 3.
 2. **The index.** The home's kept copy (`<home>/versions/INDEX`, one file holding the index and the
    signature it was served with, written whole, verified against the home's keys at every read:
@@ -742,7 +742,7 @@ Caching a jk home in CI caches its trust: `config.toml`'s `[release]` keys and s
 cache can change all of it, as they could change `bin/jk`. Cache the whole home, `bin` included,
 or none of it; never restore part of a home over another.
 
-**Not covered.** Homebrew and Scoop installs (not in a home: they cannot choose, JK-PF6R9). A
+**Not covered.** A
 group root's member of a form this jk does not read is not chosen for inside the group's run: in
 CI and with the off switch it fails with `… run the command in the member itself (jk -C charlie
 ...), where jk runs the release that reads it`, naming the member as `-C` takes it from where the
@@ -806,7 +806,7 @@ runs the same command line again as the version now current (`cmd/jk/form.go`, `
    form runs instead ("In CI the project chooses the jk"). Offline (`JK_OFFLINE`, `[config]
    offline`), nothing is asked (error 4, with that cause's remedy). Only the home this binary is
    installed in (`release.Own`) and only a jk the background update may replace
-   (`release.Eligible`: not a development build, a package manager's install or a checkout's
+   (`release.Eligible`: not a development build or a checkout's
    binary, with a trusted key, the version the home's installer made current) go on; another is
    error 4 too.
 3. The client asks its daemon (started when none runs) with `daemon/update`; it never stops a

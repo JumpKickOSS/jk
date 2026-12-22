@@ -61,7 +61,7 @@ jobs:
             exit 0
           fi
           # A release is verified by the tag that made it: a tree checks what it builds (an
-          # earlier release has none of a later tree's files, ENTRY among them).
+          # earlier release has none of a later tree's files).
           verify_at() { # VERSION [latest]
             local dir="$RUNNER_TEMP/verify-v$1"
             [ -d "$dir" ] || git worktree add -q --detach "$dir" "v$1"
