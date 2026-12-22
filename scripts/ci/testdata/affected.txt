@@ -3190,3 +3190,7 @@ case the budgets file: no perf
 file e2e/perf-budgets.toml
 file e2e/BENCH.md
 want assemble checks suites longtmp selfhost
+
+case the released jk the pack is built with: every stage
+file packs/java/build-jk.sha256
+want assemble guard checks suites longtmp windows selfhost packtests perf

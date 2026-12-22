@@ -26,10 +26,6 @@
 #   JK_PERF_BUDGETS         the budgets file (default e2e/perf-budgets.toml)
 #   JK_PERF_SCALE           multiplies the walls' budgets (a machine slower than the workstation
 #                           they were set on)
-#   JK_PERF_METRICS         more metrics files, space-separated, judged with the run's own: the
-#                           Java-only jk's figures on the same machine (TestSelfHostJavaOnly); a
-#                           budget with `against` is then judged by its ratio × that figure, not
-#                           its max
 #   JK_GATE_SELFHOST_LOCK   a file the run holds with flock (a machine that runs several gates)
 #
 # No installed jk is ever run: ~/.jk/bin is taken out of PATH, the test gives every jk and jkd a
@@ -134,8 +130,7 @@ fi
 # The budgets, judged whether or not the test passed: a step that ran was measured.
 prc=0
 if [ -s "$run/metrics.jsonl" ]; then
-  # shellcheck disable=SC2086 # one file per word is wanted
-  go run ./e2e/perfgate -measured -budgets "$budgets" "$run/metrics.jsonl" ${JK_PERF_METRICS:-} >"$run/perfgate.txt" 2>&1 || prc=$?
+  go run ./e2e/perfgate -measured -budgets "$budgets" "$run/metrics.jsonl" >"$run/perfgate.txt" 2>&1 || prc=$?
 else
   echo "no metrics were recorded" >"$run/perfgate.txt"
   prc=1

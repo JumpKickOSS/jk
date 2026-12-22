@@ -30,7 +30,7 @@
 #
 # Stages: build = go build ./... ; vet = go vet ./... ; checks = scripts/ci/checks.sh (Git for
 # Windows' bash there) ; short = go test -short ./... ; e2e = go test ./e2e without the Java pack ;
-# assemble = the Java pack built on the host from packs/java/jvm (assemble.sh, the pinned Java jk in
+# assemble = the Java pack built on the host from packs/java/jvm (assemble.sh, the pinned jk in
 # a build home inside the scratch; it replaces the pack sent) ; java = go test ./packs/java/... and
 # the Java e2e tests with the pack and the host's JDK 25+ ; selfhost = TestSelfHostJavaTree, online
 # into the private stores ; bench = the platform bench (e2e TestPortsBench).

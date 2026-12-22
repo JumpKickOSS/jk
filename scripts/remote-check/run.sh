@@ -58,7 +58,7 @@ for s in ${stages//,/ }; do
 	e2e) step e2e go test -count=1 -timeout 40m "${filter[@]}" ./e2e ;;
 	checks) step checks bash scripts/ci/checks.sh ;;
 	assemble)
-		# The pack built here from packs/java/jvm by the pinned Java jk, in a private build home.
+		# The pack built here from packs/java/jvm by the pinned jk, in a private build home.
 		rm -rf packs/java/lib packs/java/plugins packs/java/describe.json
 		JK_PACK_BUILD_HOME="$S/buildhome" JK_PACK_SEED_M2="$S/seed/m2" step assemble sh packs/java/assemble.sh
 		;;

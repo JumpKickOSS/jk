@@ -4,8 +4,8 @@
 #
 #   scripts/ci/java-pack.sh
 #
-# packs/java/assemble.sh builds that tree with the released Java jk that packs/java/jvm/.jk/ci
-# pins (version and SHA-256), which packs/java/build-home.sh downloads into a private build home
+# packs/java/assemble.sh builds that tree with the released jk that packs/java/build-jk.sha256
+# pins, which packs/java/build-home.sh downloads into a private build home
 # (JK_PACK_BUILD_HOME) and verifies; no installed jk is used. JK_PACK_HOST_TREE still names
 # another tree, for a one-off build of other Java.
 set -euo pipefail

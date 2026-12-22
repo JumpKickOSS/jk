@@ -33,9 +33,9 @@
 # e2e/perf-budgets.toml, want a quiet machine, so it runs last and alone, in either tier.
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
-#              Java jk that packs/java/jvm/.jk/ci pins, in the private build home
+#              jk that packs/java/build-jk.sha256 pins, in the private build home
 #   guard      that jk's `jk guard` over packs/java/jvm (house rules, KeyContract tokens, size
-#              caps, formatting), its engine stopped first; under CI=true an unformatted file fails
+#              caps, formatting), its daemon stopped first; under CI=true an unformatted file fails
 #              it, on a workstation the guard formats the file and the stage fails because
 #              packs/java/jvm changed
 #   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck, node)
@@ -93,8 +93,8 @@
 #                            /var/tmp/jk-gate-state)
 #   JK_REMOTE_WINDOWS, JK_REMOTE_WINDOWS_SSH   the Windows machine's ssh destination and more ssh
 #                            options, passed on to remote-windows.sh (windows)
-#   JK_WORKER_BUDGET_MB      passed on to the pinned jk's engine: the memory its workers and test
-#                            JVMs may lease (default: what the host or its cgroup has)
+#   JK_WORKER_MEMORY         passed on to the pinned jk's daemon: a budget per worker pool, e.g.
+#                            junit=6g for the test JVMs (default: what the host's memory allows)
 #
 # No installed jk is ever run: ~/.jk/bin is taken out of PATH and every jk is called by its path
 # in the build home. JK_FORGE_CLI=0 throughout.
@@ -200,25 +200,7 @@ export PATH
 unset JK_HOME JK_STORE_DIR JK_M2_LOCAL
 
 load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || uptime 2>/dev/null || true; }
-stop_engine() { packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true; }
-
-# The build home's engine's memory high-water mark: under systemd the engine runs in a scope of
-# its own with its workers and test JVMs below it. Read before the engine is stopped.
-engine_peak() {
-  local f pid cg
-  for f in "$home"/jkhome/state/engine/*.pid; do
-    [ -f "$f" ] || continue
-    pid=$(tr -dc 0-9 <"$f")
-    [ -n "$pid" ] && [ -r "/proc/$pid/cgroup" ] || continue
-    cg=$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
-    cg=/sys/fs/cgroup${cg%/engine}
-    if [ -r "$cg/memory.peak" ]; then
-      echo "$(($(cat "$cg/memory.peak") / 1048576)) MiB"
-      return
-    fi
-  done
-  echo "unknown"
-}
+stop_daemon() { packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true; }
 
 stage_assemble() { packs/java/assemble.sh; }
 
@@ -227,14 +209,12 @@ stage_guard() {
   benv=$(packs/java/build-home.sh "$home") || return 1
   jkbin=$(printf '%s\n' "$benv" | sed -n 's/^JK_HOME=//p')/bin/jk
   [ -x "$jkbin" ] || { echo "no pinned jk at $jkbin"; return 1; }
-  # A fresh engine: one left from an earlier stage holds memory and its own view of the tree.
-  # build-home.sh --stop returns once it has exited.
-  stop_engine
+  # A fresh daemon: one left from an earlier stage holds memory.
+  stop_daemon
   before=$(git status --porcelain -- packs/java/jvm)
   # shellcheck disable=SC2086 # one VAR=value per word is wanted
   (cd packs/java/jvm && env $benv "$jkbin" guard) || rc=$?
-  echo "guard: engine memory peak $(engine_peak)"
-  stop_engine
+  stop_daemon
   after=$(git status --porcelain -- packs/java/jvm)
   if [ "$before" != "$after" ]; then
     echo "guard: packs/java/jvm changed under the guard (formatting): commit what it wrote"
@@ -253,7 +233,7 @@ stage_starved() { scripts/ci/starved.sh; }
 # The seed's variables, made once before the lanes start: the Go suites copy the fixtures' packages
 # from the build home's store and what the shipped templates resolve (packs/java/test-seed.sh
 # --templates), as on a fresh CI runner: the sandbox's HOME is empty, with no ~/.m2 and no jk
-# store. test-seed.sh builds in the build home, whose engine the guard lane then uses.
+# store. test-seed.sh builds in the build home, whose daemon the guard lane then uses.
 seedenv="$logs/seed.env"
 : >"$seedenv"
 make_seed() {
@@ -399,7 +379,7 @@ for s in "${all[@]}" seed; do rm -f "$logs/$s.status"; done
 lane assemble
 if will_run suites || will_run longtmp || will_run selfhost || will_run perf; then
   run seed make_seed
-  stop_engine
+  stop_daemon
 fi
 lane guard &
 lane checks units &
@@ -408,7 +388,7 @@ lane longtmp &
 lane windows &
 wait
 lane packtests selfhost starved perf
-stop_engine
+stop_daemon
 rm -rf "$cibin" "$gotmp"/sandbox-*-$$
 
 # The tests the sandboxed stages skipped, "<tier> <stage> <package> <test>" (subtests too), from

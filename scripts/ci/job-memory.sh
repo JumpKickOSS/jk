@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints what a CI job used of the runner's memory: the high-water mark of the cgroup the job's
 # processes run in (on a hosted runner, the runner service's: every step and every process a step
-# started, the pinned jk's engine and its test JVMs included), and the runner's memory now.
+# started, the pinned jk's daemon and its test JVMs included), and the runner's memory now.
 # Informational; always exits 0.
 #
 #   scripts/ci/job-memory.sh

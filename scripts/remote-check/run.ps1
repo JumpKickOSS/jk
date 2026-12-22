@@ -80,7 +80,7 @@ foreach ($s in $Stages.Split(",")) {
             $env:PATH = $p0
         }
         "assemble" {
-            # The pack built here from packs/java/jvm by the pinned Java jk, in a private build home.
+            # The pack built here from packs/java/jvm by the pinned jk, in a private build home.
             if (-not $bash) { "assemble: no Git for Windows bash" | Out-File -Append -Encoding ascii $summary; $script:rc = 1; continue }
             foreach ($d in "lib", "bin", "plugins", "describe.json") { if (Test-Path "packs\java\$d") { Remove-Item -Recurse -Force "packs\java\$d" } }
             $env:JK_PACK_BUILD_HOME = "$Scratch\buildhome"; $env:JK_PACK_SEED_M2 = "$Scratch\seed\m2"

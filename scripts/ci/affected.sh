@@ -28,7 +28,7 @@
 #   packs/{node,sql,maven}/**           assemble checks suites longtmp windows selfhost (the unit
 #                                       packages replay from Go's test cache but for those the change
 #                                       reaches; every e2e test, the self-host build through jkd)
-#   e2e/{jktree,jvmtree,perfgate}/**    assemble checks suites longtmp windows selfhost (as below, and
+#   e2e/{jvmtree,perfgate}/**           assemble checks suites longtmp windows selfhost (as below, and
 #                                       their unit tests run on Windows)
 #   e2e/**                              assemble checks suites longtmp selfhost
 #   install.sh, install.ps1             checks suites windows (the installers' tests are e2e)
@@ -118,7 +118,7 @@ while IFS= read -r path; do
   packs/java/*.go) need assemble checks suites longtmp ;;
   packs/java/*.md) need checks ;;
   internal/* | cmd/* | protocol/* | packs/node/* | packs/sql/* | packs/maven/*) need assemble checks suites longtmp windows selfhost ;;
-  e2e/jktree/* | e2e/jvmtree/* | e2e/perfgate/*) need assemble checks suites longtmp windows selfhost ;;
+  e2e/jvmtree/* | e2e/perfgate/*) need assemble checks suites longtmp windows selfhost ;;
   e2e/*) need assemble checks suites longtmp selfhost ;;
   install.sh | install.ps1) need checks suites windows ;;
   scripts/ci/remote-windows.*) need checks windows ;;

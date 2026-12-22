@@ -1,6 +1,6 @@
 # Light and fast on every push and pull request: two jobs on Linux, side by side: the checks
 # (format, vet for all three platforms, race tests in short mode, notices, installers) and the
-# pinned Java jk's guard over the Java tree in packs/java/jvm (house rules, KeyContract tokens, size
+# pinned jk's guard over the Java tree in packs/java/jvm (house rules, KeyContract tokens, size
 # caps, formatting). Everything slower runs once a day and on request, and never blocks a push: the
 # checks on macOS and Windows, the end-to-end suite on all three, the unit tests without -short,
 # the Java pack's Go suites and its own Java suite, the Maven tests on macOS and Windows, the
@@ -9,7 +9,7 @@
 # merge gate's stages, the same ones these jobs run, and with --tier batch the batch of merges'
 # run).
 #
-# The pinned Java jk's private build home (packs/java/build-home.sh: the jk itself, its store with
+# The pinned jk's private build home (packs/java/build-home.sh: the jk itself, its store with
 # every package the tree and the fixtures resolved, its action cache) is kept with actions/cache,
 # keyed on the pin and the tree's lock: a warm home spares Maven Central the downloads and the
 # guard most compiles. The daily java-tests job saves it; the push-time guard saves one only when
@@ -73,7 +73,7 @@ jobs:
         shell: bash
         run: scripts/ci/checks.sh
 
-  # The pinned Java jk's guard over packs/java/jvm (scripts/ci/gate.sh guard): fails on a stale
+  # The pinned jk's guard over packs/java/jvm (scripts/ci/gate.sh guard): fails on a stale
   # KeyContract token, a tripped size cap or a rule's new violation, and, CI being set, on an
   # unformatted file (outside CI the guard formats it). About a minute with a warm build home.
   guard:
@@ -101,11 +101,11 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
-          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
           restore-keys: |
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       - name: Guard
         shell: bash
         env:
@@ -132,7 +132,7 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
           key: ${{ steps.home.outputs.cache-primary-key }}
 
   # The Node seed of macOS and Windows, where no push-time job runs: made on a miss beside the Linux
@@ -239,13 +239,13 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
-          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
           restore-keys: |
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
-      # Built from packs/java/jvm by the released Java jk its .jk/ci pins (version and SHA-256),
-      # downloaded into a private build home: no installed jk.
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
+      # a private build home: no installed jk.
       - name: Assemble the Java pack
         shell: bash
         run: scripts/ci/java-pack.sh
@@ -323,10 +323,9 @@ jobs:
           grep -q -- '--- PASS: TestMavenReactor' "$RUNNER_TEMP/maven.log"
 
   # The pack's own Java suite (scripts/ci/gate.sh packtests: every module of packs/java/jvm built
-  # and tested by the pinned Java jk). On a workstation it peaks near 9 GiB with 24 cores; here the
-  # engine's workers and test JVMs lease from JK_WORKER_BUDGET_MB, which keeps it inside the
-  # runner's 16 GiB with room for the engine and the runner. Then it saves the build home for the
-  # next day's jobs and the push-time guard.
+  # and tested by the pinned jk). JK_WORKER_MEMORY caps its test JVMs and its compilers, which keeps
+  # it inside the runner's 16 GiB. Then it saves the build home for the next day's jobs and the
+  # push-time guard.
   java-tests:
     name: java pack's own suite (ubuntu)
     needs: checks
@@ -354,16 +353,16 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
-          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}-${{ github.run_id }}
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       - name: The pack's Java suite
         shell: bash
         env:
           JK_GATE_LOGS: ${{ runner.temp }}/gate-logs
-          JK_WORKER_BUDGET_MB: "6144"
+          JK_WORKER_MEMORY: junit=4g,javac=2g
           JK_GATE_PACKTESTS_FLAGS: --rerun # every test runs, none replayed from the cached home
         run: scripts/ci/gate.sh packtests
       - name: Memory
@@ -384,7 +383,7 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
           key: ${{ steps.home.outputs.cache-primary-key }}
 
   slow:
@@ -476,11 +475,11 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
-          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
           restore-keys: |
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.
@@ -546,11 +545,11 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
-          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
           restore-keys: |
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.
@@ -585,12 +584,10 @@ jobs:
 
   # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode), its
   # metrics held to e2e/perf-budgets.toml by scripts/ci/selfhost-perf.sh, as on a quiet
-  # workstation. A hosted runner is not the workstation the budgets were set on: the same tree is
-  # built first by the Java-only jk the build home pins (TestSelfHostJavaOnly), and the cold,
-  # ABI-edit and after-idle walls are judged by their budgets' ratios (1.0, 1.0, 0.5) × those figures, printed
-  # beside ours, so the gate compares like with like; the absolute seconds are the workstation's.
-  # JK_PERF_SCALE (a repository variable) scales the other walls, and the variable JK_PERF_RUNNER
-  # names a self-hosted runner label to use instead.
+  # workstation. Before it, the proof that the pack builds itself (packs/java/prove-bootstrap.sh).
+  # The budgets are the workstation's seconds, and a hosted runner is not that workstation:
+  # JK_PERF_SCALE (a repository variable) scales the walls, and the variable JK_PERF_RUNNER names a
+  # self-hosted runner label to use instead.
   # The run names the commits it covers: those since the commit the last daily run whose self-host
   # job passed measured (from the workflow's own run history), so a failure's commits are covered
   # again until a run passes.
@@ -633,29 +630,23 @@ jobs:
             ${{ env.JK_PACK_BUILD_HOME }}
             !${{ env.JK_PACK_BUILD_HOME }}/tmp
             !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/state/engine
-          key: jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
+            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
+          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
           restore-keys: |
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v1-${{ runner.os }}-${{ hashFiles('packs/java/jvm/.jk/ci/ci-bootstrap-version', 'packs/java/jvm/.jk/ci/ci-bootstrap.sha256') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
+            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.
       - name: Seed the tests' stores
         shell: bash
         run: packs/java/test-seed.sh "$JK_PACK_BUILD_HOME" | tee -a "$GITHUB_ENV"
-      # The same steps through the Java-only jk the build home pins, on this runner: the gate holds
-      # jkd's self-host walls to these by their budgets' ratios (e2e/perf-budgets.toml).
-      - name: Self-host build of jk's Java tree by the Java-only jk
+      # The pack rebuilt by the pinned jk running this pack in place of its own: the same bytes.
+      - name: The pack builds itself
         shell: bash
-        env:
-          JK_E2E_SELFHOST_OLD: ${{ env.JK_PACK_BUILD_HOME }}
-          JK_E2E_METRICS: ${{ runner.temp }}/java-only-metrics.jsonl
         run: |
-          mkdir -p "$RUNNER_TEMP/selfhost-old"
-          uptime
-          TMPDIR="$RUNNER_TEMP/selfhost-old" go test -tags bench ./e2e -run 'TestSelfHostJavaOnly$' -timeout 60m -v
-          uptime
+          mkdir -p "$RUNNER_TEMP/stage2"
+          packs/java/prove-bootstrap.sh "$RUNNER_TEMP/stage2"
       # The newest earlier daily run whose self-host job passed, and the commit it measured; none
       # (the first run, or history this checkout does not hold) covers this commit alone.
       - name: The commits since the last passing self-host run
@@ -681,7 +672,6 @@ jobs:
         env:
           JK_E2E_NETWORK: "1"
           JK_SELFHOST_PERF_DIR: ${{ runner.temp }}/selfhost-perf
-          JK_PERF_METRICS: ${{ runner.temp }}/java-only-metrics.jsonl
           JK_PERF_SCALE: ${{ vars.JK_PERF_SCALE || '1' }}
           SINCE: ${{ steps.since.outputs.since }}
         run: |

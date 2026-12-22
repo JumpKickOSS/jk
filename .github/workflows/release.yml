@@ -83,8 +83,8 @@ jobs:
           fi
           [ -n "$v" ] || { echo "::error::no version"; exit 1; }
           echo "version=$v" >>"$GITHUB_OUTPUT"
-      # Built from packs/java/jvm by the released Java jk its .jk/ci pins (version and SHA-256),
-      # downloaded into a private build home: no installed jk.
+      # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
+      # a private build home: no installed jk.
       - name: Assemble the Java pack
         shell: bash
         run: scripts/ci/java-pack.sh
