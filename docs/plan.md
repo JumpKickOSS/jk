@@ -757,6 +757,24 @@ release (`README.md`, `docs/user/README.md`, `docs/user/install.md`) move after 
 the 0.70.2 project's guard and lock files byte for byte through update, `jk lock` and rollback
 (`docs/design/release.md`, "The rehearsal against the real 0.70.2").
 
+**Released: 0.74.0 (2026-12-22).** Tag `v0.74.0` on `2b0ab509`. Full CI green on `18b6dc94` (run
+51028160016), from which the tag differs only in a unit test, the release workflow and its
+documentation; the push's checks green on the tag's commit; `rehearse.sh` passed on it (the published
+0.73.1 updated to it, rolled back, updated again). The self-host performance job failed there on one
+row, a body edit at 0.45 s of 0.4 s, a limit set on the workstation, where it takes 0.19 s
+(JK-9JGZ7). The tag stood first on `18b6dc94`: that release run (51078471243) failed once on a unit
+test's timing, then in the publish job, which did not pass `JK_RELEASE_NEW_INDEX` for the site's
+first release index; it published nothing. The release run 51103976208, the site with its first
+`INDEX`, the plugin SDK and the installers uploaded, the GitHub release marked latest,
+`verify-release` passed (51109295028). From clean homes the installer installed it and a new Java
+project built and tested on the pack fetched at first use on Linux, macOS arm64 and Windows, where
+`jk.exe`'s Authenticode signature is valid; on Linux and macOS a Go module's tests passed with no
+pack fetched. An installed 0.73.1 updated to it and its Java project built, `jk-guards.toml`
+unchanged. The tap and the bucket hold 0.74.0; neither was installed from. jk-examples is on it. To
+know: `jk self update` from 0.73.1 says the agent wiring was not re-applied (run `jk agents` in each
+project), `jk self rollback` to 0.73.1 is refused (0.73.1 left no record of what it installed), and
+0.74.0's installer does not install 0.73.1.
+
 **Released: 0.73.1 (2026-12-17).** Tag `v0.73.1` on `81740164`; full CI green on the commit (run
 50099233849; the macOS checks on their second attempt, the first cancelled with no runner), the
 release workflow's build rehearsed on it (50099239409) and `rehearse.sh` passed on it (the published
