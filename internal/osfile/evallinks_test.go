@@ -21,7 +21,7 @@ var evalSymlinksUses = map[string]struct {
 	why string
 }{
 	"internal/osfile/evallinks_other.go":   {1, "EvalLinks itself where there are no junctions"},
-	"internal/osfile/evallinks_windows.go": {1, "EvalLinks' fallback on a volume with no DOS name; a junction there is an error, never a wrong answer"},
+	"internal/osfile/evallinks_windows.go": {1, "EvalLinks' fallback on a volume with no DOS name; evalByName makes a junction an error, which EvalSymlinks does not when it is the last element"},
 }
 
 func TestEvalSymlinksIsNotUsed(t *testing.T) {

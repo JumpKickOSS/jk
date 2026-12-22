@@ -1,6 +1,7 @@
 package osfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,5 +47,37 @@ func TestWithin(t *testing.T) {
 		if !Within(out, filepath.Join(link, "x")) {
 			t.Error("a path through the link is where the link points")
 		}
+	}
+}
+
+// A path that cannot be resolved is outside: where a file written by it would go is not known.
+func TestWithinFailsClosed(t *testing.T) {
+	base := t.TempDir()
+	ws := filepath.Join(base, "ws")
+	if err := os.Mkdir(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := func(name, target string) {
+		t.Helper()
+		err := MakeJunction(target, filepath.Join(ws, name))
+		if errors.Is(err, errors.ErrUnsupported) {
+			err = os.Symlink(target, filepath.Join(ws, name))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("loop", filepath.Join(ws, "loop"))
+	link("missing", filepath.Join(base, "not-there"))
+	for _, sub := range []string{"loop", "loop/x", "missing", "missing/x"} {
+		if Within(ws, filepath.Join(ws, sub)) {
+			t.Errorf("%s was taken as inside", sub)
+		}
+	}
+	if Within(filepath.Join(ws, "loop"), filepath.Join(ws, "loop", "x")) {
+		t.Error("a root that cannot be resolved holds a path")
+	}
+	if !Within(ws, filepath.Join(ws, "new", "file")) {
+		t.Error("a path yet to be made is outside")
 	}
 }

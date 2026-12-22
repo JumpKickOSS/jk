@@ -17,8 +17,10 @@ const volumeNameDOS = 0
 // taken as inside, and one into a directory the user allows was refused. The system resolves the
 // whole path: p opened (which follows every reparse point on the way), its final path read back.
 // It fails when p does not exist. A volume with no DOS name to give (a drive the mount manager does
-// not know, one with neither a letter nor a folder) has p resolved name by name instead, which
-// fails at a junction; that failure is never os.ErrNotExist, since p was opened.
+// not know, one with neither a letter nor a folder) has p resolved name by name instead
+// (evalByName), which fails at a junction; that failure is never os.ErrNotExist, since p was opened.
+// Its volume GUID path would resolve junctions too, but is a \\?\ path, which the rest of jk takes
+// for another machine's ([RemoteVolume]).
 func EvalLinks(p string) (string, error) {
 	u, err := windows.UTF16PtrFromString(p)
 	if err != nil {
@@ -34,7 +36,7 @@ func EvalLinks(p string) (string, error) {
 	for {
 		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), volumeNameDOS)
 		if err != nil {
-			r, werr := filepath.EvalSymlinks(p)
+			r, werr := evalByName(p)
 			if werr != nil {
 				return "", fmt.Errorf("GetFinalPathNameByHandle %s: %v; %v", p, err, werr)
 			}
@@ -51,4 +53,23 @@ func EvalLinks(p string) (string, error) {
 		}
 		buf = make([]uint16, n)
 	}
+}
+
+// evalByName is p with its symbolic links resolved by filepath.EvalSymlinks, and an error where a
+// junction is on the way. EvalSymlinks itself refuses one only before the last element: a junction
+// that is the last it returns unresolved, with no error. The error is never os.ErrNotExist, as which
+// EvalSymlinks gives a junction on the way: p is there, its caller opened it.
+func evalByName(p string) (string, error) {
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", fmt.Errorf("resolving %s name by name: %v", p, err)
+	}
+	fi, err := os.Lstat(r)
+	if err != nil {
+		return "", err
+	}
+	if isLink(fi) {
+		return "", fmt.Errorf("%s is a link that cannot be resolved on this volume", r)
+	}
+	return r, nil
 }
