@@ -285,6 +285,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   path; a path to another file holding the name is not. 0.73.0 and 0.73.1 have the bug this fixes:
   they renamed the key with the mention beside it, and any path holding a type's name as a
   segment, another file's included.
+- **`jk image` builds a workspace's programs.** Its library members are left out instead of failing
+  the verb with `no main class`, whole or by `-m`; a workspace with no program says so once, naming
+  its members. A Spring Boot image starts: it holds the compiled classes, not the boot jar, whose
+  classes `java -cp` cannot find.
 
 ## 0.73.1
 

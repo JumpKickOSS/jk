@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -484,6 +485,57 @@ base = "`+reg.host()+`/e2e/base:25-jre"
 	r = e.jk(dir, "image", "--registry", reg.host(), "--sigstore")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Sigstore") {
 		t.Errorf("a signed push: want a refusal naming Sigstore, got %s", r)
+	}
+}
+
+// TestJavaImageWorkspace is jk image in a workspace of a program and the library it is built from:
+// the program's image is built, whole or by -m, with the library's jar inside it and no word of
+// the library; a workspace of libraries alone is refused in one line that names them.
+func TestJavaImageWorkspace(t *testing.T) {
+	e := javaEnv(t)
+	reg := newOCIRegistry(t)
+	reg.seedBase(t, "e2e/base", "25-jre")
+	dir := filepath.Join(t.TempDir(), "shop")
+	java := "\n[java]\ngroup = \"com.example\"\nversion = 25\n"
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"core\", \"api\", \"app\"]\n"+java)
+	writeFile(t, filepath.Join(dir, "core/jk.toml"), "name = \"core\"\n")
+	writeFile(t, filepath.Join(dir, "core/src/main/java/core/Core.java"), "package core;\n\npublic final class Core {\n    public static String hi() {\n        return \"hi\";\n    }\n}\n")
+	writeFile(t, filepath.Join(dir, "api/jk.toml"), "name = \"api\"\n")
+	writeFile(t, filepath.Join(dir, "api/src/main/java/api/Api.java"), "package api;\n\npublic interface Api {}\n")
+	writeFile(t, filepath.Join(dir, "app/jk.toml"), `name = "app"
+
+[java.application]
+main = "app.Main"
+
+[java.dependencies]
+core.workspace = true
+
+[java.image]
+base = "`+reg.host()+`/e2e/base:25-jre"
+`)
+	writeFile(t, filepath.Join(dir, "app/src/main/java/app/Main.java"), "package app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(core.Core.hi());\n    }\n}\n")
+
+	for _, sel := range [][]string{nil, {"-m", "app"}} {
+		archive := filepath.Join(t.TempDir(), "app.tar")
+		r := firstJavaBuild(t, e, dir, append([]string{"image", "--tarball", archive}, sel...)...)
+		if r.code != 0 {
+			t.Fatalf("jk image %v: %s", sel, r)
+		}
+		if strings.Contains(r.String(), "main class") {
+			t.Errorf("jk image %v speaks of a library's main class: %s", sel, r)
+		}
+		if _, files := tarEntries(t, archive); !slices.Contains(files, "app/libs/core-1.2.0-SNAPSHOT.jar") {
+			t.Errorf("jk image %v: the library's jar is not in the image: %v", sel, files)
+		}
+	}
+
+	if err := os.RemoveAll(filepath.Join(dir, "app")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"core\", \"api\"]\n"+java)
+	r := e.jk(dir, "image")
+	if r.code == 0 || !strings.Contains(r.String(), "no image to build: none of api, core has a main class") {
+		t.Errorf("a workspace with nothing runnable: %s", r)
 	}
 }
 

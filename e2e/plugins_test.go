@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -307,6 +308,30 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 			t.Errorf("a no-op build ran %s (%s)", k, v)
 		}
 	}
+
+	// The image starts the main class from a class path, where a boot jar shows none of its
+	// classes: it holds the compiled classes and the runtime jars, and no boot jar.
+	reg := newOCIRegistry(t)
+	reg.seedBase(t, "e2e/base", "25-jre")
+	declared, err := os.ReadFile(filepath.Join(dir, "jk.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "jk.toml"), string(declared)+"\n[java.image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
+	archive := filepath.Join(t.TempDir(), "sb.tar")
+	if r = e.jk(dir, "image", "--tarball", archive); r.code != 0 {
+		t.Fatalf("jk image: %s", r)
+	}
+	_, files := tarEntries(t, archive)
+	if !slices.Contains(files, "app/classes/sb/App.class") {
+		t.Errorf("the image has no app/classes/sb/App.class: %v", files)
+	}
+	for _, f := range files {
+		if strings.HasPrefix(f, "app/classpath/") && strings.HasSuffix(f, ".jar") {
+			t.Errorf("the image ships the boot jar on its class path: %s", f)
+		}
+	}
+	write(t, filepath.Join(dir, "jk.toml"), string(declared))
 
 	// No [java.application] main (spring-petclinic declares none): the packager finds the one
 	// compiled main itself, as the Java-only jk does (PlannerPlugin.resolvedMain).

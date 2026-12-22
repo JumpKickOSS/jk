@@ -97,8 +97,11 @@ final class Bundles {
         return b.build().war() != null || b.minified() || "image".equals(verb);
     }
 
-    /** The parts of the planner the bundles read beyond {@link Shipping.Context}. */
-    record Seams(Members members, RepoGroup repos, Path workspaceRoot) {}
+    /**
+     * The parts of the planner the bundles read beyond {@link Shipping.Context}; {@code image}:
+     * the request asks for this member's image ({@link Images#choose}).
+     */
+    record Seams(Members members, RepoGroup repos, Path workspaceRoot, boolean image) {}
 
     /** The bundle actions of {@code c.m()} for {@code verb}. */
     static List<Object> actions(
@@ -110,7 +113,7 @@ final class Bundles {
         if (b.minified()) minified(c, seams, out, diags);
         BuildBlock.War war = b.build().war();
         if (war != null) war(c, seams, war, out);
-        if ("image".equals(verb)) Images.plan(c, seams, J.map(request, "image"), out, diags);
+        if (seams.image()) Images.plan(c, seams, J.map(request, "image"), out, diags);
         return out;
     }
 

@@ -52,7 +52,7 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
 | `jk native` | A native executable with GraalVM `native-image` (the member's JDK if it is a GraalVM, else `GRAALVM_HOME`). Never in a default build. Minutes and gigabytes | `TestJavaNativeImage` (opt-in) |
-| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive | `TestJavaImage` (loopback registry) |
+| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its classes and runtime jars, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
 | `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. `--undo` takes back a release cut here and not pushed | `TestJavaRelease` (throwaway git repositories, a loopback repository, a fake Portal) |
 
 \* off the default MCP list.

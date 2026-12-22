@@ -15,6 +15,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,6 +37,67 @@ final class Images {
 
     /** The pack's word for the image action's output. */
     static final String OUTPUT = "image";
+
+    /** What a request for images plans: the members an image is built of, or why there is none. */
+    record Choice(Set<String> members, @Nullable Map<String, Object> refusal) {}
+
+    /**
+     * The members of plan request {@code p} that {@code jk image} builds an image of: those that are
+     * programs ({@link #ships}). A library beside them (or planned only for a sibling that reads it)
+     * ships inside their images, so it is left out and nothing is said of it. Where none is a
+     * program, {@code --main} makes one of each member asked for; without it a single member is
+     * chosen, for its own refusal, and several are refused in one line naming them.
+     */
+    static Choice choose(Map<String, Object> p, Members members) {
+        Set<String> asked = new TreeSet<>();
+        for (Map<String, Object> in : J.maps(p, "members")) {
+            members.require(
+                    J.str(in, "member", "."),
+                    Path.of(J.str(in, "dir", ".")).toAbsolutePath().normalize());
+            asked.add(J.str(in, "member", "."));
+        }
+        Set<String> programs = new TreeSet<>();
+        for (String id : asked) if (ships(members, id)) programs.add(id);
+        if (!programs.isEmpty()) return new Choice(programs, null);
+        if (asked.size() <= 1 || blank(J.str(J.map(J.map(p, "request"), "image"), "main")) != null)
+            return new Choice(asked, null);
+        // Where another pack's member lies between this pack's, jkd plans them in several calls: a
+        // program planned by another call answers for the libraries of this one.
+        if (!J.strs(p, "later").isEmpty()) return new Choice(Set.of(), null);
+        boolean first = asked.stream()
+                .flatMap(id -> members.closure(id, false).stream())
+                .allMatch(s -> asked.contains(s.id()));
+        if (!first && members.all().keySet().stream().anyMatch(id -> ships(members, id)))
+            return new Choice(Set.of(), null);
+        List<String> names = asked.stream()
+                .map(id -> Objects.requireNonNull(members.get(id)).name())
+                .toList();
+        return new Choice(
+                Set.of(),
+                J.obj(
+                        "severity",
+                        "error",
+                        "code",
+                        "java:image",
+                        "message",
+                        "no image to build: none of " + String.join(", ", names) + " has a main class; set"
+                                + " [java.application] main or [java.image] main in the one to ship, or pass --main"));
+    }
+
+    /**
+     * Whether member {@code id} is a program an image is built of: it has an entry point or an
+     * application's packager, or its own {@code [java.image]} table asks for an image (one without
+     * a main class is refused, never passed over). A workspace root's table is the members' shared
+     * settings, which asks for nothing by itself.
+     */
+    private static boolean ships(Members members, String id) {
+        Members.Member m = members.get(id);
+        if (m == null) return false;
+        JkBuild b = m.build();
+        if (b.application() != null || blank(b.image().main()) != null) return true;
+        if (!id.equals(".") && members.packTable(id, false).get("image") != null) return true;
+        return PluginShapes.appTree(b, m.dir()) != null || PluginShapes.scansMain(b, m.dir());
+    }
 
     static void plan(
             Shipping.Context c, Bundles.Seams seams, Map<String, Object> request, List<Object> out, List<Object> diags)
@@ -73,6 +137,8 @@ final class Images {
         ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
         for (Bundles.Entry e : entries) ins.add(e.input());
         if (tree != null) ins.add(J.obj("role", ROLE_APP_TREE, "action", c.jar(), "output", tree.output()));
+        else if (PluginShapes.layeredImage(b, m.dir()))
+            ins.add(J.obj("role", ROLE_CLASSES, "action", c.compile(), "output", "classes"));
         List<Object> outs = new ArrayList<>();
         BuildLayout layout = BuildLayout.of(m.dir(), b);
         if (archive && tarball == null) {
@@ -144,13 +210,16 @@ final class Images {
                                         Bundles.entrySpecs(entries))))));
     }
 
+    /** The input role of a packager's runnable tree, which the image ships in place of the classpath. */
+    static final String ROLE_APP_TREE = "app-tree";
+
+    /** The input role of the compiled classes, which the image ships in place of a jar no class path can read. */
+    static final String ROLE_CLASSES = "classes";
+
     /**
      * The image's main class (--main, else [java.image] main, else [java.application] main), or
      * null after adding why the Java pack does not build this image to {@code diags}.
      */
-    /** The input role of a packager's runnable tree, which the image ships in place of the classpath. */
-    static final String ROLE_APP_TREE = "app-tree";
-
     private static @Nullable String mainOrRefusal(
             Shipping.Context c, ImageConfig config, Map<String, Object> request, List<Object> diags) {
         Members.Member m = c.m();

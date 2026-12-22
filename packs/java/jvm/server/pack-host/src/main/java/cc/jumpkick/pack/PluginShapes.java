@@ -125,6 +125,28 @@ final class PluginShapes {
         return new AppTree(Plugins.outputName(shape.appDir()), shape.appJar(), QUARKUS_ENTRY);
     }
 
+    /** Whether the member's carried packager makes a program whose main class it finds itself (Spring Boot). */
+    static boolean scansMain(JkBuild b, Path dir) {
+        Plugins.bundled();
+        var found = ActivePlugins.packager(b, dir);
+        if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return false;
+        var shape = found.get().manifest().packaging();
+        return shape != null && shape.mainScan();
+    }
+
+    /**
+     * Whether the member's carried packager writes a jar that is a program and not a class path
+     * entry ({@code [packaging] layered-image}: Spring Boot nests the classes under {@code
+     * BOOT-INF/}), so an image ships the compiled classes in its place.
+     */
+    static boolean layeredImage(JkBuild b, Path dir) {
+        Plugins.bundled();
+        var found = ActivePlugins.packager(b, dir);
+        if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return false;
+        var shape = found.get().manifest().packaging();
+        return shape != null && shape.layeredImage();
+    }
+
     /** The Main-Class of Quarkus's run jar. */
     static final String QUARKUS_ENTRY = "io.quarkus.bootstrap.runner.QuarkusEntryPoint";
 

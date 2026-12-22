@@ -274,6 +274,11 @@ final class Planner {
                 }
             }
         }
+        if ("image".equals(J.str(p, "verb", ""))) {
+            Images.Choice chosen = Images.choose(p, members);
+            picked.images.addAll(chosen.members());
+            if (chosen.refusal() != null) diags.add(chosen.refusal());
+        }
         List<Quality.Planned> guarded = new ArrayList<>();
         for (Map<String, Object> in : J.maps(p, "members")) {
             String id = J.str(in, "member", ".");
@@ -438,8 +443,7 @@ final class Planner {
         actions.addAll(planned);
         guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
-        if (wantHere.jar())
-            actions.addAll(shipping(m, r, runs, planned, J.str(p, "verb", "build"), J.map(p, "request"), diags));
+        if (wantHere.jar()) actions.addAll(shipping(m, r, runs, planned, p, seams.picked(), diags));
     }
 
     /**
@@ -556,6 +560,9 @@ final class Planner {
 
         final Set<String> readListings = new TreeSet<>();
 
+        /** The members {@code jk image} builds an image of ({@link Images#choose}). */
+        final Set<String> images = new TreeSet<>();
+
         /** Directories read with every directory below them (an extra-src root outside the member). */
         final Set<String> readTrees = new TreeSet<>();
 
@@ -622,10 +629,12 @@ final class Planner {
             Resolutions.Resolved r,
             Jdk jdk,
             List<Object> planned,
-            String verb,
-            Map<String, Object> request,
+            Map<String, Object> p,
+            Picked picked,
             List<Object> diags)
             throws IOException {
+        String verb = J.str(p, "verb", "build");
+        Map<String, Object> request = J.map(p, "request");
         String jar = prefix(m) + "java:jar";
         String toolchain = jdk.toolchain();
         for (Object o : planned) {
@@ -667,7 +676,10 @@ final class Planner {
             out.addAll(Bundles.actions(
                     c,
                     new Bundles.Seams(
-                            members, resolutions.repositories(resolutions.effective(m), JkStores.storeCas()), m.dir()),
+                            members,
+                            resolutions.repositories(resolutions.effective(m), JkStores.storeCas()),
+                            m.dir(),
+                            picked.images.contains(m.id())),
                     verb,
                     request,
                     diags));

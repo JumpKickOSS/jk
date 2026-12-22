@@ -151,6 +151,7 @@ final class BundleOps {
             List<Path> tree = x.inputs(Images.ROLE_APP_TREE);
             if (!tree.isEmpty())
                 w.configString("appDir", tree.getFirst().toAbsolutePath().toString());
+            for (Path classes : x.inputs(Images.ROLE_CLASSES)) w.layout(classes, x.cwd(), work);
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
             lines.addAll(w.lines());
             Path specFile = work.resolve("spec.jsonl");
