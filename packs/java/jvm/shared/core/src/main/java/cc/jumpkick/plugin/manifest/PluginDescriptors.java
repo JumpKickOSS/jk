@@ -304,6 +304,7 @@ public final class PluginDescriptors {
                 // Default true: a packager owns the module's artifact unless it says otherwise.
                 !Boolean.FALSE.equals(packaging.getBoolean("main-artifact")),
                 nativeImageSources,
+                Objects.requireNonNullElse(packaging.getString("native-image-step"), ""),
                 appDir,
                 appJar,
                 runSystemProperties(packaging, displayPath),

@@ -157,6 +157,9 @@ final class Shipping {
         // A native image only for `jk native`, for a member with a [java.native] table (or
         // `[java.application] native-image`): it takes minutes and gigabytes, so no other verb plans
         // one, even where jk's `enabled = "always"` put it in every build.
+        String missingStep = ask.nativeImage() && b.nativeMode() != JkBuild.NativeMode.DISABLED
+                ? PluginShapes.nativeImageStep(b, m.dir())
+                : null;
         String ownNative = ask.nativeImage() ? PluginShapes.ownNativeImage(b, m.dir()) : null;
         if (ownNative != null) {
             // A framework that computes its own native-image invocation (Quarkus: its augmentation
@@ -169,6 +172,16 @@ final class Shipping {
                             m.name() + ": not built: the native image of a [" + ownNative + "] application is the"
                                     + " framework's own (its augmentation's native sources), which the Java pack"
                                     + " does not run yet"));
+        } else if (missingStep != null) {
+            // A step that contributes classes is not run yet (Plugins.unsupported), so its output is
+            // never there: an image without it takes minutes to link and cannot start.
+            diags.add(J.obj(
+                    "severity", "error",
+                    "code", "java:unsupported",
+                    "message",
+                            m.name() + ": no native image: it cannot start without the output of the " + missingStep
+                                    + " step, which the Java pack does not run yet; jk image ships the application"
+                                    + " on a JVM"));
         } else if (ask.nativeImage()
                 && b.nativeMode() != JkBuild.NativeMode.DISABLED
                 && !c.mainClass().isEmpty()

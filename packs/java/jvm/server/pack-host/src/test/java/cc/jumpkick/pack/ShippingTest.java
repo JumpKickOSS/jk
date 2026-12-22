@@ -334,9 +334,27 @@ class ShippingTest {
                 .containsExactly(J.obj("role", "jar", "action", "svc:java:jar", "output", "jar"));
     }
 
-    /** The inputs of the native image planned for a member with {@code tables}, by a GraalVM that is only a file. */
-    @SuppressWarnings("unchecked")
-    private static List<Object> nativeInputs(Path dir, String tables) throws Exception {
+    /**
+     * Without the {@code spring-aot} step, which the pack does not run, a Spring Boot image links
+     * for minutes and dies as it starts: it is refused, naming the step, and no image is planned.
+     */
+    @Test
+    void aNativeImageThatCouldNotStartIsRefused(@TempDir Path dir) throws Exception {
+        List<Object> diags = new ArrayList<>();
+        List<Object> out = Shipping.actions(
+                nativeContext(dir, "[java.spring-boot]\nversion = \"4.1.2\"\n"),
+                "native",
+                J.obj("offline", true),
+                diags);
+        assertThat(out).noneMatch(a -> a instanceof Map<?, ?> m && "svc:java:native".equals(m.get("id")));
+        assertThat(diags).singleElement().satisfies(d -> assertThat(d.toString())
+                .contains(
+                        "severity=error",
+                        "svc: no native image: it cannot start without the output of the spring-aot"));
+    }
+
+    /** A native member with {@code tables}, on a GraalVM that is only a file. */
+    private static Shipping.Context nativeContext(Path dir, String tables) throws Exception {
         Path graal = dir.resolve("graal");
         Files.createDirectories(graal.resolve("bin"));
         Files.writeString(graal.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
@@ -369,6 +387,14 @@ class ShippingTest {
                 List.of(),
                 Map.of(),
                 new TreeSet<>());
+        return c;
+    }
+
+    /** The inputs of the native image planned for a member with {@code tables}. */
+    @SuppressWarnings("unchecked")
+    private static List<Object> nativeInputs(Path dir, String tables) throws Exception {
+        Shipping.Context c = nativeContext(dir, tables);
+        Members.Member svc = c.m();
         List<Object> out = new ArrayList<>();
         Shipping.nativeImage(
                 c, "svc:", BuildLayout.of(svc.dir(), svc.build()), J.obj("offline", true), new ArrayList<>(), out);

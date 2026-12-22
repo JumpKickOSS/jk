@@ -139,6 +139,13 @@ public record PluginDescriptor(
              */
             String nativeImageSources,
             /**
+             * The step whose output a native image of the framework cannot start without, or empty:
+             * Spring's {@code spring-aot} writes the bean definitions and the reachability metadata
+             * that stand for what it otherwise finds by reflection. Where that step does not run,
+             * the image links and dies as it starts.
+             */
+            String nativeImageStep,
+            /**
              * A directory beside the main artifact that is the whole runnable application —
              * Quarkus's {@code quarkus-app/}. When set, an image ships this tree and launches
              * {@link #appJar} from it, instead of assembling a classpath from the lock: the

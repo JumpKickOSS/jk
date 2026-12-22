@@ -108,6 +108,19 @@ final class PluginShapes {
     }
 
     /**
+     * The step a native image of the member cannot start without ({@code [packaging]
+     * native-image-step}: Spring's {@code spring-aot}), or null when its framework names none.
+     */
+    static @Nullable String nativeImageStep(JkBuild b, Path dir) {
+        Plugins.bundled();
+        return ActivePlugins.packager(b, dir)
+                .map(a -> a.manifest().packaging())
+                .map(PluginDescriptor.Packaging::nativeImageStep)
+                .filter(step -> !step.isBlank())
+                .orElse(null);
+    }
+
+    /**
      * A carried packager's runnable tree beside the jar ({@code [packaging] app-dir} and {@code
      * app-jar}: Quarkus's {@code quarkus-app/quarkus-run.jar}): the jar action's output that holds
      * it, the jar inside it, and that jar's main class (Quarkus's entry point).

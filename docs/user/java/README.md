@@ -289,8 +289,8 @@ resident memory.
   and does not ship in any release.
 - The member `clients/intellij` of jk's tree (the old jk's own IntelliJ client, a Gradle build)
   does not build.
-- Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus application is refused
-  and there is no dev mode.
+- Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus, Spring Boot or
+  Grails application is refused, and there is no dev mode.
 - Hibernate's enhancement and JavaFX's module path are carried (above); `jk image` and `jk native` of
   a JavaFX application are refused. Grails and IntelliJ Platform plugins are carried (above): no
   Grails dev mode or GSP precompilation; no sandbox IDE, plugin verifier or Marketplace publishing.
