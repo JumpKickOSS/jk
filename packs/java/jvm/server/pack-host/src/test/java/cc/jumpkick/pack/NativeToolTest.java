@@ -8,6 +8,7 @@ import cc.jumpkick.host.GraalLauncher;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -68,6 +69,38 @@ class NativeToolTest {
         assertThat(reads).contains(graal.resolve("release").toRealPath().toString());
         Files.writeString(graal.resolve("release"), "two");
         assertThat(NativeTool.find(jdk(), env, reads).identity()).isNotEqualTo(before);
+    }
+
+    /** A version manager's shim runs what its own settings name that day: it is no answer to key an image on. */
+    @Test
+    void aLauncherInNoGraalvmIsRefusedNamingTheRemedy() throws Exception {
+        for (String shims : List.of("shims", "bin")) {
+            Path shim = Files.createDirectories(dir.resolve("manager").resolve(shims))
+                    .resolve(GraalLauncher.filenames().getFirst());
+            Files.writeString(shim, "#!/bin/sh\n");
+            Path jdk = jdk();
+            assertThatThrownBy(() ->
+                            NativeTool.find(jdk, Map.of("PATH", shim.getParent().toString()), reads))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining(shim.toString())
+                    .hasMessageContaining("set GRAALVM_HOME");
+        }
+    }
+
+    @Test
+    void aGraalvmHomeWithoutALauncherIsSaidWhenPathServes() throws Exception {
+        Path graal = graal("graal", "one");
+        Path wrong = Files.createDirectories(dir.resolve("wrong"));
+        String path = graal.resolve("bin").toString();
+        assertThat(NativeTool.find(jdk(), Map.of("GRAALVM_HOME", wrong.toString(), "PATH", path), reads)
+                        .passedOver())
+                .contains("GRAALVM_HOME=" + wrong + " has no native-image", graal.toRealPath() + ", found on PATH");
+        assertThat(NativeTool.find(jdk(), Map.of("PATH", path), reads).passedOver())
+                .isNull();
+        assertThat(NativeTool.find(graal, Map.of("GRAALVM_HOME", wrong.toString()), reads)
+                        .passedOver())
+                .as("the JDK the member builds with comes first, so the variable is not asked")
+                .isNull();
     }
 
     private Path jdk() throws IOException {

@@ -96,11 +96,12 @@ final class Natives {
             return;
         }
         if (JvmModules.refused(m, "native image", diags)) return;
+        NativeTool.Found tool = tool(c, diags);
+        if (tool == null) return;
         List<Object> added = List.of();
         ActivePlugin framework = ActivePlugins.packager(b, m.dir()).orElse(null);
         String step = framework == null ? null : Plugins.nativeImageStep(framework);
         if (framework != null && step != null) {
-            if (tool(c, diags) == null) return;
             PluginCode code = PluginCode.bundled(framework.manifest().id());
             PluginDeclarations decls = Plugins.describe(framework, b, code);
             TaskDecl decl = decls.step(step);
@@ -117,7 +118,7 @@ final class Natives {
             out.add(planned.action());
             added = planned.classpath();
         }
-        image(c, main, added, request, diags, out);
+        image(c, tool, main, added, request, diags, out);
     }
 
     /**
@@ -144,22 +145,40 @@ final class Natives {
         return "the [" + table + "] plugin does not run yet";
     }
 
-    /** The GraalVM {@code c.m()}'s image is linked with, or null after saying there is none. */
+    /**
+     * The GraalVM {@code c.m()}'s image is linked with, or null after saying there is none that can
+     * read the member's classes: asked before anything compiles.
+     */
     private static NativeTool.@Nullable Found tool(Shipping.Context c, List<Object> diags) {
+        Members.Member m = c.m();
         try {
-            return NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+            NativeTool.Found found = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+            int java = Planner.feature(found.home());
+            if (java != 0 && java < m.release()) {
+                diags.add(error(
+                        m,
+                        "java:native",
+                        "the GraalVM at " + found.home() + " is Java " + java + ", and the code is compiled for Java "
+                                + m.release() + "; set GRAALVM_HOME to a GraalVM of Java " + m.release()
+                                + " or later, or lower [java] version"));
+                return null;
+            }
+            if (found.passedOver() != null) diags.add(said(m, "warning", "java:native", found.passedOver()));
+            return found;
         } catch (IOException none) {
-            diags.add(error(c.m(), "java:native", String.valueOf(none.getMessage())));
+            diags.add(error(m, "java:native", String.valueOf(none.getMessage())));
             return null;
         }
     }
 
     /**
-     * The native image of {@code main}, with GraalVM's reachability metadata for its packages;
+     * The native image {@code tool} links of {@code main} (null: the one main class the worker
+     * finds), with GraalVM's reachability metadata for its packages;
      * {@code added} (a framework step's output) leads its class path.
      */
     static void image(
             Shipping.Context c,
+            NativeTool.Found tool,
             String main,
             List<Object> added,
             Map<String, Object> request,
@@ -168,8 +187,6 @@ final class Natives {
             throws IOException {
         Members.Member m = c.m();
         JkBuild b = m.build();
-        NativeTool.Found tool = tool(c, diags);
-        if (tool == null) return;
         String exe = BuildLayout.of(m.dir(), b).nativeBinary().getFileName().toString();
         List<Object> ins = new ArrayList<>();
         ins.addAll(added);
@@ -264,9 +281,13 @@ final class Natives {
 
     /** An error about {@code m}, located at its manifest. */
     private static Map<String, Object> error(Members.Member m, String code, String message) {
+        return said(m, "error", code, message);
+    }
+
+    private static Map<String, Object> said(Members.Member m, String severity, String code, String message) {
         return J.obj(
                 "severity",
-                "error",
+                severity,
                 "code",
                 code,
                 "message",

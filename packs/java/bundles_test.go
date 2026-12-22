@@ -43,6 +43,7 @@ args = ["--no-fallback"]
 		launcher += ".cmd"
 	}
 	write(t, launcher, "#!/bin/sh\n")
+	write(t, filepath.Join(graal, "release"), "JAVA_VERSION=\"25\"\n")
 	if err := os.Chmod(launcher, 0o755); err != nil {
 		t.Fatal(err)
 	}

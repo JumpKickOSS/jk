@@ -151,13 +151,24 @@ class NativesTest {
                         J.obj("role", "runtime-classpath", "action", "lib:java:jar", "output", "jar"));
 
         List<Object> out = new ArrayList<>();
-        Natives.image(c, "demo.Main", planned.classpath(), J.obj("offline", true), new ArrayList<>(), out);
+        NativeTool.Found tool = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+        Natives.image(c, tool, "demo.Main", planned.classpath(), J.obj("offline", true), new ArrayList<>(), out);
         assertThat(((Map<?, ?>) out.getLast()).get("inputs"))
                 .isEqualTo(List.of(
                         J.obj("role", "added", "action", "svc:java:plugin:spring-aot", "output", "classes"),
                         J.obj("role", "added", "action", "svc:java:plugin:spring-aot", "output", "resources"),
                         J.obj("role", "jar", "action", "svc:java:compile", "output", "classes"),
                         dep));
+    }
+
+    @Test
+    void aGraalvmOlderThanTheCodeIsRefusedNamingBoth() throws Exception {
+        read("plain", MAIN);
+        assertThat(refusal("plain", 21))
+                .contains(
+                        "severity=error",
+                        "plain: the GraalVM at " + dir.resolve("graal").toRealPath()
+                                + " is Java 21, and the code is compiled for Java 25");
     }
 
     /** What a step may do ahead of an image, which no build of the jar takes from a plugin. */
@@ -209,11 +220,15 @@ class NativesTest {
         return (Map<?, ?>) out.getLast();
     }
 
-    /** What {@code id}'s native executable is refused with; nothing is planned for it. */
     private String refusal(String id) throws Exception {
+        return refusal(id, 25);
+    }
+
+    /** What {@code id}'s native executable is refused with on a GraalVM of {@code java}; nothing is planned for it. */
+    private String refusal(String id, int java) throws Exception {
         List<Object> out = new ArrayList<>();
         List<Object> diags = new ArrayList<>();
-        Natives.plan(context(id, List.of()), members, repos(), J.obj("offline", true), diags, out);
+        Natives.plan(context(id, List.of(), java), members, repos(), J.obj("offline", true), diags, out);
         assertThat(out).isEmpty();
         assertThat(diags).hasSize(1);
         return diags.getFirst().toString();
@@ -233,9 +248,14 @@ class NativesTest {
 
     /** {@code id}'s shipping context, on a GraalVM that is only a file. */
     private Shipping.Context context(String id, List<Object> runtimeDeps) throws Exception {
+        return context(id, runtimeDeps, 25);
+    }
+
+    private Shipping.Context context(String id, List<Object> runtimeDeps, int java) throws Exception {
         Path graal = dir.resolve("graal");
         Files.createDirectories(graal.resolve("bin"));
         Files.writeString(graal.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
+        Files.writeString(graal.resolve("release"), "JAVA_VERSION=\"" + java + "\"\n");
         Members.Member m = member(id);
         Lockfile lock = LockfileReader.parse("""
                 version = 1

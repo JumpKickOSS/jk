@@ -404,6 +404,7 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 	e := springBootEnv(t)
 	dir := fixture(t, "javaboot")
 	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "release"), "JAVA_VERSION=\"25\"\n")
 	launcher := filepath.Join(home, "bin", "native-image")
 	writeFile(t, launcher, "#!/bin/sh\nfor a; do [ \"$p\" = -o ] && o=$a; p=$a; done\nprintf '%s\\n' \"$@\" > \"$o\"\n")
 	if err := os.Chmod(launcher, 0o755); err != nil {

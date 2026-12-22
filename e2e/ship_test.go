@@ -502,6 +502,7 @@ func TestJavaNativeFindsGraalVM(t *testing.T) {
 func standInGraalVM(t *testing.T, name string) string {
 	t.Helper()
 	home := filepath.Join(t.TempDir(), name)
+	writeFile(t, filepath.Join(home, "release"), "GRAALVM_VERSION=\""+name+"\"\nJAVA_VERSION=\"25\"\n")
 	launcher := filepath.Join(home, "bin", "native-image")
 	writeFile(t, launcher, "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\necho linked by "+name+" > \"$2\"\n")
 	if err := os.Chmod(launcher, 0o755); err != nil {

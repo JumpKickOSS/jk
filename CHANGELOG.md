@@ -327,7 +327,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   false` leaves a program out. Every other verb still builds no native executable.
 - **`jk native` finds the GraalVM your shell names.** `GRAALVM_HOME` or `PATH` is read from the
   shell that asked, not from the one that started jkd, and another GraalVM links the image again.
-  Without one it stops before compiling and names the two commands that install one.
+  Without one it stops before compiling and names the two commands that install one. It also stops
+  there when the GraalVM is older than the code's Java level, naming both, and when `native-image`
+  is a version manager's shim, since jk could not tell when the GraalVM behind it changed. A
+  `GRAALVM_HOME` without `native-image` is said when the one on `PATH` is used instead.
 - **`jk native` links from a directory with a `#` in its path.** `native-image` read the rest of
   the path as a comment.
 - **`jk image` builds a workspace's programs.** Its library members are left out instead of failing
