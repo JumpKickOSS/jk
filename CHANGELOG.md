@@ -22,6 +22,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   `jk.toml` moved), a job on a CI goes on with what it resolved, leaves the file as it is and
   warns: run `jk lock` and commit it. `jk lock`, `jk update` and `--update-lock` write there as
   everywhere; updates turned off alone (`JK_AUTO_UPDATE=0`) keep no lock from being written.
+  Shipping refuses: `jk publish` (`--dry-run` too), an image push and any build of a release tag on a
+  CI, and `jk publish` or `jk release` in a git checkout anywhere, fail before they run a step while the
+  committed lock is missing or out of date.
 - **`jk agents` at a group root says how to work there.** Where `jk.toml` only lists `[workspaces]`,
   the `AGENTS.md` section named verbs that answer only in a project; it now says to work inside one
   member, which verbs run over every member and which run only in one. Run `jk agents` there again.

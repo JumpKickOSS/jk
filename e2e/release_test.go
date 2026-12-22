@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/packs/java/javatest"
+	"jumpkick.build/jk/protocol"
 )
 
 // releaseGit runs git in dir for the test, with the test's private user home (no global config).
@@ -175,6 +176,20 @@ groups = ["com.corp.none"]
 	}
 	e.stdin = ""
 	jk := filepath.Join(bin, exe("jk"))
+	// The manifest moved since the committed lock: refused before the tag, which would carry the
+	// stale lock, with nothing written; relocked and committed, it releases.
+	r = e.jk(dir, "release", "--minor", "--publish", "local", "-S")
+	if r.code != protocol.ExitConfig || !strings.Contains(r.stdout+r.stderr, "jk-lock.toml is out of date") || !strings.Contains(r.stdout+r.stderr, "run jk lock, commit the file") {
+		t.Errorf("a release from a stale lock: %s", r)
+	}
+	if tags, st := releaseGit(t, e, dir, "tag", "--list"), releaseGit(t, e, dir, "status", "--porcelain"); tags != "" || st != "" {
+		t.Errorf("the refused release left tags %q, changes %q", tags, st)
+	}
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	releaseGit(t, e, dir, "commit", "-q", "-am", "Lock")
+	releaseGit(t, e, dir, "push", "-q")
 	r = e.run(dir, []string{"JK_GPG_PASSPHRASE=" + shipKey}, jk, "release", "--minor", "--publish", "local", "-S")
 	if r.code != 0 {
 		t.Fatalf("jk release --minor --publish local: %s\nrepository %v", r, repo.paths())

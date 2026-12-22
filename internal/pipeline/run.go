@@ -239,8 +239,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	// A release build or a snapshot, one rule for every front (releasetree): the packs read the
 	// verdict from the request, and a publish ships only a release.
+	var v releasetree.Verdict
 	if verb != "lock" {
-		v := releaseVerdict(ctx, w, verb, req.Cut)
+		v = releaseVerdict(ctx, w, verb, req.Cut)
 		req.Release = v.Release
 		if verb == "publish" {
 			if why := v.PublishRefusal(ctx); why != "" {
@@ -412,6 +413,17 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if msg := unmatchedSelection(asked, plan.UnmatchedTests); msg != "" {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
+		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
+	}
+	// A job that ships, or whose build is a release (uninstalling ships nothing), never does so from
+	// a lock its commit does not hold: it stops here, with nothing scheduled and nothing written.
+	ships := shipping(verb, plan)
+	ls.ships = ships || req.Release && verb != "uninstall"
+	ls.committed = v.Checkout != "" && ls.ships && (ships && v.Release || req.Cut)
+	if err := ls.held(plan); err != nil && ls.ships {
+		early.Stop()
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:lock"})
+		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: err.Error()})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
 	wroteLock := p.settleLock(ctx, w.Root, ls, plan, true, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },

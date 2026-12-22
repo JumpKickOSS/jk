@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/protocol"
 )
 
 // jk lock writes every pin jk build demands (JK-XQ25N). The lock's recorded inputs cover the
@@ -251,5 +253,108 @@ func TestJavaCIWritesNoLockByItself(t *testing.T) {
 		if got := read(t, lock); !strings.Contains(got, "jspecify") || got == held {
 			t.Errorf("%s left the lock as it was", c.name)
 		}
+	}
+}
+
+// A job that ships, or whose build is a release, never does so from a lock its commit does not
+// hold (docs/design/project-form.md, "The lock on a CI"). A clean checkout of the release tag
+// whose committed lock is stale, or missing, is refused with nothing scheduled, sent or written:
+// jk publish alone, and jk build then jk publish, on a CI; and off one a lone publish (a dry run
+// too) and a pushing image. The same checkout with a current lock publishes.
+func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
+	e := javaEnv(t)
+	repo := newLoopbackRepo(t)
+	reg := newOCIRegistry(t)
+	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n")
+	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
+	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
+	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	releaseGit(t, e, dir, "init", "-q", "-b", "main")
+	for k, v := range map[string]string{"user.name": "Ada", "user.email": "ada@example.invalid", "commit.gpgsign": "false", "tag.gpgsign": "false"} {
+		releaseGit(t, e, dir, "config", k, v)
+	}
+	tagged := func(msg string) {
+		t.Helper()
+		releaseGit(t, e, dir, "add", "-A")
+		releaseGit(t, e, dir, "commit", "-q", "-m", msg)
+		releaseGit(t, e, dir, "tag", "-f", "v1.2.0")
+	}
+	tagged("Current lock")
+	e.stdin = shipPass
+	if r := e.jk(dir, "repo", "login", "corp", "--url", repo.srv.URL+"/maven", "-s", shipUser); r.code != 0 {
+		t.Fatalf("jk repo login: %s", r)
+	}
+	e.stdin = ""
+
+	onCI := []string{"CI=true"}
+	publish := []string{"-O", "jsonl", "publish", "-S"}
+	with := func(flag string) []string { return append(slices.Clone(publish), flag) }
+	refused := func(name, state string, extra []string, args ...string) {
+		t.Helper()
+		held, _ := os.ReadFile(lock)
+		r := e.runEnv(dir, extra, args...)
+		if r.code != protocol.ExitConfig || !strings.Contains(r.stdout, `"severity":"error"`) ||
+			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and a release or an upload is made only from a committed lock that is current: run jk lock, commit the file") {
+			t.Errorf("%s: want the refusal, got %s", name, r)
+		}
+		if st := stepStatuses(t, r.stdout); len(st) > 0 {
+			t.Errorf("%s: steps ran: %v", name, st)
+		}
+		if got := repo.paths(); len(got) > 0 {
+			t.Errorf("%s: the repository holds %v", name, got)
+		}
+		if got, _ := os.ReadFile(lock); string(got) != string(held) {
+			t.Errorf("%s: the lock was written:\n%s", name, got)
+		}
+		if st := releaseGit(t, e, dir, "status", "--porcelain"); st != "" {
+			t.Errorf("%s: the checkout is dirty: %s", name, st)
+		}
+	}
+	cases := func(state string) {
+		t.Helper()
+		refused("a lone publish on a CI, "+state, state, onCI, publish...)
+		refused("a dry run on a CI, "+state, state, onCI, with("--dry-run")...)
+		refused("a build of the tag on a CI, "+state, state, onCI, "-O", "jsonl", "build", "-S")
+		refused("a publish after it, "+state, state, onCI, publish...)
+		refused("a pushing image on a CI, "+state, state, onCI, "-O", "jsonl", "image", "--registry", reg.host())
+		refused("a lone publish, "+state, state, nil, publish...)
+		refused("a lone dry run, "+state, state, nil, with("--dry-run")...)
+		refused("a lone publish with --update-lock, "+state, state, nil, with("--update-lock")...)
+		refused("a pushing image, "+state, state, nil, "-O", "jsonl", "image", "--registry", reg.host())
+	}
+
+	// Stale: a dependency the committed lock does not hold.
+	current := read(t, manifest)
+	write(t, manifest, strings.Replace(current, "commons-lang3 = \"3.21.0\"", "commons-lang3 = \"3.21.0\"\njspecify = \"1.0.0\"", 1))
+	tagged("Stale lock")
+	cases("out of date")
+	// Off the tag nothing is a release: a CI's build and its local image warn, and a push is refused.
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	if r := e.runEnv(dir, onCI, "--no-ansi", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "jk writes no lock by itself on a CI") {
+		t.Errorf("a snapshot build on a CI: %s", r)
+	}
+	refused("a pushed snapshot image on a CI", "out of date", onCI, "-O", "jsonl", "image", "--registry", reg.host())
+
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	tagged("No lock")
+	cases("missing")
+
+	// As the refusal says: jk lock, commit, tag.
+	if r := e.runEnv(dir, onCI, "lock"); r.code != 0 {
+		t.Fatalf("jk lock on a CI: %s", r)
+	}
+	tagged("Lock")
+	if r := e.runEnv(dir, onCI, "-O", "jsonl", "build", "-S"); r.code != 0 {
+		t.Fatalf("a build of the tag with a current lock: %s", r)
+	}
+	if r := e.runEnv(dir, onCI, with("--dry-run")...); r.code != 0 {
+		t.Fatalf("a dry run with a current lock: %s", r)
+	}
+	if r := e.runEnv(dir, onCI, publish...); r.code != 0 || len(repo.paths()) == 0 {
+		t.Fatalf("a publish with a current lock: %s\nrepository %v", r, repo.paths())
 	}
 }

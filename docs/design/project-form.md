@@ -73,7 +73,8 @@ whatever moved: a pin of a manifest, a pack's own rows (a plugin, a tool), a git
 commit, or no lock at all (`lockState.write`, `errLockHeld`). It goes on with what it resolved, as
 off a CI, and warns once a job (code `core:lock`): `jk-lock.toml is out of date, and jk writes no
 lock by itself on a CI (CI is set): this run went on with what it resolved; run jk lock and commit the
-file` (`is missing` where there is none). It does not fail: a coding agent sets `CI=true` for its
+file` (`is missing` where there is none). A job that ships is the exception (next paragraph). Any
+other does not fail: a coding agent sets `CI=true` for its
 verification build right after it edits `jk.toml`. Nothing later needs the file: the packs are
 handed the sections the job resolved, never the file, and the action keys take what was resolved. The next
 job resolves in lock mode again, from the lock as committed, says the same and takes its results from
@@ -82,6 +83,18 @@ is for. The Go and node packs lock nothing (their pins are in `go.sum` and the p
 lock), so a moved pin of theirs is no warning, and a missing lock that would hold the form alone is
 the info fact it was. `jk sync` and the IDE model name the client's CI variable in their params
 (`ci`), as no job's environment comes with them. `jk toolchain pin` is a command whose purpose is the write.
+
+**Shipping needs a committed lock.** On a CI a job that ships (`jk publish`, its dry run too, and `jk
+image` when it pushes: `shipping`) or whose build is a release (the release tag's clean checkout, `jk
+release`'s own jobs) ends with an error where the lock is missing, out of date or does not parse:
+`jk-lock.toml is out of date, and a release or an upload is made only from a committed lock that is
+current: run jk lock, commit the file and run this again from that commit`. It says so once the plan
+shows it (`lockState.held`), with nothing scheduled, sent or written. Before, the first job's write
+made the checkout dirty and so stopped the publish after it; a lone publish shipped what no commit
+names. Off a CI the same error stops a job that ships a release from a git checkout, and `jk
+release`, before it tags: its own write would come after the tree was judged clean. `--update-lock`
+does not lift that one. Outside git, and for an image pushed from a tree that is no release, the lock
+is written off a CI as by any job. `jk uninstall` ships nothing and is never stopped.
 
 Every lock write goes through `writeLockFile`, which never writes a lower form over a higher one
 (it reads the file's form again just before). The job trusts the parsed lock's form; the text scan

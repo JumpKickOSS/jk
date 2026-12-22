@@ -684,6 +684,60 @@ func TestFormNoticeNamesWhatWasTakenOut(t *testing.T) {
 // git pin) or with no lock at all: it warns once, naming the file and jk lock, and the file stays as
 // it is. jk lock, jk update and --update-lock write there; the updates-off switch alone changes
 // nothing of this, and a lock nothing moved is no warning.
+// What a job may do with a lock that moved (lockState.held): on a CI it writes none, and one that
+// ships or builds a release ends with the error; off a CI one that ships a release from a git
+// checkout ends with it too, asked for a fresh lock or not, while any other writes.
+func TestShippingNeedsACommittedLock(t *testing.T) {
+	moved := &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":2}`)}}
+	same := &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}
+	lock := func() *workspace.Lock {
+		return &workspace.Lock{Inputs: map[string]string{"x": "in"}, Packs: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}
+	}
+	const refused = "a release or an upload is made only from a committed lock that is current: run jk lock, commit the file"
+	for _, c := range []struct {
+		name string
+		ls   lockState
+		plan *pack.Plan
+		want string // "" when the job may write
+	}{
+		{"a CI ships, a stale lock", lockState{lock: lock(), exists: true, ci: "CI", ships: true}, moved, "jk-lock.toml is out of date, and " + refused},
+		{"a CI ships, no lock", lockState{ci: "CI", ships: true}, moved, "jk-lock.toml is missing, and " + refused},
+		{"a CI ships, a lock that does not parse", lockState{exists: true, foreign: errors.New("x"), ci: "CI", ships: true}, moved, "jk-lock.toml does not parse, and " + refused},
+		{"a CI ships, a current lock", lockState{lock: lock(), exists: true, ci: "CI", ships: true}, same, ""},
+		{"a CI builds", lockState{lock: lock(), exists: true, ci: "CI"}, moved, "this run went on with what it resolved"},
+		{"a release, a stale lock", lockState{lock: lock(), exists: true, ships: true, committed: true}, moved, refused},
+		{"a release, a fresh lock asked for", lockState{lock: lock(), exists: true, ships: true, committed: true, asked: true}, moved, refused},
+		{"a release, a current lock", lockState{lock: lock(), exists: true, ships: true, committed: true}, same, ""},
+		{"an upload that is no release of a checkout", lockState{lock: lock(), exists: true, ships: true}, moved, ""},
+		{"jk lock", lockState{lock: lock(), exists: true, ci: "CI", explicit: true}, moved, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.ls.inputs = map[string]string{"x": "in"}
+			err := c.ls.held(c.plan)
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Errorf("held: %v, want %q", err, c.want)
+			}
+			if err != nil {
+				c.ls.file = filepath.Join(t.TempDir(), workspace.LockName)
+				if wrote, werr := c.ls.write(c.plan, false); wrote || werr == nil {
+					t.Errorf("wrote %v, %v", wrote, werr)
+				}
+			}
+		})
+	}
+	push := &pack.Plan{Actions: map[string]*pack.PlannedAction{"i": {Action: protocol.Action{Stage: "publish"}}}}
+	local := &pack.Plan{Actions: map[string]*pack.PlannedAction{"i": {Action: protocol.Action{Stage: "package"}}}}
+	for _, c := range []struct {
+		verb string
+		plan *pack.Plan
+		want bool
+	}{{"publish", local, true}, {"image", push, true}, {"image", local, false}, {"install", push, false}, {"build", local, false}} {
+		if got := shipping(c.verb, c.plan); got != c.want {
+			t.Errorf("shipping(%s) = %v, want %v", c.verb, got, c.want)
+		}
+	}
+}
+
 func TestCIWritesNoLockByItself(t *testing.T) {
 	form := "form = " + strconv.Itoa(release.Form) + "\n"
 	const in = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

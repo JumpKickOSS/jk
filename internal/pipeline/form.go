@@ -106,7 +106,8 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) (Rewired, error) {
 // names every file. A root with no lock and no jk.toml (lockState.wiringAlone) has its wiring's
 // marker for its record: an older wiring there is regenerated alone, on the same notice line, and
 // no lock is made to carry the form. wroteLock says a lock was written that is no form move (a
-// first lock, or moved sections). A lock a CI's job may not write is a warning (errLockHeld). It reports whether the lock was written.
+// first lock, or moved sections). A lock the job may not write is a warning (errLockHeld;
+// a job that ships ended before this). It reports whether the lock was written.
 func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, plan *pack.Plan, move bool, diag func(protocol.Diagnostic), wroteLock func()) bool {
 	alone := move && ls.wiringAlone() && ls.mayWrite()
 	move = move && ls.needsForm() && ls.mayWrite()

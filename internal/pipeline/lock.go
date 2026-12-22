@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -71,6 +72,9 @@ type lockState struct {
 	// (asked: --update-lock), does.
 	ci    string
 	asked bool
+	// ships is a job whose results leave this machine or are a release (shipping), committed one
+	// that ships a release from a git checkout: a lock not as committed stops it (held).
+	ships, committed bool
 }
 
 // newer reports whether the lock is of a form newer than this jk's: nothing reads or writes it.
@@ -296,31 +300,42 @@ func (ls *lockState) brokenWarning() *protocol.Diagnostic {
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
 // or was produced from other inputs, and with stamp the form line of this jk: only settleLock
 // stamps, with the wiring beside it. Without it the lock keeps the form it named. A lock nobody
-// changed is not rewritten. On a CI a job that did not ask for the lock writes none: what would have
-// been written is errLockHeld's.
+// changed is not rewritten. A lock this job may not write (held) is left, and is the error.
 func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 	if ls.newer() {
 		return false, nil
 	}
-	srcs, srcsMoved := ls.sourcePins(plan)
-	if len(plan.Locks) == 0 && !srcsMoved && (!stamp || ls.wiringAlone()) {
-		return false, nil // nothing to lock; where no jk.toml asks for a lock, the form makes none
+	if err := ls.held(plan); err != nil {
+		return false, err
 	}
 	if ls.foreign != nil && !ls.replace {
 		return false, nil // left as it is; the job's warning said so (brokenWarning)
 	}
-	l := ls.lock
-	if ls.foreign != nil {
-		l = nil // replaced whole: nothing of the foreign file is kept
+	l, moved := ls.sections(plan)
+	if len(plan.Locks) == 0 && !moved && (!stamp || ls.wiringAlone()) {
+		return false, nil // nothing to lock; where no jk.toml asks for a lock, the form makes none
 	}
-	if l == nil {
-		l = &workspace.Lock{}
+	if !moved && !stamp && !ls.stale && ls.foreign == nil {
+		return false, nil
 	}
-	changed := stamp || ls.stale
+	if ls.stale && !stamp {
+		return false, fmt.Errorf("%s is at form %d, older than any this jk reads as it is, and is not written here", workspace.LockName, ls.form)
+	}
 	if stamp {
 		l.Form = release.Form
 	}
-	if srcsMoved {
+	return true, writeLockFile(ls.home, ls.file, l)
+}
+
+// sections is the lock as the plan's packs answered it, its form as read, and whether anything in
+// it differs from the lock read (nothing kept of a foreign one, which jk lock replaces whole).
+func (ls *lockState) sections(plan *pack.Plan) (*workspace.Lock, bool) {
+	l := cloneLock(ls.lock)
+	if l == nil || ls.foreign != nil {
+		l = &workspace.Lock{}
+	}
+	changed := false
+	if srcs, moved := ls.sourcePins(plan); moved {
 		l.Sources, changed = srcs, true
 	}
 	for pk, sec := range plan.Locks {
@@ -348,32 +363,63 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 			changed = true
 		}
 	}
-	if !changed && ls.foreign == nil {
-		return false, nil
-	}
-	if ls.stale && !stamp {
-		return false, fmt.Errorf("%s is at form %d, older than any this jk reads as it is, and is not written here", workspace.LockName, ls.form)
-	}
-	if ls.ci != "" && !ls.explicit && !ls.asked {
-		return false, errLockHeld{missing: !ls.exists, ci: ls.ci}
-	}
-	return true, writeLockFile(ls.home, ls.file, l)
+	return l, changed
 }
 
-// errLockHeld is a lock a job would have written off a CI: the job goes on with what it resolved,
-// and its text is the job's warning. Every job says it until the lock is written (jk lock) and
-// committed; nothing it resolved is kept, so each resolves again.
+// held is why this job may not write a lock whose sections moved (errLockHeld), nil when it may or
+// none did: on a CI a job that did not ask for the lock, and anywhere one that ships a release from
+// a git checkout (committed), asked or not, since what it ships would then be in no commit's lock.
+// jk lock is never held.
+func (ls *lockState) held(plan *pack.Plan) error {
+	if ls.explicit || ls.newer() || !ls.committed && (ls.ci == "" || ls.asked) {
+		return nil
+	}
+	e := errLockHeld{state: "is out of date", ci: ls.ci, ships: ls.ships}
+	switch {
+	case ls.foreign != nil:
+		if !ls.ships || len(plan.Locks) == 0 {
+			return nil // the job's warning said so (brokenWarning)
+		}
+		e.state = "does not parse"
+	case !ls.exists:
+		e.state = "is missing"
+	}
+	if _, moved := ls.sections(plan); !moved {
+		return nil
+	}
+	return e
+}
+
+// shipping reports whether the job sends what it builds away from this machine: jk publish (a dry
+// run says what one would do, so it is held to the same), and jk image when it pushes, which its
+// pack plans in the publish stage.
+func shipping(verb string, plan *pack.Plan) bool {
+	if verb != "image" {
+		return publishes(verb)
+	}
+	for _, a := range plan.Actions {
+		if a.Stage == string(sched.StagePublish) {
+			return true
+		}
+	}
+	return false
+}
+
+// errLockHeld is a lock whose sections moved and that its job may not write. A job that ships, or
+// whose build is a release, ends with it, before it schedules anything. Any other goes on with what
+// it resolved, and the text is its warning: every job says it until the lock is written (jk lock)
+// and committed; nothing it resolved is kept, so each resolves again.
 type errLockHeld struct {
-	missing bool
-	ci      string // the CI's variable
+	state string // what the lock is
+	ci    string // the CI's variable
+	ships bool
 }
 
 func (e errLockHeld) Error() string {
-	state := "is out of date"
-	if e.missing {
-		state = "is missing"
+	if e.ships {
+		return fmt.Sprintf("%s %s, and a release or an upload is made only from a committed lock that is current: run jk lock, commit the file and run this again from that commit", workspace.LockName, e.state)
 	}
-	return fmt.Sprintf("%s %s, and jk writes no lock by itself on a CI (%s is set): this run went on with what it resolved; run jk lock and commit the file", workspace.LockName, state, e.ci)
+	return fmt.Sprintf("%s %s, and jk writes no lock by itself on a CI (%s is set): this run went on with what it resolved; run jk lock and commit the file", workspace.LockName, e.state, e.ci)
 }
 
 // writeLockFile is the one writer of a lock file: never a lower form over a higher one, whoever
