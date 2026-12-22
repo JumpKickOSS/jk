@@ -228,7 +228,7 @@ func (f *fakeTB) Skipf(format string, args ...any) {
 func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 
 // SeedLock copies each row of a jk workspace lock from the Maven repository when it is there,
-// else its blob from the store by checksum, and skips naming a row found in neither.
+// else its file from the home's fetched packages by checksum, and skips naming a row found in neither.
 func TestSeedLock(t *testing.T) {
 	u := t.TempDir()
 	t.Setenv("HOME", u)
@@ -238,9 +238,9 @@ func TestSeedLock(t *testing.T) {
 	t.Setenv("JK_M2_LOCAL", "")
 	blob := strings.Repeat("ab", 32)
 	m2 := filepath.Join(u, ".m2", "repository", "org", "example", "lib", "1.0")
-	cas := filepath.Join(u, ".jk", "store", "sha256", "ab", "ab", blob[4:])
+	fetched := filepath.Join("cache", "packages", "ab", blob, "only-fetched-2.0.jar")
 	for p, text := range map[string]string{
-		filepath.Join(m2, "lib-1.0.pom"): "<project/>", filepath.Join(m2, "lib-1.0.jar"): "jar", cas: "blob",
+		filepath.Join(m2, "lib-1.0.pom"): "<project/>", filepath.Join(m2, "lib-1.0.jar"): "jar", filepath.Join(u, ".jk", fetched): "blob",
 	} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -258,7 +258,7 @@ func TestSeedLock(t *testing.T) {
 		return "form = 1\n\n[pack.java.members]\n\"app\" = '''\nversion = 1\n" + row("org.example:lib:jar:", "1.0", strings.Repeat("cd", 32)) +
 			"'''\n\"lib\" = '''\nversion = 1\n" + second + "'''\n"
 	}
-	text := lockOf(row("com.google:only-in-store:jar:", "2.0", blob))
+	text := lockOf(row("com.google:only-fetched:jar:", "2.0", blob))
 	if err := os.WriteFile(lock, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestSeedLock(t *testing.T) {
 	if len(missing) != 0 {
 		t.Errorf("missing %v", missing)
 	}
-	for _, p := range []string{filepath.Join(s.M2, "org", "example", "lib", "1.0", "lib-1.0.jar"), filepath.Join(s.Store, "sha256", "ab", "ab", blob[4:])} {
+	for _, p := range []string{filepath.Join(s.M2, "org", "example", "lib", "1.0", "lib-1.0.jar"), filepath.Join(s.Home, fetched)} {
 		if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 			t.Errorf("%s not copied as a file: %v", p, err)
 		}

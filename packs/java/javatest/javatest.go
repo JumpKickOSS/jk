@@ -462,8 +462,8 @@ func LockRows(lockFile string) ([]LockRow, error) {
 
 // SeedLock makes private stores under dir holding copies of every package a jk workspace lock
 // names: each row's Maven directory from the real Maven repository when it is there, else the
-// row's blob from the real store's content-addressed files (<store>/sha256/aa/bb/<rest>) by its
-// checksum, plus the store's library registry. It returns the rows found in neither form, which
+// row's file from the packages the real home's jk fetched (<home>/cache/packages/aa/<checksum>/),
+// plus the store's library registry. It returns the rows found in neither form, which
 // a build must fetch (an offline one cannot). Nothing is linked.
 func SeedLock(t testing.TB, dir, lockFile string) (Stores, []string) {
 	t.Helper()
@@ -507,9 +507,9 @@ func SeedLock(t testing.TB, dir, lockFile string) (Stores, []string) {
 			}
 			continue
 		}
-		if len(r.SHA256) == 64 && real.Store != "" {
-			rel := filepath.Join("sha256", r.SHA256[:2], r.SHA256[2:4], r.SHA256[4:])
-			if err := copyFile(filepath.Join(real.Store, rel), filepath.Join(s.Store, rel)); err == nil || os.IsExist(err) {
+		if len(r.SHA256) == 64 && real.Home != "" {
+			rel := filepath.Join("cache", "packages", r.SHA256[:2], r.SHA256)
+			if n, err := copyFiles(filepath.Join(real.Home, rel), filepath.Join(s.Home, rel), func(string) bool { return true }); err == nil && n > 0 {
 				continue
 			}
 		}
