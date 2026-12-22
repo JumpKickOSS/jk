@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 )
 
-// An editor and jkd may name one file by two paths where a symbolic link is on the way (macOS's
-// /var/tmp is /private/var/tmp): inverseSources finds the target either way round.
+// An editor and jkd may name one file by two paths where a link is on the way (macOS's
+// /var/tmp is /private/var/tmp, a junction on Windows): inverseSources finds the target either way round.
 func TestInverseSourcesThroughALink(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "real")
@@ -21,9 +23,7 @@ func TestInverseSourcesThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Skip(err)
-	}
+	osfiletest.DirLink(t, real, link)
 	cases := []struct{ name, root, file string }{
 		{"same names", filepath.Join(real, "svc", "src"), filepath.Join(real, "svc", "src", "B.java")},
 		{"the editor names the link", filepath.Join(real, "svc", "src"), filepath.Join(link, "svc", "src", "B.java")},

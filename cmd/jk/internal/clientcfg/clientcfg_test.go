@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 )
 
 func write(t *testing.T, path, body string) {
@@ -144,5 +147,20 @@ func TestParse(t *testing.T) {
 		if got, ok := ParseNotify(tc.in); got != tc.want || ok != tc.ok {
 			t.Errorf("ParseNotify(%q) = %v %v", tc.in, got, ok)
 		}
+	}
+}
+
+// A ceiling spelled through a link (a junction on Windows) stops a search from the real path.
+func TestFindProjectCeilingThroughALink(t *testing.T) {
+	real := osfile.RealPath(t.TempDir())
+	write(t, filepath.Join(real, Manifest), "")
+	start := filepath.Join(real, "ws")
+	if err := os.Mkdir(start, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	osfiletest.DirLink(t, real, link)
+	if got := FindProject(start, link); got != "" {
+		t.Errorf("found %s above the ceiling", got)
 	}
 }

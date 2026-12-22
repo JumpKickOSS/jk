@@ -23,6 +23,8 @@ import (
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // The files.
@@ -260,7 +262,7 @@ func ceilingSet(raw string) map[string]bool {
 			continue
 		}
 		out[filepath.Clean(e)] = true
-		if real, err := filepath.EvalSymlinks(e); err == nil {
+		if real, err := osfile.EvalLinks(e); err == nil {
 			out[real] = true
 		}
 	}

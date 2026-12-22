@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/gitsrc"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -98,6 +99,18 @@ func TestSourceFetch(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a cache reached through a link", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "link")
+		osfiletest.DirLink(t, t.TempDir(), link)
+		f := &sourceFetch{note: func(string) {}}
+		got, err := f.fetch(context.Background(), &gitsrc.Store{Dir: filepath.Join(link, "git")}, []protocol.Include{in})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(got[0].Dir, "jk.toml")); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // fileURL is the file:// URL of an absolute directory (file:///C:/... on Windows).

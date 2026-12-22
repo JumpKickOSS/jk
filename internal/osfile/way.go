@@ -93,7 +93,7 @@ func KernelPath(p string) string {
 		switch seg {
 		case "", ".":
 		case "..":
-			if r, err := filepath.EvalSymlinks(cur); err == nil {
+			if r, err := EvalLinks(cur); err == nil {
 				cur = r
 			}
 			cur = filepath.Dir(cur)

@@ -80,6 +80,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
 - **`signature` threads the callers nothing in the workspace calls by default.** With `propagate`
   they take the new parameter, named up front in the answer as what code outside must now pass;
   `uncalled=false` keeps them, and a change reaching them is no longer refused to ask.
+- **On Windows, paths through a directory junction resolve everywhere.** With jk's `cache`
+  directory a junction to another drive, a git dependency with a `path` failed as "no such
+  directory"; a `CLAUDE.md` linked through a junction was left unwired; and a Maven or Gradle on
+  `PATH` or a ceiling directory behind one was not known by its real path.
 - **A Homebrew or Scoop jk installs jk into `~/.jk` and runs it there.** Its first command installs
   the latest release the way the installers do (site and keys from the binary and `~/.jk/config.toml`
   only, never older than itself), and that jk updates itself; `brew upgrade` and `scoop update`

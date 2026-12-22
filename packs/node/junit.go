@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/packsdk/junit"
 	"jumpkick.build/jk/protocol"
 )
@@ -79,6 +80,6 @@ func fileRun(c junit.Case, dir string) bool {
 	if filepath.Join(dir, filepath.FromSlash(c.Name)) == file {
 		return true
 	}
-	real, err := filepath.EvalSymlinks(dir) // the runner's working directory is the real one
+	real, err := osfile.EvalLinks(dir) // the runner's working directory is the real one
 	return err == nil && filepath.Join(real, filepath.FromSlash(c.Name)) == file
 }

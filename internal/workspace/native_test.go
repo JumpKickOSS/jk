@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 )
 
 // nativeClaims are testClaims with a Go pack that also knows go.work (role workspace).
@@ -180,9 +182,7 @@ func TestOutputDirThroughLink(t *testing.T) {
 	top, home := t.TempDir(), t.TempDir()
 	writeTree(t, top, map[string]string{"native/go.mod": "module x\n"})
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(filepath.Join(top, "native"), link); err != nil {
-		t.Skip("no symlinks here:", err)
-	}
+	osfiletest.DirLink(t, filepath.Join(top, "native"), link)
 	if a, b := OutputDir(home, filepath.Join(top, "native")), OutputDir(home, link); a != b {
 		t.Errorf("through a link %s, by its path %s", b, a)
 	}

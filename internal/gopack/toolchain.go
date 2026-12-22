@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -287,7 +288,7 @@ func FindInstalls(env func(string) string) []protocol.Install {
 		if h == "" {
 			return
 		}
-		if r, err := filepath.EvalSymlinks(h); err == nil {
+		if r, err := osfile.EvalLinks(h); err == nil {
 			h = r
 		}
 		if seen[h] {
@@ -303,7 +304,7 @@ func FindInstalls(env func(string) string) []protocol.Install {
 	}
 	for _, exe := range rules.OnPath {
 		if p, err := exec.LookPath(exe); err == nil {
-			if r, err := filepath.EvalSymlinks(p); err == nil {
+			if r, err := osfile.EvalLinks(p); err == nil {
 				p = r
 			}
 			add(filepath.Dir(filepath.Dir(p)))

@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Verdict is how an admission wait ended.
@@ -371,7 +373,7 @@ func canonicalDir(dir string) string {
 	if err != nil {
 		return ""
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
+	if real, err := osfile.EvalLinks(abs); err == nil {
 		return real
 	}
 	return abs

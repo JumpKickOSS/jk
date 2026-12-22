@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 )
 
 func TestOpen(t *testing.T) {
@@ -105,6 +108,16 @@ func TestCeilings(t *testing.T) {
 	got := Ceilings(" " + string(filepath.ListSeparator) + "rel" + string(filepath.ListSeparator) + abs)
 	if len(got) == 0 || got[0] != abs {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// A ceiling spelled through a link (a junction on Windows) counts by its real path too.
+func TestCeilingsThroughALink(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	osfiletest.DirLink(t, real, link)
+	if got, want := Ceilings(link), []string{link, osfile.RealPath(real)}; !slices.Equal(got, want) {
+		t.Errorf("ceilings %q, want %q", got, want)
 	}
 }
 

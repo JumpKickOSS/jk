@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // ReadRefresh is how old a record's mtime may grow before a hit refreshes it: the window a
@@ -482,7 +483,7 @@ type StoreOptions struct {
 // in the CAS, then the record, then the task pointer. An action that produced no file is refused
 // with ErrNoOutputs. Symbolic links are not outputs.
 func (c *Cache) StoreTree(ctx context.Context, spec Spec, outDir string, opt StoreOptions) (*Record, error) {
-	if real, err := filepath.EvalSymlinks(outDir); err == nil {
+	if real, err := osfile.EvalLinks(outDir); err == nil {
 		outDir = real // a linked output directory is walked as the tree it names
 	}
 	var files []string
@@ -1092,7 +1093,7 @@ func (c *Cache) layDown(d cas.Digest, target string, exec bool) error {
 // empty, in one walk. A writer's staging file younger than the sweep grace is spared: a stamp
 // another step is writing this moment keeps its temp until its rename.
 func (c *Cache) pruneUnowned(dir string, keep func(rel string) bool) error {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
+	if real, err := osfile.EvalLinks(dir); err == nil {
 		dir = real
 	}
 	var dirs []string

@@ -30,7 +30,7 @@ func Ceilings(value string) []string {
 		if !slices.Contains(out, c) {
 			out = append(out, c)
 		}
-		if real, err := filepath.EvalSymlinks(c); err == nil && !slices.Contains(out, real) {
+		if real, err := osfile.EvalLinks(c); err == nil && !slices.Contains(out, real) {
 			out = append(out, real)
 		}
 	}
@@ -336,7 +336,7 @@ func OutputDir(home, root string) string {
 // ignore case, folded to lower case.
 func outputKey(root string) string {
 	key := filepath.Clean(root)
-	if r, err := filepath.EvalSymlinks(key); err == nil {
+	if r, err := osfile.EvalLinks(key); err == nil {
 		key = r
 	}
 	if runtime.GOOS == "windows" {

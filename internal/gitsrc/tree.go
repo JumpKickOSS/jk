@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // entry is one entry of a commit's tree, as git ls-tree -r lists it.
@@ -480,13 +481,13 @@ func verifyLinks(root string, links []string) error {
 	if !linksAreLinks {
 		return nil
 	}
-	real, err := filepath.EvalSymlinks(root)
+	real, err := osfile.EvalLinks(root)
 	if err != nil {
 		return err
 	}
 	for _, p := range links {
 		at := filepath.Join(root, filepath.FromSlash(p))
-		got, err := filepath.EvalSymlinks(at)
+		got, err := osfile.EvalLinks(at)
 		if err != nil {
 			target, _ := os.Readlink(at)
 			if slices.Contains(strings.Split(filepath.ToSlash(target), "/"), "..") {

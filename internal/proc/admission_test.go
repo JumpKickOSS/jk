@@ -2,10 +2,13 @@ package proc
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 )
 
 type fakeHeap struct {
@@ -194,7 +197,9 @@ func TestAQueuedJobIsCancelledByIDByDirOrByItsContext(t *testing.T) {
 	if v := verdict(t, byID); v != AdmitCancelled {
 		t.Fatal(v)
 	}
-	if n := a.CancelDir(dir + "/."); n != 1 {
+	link := filepath.Join(t.TempDir(), "link")
+	osfiletest.DirLink(t, dir, link)
+	if n := a.CancelDir(link + "/."); n != 1 { // the job's directory by another path
 		t.Fatalf("cancelled %d by dir", n)
 	}
 	if v := verdict(t, byDir); v != AdmitCancelled {

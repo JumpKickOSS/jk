@@ -32,6 +32,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -225,11 +226,11 @@ func (ld Loader) respelled() Loader {
 	if ld.Root == "" || inside(ld.Root, ld.Dir) {
 		return ld
 	}
-	root, err := filepath.EvalSymlinks(ld.Root)
+	root, err := osfile.EvalLinks(ld.Root)
 	if err != nil {
 		return ld
 	}
-	dir, err := filepath.EvalSymlinks(ld.Dir)
+	dir, err := osfile.EvalLinks(ld.Dir)
 	if err != nil || !inside(root, dir) {
 		return ld
 	}

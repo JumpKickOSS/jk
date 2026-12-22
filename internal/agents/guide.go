@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -473,7 +474,7 @@ func resolve(path string) (target string, linked bool, err error) {
 	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		return path, false, nil
 	}
-	target, err = filepath.EvalSymlinks(path)
+	target, err = osfile.EvalLinks(path)
 	if err != nil {
 		return "", true, fmt.Errorf("it is a symlink to a missing file")
 	}

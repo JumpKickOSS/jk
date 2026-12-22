@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -127,7 +128,7 @@ func (s Spec) Homes(env map[string]string, plat protocol.Platform) []string {
 		if !IsFile(p) {
 			continue
 		}
-		if r, err := filepath.EvalSymlinks(p); err == nil {
+		if r, err := osfile.EvalLinks(p); err == nil {
 			p = r
 		}
 		add(filepath.Dir(filepath.Dir(p)))

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
 	"jumpkick.build/jk/protocol/validate"
@@ -314,6 +316,44 @@ func goEnvValues(t *testing.T, goBin string, keys ...string) []string {
 		t.Fatalf("go env printed %q", out)
 	}
 	return f
+}
+
+// An install named through a link and by its own path is one install, by its real path (the hosted
+// Windows runners' tool cache reaches each version through a junction).
+func TestFindInstallsThroughALink(t *testing.T) {
+	real := filepath.Join(osfile.RealPath(t.TempDir()), "go")
+	exe := "go"
+	if runtime.GOOS == "windows" {
+		exe = "go.exe"
+	}
+	for f, text := range map[string]string{
+		"VERSION":    "go1.27.3\n",
+		"bin/" + exe: "",
+		"pkg/tool/" + runtime.GOOS + "_" + runtime.GOARCH + "/x": "",
+	} {
+		p := filepath.Join(real, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	osfiletest.DirLink(t, real, link)
+	t.Setenv("PATH", filepath.Join(real, "bin"))
+	home := t.TempDir()
+	var got []string
+	for _, in := range FindInstalls(func(k string) string {
+		return map[string]string{"HOME": home, "GOROOT": link}[k]
+	}) {
+		if osfile.RealPath(in.Home) == real {
+			got = append(got, in.Home)
+		}
+	}
+	if len(got) != 1 || got[0] != real {
+		t.Errorf("found %q, want %q once", got, real)
+	}
 }
 
 // The real toolchain on this machine is found and identified like `go env` says.

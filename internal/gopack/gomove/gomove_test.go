@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -439,8 +440,8 @@ func (i *Inventory) All() []catalog.SKU {
 	}
 }
 
-// TestMoveThroughALink moves in a module reached through a symbolic link (macOS's temporary
-// directories are such a link, /var to /private/var): the go command resolves the link when its
+// TestMoveThroughALink moves in a module reached through a link (macOS's temporary
+// directories are such a link, /var to /private/var; a junction on Windows): the go command resolves the link when its
 // working directory is not spelled as PWD says, and the answer must still be in the caller's
 // paths, relative to the root it was given.
 func TestMoveThroughALink(t *testing.T) {
@@ -459,9 +460,7 @@ func TestMoveThroughALink(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			real := t.TempDir()
 			link := filepath.Join(t.TempDir(), "link")
-			if err := os.Symlink(real, link); err != nil {
-				t.Skipf("no symbolic links here: %v", err)
-			}
+			osfiletest.DirLink(t, real, link)
 			writeTree(t, real, with(shop, map[string]string{"inventory/fmt.go": "package inventory\n\n// Label is a label.\nfunc Label() string { return \"inv\" }\n"}))
 			spell := func(viaLink bool) string {
 				if viaLink {

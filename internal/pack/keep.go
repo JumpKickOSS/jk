@@ -20,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -67,7 +68,7 @@ var daemonBuild = sync.OnceValue(func() string {
 	if err != nil {
 		return ""
 	}
-	if r, err := filepath.EvalSymlinks(exe); err == nil {
+	if r, err := osfile.EvalLinks(exe); err == nil {
 		exe = r
 	}
 	st, _, err := fstamp.Stat(exe)

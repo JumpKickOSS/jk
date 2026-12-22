@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
+	"jumpkick.build/jk/packsdk/junit"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -392,6 +395,23 @@ func TestSelector(t *testing.T) {
 				t.Errorf("selector %+v, want %+v", *got, *c.want)
 			}
 		})
+	}
+}
+
+// A runner names a file, and node --test a file in which no test ran, by its real path, whatever
+// path the member was reached by (a link; a junction on Windows).
+func TestRunnersNameFilesByTheRealPath(t *testing.T) {
+	real := osfile.RealPath(t.TempDir())
+	write(t, real, map[string]string{"test/a.test.ts": ""})
+	link := filepath.Join(t.TempDir(), "link")
+	osfiletest.DirLink(t, real, link)
+	file := filepath.Join(real, "test", "a.test.ts")
+	m := &member{dir: link}
+	if got, want := *m.selector("", runnerNode, file, "adds"), (protocol.TestSelector{Container: "test/a.test.ts", Case: "adds"}); got != want {
+		t.Errorf("selector %+v, want %+v", got, want)
+	}
+	if !fileRun(junit.Case{Name: "test/a.test.ts", File: file}, link) {
+		t.Error("a file's own entry was taken for a test case")
 	}
 }
 

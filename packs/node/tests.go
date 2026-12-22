@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
@@ -339,7 +340,7 @@ func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector 
 		abs = filepath.Join(m.dir, abs)
 	} else if !within(abs, m.dir) {
 		// A runner may name the file by its real path (macOS's /private/var for /var).
-		if real, err := filepath.EvalSymlinks(m.dir); err == nil && within(abs, real) {
+		if real, err := osfile.EvalLinks(m.dir); err == nil && within(abs, real) {
 			r, _ := filepath.Rel(real, abs)
 			abs = filepath.Join(m.dir, r)
 		}

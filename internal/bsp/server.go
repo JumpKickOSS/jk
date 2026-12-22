@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -438,7 +439,7 @@ func inverseSources(a *Answers, params json.RawMessage) (any, error) {
 
 // withResolved is path, and path with its symbolic links resolved when that differs.
 func withResolved(path string) []string {
-	if r, err := filepath.EvalSymlinks(path); err == nil && r != path {
+	if r, err := osfile.EvalLinks(path); err == nil && r != path {
 		return []string{path, r}
 	}
 	return []string{path}

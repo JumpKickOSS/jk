@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/gitsrc"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -103,8 +104,8 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 	if sub != "" {
 		dir = filepath.Join(dir, filepath.FromSlash(sub))
 		// A path through one of the tree's links stays inside it too.
-		real, err := filepath.EvalSymlinks(dir)
-		top, terr := filepath.EvalSymlinks(got.Dir)
+		real, err := osfile.EvalLinks(dir)
+		top, terr := osfile.EvalLinks(got.Dir)
 		if err != nil || terr != nil {
 			return "", workspace.SourcePin{}, fmt.Errorf("%s: path %q: no such directory in commit %s", what, in.Path, pin.Commit)
 		}

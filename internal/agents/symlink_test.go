@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 )
 
 // symlink makes root/rel a link to target (relative to the link's directory), skipping where the
@@ -124,6 +126,22 @@ func TestMergedFileThroughSymlink(t *testing.T) {
 	isLink(t, root, mcpJSON, "shared/mcp.json")
 	if s := read(t, root, "shared/mcp.json"); s != "\ufeff{}\r\n" {
 		t.Errorf("a marked target after remove: %q", s)
+	}
+}
+
+// A link whose target is reached through a linked directory (a junction on Windows) is written
+// through to that target.
+func TestMergedFileThroughALinkedDirectory(t *testing.T) {
+	root, shared := t.TempDir(), t.TempDir()
+	write(t, shared, "mcp.json", `{"mcpServers":{"other":{"command":"o"}}}`)
+	osfiletest.DirLink(t, shared, filepath.Join(root, "shared"))
+	symlink(t, root, "shared/mcp.json", mcpJSON)
+	if _, err := Install(root, Options{Mode: All}); err != nil {
+		t.Fatal(err)
+	}
+	isLink(t, root, mcpJSON, "shared/mcp.json")
+	if s := read(t, shared, "mcp.json"); !strings.Contains(s, `"other"`) || !strings.Contains(s, `"jk"`) {
+		t.Errorf("target: %s", s)
 	}
 }
 

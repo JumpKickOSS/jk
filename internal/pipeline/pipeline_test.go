@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack"
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
@@ -485,9 +487,7 @@ func TestWorkspaceThroughALinkIsTheSameWorkspace(t *testing.T) {
 	real := filepath.Join(base, "real")
 	link := filepath.Join(base, "link")
 	writeFiles(t, real, map[string]string{"jk.toml": "name = \"linked\"\n", "sub/x.txt": "x\n"})
-	if err := os.Symlink(real, link); err != nil {
-		t.Skip("no symbolic links here:", err)
-	}
+	osfiletest.DirLink(t, real, link)
 	t.Setenv("JK_CEILING_DIRECTORIES", base)
 	p, err := New(Config{Home: home, HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
 	if err != nil {
@@ -505,7 +505,7 @@ func TestWorkspaceThroughALinkIsTheSameWorkspace(t *testing.T) {
 	if byLink != byReal {
 		t.Error("the link and the real path opened two workspaces")
 	}
-	want, err := filepath.EvalSymlinks(real)
+	want, err := osfile.EvalLinks(real)
 	if err != nil {
 		t.Fatal(err)
 	}
