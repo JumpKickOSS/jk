@@ -26,12 +26,12 @@ class GuardTreeTokensTest {
     @Test
     void jk_state_and_a_package_named_target_are_read_and_output_is_not(@TempDir Path root) throws Exception {
         write(root.resolve("jk.toml"), "name = \"m\"\n");
-        write(root.resolve(".jk/ci/ci-bootstrap-version"), "1\n");
+        write(root.resolve(".jk/ci/version"), "1\n");
         write(root.resolve("src/main/java/com/acme/target/Foo.java"), "class Foo {}\n");
         write(root.resolve("target/classes/Out.txt"), "built\n");
 
         assertThat(rels(root))
-                .contains(".jk/ci/ci-bootstrap-version", "jk.toml", "src/main/java/com/acme/target/Foo.java")
+                .contains(".jk/ci/version", "jk.toml", "src/main/java/com/acme/target/Foo.java")
                 .noneMatch(r -> r.startsWith("target/"));
     }
 

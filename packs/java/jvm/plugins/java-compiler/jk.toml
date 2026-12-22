@@ -1,9 +1,11 @@
 name = "jk-java-compiler"
 description = "JumpKick's Java compiler plugin"
-# Built for JDK 17, jk's floor: a module that pins JDK 17 or later compiles in a worker on that JDK (CompilerJdk.WORKER_FLOOR).
-java = 17
 
-[dependencies]
+[java]
+# Built for JDK 17, jk's floor: a module that pins JDK 17 or later compiles in a worker on that JDK (CompilerJdk.WORKER_FLOOR).
+version = 17
+
+[java.dependencies]
 jk-plugin-sdk.workspace = true
 # Compile + worker POM runtime (thin jar).
 zinc = "2.0.4"
@@ -11,17 +13,17 @@ zinc = "2.0.4"
 # carries the main graph's version, and zinc alone declares 3.8.4.
 scala3-library = { group = "org.scala-lang", name = "scala3-library_3", version = "3.10.0" }
 
-[processor-dependencies]
+[java.processor-dependencies]
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
 nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
 
 # Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
 # checks it at error severity, with the same flags in every enforced module so the block is one
 # block. The pins are exact; `jk update` moves them and the lock follows.
-[javac]
+[java.javac]
 args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
 
-[javac.plugins.ErrorProne]
+[java.javac.plugins.ErrorProne]
 options = [
   "-XepDisableAllChecks",
   "-Xep:RequireExplicitNullMarking:ERROR",
@@ -30,7 +32,7 @@ options = [
   "-XepOpt:NullAway:JSpecifyMode=true",
 ]
 
-[test]
+[java.test]
 # IndexedJavac: other modules' tests compile with the reference index the compile writes.
 fixtures = true
 # A test plugin drives javac's own Log through reflection to fail a compile without a diagnostic.
@@ -42,7 +44,7 @@ jvm-args = [
   "--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
 ]
 
-[test-dependencies]
+[java.test-dependencies]
 jk-host = { workspace = true, fixtures = true }
 assertj-core = "3.27.7"
 junit-jupiter = "6.1.3"

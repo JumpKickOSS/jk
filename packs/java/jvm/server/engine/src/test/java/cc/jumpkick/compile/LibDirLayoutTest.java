@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.LibDir;
+import cc.jumpkick.testing.ChildJvm;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -171,9 +172,9 @@ class LibDirLayoutTest {
     private static String runJar(Path dir, String jar) throws Exception {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Processes.Captured run = Processes.capture(
-                new ProcessBuilder(java.toString(), "-jar", jar)
+                ChildJvm.plain(new ProcessBuilder(java.toString(), "-jar", jar)
                         .directory(dir.toFile())
-                        .redirectErrorStream(true),
+                        .redirectErrorStream(true)),
                 Duration.ofSeconds(60));
         String out = run.output().trim();
         assertThat(run.exit()).as(out).isZero();

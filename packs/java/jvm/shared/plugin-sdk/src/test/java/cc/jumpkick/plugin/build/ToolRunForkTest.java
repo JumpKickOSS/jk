@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JdkFingerprint;
+import cc.jumpkick.testing.ChildJvm;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -39,14 +40,15 @@ class ToolRunForkTest {
         int exit = probe().arg("one").arg("two").arg("three").stream(seen::add);
 
         assertThat(exit).isZero();
-        assertThat(seen).containsExactly("arg=one", "arg=two", "arg=three", "env=<unset>");
+        assertThat(ChildJvm.said(String.join("\n", seen)).lines())
+                .containsExactly("arg=one", "arg=two", "arg=three", "env=<unset>");
     }
 
     @Test
     void run_buffers_the_same_lines_and_carries_the_childs_exit_code() throws Exception {
         TaskExec.ToolRun.Result ok = probe().arg("hi").run();
         assertThat(ok.exit()).isZero();
-        assertThat(ok.output()).isEqualTo("arg=hi\nenv=<unset>\n");
+        assertThat(ChildJvm.said(ok.output())).isEqualTo("arg=hi\nenv=<unset>\n");
 
         // `--fail` makes the probe exit 7: a drain that swallowed the status would read as success.
         assertThat(probe().arg("--fail").run().exit()).isEqualTo(7);
@@ -83,7 +85,8 @@ class ToolRunForkTest {
         assertThat(process.getInputStream().read())
                 .as("nothing is piped back: the output went to the file")
                 .isEqualTo(-1);
-        assertThat(Files.readString(log, StandardCharsets.UTF_8)).isEqualTo("kept\narg=logged\nenv=<unset>\n");
+        assertThat(ChildJvm.said(Files.readString(log, StandardCharsets.UTF_8)))
+                .isEqualTo("kept\narg=logged\nenv=<unset>\n");
     }
 
     /**
@@ -104,7 +107,7 @@ class ToolRunForkTest {
         List<String> expected = new ArrayList<>();
         for (String arg : args) expected.add("arg=" + arg);
         expected.add("env=<unset>");
-        assertThat(result.output().lines()).containsExactlyElementsOf(expected);
+        assertThat(ChildJvm.said(result.output()).lines()).containsExactlyElementsOf(expected);
     }
 
     /**

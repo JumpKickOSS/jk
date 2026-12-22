@@ -97,7 +97,7 @@ class BuildLogicScopeKeysTest {
         String workspace = String.join("\n", BuildLogicSupport.scriptWorkspaceTokens(project));
 
         Files.createDirectories(project.resolve(".jk/ci"));
-        Files.writeString(project.resolve(".jk/ci/ci-bootstrap-version"), "0.50.0\n");
+        Files.writeString(project.resolve(".jk/ci/version"), "0.50.0\n");
         Files.writeString(project.resolve(".jk/after-build.groovy"), "// at the top: not read\n");
 
         assertEquals(module, String.join("\n", BuildLogicSupport.projectInputTokens(project)));

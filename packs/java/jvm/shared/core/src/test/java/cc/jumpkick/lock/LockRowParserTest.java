@@ -14,9 +14,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.tomlj.Toml;
+import org.tomlj.TomlTable;
 
 /**
  * The lock's row grammar reads straight into tables, and reads exactly what tomlj reads: every
@@ -225,28 +228,47 @@ class LockRowParserTest {
         assertThat(locks).isNotEmpty();
         int artifacts = 0;
         int refused = 0;
-        for (Path lock : locks) {
-            String text = Files.readString(lock);
+        Map<String, String> texts = new LinkedHashMap<>();
+        for (Path lock : locks) texts.putAll(documents(lock));
+        for (Map.Entry<String, String> lock : texts.entrySet()) {
+            String text = lock.getValue();
+            String name = lock.getKey();
             Lockfile toml;
             try {
-                toml = LockfileReader.readToml(text, lock.toString());
+                toml = LockfileReader.readToml(text, name);
             } catch (IllegalArgumentException refusal) {
                 // A fixture lock this jk refuses is refused with the same words through the reader.
-                String words = String.valueOf(refusal.getMessage()).replace(lock.toString(), "<string>");
+                String words = String.valueOf(refusal.getMessage()).replace(name, "<string>");
                 assertThatThrownBy(() -> LockfileReader.parse(text))
-                        .as(lock.toString())
+                        .as(name)
                         .isInstanceOf(IllegalArgumentException.class)
                         .hasMessage(words);
                 refused++;
                 continue;
             }
-            Lockfile rows = LockfileReader.readRows(text, lock.toString());
-            assertThat(rows).as(lock.toString()).isEqualTo(toml);
-            assertThat(LockfileWriter.render(rows)).as(lock.toString()).isEqualTo(LockfileWriter.render(toml));
+            Lockfile rows = LockfileReader.readRows(text, name);
+            assertThat(rows).as(name).isEqualTo(toml);
+            assertThat(LockfileWriter.render(rows)).as(name).isEqualTo(LockfileWriter.render(toml));
             artifacts += rows.artifacts().size();
         }
-        System.out.println(locks.size() + " locks (" + refused + " refused by both), " + artifacts
+        System.out.println(texts.size() + " locks (" + refused + " refused by both), " + artifacts
                 + " artifact rows read identically through both grammars");
+    }
+
+    /**
+     * The pack's lock documents in the lock file {@code lock}, by name: a project's file carries one
+     * per member ({@code [pack.java.members]}), and a file without that table is itself one.
+     */
+    private static Map<String, String> documents(Path lock) throws IOException {
+        String text = Files.readString(lock);
+        TomlTable members = Toml.parse(text).getTable("pack.java.members");
+        if (members == null) return Map.of(lock.toString(), text);
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> member : members.entrySet()) {
+            out.put(lock + "#" + member.getKey(), String.valueOf(member.getValue()));
+        }
+        assertThat(out).as("members locked in " + lock).isNotEmpty();
+        return out;
     }
 
     /** The workspace-relative paths {@code repository-locks.txt} lists, comments and blanks left out. */

@@ -1,22 +1,22 @@
 name = "jk-engine-api"
 description = "Client–engine wire protocol and build DTOs"
 
-[dependencies]
+[java.dependencies]
 jk-model.workspace = true
 jk-core.workspace = true
 jk-host.workspace = true
 
-[processor-dependencies]
+[java.processor-dependencies]
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
 nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
 
 # Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
 # checks it at error severity, with the same flags in every enforced module so the block is one
 # block. The pins are exact; `jk update` moves them and the lock follows.
-[javac]
+[java.javac]
 args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
 
-[javac.plugins.ErrorProne]
+[java.javac.plugins.ErrorProne]
 options = [
   "-XepDisableAllChecks",
   "-Xep:RequireExplicitNullMarking:ERROR",
@@ -25,12 +25,12 @@ options = [
   "-XepOpt:NullAway:JSpecifyMode=true",
 ]
 
-[test]
+[java.test]
 # The wire contract both sides run (src/fixtures/java): the engine's suite against its real
 # connection code, each client's against the stub that serves the same cases.
 fixtures = true
 
-[test-dependencies]
+[java.test-dependencies]
 jk-host = { workspace = true, fixtures = true }
 jk-plugin-sdk.workspace = true
 assertj-core = "3.27.7"

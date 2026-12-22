@@ -1,36 +1,33 @@
-group = "cc.jumpkick"
 name = "jk"
 version = "0.74.0"
 description = "JumpKick: the JVM build system built for coding agents"
-java = 25
+
+[java]
+group = "cc.jumpkick"
+version = 25
 
 # `jk guard` formats every source that changed before it builds, so no commit carries unformatted code.
 [format]
 enforce = true
 
-# jk's own suites keep to the allow-list and the names each module declares, as every suite did before
-# 0.53: they must not reach the developer's real shell (tokens, JK_* overrides of the real home), and the
-# hermeticity guards (TestEnvRules, HermeticReads, the sandboxed homes) assume it. Written false, inherit is
-# that strict switch; set here, it holds for every member.
+# jk's own suites keep to the allow-list and the names each module declares: they must not reach the
+# developer's real shell (tokens, JK_* overrides of the real home), and the hermeticity guards
+# (TestEnvRules, HermeticReads, the sandboxed homes) assume it. Written false, inherit is that strict
+# switch; set here, it holds for every member.
 [env]
 inherit = false
 
-# jk's own modules install to jk's private repository: the engine launches its workers from there.
-[install]
-destination = "jk"
-
-# The POM metadata every published member carries; Maven Central refuses a POM without it.
-[publish]
+# The POM metadata every published member carries: jk-host's and jk-plugin-sdk's POMs go into
+# JumpKick's Maven repository with each release.
+[java.publish]
 url = "https://jumpkick.build"
-# scripts/publish-central.sh copies the release key here for the SDK modules' Central bundles.
-key-file = "target/central-release-key.asc"
 licenses = [{ name = "Apache-2.0", url = "https://www.apache.org/licenses/LICENSE-2.0" }]
 developers = [{ id = "bsant", name = "Bryan Sant" }]
 scm = { url = "https://github.com/JumpKickOSS/jk", connection = "scm:git:https://github.com/JumpKickOSS/jk.git", developer-connection = "scm:git:ssh://git@github.com/JumpKickOSS/jk.git" }
 
 # Versions a dependency's own graph pins below an advisory fix. Nothing here declares these
 # directly; every edge onto them takes the version below. `jk audit --severity HIGH` is clean.
-[managed-dependencies]
+[java.managed-dependencies]
 jackson-core = { group = "com.fasterxml.jackson.core", version = "2.22.4" }
 jackson-databind = { group = "com.fasterxml.jackson.core", version = "2.22.4" }
 jackson-datatype-jsr310 = { group = "com.fasterxml.jackson.datatype", version = "2.22.4" }
@@ -43,7 +40,7 @@ plexus-utils = { group = "org.codehaus.plexus", version = "4.1.0" }
 guava = { group = "com.google.guava", version = "33.8.0-jre" }
 
 [workspace]
-modules = [
+members = [
   "shared/host",
   "shared/plugin-sdk",
   "shared/jk-api",
@@ -100,26 +97,22 @@ modules = [
 # exactly one place or a tag ends up claimed by two suites or left to none, which is a test that
 # runs twice or never. Members inherit these tables, so this is that place.
 #
-# The engine's `tiers` validation (G23) re-derives the partition from these tables and proves,
-# over every subset of the vocabulary, that each is run by exactly one suite; a test with two
-# tier tags runs in the suite whose `exclude-tags` does not name the other.
+# A test with two tier tags runs in the suite whose `exclude-tags` does not name the other.
 #
 # Tags are cost, not place: a suite that claims a tag takes its tests from every test source of a
 # module (src/test, and src/e2e where there is one).
 #
-#   jk test                fast tier: the default suite, what no suite claims. `jk install` and
-#                          every CI run run it.
-#   jk test -g             test + integration + e2e + tree (guard-suites); `jk install -g`.
-#   jk test -s docs        tests that scan the doc tree. CI runs it on its own, so what it reads
-#                          is recorded apart from the other suites.
-#   jk test -s tree        tests that scan every module's sources. Every CI run.
-#   jk test -s slow        framework and language e2e. Nightly, never gating.
-#   jk test -s network     talks to a real remote. Nightly, never gating.
-#   jk test -s release     a real browser, or an end-to-end too slow for the fast tier. Every CI
-#                          run.
+#   jk test                fast tier: the default suite, what no suite claims. The merge gate and
+#                          CI run it (scripts/ci/java-pack-tests.sh).
+#   jk test -g             test + integration + e2e + tree (guard-suites), then the guards.
+#   jk test -s docs        tests that scan the doc tree.
+#   jk test -s tree        tests that scan every module's sources.
+#   jk test -s slow        framework and language e2e.
+#   jk test -s network     talks to a real remote.
+#   jk test -s release     a real browser, or an end-to-end too slow for the fast tier.
 #   jk test -s live        talks to this machine's own services (the OS keychain). On demand.
 #   jk test -s bench       microbenchmarks. On demand, gates nothing.
-#   jk test --all          every suite but live and bench (explicit).
+#   jk test -A             every suite but live and bench (explicit).
 # ---------------------------------------------------------------------------
 [test]
 guard-suites = ["test", "integration", "e2e", "tree"]
@@ -127,18 +120,15 @@ guard-suites = ["test", "integration", "e2e", "tree"]
 # methods take under 2.5s alone; a method that needs more belongs in a slower tier.
 fast-method-budget = "5s"
 # A suite reruns only the classes whose cone or reads moved since they last passed; the rest replay
-# their verdict (docs/contributors/per-class-tests.md). The pinned bootstrap release refuses the
-# value, so CI builds the tree with the bridge .jk/ci/ci-bootstrap-reader names.
+# their verdict.
 cache = "cone"
 # jk quarantines no class on its own: a class that fails and then passes on a re-run would
 # otherwise be written to .jk/test/quarantine.toml, a tracked-tree change in every checkout that
 # builds this tree (the merge gate's included). A flaky class is fixed, not parked.
 quarantine = false
 
-# The merge queue runs all of it before main moves; a pull request runs the curated lane
-# (curated-integration.txt). Walled off from the release site: a test that
-# needs a published jk release is a `network` test, since the version under test is not published
-# until it ships.
+# Walled off from the release site: a test that needs a published jk release is a `network` test,
+# since the version under test is not published until it ships.
 #
 # A hung test fails instead of stalling the run: every test and lifecycle method stops at 5m, five
 # times the slowest integration method on a loaded host (about 1m), and well inside the worker's
@@ -179,9 +169,7 @@ exclude-tags = ["network", "release", "live", "bench"]
 tags = ["network"]
 exclude-tags = ["release", "live", "bench"]
 
-# Out of the fast tier; CI's self-host job runs it on every pull request, merge-queue group and
-# release tag, after the fast tier and the curated lane. For a test too slow or too heavy for the
-# fast tier that a release must still pass: the dashboard
+# For a test too slow or too heavy for the fast tier that a release must still pass: the dashboard
 # driven in a real browser, the Helidon scaffolds served end to end, publish and release against a
 # local repository, the cross-host key proof, the forecast-against-run matrix. It may fetch.
 [test.suites.release]
@@ -191,7 +179,7 @@ exclude-tags = ["live", "bench"]
 # Talks to a service of the machine it runs on and writes to it: the user's OS keychain, or a
 # private gpg-agent it starts in a scratch GNUPGHOME and stops. Off every gate and every CI run,
 # which have no desktop session; on demand on a desktop. The env entries are each live test's own
-# opt-in, and the suite runs only when named, so `jk test --all` leaves the user's keychain alone.
+# opt-in, and the suite runs only when named, so `jk test -A` leaves the user's keychain alone.
 # JK_KEYCHAIN_SANDBOX = "off" lifts the sandbox keychain every other test JVM gets: here alone a
 # backend over the real keychain answers, and each live test touches only items it created.
 [test.suites.live]

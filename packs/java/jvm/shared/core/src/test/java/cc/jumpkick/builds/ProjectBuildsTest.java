@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.ProjectIds;
+import cc.jumpkick.testing.ChildJvm;
 import cc.jumpkick.testing.Symlinks;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -194,14 +195,14 @@ class ProjectBuildsTest {
 
         Map<ProcessBuilder, Process> running = new LinkedHashMap<>();
         for (int i = 0; i < processes; i++) {
-            ProcessBuilder pb = new ProcessBuilder(
+            ProcessBuilder pb = ChildJvm.plain(new ProcessBuilder(
                             java.toString(),
                             "-cp",
                             classpath,
                             AllocMain.class.getName(),
                             home.toString(),
                             Integer.toString(perProcess))
-                    .redirectErrorStream(true);
+                    .redirectErrorStream(true));
             running.put(pb, pb.start());
         }
         List<String> allocated = new ArrayList<>();

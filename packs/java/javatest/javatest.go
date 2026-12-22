@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -408,7 +409,7 @@ func Mentions(value, p string) bool {
 	}
 }
 
-// LockRow is one [[artifact]] row of a jk (Java) workspace lock: its package name
+// LockRow is one [[artifact]] row of a lock's Java section: its package name
 // (group:artifact:type:classifier), version and sha256 checksum (hex).
 type LockRow struct {
 	Name, Version, SHA256 string
@@ -423,26 +424,38 @@ func (r LockRow) MavenDir() string {
 	return strings.ReplaceAll(parts[0], ".", "/") + "/" + parts[1] + "/" + r.Version
 }
 
-// LockRows reads the artifact rows of a jk workspace lock (jk's own jk-lock.toml format, which
-// jkd never writes).
+// LockRows reads the artifact rows of a jk-lock.toml: the Java pack's section holds one TOML
+// document per member, so a package two members use has a row in each.
 func LockRows(lockFile string) ([]LockRow, error) {
 	b, err := os.ReadFile(lockFile)
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		Artifact []struct {
-			Name     string `toml:"name"`
-			Version  string `toml:"version"`
-			Checksum string `toml:"checksum"`
-		} `toml:"artifact"`
+	var lock struct {
+		Pack struct {
+			Java struct {
+				Members map[string]string `toml:"members"`
+			} `toml:"java"`
+		} `toml:"pack"`
 	}
-	if err := toml.Unmarshal(b, &doc); err != nil {
+	if err := toml.Unmarshal(b, &lock); err != nil {
 		return nil, fmt.Errorf("%s: %w", lockFile, err)
 	}
-	out := make([]LockRow, 0, len(doc.Artifact))
-	for _, a := range doc.Artifact {
-		out = append(out, LockRow{Name: a.Name, Version: a.Version, SHA256: strings.TrimPrefix(a.Checksum, "sha256:")})
+	var out []LockRow
+	for _, member := range slices.Sorted(maps.Keys(lock.Pack.Java.Members)) {
+		var doc struct {
+			Artifact []struct {
+				Name     string `toml:"name"`
+				Version  string `toml:"version"`
+				Checksum string `toml:"checksum"`
+			} `toml:"artifact"`
+		}
+		if err := toml.Unmarshal([]byte(lock.Pack.Java.Members[member]), &doc); err != nil {
+			return nil, fmt.Errorf("%s: member %q: %w", lockFile, member, err)
+		}
+		for _, a := range doc.Artifact {
+			out = append(out, LockRow{Name: a.Name, Version: a.Version, SHA256: strings.TrimPrefix(a.Checksum, "sha256:")})
+		}
 	}
 	return out, nil
 }

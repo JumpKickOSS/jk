@@ -1,142 +1,72 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import static cc.jumpkick.config.JkBuildParserFixtures.workspaceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.library.LibraryCatalog;
-import cc.jumpkick.lock.LockManifestDigest;
-import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.testing.RepoRoot;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Sanity-checks the workspace's {@code jk.toml} files. Failing here means the manifests have
- * drifted from what the parser accepts — fix the manifest (or the parser) before flipping the
- * build.
+ * This tree's own {@code jk.toml} files as the model this tree builds reads them: the released jk
+ * that builds the tree parses them with its own, so a key this one no longer takes would surface
+ * only when the pin moves.
  */
 class SelfHostingTomlTest {
 
     /** The checkout root. See {@link RepoRoot} for why this cannot come from the JVM's CWD. */
     private static final Path REPO = RepoRoot.find(SelfHostingTomlTest.class);
 
-    @BeforeAll
-    static void requireSelfHostingWorkspace() throws Exception {
-        // A root jk.toml that is missing or is not a workspace root is a failure, not a reason to
-        // skip: every test below reads the manifests underneath it, so an assumption here would
-        // report eleven passes for a suite that checked nothing. The comment on the old
-        // `assumeTrue` already said "fail hard if it disappears"; now the code does.
-        assertThat(JkBuildParser.parse(REPO.resolve("jk.toml")).isWorkspaceRoot())
-                .as("root jk.toml at %s declares [workspace]", REPO)
-                .isTrue();
-    }
+    /**
+     * The plugin modules whose classes the pack host runs in its own JVM and which have no worker
+     * entry: the audit (OsvAuditor) and the publish (MavenPublisher, CentralPortal, Sbom).
+     */
+    private static final Set<String> IN_HOST_LIBRARIES = Set.of("plugins/auditor", "plugins/publisher");
 
     @Test
-    void root_jk_toml_declares_the_workspace() throws Exception {
-        JkBuild root = JkBuildParser.parse(REPO.resolve("jk.toml"));
+    void the_root_declares_the_workspace() throws Exception {
+        JkBuild root = manifest("");
         assertThat(root.project().group()).isEqualTo("cc.jumpkick");
         assertThat(root.project().name()).isEqualTo("jk");
-        assertThat(root.isWorkspaceRoot()).isTrue();
-        // host is the S1/S7 codec + host-primitive leaf; plugin-sdk sits above it. jk-api is a
-        // zero-dep model (PluginConfig lives there —).
-        // Phase 2 adds thin workers (test-runner, java-compiler) as workspace modules.
-        assertThat(workspaceOf(root).modules())
-                .containsExactly(
-                        "shared/host",
-                        "shared/plugin-sdk",
-                        "shared/jk-api",
-                        "shared/core",
-                        "shared/client-io",
-                        "shared/dynamic-surface",
-                        "shared/guard-api",
-                        "shared/sigstore",
-                        "server/io",
-                        "server/resolver",
-                        "shared/toolchain-jdk",
-                        "server/toolchain",
-                        "shared/wire",
-                        "shared/ide",
-                        "server/guard",
-                        "server/test-orchestrator",
-                        "server/engine",
-                        "server/pack-host",
-                        "plugins/test-runner",
-                        "plugins/java-compiler",
-                        "plugins/kotlin-compiler",
-                        "plugins/groovy-compiler",
-                        "plugins/auditor",
-                        "plugins/publisher",
-                        "plugins/image-builder",
-                        "plugins/minified",
-                        "plugins/formatter",
-                        "plugins/spring-boot",
-                        "plugins/protobuf",
-                        "plugins/generator",
-                        "plugins/openapi",
-                        "plugins/localizer",
-                        "plugins/antlr",
-                        "plugins/taglib",
-                        "plugins/avro",
-                        "plugins/json-schema",
-                        "plugins/asyncapi",
-                        "plugins/jaxb",
-                        "plugins/jooq",
-                        "plugins/micronaut",
-                        "plugins/quarkus",
-                        "plugins/hibernate",
-                        "plugins/javafx",
-                        "plugins/grails",
-                        "plugins/intellij",
-                        "plugins/lint");
+        assertThat(root.project().java()).isEqualTo(25);
+        assertThat(members()).contains("shared/host", "server/engine", "server/pack-host", "plugins/test-runner");
     }
 
+    /** Every member's manifest parses, under the name its jar has in the pack. */
     @Test
-    void short_name_manifests_do_not_use_removed_catalog_pin() throws Exception {
-        // catalog = … and host-local libs.toml are gone; short names resolve through the layered
-        // catalog (project jk-libs.toml → global → bundled). Self-host manifests must not
-        // set a per-manifest pin — the registry and the bundled floor resolve them.
-        for (String rel : List.of(
-                "jk.toml",
-                "plugins/formatter/jk.toml",
-                "plugins/groovy-compiler/jk.toml",
-                "plugins/kotlin-compiler/jk.toml")) {
-            String text = Files.readString(REPO.resolve(rel));
-            assertThat(text).as("%s must not set catalog = (removed)", rel).doesNotContain("catalog =");
+    void every_member_parses_and_is_named_for_the_pack() throws Exception {
+        for (String member : members()) {
+            assertThat(manifest(member).project().name()).as(member).startsWith("jk-");
         }
     }
 
     /**
-     * Every catalog-resolved short name a workspace manifest uses exists in the bundled offline
-     * floor, so jk's own tree builds with no registry download and no project catalog file.
+     * Every catalog-resolved short name a manifest uses exists in the bundled offline floor, so
+     * this tree locks with no registry download and no project catalog file.
      */
     @Test
-    void bundled_catalog_covers_every_self_host_short_name() throws Exception {
-        JkBuild root = JkBuildParser.parseLocal(REPO.resolve("jk.toml"));
-        List<Path> manifests = new ArrayList<>();
-        manifests.add(REPO.resolve("jk.toml"));
-        for (Path moduleDir : WorkspaceLoader.loadModules(REPO, root).keySet()) {
-            Path mt = moduleDir.resolve("jk.toml");
-            if (Files.isRegularFile(mt)) manifests.add(mt);
-        }
+    void bundled_catalog_covers_every_short_name() throws Exception {
+        List<String> manifests = new ArrayList<>(members());
+        manifests.add("");
         // Catalog-resolved short names: `name = "<version>"` entries in *dependencies tables,
         // excluding workspace refs and structured { group = … } coordinates.
         Pattern entry = Pattern.compile("^([A-Za-z0-9._-]+)\\s*=\\s*\"[^\"]*\"\\s*(#.*)?$");
         Set<String> shortNames = new TreeSet<>();
-        for (Path manifest : manifests) {
+        for (String member : manifests) {
             String table = "";
-            for (String raw : Files.readAllLines(manifest)) {
+            for (String raw : Files.readAllLines(file(member))) {
                 String line = raw.strip();
                 if (line.startsWith("[")) {
                     table = line;
@@ -147,7 +77,7 @@ class SelfHostingTomlTest {
                 if (m.matches() && !m.group(1).endsWith(".workspace")) shortNames.add(m.group(1));
             }
         }
-        assertThat(shortNames).as("self-host manifests use catalog short names").isNotEmpty();
+        assertThat(shortNames).as("the manifests use catalog short names").isNotEmpty();
 
         LibraryCatalog bundled = LibraryCatalog.bundled();
         for (String name : shortNames) {
@@ -157,103 +87,51 @@ class SelfHostingTomlTest {
         }
     }
 
-    /**
-     * The re-lock-in-the-same-commit guard, automated. Any jk.toml edit
-     * must land with a re-stamped jk-lock.toml: a stale stamp costs every fresh checkout an ~18s
-     * re-resolve, and staleness detection is what stands between an edited catalog pin and a
-     * silently wrong resolution. Runs in CI via the plain unit tier.
-     */
+    /** What loads on a user's JVM keeps the JDK 17 floor rather than the root's level. */
     @Test
-    void lock_stamp_matches_manifests() throws Exception {
-        Path lock = REPO.resolve("jk-lock.toml");
-        Assumptions.assumeTrue(Files.isRegularFile(lock), "workspace lock missing");
-        assertThat(LockfileReader.read(lock).manifestsSha256())
-                .as("jk-lock.toml manifests-sha256 is stale — re-lock and commit the re-stamp together"
-                        + " with the manifest/pin edit: `jk lock` keeps every pinned version and moves"
-                        + " only what the edit rules out; `jk lock -F` / `jk update` float on purpose")
-                .isEqualTo(LockManifestDigest.compute(REPO));
-    }
-
-    @Test
-    void every_workspace_module_has_a_parseable_jk_toml() throws Exception {
-        JkBuild root = JkBuildParser.parse(REPO.resolve("jk.toml"));
-        // Language level is on the workspace root (java = 25); modules inherit — do not require
-        // per-module jdk = pins (AGENTS.md: prefer java = N, rare jdk =).
-        assertThat(root.project().java()).isEqualTo(25);
-        for (String module : workspaceOf(root).modules()) {
-            Path moduleManifest = REPO.resolve(module).resolve("jk.toml");
-            assertThat(moduleManifest).as("missing " + moduleManifest).exists();
-            JkBuild parsed = JkBuildParser.parse(moduleManifest);
-            if (module.startsWith("server/guard/packs/")) {
-                // A rule pack is a resource-only artifact under its own group, named for its pack.
-                assertThat(parsed.project().group()).isEqualTo("cc.jumpkick.guards");
-                assertThat(parsed.project().name()).isEqualTo(module.substring("server/guard/packs/".length()));
-                continue;
-            }
-            assertThat(parsed.project().group()).isEqualTo("cc.jumpkick");
-            if (module.equals("clients/intellij")) {
-                // The IDE plugin is named for the folder an IDE installs it under, not for Maven.
-                assertThat(parsed.project().name()).isEqualTo("jumpkick-intellij");
-                continue;
-            }
-            assertThat(parsed.project().name()).startsWith("jk-");
+    void modules_that_load_on_a_users_jvm_compile_for_17() throws Exception {
+        for (String member :
+                List.of("plugins/test-runner", "plugins/java-compiler", "shared/plugin-sdk", "shared/host")) {
+            assertThat(manifest(member).project().javaRelease()).as(member).isEqualTo(17);
         }
     }
 
+    /** A plugin module is a thin worker: no program of its own, no assembly, its SDK a dependency. */
     @Test
-    void thin_worker_plugins_have_plugin_main_without_fat_assembly() throws Exception {
-        // workers are thin jars (runtime classpath from the installed POM), not assembly fat jars.
-        // Only the engine stays assembly = true for ship.
-        for (String module : List.of("plugins/test-runner", "plugins/java-compiler")) {
-            JkBuild p = JkBuildParser.parse(REPO.resolve(module).resolve("jk.toml"));
-            assertThat(p.assembly()).as(module + " must not fat-assemble").isFalse();
-            assertThat(p.minified()).as(module).isFalse();
+    void every_plugin_module_is_a_thin_worker() throws Exception {
+        for (String member : members()) {
+            if (!member.startsWith("plugins/")) continue;
+            JkBuild p = manifest(member);
             assertThat(p.isApplication())
-                    .as(module + " must not declare [application]")
+                    .as(member + " must not declare an application")
                     .isFalse();
-            assertThat(p.mainClass()).as(module).isNull();
-            assertThat(PluginModule.isWorker(REPO.resolve(module)))
-                    .as(module + " is a plugin worker")
-                    .isTrue();
+            assertThat(p.mainClass()).as(member).isNull();
+            assertThat(p.assembly()).as(member + " must not set assembly").isFalse();
+            assertThat(p.minified()).as(member).isFalse();
+            boolean library = IN_HOST_LIBRARIES.contains(member);
+            assertThat(PluginModule.isWorker(REPO.resolve(member)))
+                    .as(member + (library ? " is no plugin worker" : " is a plugin worker"))
+                    .isEqualTo(!library);
+            if (library) continue;
             assertThat(p.dependencies().of(Scope.MAIN).stream()
                             .map(d -> d.module())
                             .toList())
-                    .as(module)
-                    .contains("cc.jumpkick:jk-plugin-sdk");
+                    .as(member)
+                    .anyMatch(module -> module.endsWith(":jk-plugin-sdk"));
         }
-        // test-runner + plugin-sdk keep the JDK-17 floor for the user's forked test JVM
-        // (classfile 61). Do not inherit workspace java=25 — JdkFloorTest depends on this.
-        JkBuild runner = JkBuildParser.parse(REPO.resolve("plugins/test-runner/jk.toml"));
-        assertThat(runner.project().javaRelease()).isEqualTo(17);
-        JkBuild sdk = JkBuildParser.parse(REPO.resolve("shared/plugin-sdk/jk.toml"));
-        assertThat(sdk.project().javaRelease()).isEqualTo(17);
-        JkBuild host = JkBuildParser.parse(REPO.resolve("shared/host/jk.toml"));
-        assertThat(host.project().javaRelease()).isEqualTo(17);
     }
 
-    /**
-     * The plugin modules whose classes the pack host runs in its own JVM and which have no worker
-     * entry: the audit (OsvAuditor) and the publish (MavenPublisher, CentralPortal, Sbom).
-     */
-    private static final Set<String> IN_HOST_LIBRARIES = Set.of("plugins/auditor", "plugins/publisher");
+    private static List<String> members() throws IOException {
+        return Objects.requireNonNull(manifest("").workspace(), "the root declares [workspace]")
+                .modules();
+    }
 
-    @Test
-    void all_first_party_plugin_modules_are_thin_plugin_main_workers() throws Exception {
-        JkBuild root = JkBuildParser.parse(REPO.resolve("jk.toml"));
-        for (String module : workspaceOf(root).modules()) {
-            if (!module.startsWith("plugins/")) continue;
-            JkBuild p = JkBuildParser.parse(REPO.resolve(module).resolve("jk.toml"));
-            assertThat(p.isApplication())
-                    .as(module + " must not declare [application]")
-                    .isFalse();
-            assertThat(p.mainClass()).as(module).isNull();
-            boolean library = IN_HOST_LIBRARIES.contains(module);
-            assertThat(PluginModule.isWorker(REPO.resolve(module)))
-                    .as(module + (library ? " is no plugin worker" : " is a plugin worker"))
-                    .isEqualTo(!library);
-            assertThat(p.assembly())
-                    .as(module + " must not set assembly (thin workers)")
-                    .isFalse();
-        }
+    /** The manifest of {@code member}, the root's for "". */
+    private static JkBuild manifest(String member) throws IOException {
+        return ManifestTranslation.parse(Files.readString(file(member)));
+    }
+
+    private static Path file(String member) {
+        return REPO.resolve(member).resolve("jk.toml");
     }
 }

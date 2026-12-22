@@ -4,60 +4,59 @@
 # writes describe.json: the host's own pack/describe answer, which jkd reads before any host runs
 # (claims, toolchain kinds, the JDK the host itself needs).
 #
+#   JK_PACK_BUILD_HOME  the directory build-home.sh makes once and reuses (under /var/tmp, say): the
+#                       released jk that build-jk.sha256 pins, with a store, a Maven repository and a
+#                       HOME of its own; every jk and java below runs in it, and its daemon is
+#                       stopped at the end
+#   JK_PACK_NO_BUILD=1  copy what the tree last built without building (needs no build home)
 #   JK_PACK_HOST_TREE   the Java tree to build (default: jvm/ beside this script)
-#   JK_PACK_NO_BUILD=1  copy what the tree last built without building
+#   JK_PACK_BUILT_BY    a directory of packs (<dir>/java/pack.json) the jk builds with instead of its
+#                       release's own (prove-bootstrap.sh: the pack rebuilt by itself)
 #   JK_PACK_PLUGINS     the jk plugins laid down in plugins/ (default: the ones the pack's plugin
 #                       bridge carries, and jk's Kotlin and Groovy compilers); "none" lays down none
-#   JAVA_HOME           the JDK (25 or later) that runs the host once to describe it; unset, the
-#                       last JDK the build home's jk installed (JK_PACK_BUILD_HOME), else java
-#                       on PATH
-#   JK_PACK_BUILD_HOME  the documented way to build: a directory (under /var/tmp, say) that
-#                       build-home.sh makes once: the released Java jk that jvm/.jk/ci pins,
-#                       downloaded and checked against its pinned digests, with an empty store and
-#                       Maven repository (or seeded: build-home.sh); every jk and java run below
-#                       gets that home, a private HOME, user.home and GRADLE_USER_HOME, and its
-#                       engine is stopped at the end
-#   JK_HOME             without JK_PACK_BUILD_HOME, the jk home an installed jk builds with:
-#                       required, so an agent's build never lands in the owner's ~/.jk by default;
-#                       JK_PACK_OWNER_HOME=1 builds with the default home on purpose
+#   JAVA_HOME           the JDK (25 or later) that builds the pack and runs the host once to
+#                       describe it; unset, jk downloads one into the build home
 set -eu
 # On Windows (Git for Windows' sh) the C:/... form: java.exe reads -cp "$here/lib/*" as given.
 case "$(uname -s)" in
 MINGW*|MSYS*|CYGWIN*) here=$(cd "$(dirname "$0")" && pwd -W) ;;
 *) here=$(cd "$(dirname "$0")" && pwd) ;;
 esac
-# run: a jk or java command under the private build home, when there is one.
+tree=${JK_PACK_HOST_TREE:-$here/jvm}
+target=$tree/target/server/pack-host
+# What the build resolved, by member: PluginBundles takes each plugin's runtime jars from it.
+model=$tree/target/pack-model.json
+plugins=${JK_PACK_PLUGINS:-protobuf antlr avro openapi jooq jaxb json-schema asyncapi generator localizer taglib spring-boot micronaut quarkus hibernate javafx grails intellij lint minified image-builder kotlin-compiler groovy-compiler}
+[ "$plugins" = none ] && plugins=
+java=${JAVA_HOME:+$JAVA_HOME/bin/}java
+# run: a command in the build home's environment, when there is one.
 if [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
     buildenv=$("$here/build-home.sh" "$JK_PACK_BUILD_HOME")
     trap '"$here/build-home.sh" "$JK_PACK_BUILD_HOME" --stop' EXIT
-    jkbin=$(printf '%s\n' "$buildenv" | sed -n 's/^JK_HOME=//p')/bin/jk
-    run() { env $buildenv "$@"; }
+    # shellcheck disable=SC2086 # one VAR=value per word is wanted
+    run() { env $buildenv ${JK_PACK_BUILT_BY:+"JK_PACKS=$JK_PACK_BUILT_BY"} "$@"; }
+    jk=$(printf '%s\n' "$buildenv" | sed -n 's/^JK_HOME=//p')/bin/jk
+    java=$(run "$jk" toolchain ensure jdk 25)/bin/java
 else
-    jkbin=jk
     run() { "$@"; }
 fi
-tree=${JK_PACK_HOST_TREE:-$here/jvm}
-target="$tree/server/pack-host/target"
-plugins=${JK_PACK_PLUGINS:-protobuf antlr avro openapi jooq jaxb json-schema asyncapi generator localizer taglib spring-boot micronaut quarkus hibernate javafx grails intellij lint minified image-builder kotlin-compiler groovy-compiler}
-[ "$plugins" = none ] && plugins=
 if [ "${JK_PACK_NO_BUILD:-}" != 1 ]; then
-    if [ -z "${JK_PACK_BUILD_HOME:-}" ] && [ -z "${JK_HOME:-}" ] && [ "${JK_PACK_OWNER_HOME:-}" != 1 ]; then
-        echo "assemble.sh: set JK_PACK_BUILD_HOME=/var/tmp/<dir> (or JK_HOME and JK_STORE_DIR, JK_M2_LOCAL, JK_HTTP_PORT) to a private jk home to build with, or JK_PACK_OWNER_HOME=1 to build with the default one" >&2
+    if [ -z "${JK_PACK_BUILD_HOME:-}" ]; then
+        echo "assemble.sh: set JK_PACK_BUILD_HOME=/var/tmp/<dir>, a directory of its own to build in" >&2
         exit 2
     fi
-    (cd "$tree" && run "$jkbin" build -m server/pack-host -S)
-    # jk's plugin workers, which the pack's plugin bridge forks (server/pack-host Plugins).
-    if [ -n "$plugins" ]; then
-        set --
-        for p in $plugins; do set -- "$@" -m "plugins/$p"; done
-        (cd "$tree" && run "$jkbin" build -S "$@")
-    fi
+    # The host, and jk's plugin workers, which the pack's plugin bridge forks (server/pack-host
+    # Plugins).
+    set -- -m server/pack-host
+    for p in $plugins; do set -- "$@" -m "plugins/$p"; done
+    # A pack that builds itself is no proof when its jars come from the cache: -F runs every action.
+    (cd "$tree" && run "$jk" build -S ${JK_PACK_BUILT_BY:+-F} "$@" && run "$jk" ide --print-model --no-sources > "$model")
 fi
 if [ ! -f "$target/jk-pack-host.jar" ] || [ ! -d "$target/lib" ]; then
     echo "assemble.sh: $target has no jk-pack-host.jar and lib/; build server/pack-host first" >&2
     exit 1
 fi
-rm -rf "$here/lib"
+rm -rf "${here:?}/lib"
 mkdir -p "$here/lib"
 cp "$target/lib/"*.jar "$here/lib/"
 cp "$target/jk-pack-host.jar" "$here/lib/"
@@ -70,31 +69,16 @@ cp "$target/jk-pack-host.jar" "$here/lib/"
         printf 'uncommitted changes under server/\n'
     fi
 } > "$here/lib/SOURCE"
-if [ -z "${JAVA_HOME:-}" ] && [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
-    # The JDK the build home's jk installed for the build (jvm/jk.toml asks for 25).
-    for j in "$JK_PACK_BUILD_HOME"/jdks/*/bin/java "$JK_PACK_BUILD_HOME"/jdks/*/Contents/Home/bin/java; do
-        [ -x "$j" ] && JAVA_HOME=${j%/bin/java}
-    done
-fi
-java=${JAVA_HOME:+$JAVA_HOME/bin/}java
-# Each plugin's jar and its runtime closure in plugins/<id>/ (PluginBundles walks the POM jk wrote
-# beside the jar, through the jk store the build used).
-rm -rf "$here/plugins"
-if [ -n "$plugins" ]; then
-    set --
-    for p in $plugins; do
-        jar=$(ls "$tree/plugins/$p/target/jk-$p-"*.jar 2>/dev/null | grep -v -- '-sources.jar$' | head -1)
-        if [ -z "$jar" ]; then
-            echo "assemble.sh: $tree/plugins/$p has no built jar; build it first" >&2
-            exit 1
-        fi
-        set -- "$@" "$jar"
-    done
-    run "$java" -cp "$here/lib/*" cc.jumpkick.pack.PluginBundles "$here/plugins" "$@"
-fi
+# The jars that run outside lib/*, each with the tree's classes it needs inside: the test runner's
+# in lib/, and each plugin's in plugins/<id>/ beside its libraries. Run from the build's output, so
+# no jar in lib/ is open while it is written.
+rm -rf "${here:?}/plugins"
+set --
+for p in $plugins; do set -- "$@" "plugins/$p"; done
+run "$java" -cp "$target/jk-pack-host.jar" cc.jumpkick.pack.PluginBundles "$here" "$model" "$@"
 run "$java" -cp "$here/lib/*" cc.jumpkick.pack.PackHostMain --describe > "$here/describe.json.tmp"
 mv "$here/describe.json.tmp" "$here/describe.json"
 # The licences of every jar laid down above, for the release archives (internal/release/dist):
 # fails on a jar whose licence it cannot name (packs/java/licenses.toml).
 (cd "$here" && go run ./cmd/jk-pack-notices)
-echo "assemble.sh: $(ls "$here/lib" | wc -l | tr -d ' ') jars in $here/lib and describe.json written"
+echo "assemble.sh: $(find "$here/lib" -name '*.jar' | wc -l | tr -d ' ') jars in $here/lib and describe.json written"

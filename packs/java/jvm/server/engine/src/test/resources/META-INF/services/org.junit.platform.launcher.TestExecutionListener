@@ -1,2 +1,4 @@
+cc.jumpkick.runtime.OutsideTheCheckout
 cc.jumpkick.config.testing.SessionBoundary
 cc.jumpkick.templates.testing.SharedHomeTemplateCatalog
+cc.jumpkick.engine.plugin.TreeWorkers

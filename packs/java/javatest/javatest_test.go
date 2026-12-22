@@ -253,7 +253,12 @@ func TestSeedLock(t *testing.T) {
 	row := func(name, version, sum string) string {
 		return "[[artifact]]\nname = \"" + name + "\"\nversion = \"" + version + "\"\nchecksum = \"sha256:" + sum + "\"\n\n"
 	}
-	text := "version = 1\n\n" + row("org.example:lib:jar:", "1.0", strings.Repeat("cd", 32)) + row("com.google:only-in-store:jar:", "2.0", blob)
+	// Two members, as a lock's Java section holds them: a TOML document each.
+	lockOf := func(second string) string {
+		return "form = 1\n\n[pack.java.members]\n\"app\" = '''\nversion = 1\n" + row("org.example:lib:jar:", "1.0", strings.Repeat("cd", 32)) +
+			"'''\n\"lib\" = '''\nversion = 1\n" + second + "'''\n"
+	}
+	text := lockOf(row("com.google:only-in-store:jar:", "2.0", blob))
 	if err := os.WriteFile(lock, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +275,7 @@ func TestSeedLock(t *testing.T) {
 			t.Errorf("%s not copied as a file: %v", p, err)
 		}
 	}
-	if err := os.WriteFile(lock, []byte(text+row("org.example:absent:jar:", "3.0", strings.Repeat("ef", 32))), 0o644); err != nil {
+	if err := os.WriteFile(lock, []byte(lockOf(row("org.example:absent:jar:", "3.0", strings.Repeat("ef", 32)))), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, missing := SeedLock(t, t.TempDir(), lock); len(missing) != 1 || missing[0] != "org.example:absent:jar:@3.0" {

@@ -4,6 +4,7 @@ package cc.jumpkick.engine.plugin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.Os;
+import cc.jumpkick.testing.ChildJvm;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
@@ -25,15 +26,15 @@ class ProcessMemoryTest {
         Assumptions.assumeTrue(Os.isLinux() || Os.isWindows() || Os.isDarwin());
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         // A JVM that pre-touches a 256 MiB heap, then sleeps until destroyed.
-        Process child = new ProcessBuilder(
-                        java,
-                        "-Xmx512m",
-                        "-XX:+AlwaysPreTouch",
-                        "-Xms256m",
-                        "-cp",
-                        System.getProperty("java.class.path"),
-                        Sleeper.class.getName())
-                .redirectErrorStream(true)
+        Process child = ChildJvm.plain(new ProcessBuilder(
+                                java,
+                                "-Xmx512m",
+                                "-XX:+AlwaysPreTouch",
+                                "-Xms256m",
+                                "-cp",
+                                System.getProperty("java.class.path"),
+                                Sleeper.class.getName())
+                        .redirectErrorStream(true))
                 .start();
         try {
             assertThat(child.getInputStream().read()).as("child ready").isEqualTo('R');

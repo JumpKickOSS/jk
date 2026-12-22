@@ -1,0 +1,12 @@
+# The released jk that builds packs/java/jvm (build-home.sh): the SHA256SUMS of that release, as
+# published at https://jumpkick.build/releases/<version>/SHA256SUMS. The version is the one its
+# file names carry. These digests are what a download is checked against; nothing the site says at
+# build time is believed. packs/java/move-pin.sh <version> writes this file.
+37ad84b0294b8c85c4a554a80b9841423e7c2a2ab911dadb1cff2d7f64a25d9a  jk-0.74.0-darwin-amd64.tar.gz
+4bd093623123474381dc679f113fb788e4be88a10927d13e6f33e284f348bd5c  jk-0.74.0-darwin-arm64.tar.gz
+a97368a454b089f4b1d46730c24e12ec6c065c66db5b298b14a95fc2eaf88921  jk-0.74.0-linux-amd64.tar.gz
+d9b904371c3ac4c55b92f8a2743848516cbec56b4d41b5a91b184cabd888a1ec  jk-0.74.0-linux-arm64.tar.gz
+a831c15489f9b2a5640aaa84e8c3fd8edeecfe26fc9534cd02a0f76d6e6af678  jk-0.74.0-windows-amd64.zip
+5d3c1b7254d13d32d76d18e9f34962367e3641e078eabf581cea33448bb3472a  jk-0.74.0-windows-arm64.zip
+b0228ba4b54ceb0f9377b893bae62dc51237ba15a0f21246fa8985fadb1f33d6  jk-pack-java-0.74.0.tar.gz
+9ce9dcd90ea849e42f3d7828d4689fedcca87e23c59659d0d26dd91eb8f04273  jk-repo-0.74.0.sha256

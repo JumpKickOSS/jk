@@ -113,7 +113,7 @@ class FixtureCheckTest {
         Files.writeString(fx.resolve("scoreboard.toml"), "[noop.jk]\nmedian-s = 1.0\n");
         Files.createDirectories(fx.resolve("Ok-live/.jk/ci"));
         Files.writeString(fx.resolve("Ok-live/jk.toml"), "version = \"1.4.0\"\n");
-        Files.writeString(fx.resolve("Ok-live/.jk/ci/ci-bootstrap-version"), "1.3.2\n");
+        Files.writeString(fx.resolve("Ok-live/.jk/ci/version"), "1.3.2\n");
         Files.createDirectories(fx.resolve("Bad-missing-verb/.github/workflows"));
         Files.writeString(fx.resolve("Bad-missing-verb/jk.toml"), "version = \"1.4.0\"\n");
         Files.writeString(
@@ -133,7 +133,7 @@ class FixtureCheckTest {
                 .as("the file beside the cases is the tree every case starts from")
                 .contains("jk test");
         assertThat(tree.resolve("scoreboard.toml")).exists();
-        assertThat(tree.resolve(".jk/ci/ci-bootstrap-version")).exists();
+        assertThat(tree.resolve(".jk/ci/version")).exists();
         assertThat(tree.resolve("Ok-live"))
                 .as("case directories are not part of any tree")
                 .doesNotExist();
@@ -144,7 +144,7 @@ class FixtureCheckTest {
                 .as("the case's own file is laid over the shared one")
                 .contains("run: true")
                 .doesNotContain("jk test");
-        assertThat(tree.resolve(".jk/ci/ci-bootstrap-version"))
+        assertThat(tree.resolve(".jk/ci/version"))
                 .as("the previous case's files are gone: the tree is rebuilt per case")
                 .doesNotExist();
         assertThat(tree.resolve("Bad.java")).exists();

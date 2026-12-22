@@ -4,12 +4,13 @@ package cc.jumpkick.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
-import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.testing.RepoRoot;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,7 @@ import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
 import org.junit.platform.launcher.listeners.TestExecutionSummary;
 
 /**
- * The integration tier of this checkout ({@code [profiles.integration]} in the root {@code jk.toml})
+ * The integration tier of this checkout ({@code [test.suites.integration]} in the root {@code jk.toml})
  * stops a hung test: the test fails, named, at the tier's default timeout, even when it is blocked
  * where an interrupt cannot reach. The fixture runs on a nested launcher with the tier's own JUnit
  * parameters and only the timeout shortened, so the proof costs a second.
@@ -76,7 +77,8 @@ class IntegrationTierTimeoutTest {
     }
 
     private static DeclaredSuite integrationSuite() throws IOException {
-        DeclaredSuite suite = JkBuildParser.parse(RepoRoot.file(IntegrationTierTimeoutTest.class, "jk.toml"))
+        DeclaredSuite suite = ManifestTranslation.parse(
+                        Files.readString(RepoRoot.file(IntegrationTierTimeoutTest.class, "jk.toml")))
                 .build()
                 .testSuites()
                 .get("integration");

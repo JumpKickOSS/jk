@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.testing.ChildJvm;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -412,7 +413,7 @@ class FileLocksTest {
 
     /** A JVM running {@code main}, its stderr merged into its stdout. */
     private static ProcessBuilder forked(Class<?> main, String... args) {
-        return new ProcessBuilder(javaCommand(main, args)).redirectErrorStream(true);
+        return ChildJvm.plain(new ProcessBuilder(javaCommand(main, args)).redirectErrorStream(true));
     }
 
     private static Process fork(ProcessBuilder pb) throws IOException {
@@ -424,7 +425,7 @@ class FileLocksTest {
     }
 
     private static Process start(List<String> cmd) throws IOException {
-        return new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        return ChildJvm.plain(new ProcessBuilder(cmd).redirectErrorStream(true)).start();
     }
 
     private static List<String> javaCommand(Class<?> main, String... args) {

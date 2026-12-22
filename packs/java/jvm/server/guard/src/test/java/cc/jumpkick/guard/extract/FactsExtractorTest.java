@@ -20,6 +20,7 @@ import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.testing.ChildJvm;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -295,11 +296,11 @@ class FactsExtractorTest {
         for (int i = 0; i < 2; i++) {
             Path java = Path.of(System.getProperty("java.home"), "bin", Os.isWindows() ? "java.exe" : "java");
             Processes.Captured run = Processes.capture(
-                    List.of(
+                    ChildJvm.plain(new ProcessBuilder(
                             java.toString(),
                             "-cp",
                             System.getProperty("java.class.path"),
-                            DigestInFreshJvm.class.getName()),
+                            DigestInFreshJvm.class.getName())),
                     Duration.ofSeconds(60));
             assertThat(run.exit()).as(run.output() + run.error()).isZero();
             there.add(run.output().strip());

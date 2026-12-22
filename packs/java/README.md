@@ -11,10 +11,12 @@ frozen as `JumpKickOSS/jk-java`); see `DESIGN.md` for what they reuse and what e
 |---|---|
 | `pack.json` | The descriptor: host argv `${toolchain}/bin/java -Xmx${memoryMiB}m -cp ${pack}/lib/* cc.jumpkick.pack.PackHostMain`, run on a `jdk` toolchain satisfying `25` (`host.toolchainRequest`), downloaded by jkd from `host-jdk.json` when none is installed; `describe.json` names the `[java]` table's toolchain kind (`jdk`) and its keys |
 | `host-jdk.json` | Eclipse Temurin 25 per platform (linux and macOS on amd64 and arm64, Windows on amd64), pinned by sha256: what jkd downloads, without a JVM, when no JDK 25 is found (`host.toolchainDownloads`). `JK_HOST_JDK_REFRESH=1 go test ./packs/java -run TestHostJDKTable` rewrites it from Adoptium's newest 25; `JK_E2E_NETWORK=1` checks it against Adoptium's published checksums. `JK_PACK_HOST_JDK_URL` replaces the base URL (a mirror) |
-| `jvm/` | The Java tree the pack is built from: the 46 modules of the Java-only jk the pack host reaches, at their relative paths (`server/pack-host`, the engine, resolver, compilers and the plugins below), its root `jk.toml` and `jk-lock.toml`, guards and baselines; `.jk/ci/` pins the released Java jk that builds it (`ci-bootstrap-version`, `ci-bootstrap.sha256`) |
-| `build-home.sh` | Makes the private build home: downloads that pinned release, checks it against the digests in `jvm/.jk/ci/ci-bootstrap.sha256`, prints the environment it runs under |
-| `bootstrap-reads.sh` | Writes `jvm/.jk/ci/bootstrap-reads.txt`, the lock keys the pinned release reads (`LockfileReader` at the commit it was cut from, in a jk-java clone), which the `bootstrap-reads-lock` guard holds `jvm/jk-lock.toml` to |
-| `assemble.sh` | Builds `jvm/server/pack-host` with the pinned `jk` in the build home, copies its runtime jars into `lib/`, runs the host once with `--describe` into `describe.json`; builds jk's plugin workers (`JK_PACK_PLUGINS`) and lays each with its runtime closure in `plugins/<id>/` |
+| `jvm/` | The Java tree the pack is built from: the 46 modules of the Java-only jk the pack host reaches, at their relative paths (`server/pack-host`, the engine, resolver, compilers and the plugins below), its root `jk.toml` and `jk-lock.toml`, guards and baselines |
+| `build-jk.sha256` | The released jk that builds `jvm/`: that release's `SHA256SUMS`, whose file names carry its version |
+| `build-home.sh` | Makes the private build home: downloads that release's jk for this host and its Java pack, refuses either unless it hashes to its line there, prints the environment it runs under |
+| `move-pin.sh` | Moves the pin to another release: its `SHA256SUMS`, verified against the release key, into `build-jk.sha256`, and `jvm/jk-lock.toml` written by that jk |
+| `prove-bootstrap.sh` | Builds the pack again with the assembled pack in place of the release's own and compares the two byte for byte |
+| `assemble.sh` | Builds `jvm/server/pack-host` and jk's plugin workers (`JK_PACK_PLUGINS`) with the pinned `jk` in the build home, copies the host's runtime jars from `jvm/target/server/pack-host/lib` into `lib/`, lays each plugin with its runtime closure in `plugins/<id>/` and the test runner's self-contained jar in `lib/` (`PluginBundles`, from the model `jk ide --print-model` prints), and runs the host once with `--describe` into `describe.json` |
 | `plugins/` | jk's own build plugins (git-ignored), which the host's plugin bridge forks: a `[java.<plugin-id>]` table (`[java.antlr]`, `[java.protobuf]`, `[java.spring-boot]`, …) runs the plugin's steps as `java:plugin-step` actions and its packager as the jar (`docs/plan.md` Status, "The plugin bridge") |
 | `java_pack_test.go` | The pack driven through jkd's pack manager: `packtest.Run`, an edit sequence (body edit, API edit, compile error, failing test), frozen and lock resolution, warnings replayed on a cache hit |
 | `DESIGN.md` | Seams, actions, keys, what is deferred |
@@ -30,46 +32,37 @@ JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome ./assemble.sh   # the way to build
 go test ./packs/java/                 # skips without lib/ or a JDK 25+ (JAVA_HOME, ~/.jdks); JK_PACK_JAVA_PARALLEL tests at once
 JK_PACK_JAVA_NETWORK=1 go test ./packs/java/   # let resolution reach Maven Central
 go test ./e2e -run 'Java|Mixed|GoOnly'         # the real jk and jkd on Java fixtures
-JK_E2E_BENCH=1 go test -tags bench ./e2e -run TestBenchJava -v   # walls against the installed Java jk
+JK_E2E_BENCH=1 go test -tags bench ./e2e -run TestBenchJava -v   # walls of a generated module
 JK_E2E_SELFHOST=1 JK_E2E_NETWORK=1 go test ./e2e -run TestSelfHostJavaTree -v   # jvm/, built through jkd
 ```
 
 **Building the pack needs no installed jk and never touches the owner's home.** `JK_PACK_BUILD_HOME`
-names a directory `build-home.sh` makes once and reuses: the released Java jk that
-`jvm/.jk/ci/ci-bootstrap-version` names (0.60.0), its client for this host and its engine jar
-downloaded from `https://storage.googleapis.com/jumpkick/bootstrap/<version>/` (`JK_BOOTSTRAP_URL`
-overrides the base; copies of what that jk needs, not a release; the same base serves the plugin
-workers that jk fetches on first use, docs/design/cutover.md section 3) and refused unless each hashes to its
-line in `jvm/.jk/ci/ci-bootstrap.sha256`; an empty store and Maven repository, which the first build
-fills from Maven Central and Google's Maven repository; the JDK jk finds (`JAVA_HOME`, `PATH`) or
-installs into the home. `JK_PACK_SEED_M2=<a Maven repository>` and `JK_PACK_SEED_JDKS=<a directory
-of JDK homes>` start it from copies instead (reflinked where the file system allows; read only): on
-a shared machine use them to stay off Central's quota. Every `jk` and `java` that `assemble.sh` runs gets that home (`JK_HOME`,
-`JK_STORE_DIR`, `JK_M2_LOCAL`, `JK_JDKS_DIR`, a port of its own), a private `HOME`, `user.home`
-(`JAVA_TOOL_OPTIONS`), `GRADLE_USER_HOME` and `TMPDIR`, and its private engine is stopped at the end
-(`build-home.sh <dir> --stop`, by the pid file, only a process whose environment names that home;
-on Windows, `jk engine stop` with that home). It runs on Linux (x86_64, aarch64), macOS (aarch64)
-and Windows (x86_64, under Git for Windows' `sh`: `bash packs/java/assemble.sh`; the release's
-zip, paths in the `C:/…` form, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP` inside the home too).
-Without it, `assemble.sh` still refuses to build unless `JK_HOME` is set (`JK_PACK_OWNER_HOME=1`
-builds with the default home on purpose). Measured at the cutover (2026-11-29): a cold assemble
-from an empty store and Maven repository, everything downloaded, 1 min 19 s (`OK build jk · 1m 15s`;
-load 13.9 at the start, 12.1 at the end); `jk-pack-host.jar` and `describe.json` came out
-byte-identical to the pack built from the same commit by the owner's installed 0.60.1-SNAPSHOT.
+names a directory `build-home.sh` makes once and reuses: the released jk that `build-jk.sha256`
+pins, for this host, and that release's Java pack, downloaded from
+`https://jumpkick.build/releases/<version>/` (`JK_BOOTSTRAP_URL` replaces the base, for a mirror)
+and refused unless each hashes to its line there; an empty Maven repository, which the first build
+fills from Maven Central and Google's Maven repository; the JDK of `JAVA_HOME`, else one jk
+installs into the home. `JK_PACK_SEED_M2=<a Maven repository>` starts it from a copy instead
+(reflinked where the file system allows; read only): on a shared machine use it to stay off
+Central's quota. Every `jk` and `java` that `assemble.sh` runs gets that home (`JK_HOME`,
+`JK_STORE_DIR`, `JK_M2_LOCAL`), a private `HOME`, `user.home` (`JAVA_TOOL_OPTIONS`), XDG
+directories, `GRADLE_USER_HOME` and `TMPDIR`, no update checks and no agent wiring, and its daemon
+is stopped at the end (`build-home.sh <dir> --stop`: `jk daemon stop` with that home, so no other
+daemon). It runs on Linux, macOS and Windows (under Git for Windows' `sh`: `bash
+packs/java/assemble.sh`; paths in the `C:/…` form, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP`
+inside the home too), on amd64 and arm64.
 
 **The bootstrap chain.** The pinned release is the only jk that builds `jvm/` from nothing, so the
-tree stays within what that release reads; `jk guard` holds it there. `bootstrap-pin-reads-tree`:
-`ci-bootstrap-version` is one x.y.z release, not newer than the tree's own version, and the lock's
-`jk-min` floor never exceeds it. `bootstrap-reads-lock`: every top-level key of `jvm/jk-lock.toml`
-is one the pinned release reads, as `jvm/.jk/ci/bootstrap-reads.txt` records them
-(`bootstrap-reads.sh <commit> <jk-java clone>` writes it from `LockfileReader` at the commit the
-release was cut from, or at the bridge `ci-bootstrap-reader` names). A change of the manifest or
-lock format the pinned release cannot read ships as two steps, reader first: a release that reads
-the new form and the old is cut and hosted, the pin (and `ci-bootstrap.sha256`, and
-`bootstrap-reads.txt`) moves to it; only then does the tree write the new form.
+tree stays within what that release reads: its manifests, its `jk-lock.toml` (which that release
+writes, never a jk built from this tree) and its guard baselines. A change of the manifest or the
+lock that the pinned release cannot read ships as two steps, reader first: a release that reads the
+new form is published and the pin moves to it (`JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome
+packs/java/move-pin.sh <version>`); only then does the tree write the new form. `prove-bootstrap.sh`
+proves the other direction, that this tree's pack can build itself, so the next pin will: CI's daily
+self-host job runs it.
 
 `TestSelfHostJavaTree` copies the Java tree (`JK_E2E_SELFHOST=1`: `jvm/`, or a
-path), puts every manifest the workspace lists through `e2e/jktree` (the tree is still in the pinned Java jk's flat format), seeds private stores with every package the tree's `jk-lock.toml` names
+path), locks it with this tree's jk, seeds private stores with every package the tree's `jk-lock.toml` names
 (`javatest.SeedLock`: from `~/.m2`, else the jk store's blobs by checksum), and runs `jk build -S`,
 a no-op and a body edit in `shared/host`. `JK_E2E_NETWORK=1` lets jkd fetch the rows neither store
 holds; without it the test skips naming them.

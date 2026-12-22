@@ -4,8 +4,8 @@ package cc.jumpkick.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.plugin.build.KeyProbe;
-import cc.jumpkick.testing.RepoRoot;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -122,6 +122,6 @@ class KeyProbesTest {
 
     /** This module's compiled test classes, where {@link Measure} lives. */
     private static Path ownClasses() {
-        return RepoRoot.dir(KeyProbesTest.class, "server/engine/target/test-classes");
+        return ToolJars.codeSource(Measure.class);
     }
 }

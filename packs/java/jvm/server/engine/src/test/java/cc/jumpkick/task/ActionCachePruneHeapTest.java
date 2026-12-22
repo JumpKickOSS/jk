@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.testing.ChildJvm;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,9 +47,8 @@ class ActionCachePruneHeapTest {
                 System.getProperty("java.class.path"),
                 ActionCachePruneHeapTest.class.getName(),
                 root.toString());
-        Process fork = new ProcessBuilder(cmd)
-                .redirectErrorStream(true)
-                .redirectOutput(log.toFile())
+        Process fork = ChildJvm.plain(
+                        new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile()))
                 .start();
         boolean done = fork.waitFor(4, TimeUnit.MINUTES);
         if (!done) fork.destroyForcibly();

@@ -1,7 +1,7 @@
 name = "jk-engine"
 description = "The build engine the Java pack runs: plan, cache, compile, and test"
 
-[dependencies]
+[java.dependencies]
 jk-engine-api.workspace = true
 jk-core.workspace = true
 jk-io.workspace = true
@@ -20,10 +20,10 @@ jgit = "7.8.0.202609011348-r"
 ST4 = { group = "org.antlr", name = "ST4", version = "4.3.4" }
 xz = "1.12"
 
-[provided-dependencies]
+[java.provided-dependencies]
 lombok = "1.18.48"
 
-[processor-dependencies]
+[java.processor-dependencies]
 lombok = "1.18.48"
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
 nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
@@ -31,10 +31,10 @@ nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
 # Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
 # checks it at error severity, with the same flags in every enforced module so the block is one
 # block. The pins are exact; `jk update` moves them and the lock follows.
-[javac]
+[java.javac]
 args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
 
-[javac.plugins.ErrorProne]
+[java.javac.plugins.ErrorProne]
 options = [
   "-XepDisableAllChecks",
   "-Xep:RequireExplicitNullMarking:ERROR",
@@ -43,52 +43,25 @@ options = [
   "-XepOpt:NullAway:JSpecifyMode=true",
 ]
 
-[resources]
+[java.resources]
 # The templates jk new offers live in templates/jk-g8, not under src/main/resources/cc/jumpkick/…:
 # their giter8 directory names are long, and the short root keeps every tracked path within what
 # Windows checks out with default git settings (internal/release TestTrackedPathsFitWindows).
 dirs = ["templates"]
 
-[test-dependencies]
+[java.test-dependencies]
 jk-engine-api = { workspace = true, fixtures = true }
 jk-host = { workspace = true, fixtures = true }
 jk-core = { workspace = true, fixtures = true }
 jk-client-io = { workspace = true, fixtures = true }
 jk-resolver = { workspace = true, fixtures = true }
+# The workers its tests fork and key on (TreeWorkers cuts their jars from the class path).
+jk-test-runner.workspace = true
+jk-java-compiler.workspace = true
 assertj-core = "3.27.7"
 junit-jupiter = "6.1.3"
 
-[build]
-# Each entry is a hard build-order edge AND a content hash in the run-tests stamp —
-# an unused name makes an unrelated plugin edit re-run this entire suite. Keep this
-# list to the core workers the engine test JVM forks: the compilers, the test runner,
-# the auditor and the code graph. A test that builds through a framework or preset
-# plugin, or stages a first-party rule pack, belongs in e2e/engine.
-test-plugin-jars = [
-  "test-runner",
-  "java-compiler",
-  "kotlin-compiler",
-  "groovy-compiler",
-  "auditor",
-  # "graph" (plugins/graph) stayed with the Java-only jk at the repository cutover: the code graph
-  # is jkd's. The engine tests that fork it (GraphCompilesTest and the like) need it back.
-]
-
 [test]
-# The helpers e2e/engine's tests share with this suite (TestInputs, ToolLockFixtures).
-fixtures = true
-# Four CPUs per test JVM: its in-process engines size their carrier and worker pools from this,
-# and at the host's full count the liveness tests that pin every carrier starve the rest of the
-# tier. Four keeps the JVM's default collector. The engine's own file-attribute access rides
-# along, so engine code reads a walked file's change time here as it does in the engine.
-# The empty tunneling list is what the engine sets for itself before its first proxied request
-# (ProxyEnvironment); the JDK reads it once, so a test JVM states it up front rather than by luck
-# of class-loading order.
-jvm-args = [
-  "-XX:ActiveProcessorCount=4",
-  "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
-  "-Djdk.http.auth.tunneling.disabledSchemes=",
-]
 # The integration tier's end-to-end builds resolve through the real Maven Central and Google Maven,
 # provision JDKs from the JetBrains feed and GitHub release assets, and read the library registry.
 # A release does not change under its version and jk resolves the lowest version every edge
@@ -110,4 +83,20 @@ env = [
   "GRAALVM_HOME",
   # Asserted unset by TestEnvTest: forwarded so that a stray export fails it rather than hiding.
   "JK_UNSET_ON_PURPOSE",
+]
+
+[java.test]
+# TestInputs and ToolLockFixtures (src/fixtures).
+fixtures = true
+# Four CPUs per test JVM: its in-process engines size their carrier and worker pools from this,
+# and at the host's full count the liveness tests that pin every carrier starve the rest of the
+# tier. Four keeps the JVM's default collector. The engine's own file-attribute access rides
+# along, so engine code reads a walked file's change time here as it does in the engine.
+# The empty tunneling list is what the engine sets for itself before its first proxied request
+# (ProxyEnvironment); the JDK reads it once, so a test JVM states it up front rather than by luck
+# of class-loading order.
+jvm-args = [
+  "-XX:ActiveProcessorCount=4",
+  "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED",
+  "-Djdk.http.auth.tunneling.disabledSchemes=",
 ]

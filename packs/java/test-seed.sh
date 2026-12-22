@@ -5,7 +5,7 @@
 # fixtures' packages, runnerview_test.go's junit4Packages), Groovy 6.0.0 (the Groovy fixtures' one
 # dependency, which also compiles them), ANTLR 4.13.2 (plugins_test.go's antlrPackages) and the
 # closure of the Kotlin 2.4.21 compiler the Kotlin fixtures build with into a build home's store,
-# by having its pinned Java jk build a one-class Java project and a one-file Kotlin project that
+# by having its pinned jk build a one-class Java project and a one-file Kotlin project that
 # declare them. Also Spring Boot 4.1.2 by a one-class project of its own: what e2e's bootPackages
 # names (the framework, its loader and jarmode tools, devtools, the JUnit its BOM pins). Then
 # prints the variables a `go test ./e2e ./packs/java/...` takes them from (one VAR=value per
@@ -42,29 +42,31 @@ templates=${2:-}
 case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home> [--templates]" >&2; exit 2 ;; esac
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
-if [ ! -f "$dir/.test-seeded-6" ]; then
+if [ ! -f "$dir/.test-seeded-7" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
     mkdir -p "$p/src/main/java/fx" "$p/src/test/java/fx"
     cat > "$p/jk.toml" <<'EOF'
-group = "build.jumpkick.fixtures"
 name = "fixtures"
 version = "0.1.0"
-java = 25
 
-[dependencies]
+[java]
+group = "build.jumpkick.fixtures"
+version = 25
+
+[java.dependencies]
 commons-lang3 = "3.21.0"
 jspecify = { group = "org.jspecify", version = "1.0.0" }
 groovy = { group = "org.apache.groovy", version = "6.0.0" }
 
-[provided-dependencies]
+[java.provided-dependencies]
 antlr4 = { group = "org.antlr", version = "4.13.2" }
 lombok = "1.18.48"
 
-[processor-dependencies]
+[java.processor-dependencies]
 lombok = "1.18.48"
 
-[test-dependencies]
+[java.test-dependencies]
 junit = { group = "junit", version = "4.13.2" }
 junit-jupiter = "6.1.3"
 junit-platform-launcher = { group = "org.junit.platform", version = "6.1.3" }
@@ -75,16 +77,18 @@ EOF
     rm -rf "$k"
     mkdir -p "$k/src/main/kotlin/fx" "$k/src/test/kotlin/fx"
     cat > "$k/jk.toml" <<'EOF'
-group = "build.jumpkick.fixtures"
 name = "fixtures-kotlin"
 version = "0.1.0"
-java = 25
+
+[java]
+group = "build.jumpkick.fixtures"
+version = 25
 kotlin = "2.4.21"
 
-[dependencies]
+[java.dependencies]
 jspecify = { group = "org.jspecify", version = "1.0.1" }
 
-[test-dependencies]
+[java.test-dependencies]
 junit-jupiter = "6.1.3"
 EOF
     printf 'package fx\n\nfun k(): String = "k"\n' > "$k/src/main/kotlin/fx/K.kt"
@@ -94,39 +98,40 @@ EOF
     mkdir -p "$b/src/main/java/fx" "$b/src/test/java/fx"
     # The packager's tools as provided dependencies: their POMs are fetched beside their jars.
     cat > "$b/jk.toml" <<'EOF'
-group = "build.jumpkick.fixtures"
 name = "fixtures-boot"
 version = "0.1.0"
-java = 25
 
-[application]
+[java]
+group = "build.jumpkick.fixtures"
+version = 25
+
+[java.application]
 main = "fx.App"
 
-[spring-boot]
+[java.spring-boot]
 version = "4.1.2"
 
-[dependencies]
+[java.dependencies]
 spring-boot = { group = "org.springframework.boot" }
 spring-boot-devtools = { group = "org.springframework.boot" }
 
-[provided-dependencies]
+[java.provided-dependencies]
 spring-boot-loader = { group = "org.springframework.boot" }
 spring-boot-jarmode-tools = { group = "org.springframework.boot" }
 
-[test-dependencies]
+[java.test-dependencies]
 junit-jupiter = { group = "org.junit.jupiter" }
 junit-platform-launcher = { group = "org.junit.platform" }
 EOF
     printf 'package fx;\n\npublic class App {\n    public static void main(String[] args) {\n        org.springframework.boot.SpringApplication.run(App.class, args);\n    }\n}\n' > "$b/src/main/java/fx/App.java"
     printf 'package fx;\n\nclass AppTest {\n    @org.junit.jupiter.api.Test\n    void t() {}\n}\n' > "$b/src/test/java/fx/AppTest.java"
     trap '"$here/build-home.sh" "$dir" --stop' EXIT
-    # shellcheck disable=SC2086
-    (cd "$p" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    # shellcheck disable=SC2086
-    (cd "$k" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    # shellcheck disable=SC2086
-    (cd "$b" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
-    : > "$dir/.test-seeded-6"
+    # A project without a lock is resolved, which keeps every POM and jar it reads in the store.
+    for project in "$p" "$k" "$b"; do
+        # shellcheck disable=SC2086
+        (cd "$project" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
+    done
+    : > "$dir/.test-seeded-7"
 fi
 printf 'JK_HOME=%s\nJK_STORE_DIR=%s\nJK_M2_LOCAL=%s\n' "$dir/jkhome" "$dir/jkhome/store" "$dir/m2/repository"
 [ "$templates" = --templates ] || exit 0
@@ -159,10 +164,8 @@ if ! command -v go >/dev/null 2>&1 || [ ! -f "$here/describe.json" ]; then
 elif ! (cd "$root" && go build -o "$w/bin/" ./cmd/jk >&2); then
     for id in $ids; do bad "$id" "not seeded: this tree's jk did not build"; done
 else
-    jdk=${JAVA_HOME:-}
-    if [ -z "$jdk" ]; then
-        for j in "$dir"/jdks/*/bin/java; do [ -x "$j" ] && jdk=${j%/bin/java}; done
-    fi
+    # shellcheck disable=SC2086
+    jdk=$(env $buildenv "$dir/jkhome/bin/jk" toolchain ensure jdk 25)
     # This tree's jk, as the e2e harness runs it: a private jk home and user home, the build home's
     # store and Maven repository, the assembled pack, no forge CLI, no user or system git config.
     tjk() {
@@ -170,7 +173,7 @@ else
             XDG_CONFIG_HOME="$w/user/.config" XDG_CACHE_HOME="$w/user/.cache" XDG_DATA_HOME="$w/user/.local/share" XDG_STATE_HOME="$w/user/.local/state" \
             JK_HOME="$w/jkhome" JK_STORE_DIR="$dir/jkhome/store" JK_M2_LOCAL="$dir/m2/repository" \
             JK_PACKS="$root/packs" JK_FORGE_CLI=0 NO_COLOR=1 \
-            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null ${jdk:+JAVA_HOME="$jdk"} "$w/bin/jk" "$@"
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null JAVA_HOME="$jdk" "$w/bin/jk" "$@"
     }
     trap '"$here/build-home.sh" "$dir" --stop >/dev/null 2>&1 || true; tjk daemon stop >/dev/null 2>&1 || true' EXIT
     for id in $ids; do

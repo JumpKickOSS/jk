@@ -1,14 +1,14 @@
 name = "jk-toolchain-jdk"
 description = "Client JDK tooling: discovery, install flow, and launchers"
 
-[dependencies]
+[java.dependencies]
 jk-core.workspace = true
 jk-client-io.workspace = true
 
-[provided-dependencies]
+[java.provided-dependencies]
 lombok = "1.18.48"
 
-[processor-dependencies]
+[java.processor-dependencies]
 lombok = "1.18.48"
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
 nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
@@ -16,10 +16,10 @@ nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
 # Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
 # checks it at error severity, with the same flags in every enforced module so the block is one
 # block. The pins are exact; `jk update` moves them and the lock follows.
-[javac]
+[java.javac]
 args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
 
-[javac.plugins.ErrorProne]
+[java.javac.plugins.ErrorProne]
 options = [
   "-XepDisableAllChecks",
   "-Xep:RequireExplicitNullMarking:ERROR",
@@ -28,7 +28,7 @@ options = [
   "-XepOpt:NullAway:JSpecifyMode=true",
 ]
 
-[test-dependencies]
+[java.test-dependencies]
 jk-core = { workspace = true, fixtures = true }
 jk-host = { workspace = true, fixtures = true }
 jk-client-io = { workspace = true, fixtures = true }

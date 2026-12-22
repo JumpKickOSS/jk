@@ -473,7 +473,7 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
                 .append(
                         " configuration or the OS keychain. Give the test a temp home, a temp repository and the sandbox's")
                 .append(
-                        " git configuration (jk's test JVMs carry all three); see cc.jumpkick.config.testing.HermeticReads; jk test --jvm-arg=-Djk.test.hermetic=frames shows the code that reached each path.");
+                        " git configuration (jk's test JVMs carry all three); see cc.jumpkick.config.testing.HermeticReads; JAVA_TOOL_OPTIONS=-Djk.test.hermetic=frames jk test shows the code that reached each path.");
         int shown = 0;
         for (Map.Entry<String, String> e : caught.entrySet()) {
             if (shown++ == SHOWN) {
@@ -572,6 +572,8 @@ public final class HermeticReads implements BeforeAllCallback, AfterAllCallback 
         // (PomRuntimeClasspath.unsandboxedProductStore), on a resolver thread no frame ties to it.
         List<Path> readable = new ArrayList<>();
         addBoth(readable, realHome.resolve("store"));
+        // The jk that runs the suite: its test runner loads from the pack it installed.
+        addBoth(readable, realHome.resolve("pack-payloads"));
         if (userHome != null && !userHome.isBlank()) {
             addBoth(readable, Path.of(userHome).resolve(".jk").resolve("store"));
             addBoth(readable, Path.of(userHome).resolve(".m2").resolve("repository"));

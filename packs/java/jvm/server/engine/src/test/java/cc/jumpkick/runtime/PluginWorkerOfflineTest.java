@@ -13,6 +13,7 @@ import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.runtime.base.PluginLaunch;
+import cc.jumpkick.testing.ChildJvm;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -117,7 +118,7 @@ class PluginWorkerOfflineTest {
                 System.getProperty("java.class.path"),
                 OfflineEchoWorker.class.getName(),
                 spec.toAbsolutePath().toString()));
-        Processes.Captured run = Processes.capture(command, Duration.ofMinutes(1));
+        Processes.Captured run = Processes.capture(ChildJvm.plain(new ProcessBuilder(command)), Duration.ofMinutes(1));
         assertThat(run.exit())
                 .describedAs("echo worker exit (%s)", run.output())
                 .isZero();
