@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -45,6 +46,7 @@ func newCutBench(t *testing.T) *cutBench {
 	b.env = []string{"HOME=" + home, "XDG_CONFIG_HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "PATH=" + os.Getenv("PATH"),
 		"SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "TEMP=" + home, "TMP=" + home}
 	b.c.environ = func() []string { return b.env }
+	b.c.windows = runtime.GOOS == "windows" // where no interrupt ends git by force
 	b.c.getwd = func() (string, error) { return b.dir, nil }
 	b.d.submit = func(_ context.Context, req *rpc.Request, p protocol.SubmitParams) (any, error) {
 		_ = req.Conn().Notify(context.Background(), protocol.MethodJobEvent, protocol.Stamp(&protocol.JobStarted{Origin: p.Origin, Verb: p.Verb, Dir: p.Dir}, 7, 1))
@@ -405,22 +407,27 @@ func TestReleaseInterruptedIsTakenBack(t *testing.T) {
 				nap = "sleep 20" // the second press ends git, not the hook
 			}
 			b.hook("pre-commit", "touch '"+filepath.ToSlash(started)+"'; "+nap+" >/dev/null 2>&1")
+			var pressed atomic.Int64
 			go func() {
-				for range 400 {
+				for { // however long a busy machine takes to come to the hook
 					if _, err := os.Stat(started); err == nil {
 						break
 					}
+					if t.Context().Err() != nil {
+						return // the release ended without it
+					}
 					time.Sleep(10 * time.Millisecond)
 				}
+				pressed.Store(time.Now().UnixMilli())
 				for range presses {
 					b.sigs <- syscall.SIGINT
 					time.Sleep(20 * time.Millisecond)
 				}
 			}()
-			start := time.Now()
 			code, said := b.release("--no-push")
-			if code != tui.ExitInterrupted || time.Since(start) > 15*time.Second {
-				t.Errorf("%d presses: exit %d after %s", presses, code, time.Since(start))
+			took := time.Since(time.UnixMilli(pressed.Load()))
+			if code != tui.ExitInterrupted || runtime.GOOS != "windows" && took > 15*time.Second {
+				t.Errorf("%d presses: exit %d, %s after the first", presses, code, took)
 			}
 			b.says("an interrupt", said, "interrupted: taking the release of 1.2.0 back", "took back", "tag v1.2.0", "AGENTS.md")
 			b.asBefore(head, "")
