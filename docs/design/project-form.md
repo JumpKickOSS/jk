@@ -60,7 +60,7 @@ writes whatever this says.
 
 | Who | Writes | Frozen | Not frozen |
 |---|---|---|---|
-| A job (`build`, `test`, `run`, `lock`, …), from the command line or MCP | its lock's sections that moved; the form: lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form; in a root with no lock and no `jk.toml`, the wiring alone; after a build, jk's section of `AGENTS.md` when the members' packs changed it (`agents.RefreshGuide`) | sections: on a CI never, one warning (below), unless the verb is `jk lock` / `jk update` or the request asked for a fresh lock (`--update-lock`); with the switch alone, written; the form never, unless the verb is `jk lock` / `jk update`; the section never; a record it reads as it is runs, with an info fact (with the off switch and an older wiring, a notice naming `jk agents`) | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it); with no lock, the wiring or nothing |
+| A job (`build`, `test`, `run`, `lock`, …), from the command line or MCP | its lock's sections that moved; the form (not at a release's checkout, below): lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form; in a root with no lock and no `jk.toml`, the wiring alone; after a build, jk's section of `AGENTS.md` when the members' packs changed it (`agents.RefreshGuide`) | sections: on a CI never, one warning (below), unless the verb is `jk lock` / `jk update` or the request asked for a fresh lock (`--update-lock`); with the switch alone, written; the form never, unless the verb is `jk lock` / `jk update`; the section never; a record it reads as it is runs, with an info fact (with the off switch and an older wiring, a notice naming `jk agents`) | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it); with no lock, the wiring or nothing |
 | The IDE sync (`jk sync`, `jk ide`, `ide/model`) | the sections it resolved | on a CI nothing, the same warning; never the form | never the form |
 | `jk toolchain pin` | one pin row | never the form (a new lock names none) | never the form |
 | `jk agents` | the wiring it is asked for; never over a newer form: a root whose marker or lock is newer (or whose marker's form is not a number), or for `-g` a home whose `agents.json` is, refuses, `-R` included, run from inside the project or naming it from outside (`AGENTS.md is at form 2 and this jk (0.74.0) reads form 1 at most: run jk -C <root> agents -R, which updates jk first`: the client's check of that run is what updates jk) | yes (explicit) | yes |
@@ -108,6 +108,11 @@ the way to its answer (the Java pack's `test`, `guard` and `run` make the jar), 
 again as a snapshot, and says why (`HEAD is v1.2.0 but jk-lock.toml is out of date, so this run is a
 snapshot`): nothing it leaves is named for the release. A new verb is placed in that list, or
 `TestEveryVerbIsPlaced` fails.
+
+No job at a release's checkout moves the form, whatever its verb, nor does an upload: the form line
+and the wiring would differ from the commit, so a `jk publish --dry-run` or a build would stop the
+publish after it. A lock current but for its form line ships as it is; the first job off the release
+moves it.
 
 An upload that is no such release (`jk image` pushing a snapshot, `jk publish` outside git:
 `shipping`) writes the lock off a CI as any job does. On a CI it is refused in words of its own, `jk

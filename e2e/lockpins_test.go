@@ -6,9 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
@@ -564,5 +567,37 @@ func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 	commit("Current lock")
 	if r := e.runEnv(dir, []string{"CI=true"}, "-O", "jsonl", "test"); r.code != 0 || !strings.Contains(r.stdout, "Release 1.2.0 (tag v1.2.0)") {
 		t.Errorf("jk test at the tag, its lock committed: %s", r)
+	}
+}
+
+// A committed lock that is current but for its form line, beside wiring of an older form, ships as
+// it is: neither the dry run, nor the build, nor the test at the tag moves the form, which would
+// dirty the checkout the publish after it is held to. The first build off the tag moves it.
+func TestJavaReleaseMovesNoForm(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, repo := releaseApp(t, e, nil)
+	if r := e.jk(dir, "agents"); r.code != 0 {
+		t.Fatalf("jk agents: %s", r)
+	}
+	lock, guide := filepath.Join(dir, "jk-lock.toml"), filepath.Join(dir, agents.GuideFile)
+	formLine := "form = " + strconv.Itoa(release.Form) + "\n"
+	write(t, lock, strings.Replace(read(t, lock), formLine, "", 1))
+	write(t, guide, reBegin(read(t, guide), agents.BeginPrefix+" -->"))
+	commit("An older form")
+	for _, args := range [][]string{{"publish", "-S", "--dry-run"}, {"build", "-S"}, {"test"}, {"publish", "-S"}} {
+		r := e.jk(dir, append([]string{"--no-ansi"}, args...)...)
+		if r.code != 0 || strings.Contains(r.stdout+r.stderr, "rewrote") {
+			t.Fatalf("jk %v at the tag: %s", args, r)
+		}
+		if st := releaseGit(t, e, dir, "status", "--porcelain"); st != "" {
+			t.Fatalf("jk %v at the tag changed the checkout:\n%s", args, st)
+		}
+	}
+	if len(repo.paths()) == 0 {
+		t.Error("nothing was published")
+	}
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	if r := e.jk(dir, "--no-ansi", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "rewrote jk-lock.toml") || !strings.Contains(read(t, lock), formLine) {
+		t.Errorf("a build off the tag: %s", r)
 	}
 }

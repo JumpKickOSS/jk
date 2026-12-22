@@ -440,7 +440,13 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: err.Error()})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
-	wroteLock := p.settleLock(ctx, w.Root, ls, plan, true, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
+	// The project's form is not moved by a job at a release's checkout, whatever its verb, nor by one
+	// that uploads: the lock's form line and the wiring would differ from the commit, and the publish
+	// after a build or a dry run be refused for it. The next job off the release moves it. A lock of a
+	// form jk does not read as it is has to be written anew for an upload that writes one.
+	release := v.Checkout != "" && req.Release
+	move := !release && (!ls.ships || ls.stale)
+	wroteLock := p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
 		func() { emit(lockNote(verb, true)) })
 	e.noteReports(plan)
 	e.noteDependsOn(plan)
