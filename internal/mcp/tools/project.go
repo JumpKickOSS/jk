@@ -95,7 +95,7 @@ func (s *Set) card(ctx context.Context, dir string) mcp.Object {
 }
 
 func (s *Set) workspaceTool() mcp.Tool {
-	spec := mcp.Spec{Name: "workspace", Description: "Preview/apply workspace member add/remove. Distinct from deps.", Paths: []string{"path"},
+	spec := mcp.Spec{Name: "workspace", Description: "Preview/apply workspace member add/remove. Distinct from deps.",
 		Input: mcp.ObjectOf([]mcp.Prop{
 			mcp.P("action", mcp.String("add_member | remove_member")),
 			mcp.P("path", mcp.String()),
@@ -225,12 +225,6 @@ func (s *Set) toolchainTool() mcp.Tool {
 				return mcp.Result{}, err
 			}
 			req.Dir = dir
-		}
-		if action == "uninstall" && req.Confirm {
-			stop, err := s.confirm(ctx, c, t, "toolchain-uninstall", fmt.Sprintf("Uninstall %s %s?", kind, spec), "Yes, uninstall it")
-			if stop != nil || err != nil {
-				return deref(stop), err
-			}
 		}
 		data, err := s.b.Toolchains.Do(ctx, req)
 		if err != nil {

@@ -282,9 +282,6 @@
           },
           "id": {
             "type": "string"
-          },
-          "decision": {
-            "type": "string"
           }
         },
         "required": [

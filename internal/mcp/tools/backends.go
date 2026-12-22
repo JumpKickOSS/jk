@@ -37,16 +37,8 @@ type Backends struct {
 	Refactor Refactor
 	// Skills is the skill pages; nil is [DefaultSkills].
 	Skills Skills
-	// Decisions is the queue a destructive call's question waits in; nil is a
-	// private in-memory queue. The daemon shares one with its dashboard.
-	Decisions *DecisionQueue
 	// Timing is the waits' clock; zero fields take the defaults.
 	Timing Timing
-	// AllowImport lets the import tool run: an import evaluates the project's own build (its
-	// Gradle scripts) to read the model, and on the agent channel nobody was asked. The operator
-	// sets it in their own config.toml ([agent] import = true); false refuses every call and tells
-	// the agent to ask the person to run jk import.
-	AllowImport bool
 }
 
 // InvalidError is a backend's refusal of an argument: the agent gets the
@@ -160,14 +152,6 @@ type PublishSpec struct {
 // Publishes is a Jobs backend that runs publish jobs (from the publish tool, never build's kind).
 type Publishes interface {
 	Publishes() bool
-}
-
-// Outward is a Jobs backend that says which jobs reach beyond this machine's build outputs: an
-// upload, an install into a repository other builds read, an image pushed to a registry. An
-// agent's call that would start one first waits on a person's decision, also from a host that
-// cannot ask (the decision queue then holds it for the dashboard or `jk decide`).
-type Outward interface {
-	Outward(spec JobSpec) bool
 }
 
 // --- journal ---

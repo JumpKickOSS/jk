@@ -224,15 +224,11 @@ func TestRoutes(t *testing.T) {
 		{"record unknown", "GET", "/api/history/" + url.PathEscape(histID(9)), "", 404, "no record", "record:" + histID(9)},
 		{"record malformed id", "GET", "/api/history/a%20b", "", 400, "malformed id", ""},
 		{"record no build", "GET", "/api/history/" + url.PathEscape("x"+histID(1)), "", 400, "malformed id", ""},
-		{"record relative workspace", "GET", "/api/history/1@w", "", 400, "malformed id", ""},
+		{"record relative workspace", "GET", "/api/history/1@w", "", 400, "not an absolute path", ""},
 		{"record control character", "GET", "/api/history/" + url.PathEscape(histID(1)+"\n"), "", 400, "malformed id", ""},
 		{"details", "GET", "/api/history/" + url.PathEscape(histID(1)) + "/details", "", 200, `{"line":1}`, "details:" + histID(1)},
 		{"config", "GET", "/api/config", "", 200, `"rows":[]`, "config"},
 		{"toolchains", "GET", "/api/toolchains", "", 200, "toolchain:go", "toolchains"},
-		{"decisions", "GET", "/api/decisions", "", 200, `"decisions":[]`, "decisions"},
-		{"decision", "GET", "/api/decisions/d1", "", 200, `"state":"open"`, "decision:d1"},
-		{"answer", "POST", "/api/decisions/d1", `{"action":"accept"}`, 200, `"state":"accepted"`, "answer:d1"},
-		{"answer bad action", "POST", "/api/decisions/d1", `{"action":"maybe"}`, 400, "accept", ""},
 		{"wrong method", "GET", "/api/jobs", "", 405, "method not allowed", ""},
 		{"wrong method on a job", "DELETE", "/api/jobs/3", "", 405, "method not allowed", ""},
 		{"unknown", "GET", "/api/whatever", "", 404, "no such endpoint", ""},
@@ -293,53 +289,20 @@ func TestSubmitIsDetachedAndDefaulted(t *testing.T) {
 }
 
 func TestSubmitTakesOnlyTheAllowedVerbs(t *testing.T) {
-	submits := func(f *fakeBackend) int {
-		n := 0
-		for _, c := range f.calls {
-			if c == "submit" {
-				n++
-			}
-		}
-		return n
-	}
 	_, ts, f := testServer(t, nil)
-	for _, tc := range []struct {
-		body string
-		want int
-	}{
-		{`{"verb":"build","dir":"/w"}`, 202},
-		{`{"verb":"test","dir":"/w"}`, 202},
-		{`{"verb":"publish","dir":"/w"}`, 403},
-		{`{"verb":"install","dir":"/w"}`, 403},
-		{`{"verb":"image","dir":"/w"}`, 403},
-		{`{"verb":"uninstall","dir":"/w"}`, 403},
-		{`{"verb":"run","dir":"/w"}`, 403},
-		{`{"dir":"/w"}`, 403},
-		{`{"verb":7,"dir":"/w"}`, 403},
-	} {
-		before := submits(f)
-		resp := req(t, ts, "POST", "/api/jobs", tc.body, nil)
-		body := readAll(t, resp)
-		if resp.StatusCode != tc.want {
-			t.Errorf("%s: status %d, want %d: %s", tc.body, resp.StatusCode, tc.want, body)
+	for _, verb := range []string{"build", "test", "publish", "install", "image", "uninstall", "run"} {
+		resp := req(t, ts, "POST", "/api/jobs", `{"verb":"`+verb+`","dir":"/w"}`, nil)
+		if body := readAll(t, resp); resp.StatusCode != 202 {
+			t.Errorf("%s: status %d, want 202: %s", verb, resp.StatusCode, body)
 		}
-		if tc.want == 403 && (submits(f) != before || !strings.Contains(body, "[agent] http-verbs")) {
-			t.Errorf("%s: reached the backend, or the refusal does not say how to allow it: %s", tc.body, body)
+		if p := f.param("submit"); p["verb"] != verb {
+			t.Errorf("%s: the backend was asked for %v", verb, p["verb"])
 		}
 	}
 	// The request names no environment for the job.
 	readAll(t, req(t, ts, "POST", "/api/jobs", `{"verb":"build","dir":"/w","env":{"GOFLAGS":"-toolexec=/x"}}`, nil))
 	if p := f.param("submit"); p["env"] != nil {
 		t.Errorf("env reached the backend: %v", p)
-	}
-	// The operator's list replaces the default.
-	_, ts2, _ := testServer(t, func(o *Options) { o.JobVerbs = []string{"test", "publish"} })
-	for verb, want := range map[string]int{"publish": 202, "test": 202, "build": 403} {
-		resp := req(t, ts2, "POST", "/api/jobs", `{"verb":"`+verb+`","dir":"/w"}`, nil)
-		readAll(t, resp)
-		if resp.StatusCode != want {
-			t.Errorf("JobVerbs %s: %d, want %d", verb, resp.StatusCode, want)
-		}
 	}
 }
 
@@ -386,13 +349,13 @@ func TestErrorMapping(t *testing.T) {
 
 func TestUnsupportedBackends(t *testing.T) {
 	_, ts, _ := testServer(t, func(o *Options) {
-		o.Status, o.Jobs, o.Projects, o.History, o.Config, o.Toolchains, o.Decisions = nil, nil, nil, nil, nil, nil, nil
+		o.Status, o.Jobs, o.Projects, o.History, o.Config, o.Toolchains = nil, nil, nil, nil, nil, nil
 		o.Identity = nil
 	})
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/status"}, {"POST", "/api/jobs"}, {"GET", "/api/jobs/1"}, {"GET", "/api/jobs/1/events"},
 		{"POST", "/api/cancel"}, {"GET", "/api/project?dir=/w"}, {"GET", "/api/history"}, {"GET", "/api/config"},
-		{"GET", "/api/toolchains"}, {"GET", "/api/decisions"}, {"POST", "/api/decisions/x"},
+		{"GET", "/api/toolchains"},
 	} {
 		resp := req(t, ts, c.method, c.path, "{}", nil)
 		body := readAll(t, resp)

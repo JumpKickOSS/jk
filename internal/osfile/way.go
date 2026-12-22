@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -21,8 +20,7 @@ import (
 // Removing, writing or creating p only after this returns "" keeps the operation inside root:
 // root's own links are root's (the user chose the directory), and nothing below it carries the
 // operation elsewhere. It judges the path's text cleaned (filepath.Join cleans), which is the
-// path the caller then opens; a caller holding text with `..` after a possible link judges
-// [KernelPath] of it as well.
+// path the caller then opens.
 func LinkOnTheWay(root, p string, self bool, allow []string) string {
 	root, p = filepath.Clean(root), filepath.Clean(p)
 	rel, err := filepath.Rel(root, p)
@@ -75,31 +73,4 @@ func allowed(link string, allow []string) bool {
 		}
 	}
 	return false
-}
-
-// KernelPath is absolute p as the system opens it. A POSIX kernel walks it: each `..` steps up
-// from where the links before it lead, not from the text before it. Windows takes each `..` off
-// the text before it walks (Win32 path normalization, for symbolic links and junctions alike:
-// `ws\l\..\x` opens ws\x whatever l leads to), so there it is the cleaned path: following the
-// link first would judge a path Windows never opens (`l\..\..\x`, l a link to a directory two
-// levels down inside the workspace, would be judged inside while Windows opens x beside it).
-func KernelPath(p string) string {
-	if runtime.GOOS == "windows" {
-		return filepath.Clean(p)
-	}
-	vol := filepath.VolumeName(p)
-	cur := vol + string(filepath.Separator)
-	for _, seg := range strings.Split(p[len(vol):], string(filepath.Separator)) {
-		switch seg {
-		case "", ".":
-		case "..":
-			if r, err := EvalLinks(cur); err == nil {
-				cur = r
-			}
-			cur = filepath.Dir(cur)
-		default:
-			cur = filepath.Join(cur, seg)
-		}
-	}
-	return cur
 }

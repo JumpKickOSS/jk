@@ -21,9 +21,8 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// The verbs served over the daemon's HTTP surface: `jk web` (the dashboard's address) and
-// `jk decide` (the decision queue an agent's destructive call waits in). Both find the endpoint
-// and its token through daemon/status (http.url, http.tokenPath).
+// The verb served over the daemon's HTTP surface: `jk web` (the dashboard's address). It finds the
+// endpoint and its token through daemon/status (http.url, http.tokenPath).
 
 func (c *client) webCommands() []*args.Command {
 	return []*args.Command{
@@ -34,15 +33,6 @@ func (c *client) webCommands() []*args.Command {
 				args.Flag("With -O jsonl: include the daemon's bearer token (for an editor)", "-T", "--with-token"),
 			},
 			Run: c.cmdWeb,
-		},
-		{
-			Name: "decide", Help: "List the decisions agents' calls wait on, or answer one", OutputFormats: machineFormats,
-			Params: []args.Param{{Name: "id", Help: "The decision id the agent was given (none: list them)", Arity: args.ZeroOrOne}},
-			Options: []args.Opt{
-				args.Flag("Accept: let the call go ahead (the global --yes does the same)", "--accept"),
-				args.Flag("Decline: the call does nothing", "-d", "--decline"),
-			},
-			Run: c.cmdDecide,
 		},
 	}
 }
@@ -168,98 +158,4 @@ func apiCall(ctx context.Context, method, base, tok, path string, body any, out 
 		return json.Unmarshal(b, out)
 	}
 	return nil
-}
-
-type decisionRow struct {
-	ID         string   `json:"id"`
-	Kind       string   `json:"kind"`
-	Question   string   `json:"question"`
-	Detail     []string `json:"detail,omitempty"`
-	Yes        string   `json:"yes,omitempty"`
-	State      string   `json:"state"`
-	AnsweredBy string   `json:"answeredBy,omitempty"`
-}
-
-func (c *client) cmdDecide(ctx context.Context, inv *args.Invocation) int {
-	d := c.decide(inv, true)
-	con := c.console(d)
-	defer con.Close()
-	id := ""
-	if pos := inv.Positionals(); len(pos) > 0 {
-		id = strings.TrimSpace(pos[0])
-	}
-	yes, no := inv.IsSet("accept") || inv.IsSet("yes"), inv.IsSet("decline")
-	if id == "" {
-		if yes || no {
-			return c.fail(con, "Decide", "name the decision to answer: jk decide <id> --accept (jk decide lists them)")
-		}
-		base, tok, err := c.webEndpoint(ctx)
-		if err != nil {
-			return c.fail(con, "Decide", err.Error())
-		}
-		var list struct {
-			Decisions []decisionRow `json:"decisions"`
-		}
-		if err := apiCall(ctx, http.MethodGet, base, tok, "/api/decisions", nil, &list); err != nil {
-			return c.fail(con, "Decide", err.Error())
-		}
-		if d.Machine {
-			p := output.NewPrinter(c.stdout)
-			for _, r := range list.Decisions {
-				_ = p.EmitObject("decision", r)
-			}
-			return tui.ExitOK
-		}
-		if len(list.Decisions) == 0 {
-			con.Out("(no decision is waiting)")
-			return tui.ExitOK
-		}
-		tb := tui.NewTable("Decisions", "Id", "State", "Question")
-		for _, r := range list.Decisions {
-			tb.Row(r.ID, r.State, r.Question)
-		}
-		con.Out(tb.Lines(con.OutTheme())...)
-		con.Hint("answer one: `jk decide <id> --accept` or `--decline`")
-		return tui.ExitOK
-	}
-	if yes && no {
-		return c.fail(con, "Decide", "--accept or --decline, not both")
-	}
-	base, tok, err := c.webEndpoint(ctx)
-	if err != nil {
-		return c.fail(con, "Decide", err.Error())
-	}
-	path := "/api/decisions/" + url.PathEscape(id)
-	var row decisionRow
-	if yes || no {
-		action := "accept"
-		if no {
-			action = "decline"
-		}
-		err = apiCall(ctx, http.MethodPost, base, tok, path, map[string]string{"action": action}, &row)
-	} else {
-		err = apiCall(ctx, http.MethodGet, base, tok, path, nil, &row)
-	}
-	if err != nil {
-		return c.fail(con, "Decide", err.Error())
-	}
-	if d.Machine {
-		_ = output.NewPrinter(c.stdout).EmitObject("decision", row)
-		return tui.ExitOK
-	}
-	lines := []string{row.Question}
-	for _, l := range row.Detail {
-		lines = append(lines, "  "+l)
-	}
-	switch row.State {
-	case "open":
-		if row.Yes != "" {
-			lines = append(lines, "Accepting: "+row.Yes)
-		}
-		lines = append(lines, "Answer with `jk decide "+row.ID+" --accept` or `jk decide "+row.ID+" --decline`.")
-	default:
-		lines = append(lines, "State: "+row.State)
-	}
-	con.Out(lines...)
-	return tui.ExitOK
 }

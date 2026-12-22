@@ -141,7 +141,7 @@ macOS have no performance limits yet.
 | Path | What |
 |---|---|
 | `protocol/` | The three contracts: Go types and the method registry (package `protocol`, stdlib only); `schema/` JSON Schema 2020-12 (embedded, package `protocol/schema`); `validate/`; `graphwire/` (graph fragments on the wire); `conformance/` recorded `.jsonl` transcripts; `asyncapi.json` (generated) |
-| `cmd/jk` | The one executable. The client: every verb (build, test, run, history, results, details, flaky, slowest, status, daemon, doctor, config, env, completion, mcp, web, decide, code), rendering in the three output modes, the stdio MCP relay (`internal/mcpbridge`); before any of that, `main` hands the roles that are not the client to their packages: `jk daemon run`, `supervise`, `graph-parse` and `jk gocacheprog` |
+| `cmd/jk` | The one executable. The client: every verb (build, test, run, history, results, details, flaky, slowest, status, daemon, doctor, config, env, completion, mcp, web, code), rendering in the three output modes, the stdio MCP relay (`internal/mcpbridge`); before any of that, `main` hands the roles that are not the client to their packages: `jk daemon run`, `supervise`, `graph-parse` and `jk gocacheprog` |
 | `internal/daemoncmd` | The daemon process (`jk daemon run`, what a client spawns and a service runs): pipeline services, then `internal/front` (`--no-http`, `--http-addr`); `jk daemon supervise` (Task Scheduler) and `jk daemon graph-parse` |
 | `internal/gopack/cacheprog` | The `GOCACHEPROG` helper sharing jkd's CAS (`jk gocacheprog`) |
 | `internal/rpc` | Newline-delimited JSON-RPC 2.0: framing, multiplexed connection, cancellation |

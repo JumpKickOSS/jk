@@ -147,10 +147,8 @@ program is admitted against the memory the program holds.
 - In-process reload: Spring Boot DevTools' restart, Quarkus dev mode, class hot-swap. The
   Java-only jk ran DevTools when the project had it; this one restarts the process.
 - The keys `r` (rebuild and restart), `c` (clear) and `q` (quit) on a terminal.
-- On the agent channel (MCP, the HTTP API) a dev session cannot be started: the MCP `build` tool
-  lists the build verbs only, and `POST /api/jobs`'s allow-list leaves `dev` out (`[agent]
-  http-verbs` can add it; such a session gets jkd's minimal environment). MCP's `run` starts the
-  program alone.
+- MCP starts no dev session: its `build` tool lists the build verbs only, and `run` starts the
+  program alone. One started over `POST /api/jobs` gets jkd's minimal environment.
 - The sessions' builds are not recorded as runs of their own (`jk history` does not list them).
 - Tested on Linux only. On Windows the session uses the same process containment as every job
   (a job object), not verified for a dev session; macOS is not verified either.

@@ -12,8 +12,7 @@ import (
 // other path, and on every other system.
 //
 // Opening such a path connects to that host over SMB, offering the user's Windows credentials, or
-// acts on that device, so the confined channels ([Within], the agent channel's checks) refuse one a
-// request names before opening it, unless the operator allowed that volume (a root on it). A
+// acts on that device, so [Within] does not open one to judge it, unless its root is on that volume. A
 // mapped drive letter (Z:\ for a share) is the user's own configuration and is a drive here.
 func RemoteVolume(p string) string {
 	if runtime.GOOS != "windows" {
@@ -39,8 +38,8 @@ func windowsRemoteVolume(p string) string {
 	return `\\` + strings.Join(first(2, parts), `\`)
 }
 
-// SameRemoteVolume reports whether p's remote volume is "" or that of one of roots: whether the
-// confined channels may open p as far as its volume goes.
+// SameRemoteVolume reports whether p's remote volume is "" or that of one of roots: whether
+// [Within] may open p as far as its volume goes.
 func SameRemoteVolume(p string, roots ...string) bool {
 	v := RemoteVolume(p)
 	if v == "" {
@@ -52,11 +51,4 @@ func SameRemoteVolume(p string, roots ...string) bool {
 		}
 	}
 	return false
-}
-
-// RemoteRefusal is why p, on remote volume vol, is not opened for a confined caller: the caller
-// appends what allows it.
-func RemoteRefusal(p, vol string) string {
-	return p + " is on " + vol + ", a network share or a device, which jk does not open for an agent's request: " +
-		"opening it would connect to that host with your Windows credentials (or act on that device)"
 }

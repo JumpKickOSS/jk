@@ -33,28 +33,13 @@ type Options struct {
 	// secret (id, label, version). Nil answers 404.
 	Identity any
 
-	Status Status
-	Jobs   Jobs
-	// JobVerbs are the verbs POST /api/jobs starts; nil is [DefaultJobVerbs]. Any other verb is
-	// refused (403) before the backend hears of it.
-	JobVerbs []string
-	// Confine is asked about every path a request names (a route's `dir`, a job's output files, a
-	// history id's workspace), absolute and cleaned, and again as the kernel walks it, before the
-	// route runs; an error refuses the request with its code (403 for CodeAuth) and text. Nil takes
-	// paths as given. See confine.go.
-	Confine func(path string) error
-	// PackPaths answers, for a request Confine applies to, the per-pack sections of a job's
-	// build.packs (as encoding/json decodes them into an interface; at is where they are): the
-	// paths their keys name, which Confine then checks, or an error refusing a key the caller may
-	// not send (its code decides the status; CodeInvalidParams is 400). Nil with Confine set: any
-	// build.packs is refused.
-	PackPaths   func(sections any, at string) ([]NamedPath, error)
+	Status      Status
+	Jobs        Jobs
 	Projects    Projects
 	Ide         IdeModels
 	History     History
 	Config      Config
 	Toolchains  Toolchains
-	Decisions   Decisions
 	Presence    Presence
 	Snapshotter Snapshotter
 
@@ -308,13 +293,6 @@ func isLoopbackHost(host string) bool {
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	return ip != nil && ip.IsLoopback()
 }
-
-// DefaultJobVerbs are the verbs POST /api/jobs starts unless the operator lists others: the build
-// and check verbs, whose effects stay in the workspace's outputs and jk's caches. Not run (it
-// starts a program), nor the verbs with effects beyond this machine's build outputs (publish,
-// install, uninstall, image).
-var DefaultJobVerbs = []string{"build", "test", "compile", "check", "vet", "lint", "format", "package", "dist", "docs",
-	"assemble", "native", "lock", "guard", "audit", "deny"}
 
 // InFlight is how many requests are being served now, event streams included.
 func (s *Server) InFlight() int { return len(s.calls) + len(s.streams) }

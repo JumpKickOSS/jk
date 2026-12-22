@@ -332,6 +332,20 @@ func newHarness(t *testing.T, env map[string]string) *harness {
 
 func (h *harness) run(argv ...string) int { return h.c.run(context.Background(), argv) }
 
+// What an agent may run is its host's permission mode to decide, not jk's: -C and -D go anywhere.
+func TestAgentStartedJkIsNotConfined(t *testing.T) {
+	other := t.TempDir()
+	for _, argv := range [][]string{
+		{"-C", other, "version"},
+		{"-D", filepath.Join(other, "jk.toml"), "version"},
+	} {
+		h := newHarness(t, map[string]string{"CLAUDECODE": "1"})
+		if code := h.run(argv...); code != 0 {
+			t.Errorf("%q: exit %d, stderr %q", argv, code, h.err.String())
+		}
+	}
+}
+
 func TestVersionNeedsNoDaemon(t *testing.T) {
 	for _, argv := range [][]string{{"--version"}, {"-V"}, {"version"}, {"--no-ansi", "-V"}} {
 		h := newHarness(t, nil)

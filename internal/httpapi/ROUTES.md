@@ -19,7 +19,7 @@ in the Java repository.
 | Admission | ≤ `MaxStreams` event streams (32) and ≤ `MaxRequests` other requests (64); past either **503** + `Retry-After: 1` | `HttpAdmission` lanes (rpc, web SSE, MCP SSE) |
 | Body | `MaxBodyBytes` (64 KiB) via `MaxBytesReader`, past it **413** `{error, maxBytes}`; a body must arrive within `BodyTimeout` (30 s) | `HttpRequests.MAX_BODY_BYTES`, `BODY_DEADLINE` |
 | Token | `Authorization: Bearer <token>` (scheme case-insensitive), constant-time; `?access_token=` only on the GET of `/api/events` and `/api/jobs/{id}/events` (EventSource cannot send headers) and, on a mounted handler, on a GET that accepts `text/event-stream`. **401** + `WWW-Authenticate` | `HttpTokenGate`, same |
-| Paths | A route that takes a directory or file from the request (`dir` in a query or body, a job's `build.targetDir`, `cacheDir`, `audit.vex`, `image.tarball`, a history id's workspace, the path keys a pack declares in its section of a job's `build.packs`) declares it (`confine.go`); each must be absolute (**400**) and pass `Options.Confine` both cleaned and as the kernel walks it (**403** naming the reason). jkd's Confine: inside a workspace it serves (opened, or in the journal) or `[agent] roots`, by real path (`mcp.Confinement.Allows`, MCP's test). On Windows `\` alone and `C:x` are relative (**400**); another drive, a share (`\\host\share`, refused without being opened) and a device path are outside (**403**); a short 8.3 name is its long name. A `build.packs` key its pack's descriptor does not list in `requestKeys` (or a section of a pack that is not loaded or declares none) is **400** naming the key (`Options.PackPaths`, `pack.ConfinedRequestPaths`) | Java took any `dir` |
+| Paths | A route that takes a directory or file from the request (`dir` in a query or body, a job's `build.targetDir`, `cacheDir`, `audit.vex`, `image.tarball`, a history id's workspace) declares it (`paths.go`); each must be absolute (**400**: a relative one would be read against jkd's own directory; on Windows `\` alone and `C:x` are relative). Where it points is the caller's business | — |
 | Epoch | A request carrying `X-Jk-Daemon-Epoch` that names another process (`version@startedAtMillis`) is **409** `{error: "daemon-epoch-mismatch", daemonEpoch}`. Exempt: `/api/status` (which sends the epoch in that header), `/api/events`, `/api/identity` | Java also refused a *missing* header after bootstrap; jkd lets a request without it pass (the CLI, curl) since the gate is about tab consistency, not access |
 | Writes | Every write carries a deadline (`WriteTimeout`, 30 s per write; large bodies in 64 KiB slices), so a client that stops reading is cut off; no whole-response timeout (it would cut streams). Header reads 10 s / 64 KiB, idle keep-alive 2 min | `WriteDeadline` |
 
@@ -31,7 +31,7 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 |---|---|---|---|
 | `GET /api/identity` | `Options.Identity`, **no token** (names nothing secret) | — | `GET /api/identity` |
 | `GET /api/status` | `StatusResult`; header `X-Jk-Daemon-Epoch` | `daemon/status` | `GET /api/status` (Java fields: heap, worker JVMs, MCP counts, `engineEpoch` in the body) |
-| `POST /api/jobs` | `SubmitParams` → **202** `JobOutcome` (status `detached`, `job`). Only the verbs of `Options.JobVerbs` (default `DefaultJobVerbs`: the build and check verbs; not `run`, `publish`, `install`, `uninstall`, `image`; the operator sets `[agent] http-verbs`), else **403**. `env` dropped (the daemon's minimal environment); `detach` forced true; `trigger` defaults `web`, `origin` `http-<n>`. An outward verb the operator allowed answers **202** `{status: "needs-decision", decision, question, answer}` and starts once a person accepts the decision (`[agent] confirm-outward = false` turns that off). Same-project job in flight: 409 with its job in `data` | `job/submit` (detached) | `POST /api/build` (its own field set: `kind`, `modules`, `classes`, `skip_tests`, …) |
+| `POST /api/jobs` | `SubmitParams` → **202** `JobOutcome` (status `detached`, `job`). Any verb. `env` dropped (the daemon's minimal environment); `detach` forced true; `trigger` defaults `web`, `origin` `http-<n>`. Same-project job in flight: 409 with its job in `data` | `job/submit` (detached) | `POST /api/build` (its own field set: `kind`, `modules`, `classes`, `skip_tests`, …) |
 | `GET /api/jobs/{id}` | `JobInfo.Summary` (a `JobSummary`) | `daemon/status` `jobs[]` entry | — (Java had only the history row) |
 | `POST /api/jobs/{id}/cancel` | optional `{}` → `CancelResult` | `job/cancel` `{job}` | `POST /api/cancel {jid}` |
 | `POST /api/cancel` | `CancelParams` (`job` or `dir`) → `CancelResult` | `job/cancel` | `POST /api/cancel {jid \| dir}` |
@@ -47,9 +47,6 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 | `GET /api/history/{id}/details` | the details transcript, the daemon's media type; `{id}` as above | — | `GET /api/history/artifact` (by name) |
 | `GET /api/config` | `{path, parseError?, rows: [{key, default, value, overridden}]}` | — | `GET /api/config` |
 | `GET /api/toolchains` | the toolchain store's listing | — | none (Java: `jk jdk` on the socket) |
-| `GET /api/decisions` | `{decisions: [...]}` | — | `GET /api/decisions` |
-| `GET /api/decisions/{id}` | one decision | — | `GET /api/decisions/<id>` |
-| `POST /api/decisions/{id}` | `{action: "accept"\|"decline", answers?}` → the settled decision; 409 already settled | — | `POST /api/decisions/<id>` |
 | any other `/api/…` | token first, then **405** + `Allow` when another method routes there, else **404** | — | `ApiRouter` |
 | `/mcp`, `/mcp/…` (`Server.Mount`) | the mounted handler, behind the same gates (Origin on every method, token, body cap) | — | `McpFront` |
 | everything else | the dashboard's files (`static`) | — | `StaticContent` |
@@ -60,8 +57,8 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 
 - Frames come from `Server.Publish(type, data)`: the daemon publishes every job event (data = the
   event object, with `job` and `seq`) and its dashboard frames: `status` (a `StatusResult`, every
-  2 s while a dashboard watches, and first in every snapshot so the vitals panels draw at once) and
-  `decision` (when one is answered). `notice`, `session`, `episode`, `action` and `cache` are not
+  2 s while a dashboard watches, and first in every snapshot so the vitals panels draw at once).
+  `notice`, `session`, `episode`, `action` and `cache` are not
   published by jkd yet. `id:` is a daemon-wide frame id
   seeded from the process start in microseconds, so an id from an earlier daemon is never taken for
   a position in this one.

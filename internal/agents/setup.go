@@ -81,13 +81,6 @@ var AllowedVerbs = []string{
 	"code", "deps", "why", "outdated", "status", "ping", "doctor", "version", "skill",
 }
 
-// AskVerbs are the jk verbs a host asks about even where a broader rule of the user's allows jk:
-// their effects reach beyond this machine's build outputs (publish, release, install, uninstall,
-// image), or they hand out authority (self updates jk, repo and auth log in, decide answers the
-// decisions an agent's own calls wait on, trust admits code to run, daemon installs a service,
-// tool runs code by coordinate, agents rewrites these rules).
-var AskVerbs = []string{"publish", "release", "install", "uninstall", "image", "self", "repo", "auth", "decide", "trust", "daemon", "tool", "agents"}
-
 // bashRules is each verb's two Claude Code rules: the bare verb and the verb with arguments.
 func bashRules(verbs []string) []any {
 	out := make([]any, 0, 2*len(verbs))
@@ -99,7 +92,32 @@ func bashRules(verbs []string) []any {
 
 // claudeRule reports whether v is a permission rule jk writes.
 func claudeRule(v any) bool {
-	return v == "mcp__jk" || slices.Contains(bashRules(AllowedVerbs), v) || slices.Contains(bashRules(AskVerbs), v)
+	return v == "mcp__jk" || slices.Contains(bashRules(AllowedVerbs), v)
+}
+
+// form1Asks are the verbs whose permissions.ask rules jk wrote at form 1. They won over the user's
+// own allow rules, which was not jk's to do: the wiring leaves form 1 without them.
+var form1Asks = []string{"publish", "release", "install", "uninstall", "image", "self", "repo", "auth", "decide", "trust", "daemon", "tool", "agents"}
+
+// dropAsks is edit, which also takes jk's own ask rules out where root's wiring is of form 1 (or
+// of none): from form 2 on an ask rule is the user's, whatever it names.
+func dropAsks(root string, edit func(*object) error) func(*object) error {
+	if m := ReadMarker(root); !m.Wired || m.Form > 1 {
+		return edit
+	}
+	rules := bashRules(form1Asks)
+	return func(o *object) error {
+		if perms, ok := o.vals["permissions"].(*object); ok {
+			ask, err := perms.list("ask")
+			if err != nil {
+				return fmt.Errorf("permissions.%w", err)
+			}
+			if ask != nil {
+				setOrDrop(perms, "ask", slices.DeleteFunc(ask, func(v any) bool { return slices.Contains(rules, v) }))
+			}
+		}
+		return edit(o)
+	}
 }
 
 // Options is one setup.
@@ -490,7 +508,7 @@ func install(root string, w writer, o Options, hosts []string, only map[string]b
 				return mergeJSON(r.w, root, mcpJSON, mcpServers(stdioServer()), dropServer("mcpServers"))
 			})
 			r.step(claudeSettings, func() (Change, error) {
-				return mergeJSON(r.w, root, claudeSettings, func(o *object) error { return claudeWire(o, hook) }, claudeUnwire)
+				return mergeJSON(r.w, root, claudeSettings, dropAsks(root, func(o *object) error { return claudeWire(o, hook) }), dropAsks(root, claudeUnwire))
 			})
 		case Cursor:
 			r.step(cursorMCP, func() (Change, error) {
@@ -532,6 +550,7 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	if err := formRefused(root); err != nil {
 		return r, err
 	}
+	unwire := dropAsks(root, claudeUnwire) // reads the marker, which goes below
 	// The listed files first, while AGENTS.md still names them: one that cannot be taken out keeps
 	// the section and its list, so the next -R finds it named.
 	r.retire(root, ReadMarker(root).Files, "run jk agents -R again")
@@ -549,7 +568,7 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 			return mergeJSON(r.w, root, f.file, drop, drop)
 		})
 	}
-	r.step(claudeSettings, func() (Change, error) { return mergeJSON(r.w, root, claudeSettings, claudeUnwire, claudeUnwire) })
+	r.step(claudeSettings, func() (Change, error) { return mergeJSON(r.w, root, claudeSettings, unwire, unwire) })
 	r.step(geminiSettings, func() (Change, error) { return mergeJSON(r.w, root, geminiSettings, geminiUnwire, geminiStrip) })
 	file := opencodeFile(root)
 	r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeUnwire, opencodeUnwire) })
@@ -663,8 +682,7 @@ func ourArgs(held, server *object) {
 	}
 }
 
-// claudeWire allows jk's MCP tools and its read, build and test verbs, makes the outward and
-// authority verbs ask ([AskVerbs]; Claude Code's ask rules win over allow rules), enables the
+// claudeWire allows jk's MCP tools and its read, build and test verbs, enables the
 // project's jk server, and adds jk's pre-tool hook (or sets the command of the hook entry jk wrote
 // to this one). Rules of the user's own are left as they are.
 func claudeWire(o *object, hook string) error {
@@ -677,11 +695,6 @@ func claudeWire(o *object, hook string) error {
 		return fmt.Errorf("permissions.%w", err)
 	}
 	perms.set("allow", addInOrder(allow, append([]any{"mcp__jk"}, bashRules(AllowedVerbs)...)))
-	ask, err := perms.list("ask")
-	if err != nil {
-		return fmt.Errorf("permissions.%w", err)
-	}
-	perms.set("ask", addInOrder(ask, bashRules(AskVerbs)))
 	enabled, err := o.list("enabledMcpjsonServers")
 	if err != nil {
 		return err
@@ -726,13 +739,6 @@ func claudeUnwire(o *object) error {
 		}
 		allow = slices.DeleteFunc(allow, claudeRule)
 		setOrDrop(perms, "allow", allow)
-		ask, err := perms.list("ask")
-		if err != nil {
-			return fmt.Errorf("permissions.%w", err)
-		}
-		if ask != nil {
-			setOrDrop(perms, "ask", slices.DeleteFunc(ask, claudeRule))
-		}
 		if perms.empty() {
 			o.del("permissions")
 		}

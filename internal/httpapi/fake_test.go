@@ -206,27 +206,6 @@ func (f *fakeBackend) Toolchains(ctx context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"toolchains":[{"token":"toolchain:go:1.27.3"}]}`), nil
 }
 
-func (f *fakeBackend) Decisions(ctx context.Context) (json.RawMessage, error) {
-	if err := f.record("decisions", nil); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(`{"decisions":[]}`), nil
-}
-
-func (f *fakeBackend) Decision(ctx context.Context, id string) (json.RawMessage, error) {
-	if err := f.record("decision:"+id, nil); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(`{"id":"` + id + `","state":"open"}`), nil
-}
-
-func (f *fakeBackend) Answer(ctx context.Context, id string, answer json.RawMessage) (json.RawMessage, error) {
-	if err := f.record("answer:"+id, answer); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(`{"id":"` + id + `","state":"accepted"}`), nil
-}
-
 func (f *fakeBackend) StreamOpened(stream string) { f.note("open:" + stream) }
 func (f *fakeBackend) StreamReport(stream string, report json.RawMessage) {
 	f.note("report:" + stream + ":" + string(report))
@@ -265,7 +244,7 @@ func testServer(t *testing.T, mod func(*Options)) (*Server, *httptest.Server, *f
 		Version:   "1.2.3",
 		StartedAt: time.UnixMilli(1_700_000_000_000),
 		Identity:  map[string]string{"id": "abc", "label": "test"},
-		Status:    f, Jobs: f, Projects: f, History: f, Config: f, Toolchains: f, Decisions: f, Presence: f,
+		Status:    f, Jobs: f, Projects: f, History: f, Config: f, Toolchains: f, Presence: f,
 		Web:           webFS,
 		Heartbeat:     time.Hour,
 		PresenceEvery: time.Hour,

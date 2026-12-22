@@ -346,7 +346,7 @@ func TestInstallAndRemoveTakeOutWhatTheFormNoLongerWrites(t *testing.T) {
 func TestJKOut(t *testing.T) {
 	for _, tc := range []struct{ name, in, want string }{
 		{"servers", `{"servers": {"jk": {}, "x": {}}, "context_servers": {"jk": {}}}`, "{\n  \"servers\": {\n    \"x\": {}\n  }\n}\n"},
-		{"rules and hooks", `{"permissions": {"allow": ["mcp__jk", "Bash(ls)"], "ask": ["Bash(jk publish)"]}, "enabledMcpjsonServers": ["jk"], "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "jk agent-hook"}]}]}, "k": 1}`,
+		{"rules and hooks", `{"permissions": {"allow": ["mcp__jk", "Bash(ls)"]}, "enabledMcpjsonServers": ["jk"], "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "jk agent-hook"}]}]}, "k": 1}`,
 			"{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\"\n    ]\n  },\n  \"k\": 1\n}\n"},
 		{"empty containers of the person's stay", `{"permissions": {}, "mcpServers": {"jk": {}}, "k": 1}`, "{\n  \"permissions\": {},\n  \"k\": 1\n}\n"},
 		{"context", `{"context": {"fileName": ["AGENTS.md", "X.md"]}, "k": 1}`, "{\n  \"context\": {\n    \"fileName\": \"X.md\"\n  },\n  \"k\": 1\n}\n"},

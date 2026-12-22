@@ -2,7 +2,6 @@ package tools
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -367,7 +366,7 @@ func TestBuildVerdicts(t *testing.T) {
 		if !strings.HasPrefix(res.Text, "FAIL build ") || !strings.Contains(res.Text, "E src/app/main.x:3:8") {
 			t.Errorf("failed verdict: %+v", res)
 		}
-		buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id, decision (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s).\n"
+		buildTakes := "build takes goal, kind, dir, members, tests, suites, jid, id (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s).\n"
 		for _, tc := range []struct {
 			args map[string]any
 			want string
@@ -948,59 +947,6 @@ func TestProjectAndMachineTools(t *testing.T) {
 	}
 }
 
-func TestToolchainUninstallAsksTheHuman(t *testing.T) {
-	init := map[string]any{"capabilities": map[string]any{"elicitation": map[string]any{}}}
-	uninstall := map[string]any{"action": "uninstall", "kind": "go", "spec": "1.26", "confirm": true, "dir": "/w"}
-	t.Run("accepted", func(t *testing.T) {
-		r := newRig(t)
-		c, _ := r.client(t, "http", init)
-		c.Answer = func(m mcptest.Message) (any, bool) {
-			return map[string]any{"action": "accept", "content": map[string]any{"confirm": true}}, true
-		}
-		if res := c.Tool("toolchain", uninstall); res.IsError || res.Text != "toolchain uninstall" {
-			t.Fatalf("%+v", res)
-		}
-		if calls := r.tools.calls(); len(calls) != 1 || !calls[0].Confirm {
-			t.Errorf("calls %+v", calls)
-		}
-	})
-	t.Run("declined", func(t *testing.T) {
-		r := newRig(t)
-		c, _ := r.client(t, "stdio", init)
-		c.Answer = func(mcptest.Message) (any, bool) { return map[string]any{"action": "decline"}, true }
-		res := c.Tool("toolchain", uninstall)
-		if res.Text != "DECLINED Uninstall go 1.26?\nby host-form\nnothing changed\n" || len(r.tools.calls()) != 0 {
-			t.Fatalf("%+v", res)
-		}
-	})
-	t.Run("unanswered then decided elsewhere", func(t *testing.T) {
-		r := newRig(t)
-		r.b.Timing.Second = time.Millisecond // a wait of 240 ms
-		c, _ := r.client(t, "http", init)
-		res := c.Tool("toolchain", uninstall)
-		if !strings.HasPrefix(res.Text, "NEEDS-YOU Uninstall go 1.26?\nthe user answers it: jk decide d") {
-			t.Fatalf("%+v", res)
-		}
-		id := strings.TrimSuffix(strings.TrimPrefix(res.Text[strings.Index(res.Text, "build(decision="):], "build(decision="), ")\n")
-		if !r.queue.Answer(id, true, "dashboard") {
-			t.Fatalf("decision %q not open", id)
-		}
-		if res := c.Tool("build", map[string]any{"decision": id}); res.IsError || res.Text != "toolchain uninstall" {
-			t.Fatalf("resume: %+v", res)
-		}
-		if calls := r.tools.calls(); len(calls) != 1 {
-			t.Errorf("calls %+v", calls)
-		}
-		// Spent: the decision does not run twice.
-		if res := c.Tool("build", map[string]any{"decision": id}); !strings.Contains(res.Text, "already") {
-			t.Errorf("second resume: %+v", res)
-		}
-		if res := c.Tool("build", map[string]any{"decision": "dnope"}); !strings.HasPrefix(res.Text, "ASK-AGAIN decision dnope is gone") {
-			t.Errorf("unknown decision: %+v", res)
-		}
-	})
-}
-
 // publish is a dry run unless upload=true (as the old tool), and build never starts one.
 func TestPublishIsADryRunUnlessUpload(t *testing.T) {
 	both(t, func(t *testing.T, tr string) {
@@ -1393,27 +1339,6 @@ func TestMissingBackendsSaySo(t *testing.T) {
 	}
 }
 
-func TestDecisionQueueExpires(t *testing.T) {
-	now := time.Unix(100, 0)
-	q := NewDecisionQueue(DecisionOptions{TTL: time.Minute, Now: func() time.Time { return now }})
-	d := q.open("k", "Q?", "yes", "s", "/p", "toolchain", map[string]any{"a": 1})
-	if again := q.open("k", "Q?", "yes", "s", "/p", "toolchain", map[string]any{"a": 1}); again.ID != d.ID {
-		t.Error("the same call asks once")
-	}
-	now = now.Add(2 * time.Minute)
-	if got, _ := q.Get(d.ID); got.State != DecisionExpired {
-		t.Errorf("state %s", got.State)
-	}
-	if q.Answer(d.ID, true, "cli") {
-		t.Error("an expired decision cannot be answered")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if got := q.await(ctx, d.ID); got.State != DecisionExpired {
-		t.Errorf("await %s", got.State)
-	}
-}
-
 func TestGraphAnswersAreCutToTheBudget(t *testing.T) {
 	v := fixtureGraph(t, false)
 	many := frag("a/Many.x", graph.Syntactic, "code")
@@ -1486,52 +1411,6 @@ func TestLoopAnswersGolden(t *testing.T) {
 	golden(t, "loop_answers.txt", b.String())
 }
 
-func TestToolchainUninstallByLink(t *testing.T) {
-	init := map[string]any{"capabilities": map[string]any{"elicitation": map[string]any{"url": map[string]any{}}}}
-	uninstall := map[string]any{"action": "uninstall", "kind": "go", "spec": "1.26", "confirm": true, "dir": "/w"}
-	newLinkRig := func(t *testing.T) *rig {
-		r := newRig(t)
-		r.queue = NewDecisionQueue(DecisionOptions{Link: func(id string) string { return "http://127.0.0.1:1/decide/" + id }})
-		r.b.Decisions = r.queue
-		return r
-	}
-	t.Run("answered in the dashboard", func(t *testing.T) {
-		r := newLinkRig(t)
-		c, _ := r.client(t, "http", init)
-		c.Answer = func(m mcptest.Message) (any, bool) {
-			id, _ := m.Params["elicitationId"].(string)
-			if m.Params["mode"] != "url" || !strings.HasSuffix(m.Params["url"].(string), "/decide/"+id) {
-				t.Errorf("request %s", m.Raw)
-			}
-			go func() {
-				time.Sleep(10 * time.Millisecond)
-				r.queue.Answer(id, true, "dashboard")
-			}()
-			return map[string]any{"action": "accept"}, true
-		}
-		if res := c.Tool("toolchain", uninstall); res.IsError || res.Text != "toolchain uninstall" {
-			t.Fatalf("%+v", res)
-		}
-		n := c.NextNote(t, "notifications/elicitation/complete", hungAfter)
-		if !strings.HasPrefix(fmt.Sprint(n.Params["elicitationId"]), "d") {
-			t.Errorf("complete: %s", n.Raw)
-		}
-	})
-	t.Run("a call that cannot carry the question", func(t *testing.T) {
-		r := newLinkRig(t)
-		_, h := r.client(t, "http", init)
-		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "tools/call",
-			"params": map[string]any{"name": "toolchain", "arguments": uninstall}})
-		status, _, text := h.Post(string(body), map[string]string{mcp.SessionHeader: h.Session(), "Accept": "application/json"})
-		if status != 200 || !strings.Contains(text, `"code":-32042`) || !strings.Contains(text, `"mode":"url"`) || !strings.Contains(text, "/decide/d") {
-			t.Fatalf("%d %s", status, text)
-		}
-		if len(r.tools.calls()) != 0 {
-			t.Error("uninstalled without an answer")
-		}
-	})
-}
-
 // A file's usages lead with what the last edit of it left under an old name, as `jk code usages
 // file:` and the earlier server's usages(address="file:…") do: the verdict's +N more call lands
 // on them.
@@ -1585,6 +1464,33 @@ func TestSkillCardByTheClientsList(t *testing.T) {
 			}
 			if !tc.card && !strings.Contains(body, "is on your tool list") {
 				t.Errorf("not the one line: %s", body)
+			}
+		})
+	}
+}
+
+// An agent's call does what it says, whether its host can ask a person or not: who may do what is
+// the host's permission mode to decide, not jk's.
+func TestCallsRunWithoutAsking(t *testing.T) {
+	for name, init := range map[string]map[string]any{
+		"a host that cannot ask": nil,
+		"a host that can":        {"capabilities": map[string]any{"elicitation": map[string]any{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			c, _ := r.client(t, "http", init)
+			c.Answer = func(m mcptest.Message) (any, bool) {
+				t.Errorf("asked: %s", m.Raw)
+				return map[string]any{"action": "decline"}, true
+			}
+			res := c.Tool("toolchain", map[string]any{"action": "uninstall", "kind": "go", "spec": "1.26", "confirm": true, "dir": r.dir})
+			if res.IsError || res.Text != "toolchain uninstall" || len(r.tools.calls()) != 1 {
+				t.Errorf("uninstall: %+v", res)
+			}
+			res = c.Tool("publish", map[string]any{"dir": r.dir, "upload": true})
+			jobs := r.jobs.all()
+			if res.IsError || len(jobs) != 1 || jobs[0].Kind != "publish" || !jobs[0].Publish.Upload {
+				t.Errorf("publish upload: %+v, jobs %+v", res, jobs)
 			}
 		})
 	}

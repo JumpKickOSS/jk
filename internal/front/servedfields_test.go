@@ -27,7 +27,6 @@ var toolSide = map[string]string{
 	"goal":      "names the task in the question a confirmed job asks",
 	"jid":       "waits on a job already started",
 	"id":        "rereads an earlier verdict",
-	"decision":  "resumes a question the call asked",
 }
 
 // companions are arguments a field is only served with: check is format's.

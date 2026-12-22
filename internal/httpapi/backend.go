@@ -105,17 +105,6 @@ type Toolchains interface {
 	Toolchains(ctx context.Context) (json.RawMessage, error)
 }
 
-// Decisions is the decision queue.
-type Decisions interface {
-	// Decisions returns `{decisions: [...]}`, open first.
-	Decisions(ctx context.Context) (json.RawMessage, error)
-	// Decision returns one; unknown is code -32009 (or -32601).
-	Decision(ctx context.Context, id string) (json.RawMessage, error)
-	// Answer settles one with `{action: "accept"|"decline", answers?}` and returns it settled;
-	// already settled is code -32007, answers that do not fit its form -32602.
-	Answer(ctx context.Context, id string, answer json.RawMessage) (json.RawMessage, error)
-}
-
 // Presence hears about dashboard tabs: each `/api/events` stream is one tab, named by the
 // `stream` of the `presence` frame it receives first; the tab posts how it stands (visible,
 // focused, last input, notification permission) to `/api/events/{stream}`. The daemon uses it to

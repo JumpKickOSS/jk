@@ -20,7 +20,7 @@ var flagVerbs = [][]string{
 	{"version"}, {"status"}, {"daemon", "status"}, {"ping"}, {"storage"}, {"cache", "usage"}, {"cache", "dir"},
 	{"config"}, {"env"}, {"doctor"}, {"jobs"}, {"agents"}, {"toolchain", "list"}, {"toolchain", "verify"},
 	{"code", "status"}, {"code", "find", "Add"}, {"selective"}, {"clean"}, {"stats"}, {"history"}, {"flaky"},
-	{"slowest"}, {"decide"}, {"trust", "list"}, {"pack", "list"}, {"self", "status"}, {"template", "list"},
+	{"slowest"}, {"trust", "list"}, {"pack", "list"}, {"self", "status"}, {"template", "list"},
 	{"wrapper"}, {"new", "demo"}, {"import"}, {"build"}, {"test"}, {"explain", "x"}, {"cancel", "x"},
 	{"nosuchverb"}, {"build", "--nosuchflag"}, {"deps", "tree"},
 }

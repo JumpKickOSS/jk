@@ -58,7 +58,6 @@ func (s *Set) serves(name string) bool {
 type Set struct {
 	b       Backends
 	timing  Timing
-	queue   *DecisionQueue
 	skills  Skills
 	refac   Refactor
 	tools   []mcp.Tool
@@ -71,10 +70,7 @@ type Set struct {
 // New is the standard tool set over b. Adding a tool is one function and one
 // line in its list here: an explicit list is greppable.
 func New(b Backends) *Set {
-	s := &Set{b: b, timing: b.Timing.withDefaults(), queue: b.Decisions, skills: b.Skills, refac: b.Refactor}
-	if s.queue == nil {
-		s.queue = NewDecisionQueue(DecisionOptions{})
-	}
+	s := &Set{b: b, timing: b.Timing.withDefaults(), skills: b.Skills, refac: b.Refactor}
 	if s.skills == nil {
 		s.skills = DefaultSkills{}
 	}

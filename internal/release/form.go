@@ -5,7 +5,7 @@ package release
 // that changes what it writes into projects moves it by one; every other release keeps it. Each
 // archive carries it as the file FormFile at its root, and the release index (index.go) names,
 // per form, the newest release that reads it.
-const Form = 1
+const Form = 2
 
 // ReadsSince is the oldest form whose project files this release reads as they are: a lock or an
 // agent wiring of a form from ReadsSince to Form is in a layout this release parses, so where jk

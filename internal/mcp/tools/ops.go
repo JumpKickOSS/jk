@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"jumpkick.build/jk/internal/mcp"
@@ -85,7 +86,7 @@ func (s *Set) diskTool() mcp.Tool {
 		switch action {
 		case "usage", "clean":
 		case "nuke":
-			return mcp.Result{}, mcp.InvalidParams("nuke stops the daemon: ask the user to run `jk cache nuke`")
+			return mcp.Result{}, mcp.InvalidParams("nuke stops the daemon this tool runs in: run `jk cache nuke` in a shell")
 		default:
 			return mcp.Result{}, mcp.InvalidParams("action is usage or clean")
 		}
@@ -152,3 +153,5 @@ func (s *Set) machineTool() mcp.Tool {
 		return s.opsResult("machine", "machine", data, err)
 	}}
 }
+
+func asInvalid(err error, target **InvalidError) bool { return errors.As(err, target) }

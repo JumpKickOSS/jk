@@ -118,20 +118,8 @@ Prompts are one-line playbooks: `learn-jumpkick`, `fix-failing-build`, `setup-ci
 
 ## What an agent may reach
 
-- A tool's `dir`, and the arguments that name a file (`run`'s `log`, `workspace`'s `path`,
-  `import`'s `source`, `export`'s `out`), stay inside the session's workspace: the project
-  `jk mcp` started in, else the first `dir` the session bound. Anything else answers
-  `refused: … is outside this session's workspace …`. Name more directories with
-  `[agent] roots = ["~/src/shared"]` in `<home>/config.toml`; `[agent] confine = false` turns it
-  off.
-- `build(kind=install|image)` and `publish(upload=true)` wait on a decision: the host asks you if
-  it can; otherwise the answer is `NEEDS-YOU …` with the dashboard link or `jk decide <id>`, and
-  `build(decision=<id>)` continues once you accepted. `[agent] confirm-outward = false` turns it
-  off.
-- `POST /api/jobs` starts the build and check verbs only, unless `[agent] http-verbs` lists others.
-- `import` is refused, preview too: an import runs the project's own build (a Gradle build's
-  scripts) to read its model, and nobody was asked. The answer tells the agent to ask you to run
-  `jk import` yourself. `[agent] import = true` in `<home>/config.toml` lets agents import.
+- Anything you can: a tool's `dir` and file arguments may point anywhere, and `publish`, `install`
+  and `import` run when called. jk does not hold agents; their host's permissions do.
 - A refactoring's `check` tests run for at most 90 s inside the call, then are cancelled and the
   answer says they did not finish. `[agent] check-limit = "3m"` gives them longer, for a host that
   waits that long for a tool's answer.

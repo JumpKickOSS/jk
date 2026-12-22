@@ -96,7 +96,7 @@ func TestFormCheck(t *testing.T) {
 		{name: "offline fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"JK_OFFLINE": "1"}, wantCode: tui.ExitConfig, noUpdate: true,
 			wantOut: "here: offline (JK_OFFLINE, or [config] offline). Run the command again online"},
 		{name: "a rerun child never updates again", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next), wantCode: tui.ExitConfig, noUpdate: true,
-			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next) + ", reads form " + strconv.Itoa(cur)},
+			wantOut: "jk-lock.toml at form " + strconv.Itoa(next) + "; jk " + version + ", which another jk ran for form " + strconv.Itoa(next) + ", reads form"},
 		{name: "a rerun child of another form never updates either", lock: next, guide: -1, manifest: true, argv: []string{"config"}, rerunOf: strconv.Itoa(next + 1), wantCode: tui.ExitConfig, noUpdate: true,
 			wantOut: "which another jk ran for form " + strconv.Itoa(next+1)},
 		{name: "on CI a newer form fetches nothing", lock: next, guide: -1, manifest: true, argv: []string{"config"}, env: map[string]string{"CI": "true"}, wantCode: tui.ExitConfig, noUpdate: true,

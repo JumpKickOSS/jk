@@ -11,13 +11,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestChooseTarget(t *testing.T) {
-	ix, err := ParseIndex([]byte("issued 1\nform 1 0.74.3 live\nwithdrawn 0.74.2 0.74.3\nwithdrawn 0.75.0 0.74.3\n"))
+	ix, err := ParseIndex([]byte("issued 1\nform " + strconv.Itoa(Form) + " 0.74.3 live\nwithdrawn 0.74.2 0.74.3\nwithdrawn 0.75.0 0.74.3\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

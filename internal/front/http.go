@@ -4,17 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/httpapi"
 	"jumpkick.build/jk/internal/journal"
-	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/workspace"
@@ -39,7 +35,6 @@ var (
 	_ httpapi.History     = (*httpBackends)(nil)
 	_ httpapi.Config      = (*httpBackends)(nil)
 	_ httpapi.Toolchains  = (*httpBackends)(nil)
-	_ httpapi.Decisions   = (*httpBackends)(nil)
 	_ httpapi.Snapshotter = (*httpBackends)(nil)
 )
 
@@ -71,10 +66,6 @@ func (b *httpBackends) Submit(_ context.Context, params json.RawMessage) (json.R
 	}
 	p.Detach = true
 	fromHTTP(&p)
-	dryRun := p.Build != nil && p.Build.Publish != nil && p.Build.Publish.DryRun
-	if b.f.cfg.Settings.Agent.outward(p.Verb, dryRun) {
-		return b.f.holdOutward(p)
-	}
 	j, err := b.f.cfg.Daemon.Submit(p)
 	if err != nil {
 		return nil, rpcErr(err)
@@ -90,36 +81,6 @@ func fromHTTP(p *protocol.SubmitParams) {
 	if p.Build != nil && p.Build.Audit != nil {
 		p.Build.Audit.Source = ""
 	}
-}
-
-// holdOutward is POST /api/jobs for a verb with effects beyond this machine: the job waits on a
-// decision a person answers (the dashboard, `jk decide`), and starts once it is accepted. The
-// answer names the decision.
-func (f *Front) holdOutward(p protocol.SubmitParams) (json.RawMessage, error) {
-	question := fmt.Sprintf("Run %s in %s, asked through the HTTP API?", p.Verb, p.Dir)
-	d := f.queue.Hold("outward-"+p.Verb, question, "Yes, run it", "http", p.Dir, nil)
-	go func() {
-		ctx, cancel := context.WithDeadline(context.Background(), d.Deadline.Add(time.Second))
-		defer cancel()
-		go func() {
-			select {
-			case <-f.stop:
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
-		if got := f.queue.Await(ctx, d.ID); got.State != tools.DecisionAccepted {
-			return
-		}
-		if _, err := f.cfg.Daemon.Submit(p); err != nil {
-			f.log.Warn("outward job after its decision", "verb", p.Verb, "dir", p.Dir, "err", err)
-		}
-	}()
-	answer := "jk decide " + d.ID
-	if f.url != "" {
-		answer = f.url + "#/decisions/" + d.ID
-	}
-	return json.Marshal(map[string]any{"status": "needs-decision", "decision": d.ID, "question": question, "answer": answer})
 }
 
 func (b *httpBackends) Job(_ context.Context, id int64) (httpapi.JobInfo, error) {
@@ -365,62 +326,6 @@ func (b *httpBackends) Toolchains(ctx context.Context) (json.RawMessage, error) 
 	return json.Marshal(map[string]any{"kinds": pl.ToolchainKinds(), "toolchains": rows})
 }
 
-// ---- decisions ----
-
-func decisionJSON(d decisionView) map[string]any {
-	m := map[string]any{"id": d.ID, "kind": d.Kind, "question": d.Question, "state": string(d.State),
-		"session": d.Session, "project": d.Project, "deadline": d.Deadline.UnixMilli()}
-	if len(d.Detail) > 0 {
-		m["detail"] = d.Detail
-	}
-	if d.Yes != "" {
-		m["yes"] = d.Yes
-	}
-	if d.AnsweredBy != "" {
-		m["answeredBy"] = d.AnsweredBy
-	}
-	return m
-}
-
-func (b *httpBackends) Decisions(context.Context) (json.RawMessage, error) {
-	open := b.f.queue.Open()
-	slices.SortFunc(open, func(a, c decisionView) int { return a.Deadline.Compare(c.Deadline) })
-	rows := make([]map[string]any, 0, len(open))
-	for _, d := range open {
-		rows = append(rows, decisionJSON(d))
-	}
-	return json.Marshal(map[string]any{"decisions": rows})
-}
-
-func (b *httpBackends) Decision(_ context.Context, id string) (json.RawMessage, error) {
-	d, ok := b.f.queue.Get(id)
-	if !ok {
-		return nil, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: "no decision " + id}
-	}
-	return json.Marshal(decisionJSON(d))
-}
-
-func (b *httpBackends) Answer(_ context.Context, id string, answer json.RawMessage) (json.RawMessage, error) {
-	var a struct {
-		Action string `json:"action"`
-	}
-	if err := json.Unmarshal(answer, &a); err != nil || (a.Action != "accept" && a.Action != "decline") {
-		return nil, invalid(`answer with {"action": "accept"} or {"action": "decline"}`)
-	}
-	if _, ok := b.f.queue.Get(id); !ok {
-		return nil, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: "no decision " + id}
-	}
-	if !b.f.queue.Answer(id, a.Action == "accept", "dashboard") {
-		return nil, &httpapi.Error{Code: httpapi.CodeAlreadyRunning, Message: "decision " + id + " is already settled"}
-	}
-	d, _ := b.f.queue.Get(id)
-	raw, err := json.Marshal(decisionJSON(d))
-	if err == nil && b.f.srv != nil {
-		b.f.srv.Publish("decision", raw)
-	}
-	return raw, err
-}
-
 // ---- snapshot ----
 
 // snapshotTypes are the events a joining dashboard needs to draw a job in flight.
@@ -465,6 +370,3 @@ func (b *httpBackends) Snapshot(context.Context) ([]httpapi.Event, error) {
 	}
 	return out, nil
 }
-
-// decisionView is a decision as the queue reports it.
-type decisionView = tools.Decision

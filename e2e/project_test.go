@@ -341,13 +341,6 @@ func TestJavaImport(t *testing.T) {
 		c.notify("notifications/initialized")
 		return c
 	}
-	// An import evaluates the project's own build: on the agent channel, where nobody was asked,
-	// it is refused until the operator allows it in their own config.toml.
-	if text, isErr := mcpSession().tool("import", map[string]any{"dir": dir, "preview": true}); !isErr || !strings.Contains(text, "jk import") || !strings.Contains(text, "[agent] import = true") {
-		t.Fatalf("import over MCP without the operator's leave: %v %s", isErr, text)
-	}
-	write(t, filepath.Join(e.home, "config.toml"), "[agent]\nimport = true\n")
-	e.stopDaemon()
 	if text, isErr := mcpSession().tool("import", map[string]any{"dir": dir, "preview": true}); isErr || !strings.Contains(text, "would write "+filepath.Join(dir, "jk.toml")) {
 		t.Fatalf("import(preview) over MCP: %v %s", isErr, text)
 	}

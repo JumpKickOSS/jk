@@ -237,7 +237,7 @@ func TestArgumentRefusals(t *testing.T) {
 		{"skill", map[string]any{"tool": "find", "args": `{"pattern": "x"}`}, "find: pattern: unknown argument; did you mean name? " + findTakes},
 		{"run", map[string]any{"action": "start", "kind": "test"},
 			"run: kind: unknown argument; run starts the app; builds and tests are build(kind=…). run takes action, dir, port, args, request, lines, log (also timeout_s, goal)."},
-		{"build", map[string]any{"modules": []any{"api"}}, "build: modules: unknown argument; did you mean members? build takes goal, kind, dir, members, tests, suites, jid, id, decision (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s)."},
+		{"build", map[string]any{"modules": []any{"api"}}, "build: modules: unknown argument; did you mean members? build takes goal, kind, dir, members, tests, suites, jid, id (also check, include_tags, exclude_tags, skip_tests, wait, timeout_s)."},
 		{"build", map[string]any{"members": 3}, `build: members: expected a list of strings, as "members": ["…"]; got 3.`},
 		{"build", map[string]any{"skip_tests": "maybe"}, `build: skip_tests: expected true or false, as "skip_tests": true; got "maybe".`},
 		{"history", map[string]any{"limit": "ten"}, `history: limit: expected an integer, as "limit": 10; got "ten" (Max rows (default 10, max 200)).`},

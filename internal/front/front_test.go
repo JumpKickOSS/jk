@@ -28,9 +28,6 @@ func TestReadSettings(t *testing.T) {
 		{name: "env turns it back on", file: "[daemon]\nhttp = false\n", env: map[string]string{"JK_HTTP": "1"}, want: Settings{}},
 		{name: "env off and addr", env: map[string]string{"JK_HTTP": "off", "JK_HTTP_ADDR": "127.0.0.1:9000"}, want: Settings{Disabled: true, Addr: "127.0.0.1:9000"}},
 		{name: "a file that does not parse", file: "[daemon\n", bad: true, want: Settings{}},
-		{name: "the agent table", file: "[agent]\nconfine = false\nconfirm-outward = false\nhttp-verbs = [\"build\", \"install\"]\nroots = [\"/w/shared\"]\n",
-			want: Settings{Agent: AgentPolicy{Unconfined: true, Unconfirmed: true, JobVerbs: []string{"build", "install"}, Roots: []string{abs("/w/shared")}}}},
-		{name: "the agent table's defaults", file: "[agent]\nconfine = true\n", want: Settings{}},
 		{name: "a refactoring's test limit", file: "[agent]\ncheck-limit = \"3m\"\n", want: Settings{Agent: AgentPolicy{CheckLimit: 3 * time.Minute}}},
 		{name: "a bad test limit is reported and ignored", file: "[agent]\ncheck-limit = \"soon\"\n", bad: true, want: Settings{}},
 		{name: "graph settings in the file", file: "[daemon]\ngraph-memory = \"512MiB\"\ngraph-ttl = \"5m\"\ngraph-max-loaded = 3\n",
@@ -102,29 +99,6 @@ func abs(p string) string {
 		panic(err)
 	}
 	return a
-}
-
-func TestAgentPolicyOutward(t *testing.T) {
-	for _, tc := range []struct {
-		policy AgentPolicy
-		verb   string
-		dryRun bool
-		want   bool
-	}{
-		{AgentPolicy{}, "build", false, false},
-		{AgentPolicy{}, "test", false, false},
-		{AgentPolicy{}, "install", false, true},
-		{AgentPolicy{}, "image", false, true},
-		{AgentPolicy{}, "uninstall", false, true},
-		{AgentPolicy{}, "publish", false, true},
-		{AgentPolicy{}, "publish", true, false},
-		{AgentPolicy{Unconfirmed: true}, "publish", false, false},
-		{AgentPolicy{Unconfirmed: true}, "install", false, false},
-	} {
-		if got := tc.policy.outward(tc.verb, tc.dryRun); got != tc.want {
-			t.Errorf("%+v.outward(%s, dry run %v) = %v, want %v", tc.policy, tc.verb, tc.dryRun, got, tc.want)
-		}
-	}
 }
 
 func TestHistoryIDs(t *testing.T) {

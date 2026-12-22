@@ -792,7 +792,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   green on the tagged commit is still to be shown by a run.
 - **Release engineering: partly.** Done and run here: LICENSE, NOTICE, SECURITY.md (three gaps
   closed at the integration: downgrade protection, the signing passphrase, pprof; three more on
-  `safety`: MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,
+  `safety`, whose holds on agents were removed on 2026-12-22 (`docs/plan.md`): MCP path confinement, decisions for outward jobs with an allow-list on `POST /api/jobs`,
   per-verb agent rules instead of `Bash(jk *)`; the dashboard's path-taking routes confined to the
   served workspaces and the per-verb rules checked in a real Claude Code on `dir-confine`; a job's pack sections (`build.packs`) taken over HTTP only as each pack declares (`requestKeys`) on `packs-confine`; also there: a client's `JAVA_HOME` reaches toolchain
   discovery, and test JVMs print no JFR note), generated

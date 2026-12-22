@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
-	"jumpkick.build/jk/internal/osfile"
 )
 
 // Options configure a [Server].
@@ -37,9 +36,6 @@ type Options struct {
 	// ResolveDir turns a user's dir (a Jk-Project header, a dir argument) into
 	// the key the daemon uses. Default: ~ expanded, absolute, cleaned.
 	ResolveDir func(string) (string, error)
-	// Confine holds every dir argument and every argument a tool's spec names
-	// in Paths to the session's workspace and the declared roots.
-	Confine Confinement
 	// MaxBodyBytes caps a POST body (default 64 KiB).
 	MaxBodyBytes int64
 	// MaxEventStreams caps concurrent GET event streams (default 16).
@@ -508,9 +504,6 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 		if err != nil {
 			return ErrorText("invalid dir: " + err.Error() + "\n"), nil
 		}
-		if err := s.confine(c, abs, true); err != nil {
-			return ErrorText(withNewline(err.Error())), nil
-		}
 		if c.Name != "bind" && c.session != nil && c.session.Dir() == "" {
 			c.session.Bind(abs)
 		}
@@ -518,29 +511,6 @@ func (s *Server) dispatch(ctx context.Context, tool Tool, c *Call) (Result, erro
 	if c.session != nil && s.opt.OnWorkspace != nil {
 		if root := c.session.Root(); root != "" && c.session.announce() {
 			go s.opt.OnWorkspace(root)
-		}
-	}
-	for _, k := range tool.Spec().Paths {
-		p := strings.TrimSpace(c.Str(k))
-		if p == "" {
-			continue
-		}
-		if !filepath.IsAbs(p) {
-			base := c.Dir()
-			if base == "" {
-				return ErrorText(fmt.Sprintf("refused: %s=%s is relative and the call has no dir to read it from\n", k, p)), nil
-			}
-			p = base + string(filepath.Separator) + p // not Join: it would clean (below)
-		}
-		if err := s.confine(c, filepath.Clean(p), false); err != nil {
-			return ErrorText(withNewline(err.Error())), nil
-		}
-		// The tool opens p as given, and the kernel takes a link before the `..` after it
-		// (`l/../x` with l a link out is x beside l's target), which filepath.Clean does not.
-		if k := osfile.KernelPath(p); k != filepath.Clean(p) {
-			if err := s.confine(c, k, false); err != nil {
-				return ErrorText(withNewline(err.Error())), nil
-			}
 		}
 	}
 	if c.cli {
@@ -598,20 +568,6 @@ func (s *Server) refuseArgs(spec Spec, c *Call) string {
 		}
 	}
 	return argRefusal(spec, c.Args, pinned, c.BoundDir() != "")
-}
-
-// confine is nil when abs may be used by c: inside its session's workspace or a declared root.
-// An unbound session's first dir (isDir) is let through, unless it is on a share or device the
-// operator has not allowed (Confinement.First): it becomes the workspace.
-func (s *Server) confine(c *Call, abs string, isDir bool) error {
-	root := ""
-	if c.session != nil {
-		root = c.session.Root()
-		if root == "" && isDir {
-			return s.opt.Confine.First(abs) // it becomes the workspace: never a share unasked
-		}
-	}
-	return s.opt.Confine.check(root, abs)
 }
 
 func withNewline(s string) string {

@@ -2,10 +2,7 @@ package tools
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -66,9 +63,6 @@ func TestNewStaysInTheWorkspace(t *testing.T) {
 		{"name": filepath.Join(outside, "evil")},
 		{"name": "../evil"},
 		{"name": "sub/../../evil"},
-		{"name": "ok", "template": outside},
-		{"name": "ok", "template": "../tmpl"},
-		{"name": "ok", "template": "~/tmpl"},
 	} {
 		args["dir"] = r.dir
 		if res := cl.Tool("new", args); !res.IsError {
@@ -86,39 +80,6 @@ func TestNewStaysInTheWorkspace(t *testing.T) {
 	}
 }
 
-// A path argument with a `..` after a link is judged where the kernel takes it: `l/../secret`,
-// l a link out of the workspace, is the secret beside l's target, not <workspace>/secret.
-func TestPathArgumentsJudgedAsTheKernelWalksThem(t *testing.T) {
-	r := newRig(t)
-	outside := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(outside, "deep"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(outside, "deep"), filepath.Join(r.dir, "l")); err != nil {
-		t.Skip("no links here:", err)
-	}
-	cl, _ := r.client(t, "http", nil)
-	if runtime.GOOS == "windows" {
-		// Windows drops `..` by the text before it walks: l/../secret is <workspace>/secret there.
-		if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "l/../secret"}); res.IsError && strings.Contains(res.Text, "refused") {
-			t.Fatalf("the workspace's own file, as Windows opens l/../secret: %q", res.Text)
-		}
-		return
-	}
-	if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "l/../secret"}); !res.IsError || !strings.Contains(res.Text, "refused") {
-		t.Fatalf("a log through a link and back up: %q", res.Text)
-	}
-	if len(r.apps.reqs) != 0 {
-		t.Fatalf("the app backend was asked: %+v", r.apps.reqs)
-	}
-	if res := cl.Tool("run", map[string]any{"dir": r.dir, "action": "logs", "log": "sub/../app.log"}); res.IsError && strings.Contains(res.Text, "refused") {
-		t.Fatalf("a log inside: %q", res.Text)
-	}
-}
-
 // recordingImports serves import and counts the calls that reached it.
 type recordingImports struct {
 	fakeLifecycle
@@ -130,26 +91,19 @@ func (r recordingImports) Import(_ context.Context, i ImportBuild) (ImportAnswer
 	return ImportAnswer{Source: i.Dir, Wrote: []string{filepath.Join(i.Dir, "jk.toml")}}, nil
 }
 
-// An import runs the project's own build to read its model: on the agent channel, where nobody was
-// asked, it is refused (preview too) and the agent is told to ask the person, until the operator
-// allows it ([agent] import = true, Backends.AllowImport).
-func TestImportIsRefusedOnTheAgentChannelUnlessTheOperatorAllowsIt(t *testing.T) {
-	for _, allow := range []bool{false, true} {
-		r := newRig(t)
-		calls := 0
-		r.b.Lifecycle = recordingImports{fakeLifecycle{map[string]bool{"import": true}}, &calls}
-		r.b.AllowImport = allow
-		cl, _ := r.client(t, "http", nil)
-		for _, preview := range []bool{true, false} {
-			res := cl.Tool("import", map[string]any{"dir": r.dir, "preview": preview})
-			refused := res.IsError && strings.Contains(res.Text, "jk import") && strings.Contains(res.Text, "[agent] import = true")
-			if refused == allow {
-				t.Errorf("allow %v, preview %v: %v %q", allow, preview, res.IsError, res.Text)
-			}
+// An agent's import runs, as jk import does.
+func TestImportRuns(t *testing.T) {
+	r := newRig(t)
+	calls := 0
+	r.b.Lifecycle = recordingImports{fakeLifecycle{map[string]bool{"import": true}}, &calls}
+	cl, _ := r.client(t, "http", nil)
+	for _, preview := range []bool{true, false} {
+		if res := cl.Tool("import", map[string]any{"dir": r.dir, "preview": preview}); res.IsError {
+			t.Errorf("preview %v: %q", preview, res.Text)
 		}
-		if want := map[bool]int{false: 0, true: 2}[allow]; calls != want {
-			t.Errorf("allow %v: the backend was asked %d times, want %d", allow, calls, want)
-		}
+	}
+	if calls != 2 {
+		t.Errorf("the backend was asked %d times, want 2", calls)
 	}
 }
 

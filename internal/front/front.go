@@ -63,7 +63,6 @@ import (
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/ownwrite"
-	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/transport"
@@ -77,7 +76,7 @@ type Settings struct {
 	Disabled bool
 	// Addr is host:port; "" is 127.0.0.1 and the last port bound, else any free port.
 	Addr string
-	// Agent is how the agent channel (MCP, the HTTP API) is held: the [agent] table.
+	// Agent is the [agent] table: what an agent's calls may take.
 	Agent AgentPolicy
 	// Graph is how the code graphs of the workspaces are held in memory.
 	Graph GraphSettings
@@ -181,39 +180,12 @@ func (g *GraphSettings) setGraphMaxLoaded(v string) error {
 	return nil
 }
 
-// AgentPolicy is the [agent] table of <home>/config.toml, the operator's settings: a project's
-// jk.toml cannot loosen them, and an agent reaches the home only through the operator's own tools.
+// AgentPolicy is the [agent] table of <home>/config.toml.
 type AgentPolicy struct {
-	// Unconfined lets MCP's path arguments name any directory (confine = false).
-	Unconfined bool
-	// Roots are directories beyond a session's workspace that every MCP session may name (roots).
-	Roots []string
-	// Unconfirmed starts outward jobs from MCP and POST /api/jobs without a person's decision
-	// (confirm-outward = false).
-	Unconfirmed bool
-	// JobVerbs is what POST /api/jobs starts (http-verbs); nil is httpapi.DefaultJobVerbs.
-	JobVerbs []string
-	// Import lets MCP's import tool run (import = true): it evaluates the project's own build.
-	// Off by default: the tool tells the agent to ask the person to run jk import.
-	Import bool
 	// CheckLimit is how long a refactoring's tests (rename's and signature's check) may run
 	// inside its call (check-limit, a duration; 0: refactor.DefaultTestDeadline): an agent's
 	// client that waits longer for a tool's answer may raise it.
 	CheckLimit time.Duration
-}
-
-// outwardVerbs are the job kinds whose effects reach beyond this machine's build outputs: an
-// upload (publish, unless a dry run), an install into a repository other builds read, removing
-// one from there, an image (pushed when the project names a registry).
-var outwardVerbs = []string{"publish", "install", "uninstall", "image"}
-
-// outward reports whether a job of verb, publish dry run or not, needs a person's decision when
-// the agent channel starts it.
-func (a AgentPolicy) outward(verb string, dryRun bool) bool {
-	if a.Unconfirmed || !slices.Contains(outwardVerbs, verb) {
-		return false
-	}
-	return verb != "publish" || !dryRun
 }
 
 // ReadSettings reads the [daemon] table of <home>/config.toml, then JK_HTTP / JK_HTTP_ADDR. A
@@ -232,36 +204,19 @@ func ReadSettings(home string, getenv func(string) string) (Settings, error) {
 				GraphMaxLoaded any    `toml:"graph-max-loaded"`
 			} `toml:"daemon"`
 			Agent struct {
-				Confine        *bool    `toml:"confine"`
-				Roots          []string `toml:"roots"`
-				ConfirmOutward *bool    `toml:"confirm-outward"`
-				HTTPVerbs      []string `toml:"http-verbs"`
-				Import         *bool    `toml:"import"`
-				CheckLimit     string   `toml:"check-limit"`
+				CheckLimit string `toml:"check-limit"`
 			} `toml:"agent"`
 		}
 		if err := toml.Unmarshal(b, &doc); err != nil {
 			problem = fmt.Errorf("config.toml: %v", err)
 		} else {
 			a := doc.Agent
-			s.Agent.Unconfined = a.Confine != nil && !*a.Confine
-			s.Agent.Unconfirmed = a.ConfirmOutward != nil && !*a.ConfirmOutward
-			s.Agent.JobVerbs = a.HTTPVerbs
-			s.Agent.Import = a.Import != nil && *a.Import
 			if a.CheckLimit != "" {
 				if d, err := time.ParseDuration(strings.TrimSpace(a.CheckLimit)); err != nil || d <= 0 {
 					problem = errors.Join(problem, fmt.Errorf("config.toml: [agent] check-limit = %q: want a duration such as 90s; ignored", a.CheckLimit))
 				} else {
 					s.Agent.CheckLimit = d
 				}
-			}
-			for _, r := range a.Roots {
-				abs, err := mcp.ResolveUserDir(r)
-				if err != nil {
-					problem = errors.Join(problem, fmt.Errorf("config.toml: [agent] roots: %q: %v", r, err))
-					continue
-				}
-				s.Agent.Roots = append(s.Agent.Roots, abs)
 			}
 			if doc.Daemon.HTTP != nil && !*doc.Daemon.HTTP {
 				s.Disabled = true
@@ -341,12 +296,11 @@ type Config struct {
 
 // Front is the running HTTP surface and MCP server.
 type Front struct {
-	cfg   Config
-	log   *slog.Logger
-	srv   *httpapi.Server
-	mcp   *mcp.Server
-	jobs  *jobTracker
-	queue *tools.DecisionQueue
+	cfg  Config
+	log  *slog.Logger
+	srv  *httpapi.Server
+	mcp  *mcp.Server
+	jobs *jobTracker
 
 	graphs *graphs
 	push   *anchorPush
@@ -429,9 +383,6 @@ func Start(cfg Config) (*Front, error) {
 		}
 		cfg.Daemon.SetGraph(f.graphs.reader())
 	}
-	f.queue = tools.NewDecisionQueue(tools.DecisionOptions{
-		Link: func(id string) string { return f.url + "#/decisions/" + id },
-	})
 	// One tool set for MCP and for the agents' texts, so AGENTS.md and the skill name what /mcp
 	// serves.
 	f.agents = &agentsService{f: f}
@@ -474,8 +425,7 @@ func Start(cfg Config) (*Front, error) {
 	srv, err := httpapi.New(httpapi.Options{
 		Token: token, Version: d.Version(), StartedAt: time.UnixMilli(d.Started()),
 		Identity: map[string]any{"id": d.Identity().ID, "label": d.Identity().Label, "version": d.Version()},
-		JobVerbs: cfg.Settings.Agent.JobVerbs, Confine: f.confineHTTP, PackPaths: f.packPathsHTTP,
-		Status: b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Decisions: b, Snapshotter: b,
+		Status:   b, Jobs: b, Projects: b, Ide: httpIde(f), History: b, Config: b, Toolchains: b, Snapshotter: b,
 		Web:      web.Static(),
 		Activity: d.Touch,
 		Logf:     func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...), "surface", "http") },
@@ -486,12 +436,7 @@ func Start(cfg Config) (*Front, error) {
 		return f, nil
 	}
 	f.srv = srv
-	ms, err := mcp.NewServer(mcp.Options{Name: "jkd", Version: d.Version(), Catalog: set, Confine: mcp.Confinement{
-		Off: cfg.Settings.Agent.Unconfined, Roots: cfg.Settings.Agent.Roots,
-		// Addressed to the person, never a recipe for the agent: a steered agent with a shell
-		// that read how to lift its guard could follow it (SECURITY.md documents the switches).
-		Hint: "Whether an agent may reach more is the decision of the person running jk: ask the person you work for; do not change jk's configuration to get around this",
-	}, OnWorkspace: f.activateGraph, Postscript: f.formTold.postscript})
+	ms, err := mcp.NewServer(mcp.Options{Name: "jkd", Version: d.Version(), Catalog: set, OnWorkspace: f.activateGraph, Postscript: f.formTold.postscript})
 	if err != nil {
 		ln.Close()
 		f.err = err.Error()
@@ -512,56 +457,6 @@ func Start(cfg Config) (*Front, error) {
 	}()
 	log.Info("http serving", "url", f.url)
 	return f, nil
-}
-
-// confineHTTP is the HTTP routes' path check (httpapi.Options.Confine): path must lie in a
-// workspace this daemon serves (one the pipeline opened or the journal keeps runs of) or in
-// `[agent] roots`, by the test MCP's arguments pass (mcp.Confinement.Allows); `[agent] confine =
-// false` lifts it. A request cannot add a workspace: only the operator's jk, or an agent's session
-// inside its own, opens one.
-func (f *Front) confineHTTP(path string) error {
-	a := f.cfg.Settings.Agent
-	cf := mcp.Confinement{Off: a.Unconfined, Roots: a.Roots}
-	var served []string
-	if ws, ok := f.cfg.Pipeline.(interface{ Workspaces() []string }); ok {
-		served = ws.Workspaces()
-	}
-	if cf.Allows(served, path) {
-		return nil
-	}
-	if err := cf.RemoteRefusal(served, path); err != nil {
-		return &httpapi.Error{Code: httpapi.CodeAuth, Message: err.Error()}
-	}
-	msg := "refused: " + path + " is outside the workspaces this jk serves (those built or opened with jk on this machine"
-	if len(a.Roots) > 0 {
-		msg += ", and " + strings.Join(a.Roots, ", ")
-	}
-	return &httpapi.Error{Code: httpapi.CodeAuth, Message: msg + "); open it with the jk CLI first"}
-}
-
-// packPathsHTTP is the HTTP jobs' rule for build.packs (httpapi.Options.PackPaths): the packs'
-// own declarations decide which keys an HTTP caller may send and which are paths
-// (pack.ConfinedRequestPaths, the one rule for every confined channel); `[agent] confine = false`
-// lifts it with the rest of the confinement.
-func (f *Front) packPathsHTTP(sections any, at string) ([]httpapi.NamedPath, error) {
-	if f.cfg.Settings.Agent.Unconfined {
-		return nil, nil
-	}
-	decls := func(string) ([]protocol.RequestKeyDecl, bool) { return nil, false }
-	if p, ok := f.cfg.Pipeline.(interface {
-		RequestKeys(string) ([]protocol.RequestKeyDecl, bool)
-	}); ok {
-		decls = p.RequestKeys
-	}
-	paths, err := pack.ConfinedRequestPaths(sections, at, decls)
-	if err != nil {
-		return nil, &httpapi.Error{Code: httpapi.CodeInvalidParams, Message: err.Error()}
-	}
-	out := make([]httpapi.NamedPath, len(paths))
-	for i, p := range paths {
-		out[i] = httpapi.NamedPath{Name: p.Name, Value: p.Value}
-	}
-	return out, nil
 }
 
 // listen binds the configured address, else 127.0.0.1 on the port last bound, else any port.

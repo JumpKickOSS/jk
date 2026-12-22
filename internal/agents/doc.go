@@ -8,7 +8,7 @@
 // What is wired per agent:
 //
 //	Claude Code  CLAUDE.md imports AGENTS.md; .mcp.json mcpServers.jk; .claude/settings.json
-//	             allows mcp__jk and jk's read/build verbs, asks for the outward ones, enables the jk server, PreToolUse hook on Bash
+//	             allows mcp__jk and jk's read/build verbs, enables the jk server, PreToolUse hook on Bash
 //	Cursor       .cursor/mcp.json mcpServers.jk; .cursor/rules/jk.mdc (always on)
 //	VS Code      .vscode/mcp.json servers.jk (stdio), where the project has .vscode/
 //	Gemini       .gemini/settings.json mcpServers.jk (trusted), context.fileName reads AGENTS.md

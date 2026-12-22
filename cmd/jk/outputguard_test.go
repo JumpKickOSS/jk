@@ -58,7 +58,6 @@ var rawWrites = map[string]struct {
 	"shellenv.go:cmdShell":  {1, "the shell jk shell starts could not start"},
 	"ops.go:ask":            {1, "a question at a terminal, before its answer is read"},
 	"client.go:handleStop":  {1, "a Ctrl-Z that could not stop the build, said under the live region"},
-	"client.go:run":         {1, "a refusal before the invocation's console exists (-O jsonl gets a record)"},
 	"job.go:runJobAt":       {2, "the debugger's address before the job starts; a run job with no program after the renderer closed"},
 	"group.go:runGroup":     {1, "a member's stream, replayed in member order: a verb no member has"},
 	"release.go:publishTag": {2, "jk release's failure to publish, after its console closed"},

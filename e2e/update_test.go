@@ -440,12 +440,12 @@ func TestInstalledVersionsCleanup(t *testing.T) {
 		}
 	}
 	r := h.run(t, dir, nil, "self", "status", "--no-ansi")
-	if r.code != 0 || !strings.Contains(r.stdout, "2.0.2      form 1  current") ||
-		!strings.Contains(r.stdout, "2.0.1      form 1  rollback target") || !strings.Contains(r.stdout, "removed at the next cleanup: superseded by 2.0.1") {
+	if r.code != 0 || !strings.Contains(r.stdout, "2.0.2      form "+strconv.Itoa(release.Form)+"  current") ||
+		!strings.Contains(r.stdout, "2.0.1      form "+strconv.Itoa(release.Form)+"  rollback target") || !strings.Contains(r.stdout, "removed at the next cleanup: superseded by 2.0.1") {
 		t.Fatalf("jk self status: %s", r)
 	}
 	if r := h.run(t, dir, nil, "self", "status", "-O", "jsonl"); r.code != 0 || r.stderr != "" ||
-		!strings.Contains(r.stdout, `"versions":[{"version":"2.0.0","form":1`) || !strings.Contains(r.stdout, `"keep":"current"`) {
+		!strings.Contains(r.stdout, `"versions":[{"version":"2.0.0","form":`+strconv.Itoa(release.Form)) || !strings.Contains(r.stdout, `"keep":"current"`) {
 		t.Fatalf("jk self status -O jsonl: %s", r)
 	}
 	if r := h.run(t, dir, nil, "cache", "clean", "--dry-run"); r.code != 0 || !strings.Contains(r.stdout, "Would remove jk 2.0.0") ||

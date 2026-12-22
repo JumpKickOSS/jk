@@ -520,7 +520,6 @@ type rig struct {
 	config  *fakeConfig
 	apps    *fakeApps
 	proj    *fakeProjects
-	queue   *DecisionQueue
 	b       Backends
 	dir     string
 }
@@ -529,9 +528,9 @@ func newRig(t *testing.T) *rig {
 	j := &fakeJournal{}
 	r := &rig{journal: j, jobs: newFakeJobs(j), deps: &fakeDeps{res: DepsResult{Notes: []string{"added maven:g:a 1.0"}, Changed: true}},
 		tools: &fakeToolchains{}, config: &fakeConfig{m: map[string]any{"nerd-font": false}}, apps: &fakeApps{}, proj: &fakeProjects{},
-		queue: NewDecisionQueue(DecisionOptions{}), dir: t.TempDir()}
+		dir: t.TempDir()}
 	r.b = Backends{Jobs: r.jobs, Journal: j, Daemon: fakeDaemon{}, Projects: r.proj, Deps: r.deps, Toolchains: r.tools,
-		Config: r.config, Graphs: fakeGraphs{fixtureGraph(t, false)}, Apps: r.apps, Decisions: r.queue, Refactor: listedRefactor{},
+		Config: r.config, Graphs: fakeGraphs{fixtureGraph(t, false)}, Apps: r.apps, Refactor: listedRefactor{},
 		Timing: Timing{Second: 20 * time.Millisecond, Tick: 2 * time.Millisecond, ChangeGap: 5 * time.Millisecond,
 			Heartbeat: 20 * time.Millisecond, HeldEvery: 10 * time.Millisecond, JournalSettle: 200 * time.Millisecond}}
 	return r

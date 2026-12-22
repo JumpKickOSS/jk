@@ -6,6 +6,24 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 
 ## 0.74.1 (unreleased)
 
+Commit the files the first build in each project rewrites (`jk-lock.toml`, `AGENTS.md`,
+`.claude/settings.json`). They are of project form 2, which 0.74.0 does not read: update jk
+wherever the project is built.
+
+- **jk no longer decides what an agent may do.** That is the agent host's job: its permissions, its
+  sandbox. jk runs an agent's call as it runs yours, over the command line, MCP and HTTP. Removed:
+  - the refusal of `-C`/`-D`, and of MCP and HTTP paths, outside the workspace;
+  - the approvals `publish`, `install`, `uninstall`, `image` and a toolchain uninstall waited on,
+    and `jk decide`, which answered them;
+  - the refusal of `import` over MCP, the list of verbs `POST /api/jobs` would start, and the list
+    of options a pack took over HTTP (`requestKeys` in a pack's descriptor);
+  - the `ask` rules `jk agents` wrote into `.claude/settings.json`, which won over your own `allow`
+    rules. Those jk wrote are taken out; yours stay.
+  - `[agent]` `confine`, `roots`, `confirm-outward`, `http-verbs` and `import` in `config.toml`.
+    Delete them; `check-limit` stays.
+
+  Whoever holds the HTTP token can now start any verb in any directory you can reach
+  (`SECURITY.md`).
 - **Java: `jk guard` and `jk format --check` failed on files the formatter skipped** ("not
   formatted: skipped"), on the first run after the cache was cleared. A skipped file is clean.
 - **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.

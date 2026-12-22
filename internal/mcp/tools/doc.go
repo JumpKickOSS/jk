@@ -19,7 +19,6 @@
 // build's verdict (OK / FAIL lines from the journal, RUNNING and TIMEOUT
 // with build(jid=N) to resume), the 240 s default wait (55 s for a client
 // that gives up at 60 s), progress notes on change and every 5 s, the
-// decision queue's NEEDS-YOU / DECLINED / EXPIRED / ASK-AGAIN answers, the
 // graph answers of [jumpkick.build/jk/internal/graph/query]. What named a
 // language was rewritten: deps, why and outdated take a package id that names
 // its ecosystem ([ParsePackageID]); the jdk and node tools are one toolchain

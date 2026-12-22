@@ -31,10 +31,10 @@ import (
 // pipeline's deps/* family (each member's pack answers); Apps is the run tool's (apps.go); Ops the
 // housekeeping tools' (ops.go);
 // Refactor is internal/refactor (rename and delete; move, pull_up and extract_interface answer that
-// they are not available); the decision queue is the one the dashboard answers.
+// they are not available).
 func (f *Front) mcpBackends() tools.Backends {
 	m := &mcpBackends{f: f}
-	b := tools.Backends{Jobs: m, Daemon: m, Projects: m, Config: m, Decisions: f.queue, AllowImport: f.cfg.Settings.Agent.Import}
+	b := tools.Backends{Jobs: m, Daemon: m, Projects: m, Config: m}
 	if f.agents != nil {
 		b.Skills = tools.WithPackPages(tools.DefaultSkills{}, packPages(f.agents.loaded()))
 	}
@@ -98,14 +98,6 @@ func (m *mcpBackends) j() *journal.Journal { return m.f.cfg.Pipeline.Journal() }
 // Nor publish, which only the publish tool starts (a dry run unless it says upload), nor
 // uninstall, which only jk release --undo sends.
 var mcpVerbs = slices.DeleteFunc(pipeline.Verbs(), func(v string) bool { return v == "run" || v == "publish" || v == "uninstall" })
-
-// Outward is tools.Outward: an upload, an install, an image; [agent] confirm-outward = false turns
-// the decision off.
-func (m *mcpBackends) Outward(spec tools.JobSpec) bool {
-	return m.f.cfg.Settings.Agent.outward(spec.Kind, spec.Publish == nil || !spec.Publish.Upload)
-}
-
-var _ tools.Outward = (*mcpBackends)(nil)
 
 // Publishes is tools.Publishes: the pipeline plans publish jobs.
 func (m *mcpBackends) Publishes() bool { return slices.Contains(pipeline.Verbs(), "publish") }

@@ -3,7 +3,6 @@ package osfile
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -60,32 +59,5 @@ func TestLinkOnTheWay(t *testing.T) {
 	}
 	if got := LinkOnTheWay(lws, filepath.Join(lws, "real", "a"), true, nil); got != "" {
 		t.Errorf("below a linked root: %q", got)
-	}
-}
-
-// KernelPath takes a link before the `..` after it, as the kernel does.
-func TestKernelPath(t *testing.T) {
-	base := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(base, "out", "deep"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(base, "ws"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(base, "out", "deep"), filepath.Join(base, "ws", "l")); err != nil {
-		t.Skip("no links here:", err)
-	}
-	real, _ := filepath.EvalSymlinks(filepath.Join(base, "out"))
-	want := filepath.Join(real, "secret")
-	if runtime.GOOS == "windows" {
-		want = filepath.Join(base, "ws", "secret") // Windows drops `..` by the text, then walks
-	}
-	for _, p := range []string{base + "/ws/l/../secret", filepath.Join(base, "ws", "l") + string(filepath.Separator) + ".." + string(filepath.Separator) + "secret"} {
-		if got := KernelPath(p); got != want {
-			t.Fatalf("KernelPath(%s) = %s, want %s", p, got, want)
-		}
-	}
-	if got := KernelPath(base + "/ws/sub/../x"); got != filepath.Join(base, "ws", "x") {
-		t.Fatalf("no link: %s", got)
 	}
 }

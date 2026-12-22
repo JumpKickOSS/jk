@@ -10,8 +10,8 @@ var SpawnedVars = []string{
 	"GROK_AGENT", "CLAUDECODE", "AI_AGENT", "CURSOR_AGENT", "CODEX_THREAD_ID", "CODEX_SANDBOX", "GEMINI_CLI",
 }
 
-// Spawned reports whether a coding-agent CLI spawned this process, whatever its terminal.
-func Spawned(env Env) bool {
+// spawned reports whether a coding-agent CLI spawned this process, whatever its terminal.
+func spawned(env Env) bool {
 	for _, k := range SpawnedVars {
 		if env.nonBlank(k) {
 			return true
@@ -33,5 +33,5 @@ func AgentRequested(explicit bool, env Env, stdoutTTY, machineStdout bool) bool 
 	if machineStdout || stdoutTTY {
 		return false
 	}
-	return Spawned(env)
+	return spawned(env)
 }

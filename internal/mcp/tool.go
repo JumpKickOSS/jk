@@ -24,10 +24,6 @@ type Spec struct {
 	// ReadOnly is the one hint hosts act on: a read-only tool needs no
 	// permission prompt.
 	ReadOnly bool
-	// Paths are the arguments besides dir that name a file or directory,
-	// relative to the call's dir when not absolute: the server holds them to
-	// [Options.Confine] before the tool runs. Not on the card.
-	Paths []string
 	// Quiet are arguments the tool reads that its card leaves out to stay short (a skill page
 	// names them): taken and checked like Input's, named when a call is refused, not on the card.
 	// A call with an argument in neither is refused before the tool runs.

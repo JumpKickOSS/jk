@@ -1544,7 +1544,7 @@ text as it is and a job verb prints the MCP `build` verdict of its run (`agents/
 session), the calls they name next in jk's command-line form (`internal/callform`, `Jk-Calls:
 cli`, `TestAgentCLIAnswersAsMCP`), and `jk mcp --tools`
 lists only the tools named (the `code` card over usages, find, read, rename and signature is listed
-only so); `jk web` opens the dashboard at a terminal (`-n`, `-T`), `jk decide` lists.
+only so); `jk web` opens the dashboard at a terminal (`-n`, `-T`).
 Not done: affected tests for Java from exact facts and test-read records (the core's
 `build/affected` answers from the graph's impact, which is exact for Java code but knows no
 resource a test reads); the per-class cache's cross-key half; an instance move; extract interface;
@@ -3693,12 +3693,16 @@ the merge itself changed, each with a test:
   repository with no `jk.toml`, on a daemon with the Java pack, is told no JVM word and no `target/`,
   gets only the files `jk agents` reports, and counts its text files unread
   (`TestZeroConfigGoModuleNoHarnessWords`). `go.mod` itself counts as a file no extractor reads.
+- *Agents are not held* (2026-12-22): jk no longer limits what an agent may do; its host's
+  permissions do. Removed everywhere: the path confinement (MCP, HTTP, an agent-started `-C`/`-D`),
+  decisions for outward jobs and `jk decide`, the `POST /api/jobs` allow-list, packs' `requestKeys`,
+  the refused MCP `import`, and the `permissions.ask` rules of `jk agents` (`TestAgentsAreNotHeld`,
+  `TestCallsRunWithoutAsking`, `TestHTTPPaths`). The entries below describe them as they were built.
 - *Security* (`release`'s SECURITY.md): `jk self update` refuses a stale or replayed `LATEST`;
   `JK_GPG_PASSPHRASE` reaches only the publish action (the job's environment), not jkd, hosts or
   workers, and the remote-cache token stays with jkd; `JKD_PPROF` needs the HTTP token. The three
   gaps it listed are closed (`safety`, 2026-11-29): MCP's `dir` and file arguments stay in the
-  session's workspace or `[agent] roots` (`internal/mcp/confine.go`, `osfile.Within`; a `jk` an
-  agent CLI started holds `-C`/`-D` the same way); outward jobs (publish upload, install,
+  session's workspace or `[agent] roots` (`internal/mcp/confine.go`, `osfile.Within`); outward jobs (publish upload, install,
   uninstall, image) from MCP or `POST /api/jobs` wait on a decision, also from a host that cannot
   ask; `POST /api/jobs` takes `httpapi.DefaultJobVerbs` or `[agent] http-verbs` and drops `env`;
   `jk agents` writes per-verb rules and `permissions.ask` for the outward verbs instead of

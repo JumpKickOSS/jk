@@ -66,9 +66,7 @@ func (s *Set) newTool() mcp.Tool {
 		mcp.P("standalone", mcp.Boolean("A project of its own even inside a workspace")),
 		mcp.P("preview", mcp.Boolean()),
 	}
-	// name and template are paths too: confined like dir (a template may be a local directory,
-	// which is read; name is where the project is written).
-	spec := mcp.Spec{Name: "new", Description: newDescription, Input: withGoal(props), Paths: []string{"name", "template"}}
+	spec := mcp.Spec{Name: "new", Description: newDescription, Input: withGoal(props)}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if s.b.Lifecycle == nil {
 			return mcp.ErrorText(unavailable("new") + "\n"), nil
@@ -92,8 +90,7 @@ func (s *Set) newTool() mcp.Tool {
 		if dir == "" {
 			return mcp.Result{}, mcp.InvalidParams("new: requires arguments.dir, where the project goes")
 		}
-		// The confinement check reads a path lexically; the file system resolves a link before a
-		// `..` after it. A name is a directory under dir, so neither absolute nor climbing.
+		// A name is a directory under dir, so neither absolute nor climbing; dir says where.
 		if escapesDir(name) {
 			return mcp.Result{}, mcp.InvalidParams("new: name is the project's directory under dir: no absolute path and no ..")
 		}
@@ -109,9 +106,6 @@ func (s *Set) newTool() mcp.Tool {
 		tmpl := c.Str("template")
 		if tmpl == "" {
 			tmpl = "app"
-		}
-		if !strings.Contains(tmpl, "://") && (strings.HasPrefix(tmpl, "~") || hasDotDot(tmpl)) {
-			return mcp.Result{}, mcp.InvalidParams("new: a template path stays in the workspace: no ~ and no ..")
 		}
 		a, err := s.b.Lifecycle.New(ctx, NewProject{Dir: dir, Target: joinPath(dir, name), Name: name, Template: tmpl,
 			Lang: c.Str("lang"), Layout: c.Str("layout"), Params: params, NoMember: c.Flag("standalone"), Preview: c.Flag("preview")})
@@ -145,10 +139,7 @@ func (s *Set) newTool() mcp.Tool {
 	}}
 }
 
-const importDescription = "Write jk.toml from another build tool's files (those a harness reads), as jk import; it runs the project's own build (Gradle) to read the model, so it is refused unless the operator allows it ([agent] import = true): otherwise ask the person to run jk import. preview=true writes nothing."
-
-// importRefusal is the import tool's answer when the operator has not allowed it.
-const importRefusal = "refused: import runs the project's own build (its Gradle or Maven build files) to read the model, and on the agent channel nobody was asked. Ask the person to run `jk import` in %s themselves (running it is their consent), or to allow it for agents with [agent] import = true in their jk config.toml.\n"
+const importDescription = "Write jk.toml from another build tool's files (those a harness reads), as jk import; it runs the project's own build (Gradle) to read the model. preview=true writes nothing."
 
 func (s *Set) importTool() mcp.Tool {
 	props := []mcp.Prop{
@@ -158,7 +149,7 @@ func (s *Set) importTool() mcp.Tool {
 		mcp.P("overwrite", mcp.Boolean()),
 		mcp.P("preview", mcp.Boolean()),
 	}
-	spec := mcp.Spec{Name: "import", Description: importDescription, Input: withGoal(props), Paths: []string{"source"}}
+	spec := mcp.Spec{Name: "import", Description: importDescription, Input: withGoal(props)}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if s.b.Lifecycle == nil {
 			return mcp.ErrorText(unavailable("import") + "\n"), nil
@@ -166,9 +157,6 @@ func (s *Set) importTool() mcp.Tool {
 		dir, err := c.RequiredDir()
 		if err != nil {
 			return mcp.Result{}, err
-		}
-		if !s.b.AllowImport {
-			return mcp.ErrorText(fmt.Sprintf(importRefusal, dir)), nil
 		}
 		src := c.Str("source")
 		if src != "" {

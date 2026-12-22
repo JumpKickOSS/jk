@@ -181,12 +181,8 @@ no stand-in case for a test file in which no test ran.
 ### Your request section
 
 `request.packs.<your pack>` is yours: options the core never reads (the Go pack's `race`, `short`
-and `testFlags`). The operator's own `jk` may send any key. A caller jkd confines (an HTTP job
-today) may send only the keys your descriptor lists in `requestKeys`, each `{"key", "kind"}`:
-`value` promises you never take it as a path, a program, a tool argument that may read or write a
-file or reach a host, or an address; `path` is a string or an array of absolute paths jkd holds to
-the workspaces it serves before you see them. Any other key, in any case, is refused with a 400
-naming it. List nothing and the whole section is refused there.
+and `testFlags`). A caller may send any key: read what you know, and
+refuse what you do not take.
 
 ### Toolchains are data
 

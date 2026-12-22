@@ -5,11 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +18,8 @@ import (
 const EpochHeader = "X-Jk-Daemon-Epoch"
 
 // routes registers the REST surface. ROUTES.md is the table with each route's Java predecessor.
-// A route that takes a directory or a file from the request names where, through confined
-// (confine.go): those paths stay inside the workspaces the daemon serves.
+// A route that takes a directory or a file from the request names where, through absolute
+// (paths.go).
 func (s *Server) routes() {
 	m := s.mux
 	api := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.authed(s.epochGate(h), authAPI)) }
@@ -29,25 +27,22 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/identity", s.identity)
 	// Exempt from the epoch gate: status is how a page learns the epoch.
 	m.Handle("GET /api/status", s.authed(s.status, authAPI))
-	api("POST /api/jobs", s.confined(s.submit, jobPaths...))
+	api("POST /api/jobs", s.absolute(s.submit, jobPaths...))
 	api("GET /api/jobs/{id}", s.job)
 	api("POST /api/jobs/{id}/cancel", s.control("cancel"))
 	api("POST /api/jobs/{id}/suspend", s.control("suspend"))
 	api("POST /api/jobs/{id}/resume", s.control("resume"))
-	api("POST /api/cancel", s.confined(s.cancel, inBody("dir")))
+	api("POST /api/cancel", s.absolute(s.cancel, inBody("dir")))
 	m.Handle("GET /api/jobs/{id}/events", s.authed(s.epochGate(s.jobStream), authStream))
 	m.Handle("GET /api/events", s.authed(s.dashboardStream, authStream))
 	api("POST /api/events/{stream}", s.presence)
-	api("GET /api/project", s.confined(s.project, inQuery("dir")))
-	api("GET /api/project/model", s.confined(s.projectModel, inQuery("dir")))
-	api("GET /api/history", s.confined(s.history, inQuery("dir"), historyQuery("before")))
-	api("GET /api/history/{id}", s.confined(s.record, historySegment("id")))
-	api("GET /api/history/{id}/details", s.confined(s.details, historySegment("id")))
+	api("GET /api/project", s.absolute(s.project, inQuery("dir")))
+	api("GET /api/project/model", s.absolute(s.projectModel, inQuery("dir")))
+	api("GET /api/history", s.absolute(s.history, inQuery("dir"), historyQuery("before")))
+	api("GET /api/history/{id}", s.absolute(s.record, historySegment("id")))
+	api("GET /api/history/{id}/details", s.absolute(s.details, historySegment("id")))
 	api("GET /api/config", s.config)
 	api("GET /api/toolchains", s.toolchains)
-	api("GET /api/decisions", s.decisions)
-	api("GET /api/decisions/{id}", s.decision)
-	api("POST /api/decisions/{id}", s.answerDecision)
 	// Every other /api path: token first (an unknown path tells a tokenless caller nothing), then
 	// 405 with Allow when another method has a route there, else 404.
 	m.Handle("/api/", s.authed(s.apiFallback, authAPI))
@@ -114,19 +109,6 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := s.readObject(w, r)
 	if !ok {
-		return
-	}
-	var verb string
-	if raw, ok := body["verb"]; ok {
-		_ = json.Unmarshal(raw, &verb)
-	}
-	allowed := s.opt.JobVerbs
-	if allowed == nil {
-		allowed = DefaultJobVerbs
-	}
-	if !slices.Contains(allowed, verb) {
-		writeError(w, http.StatusForbidden, fmt.Sprintf("verb %q is not one POST /api/jobs starts (%s); the operator lists more with [agent] http-verbs in jk's config.toml, or runs it with the jk CLI",
-			verb, strings.Join(allowed, ", ")), CodeInvalidParams, nil)
 		return
 	}
 	// A job from HTTP gets the daemon's minimal environment, never one the request names.
@@ -331,26 +313,6 @@ func (s *Server) toolchains(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) { return s.opt.Toolchains.Toolchains(ctx) })
 }
 
-func (s *Server) decisions(w http.ResponseWriter, r *http.Request) {
-	if s.opt.Decisions == nil {
-		unsupported(w)
-		return
-	}
-	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) { return s.opt.Decisions.Decisions(ctx) })
-}
-
-func (s *Server) decision(w http.ResponseWriter, r *http.Request) {
-	if s.opt.Decisions == nil {
-		unsupported(w)
-		return
-	}
-	id, ok := segment(w, r, "id")
-	if !ok {
-		return
-	}
-	s.reply(w, r, http.StatusOK, func(ctx context.Context) (json.RawMessage, error) { return s.opt.Decisions.Decision(ctx, id) })
-}
-
 // reply runs one backend call and writes its JSON (headers alone for a HEAD).
 func (s *Server) reply(w http.ResponseWriter, r *http.Request, status int, call func(context.Context) (json.RawMessage, error)) {
 	out, err := call(r.Context())
@@ -365,34 +327,6 @@ func (s *Server) reply(w http.ResponseWriter, r *http.Request, status int, call 
 		return
 	}
 	writeRaw(w, status, out)
-}
-
-// answerDecision is POST /api/decisions/{id}.
-func (s *Server) answerDecision(w http.ResponseWriter, r *http.Request) {
-	if s.opt.Decisions == nil {
-		unsupported(w)
-		return
-	}
-	id, ok := segment(w, r, "id")
-	if !ok {
-		return
-	}
-	body, ok := s.readObject(w, r)
-	if !ok {
-		return
-	}
-	var action string
-	if raw, ok := body["action"]; !ok || json.Unmarshal(raw, &action) != nil || (action != "accept" && action != "decline") {
-		writeError(w, http.StatusBadRequest, `action is "accept" or "decline"`, CodeInvalidParams, nil)
-		return
-	}
-	params, _ := json.Marshal(body)
-	out, err := s.opt.Decisions.Answer(r.Context(), id, params)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	writeRaw(w, http.StatusOK, out)
 }
 
 // readObject reads a JSON object body under the cap and the body deadline.
@@ -509,7 +443,7 @@ func segment(w http.ResponseWriter, r *http.Request, name string) (string, bool)
 
 // historySegmentID is a history id from the path, as GET /api/history gives it: "<build>@<workspace>",
 // a positive build number and an absolute path (the page escapes the separators as %2F, so the id
-// is one segment). The workspace was already held to Options.Confine (historySegment); here the
+// is one segment). The
 // shape: no control character, at most 4096 bytes.
 func historySegmentID(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
 	v := r.PathValue(name)

@@ -66,7 +66,6 @@ func (s *Set) buildTool() mcp.Tool {
 		mcp.P("suites", mcp.Strings()),
 		mcp.P("jid", mcp.Integer()),
 		mcp.P("id", mcp.String()),
-		mcp.P("decision", mcp.String()),
 	}
 	var kinds []string
 	if s.b.Jobs != nil {
@@ -76,14 +75,6 @@ func (s *Set) buildTool() mcp.Tool {
 }
 
 func (s *Set) build(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
-	if d := strings.TrimSpace(c.Str("decision")); d != "" {
-		return s.resumeDecision(ctx, c, d)
-	}
-	return s.buildJob(ctx, c)
-}
-
-// buildJob is build past a decision: the job, a wait on one, or an earlier verdict.
-func (s *Set) buildJob(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 	if s.b.Jobs == nil {
 		return mcp.ErrorText(unavailable("build") + "\n"), nil
 	}
@@ -111,7 +102,7 @@ func (s *Set) publishTool() mcp.Tool {
 	}
 	spec := mcp.Spec{Name: "publish",
 		Description: "Dry-run the publish (tests, signed files); upload=true sends them to the project's repository under jkd's stored login.",
-		Input:       withGoal(props), Quiet: append(waitArgs(), mcp.P("decision", mcp.String()))}
+		Input:       withGoal(props), Quiet: waitArgs()}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {
 		if s.b.Jobs == nil {
 			return mcp.ErrorText(unavailable("publish") + "\n"), nil
@@ -144,19 +135,6 @@ func (s *Set) runJob(ctx context.Context, c *mcp.Call, pinnedKind string) (mcp.R
 
 // runSpec starts spec and, unless wait=false, parks for it and answers its verdict.
 func (s *Set) runSpec(ctx context.Context, c *mcp.Call, spec JobSpec) (mcp.Result, error) {
-	if o, ok := s.b.Jobs.(Outward); ok && o.Outward(spec) {
-		t := s.byName[c.Name]
-		if t == nil {
-			t = s.byName["build"]
-		}
-		stop, err := s.confirmOutward(ctx, c, t, "outward-"+spec.Kind, outwardQuestion(c, spec), "Yes, run it")
-		if err != nil {
-			return mcp.Result{}, err
-		}
-		if stop != nil {
-			return *stop, nil
-		}
-	}
 	jid, err := s.b.Jobs.Submit(ctx, spec)
 	if err != nil {
 		return failed(err)
@@ -165,27 +143,6 @@ func (s *Set) runSpec(ctx context.Context, c *mcp.Call, spec JobSpec) (mcp.Resul
 		return mcp.Text(running(spec.Kind, jid)), nil
 	}
 	return mcp.Text(s.await(ctx, c, jid, spec.Kind)), nil
-}
-
-// outwardQuestion is the decision an outward job waits on: what it does, where, and for which
-// agent and goal.
-func outwardQuestion(c *mcp.Call, spec JobSpec) string {
-	what := spec.Kind
-	if spec.Kind == "publish" && spec.Publish != nil && spec.Publish.Upload {
-		what = "publish (upload)"
-	}
-	members := "every member"
-	if len(spec.Members) > 0 {
-		members = strings.Join(spec.Members, ", ")
-	}
-	q := fmt.Sprintf("Run %s of %s in %s", what, members, spec.Dir)
-	if l := c.Label(); l != "" {
-		q += ", asked by " + l
-	}
-	if g := strings.TrimSpace(c.Str(goalArg)); g != "" {
-		q += " (goal: " + g + ")"
-	}
-	return q + "?"
 }
 
 // failed turns a backend error into the call's answer: a refusal the agent
@@ -538,7 +495,7 @@ func (s *Set) runTool() mcp.Tool {
 		mcp.P("lines", mcp.Integer("logs: at most this many (default 60, max 400)")),
 		mcp.P("log", mcp.String("logs: a file the app writes, tailed after stdout and stderr")),
 	}
-	spec := mcp.Spec{Name: "run", Description: runDescription, Input: mcp.ObjectOf(props, "action"), Paths: []string{"log"},
+	spec := mcp.Spec{Name: "run", Description: runDescription, Input: mcp.ObjectOf(props, "action"),
 		Quiet: []mcp.Prop{mcp.P("timeout_s", mcp.Integer()), mcp.P(goalArg, goal())},
 		Hints: map[string]string{"kind": "run starts the app; builds and tests are build(kind=…)"}}
 	return &tool{spec, func(ctx context.Context, c *mcp.Call) (mcp.Result, error) {

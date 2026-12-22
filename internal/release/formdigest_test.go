@@ -86,20 +86,22 @@ func projectFiles(t *testing.T) map[string]string {
 			t.Fatal(err)
 		}
 	}
-	files[workspace.LockName] = sampleLock(t)
+	files[workspace.LockName] = sampleLock(t, release.Form)
 	return files
 }
 
 // layoutFiles is the layout of what jk writes, which ReadsSince answers for: the lock's encoding
-// and the wiring's markers, the begin marker with its list of files.
+// and the wiring's markers, the begin marker with its list of files. It names one form always:
+// which form a file is of is not its layout, and a move of release.Form alone is not a new one.
 func layoutFiles(t *testing.T) map[string]string {
-	listed := agents.BeginWith(release.Form, []agents.WiringFile{{Path: ".a/jk.md", Sum: "0123456789ab"}, {Path: ".b.json"}})
-	return map[string]string{workspace.LockName: sampleLock(t), "markers": agents.Begin + "\n" + listed + "\n" + agents.End + "\n"}
+	const form = 1
+	listed := agents.BeginWith(form, []agents.WiringFile{{Path: ".a/jk.md", Sum: "0123456789ab"}, {Path: ".b.json"}})
+	return map[string]string{workspace.LockName: sampleLock(t, form), "markers": agents.BeginAt(form) + "\n" + listed + "\n" + agents.End + "\n"}
 }
 
-func sampleLock(t *testing.T) string {
+func sampleLock(t *testing.T, form int) string {
 	t.Helper()
-	lock := &workspace.Lock{Form: release.Form,
+	lock := &workspace.Lock{Form: form,
 		Inputs: map[string]string{"core": "sha256:" + strings.Repeat("a", 64)},
 		Toolchains: []workspace.ToolchainPin{{Kind: "k", Toolchain: "toolchain:k:1.0", Version: "1.0", Request: "1", Exact: true, Members: []string{"m"},
 			Downloads: []workspace.ToolchainDownload{{Platform: "linux/amd64", URL: "https://example.test/k", Digest: "sha256:" + strings.Repeat("b", 64), Archive: "tar.gz"}}}},

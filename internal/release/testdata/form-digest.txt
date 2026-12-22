@@ -1,5 +1,5 @@
 # What jk writes into a project, digested (internal/release TestFormDigest).
-form 1 reads-since 1 released
+form 2 reads-since 1 unreleased
 layout sha256:23c7c73e84605bd866cd8000d8fad50c2c597b8e3b14f60b366b660f49407596
-content sha256:4f47daaff6262458ae01e287df7546c40881fcaad81500412cbba20bb20e60e3
+content sha256:0d4c92e7e150f5017c7d979940192d27687fa0f585ea0100fcb0d3b81286a23f
 released 1 sha256:23c7c73e84605bd866cd8000d8fad50c2c597b8e3b14f60b366b660f49407596

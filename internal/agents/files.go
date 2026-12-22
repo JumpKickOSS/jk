@@ -484,15 +484,11 @@ func jkOut(o *object) error {
 		}
 	}
 	if perms, ok := o.vals["permissions"].(*object); ok {
-		changed := false
-		for _, k := range []string{"allow", "ask"} {
-			if l, ok := perms.vals[k].([]any); ok && slices.ContainsFunc(l, claudeRule) {
-				setOrDrop(perms, k, slices.DeleteFunc(slices.Clone(l), claudeRule))
-				changed = true
+		if l, ok := perms.vals["allow"].([]any); ok && slices.ContainsFunc(l, claudeRule) {
+			setOrDrop(perms, "allow", slices.DeleteFunc(slices.Clone(l), claudeRule))
+			if perms.empty() {
+				o.del("permissions")
 			}
-		}
-		if changed && perms.empty() {
-			o.del("permissions")
 		}
 	}
 	if l, ok := o.vals["enabledMcpjsonServers"].([]any); ok && slices.Contains(l, any(Server)) {

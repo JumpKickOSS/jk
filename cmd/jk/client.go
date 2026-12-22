@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"jumpkick.build/jk/internal/release"
 	"os"
@@ -216,7 +215,7 @@ func (c *client) app() *args.App {
 		{Heading: "Report commands:", Names: []string{"history", "results", "details", "flaky", "slowest", "stats"}},
 		{Heading: "Code commands:", Names: []string{"code"}},
 		{Heading: "Workspace commands:", Names: []string{"cache", "cancel", "clean", "explain", "jobs", "selective", "storage", "tasks", "toolchain", "wrapper", "ide", "vscode", "sync", "bsp"}},
-		{Heading: "System commands:", Names: []string{"status", "daemon", "ping", "config", "env", "doctor", "completion", "mcp", "web", "decide", "self", "version"}},
+		{Heading: "System commands:", Names: []string{"status", "daemon", "ping", "config", "env", "doctor", "completion", "mcp", "web", "self", "version"}},
 	}
 	a.ShortGroups = []args.Group{
 		{Heading: "Build commands:", Names: []string{"build", "test", "run", "format"}},
@@ -265,14 +264,6 @@ func (c *client) run(ctx context.Context, argv []string) int {
 	defer c.closeProgress()
 	a := c.app()
 	globals := a.ScanGlobals(argv)
-	if why := c.agentRefusal(globals); why != "" {
-		if flag, _ := globals.Value(args.OutputOption); output.MachineRequested(flag, c.env) {
-			_ = output.NewPrinter(c.stdout).Emit("error", output.F("title", "Refused"), output.F("message", why))
-		} else {
-			fmt.Fprintln(c.stderr, "jk: refused: "+why)
-		}
-		return tui.ExitUsage
-	}
 	if code, done := c.entryCheck(ctx, a, argv, globals); done {
 		return code
 	}

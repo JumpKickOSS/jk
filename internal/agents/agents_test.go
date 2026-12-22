@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"bytes"
 	"jumpkick.build/jk/internal/release"
 
 	"encoding/json"
@@ -205,13 +206,13 @@ func TestInstallEveryAgentAndIdempotence(t *testing.T) {
 		t.Errorf(".mcp.json:\n%s", got)
 	}
 	settings := read(t, root, claudeSettings)
-	for _, want := range []string{`"mcp__jk"`, `"Bash(jk build *)"`, `"Bash(jk test)"`, `"ask": [`, `"Bash(jk publish *)"`, `"Bash(jk decide *)"`, `"enabledMcpjsonServers"`, `"matcher": "Bash"`, `"command": "jk agent-hook --deny mk,mkw"`} {
+	for _, want := range []string{`"mcp__jk"`, `"Bash(jk build *)"`, `"Bash(jk test)"`, `"enabledMcpjsonServers"`, `"matcher": "Bash"`, `"command": "jk agent-hook --deny mk,mkw"`} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("settings lack %s:\n%s", want, settings)
 		}
 	}
-	if strings.Contains(settings, "deny\"") {
-		t.Errorf("settings deny a permission:\n%s", settings)
+	if strings.Contains(settings, "deny\"") || strings.Contains(settings, "ask\"") {
+		t.Errorf("settings deny or ask about a permission:\n%s", settings)
 	}
 	if read(t, root, claudeMD) != "@AGENTS.md\n" {
 		t.Errorf("CLAUDE.md: %q", read(t, root, claudeMD))
@@ -401,11 +402,6 @@ func TestShippedPacksParts(t *testing.T) {
 }
 
 func TestClaudePermissionsAreNarrow(t *testing.T) {
-	for _, v := range AskVerbs {
-		if slices.Contains(AllowedVerbs, v) {
-			t.Errorf("%s is both allowed and asked", v)
-		}
-	}
 	root := t.TempDir()
 	write(t, root, claudeSettings, `{"permissions":{"allow":["Bash(jk *)","Bash(npm test)"],"ask":["Bash(rm *)"]}}`)
 	r, err := Install(root, Options{Mode: All})
@@ -433,21 +429,60 @@ func TestClaudePermissionsAreNarrow(t *testing.T) {
 			t.Errorf("allow lacks %s: %v", want, allow)
 		}
 	}
-	for _, v := range AskVerbs {
-		for _, rule := range []string{"Bash(jk " + v + ")", "Bash(jk " + v + " *)"} {
-			if slices.Contains(allow, rule) || !slices.Contains(ask, rule) {
-				t.Errorf("%s: allowed %v, asked %v", rule, slices.Contains(allow, rule), slices.Contains(ask, rule))
-			}
-		}
-	}
-	if !slices.Contains(ask, "Bash(rm *)") {
-		t.Errorf("the project's own ask rule went: %v", ask)
+	// jk adds no ask rule: Claude Code's ask rules win over the user's own allow rules.
+	if !slices.Equal(ask, []string{"Bash(rm *)"}) {
+		t.Errorf("ask is not the project's own: %v", ask)
 	}
 	if _, err := Remove(root, Caps{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, root, claudeSettings); got != "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(jk *)\",\n      \"Bash(npm test)\"\n    ],\n    \"ask\": [\n      \"Bash(rm *)\"\n    ]\n  }\n}\n" {
 		t.Errorf("after remove:\n%s", got)
+	}
+}
+
+// Form 1 wrote ask rules over the user's own; leaving it, jk takes its own out and no other. At this
+// form an ask rule is the user's, one naming a jk verb too.
+func TestForm1AskRulesGo(t *testing.T) {
+	settings := `{"permissions":{"ask":["Bash(rm *)","Bash(jk publish)","Bash(jk publish *)","Bash(jk decide *)"]}}`
+	for _, tc := range []struct {
+		form int
+		run  func(root string) error
+		want string
+	}{
+		{1, func(root string) error { _, err := Install(root, Options{Mode: All}); return err }, `["Bash(rm *)"]`},
+		{1, func(root string) error { _, err := Regenerate(root, Caps{}, nil); return err }, `["Bash(rm *)"]`},
+		{1, func(root string) error { _, err := Remove(root, Caps{}, nil); return err }, `["Bash(rm *)"]`},
+		{release.Form, func(root string) error { _, err := Install(root, Options{Mode: All}); return err },
+			`["Bash(rm *)","Bash(jk publish)","Bash(jk publish *)","Bash(jk decide *)"]`},
+	} {
+		root := t.TempDir()
+		if _, err := Install(root, Options{Mode: All}); err != nil {
+			t.Fatal(err)
+		}
+		guide := read(t, root, GuideFile)
+		write(t, root, GuideFile, strings.Replace(guide, fmt.Sprintf("form=%d", release.Form), fmt.Sprintf("form=%d", tc.form), 1))
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(read(t, root, claudeSettings)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var ask map[string]map[string]any
+		_ = json.Unmarshal([]byte(settings), &ask)
+		doc["permissions"].(map[string]any)["ask"] = ask["permissions"]["ask"]
+		b, _ := json.Marshal(doc)
+		write(t, root, claudeSettings, string(b))
+		if err := tc.run(root); err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Permissions struct{ Ask json.RawMessage }
+		}
+		_ = json.Unmarshal([]byte(read(t, root, claudeSettings)), &got)
+		var c bytes.Buffer
+		_ = json.Compact(&c, got.Permissions.Ask)
+		if c.String() != tc.want {
+			t.Errorf("form %d: ask %s, want %s", tc.form, c.String(), tc.want)
+		}
 	}
 }
 

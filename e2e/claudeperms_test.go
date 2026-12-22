@@ -20,9 +20,8 @@ import (
 )
 
 // The rules `jk agents` writes for Claude Code, in a real Claude Code (JK_E2E_CLAUDE=1, `claude` on
-// PATH): each read/build verb runs unasked, bare or with arguments; a verb on neither list is held
-// (in a headless run, denied); an outward or authority verb is held even under a user's broader
-// `Bash(jk *)`; and a command that only starts like an allowed one (another verb with the same
+// PATH): each read/build verb runs unasked, bare or with arguments; any other verb is held (in
+// a headless run, denied) unless the user's own rules allow it, as `Bash(jk *)` does; and a command that only starts like an allowed one (another verb with the same
 // prefix, a chained or piped command, a substitution, a redirect, a variable before jk, a path to
 // jk) is held. No login is used: Claude Code runs against a fake Messages API on loopback that
 // asks for one Bash call per run, with a private config directory and home, and `jk` on its PATH
@@ -103,16 +102,15 @@ func TestClaudeCodeMatchesJkRules(t *testing.T) {
 	for _, c := range []string{"jk build", "jk build -C sub", "jk test --rerun", "jk code find Foo", "jk  build"} {
 		check(c, true)
 	}
-	for _, c := range []string{"jk run", "jk new x", "jk publish", "jk publish --dry-run", "jk self update", "jk decide x",
+	for _, c := range []string{"jk run", "jk new x", "jk publish", "jk publish --dry-run", "jk self update",
 		"jk builds", "jk build && touch x", "jk build; touch x", "jk build | sh", "jk build $(touch x)", "jk build `id`",
 		"jk build > x", "FOO=1 jk build", stub + "/jk build", "cd .. && jk build", "jk build\ntouch x"} {
 		check(c, false)
 	}
-	// A user's broader rule lets every other verb run; the ask list still holds its verbs.
+	// A user's broader rule lets every verb run: jk writes no rule that narrows it.
 	write(t, filepath.Join(cfg, "settings.json"), `{"permissions":{"allow":["Bash(jk *)"]}}`)
-	check("jk run", true)
-	for _, c := range []string{"jk publish", "jk release --x", "jk install", "jk self update", "jk decide x", "jk trust plugin x", "jk agents"} {
-		check(c, false)
+	for _, c := range []string{"jk run", "jk publish", "jk install", "jk self update", "jk trust plugin x"} {
+		check(c, true)
 	}
 }
 
