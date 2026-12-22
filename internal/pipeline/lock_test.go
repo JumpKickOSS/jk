@@ -373,8 +373,7 @@ func TestLockStateForm(t *testing.T) {
 				return Rewired{Files: stampWiring(t, root)}, nil
 			})
 			frozen, _ := release.UpdatesOff(home, func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })
-			_, onCI := ci.Detect(func(k string) string { return c.env[k] })
-			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen, ci: onCI}
+			ls := &lockState{file: file, owned: c.owned, explicit: c.explicit, frozen: frozen, ci: ci.Name(func(k string) string { return c.env[k] })}
 			ls.readFile()
 			err := ls.refusal("test")
 			if c.refused != "" {
@@ -678,5 +677,74 @@ func TestFormNoticeNamesWhatWasTakenOut(t *testing.T) {
 	}
 	if !strings.Contains(fact, ".old/jk.md") || !strings.Contains(fact, "jk's entry in .old/mcp.json") || !strings.Contains(fact, ".older/jk.md (edited by hand)") {
 		t.Errorf("the fact does not name every one: %s", fact)
+	}
+}
+
+// On a CI a job never writes the lock by itself, whatever moved (a pack's section or its inputs, a
+// git pin) or with no lock at all: it warns once, naming the file and jk lock, and the file stays as
+// it is. jk lock, jk update and --update-lock write there; the updates-off switch alone changes
+// nothing of this, and a lock nothing moved is no warning.
+func TestCIWritesNoLockByItself(t *testing.T) {
+	form := "form = " + strconv.Itoa(release.Form) + "\n"
+	const in = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	held := "# h\n" + form + "\n[inputs]\nx = \"" + in + "\"\n\n[pack.x]\na = 1\n"
+	same := map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}
+	moved := map[string]json.RawMessage{"x": json.RawMessage(`{"a":2}`)}
+	pin := workspace.SourcePin{Name: "lib", Git: "file:///r/lib", Ref: "tag:v1", Commit: strings.Repeat("a", 40), Tree: strings.Repeat("f", 40)}
+	const ciNow, off = "CI", "auto-update is off (JK_AUTO_UPDATE)"
+	for _, c := range []struct {
+		name            string
+		content         string // "" for no file
+		locks           map[string]json.RawMessage
+		inputs          string
+		sources         []workspace.SourcePin
+		ci, frozen      string
+		explicit, asked bool
+		wrote           bool
+		warning         string
+	}{
+		{name: "nothing moved", content: held, locks: same, inputs: in, ci: ciNow, frozen: "CI=true"},
+		{name: "a section moved", content: held, locks: moved, inputs: in, ci: ciNow, frozen: "CI=true", warning: "jk-lock.toml is out of date"},
+		{name: "the inputs moved alone", content: held, locks: same, inputs: strings.Replace(in, "a", "b", 1), ci: ciNow, frozen: "CI=true", warning: "jk-lock.toml is out of date"},
+		{name: "a git pin moved", content: held, locks: same, inputs: in, sources: []workspace.SourcePin{pin}, ci: ciNow, frozen: "CI=true", warning: "jk-lock.toml is out of date"},
+		{name: "no lock", locks: moved, inputs: in, ci: ciNow, frozen: "CI=true", warning: "jk-lock.toml is missing"},
+		{name: "no lock and nothing to lock", ci: ciNow, frozen: "CI=true"},
+		{name: "a CI with the off switch is a CI", content: held, locks: moved, inputs: in, ci: ciNow, frozen: off, warning: "(CI is set)"},
+		{name: "jk lock writes", content: held, locks: moved, inputs: in, ci: ciNow, frozen: "CI=true", explicit: true, wrote: true},
+		{name: "--update-lock writes", content: held, locks: moved, inputs: in, ci: ciNow, frozen: "CI=true", asked: true, wrote: true},
+		{name: "the off switch alone writes", content: held, locks: moved, inputs: in, frozen: off, wrote: true},
+		{name: "no CI writes", content: held, locks: moved, inputs: in, wrote: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, workspace.LockName)
+			if c.content != "" {
+				writeFiles(t, dir, map[string]string{workspace.LockName: c.content})
+			}
+			ls := &lockState{file: file, inputs: map[string]string{"x": c.inputs}, packMembers: map[string][]string{}, sources: c.sources,
+				owned: true, ci: c.ci, frozen: c.frozen, explicit: c.explicit, asked: c.asked}
+			ls.readFile()
+			if ls.foreign != nil {
+				t.Fatal(ls.foreign)
+			}
+			var warnings []string
+			// Not the form's own move (move false): the lock's sections alone.
+			wrote := (&Pipeline{}).settleLock(context.Background(), dir, ls, &pack.Plan{Locks: c.locks}, false,
+				func(d protocol.Diagnostic) {
+					if d.Severity != protocol.SeverityWarning || d.Code != "core:lock" {
+						t.Errorf("diagnostic %+v", d)
+					}
+					warnings = append(warnings, d.Message)
+				}, func() {})
+			if wrote != c.wrote {
+				t.Errorf("wrote %v, want %v", wrote, c.wrote)
+			}
+			if c.warning == "" && len(warnings) > 0 || c.warning != "" && (len(warnings) != 1 || !strings.Contains(warnings[0], c.warning) || !strings.Contains(warnings[0], "run jk lock and commit the file")) {
+				t.Errorf("warnings %q, want one saying %q", warnings, c.warning)
+			}
+			if got, _ := os.ReadFile(file); (string(got) != c.content) != c.wrote {
+				t.Errorf("the lock:\n%s", got)
+			}
+		})
 	}
 }

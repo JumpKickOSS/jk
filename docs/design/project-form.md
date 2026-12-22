@@ -52,19 +52,36 @@ it). A CI is any of the variables CI services set, `ci.Vars`: `CI`, `CONTINUOUS_
 (`TF_BUILD=True`). Jenkins' generic `BUILD_NUMBER` is not one: a local script sets it too. One function says which and where (`release.UpdatesOff`), the same
 that holds the background update (`docs/design/release.md`, "Updates without asking"); the switch
 is read first, so with both set the cause named is the switch. Every error and note names that
-cause, never the other. Frozen means no **implicit** write of a project's files and
-no fetch of a release. A command whose purpose is the write (`jk lock`, `jk update`, `jk agents`)
+cause, never the other. Frozen means no **implicit** write of a project's
+form (the lock's form line, the agent wiring) and no fetch of a release. On a CI, whatever the switch
+says, it means no implicit write of the lock at all ("The lock on a CI", below); the switch alone
+leaves a job writing the sections that moved. A command whose purpose is the write (`jk lock`, `jk update`, `jk agents`)
 writes whatever this says.
 
 | Who | Writes | Frozen | Not frozen |
 |---|---|---|---|
-| A job (`build`, `test`, `run`, `lock`, …), from the command line or MCP | its lock's sections that moved (as before forms); the form: lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form; in a root with no lock and no `jk.toml`, the wiring alone; after a build, jk's section of `AGENTS.md` when the members' packs changed it (`agents.RefreshGuide`) | sections as before; the form never, unless the verb is `jk lock` / `jk update`; the section never; a record it reads as it is runs, with an info fact (with the off switch and an older wiring, a notice naming `jk agents`) | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it); with no lock, the wiring or nothing |
-| The IDE sync (`jk sync`, `jk ide`, `ide/model`) | the sections it resolved | never the form | never the form |
+| A job (`build`, `test`, `run`, `lock`, …), from the command line or MCP | its lock's sections that moved; the form: lock line **and** wiring, through `settleLock` (`internal/pipeline/form.go`), the one function that brings a project to this jk's form; in a root with no lock and no `jk.toml`, the wiring alone; after a build, jk's section of `AGENTS.md` when the members' packs changed it (`agents.RefreshGuide`) | sections: on a CI never, one warning (below), unless the verb is `jk lock` / `jk update` or the request asked for a fresh lock (`--update-lock`); with the switch alone, written; the form never, unless the verb is `jk lock` / `jk update`; the section never; a record it reads as it is runs, with an info fact (with the off switch and an older wiring, a notice naming `jk agents`) | the form line and the wiring together, or neither (a wiring file it cannot write leaves both, one warning naming it); with no lock, the wiring or nothing |
+| The IDE sync (`jk sync`, `jk ide`, `ide/model`) | the sections it resolved | on a CI nothing, the same warning; never the form | never the form |
 | `jk toolchain pin` | one pin row | never the form (a new lock names none) | never the form |
 | `jk agents` | the wiring it is asked for; never over a newer form: a root whose marker or lock is newer (or whose marker's form is not a number), or for `-g` a home whose `agents.json` is, refuses, `-R` included, run from inside the project or naming it from outside (`AGENTS.md is at form 2 and this jk (0.74.0) reads form 1 at most: run jk -C <root> agents -R, which updates jk first`: the client's check of that run is what updates jk) | yes (explicit) | yes |
 | The client's check | nothing, ever | never | never |
 | The client's check, a form this jk does not read as it is | nothing; may fetch a release | runs the release that reads it, side by side, the home's current unchanged; fetches it only in CI, online (below) | newer: updates jk and runs the command again; older: the job's |
 | jkd's start | the home's user-level wiring, once per form (`agents.json`) | as not frozen (no tracked file) | re-applies, silently |
+
+**The lock on a CI.** A job on a CI (`ci.Detect`) that did not ask for the lock never writes it,
+whatever moved: a pin of a manifest, a pack's own rows (a plugin, a tool), a git dependency's
+commit, or no lock at all (`lockState.write`, `errLockHeld`). It goes on with what it resolved, as
+off a CI, and warns once a job (code `core:lock`): `jk-lock.toml is out of date, and jk writes no
+lock by itself on a CI (CI is set): this run went on with what it resolved; run jk lock and commit the
+file` (`is missing` where there is none). It does not fail: a coding agent sets `CI=true` for its
+verification build right after it edits `jk.toml`. Nothing later needs the file: the packs are
+handed the sections the job resolved, never the file, and the action keys take what was resolved. The next
+job resolves in lock mode again, from the lock as committed, says the same and takes its results from
+the cache; a version a manifest leaves open is so chosen anew each time, which is what the warning
+is for. The Go and node packs lock nothing (their pins are in `go.sum` and the package manager's
+lock), so a moved pin of theirs is no warning, and a missing lock that would hold the form alone is
+the info fact it was. `jk sync` and the IDE model name the client's CI variable in their params
+(`ci`), as no job's environment comes with them. `jk toolchain pin` is a command whose purpose is the write.
 
 Every lock write goes through `writeLockFile`, which never writes a lower form over a higher one
 (it reads the file's form again just before). The job trusts the parsed lock's form; the text scan

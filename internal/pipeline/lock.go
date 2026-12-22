@@ -65,8 +65,12 @@ type lockState struct {
 	form                 int
 	exists, owned, stale bool
 	frozen               string
-	ci                   bool // the job's environment is a CI's (ci.Detect), whatever frozen names
 	explicit             bool
+	// ci is the variable that says the job's environment is a CI's (ci.Name), "" for none, whatever frozen names. There a job writes no lock by
+	// itself (write): only one that is the write (explicit), or whose request asked for a fresh lock
+	// (asked: --update-lock), does.
+	ci    string
+	asked bool
 }
 
 // newer reports whether the lock is of a form newer than this jk's: nothing reads or writes it.
@@ -109,7 +113,7 @@ func (ls *lockState) wiringNote(root string) (msg string, notice bool) {
 	if !m.Older() {
 		return "", false
 	}
-	if !ls.ci {
+	if ls.ci == "" {
 		return fmt.Sprintf("%s is at form %d and %s: jk agents brings the wiring to form %d", agents.GuideFile, m.Form, ls.frozen, release.Form), true
 	}
 	if !ls.wiringAlone() {
@@ -191,10 +195,9 @@ func readLockState(home string, w *workspace.Workspace, freshen bool, frozen str
 	return ls, locks, modes
 }
 
-// onCI reports whether a job's environment (else jkd's) is a CI's.
-func (p *Pipeline) onCI(env map[string]string) bool {
-	_, on := ci.Detect(p.jobGetenv(env))
-	return on
+// ciName is the variable that says a job's environment (else jkd's) is a CI's, "" when none does.
+func (p *Pipeline) ciName(env map[string]string) string {
+	return ci.Name(p.jobGetenv(env))
 }
 
 // jobGetenv reads a job's variable: its client's environment env, else jkd's own.
@@ -293,7 +296,8 @@ func (ls *lockState) brokenWarning() *protocol.Diagnostic {
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
 // or was produced from other inputs, and with stamp the form line of this jk: only settleLock
 // stamps, with the wiring beside it. Without it the lock keeps the form it named. A lock nobody
-// changed is not rewritten.
+// changed is not rewritten. On a CI a job that did not ask for the lock writes none: what would have
+// been written is errLockHeld's.
 func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 	if ls.newer() {
 		return false, nil
@@ -350,7 +354,26 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 	if ls.stale && !stamp {
 		return false, fmt.Errorf("%s is at form %d, older than any this jk reads as it is, and is not written here", workspace.LockName, ls.form)
 	}
+	if ls.ci != "" && !ls.explicit && !ls.asked {
+		return false, errLockHeld{missing: !ls.exists, ci: ls.ci}
+	}
 	return true, writeLockFile(ls.home, ls.file, l)
+}
+
+// errLockHeld is a lock a job would have written off a CI: the job goes on with what it resolved,
+// and its text is the job's warning. Every job says it until the lock is written (jk lock) and
+// committed; nothing it resolved is kept, so each resolves again.
+type errLockHeld struct {
+	missing bool
+	ci      string // the CI's variable
+}
+
+func (e errLockHeld) Error() string {
+	state := "is out of date"
+	if e.missing {
+		state = "is missing"
+	}
+	return fmt.Sprintf("%s %s, and jk writes no lock by itself on a CI (%s is set): this run went on with what it resolved; run jk lock and commit the file", workspace.LockName, state, e.ci)
 }
 
 // writeLockFile is the one writer of a lock file: never a lower form over a higher one, whoever

@@ -71,9 +71,7 @@ func (s RemoteSettings) uploads(env func(string) string) (up bool, bareCI string
 	if _, on := ci.Hosted(env); on {
 		return true, ""
 	}
-	cause, _ := ci.Detect(env)
-	name, _, _ := strings.Cut(cause, "=") // never the value: JENKINS_URL may carry a login
-	return false, name
+	return false, ci.Name(env)
 }
 
 // UploadsNote is the info fact of a job under a CI no known CI's own variable backs (CI set by

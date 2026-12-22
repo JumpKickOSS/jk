@@ -18,6 +18,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
 - **`jk test` says "passed before, same inputs" only when no test ran.** Where some tests ran and
   others passed before, it counts both (`Tests passed: 1 ran, 10 before, same inputs`), and a
   kept step that runs no tests (a plugin's test model, a coverage report) no longer decides it.
+- **A CI's build never writes `jk-lock.toml`.** With the lock missing or out of date (a pin of
+  `jk.toml` moved), a job on a CI goes on with what it resolved, leaves the file as it is and
+  warns: run `jk lock` and commit it. `jk lock`, `jk update` and `--update-lock` write there as
+  everywhere; updates turned off alone (`JK_AUTO_UPDATE=0`) keep no lock from being written.
 - **A rename says what still spells the old name.** A symbol's rename ends with every place a
   file the graph reads still writes the old name, either case: another declaration, an anchor
   of that name (a SQL column), or text not proven a use of it, eight entries named and the rest
@@ -237,8 +241,7 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   variables: `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TF_BUILD`,
   `TEAMCITY_VERSION`, `CODEBUILD_BUILD_ID`, …) or with updates off (`JK_AUTO_UPDATE=0` or
   `[config] auto-update = false`) jk brings no project file to a new form by itself,
-  leaves `AGENTS.md`'s section after a build as it is, and fetches no release (a lock whose
-  manifest's own pins moved is still written, there too); a build runs from any lock this jk reads as it is, a
+  leaves `AGENTS.md`'s section after a build as it is, and fetches no release; a build runs from any lock this jk reads as it is, a
   lock older than that fails naming `jk lock`, and `jk lock`, `jk update` and `jk agents` write as
   always. With updates off and an older wiring each job ends with a notice naming `jk agents`: the
   one case it is run by hand after an update. Every workspace with a `jk.toml` now

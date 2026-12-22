@@ -149,6 +149,14 @@ func Detect(getenv func(string) string) (cause string, on bool) {
 	return first(Vars, getenv)
 }
 
+// Name is the variable Detect found, "" for none: its name alone, as a value may carry a login
+// (JENKINS_URL).
+func Name(getenv func(string) string) string {
+	cause, _ := Detect(getenv)
+	name, _, _ := strings.Cut(cause, "=")
+	return name
+}
+
 // Hosted reports whether the environment holds a real CI's evidence (the third answer: see the
 // package comment), and the cause as NAME=value: the first of HostedVars that is set. It does not
 // look at pull requests: the caller asks PullRequest, which outranks it.

@@ -17,6 +17,9 @@ import "encoding/json"
 type IdeModelParams struct {
 	// Dir is where the client stands (client → jkd): the workspace it is in is modelled.
 	Dir string `json:"dir,omitempty"`
+	// CI names the variable that says the client runs on a CI (CI, GITHUB_ACTIONS, …), empty for
+	// none: the sync then writes no lock (client → jkd).
+	CI string `json:"ci,omitempty"`
 	// Write names IDE files the pack writes beside the model, in the pack's words (the Java
 	// pack's "idea" and "vscode"); empty: the model only, nothing written.
 	Write []string `json:"write,omitempty"`
@@ -79,6 +82,8 @@ type IdeModel struct {
 type SyncParams struct {
 	// Dir is where the client stands: its workspace is synced.
 	Dir string `json:"dir,omitempty"`
+	// CI names the variable that says the client runs on a CI, empty for none: no lock is written.
+	CI string `json:"ci,omitempty"`
 	// Sources also fetches the libraries' sources (through the packs' ide/model).
 	Sources bool `json:"sources,omitempty"`
 	Offline bool `json:"offline,omitempty"`

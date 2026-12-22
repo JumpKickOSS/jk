@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
@@ -256,9 +257,14 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	planStart := time.Now()
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
 	frozen := p.FormFrozen(job.Request.Env)
-	ls, locks, modes := readLockState(p.cfg.Home, w, req.FreshenLock || len(req.Update) > 0, frozen)
-	ls.ci = p.onCI(job.Request.Env)
-	ls.explicit = verb == "lock" // jk lock, jk update: the write is the command's purpose
+	freshen := req.FreshenLock || len(req.Update) > 0
+	readLock := func() (*lockState, map[string]json.RawMessage, map[string]string) {
+		ls, locks, modes := readLockState(p.cfg.Home, w, freshen, frozen)
+		ls.ci, ls.asked = p.ciName(job.Request.Env), freshen
+		ls.explicit = verb == "lock" // jk lock, jk update: the write is the command's purpose
+		return ls, locks, modes
+	}
+	ls, locks, modes := readLock()
 	if err := ls.refusal(p.cfg.Version); err != nil {
 		return configFailure(emit, err), nil
 	}
@@ -319,7 +325,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		if err != nil && round <= 8 && errors.As(err, &pe) && len(pe.Includes) > 0 {
 			// A member builds a project outside the workspace from source: include it, and plan
 			// again with its members, the lock read for the workspace that holds them.
-			srcs := &sourceFetch{lock: ls.lock, update: req.FreshenLock || len(req.Update) > 0, names: req.Update,
+			srcs := &sourceFetch{lock: ls.lock, update: freshen, names: req.Update,
 				offline: req.Offline, env: env.environ(), note: func(s string) { emit(&protocol.Note{Text: s}) }, pinned: ls.sources}
 			w2, err2 := p.include(ctx, e, w, pe.Includes, srcs)
 			if err2 == nil && w2 == w {
@@ -334,9 +340,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if members, bind.requests, err2 = packMembers(w, ids, func(protocol.JobEvent) {}); err2 != nil {
 				return configFailure(emit, err2), nil
 			}
-			ls, locks, modes = readLockState(p.cfg.Home, w, req.FreshenLock || len(req.Update) > 0, frozen)
-			ls.ci = p.onCI(job.Request.Env)
-			ls.explicit = verb == "lock"
+			ls, locks, modes = readLock()
 			ls.sources = srcs.pinned
 			ls.replace = verb == "lock"
 			if verb == "lock" {

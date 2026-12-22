@@ -11,6 +11,10 @@
           "type": "string",
           "description": "Where the client stands (client → jkd)."
         },
+        "ci": {
+          "type": "string",
+          "description": "The variable that says the client runs on a CI, absent for none: the sync then writes no lock (client → jkd)."
+        },
         "write": {
           "type": "array",
           "items": {
@@ -135,6 +139,10 @@
       "properties": {
         "dir": {
           "type": "string"
+        },
+        "ci": {
+          "type": "string",
+          "description": "The variable that says the client runs on a CI, absent for none: no lock is written."
         },
         "sources": {
           "type": "boolean"

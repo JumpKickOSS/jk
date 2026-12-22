@@ -367,7 +367,7 @@ format.
 projects. Every root with a `jk.toml` holds a lock (a Go-only or node workspace's holds the form
 alone), and so does any root where a pack locked something. A newer jk regenerates a lock of an
 older form at its next job (a lock that parses is written back as it is, with the form line); an older jk meeting a newer form updates itself first; on CI neither
-writes. The record, the check and the errors: `docs/design/project-form.md`.
+writes, and no job there writes any other part of the lock by itself (it warns, naming `jk lock`). The record, the check and the errors: `docs/design/project-form.md`.
 
 ## The Java pack's edge
 

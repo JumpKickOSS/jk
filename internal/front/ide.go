@@ -7,7 +7,9 @@ import (
 	"fmt"
 
 	"jumpkick.build/jk/internal/bsp"
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/httpapi"
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -35,7 +37,7 @@ func (m mcpIde) Ide(ctx context.Context, r tools.IdeRequest) (tools.IdeAnswer, e
 	if len(kinds) == 0 {
 		kinds = ideKinds
 	}
-	res, err := m.p.IdeModel(ctx, protocol.IdeModelParams{Dir: r.Dir, Write: kinds, DryRun: r.Preview, Sources: true, Bsp: true})
+	res, err := m.p.IdeModel(ctx, protocol.IdeModelParams{Dir: r.Dir, CI: ci.Name(func(k string) string { return mcp.EnvOf(ctx)[k] }), Write: kinds, DryRun: r.Preview, Sources: true, Bsp: true})
 	if err != nil {
 		return tools.IdeAnswer{}, err
 	}

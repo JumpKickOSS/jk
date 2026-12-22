@@ -188,3 +188,68 @@ func TestJavaFrozenLockMissingRow(t *testing.T) {
 		t.Fatalf("jk build after jk lock: %s", r)
 	}
 }
+
+// On a CI a build never writes the project's lock by itself: with a pin of jk.toml moved, and with
+// no lock at all, it builds with what it resolved, warns once, naming the file and jk lock, and
+// leaves the project as it was; the same build again says the same, from the cache. --update-lock
+// and jk lock write there, and a build off a CI does.
+func TestJavaCIWritesNoLockByItself(t *testing.T) {
+	e := javaEnv(t)
+	dir := fixture(t, "javaapp")
+	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
+	if r := firstJavaBuild(t, e, dir, "build"); r.code != 0 {
+		t.Fatalf("first build: %s", r)
+	}
+	write(t, manifest, strings.Replace(read(t, manifest), "commons-lang3 = \"3.21.0\"", "commons-lang3 = \"3.21.0\"\njspecify = \"1.0.0\"", 1))
+	held := read(t, lock)
+	warned := func(name, state string, r result) {
+		t.Helper()
+		want := "warning: Core:lock: jk-lock.toml is " + state + ", and jk writes no lock by itself on a CI (CI is set)"
+		if out := r.stdout + r.stderr; r.code != 0 || strings.Count(out, "jk-lock.toml") != 1 || !strings.Contains(out, want) || !strings.Contains(out, "run jk lock and commit the file") {
+			t.Errorf("%s: want one warning %q: %s", name, want, r)
+		}
+	}
+	onCI := []string{"CI=true"}
+	warned("a moved pin", "out of date", e.runEnv(dir, onCI, "--no-ansi", "build"))
+	r := e.runEnv(dir, onCI, "--no-ansi", "build")
+	warned("a moved pin again", "out of date", r)
+	if !strings.Contains(r.stdout, "Built before, same inputs") {
+		t.Errorf("the second build ran: %s", r)
+	}
+	if r := e.runEnv(dir, onCI, "-O", "jsonl", "build"); r.code != 0 || !strings.Contains(r.stdout, `"severity":"warning","message":"jk-lock.toml is out of date`) {
+		t.Errorf("the records lack the warning: %s", r)
+	}
+	if r := e.runEnv(dir, onCI, "--no-ansi", "sync"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "jk-lock.toml is out of date") {
+		t.Errorf("jk sync: %s", r)
+	}
+	if got := read(t, lock); got != held {
+		t.Fatalf("a CI's job wrote the lock:\n%s", got)
+	}
+
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	warned("no lock", "missing", e.runEnv(dir, onCI, "--no-ansi", "build"))
+	if _, err := os.Stat(lock); err == nil {
+		t.Fatal("a CI's build wrote a first lock")
+	}
+
+	for _, c := range []struct {
+		name  string
+		extra []string
+		args  []string
+	}{
+		{"--update-lock", onCI, []string{"--no-ansi", "build", "--update-lock"}},
+		{"jk lock", onCI, []string{"--no-ansi", "lock"}},
+		{"updates off", []string{"JK_AUTO_UPDATE=0"}, []string{"--no-ansi", "build"}},
+		{"no CI", nil, []string{"--no-ansi", "build"}},
+	} {
+		write(t, lock, held)
+		if r := e.runEnv(dir, c.extra, c.args...); r.code != 0 || strings.Contains(r.stdout+r.stderr, "writes no lock") {
+			t.Errorf("%s: %s", c.name, r)
+		}
+		if got := read(t, lock); !strings.Contains(got, "jspecify") || got == held {
+			t.Errorf("%s left the lock as it was", c.name)
+		}
+	}
+}

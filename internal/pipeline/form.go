@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -105,7 +106,7 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) (Rewired, error) {
 // names every file. A root with no lock and no jk.toml (lockState.wiringAlone) has its wiring's
 // marker for its record: an older wiring there is regenerated alone, on the same notice line, and
 // no lock is made to carry the form. wroteLock says a lock was written that is no form move (a
-// first lock, or moved sections). It reports whether the lock was written.
+// first lock, or moved sections). A lock a CI's job may not write is a warning (errLockHeld). It reports whether the lock was written.
 func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, plan *pack.Plan, move bool, diag func(protocol.Diagnostic), wroteLock func()) bool {
 	alone := move && ls.wiringAlone() && ls.mayWrite()
 	move = move && ls.needsForm() && ls.mayWrite()
@@ -144,7 +145,11 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	// form in the same job: one job, one notice, never a lock without its form line to move next.
 	wrote, err := ls.write(plan, move || alone)
 	if err != nil {
-		diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: "the lock was not written: " + err.Error(), Code: "core:lock"})
+		msg := "the lock was not written: " + err.Error()
+		if held := (errLockHeld{}); errors.As(err, &held) {
+			msg = held.Error()
+		}
+		diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg, Code: "core:lock"})
 	}
 	files := wiring
 	if wrote && regenerated {

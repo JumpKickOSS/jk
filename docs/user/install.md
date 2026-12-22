@@ -68,7 +68,9 @@ and trusted ones.
 
 **A coding agent's verification build.** An agent that ends its task with `CI=true jk build` (or
 `test`, `guard`) on a laptop gets, for that command: plain output; no self-update; no implicit
-write of `jk-lock.toml`'s form or of the agent wiring; `jk guard` checking formatting where it
+write of `jk-lock.toml` or of the agent wiring (where the lock is missing or out of date, as after
+an edit of `jk.toml`, the build goes on with what it resolved and warns: run `jk lock` and commit
+it); `jk guard` checking formatting where it
 would rewrite it (`[format] enforce = true`); and no upload to a remote cache. Nothing else
 changes.
 

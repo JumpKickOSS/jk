@@ -126,7 +126,9 @@ before `build()`.
 ## The lock
 
 `jk-lock.toml`, one per workspace at its root. Commit it. `jk build` and `jk test` do not resolve
-again while the lock matches the manifests.
+again while the lock matches the manifests; when it does not, they resolve and write it. On a CI
+(`CI`, or a CI's own variable) they write nothing: the build goes on with what it resolved and
+warns until you run `jk lock` and commit the file.
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
   already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a
