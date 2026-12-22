@@ -289,32 +289,98 @@ func TestDownloadProgress(t *testing.T) {
 }
 
 // [release] in the home's config.toml is TOML: a key list over several lines, comments, either
-// quoting; anything else in the file is not the update's.
-func TestHomeReleaseConfig(t *testing.T) {
+// quoting; anything else in the file is not the update's. No file is the defaults; one that is
+// there and does not read is an error, never the default site. The site needs no good key, nor the
+// keys a good site.
+func TestHomeRelease(t *testing.T) {
 	k1 := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	k2 := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	built, err := ParseKeys(BuiltinKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := func(body string) func(*testing.T, string) {
+		return func(t *testing.T, p string) {
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for _, tc := range []struct {
-		name, file, site string
-		keys             int
-		err              bool
+		name             string
+		config           func(t *testing.T, p string)
+		site             string // "" an error
+		keys             int    // beside the built-in ones; -1 an error
+		siteErr, keysErr string
 	}{
-		{"none", "", "", 0, false},
-		{"multi-line keys, comments", "[config]\nauto-update = true\n\n[release]\nsite = \"https://example.test/r\" # a mirror\ntrusted-keys = [\n  \"" + k1 + "\", # one\n  '" + k2 + "',\n]\n", "https://example.test/r", 2, false},
-		{"another table's keys", "[other]\ntrusted-keys = [\"" + k1 + "\"]\n", "", 0, false},
-		{"not TOML", "[release\nsite = 1\n", "", 0, true},
-		{"a bad key", "[release]\ntrusted-keys = [\"nope\"]\n", "", 0, true},
+		{name: "no file", config: func(*testing.T, string) {}, site: DefaultBase},
+		{name: "multi-line keys, comments", config: file("[config]\nauto-update = true\n\n[release]\nsite = \"https://example.test/r\" # a mirror\ntrusted-keys = [\n  \"" + k1 + "\", # one\n  '" + k2 + "',\n]\n"), site: "https://example.test/r", keys: 2},
+		{name: "another table's keys", config: file("[other]\ntrusted-keys = [\"" + k1 + "\"]\n"), site: DefaultBase},
+		{name: "not TOML", config: file("[release\nsite = 1\n"), keys: -1, siteErr: "config.toml", keysErr: "config.toml"},
+		{name: "a bad key", config: file("[release]\nsite = \"https://example.test/r\"\ntrusted-keys = [\"nope\"]\n"), site: "https://example.test/r", keys: -1, keysErr: "trusted-keys"},
+		{name: "a login in the site", config: file("[release]\nsite = \"https://bob:hunter2@example.test/r\"\ntrusted-keys = [\"" + k1 + "\"]\n"), keys: 1, siteErr: "[release] site: the release site's URL carries a login"},
+		{name: "a directory", config: func(t *testing.T, p string) {
+			if err := os.Mkdir(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, keys: -1, siteErr: "config.toml", keysErr: "config.toml"},
+		{name: "no permission", config: unreadable, keys: -1, siteErr: "config.toml", keysErr: "config.toml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
-			if tc.file != "" {
-				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.file), 0o644); err != nil {
-					t.Fatal(err)
-				}
+			tc.config(t, filepath.Join(home, "config.toml"))
+			site, err := HomeSite(home)
+			if site != tc.site || !errSays(err, tc.siteErr) {
+				t.Errorf("site %q, %v", site, err)
 			}
-			site, ks, err := homeReleaseConfig(home)
-			if (err != nil) != tc.err || site != tc.site || len(ks) != tc.keys {
-				t.Errorf("got %q, %d keys, %v", site, len(ks), err)
+			ks, kerr := HomeKeys(home)
+			if (kerr == nil && len(ks) != tc.keys+len(built)) || (kerr != nil) != (tc.keys < 0) || !errSays(kerr, tc.keysErr) {
+				t.Errorf("%d keys, %v", len(ks), kerr)
+			}
+			if _, _, both := HomeRelease(home); (both == nil) != (err == nil && kerr == nil) {
+				t.Errorf("HomeRelease: %v, want an error when either has one (%v, %v)", both, err, kerr)
 			}
 		})
+	}
+}
+
+// errSays reports whether err is nil exactly when want is "", and else says want.
+func errSays(err error, want string) bool {
+	if err == nil || want == "" {
+		return err == nil && want == ""
+	}
+	return strings.Contains(err.Error(), want)
+}
+
+// unreadable writes a config.toml its owner cannot read, skipping where a mode does not stop a read.
+func unreadable(t *testing.T, p string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's mode does not stop this user's read")
+	}
+	if err := os.WriteFile(p, []byte("[release]\nsite = \"https://example.test/r\"\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A site is an http or https URL without a login, and a refusal never repeats what it was given.
+// A fetch asks nothing of any other.
+func TestCheckSite(t *testing.T) {
+	for _, ok := range []string{DefaultBase, "http://127.0.0.1:8080", "https://mirror.example/a/b/"} {
+		if err := CheckSite(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"https://bob:hunter2@mirror.example/r", "https://hunter2@mirror.example/r", "bob:hunter2@mirror.example/r",
+		"https://bob:hunter2%zz@mirror.example/r", "file:///srv/hunter2", "hunter2.example/r", ""} {
+		if err := CheckSite(bad); err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "bob") {
+			t.Errorf("%q: %v", bad, err)
+		}
+		if bad == "" {
+			continue // Config's default site
+		}
+		if _, err := Resolve(context.Background(), Config{Base: bad, Keys: Keys{make([]byte, 32)}}); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("Resolve from %q: %v", bad, err)
+		}
 	}
 }

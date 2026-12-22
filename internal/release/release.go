@@ -34,7 +34,9 @@ import (
 	"fmt"
 	"github.com/pelletier/go-toml/v2"
 	"io"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -252,6 +254,9 @@ func (c *Config) get(ctx context.Context, rel string, limit int64) ([]byte, erro
 
 // getStatus is get with the response's status code (0 when there was no response).
 func (c *Config) getStatus(ctx context.Context, rel string, limit int64) ([]byte, int, error) {
+	if err := CheckSite(c.Base); err != nil {
+		return nil, 0, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/"+rel, nil)
 	if err != nil {
 		return nil, 0, err
@@ -271,8 +276,11 @@ func (c *Config) getStatus(ctx context.Context, rel string, limit int64) ([]byte
 // download is get of a release archive with its progress: a first step naming the URL and the
 // size the server gives, then the bytes as they arrive.
 func (c *Config) download(ctx context.Context, rel string, limit int64) ([]byte, error) {
-	url := c.Base + "/" + rel
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err := CheckSite(c.Base); err != nil {
+		return nil, err
+	}
+	from := c.Base + "/" + rel
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +293,7 @@ func (c *Config) download(ctx context.Context, rel string, limit int64) ([]byte,
 		return nil, fmt.Errorf("%s: %s", rel, resp.Status)
 	}
 	total := max(resp.ContentLength, 0)
-	c.Progress(Step{Phase: "download", Total: total, From: url})
+	c.Progress(Step{Phase: "download", Total: total, From: from})
 	pr := &progressWriter{total: total, report: func(done, total int64) {
 		c.Progress(Step{Phase: "download", Done: done, Total: total})
 	}}
@@ -785,60 +793,103 @@ func ShippedPacks() []string {
 }
 
 // TrustedKeys reads the keys a person's jk self update trusts: $JK_RELEASE_KEYS, then those of
-// the home (HomeRelease). The background update never reads the environment (HomeRelease).
+// the home (HomeKeys). The background update never reads the environment (HomeRelease).
 func TrustedKeys(home string, getenv func(string) string) (Keys, error) {
 	ks, err := ParseKeys(getenv("JK_RELEASE_KEYS"))
 	if err != nil {
 		return nil, err
 	}
-	_, more, err := HomeRelease(home)
+	more, err := HomeKeys(home)
 	if err != nil {
 		return nil, err
 	}
 	return append(ks, more...), nil
 }
 
-// HomeRelease is the release site and the trusted keys of home's background update: [release]
-// site in <home>/config.toml, else DefaultBase; [release] trusted-keys there, and the keys built
-// into this jk. Nothing else changes them: no environment variable (a daemon's environment is
-// whatever the client that started it had: a project's .envrc, a script), and nothing a workspace
-// says.
+// HomeRelease is the release site (HomeSite) and the trusted keys (HomeKeys) of home's background
+// update. Nothing else changes them: no environment variable (a daemon's environment is whatever
+// the client that started it had: a project's .envrc, a script), and nothing a workspace says.
 func HomeRelease(home string) (site string, keys Keys, err error) {
-	site, keys, err = homeReleaseConfig(home)
-	if err != nil {
+	if site, err = HomeSite(home); err != nil {
 		return "", nil, err
+	}
+	if keys, err = HomeKeys(home); err != nil {
+		return "", nil, err
+	}
+	return site, keys, nil
+}
+
+// HomeSite is the release site of home: [release] site in <home>/config.toml, else DefaultBase. A
+// config.toml that is there and does not read is an error, never the default: it may name another.
+func HomeSite(home string) (string, error) {
+	r, err := readHomeRelease(home)
+	if err != nil {
+		return "", err
+	}
+	site := strings.TrimSpace(r.Site)
+	if site == "" {
+		return DefaultBase, nil
+	}
+	if err := CheckSite(site); err != nil {
+		return "", fmt.Errorf("%s: [release] site: %w", filepath.Join(home, "config.toml"), err)
+	}
+	return site, nil
+}
+
+// HomeKeys are the release keys home trusts: [release] trusted-keys in <home>/config.toml, and
+// those built into this jk.
+func HomeKeys(home string) (Keys, error) {
+	r, err := readHomeRelease(home)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := ParseKeys(strings.Join(r.TrustedKeys, ","))
+	if err != nil {
+		return nil, fmt.Errorf("%s: [release] trusted-keys: %w", filepath.Join(home, "config.toml"), err)
 	}
 	built, err := ParseKeys(BuiltinKeys)
 	if err != nil {
-		return "", nil, fmt.Errorf("the keys built into this jk: %w", err)
+		return nil, fmt.Errorf("the keys built into this jk: %w", err)
 	}
-	if site == "" {
-		site = DefaultBase
-	}
-	return site, append(keys, built...), nil
+	return append(keys, built...), nil
 }
 
-// homeReleaseConfig reads [release] site and trusted-keys from <home>/config.toml (TOML: a
+// CheckSite refuses a release site that is not an http or https URL, or that carries a login: the
+// site is named in progress, notes and refusals. The error never repeats the URL.
+func CheckSite(site string) error {
+	u, err := url.Parse(site)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return errors.New("the release site is not an http:// or https:// URL")
+	}
+	if u.User != nil {
+		return errors.New("the release site's URL carries a login, which jk would print: name the site without it")
+	}
+	return nil
+}
+
+// homeRelease is the [release] table of a home's config.toml.
+type homeRelease struct {
+	Site        string   `toml:"site"`
+	TrustedKeys []string `toml:"trusted-keys"`
+}
+
+// readHomeRelease reads [release] of <home>/config.toml, empty when there is no such file (TOML: a
 // key list over several lines, comments, either quoting).
-func homeReleaseConfig(home string) (site string, ks Keys, err error) {
+func readHomeRelease(home string) (homeRelease, error) {
 	b, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return homeRelease{}, nil
+	}
 	if err != nil {
-		return "", nil, nil
+		return homeRelease{}, err // names the file
 	}
 	var cfg struct {
-		Release struct {
-			Site        string   `toml:"site"`
-			TrustedKeys []string `toml:"trusted-keys"`
-		} `toml:"release"`
+		Release homeRelease `toml:"release"`
 	}
 	if err := toml.Unmarshal(b, &cfg); err != nil {
-		return "", nil, fmt.Errorf("%s: %w", filepath.Join(home, "config.toml"), err)
+		return homeRelease{}, fmt.Errorf("%s: %w", filepath.Join(home, "config.toml"), err)
 	}
-	ks, err = ParseKeys(strings.Join(cfg.Release.TrustedKeys, ","))
-	if err != nil {
-		return "", nil, fmt.Errorf("%s: [release] trusted-keys: %w", filepath.Join(home, "config.toml"), err)
-	}
-	return strings.TrimSpace(cfg.Release.Site), ks, nil
+	return cfg.Release, nil
 }
 
 // PacksBeside is the packs directory of the release an executable belongs to: <dir>/packs for an

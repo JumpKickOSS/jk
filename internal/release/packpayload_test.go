@@ -79,6 +79,11 @@ func newPayloadSite(t *testing.T) *payloadSite {
 	return s
 }
 
+// roundTrip is an http.RoundTripper made of a function.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func itoa(n int) string    { return jsonNum(n) }
 func jsonNum(n int) string { b, _ := json.Marshal(n); return string(b) }
 
@@ -180,8 +185,8 @@ func TestPackPayloadNoNetwork(t *testing.T) {
 
 // With no site named by its caller, a payload comes from the site the home's config.toml names, as
 // the home's jk does; one the caller names (JK_RELEASES_URL) goes over it; a config.toml that does
-// not read stops the download, never asking the default site in its place. Every refusal names the
-// site asked.
+// not read stops the download, never asking the default site in its place, and so does a login in the
+// site, which is never repeated. Every other refusal names the site asked.
 func TestPackPayloadFromTheHomesSite(t *testing.T) {
 	home := func(t *testing.T, config string) string {
 		t.Helper()
@@ -210,10 +215,40 @@ func TestPackPayloadFromTheHomesSite(t *testing.T) {
 		t.Errorf("a site named over the home's: %v, asked %d times, the home's %d more", err, named.gets.Load(), s.gets.Load()-2)
 	}
 
-	f = s.fetch(home(t, "[release\n"))
+	// The stub's digest is what a payload is checked against: a bad key stops no download.
+	f = s.fetch(home(t, site(s)+"trusted-keys = [\"nope\"]\n"))
 	f.Base = ""
-	if _, err := InstallPackPayload(context.Background(), f); err == nil || !strings.Contains(err.Error(), "config.toml") || strings.Contains(err.Error(), DefaultBase) {
-		t.Errorf("a config.toml that does not read: %v", err)
+	if _, err := InstallPackPayload(context.Background(), f); err != nil || s.gets.Load() != 3 {
+		t.Errorf("a bad trusted key: %v, %d downloads", err, s.gets.Load())
+	}
+
+	for _, c := range []struct {
+		name, want string
+		config     func(t *testing.T, p string)
+		base       string
+	}{
+		{"a config.toml that is not TOML", "config.toml", func(t *testing.T, p string) { _ = os.WriteFile(p, []byte("[release\n"), 0o644) }, ""},
+		{"a config.toml that is a directory", "config.toml", func(t *testing.T, p string) { _ = os.Mkdir(p, 0o755) }, ""},
+		{"a config.toml that cannot be read", "config.toml", unreadable, ""},
+		{"a login in the home's site", "carries a login", func(t *testing.T, p string) {
+			_ = os.WriteFile(p, []byte("[release]\nsite = \"http://bob:hunter2@127.0.0.1:9\"\n"), 0o644)
+		}, ""},
+		{"a login in the named site", "carries a login", func(*testing.T, string) {}, "http://bob:hunter2@127.0.0.1:9"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := s.fetch(t.TempDir())
+			c.config(t, filepath.Join(f.Home, "config.toml"))
+			f.Base = c.base
+			asked := ""
+			f.Client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				asked = r.URL.Host
+				return nil, http.ErrHandlerTimeout
+			})}
+			_, err := InstallPackPayload(context.Background(), f)
+			if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "hunter2") || asked != "" {
+				t.Errorf("%v (asked %q), want a refusal saying %q that asks no site", err, asked, c.want)
+			}
+		})
 	}
 
 	for _, c := range []struct {

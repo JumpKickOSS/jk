@@ -49,14 +49,19 @@ func (c *client) releaseConfig() (cfg release.Config, note string, err error) {
 	if err != nil {
 		return release.Config{}, "", err
 	}
-	site, homeKeys, err := release.HomeRelease(home)
+	homeKeys, err := release.HomeKeys(home)
 	if err != nil {
 		return release.Config{}, "", err
 	}
 	var said []string
-	if u := env("JK_RELEASES_URL"); u != "" {
-		site = u
-		said = append(said, "from "+u+" (JK_RELEASES_URL)")
+	site := env("JK_RELEASES_URL")
+	if site != "" {
+		if err := release.CheckSite(site); err != nil {
+			return release.Config{}, "", fmt.Errorf("JK_RELEASES_URL: %w", err)
+		}
+		said = append(said, "from "+site+" (JK_RELEASES_URL)")
+	} else if site, err = release.HomeSite(home); err != nil {
+		return release.Config{}, "", err
 	} else if site != release.DefaultBase {
 		said = append(said, "from "+site+" ([release] site)")
 	}
@@ -87,7 +92,7 @@ func (c *client) trustedKeys(con *tui.Console, verb string) (release.Keys, error
 	if err != nil {
 		return nil, err
 	}
-	_, homeKeys, err := release.HomeRelease(c.jkHome())
+	homeKeys, err := release.HomeKeys(c.jkHome())
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +316,10 @@ func (c *client) autoUpdateInForce(inv *args.Invocation, exe string) string {
 	if c.boolSetting(inv, "offline") {
 		return "off (offline)"
 	}
-	_, keys, _ := release.HomeRelease(home)
+	_, keys, err := release.HomeRelease(home)
+	if err != nil {
+		return "off for this jk (" + err.Error() + ")"
+	}
 	if why := release.Eligible(home, version, exe, keys); why != "" {
 		return "off for this jk (" + why + ")"
 	}

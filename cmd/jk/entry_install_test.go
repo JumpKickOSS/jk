@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/release"
 )
 
@@ -279,6 +280,77 @@ func TestEntryInstallFails(t *testing.T) {
 	}
 	if vs := r.versions(t); slices.ContainsFunc(vs, func(v string) bool { return strings.HasPrefix(v, "1.") }) {
 		t.Errorf("unpacked %v", vs)
+	}
+}
+
+// A config.toml that cannot be read, or whose site carries a login, fails the install as an
+// unreachable site does (one warning, an hour's wait, the command run as the entry point), asking
+// no site: not the default one in its place.
+func TestEntryInstallNeedsTheSite(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		breaks     func(t *testing.T, r *entryRig, cfg string)
+	}{
+		{"unreadable", "config.toml", func(t *testing.T, r *entryRig, cfg string) {
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("a file's mode does not stop this user's read")
+			}
+			if err := os.Chmod(cfg, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a login in the site", "carries a login", func(t *testing.T, r *entryRig, cfg string) { withLogin(t, r, cfg) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newEntryRig(t, nil)
+			c.breaks(t, r, filepath.Join(r.home, "config.toml"))
+			if _, done := r.check("build"); done {
+				t.Fatal("the install answered the command")
+			}
+			said := r.err.String()
+			if !strings.Contains(said, "jk could not install itself into") || !strings.Contains(said, c.want) || strings.Contains(said, "hunter2") {
+				t.Errorf("stderr %q", said)
+			}
+			if last := release.LastCheck(r.home, time.Now()); last.OK || last.At.IsZero() || r.site.hits.Load() != 0 {
+				t.Errorf("last check %+v, %d requests", last, r.site.hits.Load())
+			}
+		})
+	}
+}
+
+// withLogin puts a login in the site cfg, r's config.toml, names.
+func withLogin(t *testing.T, r *entryRig, cfg string) {
+	t.Helper()
+	b, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(b), "http://", "http://bob:hunter2@", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// jk self update refuses a site that carries a login, the home's or JK_RELEASES_URL's, without
+// repeating it; jk self status says the updates are off for it.
+func TestSelfUpdateRefusesALogin(t *testing.T) {
+	r := newEntryRig(t, nil)
+	withLogin(t, r, filepath.Join(r.home, "config.toml"))
+	if code := r.run("self", "update", "--check"); code == 0 || !strings.Contains(r.err.String(), "[release] site: the release site's URL carries a login") {
+		t.Errorf("the home's: exit %d, stderr %q", code, r.err.String())
+	}
+	if why := r.c.autoUpdateInForce(&args.Invocation{}, "jk"); !strings.HasPrefix(why, "off for this jk (") || !strings.Contains(why, "carries a login") {
+		t.Errorf("status says the updates are %q", why)
+	}
+	said := r.out.String() + r.err.String()
+
+	r2 := newEntryRig(t, nil)
+	r2.environ = []string{"JK_RELEASES_URL=" + strings.Replace(r2.site.url, "http://", "http://bob:hunter2@", 1)}
+	if code := r2.run("self", "update", "--check"); code == 0 || !strings.Contains(r2.err.String(), "JK_RELEASES_URL: the release site's URL carries a login") {
+		t.Errorf("JK_RELEASES_URL's: exit %d, stderr %q", code, r2.err.String())
+	}
+	said += r2.out.String() + r2.err.String()
+	if strings.Contains(said, "hunter2") || r.site.hits.Load()+r2.site.hits.Load() != 0 {
+		t.Errorf("%d requests; said %q", r.site.hits.Load()+r2.site.hits.Load(), said)
 	}
 }
 

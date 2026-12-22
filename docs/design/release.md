@@ -148,8 +148,10 @@ build, the e2e suites and a developer's tree never fetch.
 - **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`, the site being `JK_RELEASES_URL` (the job's,
   else jkd's; for `jk pack install`, the command's), else the one the home's jk and its updates come
   from: `[release] site` in `<home>/config.toml`, else `https://jumpkick.build/releases`
-  (`release.HomeRelease`). One site is asked, with no fallback to another; a `config.toml` that does
-  not read stops the fetch rather than have the default site asked. An update fetches the new
+  (`release.HomeSite`; the home's keys are not read, so a bad one stops no fetch). One site is asked,
+  with no fallback to another; a `config.toml` that is there and does not read stops the fetch rather
+  than have the default site asked. A site with a login in its URL is refused, for a pack, an update
+  and an entry point's install alike (`release.CheckSite`), and the refusal does not repeat it. An update fetches the new
   version's payload from the site it fetched the version from. `JK_PACKS=<dir>` names an unpacked
   pack directory (a developer's assembled pack).
 - **What a mirror can and cannot do.** It holds the site's files under the same paths and needs no

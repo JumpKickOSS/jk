@@ -314,7 +314,7 @@ func keptIndexAt(home string) (*Index, time.Time) {
 	if !ok {
 		return nil, time.Time{}
 	}
-	_, keys, err := HomeRelease(home)
+	keys, err := HomeKeys(home)
 	if err != nil || keys.Verify(b, sig) != nil {
 		return nil, time.Time{}
 	}

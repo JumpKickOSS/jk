@@ -390,15 +390,19 @@ func noDowngrade(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// url is where f's payload is downloaded from. A config.toml that does not read stops the fetch: the
-// default site would be asked in place of the one it may name.
+// url is where f's payload is downloaded from: the site alone, since the stub's digest is what the
+// payload is checked against and no key is needed. A config.toml that does not read stops the
+// fetch: the default site would be asked in place of the one it may name.
 func (f *PackFetch) url() (string, error) {
 	p, site := f.Payload, f.Base
+	var err error
 	if site == "" {
-		var err error
-		if site, _, err = HomeRelease(f.Home); err != nil {
-			return "", fmt.Errorf("the %s pack %s is not on this machine and was not fetched: %w", p.Pack, p.Version, err)
-		}
+		site, err = HomeSite(f.Home)
+	} else {
+		err = CheckSite(site)
+	}
+	if err != nil {
+		return "", fmt.Errorf("the %s pack %s is not on this machine and was not fetched: %w", p.Pack, p.Version, err)
 	}
 	return strings.TrimRight(site, "/") + "/" + p.Version + "/" + p.Archive, nil
 }
@@ -424,9 +428,6 @@ func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, f
 	}
 	refuse := func(err error) error {
 		return fmt.Errorf("the %s pack %s is not on this machine and could not be fetched from %s: %v; %s", p.Pack, p.Version, url, err, PackRemedy(p.Pack, p.Version))
-	}
-	if strings.HasPrefix(url, "file://") {
-		return refuse(errors.New("file:// is not a release site; give the file to --from"))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

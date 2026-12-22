@@ -88,6 +88,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   project's first build ask `[release] site` in `<home>/config.toml`, as updates do, where they
   asked jumpkick.build whatever it said; `JK_RELEASES_URL` still goes over it. A refused pack
   archive names the URL it came from.
+- **A release site jk cannot read, or that carries a login, stops the fetch.** With a `config.toml`
+  that could not be read, jk's updates asked jumpkick.build in place of the site it names; now they
+  say what is wrong and ask nothing. A login in the URL of `[release] site` or `JK_RELEASES_URL` is
+  refused, and never printed.
 - **A Homebrew or Scoop jk installs jk into `~/.jk` and runs it there.** Its first command installs
   the latest release the way the installers do (site and keys from the binary and `~/.jk/config.toml`
   only, never older than itself), and that jk updates itself; `brew upgrade` and `scoop update`

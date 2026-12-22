@@ -88,7 +88,7 @@ func newUpdates(home, version string, log *slog.Logger) (*updates, string) {
 	}
 	// The cleanup keeps this version while this daemon lives (its packs are read there).
 	_ = release.MarkInUse(own, version)
-	_, keys, err := release.HomeRelease(own.Dir())
+	keys, err := release.HomeKeys(own.Dir())
 	if err != nil {
 		log.Info("no background update", "why", err.Error())
 		return nil, err.Error()
@@ -205,6 +205,8 @@ func (u *updates) check(ctx context.Context) error {
 	// this daemon's environment, which is whatever its first client had.
 	base, keys, err := release.HomeRelease(u.home)
 	if err != nil {
+		release.RecordCheck(u.own, time.Now(), err)
+		u.log.Warn("background update check", "err", err.Error())
 		return err
 	}
 	up := release.Updater{Config: release.Config{Home: u.own, Base: base, Keys: keys}, Running: u.version}

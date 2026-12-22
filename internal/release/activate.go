@@ -723,7 +723,7 @@ func (h *homeFS) verify(v string, extra Keys) (map[string]string, error) {
 	if err1 != nil || err2 != nil {
 		return nil, fmt.Errorf("jk %s has no signed SHA256SUMS beside its record (%s): %s", v, h.abs(dir), again)
 	}
-	_, keys, err := HomeRelease(h.dir)
+	keys, err := HomeKeys(h.dir)
 	if err != nil {
 		return nil, err
 	}

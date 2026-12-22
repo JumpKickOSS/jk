@@ -382,7 +382,7 @@ func (c *client) formNotMine() string {
 	if err != nil {
 		return err.Error()
 	}
-	_, keys, err := release.HomeRelease(c.own.Dir())
+	keys, err := release.HomeKeys(c.own.Dir())
 	if err != nil {
 		return err.Error()
 	}
