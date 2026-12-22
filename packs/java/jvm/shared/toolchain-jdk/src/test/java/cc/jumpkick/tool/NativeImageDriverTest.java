@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -215,6 +216,32 @@ class NativeImageDriverTest {
         try (JarFile jf = new JarFile(jar.toFile())) {
             assertThat(jf.getManifest().getMainAttributes().getValue("Class-Path"))
                     .isEqualTo("../../libs/a.jar ../../libs/b.jar");
+        }
+    }
+
+    /**
+     * Windows' one jar is a list, not a merge: native-image opens each entry of its {@code
+     * Class-Path} and matches {@code --exclude-config}'s jar pattern against that entry's path, so a
+     * jar must be listed under its own name, and none of its {@code META-INF/native-image/} copied.
+     */
+    @Test
+    void a_jars_own_configuration_can_still_be_excluded_by_name_through_the_pathing_jar(@TempDir Path tmp)
+            throws Exception {
+        Path codec = Files.createFile(
+                Files.createDirectories(tmp.resolve("store/1a")).resolve("codec-4.2.jar"));
+        Path common = Files.createFile(
+                Files.createDirectories(tmp.resolve("store/2b")).resolve("common-4.2.jar"));
+        Path jar = requireNonNull(NativeImageDriver.writePathingJar(tmp.resolve("target"), List.of(codec, common)));
+
+        try (JarFile jf = new JarFile(jar.toFile())) {
+            assertThat(jf.stream().map(JarEntry::getName)).containsExactly("META-INF/MANIFEST.MF");
+            String[] listed =
+                    jf.getManifest().getMainAttributes().getValue("Class-Path").split(" ");
+            assertThat(Stream.of(listed)
+                            .map(e -> jar.resolveSibling(e).normalize().toString())
+                            .filter(Pattern.compile("[/\\\\]\\Qcodec-4.2.jar\\E$")
+                                    .asPredicate()))
+                    .containsExactly(codec.toAbsolutePath().normalize().toString());
         }
     }
 
