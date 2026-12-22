@@ -545,6 +545,29 @@ func TestRegenerateWaitsForAShortHolder(t *testing.T) {
 	}
 }
 
+// Only a path that resolves inside the project is inside: a link that leads nowhere, or round in a
+// circle, names no place a write is known to land.
+func TestOutsideFailsClosed(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	write(t, root, "real/a.json", "{}")
+	link := func(target, rel string) {
+		if err := os.Symlink(target, filepath.Join(root, rel)); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+	}
+	link(filepath.Join(root, "real"), "in")
+	link(elsewhere, "out")
+	link(filepath.Join(elsewhere, "gone.json"), "dangling.json")
+	link(filepath.Join(elsewhere, "gone"), "danglingdir")
+	link(filepath.Join(root, "loop"), "loop")
+	for rel, want := range map[string]bool{"real/a.json": false, "real/new.json": false, "absent/new.json": false, "in/a.json": false,
+		"out/a.json": true, "dangling.json": true, "danglingdir/a.json": true, "loop": true, "loop/a.json": true} {
+		if got := outside(root, rel); got != want {
+			t.Errorf("outside(%s) = %v, want %v", rel, got, want)
+		}
+	}
+}
+
 // A symlink put at a wiring file, or at a directory on its way, between the regeneration's check
 // and its write is not written through: the file outside keeps its bytes, the regeneration stops
 // at that file with an error naming it, and the marker keeps its older form. Without the swap the

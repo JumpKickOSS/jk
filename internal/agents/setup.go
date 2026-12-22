@@ -409,12 +409,11 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 }
 
 // outside reports whether root/rel resolves to a file outside root, through a link anywhere on
-// its path (the file, or a directory: .claude -> /elsewhere): a job does not write through it (git
-// would show nothing to commit); jk agents, asked, does.
+// its path (the file, or a directory: .claude -> /elsewhere), or cannot be resolved (a link that
+// leads nowhere or round in a circle: where a write through it lands is not known, osfile.Within):
+// a job does not write through it (git would show nothing to commit); jk agents, asked, does.
 func outside(root, rel string) bool {
-	target := osfile.RealPath(filepath.Join(root, filepath.FromSlash(rel)))
-	r, err := filepath.Rel(osfile.RealPath(root), target)
-	return err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r)
+	return !osfile.Within(root, filepath.Join(root, filepath.FromSlash(rel)))
 }
 
 // outsideFact is the fact of a file left because it resolves outside the project.
