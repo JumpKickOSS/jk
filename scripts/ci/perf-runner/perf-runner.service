@@ -1,0 +1,10 @@
+[Unit]
+Description=CI's self-host and performance job, when one waits
+After=network-online.target
+
+[Service]
+Type=oneshot
+# The checkout this machine keeps of main.
+ExecStart=/usr/bin/systemd-inhibit --what=idle:sleep --why="CI performance job" %h/src/oss/jk/scripts/ci/perf-runner/perf-runner.sh
+Environment=JK_FORGE_CLI=0
+TimeoutStartSec=6h

@@ -107,6 +107,11 @@ sed 's/^/  /' "$run/range.txt"
 # nothing about the commits: a weekly trim doubled the cold build's on an idle machine.
 stalled() { awk '$1 == "full" { sub("avg60=", "", $3); print $3 }' /proc/pressure/io 2>/dev/null || true; }
 busydisk() { s=$(stalled); [ -n "$s" ] && awk -v s="$s" 'BEGIN { exit !(s >= 10) }'; }
+# What ran before this (a gate's suites, the pack built twice) leaves writes behind: five minutes to settle.
+for _ in $(seq 30); do
+  busydisk || break
+  sleep 10
+done
 echo "selfhost-perf: load $(load), disk stalled $(stalled)%, $(date +%T), run kept in $run"
 if busydisk; then
   echo "selfhost-perf: NOT MEASURED: the disk was stalled $(stalled)% of the last minute (/proc/pressure/io, limit 10%): something else is writing or trimming it; run again when it is quiet" >&2

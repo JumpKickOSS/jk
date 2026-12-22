@@ -585,9 +585,10 @@ jobs:
   # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode), its
   # metrics held to e2e/perf-budgets.toml by scripts/ci/selfhost-perf.sh, as on a quiet
   # workstation. Before it, the proof that the pack builds itself (packs/java/prove-bootstrap.sh).
-  # The budgets are the workstation's seconds, and a hosted runner is not that workstation:
-  # JK_PERF_SCALE (a repository variable) scales the walls, and the variable JK_PERF_RUNNER names a
-  # self-hosted runner label to use instead.
+  # The budgets are the workstation's seconds, so the job runs there: the repository variable
+  # JK_PERF_RUNNER is the label a runner on it takes one job for, when one waits
+  # (scripts/ci/perf-runner). Without the variable it runs on a hosted runner, whose walls
+  # JK_PERF_SCALE scales.
   # The run names the commits it covers: those since the commit the last daily run whose self-host
   # job passed measured (from the workflow's own run history), so a failure's commits are covered
   # again until a run passes.

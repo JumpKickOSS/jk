@@ -1,0 +1,6 @@
+# The machine CI's self-host and performance job sees (perf-runner.sh): GitHub's own runner image and
+# the tools the job's scripts use that it lacks.
+FROM ghcr.io/actions/actions-runner:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends gh procps unzip xz-utils zip zstd && rm -rf /var/lib/apt/lists/*
+USER runner

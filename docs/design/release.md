@@ -303,7 +303,12 @@ Once a day and on request it runs everything else:
   `e2e/perf-budgets.toml`, each with its dated reason (`set`), set from a series on the 24-thread
   workstation: there (`scripts/ci/selfhost-perf.sh`, or any quiet box) every row is judged by its
   absolute `max`. A 4-vCPU hosted runner cannot hold the workstation's seconds: there `max` is
-  multiplied by `JK_PERF_SCALE` (memory never is), or `JK_PERF_RUNNER` names a runner that can. The
+  multiplied by `JK_PERF_SCALE` (memory never is), or
+  `JK_PERF_RUNNER` names a runner that can: the workstation, where `scripts/ci/perf-runner`
+  registers one for a single job of a daily or requested run on `main`, in a container that sees
+  nothing of the machine's homes. The repository is public, so none stands registered. To set it up:
+  copy `perf-runner.service` and `perf-runner.timer` into `~/.config/systemd/user`,
+  `systemctl --user enable --now perf-runner.timer`, and `gh variable set JK_PERF_RUNNER -b jk-perf`. The
   first Go build in the e2e jobs is judged by `ratio` instead, 1.5 × go alone on the same runner
   (`against`), measured right after it while nothing else runs; `max` is not consulted for a row
   whose other arm was measured. The job then builds the pack with itself and compares the two byte
