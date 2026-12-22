@@ -84,6 +84,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   directory a junction to another drive, a git dependency with a `path` failed as "no such
   directory"; a `CLAUDE.md` linked through a junction was left unwired; and a Maven or Gradle on
   `PATH` or a ceiling directory behind one was not known by its real path.
+- **Pack files come from the release site the home names.** `jk pack install java` and a Java
+  project's first build ask `[release] site` in `<home>/config.toml`, as updates do, where they
+  asked jumpkick.build whatever it said; `JK_RELEASES_URL` still goes over it. A refused pack
+  archive names the URL it came from.
 - **A Homebrew or Scoop jk installs jk into `~/.jk` and runs it there.** Its first command installs
   the latest release the way the installers do (site and keys from the binary and `~/.jk/config.toml`
   only, never older than itself), and that jk updates itself; `brew upgrade` and `scoop update`

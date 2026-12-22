@@ -47,6 +47,23 @@ against the same `SHA256SUMS`. Without it, jk fetches them into `$JK_HOME/pack-p
 time a Java project needs them; `jk pack install java` fetches them at any time (for a CI image, or
 a machine about to go offline).
 
+### A mirror of the release site
+
+A network that cannot reach `jumpkick.build` serves a copy of the release site's files, under the
+same paths, and names it in `$JK_HOME/config.toml`:
+
+```toml
+[release]
+site = "https://mirror.example.com/jk"
+```
+
+jk's updates and the Java pack's files then come from there and nowhere else. `JK_RELEASES_URL` goes
+over it for `jk self update`, `jk pack install` and a build that fetches a pack; the background
+update never reads it. The mirror needs no key: what it serves must be what JumpKick released,
+checked against the release's signature, or the digest your installed jk holds for its pack, before
+anything is unpacked. A mirror that signs its own releases has its key in `trusted-keys = ["<key>"]`
+beside `site`. JDKs and a project's packages do not come from it.
+
 ## In CI
 
 Install with the installer in the pipeline (cache `$JK_HOME` between runs if you like). With `CI`

@@ -141,22 +141,34 @@ build, the e2e suites and a developer's tree never fetch.
   verified against the signed `SHA256SUMS`, which lists the pack archive too. The fetched file is
   checked against the pin before a byte of it is unpacked, by the extractor the self-update uses
   (every entry inside the directory, regular files only, 4 GiB in all). A redirect from https to
-  http is refused. No key is needed at fetch time, so a mirror or a copy serves as well as the site;
-  `jk-dist verify` checks that every stub's pin is what `SHA256SUMS` lists.
-- **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`, the site being the job's `JK_RELEASES_URL`,
-  else jkd's, else `https://jumpkick.build/releases`. A mirror of the release site serves a company
-  network; `JK_PACKS=<dir>` names an unpacked pack directory (a developer's assembled pack).
+  http is refused. No key is read at fetch time: the keys that home trusts (the built-in one and
+  `[release] trusted-keys`, and for an install or update a person runs `JK_RELEASE_KEYS`) vouched
+  for the stub, and the stub for the archive. `jk-dist verify` checks that every stub's pin is what
+  `SHA256SUMS` lists.
+- **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`, the site being `JK_RELEASES_URL` (the job's,
+  else jkd's; for `jk pack install`, the command's), else the one the home's jk and its updates come
+  from: `[release] site` in `<home>/config.toml`, else `https://jumpkick.build/releases`
+  (`release.HomeRelease`). One site is asked, with no fallback to another; a `config.toml` that does
+  not read stops the fetch rather than have the default site asked. An update fetches the new
+  version's payload from the site it fetched the version from. `JK_PACKS=<dir>` names an unpacked
+  pack directory (a developer's assembled pack).
+- **What a mirror can and cannot do.** It holds the site's files under the same paths and needs no
+  key. It cannot change a pack: other bytes, or more of them, are refused whatever it signs. It can
+  withhold one (the build stops, naming the URL asked), and it sees which versions are asked for.
+  It serves jk's own releases and packs only: a JDK and a project's packages come from where the
+  Java pack resolves them.
 - **Failures.** No network: the build stops with `the java pack 0.70.0 is not on this machine and
   could not be fetched from <url>: <why>; fetch it with jk pack install java while online; on a
   machine without the network, copy jk-pack-java-0.70.0.tar.gz from the release site and run jk pack
-  install java --from <file>; JK_RELEASES_URL names a mirror of the release site, and JK_PACKS a
-  directory holding an unpacked java pack`. An offline build (`--offline`) refuses without trying.
-  A digest that differs: refused, the download deleted, nothing unpacked. An interrupted download:
+  install java --from <file>; [release] site in the home's config.toml (or JK_RELEASES_URL) names a
+  mirror of the release site, and JK_PACKS a directory holding an unpacked java pack`. An offline
+  build (`--offline`) refuses without trying. A digest that differs, or a longer file: refused,
+  naming the URL, the download deleted, nothing unpacked. An interrupted download:
   the partial file stays beside the destination and the next attempt resumes it with a range
   request (or restarts on a server that ignores ranges); a pack directory appears only by a rename
   once complete. Two daemons (or a daemon and `jk pack install`) at once: a file lock per pack and
   version; the second finds the first's install. Each is a test in
-  `internal/release/packpayload_test.go` (`TestPackPayloadFirstUse`, `…NoNetwork`,
+  `internal/release/packpayload_test.go` (`TestPackPayloadFirstUse`, `…FromTheHomesSite`, `…NoNetwork`,
   `…DigestMismatch`, `…Interrupted`, `…Race`); `TestReleaseShipsJavaPack` (slow) builds and tests a
   Java project through a first-use fetch from a served release, after a refused offline first use,
   and again from a package manager's layout on CI, where its jk runs as itself.

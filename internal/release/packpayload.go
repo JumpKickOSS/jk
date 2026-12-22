@@ -112,7 +112,8 @@ type PackFetch struct {
 	// Stub is the pack's directory in the release (where payload.json is).
 	Stub    string
 	Payload *PackPayload
-	// Base is the release site (DefaultBase when empty); the payload is <base>/<v>/<archive>.
+	// Base is the release site the caller names (JK_RELEASES_URL), "" for the home's (HomeRelease:
+	// [release] site, else DefaultBase); the payload is <base>/<v>/<archive>.
 	Base string
 	// From is a payload archive on disk to install instead of downloading one (an air-gapped
 	// machine's copy); it is verified the same way.
@@ -128,7 +129,7 @@ type PackFetch struct {
 // PackRemedy is what a refused or failed payload install tells the user to do.
 func PackRemedy(pack, version string) string {
 	return fmt.Sprintf("fetch it with `jk pack install %s` while online; on a machine without the network, copy %s from the release site and run `jk pack install %s --from <file>`; "+
-		"JK_RELEASES_URL names a mirror of the release site, and JK_PACKS a directory holding an unpacked %s pack",
+		"[release] site in the home's config.toml (or JK_RELEASES_URL) names a mirror of the release site, and JK_PACKS a directory holding an unpacked %s pack",
 		pack, PackArchiveName(pack, version), pack, pack)
 }
 
@@ -167,6 +168,7 @@ func InstallPackPayload(ctx context.Context, f PackFetch) (string, error) {
 // InstallOwnedPackPayload is InstallPackPayload for an update (the background one, jk self update):
 // into the home o owns, through its root, checked with pack-payloads one of its own directories.
 func InstallOwnedPackPayload(ctx context.Context, o Owned, f PackFetch) (string, error) {
+	f.Home = o.Dir()
 	h, err := ownFS(o)
 	if err != nil {
 		return "", err
@@ -214,11 +216,15 @@ func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string)
 	}
 	open := func() (*os.File, error) { return os.Open(f.From) }
 	download := filepath.Join(p.Pack, "."+p.Version+".download")
+	from := f.From // what a refusal names: the user's copy, or the URL asked
 	if f.From == "" {
 		if f.Offline {
 			return "", fmt.Errorf("the %s pack %s is not on this machine and this build is offline: %s", p.Pack, p.Version, PackRemedy(p.Pack, p.Version))
 		}
-		if err := fetchPayload(ctx, f, root, download); err != nil {
+		if from, err = f.url(); err != nil {
+			return "", err
+		}
+		if err := fetchPayload(ctx, f, from, root, download); err != nil {
 			return "", err
 		}
 		open = func() (*os.File, error) { return root.Open(download) }
@@ -234,12 +240,10 @@ func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string)
 		return "", err
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != p.SHA256 {
-		name := filepath.Base(f.From)
 		if f.From == "" {
-			name = filepath.Base(download)
 			_ = root.Remove(download) // never resumed from: its bytes are wrong
 		}
-		return "", fmt.Errorf("%s: sha256 %s, the release's pack names %s: refused, nothing unpacked", name, got, p.SHA256)
+		return "", fmt.Errorf("%s: sha256 %s, the release's pack names %s: refused, nothing unpacked", from, got, p.SHA256)
 	}
 	f.Progress(Step{Phase: "unpack", Done: p.Size, Total: p.Size})
 	rel := path.Join(p.Pack, p.Version)
@@ -386,15 +390,23 @@ func noDowngrade(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// fetchPayload fetches f's payload into file under root, resuming a partial one when the server
-// answers a range request with 206, never writing more than the payload's size.
-func fetchPayload(ctx context.Context, f PackFetch, root *os.Root, file string) error {
-	p := f.Payload
-	base := strings.TrimRight(f.Base, "/")
-	if base == "" {
-		base = DefaultBase
+// url is where f's payload is downloaded from. A config.toml that does not read stops the fetch: the
+// default site would be asked in place of the one it may name.
+func (f *PackFetch) url() (string, error) {
+	p, site := f.Payload, f.Base
+	if site == "" {
+		var err error
+		if site, _, err = HomeRelease(f.Home); err != nil {
+			return "", fmt.Errorf("the %s pack %s is not on this machine and was not fetched: %w", p.Pack, p.Version, err)
+		}
 	}
-	url := base + "/" + p.Version + "/" + p.Archive
+	return strings.TrimRight(site, "/") + "/" + p.Version + "/" + p.Archive, nil
+}
+
+// fetchPayload fetches f's payload from url into file under root, resuming a partial one when the server
+// answers a range request with 206, never writing more than the payload's size.
+func fetchPayload(ctx context.Context, f PackFetch, url string, root *os.Root, file string) error {
+	p := f.Payload
 	client := f.Client
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: noDowngrade}

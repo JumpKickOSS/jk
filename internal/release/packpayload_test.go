@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,6 +175,69 @@ func TestPackPayloadNoNetwork(t *testing.T) {
 	}
 	if _, ok := PackPayloadInstalled(f.Home, f.Payload); ok {
 		t.Error("installed with no network")
+	}
+}
+
+// With no site named by its caller, a payload comes from the site the home's config.toml names, as
+// the home's jk does; one the caller names (JK_RELEASES_URL) goes over it; a config.toml that does
+// not read stops the download, never asking the default site in its place. Every refusal names the
+// site asked.
+func TestPackPayloadFromTheHomesSite(t *testing.T) {
+	home := func(t *testing.T, config string) string {
+		t.Helper()
+		h := t.TempDir()
+		if err := os.WriteFile(filepath.Join(h, "config.toml"), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	site := func(s *payloadSite) string { return "[release]\nsite = \"" + s.srv.URL + "/\"\n" }
+
+	s := newPayloadSite(t)
+	f := s.fetch(home(t, site(s)))
+	f.Base = ""
+	if _, err := InstallPackPayload(context.Background(), f); err != nil || s.gets.Load() != 1 {
+		t.Errorf("the home's site: %v, %d downloads", err, s.gets.Load())
+	}
+	o := own(t, home(t, site(s)))
+	if _, err := InstallOwnedPackPayload(context.Background(), o, PackFetch{Stub: s.stub, Payload: s.payload}); err != nil || s.gets.Load() != 2 {
+		t.Errorf("an update into the home: %v, %d downloads", err, s.gets.Load())
+	}
+
+	named := newPayloadSite(t)
+	f = named.fetch(home(t, site(s)))
+	if _, err := InstallPackPayload(context.Background(), f); err != nil || named.gets.Load() != 1 || s.gets.Load() != 2 {
+		t.Errorf("a site named over the home's: %v, asked %d times, the home's %d more", err, named.gets.Load(), s.gets.Load()-2)
+	}
+
+	f = s.fetch(home(t, "[release\n"))
+	f.Base = ""
+	if _, err := InstallPackPayload(context.Background(), f); err == nil || !strings.Contains(err.Error(), "config.toml") || strings.Contains(err.Error(), DefaultBase) {
+		t.Errorf("a config.toml that does not read: %v", err)
+	}
+
+	for _, c := range []struct {
+		name, want string
+		breaks     func(*payloadSite)
+	}{
+		{"tampered", "refused, nothing unpacked", func(s *payloadSite) {
+			s.archive = slices.Clone(s.archive)
+			s.archive[len(s.archive)/2] ^= 1
+		}},
+		{"longer", "refused, nothing unpacked", func(s *payloadSite) { s.archive = append(slices.Clone(s.archive), 'x') }},
+		{"unreachable", "could not be fetched", func(s *payloadSite) { s.srv.Close() }},
+	} {
+		s := newPayloadSite(t)
+		f := s.fetch(home(t, site(s)))
+		f.Base = ""
+		c.breaks(s)
+		_, err := InstallPackPayload(context.Background(), f)
+		if url := s.srv.URL + "/1.2.3/" + s.payload.Archive; err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), url) {
+			t.Errorf("%s: %v, want it to name %s", c.name, err, url)
+		}
+		if _, ok := PackPayloadInstalled(f.Home, s.payload); ok {
+			t.Errorf("%s: installed", c.name)
+		}
 	}
 }
 

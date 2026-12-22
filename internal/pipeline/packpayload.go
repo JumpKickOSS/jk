@@ -14,7 +14,8 @@ import (
 // platform-independent files) is not in the platform archive runs from <home>/pack-payloads,
 // fetched and verified against the digest its stub pins the first time its host starts
 // (release.InstallPackPayload). A pack that is complete where it is (a checkout's, JK_PACKS) is
-// left alone. The release site is the job's JK_RELEASES_URL, else jkd's, else the default.
+// left alone. The release site is the job's JK_RELEASES_URL, else jkd's, else the home's
+// ([release] site in its config.toml, else the default: release.HomeRelease).
 func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) (string, error) {
 	pl, err := release.ReadPackPayload(d.Dir)
 	if err != nil || pl == nil {
