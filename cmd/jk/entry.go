@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -48,7 +49,7 @@ func findEntry(exe string, lookup func(string) (string, bool)) *entryPoint {
 	if homeErr == nil && home != "" && filepath.Dir(exe) == filepath.Join(home, "bin") {
 		return nil
 	}
-	real, err := filepath.EvalSymlinks(exe)
+	real, err := osfile.EvalLinks(exe)
 	if err != nil || !release.IsEntry(real) {
 		return nil
 	}
@@ -124,10 +125,12 @@ var entryExempt = []string{"self", "completion", "agent-hook"}
 var entryNeverFails = []string{"completion", "agent-hook"}
 
 // entryRetry is how long after a failed install an entry point runs as itself before it tries
-// again; entryMCPCap bounds the whole install under jk mcp, whose client waits for its first answer.
+// again; entryResolveCap bounds how long a command waits for the site to name its latest release;
+// entryMCPCap bounds the whole install under jk mcp, whose client waits for its first answer.
 var (
-	entryRetry  = time.Hour
-	entryMCPCap = 20 * time.Second
+	entryRetry      = time.Hour
+	entryResolveCap = 10 * time.Second
+	entryMCPCap     = 20 * time.Second
 )
 
 // entryCode is the code of the notice an entry point gives when it installed jk.
@@ -364,7 +367,16 @@ func (c *client) installEntry(ctx context.Context, t release.Target, cfg release
 			err = gerr
 		}
 	}()
-	v, err = t.Resolve(ctx, cfg)
+	rctx := ctx
+	if !explicit {
+		var cancel context.CancelFunc
+		rctx, cancel = context.WithTimeout(ctx, entryResolveCap)
+		defer cancel()
+	}
+	v, err = t.Resolve(rctx, cfg)
+	if err != nil && rctx.Err() != nil && ctx.Err() == nil {
+		return "", fmt.Errorf("%s did not answer in %s", cfg.Base, entryResolveCap)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -148,10 +148,9 @@ pwsh and powershell.
 ## What is missing
 
 - Only the latest release can be installed; 0.70.0 and 0.70.1 cannot (withdrawn).
-- The formula was tried with 0.72.0 on macOS arm64 (install, `brew test`); the manifest was last
-  tried on Windows amd64 with an earlier release's files (`scoop install`); neither has been
-  installed from since their jk became an entry point, and the entry point has not been run on
-  Windows. Linux, Intel Macs, Windows arm64 and upgrades through either have not been tried. The
+- Homebrew was tried on macOS arm64 and Scoop on Windows x86-64: install, first command, update,
+  upgrade and uninstall. Linux, Intel Macs and Windows arm64 have not been tried. Scoop does not
+  uninstall jk while an agent's `jk mcp` started through it runs: close the agent first. The
   formula has no `livecheck` block.
 - The macOS binaries are not notarized (a browser download is quarantined; `curl`, the installers
   and Homebrew are not). On Windows the user service (`jk daemon install-service`, a Task

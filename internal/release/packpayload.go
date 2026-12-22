@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // A pack's payload is the part of a pack that a release does not put in every platform's archive:
@@ -150,7 +152,7 @@ func InstallPackPayload(ctx context.Context, f PackFetch) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	real, err := filepath.EvalSymlinks(dir)
+	real, err := osfile.EvalLinks(dir)
 	if err != nil {
 		return "", err
 	}

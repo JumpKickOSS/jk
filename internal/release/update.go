@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Updates without asking (docs/design/release.md): the daemon checks LATEST and the release index,
@@ -656,10 +658,10 @@ func SameDir(a, b string) bool {
 // InstalledHome is the home exe is installed in, links resolved: H when exe is <H>/bin/jk (jkx,
 // .exe) or <H>/versions/<v>/bin/jk (an unpacked version: the installers run it); "" otherwise.
 func InstalledHome(exe string) string {
-	r, err := filepath.EvalSymlinks(exe)
+	r, err := osfile.EvalLinks(exe)
 	if errors.Is(err, os.ErrNotExist) {
 		// Not there (yet): its directory decides.
-		if d, derr := filepath.EvalSymlinks(filepath.Dir(exe)); derr == nil {
+		if d, derr := osfile.EvalLinks(filepath.Dir(exe)); derr == nil {
 			r, err = filepath.Join(d, filepath.Base(exe)), nil
 		}
 	}

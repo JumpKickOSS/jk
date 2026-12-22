@@ -282,6 +282,29 @@ func TestEntryInstallFails(t *testing.T) {
 	}
 }
 
+// A site that takes the connection and never answers holds a command for entryResolveCap at most:
+// one warning naming the site, the command runs as the entry point, and the hour's wait begins.
+func TestEntryResolveCap(t *testing.T) {
+	was := entryResolveCap
+	entryResolveCap = 100 * time.Millisecond
+	defer func() { entryResolveCap = was }()
+	r := newEntryRig(t, nil)
+	r.site.blockAfter = true
+	start := time.Now()
+	if _, done := r.check("build"); done {
+		t.Fatal("a site that never answers answered the command")
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if !strings.Contains(r.err.String(), "did not answer in 100ms") {
+		t.Errorf("stderr %q", r.err.String())
+	}
+	if c := release.LastCheck(r.home, time.Now()); c.OK || c.At.IsZero() {
+		t.Errorf("last-check %+v", c)
+	}
+}
+
 // Under jk mcp the install takes at most entryMCPCap; past it the relay runs as the entry point,
 // nothing reached stdout, and nothing is recorded: the next start tries again.
 func TestEntryMCPCap(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/minenv"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // The daemon's own roles of the jk executable, the words of `jk daemon <role>` that cmd/jk hands
@@ -34,7 +35,7 @@ func DaemonExe(explicit string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("transport: locating jk: %w", err)
 	}
-	if r, err := filepath.EvalSymlinks(self); err == nil {
+	if r, err := osfile.EvalLinks(self); err == nil {
 		self = r
 	}
 	return besideJkx(self), nil

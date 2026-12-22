@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cli/args"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Activation (docs/design/release.md, "Activation: one lock, one journal"): what is current in a
@@ -164,7 +165,7 @@ func RealHome(home string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(abs)
+	return osfile.EvalLinks(abs)
 }
 
 // CheckLayout fails unless the home's bin, versions, packs and pack-payloads are each its own

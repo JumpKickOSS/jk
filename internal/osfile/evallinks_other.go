@@ -4,5 +4,5 @@ package osfile
 
 import "path/filepath"
 
-// evalLinks is p with every link resolved; it fails when p does not exist.
-func evalLinks(p string) (string, error) { return filepath.EvalSymlinks(p) }
+// EvalLinks is p with every link resolved; it fails when p does not exist.
+func EvalLinks(p string) (string, error) { return filepath.EvalSymlinks(p) }

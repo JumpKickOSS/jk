@@ -11,12 +11,12 @@ import (
 // volumeNameDOS is FILE_NAME_NORMALIZED | VOLUME_NAME_DOS (both 0), which x/sys does not declare.
 const volumeNameDOS = 0
 
-// evalLinks is p with every link resolved, junctions too: filepath.EvalSymlinks no longer follows
+// EvalLinks is p with every link resolved, junctions too: filepath.EvalSymlinks no longer follows
 // mount points (junctions) since Go 1.23, so a junction inside a root that leads out of it was
 // taken as inside, and one into a directory the user allows was refused. The system resolves the
 // whole path: p opened (which follows every reparse point on the way), its final path read back.
 // It fails when p does not exist.
-func evalLinks(p string) (string, error) {
+func EvalLinks(p string) (string, error) {
 	u, err := windows.UTF16PtrFromString(p)
 	if err != nil {
 		return "", err

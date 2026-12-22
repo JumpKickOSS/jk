@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // An entry point is a release's own jk run outside a home: the one a package manager installs
@@ -266,7 +268,7 @@ func checkBeforeMake(home string) (exists bool, err error) {
 		}
 		near = up
 	}
-	realNear, err := filepath.EvalSymlinks(near)
+	realNear, err := osfile.EvalLinks(near)
 	if err != nil {
 		return false, err
 	}

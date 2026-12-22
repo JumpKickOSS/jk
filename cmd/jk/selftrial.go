@@ -11,6 +11,7 @@ import (
 	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
@@ -241,7 +242,7 @@ func (c *client) stale() bool {
 	if err != nil {
 		return false
 	}
-	if r, err := filepath.EvalSymlinks(exe); err == nil {
+	if r, err := osfile.EvalLinks(exe); err == nil {
 		exe = r
 	}
 	c.isStale = release.SameDir(filepath.Dir(exe), filepath.Join(c.own.Dir(), "bin"))

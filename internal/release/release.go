@@ -45,6 +45,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // DefaultBase is the release site.
@@ -844,7 +846,7 @@ func homeReleaseConfig(home string) (site string, ks Keys, err error) {
 // libexec/bin, beside libexec/packs); "" when there is none. An entry point that runs as itself
 // (on CI, with the off switch, offline, or after a failed install) reads its packs there.
 func PacksBeside(exe string) string {
-	if real, err := filepath.EvalSymlinks(exe); err == nil {
+	if real, err := osfile.EvalLinks(exe); err == nil {
 		exe = real
 	}
 	bin := filepath.Dir(exe)
@@ -863,7 +865,7 @@ func PacksBeside(exe string) string {
 // for its whole life, since <home>/packs changes under it at the next activation.
 func OwnPacks(home, version, exe string) string {
 	real := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
+		if r, err := osfile.EvalLinks(p); err == nil {
 			return r
 		}
 		return p

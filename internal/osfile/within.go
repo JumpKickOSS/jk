@@ -42,7 +42,7 @@ func RealPath(p string) string {
 	p = filepath.Clean(p)
 	var rest []string
 	for cur := p; ; {
-		r, err := evalLinks(cur)
+		r, err := EvalLinks(cur)
 		if err == nil {
 			return filepath.Join(append([]string{r}, rest...)...)
 		}

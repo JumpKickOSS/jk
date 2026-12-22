@@ -501,9 +501,10 @@ once share one install. A person sees the download and one notice on stderr ("jk
 ~/.jk; it updates itself there"); `-O jsonl` gets a `download` and a `self-installed` record; under
 `jk mcp` stdout carries nothing of it and the whole install takes at most 20 s (past that the relay
 runs as the entry point, and its next start tries again). A failure is one warning, recorded in
-`versions/last-check`, and the command runs as the entry point.
+`versions/last-check`, and the command runs as the entry point; a site that has not named its latest
+release within 10 s is a failure (the download that follows has the client's own limits).
 
-It runs as itself, fetching and writing nothing, for `--version`, `--help`, `help`, `version`,
+It runs as itself, fetching and installing nothing, for `--version`, `--help`, `help`, `version`,
 `completion`, `agent-hook` and `jk self`; on CI and with the off switch (as the background update:
 "The off switch"); offline; and for an hour after a failed install. `jk self update` from an entry
 point with nothing installed installs into the home, from the site and keys the environment names
@@ -1150,8 +1151,16 @@ the two repositories (nothing pushed); neither generated file needed a change:
   layout as intended; the cask in `Casks/` still resolves beside `Formula/`.
 - `brew livecheck jk` fails: the formula has no `livecheck` block, and adding one trips one of two
   style rules that conflict. The formula stays as it is.
-- Not tested: the live repositories, an Intel Mac, Homebrew on Linux, Windows on arm64, an upgrade
-  from one version to the next.
+- **The entry point** (2026-12-21, a scratch-signed 0.74.0 and 0.74.1; Homebrew 7.0.22 on macOS
+  arm64, Scoop on Windows x86-64): install, first command, hand-over, the home's update, the
+  manager's upgrade and uninstall. Scoop runs `apps\jk\current\bin\jk.exe`, `current` a junction,
+  which `filepath.EvalSymlinks` refuses since Go 1.23: paths of the entry point and the home are
+  resolved by `osfile.EvalLinks`. Scoop refuses to uninstall jk while a `jk mcp` started through its
+  shim runs.
+- Not tested: the live repositories with an entry-point release, `brew audit --online` on one, an
+  Intel Mac, Homebrew on Linux, Windows on arm64, a jk without elevation on Windows (only an
+  elevated ssh login), the background update on Windows (only `jk self update`), signed archives
+  through Scoop since the entry point, a Java project's first build through either manager.
 
 ## Releasing a version (the runbook; first run for 0.70.0)
 
