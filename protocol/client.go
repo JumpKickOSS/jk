@@ -524,6 +524,18 @@ type JobOutcome struct {
 	// declare for the step kinds of stage "check" ("type-check", "vet"), once each, sorted. A
 	// passing test run that names one need not be followed by a check run.
 	Checks []string `json:"checks,omitempty"`
+	// Wrote is the project's own files the job wrote by itself (the lock, the agent wiring), in the
+	// order it did, whether or not it succeeded.
+	Wrote []FileWrite `json:"wrote,omitempty"`
+}
+
+// FileWrite is one project file a job changed: its absolute path, and the SHA-256 (hex) of its
+// bytes right before the write and of those written, absent for no file. A caller that has to take
+// the job's writes back (jk release) knows by them what is the job's and what a person's.
+type FileWrite struct {
+	Path   string `json:"path"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }
 
 // Rerun is a failed job's next step: how many of its members passed, which failed, and the call

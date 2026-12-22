@@ -65,15 +65,9 @@ func Mine(home, file string) bool {
 	if home == "" {
 		return false
 	}
-	rec := record(home, file)
-	b, err := os.ReadFile(rec)
-	if err != nil {
-		return false
-	}
-	_ = os.Remove(rec)
-	want, _, _ := strings.Cut(string(b), "\n")
-	data, err := os.ReadFile(file)
-	return err == nil && digest(data) == want
+	held := Holds(home, file)
+	_ = os.Remove(record(home, file))
+	return held
 }
 
 // MaxAge is how long a record no watch consumed is kept: the home's cache retention (Prune) takes
@@ -110,4 +104,19 @@ func Prune(home string, now time.Time) {
 			_ = os.Remove(p)
 		}
 	}
+}
+
+// Holds reports whether file holds the bytes jk last noted for it, as Mine does, and leaves the
+// record for the watch it is meant for.
+func Holds(home, file string) bool {
+	if home == "" {
+		return false
+	}
+	b, err := os.ReadFile(record(home, file))
+	if err != nil {
+		return false
+	}
+	want, _, _ := strings.Cut(string(b), "\n")
+	data, err := os.ReadFile(file)
+	return err == nil && digest(data) == want
 }

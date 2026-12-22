@@ -35,9 +35,18 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   project's form, refreshes jk's section of `AGENTS.md`, writes a moved lock, formats before
   `jk guard` (it checks) or quarantines a flaky test: any of these made the publish after it a
   refused snapshot. `jk release` commits everything its relock rewrites, `AGENTS.md` and the agent
-  files included, and where moving the version, the relock or the commit fails it takes the tag and
-  the changes back, so you can fix the cause and run it again. An untracked file counts as a change to
-  the tree even where `status.showUntrackedFiles` is `no`.
+  files included, and where moving the version, the relock or the commit fails, or you press Ctrl-C
+  before the commit is made, it takes the tag and the changes back, so you can fix the cause and run
+  it again. An untracked file counts as a change to the tree even where `status.showUntrackedFiles`
+  is `no`.
+- **`jk release` never discards or commits a byte it did not write.** It looks at the tree again after
+  the build, right before it tags, and stops at any change made meanwhile. Its commit holds its own
+  files alone: what else you staged or edited stays as it was. Taking a release back puts back only
+  the files that still hold what jk wrote and the tag it made, and names what it left. A release that
+  a kill or a power loss cut off is taken back by `jk release --undo`, which touches only a release
+  jk cut in that checkout: not a tag you made, nor a version commit you amended.
+- **`jk release` works in a checkout inside another project's**: a worktree nested in its main
+  checkout, a workspace member that is a git repository of its own.
 - **A git filter that hangs stops a build after 30 seconds**, with an error naming the git command,
   where one that kept git's output open could hold the job for as long as it ran.
 - **No login lookup carries the signing passphrase or the remote-cache token.** `jk import`, and a

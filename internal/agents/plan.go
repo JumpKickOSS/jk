@@ -1,6 +1,8 @@
 package agents
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,7 +30,16 @@ type planned struct {
 }
 
 // plan is a pass's writes, in the order its steps made them.
-type plan struct{ entries []planned }
+type plan struct {
+	entries []planned
+	// wrote is every file commit wrote or removed, with the digests of its bytes before and after,
+	// whether or not the commit ended well.
+	wrote []Wrote
+}
+
+// Wrote is one file a commit changed: its path (a symlink's target) and the SHA-256 of its bytes
+// right before the write and after it, "" for no file.
+type Wrote struct{ File, Before, After string }
 
 // commit writes p's files in order, root's AGENTS.md last, each through guard, a removal too. The
 // first that cannot be written stops it: the error names that file relative to root, never the staging file
@@ -49,6 +60,8 @@ func (p *plan) commit(root string, guard func(string) error) (written, dirs []st
 	for _, e := range order {
 		rel := relSlash(root, e.file)
 		missing := missingDirs(root, rel)
+		file := e.lands()
+		before := digestAt(file)
 		switch {
 		case e.drop && e.sum != "":
 			err = retireNow(root, rel, e.sum, guard)
@@ -61,6 +74,9 @@ func (p *plan) commit(root string, guard func(string) error) (written, dirs []st
 			}
 		default:
 			err = writer{guard: guard}.write(e.file, e.text)
+		}
+		if want := e.want(); want != before && (err == nil || digestAt(file) == want) {
+			p.wrote = append(p.wrote, Wrote{File: file, Before: before, After: want})
 		}
 		if left := (*leftError)(nil); errors.As(err, &left) {
 			return written, dirs, left
@@ -79,6 +95,38 @@ func (p *plan) commit(root string, guard func(string) error) (written, dirs []st
 		}
 	}
 	return written, dirs, nil
+}
+
+// lands is where e's write lands: the target of a symlink at its file, whose removal takes the link.
+func (e planned) lands() string {
+	if !e.drop {
+		if target, _, err := resolve(e.file); err == nil {
+			return target
+		}
+	}
+	return e.file
+}
+
+// want is the digest of what e's write leaves at its file, "" for a removal.
+func (e planned) want() string {
+	if e.drop {
+		return ""
+	}
+	return fullSum([]byte(e.text))
+}
+
+// digestAt is the digest of the file at path, "" where there is none to read.
+func digestAt(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return fullSum(b)
+}
+
+func fullSum(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
 }
 
 // writable is the first error a write of p's files would meet, found before any is written: a

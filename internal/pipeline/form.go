@@ -37,6 +37,8 @@ type Rewired struct {
 	Retired []agents.FileChange
 	Left    []string
 	Facts   []string
+	// Wrote is every file it changed, set too when it stopped at an error.
+	Wrote []protocol.FileWrite
 }
 
 // Rewire regenerates the agent wiring of root (agents.Regenerate, with the texts jkd's tool set
@@ -115,6 +117,7 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	var rw Rewired
 	if move || alone {
 		w, err := p.rewireAt(ctx, root)
+		ls.wrote = append(ls.wrote, w.Wrote...)
 		files := w.Files
 		for _, f := range w.Facts {
 			diag(protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: FormCode, Message: f})

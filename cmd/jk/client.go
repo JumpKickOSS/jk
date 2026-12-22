@@ -113,11 +113,15 @@ type client struct {
 	mu        sync.Mutex
 	onSignal  func(os.Signal)
 	signalled bool
+	// held, when set, is a verb's stretch that an interrupt does not end (holdInterrupts).
+	held *interruptHold
 
 	// skipTests makes every job skip its tests (jk watch build).
 	skipTests bool
 	// program is what the last run job built, for jk run to start.
 	program *protocol.RunCommand
+	// wrote is what the last job says it wrote in the project (protocol.JobOutcome.Wrote).
+	wrote []protocol.FileWrite
 	// startProgram stands in for starting it (tests); nil execs it.
 	startProgram func(argv []string) int
 	// runHook stands in for running an installed hook command for jk doctor (tests); nil execs it.
@@ -395,6 +399,65 @@ func (c *client) handleSignals(h func(os.Signal)) (restore func()) {
 		c.mu.Lock()
 		c.onSignal = prev
 		c.mu.Unlock()
+	}
+}
+
+// interruptHold is a stretch of a verb that must end one of two ways, whole or taken back: an
+// interrupt during it is noted and ends nothing by itself. The verb asks pressed between its steps.
+type interruptHold struct {
+	mu      sync.Mutex
+	presses int
+	cancel  context.CancelFunc
+	// waits says no press ends a step by force: Windows knows no soft end for a process, and one git
+	// is killed at leaves its lock files. A console's Ctrl-C reaches git there by itself.
+	waits   bool
+	restore func()
+}
+
+// holdInterrupts begins a hold; say tells the person, at the first interrupt, what happens now. A
+// job run meanwhile is cancelled by it as ever, and waited for (runJobAt).
+func (c *client) holdInterrupts(say func()) *interruptHold {
+	h := &interruptHold{waits: c.windows}
+	unhandle := c.handleSignals(func(os.Signal) {
+		if h.press() == 1 {
+			say()
+		}
+	})
+	c.held = h
+	h.restore = func() { c.held = nil; unhandle() }
+	return h
+}
+
+func (h *interruptHold) release() { h.restore() }
+
+// press notes an interrupt and is how many there were. The second ends the step under way.
+func (h *interruptHold) press() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.presses++
+	if h.presses > 1 && h.cancel != nil && !h.waits {
+		h.cancel()
+	}
+	return h.presses
+}
+
+func (h *interruptHold) pressed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.presses > 0
+}
+
+// step is the context of a step that may take long (a hook, a signature); done ends it.
+func (h *interruptHold) step() (ctx context.Context, done func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cancel = cancel
+	return ctx, func() {
+		h.mu.Lock()
+		h.cancel = nil
+		h.mu.Unlock()
+		cancel()
 	}
 }
 

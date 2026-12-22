@@ -3,6 +3,8 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +72,8 @@ type lockState struct {
 	exists, owned, stale bool
 	frozen               string
 	explicit             bool
+	// wrote is every file of the project the job wrote by itself, for its outcome.
+	wrote []protocol.FileWrite
 	// ci is the variable that says the job's environment is a CI's (ci.Name), "" for none, whatever frozen names. There a job writes no lock by
 	// itself (write): only one that is the write (explicit), or whose request asked for a fresh lock
 	// (asked: --update-lock), does.
@@ -337,7 +341,30 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 	if stamp {
 		l.Form = release.Form
 	}
-	return true, writeLockFile(ls.home, ls.file, l)
+	before := fileSum(ls.file)
+	err := writeLockFile(ls.home, ls.file, l)
+	if data, eerr := l.Encode(); eerr == nil {
+		// One that failed after its rename (writeLockFile) wrote the file all the same.
+		if after := sumHex(data); after != before && (err == nil || fileSum(ls.file) == after) {
+			ls.wrote = append(ls.wrote, protocol.FileWrite{Path: ls.file, Before: before, After: after})
+		}
+	}
+	return true, err
+}
+
+// fileSum is the digest of the file at path as an outcome names it (protocol.FileWrite), "" where
+// there is none to read.
+func fileSum(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return sumHex(b)
+}
+
+func sumHex(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
 }
 
 // sections is the lock as the plan's packs answered it, its form as read, and whether anything in

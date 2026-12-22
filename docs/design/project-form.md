@@ -124,8 +124,12 @@ for is written: `jk lock`, `--update-lock` on a verb that makes no release, `jk 
 current but for its form line ships as it is; the first job off the release moves it.
 
 `jk release` relocks after it moved the version, and that relock may move the form: the version
-commit holds what it changed of the lock and the wiring (`relockFiles`, `cmd/jk/release.go`). Where
-the version move, the relock or the commit fails, the tag and those changes are taken back.
+commit holds what it changed of the lock and the wiring. Where the version move, the relock or the
+commit fails, or an interrupt comes before the commit, the tag and those changes are taken back
+(`cmd/jk/releasecut.go`). The relock's outcome names each file jkd wrote with the digests of its
+bytes before and after (`JobOutcome.wrote`), so `jk release` commits and puts back what jkd wrote
+and leaves what a person did. A record in the git directory (`jk-releases/`), there before the tag
+is, holds the same for `jk release --undo` after a kill or a power loss.
 
 An upload that is no such release (`jk image` pushing a snapshot, `jk publish` outside git:
 `shipping`) writes the lock off a CI as any job does, a first one with its form line (unless the

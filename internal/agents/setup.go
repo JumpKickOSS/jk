@@ -148,7 +148,9 @@ type Result struct {
 	// a symlink out of the project, a wiring a newer jk wrote meanwhile, the files it wrote before
 	// a write failed).
 	Facts []string `json:"-"`
-	errs  []error  // the files left alone, each error naming its file (Regenerate fails on them)
+	// Wrote is every file a regeneration changed, one that failed too.
+	Wrote []Wrote `json:"-"`
+	errs  []error // the files left alone, each error naming its file (Regenerate fails on them)
 	// failed is the notes of those files (Failures).
 	failed []string
 	// only, when set, is the files a step may write (Regenerate: those holding jk's entry); a
@@ -391,7 +393,7 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 		if left.fact != "" {
 			facts = append(facts, left.fact)
 		}
-		return Result{Facts: facts}, nil
+		return Result{Facts: facts, Wrote: p.wrote}, nil
 	}
 	if err != nil {
 		// What was written before it stays: those files are this form's as they are, and the
@@ -399,8 +401,9 @@ func Regenerate(root string, caps Caps, packs []Pack) (Result, error) {
 		if len(written) > 0 {
 			facts = append(facts, WrittenFact(written))
 		}
-		return Result{Facts: facts}, err
+		return Result{Facts: facts, Wrote: p.wrote}, err
 	}
+	r.Wrote = p.wrote
 	r.Facts = append(facts, r.Facts...)
 	if f := RetiredFact(r.Retired, r.Left); f != "" {
 		r.Facts = append(r.Facts, f)

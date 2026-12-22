@@ -425,8 +425,17 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	callCtx, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	var presses atomic.Int32
+	hold := c.held
 	restore := c.handleSignals(func(os.Signal) {
 		interrupted.Store(true)
+		if hold != nil {
+			// What the job wrote has to be known: it is cancelled and waited for, however often asked.
+			hold.press()
+			if presses.Add(1) == 1 {
+				go cancelJob(callCtx, conn, &job, cancelCall)
+			}
+			return
+		}
 		if presses.Add(1) > 1 {
 			cancelCall() // a second Ctrl-C stops waiting; $/cancel cancels the job's work
 			return
@@ -486,7 +495,9 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 	}
 	var outcome protocol.JobOutcome
 	submitStart := time.Now()
+	c.wrote = nil
 	err = conn.Call(callCtx, "job/submit", params, &outcome)
+	c.wrote = outcome.Wrote
 	phases.Mark("jk.submit", submitStart, "events", events.Load())
 	if err != nil {
 		return c.finishJob(r, nil, err, &interrupted)
@@ -618,6 +629,36 @@ func (h *heldLines) release() {
 		_, _ = c.w.Write(c.b)
 	}
 	h.chunks, h.released = nil, true
+}
+
+// cancelWait is how long a cancelled job that is waited for may take to end.
+const cancelWait = 30 * time.Second
+
+// cancelJob cancels the job job names once it is known, until ctx, the wait for it, ends; stop
+// gives the wait up, when jkd does not answer or the job does not end within cancelWait.
+func cancelJob(ctx context.Context, conn Daemon, job *atomic.Int64, stop func()) {
+	giveUp := time.NewTimer(cancelWait)
+	defer giveUp.Stop()
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	asked := false
+	for {
+		if id := job.Load(); id != 0 && !asked {
+			asked = true
+			if conn.Call(ctx, "job/cancel", protocol.CancelParams{Job: id}, &protocol.CancelResult{}) != nil {
+				stop()
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-giveUp.C:
+			stop()
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // finishJob settles the renderer and turns an interrupted failure into 130, as the shell does.

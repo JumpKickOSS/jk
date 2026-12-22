@@ -72,7 +72,7 @@ func TestRegenerateStopsAtAFailedWrite(t *testing.T) {
 	root := t.TempDir()
 	olderWiring(t, root)
 	write(t, root, claudeSettings, strings.Replace(read(t, root, claudeSettings), HookPrefix, HookPrefix+" --old", 1))
-	guide, settings := read(t, root, GuideFile), read(t, root, claudeSettings)
+	guide, settings, mcp := read(t, root, GuideFile), read(t, root, claudeSettings), read(t, root, mcpJSON)
 	SetBeforeWrite(func(path string, _ []byte) (func(), error) {
 		if filepath.Base(path) == filepath.Base(claudeSettings) {
 			return nil, errors.New("disk full")
@@ -92,6 +92,11 @@ func TestRegenerateStopsAtAFailedWrite(t *testing.T) {
 	}
 	if strings.Contains(read(t, root, mcpJSON), "serve") {
 		t.Error(".mcp.json, before the failure, was not written")
+	}
+	// What did land is named with its bytes before and after, for a caller that takes it back.
+	target, _, _ := resolve(filepath.Join(root, mcpJSON))
+	if want := []Wrote{{target, fullSum([]byte(mcp)), fullSum([]byte(read(t, root, mcpJSON)))}}; !slices.Equal(r.Wrote, want) {
+		t.Errorf("wrote %v, want %v", r.Wrote, want)
 	}
 	// The next job writes the rest.
 	SetBeforeWrite(nil)

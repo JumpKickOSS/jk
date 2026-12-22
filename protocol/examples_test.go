@@ -56,6 +56,7 @@ var (
 		Error:  &ErrorObject{Code: -32005, Message: "needs 6 GiB, budget is 4 GiB", Data: raw(`{"needBytes":6442450944,"budgetBytes":4294967296}`)},
 		Rerun:  &Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"}, Command: "jk test -S example.com/beta#TestHalf"},
 		Checks: []string{"type-check", "vet"},
+		Wrote:  []FileWrite{{Path: "/work/jk-lock.toml", Before: "5f0c", After: "a1d2"}},
 	}
 	exInstall = Install{Home: "/opt/jdks/temurin-25.0.4", Toolchain: "toolchain:jdk:temurin-25.0.4", Version: "25.0.4", Vendor: "temurin", Platform: &exPlatform, Features: []string{"jmods"}}
 	// exToolchainKind is a kind described completely as data, every field set.

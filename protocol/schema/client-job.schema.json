@@ -494,12 +494,38 @@
             "type": "string"
           },
           "description": "The checks the job ran, run or replayed from the cache: the labels its packs declare for the step kinds of stage \"check\" (\"type-check\", \"vet\"), once each, sorted."
+        },
+        "wrote": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileWrite"
+          },
+          "description": "The project's own files the job wrote by itself (the lock, the agent wiring), in order, whether or not it succeeded."
         }
       },
       "required": [
         "job",
         "status",
         "exitCode"
+      ],
+      "additionalProperties": false
+    },
+    "FileWrite": {
+      "description": "One project file a job changed: its absolute path, and the SHA-256 (hex) of its bytes right before the write and of those written, absent for no file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
       ],
       "additionalProperties": false
     },

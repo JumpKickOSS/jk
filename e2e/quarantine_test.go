@@ -95,6 +95,23 @@ class ShakyTest {
 		t.Fatalf("jk test at the tag changed the checkout:\n%s", st)
 	}
 	formGit(t, git, dir, "tag", "-d", "v0.1.0")
+	// Nor does the build of jk release quarantine, before its tag is there: the release would stop
+	// at the file.
+	formGit(t, git, dir, "config", "user.name", "Ada")
+	formGit(t, git, dir, "config", "user.email", "ada@example.invalid")
+	write(t, filepath.Join(dir, "src/test/java/com/example/CutTest.java"), "package com.example;\n\nclass CutTest {}\n")
+	commitAll(t, git, dir, "To release")
+	rain(true)
+	if r := e.jk(dir, "release", "--no-push"); r.code == 0 {
+		t.Fatalf("the red release passed: %s", r)
+	}
+	rain(false)
+	if r := e.jk(dir, "release", "--no-push"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "passed on a re-run with no input changed") {
+		t.Fatalf("the green release: %s", r)
+	}
+	if r := e.jk(dir, "release", "--undo"); r.code != 0 {
+		t.Fatalf("jk release --undo: %s", r)
+	}
 	r := flip(2)
 	if !strings.Contains(r.stdout+r.stderr, "quarantined com.example.ShakyTest") {
 		t.Errorf("the second re-run pass does not say it quarantined:\n%s", r)

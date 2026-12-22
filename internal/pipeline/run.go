@@ -134,7 +134,7 @@ func lockNote(verb string, wrote bool) *protocol.Note {
 }
 
 // runVerbOnce is runVerb's work.
-func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string, req protocol.BuildRequest, emit func(protocol.JobEvent)) (out protocol.JobOutcome, err error) {
 	ctx = pack.WithNotes(ctx, func(s string) { emit(&protocol.Note{Text: s}) })
 	ctx = pack.WithEvents(ctx, emit)
 	if req.Offline {
@@ -275,6 +275,8 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		return ls, locks, modes
 	}
 	ls, locks, modes := readLock()
+	// However the job ends, its outcome names what it wrote in the project.
+	defer func() { out.Wrote = ls.wrote }()
 	if err := ls.refusal(p.cfg.Version); err != nil {
 		return configFailure(emit, err), nil
 	}
@@ -528,7 +530,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if !sealed { // the quarantine is a file of the tree; the marks are the journal's, and count
 		r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
 	}
-	out := r.outcome(ctx, res)
+	out = r.outcome(ctx, res)
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked), Code: "core:test-selection"})
 		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""

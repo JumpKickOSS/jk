@@ -367,7 +367,7 @@ func TestLockStateForm(t *testing.T) {
 				rewired = append(rewired, root)
 				if c.rewire != nil {
 					// Written before the failed write: a fact for agents, never the notice's (Y1).
-					return Rewired{Files: []string{".mcp.json"}, Facts: []string{agents.WrittenFact([]string{".mcp.json"})}}, c.rewire
+					return Rewired{Files: []string{".mcp.json"}, Facts: []string{agents.WrittenFact([]string{".mcp.json"})}, Wrote: []protocol.FileWrite{{Path: ".mcp.json"}}}, c.rewire
 				}
 				if c.busy {
 					return Rewired{Facts: []string{agents.BusyFact}}, nil // the marker stays older
@@ -427,6 +427,22 @@ func TestLockStateForm(t *testing.T) {
 				t.Errorf("rewired %v", rewired)
 			}
 			got, _ := os.ReadFile(file)
+			// The outcome's list: what the regeneration wrote, one that failed too, and the lock with
+			// its bytes before and after.
+			var want []protocol.FileWrite
+			if c.rewire != nil {
+				want = append(want, protocol.FileWrite{Path: ".mcp.json"})
+			}
+			if string(got) != c.content {
+				w := protocol.FileWrite{Path: file, After: sumHex(got)}
+				if c.content != "" {
+					w.Before = sumHex([]byte(c.content))
+				}
+				want = append(want, w)
+			}
+			if !slices.Equal(ls.wrote, want) {
+				t.Errorf("wrote %v, want %v", ls.wrote, want)
+			}
 			switch {
 			case c.stamped:
 				if form, _, _ := workspace.ReadForm(file); form != release.Form {

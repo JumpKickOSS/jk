@@ -748,6 +748,71 @@ func TestJavaReleaseCheckoutStaysClean(t *testing.T) {
 	}
 }
 
+// olderForm takes the lock and the wiring of the project at dir back to an older form, which the
+// next relock moves; it returns the form line that then is in the lock again.
+func olderForm(t *testing.T, dir string) string {
+	t.Helper()
+	lock, guide := filepath.Join(dir, "jk-lock.toml"), filepath.Join(dir, agents.GuideFile)
+	formLine := "form = " + strconv.Itoa(release.Form) + "\n"
+	write(t, lock, strings.Replace(read(t, lock), formLine, "", 1))
+	write(t, guide, reBegin(read(t, guide), agents.BeginPrefix+" -->"))
+	return formLine
+}
+
+// jk release in a checkout below another project's: a worktree nested in its own main checkout
+// releases by itself, and so does a member that is a repository of its own, whose lock is the
+// workspace's around it and is named as changed there.
+func TestJavaReleaseInsideAnotherCheckout(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, _ := releaseApp(t, e, nil)
+	write(t, filepath.Join(dir, "jk.toml"), read(t, filepath.Join(dir, "jk.toml"))+"\n[workspace]\nmembers = [\"own\"]\n")
+	own := filepath.Join(dir, "own")
+	writeFile(t, filepath.Join(own, "jk.toml"), "name = \"own\"\nversion = \"3.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n")
+	writeFile(t, filepath.Join(own, "src/main/java/own/Own.java"), "package own;\n\npublic final class Own {}\n")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	commit("A workspace")
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	write(t, filepath.Join(dir, ".git", "info", "exclude"), ".wt/\n")
+	side := filepath.Join(dir, ".wt", "side")
+	releaseGit(t, e, dir, "worktree", "add", "-q", "-b", "side", side)
+	if r := e.jk(side, "--no-ansi", "release", "-S", "--no-push"); r.code != 0 {
+		t.Fatalf("jk release in a nested worktree: %s", r)
+	}
+	if st := releaseGit(t, e, side, "status", "--porcelain") + releaseGit(t, e, dir, "status", "--porcelain"); st != "" {
+		t.Errorf("changes left: %s", st)
+	}
+	if got := releaseGit(t, e, side, "log", "-1", "--format=%s"); got != "Start 1.2.1" {
+		t.Errorf("HEAD is %q", got)
+	}
+	if r := e.jk(side, "--no-ansi", "release", "--undo"); r.code != 0 || releaseGit(t, e, dir, "tag", "--list") != "" {
+		t.Errorf("jk release --undo: %s", r)
+	}
+
+	releaseGit(t, e, own, "init", "-q", "-b", "main")
+	for k, v := range map[string]string{"user.name": "Ada", "user.email": "ada@example.invalid", "commit.gpgsign": "false", "tag.gpgsign": "false"} {
+		releaseGit(t, e, own, "config", k, v)
+	}
+	releaseGit(t, e, own, "add", "-A")
+	releaseGit(t, e, own, "commit", "-q", "-m", "Own")
+	releaseGit(t, e, dir, "rm", "-r", "-q", "--cached", "own")
+	write(t, filepath.Join(dir, ".gitignore"), "target/\nown/\n")
+	releaseGit(t, e, dir, "commit", "-q", "-a", "-m", "A repository of its own")
+	r := e.jk(own, "--no-ansi", "release", "-S", "--no-push")
+	if r.code != 0 {
+		t.Fatalf("jk release in a member of its own repository: %s", r)
+	}
+	if st := releaseGit(t, e, own, "status", "--porcelain"); st != "" {
+		t.Errorf("changes left: %s", st)
+	}
+	lockMoved := releaseGit(t, e, dir, "status", "--porcelain") == "M jk-lock.toml"
+	if said := strings.Contains(r.stdout+r.stderr, "changed outside this checkout"); said != lockMoved {
+		t.Errorf("the lock around it changed %v, said %v: %s", lockMoved, said, r)
+	}
+	t.Logf("the lock around the member changed: %v", lockMoved)
+}
+
 // jk release leaves a clean tree, whatever happens: what its relock changes (the lock's form line
 // and the wiring beside it, of an older form) is in the version commit; and where the version move,
 // the relock or the commit fails, the tag and every change are taken back.
@@ -758,10 +823,8 @@ func TestJavaReleaseLeavesACleanTree(t *testing.T) {
 		t.Fatalf("jk agents: %s", r)
 	}
 	refreshesSettled(t, e)
+	formLine := olderForm(t, dir)
 	lock, guide, manifest := filepath.Join(dir, "jk-lock.toml"), filepath.Join(dir, agents.GuideFile), filepath.Join(dir, "jk.toml")
-	formLine := "form = " + strconv.Itoa(release.Form) + "\n"
-	write(t, lock, strings.Replace(read(t, lock), formLine, "", 1))
-	write(t, guide, reBegin(read(t, guide), agents.BeginPrefix+" -->"))
 	good := read(t, manifest)
 	const notes = "Unreleased\n"
 	write(t, filepath.Join(dir, "NOTES"), notes)
@@ -771,11 +834,12 @@ func TestJavaReleaseLeavesACleanTree(t *testing.T) {
 		releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
 	}
 
-	fails := func(name, says string) {
+	const back = "the checkout is as it was"
+	fails := func(name, says, ends string) {
 		t.Helper()
 		head := releaseGit(t, e, dir, "rev-parse", "HEAD")
 		r := e.jk(dir, "--no-ansi", "release", "-S", "--no-push")
-		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, says) || !strings.Contains(r.stdout+r.stderr, "nothing was tagged or changed") {
+		if r.code == 0 || !strings.Contains(r.stdout+r.stderr, says) || !strings.Contains(r.stdout+r.stderr, ends) {
 			t.Errorf("%s: %s", name, r)
 		}
 		if st, tags, now := releaseGit(t, e, dir, "status", "--porcelain"), releaseGit(t, e, dir, "tag", "--list"), releaseGit(t, e, dir, "rev-parse", "HEAD"); st != "" || tags != "" || now != head {
@@ -786,10 +850,10 @@ func TestJavaReleaseLeavesACleanTree(t *testing.T) {
 	lang := `commons-lang3 = \"(3\\.21\\.0)\"`
 	write(t, manifest, good+"\n[[release.files]]\npath = \"NOTES\"\npattern = \"version ([0-9.]+)\"\n")
 	untagged("A pattern that matches nothing")
-	fails("a version move that fails", "could not move jk.toml to 1.2.1")
+	fails("a version move that fails", "could not move jk.toml to 1.2.1", "nothing was tagged or changed")
 	write(t, manifest, good+"\n[[release.files]]\npath = \"jk.toml\"\npattern = \""+lang+"\"\n")
 	untagged("A dependency no repository has once moved")
-	fails("a relock that fails", "relocking failed")
+	fails("a relock that fails", "relocking failed", back)
 	write(t, manifest, good)
 	untagged("Good")
 	hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
@@ -797,7 +861,7 @@ func TestJavaReleaseLeavesACleanTree(t *testing.T) {
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no commits today >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fails("a commit that fails", "no commits today")
+	fails("a commit that fails", "no commits today", back)
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}

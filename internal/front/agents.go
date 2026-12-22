@@ -323,6 +323,9 @@ func (a *agentsService) rewire(_ context.Context, dir string) (pipeline.Rewired,
 	root, used := a.root(dir)
 	r, err := agents.Regenerate(root, a.caps(used), a.workspacePacks(used))
 	out := pipeline.Rewired{Retired: r.Retired, Left: r.Left, Facts: r.Facts}
+	for _, f := range r.Wrote {
+		out.Wrote = append(out.Wrote, protocol.FileWrite{Path: f.File, Before: f.Before, After: f.After})
+	}
 	for _, c := range r.Changes {
 		out.Files = append(out.Files, c.File)
 	}

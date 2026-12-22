@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +13,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
-	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/internal/workspace"
@@ -161,6 +162,11 @@ func ciRunsPublish(root string) bool {
 type gitRunner struct {
 	dir string
 	env []string
+	// ctx, when set, ends a running git: softly first, so it removes its lock files.
+	ctx context.Context
+	// apart runs git in a process group of its own, which a terminal's Ctrl-C does not reach: for
+	// a step that must not stop half way and asks the person nothing.
+	apart bool
 }
 
 // output is a successful command's trimmed stdout; ok is false when git failed.
@@ -186,11 +192,27 @@ func (g gitRunner) run(args ...string) error {
 }
 
 func (g gitRunner) exec(args ...string) (string, string, error) {
-	cmd := exec.Command("git", append([]string{"-C", g.dir}, args...)...)
+	ctx := g.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", g.dir}, args...)...)
 	cmd.Env = g.env
+	if g.apart {
+		proc.OwnGroup(cmd)
+	} else {
+		cmd.Cancel = func() error {
+			return cmd.Process.Signal(syscall.SIGTERM) // never on Windows (interruptHold.waits)
+		}
+	}
+	// A hook or a filter may leave a process behind that keeps git's output open.
+	cmd.WaitDelay = 2 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	return out.String(), errb.String(), err
 }
 
@@ -217,6 +239,9 @@ type releasePlan struct {
 	Push    bool     `json:"push"`
 	Git     bool     `json:"git"`
 	Bumped  []string `json:"bumped,omitempty"`
+	// Outside is what the release changed that is no file of this checkout's: another
+	// repository's, or none's.
+	Outside []string `json:"outside,omitempty"`
 	DryRun  bool     `json:"dryRun,omitempty"`
 	Undone  bool     `json:"undone,omitempty"`
 }
@@ -279,7 +304,7 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		if !hasGit {
 			return fail(tui.ExitConfig, "no git here, so jk cannot tell which release to take back; set `version` in jk.toml back and uninstall that version by hand")
 		}
-		return c.releaseUndo(ctx, inv, git, dir, version, settings, dryRun, fail, emit)
+		return c.releaseUndo(ctx, inv, git, dir, dryRun, fail, emit)
 	}
 	next, err := nextVersion(version, segment)
 	if err != nil {
@@ -314,7 +339,12 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 	if mode == "ci" && noPush && explicit {
 		return fail(tui.ExitUsage, "--publish ci needs the tag pushed for CI to see it; drop --no-push")
 	}
+	head := ""
 	if hasGit {
+		head, _ = git.output("rev-parse", "-q", "--verify", "HEAD")
+		if rec := findRelease(git, c.jkHome(), top, dir, head); rec != nil && rec.open() {
+			return fail(tui.ExitConfig, "releasing "+rec.Version+" was cut off half way; run `jk release --undo` to take it back, then release again")
+		}
 		if msg := releasePreflight(git, tag); msg != "" {
 			return fail(tui.ExitConfig, msg)
 		}
@@ -362,8 +392,11 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 				return fail(code, version+" was not published; fix the publish and run `jk release` again")
 			}
 		}
-		bumped, _, err := bumpVersions(dir, text, version, next, settings)
-		plan.Bumped = bumped
+		// jk.toml is read again: the build may have run for minutes, and an edit made meanwhile stays.
+		moves, err := planMoves(dir, version, next)
+		if err == nil {
+			plan.Bumped, err = applyMoves(moves)
+		}
 		if err != nil {
 			return fail(tui.ExitConfig, "released "+version+" but could not move jk.toml to "+next+": "+err.Error())
 		}
@@ -373,37 +406,16 @@ func (c *client) cmdRelease(ctx context.Context, inv *args.Invocation) int {
 		return emit(plan, "Released "+version+", next "+next+" (no git here: nothing tagged or committed)")
 	}
 
-	if err := git.run("tag", "-a", tag, "-m", "Release "+version); err != nil {
-		return fail(tui.ExitConfig, "could not tag "+tag+": "+err.Error())
+	cut := &releaseCut{c: c, con: con, git: git, top: top, dir: dir, home: c.jkHome(),
+		rec: releaseRecord{Version: version, Next: next, Tag: tag, Head: head}}
+	code, msg := cut.run(ctx, inv, req.Offline)
+	plan.Bumped = cut.bumped
+	if msg != "" {
+		return fail(code, msg)
 	}
-	// The version commit holds all of it or, where a step of it fails, the tag and every change are
-	// taken back: the tree is clean either way, and jk release can run again.
-	relocked := relockFiles(workspaceRoot(dir))
-	bumped, was, err := bumpVersions(dir, text, version, next, settings)
-	plan.Bumped = bumped
-	undone := func(code int, msg string) int {
-		if err := takeBack(git, top, tag, was, relocked); err != nil {
-			return fail(code, msg+"; tag "+tag+" and the changes could not all be taken back: "+err.Error())
-		}
-		return fail(code, msg+"; nothing was tagged or changed: fix it and run `jk release` again")
-	}
-	if err != nil {
-		return undone(tui.ExitConfig, "could not move jk.toml to "+next+": "+err.Error())
-	}
-	if code := c.runJobAt(ctx, inv, "lock", "Lock", dir, &protocol.BuildRequest{Offline: req.Offline}); code != tui.ExitOK {
-		return undone(code, "relocking failed with jk.toml moved to "+next)
-	}
-	// What the relock changed beside the lock is its commit's too: the wiring, when it moved the form.
-	changed, err := changedOf(git, top, relocked)
-	if err == nil {
-		add := append([]string{"--literal-pathspecs", "add", "--"}, bumped...)
-		err = git.run(append(add, slices.Sorted(maps.Keys(changed))...)...)
-	}
-	if err == nil {
-		err = git.run("commit", "-q", "-m", "Start "+next)
-	}
-	if err != nil {
-		return undone(tui.ExitConfig, "could not commit the move to "+next+": "+err.Error())
+	if out := cut.outside(); len(out) > 0 {
+		plan.Outside = out
+		con.Warn(releaseTitle, "changed outside this checkout, and not in the version commit: "+strings.Join(out, ", "))
 	}
 	if plan.Push {
 		if err := git.run("push", "--follow-tags"); err != nil {
@@ -453,134 +465,6 @@ func releasePreflight(git gitRunner, tag string) string {
 	return ""
 }
 
-// relockFiles is every file a relock of the project at root may write: the lock, and the wiring it
-// regenerates when it moves the form, with what the wiring there names and this jk no longer writes.
-func relockFiles(root string) []string {
-	files := append([]string{workspace.LockName, agents.GuideFile}, agents.WiredFiles()...)
-	for _, f := range agents.ReadMarker(root).Files {
-		files = append(files, f.Path)
-	}
-	for i, f := range files {
-		files[i] = filepath.Join(root, filepath.FromSlash(f))
-	}
-	return files
-}
-
-// changedOf is those of files git status shows, by their absolute path in the checkout at top, and
-// whether git tracks each.
-func changedOf(git gitRunner, top string, files []string) (map[string]bool, error) {
-	out, said, err := git.exec(append([]string{"--literal-pathspecs", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--"}, files...)...)
-	if err != nil {
-		return nil, fmt.Errorf("git status: %s", firstNonEmpty(strings.TrimSpace(said), err.Error()))
-	}
-	changed := map[string]bool{}
-	for _, l := range strings.Split(out, "\x00") {
-		if len(l) > 3 {
-			changed[filepath.Join(top, filepath.FromSlash(l[3:]))] = l[:2] != "??"
-		}
-	}
-	return changed, nil
-}
-
-// takeBack undoes a release whose version commit was not made: the tag, the moved versions (was,
-// their files' text before) and what the relock changed of files.
-func takeBack(git gitRunner, top, tag string, was map[string][]byte, files []string) error {
-	errs := []error{git.run("tag", "-d", tag), git.run("reset", "-q")}
-	for f, b := range was {
-		errs = append(errs, os.WriteFile(f, b, 0o644)) // the file is there: it keeps its mode
-	}
-	changed, err := changedOf(git, top, files)
-	errs = append(errs, err)
-	for f, tracked := range changed {
-		if tracked {
-			errs = append(errs, git.run("--literal-pathspecs", "checkout", "-q", "HEAD", "--", f))
-		} else {
-			errs = append(errs, os.Remove(f))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// bumpVersions moves the manifest at dir, the workspace members whose manifests declare the same
-// version, and the [release] files to next; it returns the files it changed, and their text before.
-func bumpVersions(dir, text, version, next string, settings releaseSettings) (bumped []string, was map[string][]byte, err error) {
-	was = map[string][]byte{}
-	write := func(path, content string) error {
-		fi, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		old, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		tmp := path + ".jk-release"
-		if err := os.WriteFile(tmp, []byte(content), fi.Mode().Perm()); err != nil {
-			os.Remove(tmp)
-			return err
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			os.Remove(tmp)
-			return err
-		}
-		if _, had := was[path]; !had {
-			was[path], bumped = old, append(bumped, path)
-		}
-		return nil
-	}
-	manifest := filepath.Join(dir, "jk.toml")
-	out, err := workspace.SetVersion(text, next)
-	if err != nil {
-		return bumped, was, err
-	}
-	if err := write(manifest, out); err != nil {
-		return bumped, was, err
-	}
-	for _, f := range settings.Files {
-		p := filepath.Join(dir, filepath.FromSlash(f.Path))
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return bumped, was, fmt.Errorf("%s: %v", f.Path, err)
-		}
-		moved, err := workspace.ReplaceGroup(string(b), f.Pattern, next)
-		if err != nil {
-			return bumped, was, fmt.Errorf("%s: %v", f.Path, err)
-		}
-		if err := write(p, moved); err != nil {
-			return bumped, was, err
-		}
-	}
-	patterns, err := workspace.MemberPatterns(text)
-	if err != nil {
-		return bumped, was, err
-	}
-	seen := map[string]bool{manifest: true}
-	for _, pat := range patterns {
-		matches, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pat), "jk.toml"))
-		for _, m := range matches {
-			if seen[m] {
-				continue
-			}
-			seen[m] = true
-			b, err := os.ReadFile(m)
-			if err != nil {
-				continue
-			}
-			if v, ok := workspace.DeclaredVersion(string(b)); !ok || v != version {
-				continue
-			}
-			moved, err := workspace.SetVersion(string(b), next)
-			if err != nil {
-				return bumped, was, err
-			}
-			if err := write(m, moved); err != nil {
-				return bumped, was, err
-			}
-		}
-	}
-	return bumped, was, nil
-}
-
 // publishTag runs jk publish on the tag just cut, from a detached checkout of it (the release
 // commit is no longer HEAD once jk.toml has moved on), under the jk home; removed afterwards.
 func (c *client) publishTag(ctx context.Context, inv *args.Invocation, git gitRunner, top, dir, tag string, req *protocol.BuildRequest) int {
@@ -605,53 +489,23 @@ func (c *client) publishTag(ctx context.Context, inv *args.Invocation, git gitRu
 	return c.runJobAt(ctx, inv, "publish", "Publish", filepath.Join(checkout, rel), &pub)
 }
 
-// cutRelease is the release jk release cut at HEAD: the tag on HEAD's parent when HEAD is the
-// commit that moved jk.toml on (bumped), or on HEAD itself when the move was never committed.
-type cutRelease struct {
-	version, tag string
-	bumped       bool
-}
-
-func cutAtHead(git gitRunner, template, declared string) (cutRelease, bool) {
-	tagged := func(tag, rev string) bool {
-		t, ok := git.output("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
-		r, ok2 := git.output("rev-parse", "-q", "--verify", rev+"^{commit}")
-		return ok && ok2 && t == r
-	}
-	if tag := releaseTag(template, declared); tagged(tag, "HEAD") {
-		return cutRelease{declared, tag, false}, true
-	}
-	parent, ok := git.output("show", "HEAD^:./jk.toml")
-	if !ok {
-		return cutRelease{}, false
-	}
-	released, ok := workspace.DeclaredVersion(parent)
-	if !ok || released == declared {
-		return cutRelease{}, false
-	}
-	tag := releaseTag(template, released)
-	if !tagged(tag, "HEAD^") {
-		return cutRelease{}, false
-	}
-	return cutRelease{released, tag, true}, true
-}
-
-// releasePushed is why cut is out of this checkout's hands, or "" when it can be taken back.
-func releasePushed(git gitRunner, cut cutRelease) string {
+// releasePushed is why the release of rec is out of this checkout's hands, or "" when it can be
+// taken back.
+func releasePushed(git gitRunner, rec *releaseRecord) string {
 	remotes, ok := git.output("remote")
 	if !ok {
 		return "git remote failed here"
 	}
 	for _, r := range strings.Fields(remotes) {
-		found, ok := git.output("ls-remote", "--tags", r, "refs/tags/"+cut.tag)
+		found, ok := git.output("ls-remote", "--tags", r, "refs/tags/"+rec.Tag)
 		if !ok {
-			return "could not ask " + r + " for tag " + cut.tag + "; try again online"
+			return "could not ask " + r + " for tag " + rec.Tag + "; try again online"
 		}
 		if found != "" {
-			return "tag " + cut.tag + " is on " + r + "; a pushed release stays"
+			return "tag " + rec.Tag + " is on " + r + "; a pushed release stays"
 		}
 	}
-	if cut.bumped {
+	if rec.Commit != "" {
 		pushed, ok := git.output("branch", "-r", "--contains", "HEAD")
 		if !ok {
 			return "git branch failed here"
@@ -661,43 +515,4 @@ func releasePushed(git gitRunner, cut cutRelease) string {
 		}
 	}
 	return ""
-}
-
-func (c *client) releaseUndo(ctx context.Context, inv *args.Invocation, git gitRunner, dir, declared string, settings releaseSettings, dryRun bool,
-	fail func(int, string) int, emit func(releasePlan, string) int) int {
-	dirty, ok := git.output("status", "--porcelain", "--untracked-files=normal")
-	switch {
-	case !ok:
-		return fail(tui.ExitConfig, "not inside a git work tree")
-	case dirty != "":
-		return fail(tui.ExitConfig, "the working tree has uncommitted changes; commit or stash them first:\n"+dirty)
-	}
-	cut, ok := cutAtHead(git, settings.Tag, declared)
-	if !ok {
-		return fail(tui.ExitConfig, "no release tag on HEAD or on the version commit before it")
-	}
-	if why := releasePushed(git, cut); why != "" {
-		return fail(tui.ExitConfig, why)
-	}
-	plan := releasePlan{Version: cut.version, Tag: cut.tag, Git: true, DryRun: dryRun, Undone: !dryRun, Publish: "none"}
-	if dryRun {
-		drop := ""
-		if cut.bumped {
-			drop = ", drop the version commit"
-		}
-		return emit(plan, "Would delete tag "+cut.tag+drop+" and uninstall "+cut.version)
-	}
-	if cut.bumped {
-		if err := git.run("reset", "-q", "--keep", "HEAD^"); err != nil {
-			return fail(tui.ExitConfig, "could not drop the version commit: "+err.Error())
-		}
-	}
-	// jk.toml declares the released version again: the packs take its artifacts back out.
-	if code := c.runJobAt(ctx, inv, "uninstall", "Uninstall", dir, &protocol.BuildRequest{Cut: true}); code != tui.ExitOK {
-		return fail(code, "dropped the version commit but could not uninstall "+cut.version+"; tag "+cut.tag+" is kept, run `jk release --undo` again")
-	}
-	if err := git.run("tag", "-d", cut.tag); err != nil {
-		return fail(tui.ExitConfig, "could not delete tag "+cut.tag+": "+err.Error())
-	}
-	return emit(plan, "Took back "+cut.version+": tag "+cut.tag+" deleted, jk.toml at "+cut.version+", its installed artifacts uninstalled")
 }
