@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -183,35 +182,15 @@ func setupIn(t *testing.T, pool chan struct{}) *fx {
 	}
 	home := findJDK()
 	if home == "" {
-		t.Skip("no JDK 25 or later (JAVA_HOME or ~/.jdks)")
+		t.Skip("no JDK 25 or later, a compiler with it (JAVA_HOME or ~/.jdks)")
 	}
 	return &fx{d: d, home: home, stores: javatest.SeedLocal(t, t.TempDir(), nil)}
 }
 
-var releaseVersion = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
-
-func jdkMajor(home string) int {
-	b, err := os.ReadFile(filepath.Join(home, "release"))
-	if err != nil {
-		return 0
-	}
-	m := releaseVersion.FindSubmatch(b)
-	if m == nil {
-		return 0
-	}
-	n, _ := strconv.Atoi(string(m[1]))
-	return n
-}
-
+// findJDK is a JDK 25+ to run the host on: JAVA_HOME's, else one under ~/.jdks. A runtime without a
+// compiler is none (javatest.JDKMajor).
 func findJDK() string {
-	exe := "java"
-	if runtime.GOOS == "windows" {
-		exe = "java.exe"
-	}
-	ok := func(h string) bool {
-		_, err := os.Stat(filepath.Join(h, "bin", exe))
-		return err == nil && jdkMajor(h) >= 25
-	}
+	ok := func(h string) bool { return javatest.JDKMajor(h) >= 25 }
 	if h := os.Getenv("JAVA_HOME"); h != "" && ok(h) {
 		return resolved(h)
 	}

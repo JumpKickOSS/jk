@@ -55,7 +55,7 @@ func newOldJk(t *testing.T, src string) *oldJk {
 	}
 	jdks, _ := filepath.Glob(filepath.Join(u, ".jdks", "temurin-*"))
 	for _, j := range jdks {
-		if fi, err := os.Lstat(j); err != nil || !fi.IsDir() {
+		if fi, err := os.Lstat(j); err != nil || !fi.IsDir() || javatest.JDKMajor(j) == 0 {
 			continue
 		}
 		cp(j, filepath.Join(base, "jdks", filepath.Base(j)))

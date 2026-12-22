@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/packs/java/javatest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -349,7 +350,7 @@ func jdkUnder(prefix string, major int) string {
 	}
 	cands, _ := filepath.Glob(filepath.Join(u, ".jdks", prefix+"*"))
 	for _, h := range cands {
-		if jdkMajor(h) == major {
+		if javatest.JDKMajor(h) == major {
 			if r, err := filepath.EvalSymlinks(h); err == nil {
 				return r
 			}
@@ -372,7 +373,7 @@ func TestTestsRunOnTheJDKTheirKeyNames(t *testing.T) {
 		want         func(bound string) string
 	}{
 		{"an older JDK runs its own level's tests", "temurin-", 17, func(bound string) string { return bound }},
-		{"another install of the pack's level", "graalvm-", jdkMajor(home), func(bound string) string { return bound }},
+		{"another install of the pack's level", "graalvm-", javatest.JDKMajor(home), func(bound string) string { return bound }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

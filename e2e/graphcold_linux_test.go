@@ -34,7 +34,7 @@ func TestBenchGraphCold(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.vars = append(e.vars, "JK_PACKS="+filepath.Join(root, "packs"), "JK_PACK_JAVA_OFFLINE=1")
-	if h := os.Getenv("JAVA_HOME"); h != "" {
+	if h := jdkHome(); h != "" {
 		e.vars = append(e.vars, "JAVA_HOME="+h)
 	}
 	defer stopAndWait(t, e)

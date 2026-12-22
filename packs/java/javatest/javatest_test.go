@@ -439,3 +439,43 @@ func write(t *testing.T, p, text string) {
 		t.Fatal(err)
 	}
 }
+
+// A home counts as a JDK by its release file and a compiler: a runtime that names its version as a
+// JDK does is none.
+func TestJDKMajorWantsACompiler(t *testing.T) {
+	exe := ""
+	if runtime.GOOS == "windows" {
+		exe = ".exe"
+	}
+	for _, c := range []struct {
+		name    string
+		release string
+		tools   []string
+		want    int
+	}{
+		{"a JDK", "IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"25.0.1\"\n", []string{"java", "javac"}, 25},
+		{"a runtime", "JAVA_VERSION=\"25.0.1\"\n", []string{"java"}, 0},
+		{"no release file", "", []string{"java", "javac"}, 0},
+		{"no version", "IMPLEMENTOR=\"x\"\n", []string{"java", "javac"}, 0},
+	} {
+		home := t.TempDir()
+		if err := os.Mkdir(filepath.Join(home, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{}
+		if c.release != "" {
+			files["release"] = c.release
+		}
+		for _, tool := range c.tools {
+			files["bin/"+tool+exe] = ""
+		}
+		for f, text := range files {
+			if err := os.WriteFile(filepath.Join(home, filepath.FromSlash(f)), []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := JDKMajor(home); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}

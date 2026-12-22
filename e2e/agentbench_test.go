@@ -141,7 +141,7 @@ func oldArm(t *testing.T) benchArm {
 	}
 	jdks, _ := filepath.Glob(filepath.Join(u, ".jdks", "temurin-25*"))
 	for _, j := range jdks {
-		if fi, err := os.Lstat(j); err == nil && fi.IsDir() {
+		if fi, err := os.Lstat(j); err == nil && fi.IsDir() && javatest.JDKMajor(j) > 0 {
 			cp(j, filepath.Join(base, "jdks", filepath.Base(j)))
 		}
 	}

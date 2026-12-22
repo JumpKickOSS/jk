@@ -1083,11 +1083,7 @@ func jdkRelease(n int) string {
 	slices.Sort(hs)
 	slices.Reverse(hs)
 	for _, h := range hs {
-		b, err := os.ReadFile(filepath.Join(h, "release"))
-		if err != nil {
-			continue
-		}
-		if m := releaseMajor.FindSubmatch(b); m != nil && string(m[1]) == strconv.Itoa(n) {
+		if javatest.JDKMajor(h) == n {
 			return h
 		}
 	}

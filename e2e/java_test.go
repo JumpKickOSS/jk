@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -58,7 +57,7 @@ func javaPacks(t *testing.T) string {
 		t.Logf("Java pack: %s", strings.ReplaceAll(src, "\n", "; "))
 	}
 	if jdkHome() == "" {
-		t.Skip("no JDK 25 or later (JAVA_HOME or ~/.jdks)")
+		t.Skip("no JDK 25 or later, a compiler with it (JAVA_HOME or ~/.jdks)")
 	}
 	return packs
 }
@@ -70,9 +69,9 @@ func javaEnvWith(t *testing.T, seed func(dir string) javatest.Stores) *env {
 	parallel(t, jvmSlots) // before newEnv: this test holds a JVM slot, not a general one
 	e := newEnv(t)
 	e.vars = append(e.vars, "JK_PACKS="+packs)
-	if h := os.Getenv("JAVA_HOME"); h != "" {
-		e.vars = append(e.vars, "JAVA_HOME="+h)
-	}
+	// The JDK the test found, whether the caller's environment names it or not: jkd's user home is
+	// the test's, with no ~/.jdks, and a JAVA_HOME without a compiler is not the one found.
+	e.vars = append(e.vars, "JAVA_HOME="+jdkHome())
 	// A private jk store and Maven repository holding copies of the fixtures' packages: the
 	// owner's are never handed to a child process (the harness checks every child's environment).
 	stores := seed(t.TempDir())
@@ -92,23 +91,10 @@ func dirExists(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-var releaseMajor = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
-
-// jdkHome is a JDK 25+ the pack host can run on, as jkd's discovery would find one.
+// jdkHome is a JDK 25+ the pack host can run on: JAVA_HOME's, else one under ~/.jdks. A runtime
+// without a compiler is none (javatest.JDKMajor).
 func jdkHome() string {
-	ok := func(h string) bool {
-		b, err := os.ReadFile(filepath.Join(h, "release"))
-		if err != nil {
-			return false
-		}
-		m := releaseMajor.FindSubmatch(b)
-		n := 0
-		if m != nil {
-			n, _ = strconv.Atoi(string(m[1]))
-		}
-		_, err = os.Stat(filepath.Join(h, "bin", exe("java")))
-		return err == nil && n >= 25
-	}
+	ok := func(h string) bool { return javatest.JDKMajor(h) >= 25 }
 	if h := os.Getenv("JAVA_HOME"); h != "" && ok(h) {
 		return h
 	}

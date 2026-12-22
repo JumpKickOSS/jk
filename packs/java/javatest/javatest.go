@@ -17,8 +17,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -723,4 +725,31 @@ func SeedPackages(t testing.TB, s Stores, pkgs []string) (missing []string) {
 	}
 	seedPOMChains(real, s)
 	return missing
+}
+
+var javaVersion = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
+
+// JDKMajor is the feature release of the JDK at home, by its release file; 0 when home is none: no
+// such file, or no javac beside its java (a system's runtime under /usr/lib/jvm names its version
+// as a JDK does, and every compile on it fails).
+func JDKMajor(home string) int {
+	b, err := os.ReadFile(filepath.Join(home, "release"))
+	if err != nil {
+		return 0
+	}
+	exe := ""
+	if runtime.GOOS == "windows" {
+		exe = ".exe"
+	}
+	for _, tool := range []string{"java", "javac"} {
+		if _, err := os.Stat(filepath.Join(home, "bin", tool+exe)); err != nil {
+			return 0
+		}
+	}
+	m := javaVersion.FindSubmatch(b)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(string(m[1]))
+	return n
 }

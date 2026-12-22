@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/packs/java/javatest"
 )
 
 // JK-P2FBR: `jk test -S <class>` and `--case` find a test under [java.test] extra-src (guava-tests'
@@ -69,7 +71,7 @@ func TestJavaTestJdkNeverOlder(t *testing.T) {
 	majors := map[int]bool{}
 	hs, _ := filepath.Glob(filepath.Join(e.user, ".jdks", "*"))
 	for _, h := range hs {
-		majors[jdkMajorOf(h)] = true
+		majors[javatest.JDKMajor(h)] = true
 	}
 	if !majors[17] || majors[24] {
 		t.Skip("wants a JDK 17 and no JDK 24 under ~/.jdks")
@@ -122,20 +124,6 @@ class JdkSeenTest {
 	}
 }
 
-// jdkMajorOf is the feature release a JDK home's release file names; 0 when unreadable.
-func jdkMajorOf(home string) int {
-	b, err := os.ReadFile(filepath.Join(home, "release"))
-	if err != nil {
-		return 0
-	}
-	m := releaseMajor.FindSubmatch(b)
-	if m == nil {
-		return 0
-	}
-	n, _ := strconv.Atoi(string(m[1]))
-	return n
-}
-
 // sbLinkJDKs gives the Go jk's private user home the machine's JDKs in its ~/.jdks, linked: the
 // ones in ~/.jdks, which the Java-only jk finds there whatever HOME says (its JVM's user.home is
 // the account's), and the reference tools' ($JK_E2E_JDKS). A JDK either jk would download is
@@ -156,7 +144,7 @@ func sbLinkJDKs(t *testing.T, user string) {
 		}
 		hs, _ := filepath.Glob(filepath.Join(d, "*"))
 		for _, h := range hs {
-			if _, err := os.Stat(filepath.Join(h, "release")); err != nil {
+			if javatest.JDKMajor(h) == 0 {
 				continue
 			}
 			link := filepath.Join(to, filepath.Base(h))
