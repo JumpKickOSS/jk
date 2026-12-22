@@ -7,6 +7,13 @@
       "description": "project/export (client → jkd with dir; jkd → pack with members and the pack's lock section).",
       "type": "object",
       "properties": {
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
+        },
         "root": {
           "type": "string",
           "minLength": 1,

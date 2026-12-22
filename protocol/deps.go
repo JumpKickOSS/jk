@@ -33,6 +33,8 @@ type DepsParams struct {
 	// Offline: deps/outdated answers from what is on this machine.
 	Offline bool   `json:"offline,omitempty"`
 	Token   string `json:"token,omitempty"`
+	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // DepsResult is each member's answer.
@@ -106,6 +108,8 @@ type DepsEditParams struct {
 	// Offline: a version the pack must look up (an Add without one) comes from this machine.
 	Offline bool   `json:"offline,omitempty"`
 	Token   string `json:"token,omitempty"`
+	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // DepChange is one dependency to declare.

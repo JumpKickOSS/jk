@@ -81,8 +81,8 @@ job resolves in lock mode again, from the lock as committed, says the same and t
 the cache; a version a manifest leaves open is so chosen anew each time, which is what the warning
 is for. The Go and node packs lock nothing (their pins are in `go.sum` and the package manager's
 lock), so a moved pin of theirs is no warning, and a missing lock that would hold the form alone is
-the info fact it was. `jk sync` and the IDE model name the client's CI variable in their params
-(`ci`), as no job's environment comes with them. `jk toolchain pin` is a command whose purpose is the write.
+the info fact it was. `jk sync` and the IDE model judge the CI by the asker's
+environment, which their params carry (`env`). `jk toolchain pin` is a command whose purpose is the write.
 
 **Shipping needs a committed lock.** On a CI a job that ships (`jk publish`, its dry run too, and `jk
 image` when it pushes: `shipping`) or whose build is a release (the release tag's clean checkout, `jk

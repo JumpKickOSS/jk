@@ -38,7 +38,8 @@ type synced struct {
 // while the manifests are unchanged, else solved and written), lays every package file of the
 // resolution down under its own name, as a build would for its actions, and, with bind, binds
 // the members' toolchains. A plan error is diagnostics, not an error.
-func (p *Pipeline) sync(ctx context.Context, dir, ci string, offline, bind bool) (*synced, error) {
+func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, offline, bind bool) (*synced, error) {
+	ctx = pack.WithJobEnv(ctx, env)
 	e, _, err := p.workspace(dir)
 	if err != nil {
 		return nil, err
@@ -56,11 +57,9 @@ func (p *Pipeline) sync(ctx context.Context, dir, ci string, offline, bind bool)
 	if len(members) == 0 {
 		return out, nil
 	}
-	b := &binder{p: p, offline: offline, requests: requests, on: func(string) {}}
+	b := &binder{p: p, offline: offline, requests: requests, on: func(string) {}, jobEnv: env}
 	ls, locks, modes := readLockState(p.cfg.Home, w, false, "")
-	if ls.ci = ci; ci == "" {
-		ls.ci = p.ciName(nil)
-	}
+	ls.ci = p.ciName(env)
 	if err := ls.refusal(p.cfg.Version); err != nil {
 		return nil, err
 	}
@@ -275,14 +274,14 @@ func sortedPacks[V any](m map[string]V) []string {
 // dropped).
 func (p *Pipeline) Sync(ctx context.Context, in protocol.SyncParams) (protocol.SyncResult, error) {
 	if in.Sources {
-		r, err := p.IdeModel(ctx, protocol.IdeModelParams{Dir: in.Dir, CI: in.CI, Sources: true, Offline: in.Offline})
+		r, err := p.IdeModel(ctx, protocol.IdeModelParams{Dir: in.Dir, Env: in.Env, Sources: true, Offline: in.Offline})
 		out := protocol.SyncResult{Diagnostics: r.Diagnostics}
 		if r.Sync != nil {
 			out.Counts = *r.Sync
 		}
 		return out, err
 	}
-	s, err := p.sync(ctx, in.Dir, in.CI, in.Offline, false)
+	s, err := p.sync(ctx, in.Dir, in.Env, in.Offline, false)
 	if err != nil {
 		return protocol.SyncResult{}, err
 	}
@@ -299,7 +298,8 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 	if in.Dir == "" {
 		return out, errors.New("ide/model: no directory")
 	}
-	s, err := p.sync(ctx, in.Dir, in.CI, in.Offline, true)
+	ctx = pack.WithJobEnv(ctx, in.Env)
+	s, err := p.sync(ctx, in.Dir, in.Env, in.Offline, true)
 	if err != nil {
 		return out, err
 	}
@@ -333,7 +333,7 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 		}
 		served = append(served, pk)
 		params := in
-		params.Dir, params.CI = "", ""
+		params.Dir, params.Env = "", nil
 		params.Root, params.Members, params.Files = s.w.Root, byPack[pk], s.files
 		if s.w.Manifest != nil {
 			params.Name = s.w.Manifest.Name

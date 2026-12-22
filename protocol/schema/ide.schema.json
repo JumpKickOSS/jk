@@ -11,9 +11,12 @@
           "type": "string",
           "description": "Where the client stands (client → jkd)."
         },
-        "ci": {
-          "type": "string",
-          "description": "The variable that says the client runs on a CI, absent for none: the sync then writes no lock (client → jkd)."
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts and for whether it is a CI, where no lock is written. No pack is sent it."
         },
         "write": {
           "type": "array",
@@ -140,9 +143,12 @@
         "dir": {
           "type": "string"
         },
-        "ci": {
-          "type": "string",
-          "description": "The variable that says the client runs on a CI, absent for none: no lock is written."
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts and for whether it is a CI, where no lock is written. No pack is sent it."
         },
         "sources": {
           "type": "boolean"

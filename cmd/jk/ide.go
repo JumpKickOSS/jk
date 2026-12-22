@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"jumpkick.build/jk/internal/bsp"
-	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/tui"
@@ -57,7 +56,7 @@ func (c *client) cmdIde(ctx context.Context, inv *args.Invocation, forced []stri
 	if err != nil {
 		return c.fail(con, title, err.Error())
 	}
-	req := protocol.IdeModelParams{Dir: dir, CI: ci.Name(c.getenv), Sources: !inv.IsSet("no-sources"), Offline: c.boolSetting(inv, "offline")}
+	req := protocol.IdeModelParams{Dir: dir, Env: envMap(c.environ()), Sources: !inv.IsSet("no-sources"), Offline: c.boolSetting(inv, "offline")}
 	if v, ok := inv.Value("ide-config-dir"); ok && v != "" {
 		req.ConfigDir = absPath(c, inv, v)
 	}
@@ -146,7 +145,7 @@ func (c *client) cmdSync(ctx context.Context, inv *args.Invocation) int {
 	}
 	defer conn.Close()
 	var r protocol.SyncResult
-	if err := conn.Call(ctx, "deps/sync", protocol.SyncParams{Dir: dir, CI: ci.Name(c.getenv), Sources: inv.IsSet("sources"), Offline: c.boolSetting(inv, "offline")}, &r); err != nil {
+	if err := conn.Call(ctx, "deps/sync", protocol.SyncParams{Dir: dir, Env: envMap(c.environ()), Sources: inv.IsSet("sources"), Offline: c.boolSetting(inv, "offline")}, &r); err != nil {
 		return c.fail(con, title, projectError(err))
 	}
 	if d.Machine {

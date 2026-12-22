@@ -3,6 +3,7 @@ package front
 import (
 	"context"
 
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -39,7 +40,7 @@ type mcpLifecycle struct {
 }
 
 func (m mcpLifecycle) Templates(ctx context.Context, dir, lang string) ([]tools.TemplateRow, error) {
-	r, err := m.p.ProjectTemplates(ctx, protocol.TemplatesParams{Dir: dir, Lang: lang})
+	r, err := m.p.ProjectTemplates(ctx, protocol.TemplatesParams{Env: mcp.EnvOf(ctx), Dir: dir, Lang: lang})
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func (m mcpLifecycle) Templates(ctx context.Context, dir, lang string) ([]tools.
 }
 
 func (m mcpLifecycle) New(ctx context.Context, n tools.NewProject) (tools.NewAnswer, error) {
-	r, err := m.p.ProjectNew(ctx, protocol.NewProjectParams{Dir: n.Dir, Target: n.Target, Name: n.Name, Template: n.Template,
+	r, err := m.p.ProjectNew(ctx, protocol.NewProjectParams{Env: mcp.EnvOf(ctx), Dir: n.Dir, Target: n.Target, Name: n.Name, Template: n.Template,
 		Lang: n.Lang, Layout: n.Layout, Params: n.Params, NoMember: n.NoMember, DryRun: n.Preview})
 	if err != nil {
 		return tools.NewAnswer{}, err
@@ -71,7 +72,7 @@ func (m mcpLifecycle) New(ctx context.Context, n tools.NewProject) (tools.NewAns
 }
 
 func (m mcpLifecycle) Import(ctx context.Context, i tools.ImportBuild) (tools.ImportAnswer, error) {
-	r, err := m.p.ProjectImport(ctx, protocol.ImportParams{Dir: i.Dir, Source: i.Source, Profiles: i.Profiles, Overwrite: i.Overwrite, DryRun: i.Preview})
+	r, err := m.p.ProjectImport(ctx, protocol.ImportParams{Env: mcp.EnvOf(ctx), Dir: i.Dir, Source: i.Source, Profiles: i.Profiles, Overwrite: i.Overwrite, DryRun: i.Preview})
 	if err != nil {
 		return tools.ImportAnswer{}, err
 	}

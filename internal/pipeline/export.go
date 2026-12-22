@@ -20,6 +20,7 @@ import (
 // answer. A file outside the workspace is refused; a file that is there without Overwrite refuses
 // the whole export before anything is written (protocol.ExportExistsCode); a dry run writes nothing.
 func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) (protocol.ExportResult, error) {
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	out := protocol.ExportResult{Format: strings.TrimSpace(in.Format)}
 	if out.Format == "" {
 		return out, errors.New("project/export: name a format")

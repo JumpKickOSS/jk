@@ -2,12 +2,14 @@ package front
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -83,6 +85,76 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 	all, _ := d.Tree(ctx, "/w", nil, true)
 	if strings.Join(direct, "|") != "app:|  maven:g:x 1 [main]" || strings.Join(all, "|") != "app:|  maven:g:x 1 [main]|    maven:g:y 2" {
 		t.Errorf("tree %q / %q", direct, all)
+	}
+}
+
+// envPipeline records the environment every request that is no job is sent with.
+type envPipeline struct {
+	lifecyclePipeline
+	got map[string]map[string]string
+}
+
+func (p envPipeline) Deps(_ context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
+	p.got[method] = in.Env
+	return protocol.DepsResult{}, nil
+}
+
+func (p envPipeline) DepsEdit(_ context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
+	p.got["deps/edit"] = in.Env
+	return protocol.DepsEditResult{}, nil
+}
+
+func (p envPipeline) IdeModel(_ context.Context, in protocol.IdeModelParams) (protocol.IdeModelResult, error) {
+	p.got["ide/model"] = in.Env
+	return protocol.IdeModelResult{}, errors.New("no model")
+}
+
+func (p envPipeline) ProjectExport(_ context.Context, in protocol.ExportParams) (protocol.ExportResult, error) {
+	p.got["project/export"] = in.Env
+	return protocol.ExportResult{}, nil
+}
+
+func (p envPipeline) ProjectTemplates(_ context.Context, in protocol.TemplatesParams) (protocol.TemplatesResult, error) {
+	p.got["project/templates"] = in.Env
+	return protocol.TemplatesResult{}, nil
+}
+
+func (p envPipeline) ProjectNew(_ context.Context, in protocol.NewProjectParams) (protocol.NewProjectResult, error) {
+	p.got["project/new"] = in.Env
+	return protocol.NewProjectResult{}, errors.New("not made")
+}
+
+func (p envPipeline) ProjectImport(_ context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
+	p.got["project/import"] = in.Env
+	return protocol.ImportResult{}, nil
+}
+
+func (p envPipeline) Serves(string) bool { return true }
+
+// An MCP call's deps, ide, new, import and export carry the environment its client sent, as the
+// command line's do; what is asked over HTTP carries none, whatever its params say.
+func TestRequestsCarryTheCallsEnvironment(t *testing.T) {
+	want := map[string]string{"CI": "true", "JK_RELEASES_URL": "http://mirror.test"}
+	ctx := mcp.WithEnv(context.Background(), want)
+	p := envPipeline{got: map[string]map[string]string{}}
+	d, l := mcpDeps{p}, mcpLifecycle{p: p}
+	_, _ = d.Tree(ctx, "/w", nil, false)
+	_, _ = d.Why(ctx, "/w", "x")
+	_, _ = d.Outdated(ctx, "/w", false)
+	_, _ = d.Edit(ctx, tools.DepsEdit{Dir: "/w", Action: "remove", Packages: []string{"x"}})
+	_, _ = mcpIde{p: p}.Ide(ctx, tools.IdeRequest{Dir: "/w"})
+	_, _ = l.Export(ctx, tools.ExportAsk{Dir: "/w"})
+	_, _ = l.Templates(ctx, "/w", "")
+	_, _ = l.New(ctx, tools.NewProject{Dir: "/w"})
+	_, _ = l.Import(ctx, tools.ImportBuild{Dir: "/w"})
+	for _, m := range []string{"deps/tree", "deps/why", "deps/outdated", "deps/edit", "ide/model", "project/export", "project/templates", "project/new", "project/import"} {
+		if !maps.Equal(p.got[m], want) {
+			t.Errorf("%s was sent %v, want the call's environment", m, p.got[m])
+		}
+	}
+	_, _ = httpIdeModels{p}.IdeModel(context.Background(), json.RawMessage(`{"dir":"/w","env":{"PATH":"/x"}}`))
+	if p.got["ide/model"] != nil {
+		t.Errorf("ide/model over HTTP was sent %v", p.got["ide/model"])
 	}
 }
 

@@ -37,6 +37,8 @@ type ExportParams struct {
 	Members []string `json:"members,omitempty"`
 	// Lock is the pack's lock section (jkd → pack), as deps/resolve gets it.
 	Lock json.RawMessage `json:"lock,omitempty"`
+	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // ExportResult is what an export wrote (or, dry, would write).

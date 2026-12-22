@@ -51,7 +51,7 @@ func (c *client) cmdExport(ctx context.Context, inv *args.Invocation) int {
 	dry := inv.IsSet("dry-run")
 	var r protocol.ExportResult
 	d, con, code, ok := c.codeCall(ctx, inv, title, "project/export", func(dir string) any {
-		return protocol.ExportParams{Dir: dir, Format: format, Options: opts, Overwrite: inv.IsSet("overwrite"), DryRun: dry, Offline: inv.IsSet("offline")}
+		return protocol.ExportParams{Dir: dir, Env: envMap(c.environ()), Format: format, Options: opts, Overwrite: inv.IsSet("overwrite"), DryRun: dry, Offline: inv.IsSet("offline")}
 	}, &r)
 	defer con.Close()
 	if !ok {

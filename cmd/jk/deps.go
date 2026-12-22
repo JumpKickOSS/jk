@@ -82,7 +82,7 @@ func (c *client) depsProblems(con *tui.Console, inv *args.Invocation, ds []proto
 func (c *client) cmdDepsTree(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.DepsResult
 	d, con, code, ok := c.depsCall(ctx, inv, "Dependencies", "deps/tree", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline"),
+		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline"),
 			Features: inv.Values("features"), NoDefaultFeatures: inv.IsSet("no-default-features")}
 	}, &r)
 	defer con.Close()
@@ -137,7 +137,7 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.DepsResult
 	query := inv.Positionals()[0]
 	d, con, code, ok := c.depsCall(ctx, inv, "Why", "deps/why", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Package: query, Offline: c.boolSetting(inv, "offline"),
+		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Package: query, Offline: c.boolSetting(inv, "offline"),
 			Features: inv.Values("features"), NoDefaultFeatures: inv.IsSet("no-default-features")}
 	}, &r)
 	defer con.Close()
@@ -171,7 +171,7 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 func (c *client) outdated(ctx context.Context, inv *args.Invocation, title string) (protocol.DepsResult, output.Decision, *tui.Console, int, bool) {
 	var r protocol.DepsResult
 	d, con, code, ok := c.depsCall(ctx, inv, title, "deps/outdated", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline")}
+		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline")}
 	}, &r)
 	return r, d, con, code, ok
 }
@@ -218,7 +218,7 @@ func (c *client) cmdDepsOutdated(ctx context.Context, inv *args.Invocation) int 
 func (c *client) edit(ctx context.Context, inv *args.Invocation, title string, params protocol.DepsEditParams) int {
 	var r protocol.DepsEditResult
 	d, con, code, ok := c.depsCall(ctx, inv, title, "deps/edit", func(dir string) any {
-		params.Dir = dir
+		params.Dir, params.Env = dir, envMap(c.environ())
 		return params
 	}, &r)
 	if !ok {
@@ -308,7 +308,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 			continue
 		}
 		var er protocol.DepsEditResult
-		_, econ, ecode, eok := c.depsCall(ctx, inv, "Update", "deps/edit", func(dir string) any { p.Dir = dir; return p }, &er)
+		_, econ, ecode, eok := c.depsCall(ctx, inv, "Update", "deps/edit", func(dir string) any { p.Dir, p.Env = dir, envMap(c.environ()); return p }, &er)
 		if !eok {
 			econ.Close()
 			return ecode

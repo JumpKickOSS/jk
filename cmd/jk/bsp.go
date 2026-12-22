@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/bsp"
-	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
@@ -52,7 +51,7 @@ func (c *client) cmdBsp(ctx context.Context, inv *args.Invocation) int {
 		}
 		defer conn.Close()
 		var r protocol.IdeModelResult
-		if err := conn.Call(ctx, "ide/model", protocol.IdeModelParams{Dir: dir, CI: ci.Name(c.getenv), Bsp: true}, &r); err != nil {
+		if err := conn.Call(ctx, "ide/model", protocol.IdeModelParams{Dir: dir, Env: envMap(c.environ()), Bsp: true}, &r); err != nil {
 			return c.fail(con, "BSP", projectError(err))
 		}
 		root := ideRoot(r.Models)
@@ -152,7 +151,7 @@ func (b *bspBackend) Answers(ctx context.Context) (bsp.Answers, error) {
 		return out, err
 	}
 	var r protocol.IdeModelResult
-	if err := conn.Call(ctx, "ide/model", protocol.IdeModelParams{Dir: b.dir, CI: ci.Name(b.c.getenv), Bsp: true, Sources: true}, &r); err != nil {
+	if err := conn.Call(ctx, "ide/model", protocol.IdeModelParams{Dir: b.dir, Env: envMap(b.c.environ()), Bsp: true, Sources: true}, &r); err != nil {
 		return out, errors.New(projectError(err))
 	}
 	for _, d := range r.Diagnostics {

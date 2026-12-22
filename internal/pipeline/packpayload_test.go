@@ -81,9 +81,10 @@ func TestPackPayloadSite(t *testing.T) {
 	}
 }
 
-// A project/* request that starts a pack's host first fetches the pack, from the release site its
-// environment names (jk new is most people's first use of a pack), as a job does.
-func TestProjectRequestsFetchFromTheAskersSite(t *testing.T) {
+// A request that is no job (project/*, deps/*, ide/model) and starts a pack's host first fetches the
+// pack, from the release site its environment names (jk new, or jk sync in a fresh checkout, is most
+// people's first use of a pack), as a job does.
+func TestRequestsFetchFromTheAskersSite(t *testing.T) {
 	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
@@ -94,11 +95,13 @@ func TestProjectRequestsFetchFromTheAskersSite(t *testing.T) {
 	writeFiles(t, filepath.Join(packs, "demo"), map[string]string{
 		"pack.json": `{"pack":"demo","describe":"describe.json","host":{"argv":["x"],"memory":{"defaultBytes":1048576}}}`,
 		"describe.json": `{"contract":"` + protocol.ContractVersion + `","pack":"demo","version":"1.2.3","depth":"own","resolution":"none",` +
-			`"methods":["project/new","project/templates","project/lint","project/import"],"nativeFiles":[{"pattern":"other.build","role":"import"}]}`,
+			`"methods":["project/new","project/templates","project/lint","project/import","project/export","deps/tree","deps/why","deps/outdated","deps/edit","ide/model"],"nativeFiles":[{"pattern":"other.build","role":"import"}]}`,
 		release.PayloadFile: `{"pack":"demo","version":"1.2.3","archive":"jk-pack-demo-1.2.3.tar.gz","sha256":"` + strings.Repeat("a", 64) + `","size":1}`,
 	})
 	home, dir := t.TempDir(), t.TempDir()
 	writeFiles(t, dir, map[string]string{"other.build": "x\n"})
+	ws := t.TempDir()
+	writeFiles(t, ws, map[string]string{"jk.toml": "name = \"app\"\npack = \"demo\"\n"})
 	writeFiles(t, home, map[string]string{"config.toml": "[release]\nsite = \"http://127.0.0.1:9\"\n"})
 	p, err := New(Config{Home: home, HelperDir: t.TempDir(), Packs: []string{packs}})
 	if err != nil {
@@ -124,6 +127,34 @@ func TestProjectRequestsFetchFromTheAskersSite(t *testing.T) {
 		}},
 		{"project/import", func(ctx context.Context) error {
 			_, err := p.ProjectImport(ctx, protocol.ImportParams{Dir: dir, Env: env})
+			return err
+		}},
+		{"project/export", func(ctx context.Context) error {
+			_, err := p.ProjectExport(ctx, protocol.ExportParams{Dir: ws, Format: "x", Env: env})
+			return err
+		}},
+		{"deps/tree", func(ctx context.Context) error {
+			_, err := p.Deps(ctx, "deps/tree", protocol.DepsParams{Dir: ws, Env: env})
+			return err
+		}},
+		{"deps/outdated", func(ctx context.Context) error {
+			_, err := p.Deps(ctx, "deps/outdated", protocol.DepsParams{Dir: ws, Env: env})
+			return err
+		}},
+		{"deps/edit", func(ctx context.Context) error {
+			_, err := p.DepsEdit(ctx, protocol.DepsEditParams{Dir: ws, Remove: []string{"x"}, Env: env})
+			return err
+		}},
+		{"deps/sync", func(ctx context.Context) error {
+			_, err := p.Sync(ctx, protocol.SyncParams{Dir: ws, Env: env})
+			return err
+		}},
+		{"deps/sync with sources", func(ctx context.Context) error {
+			_, err := p.Sync(ctx, protocol.SyncParams{Dir: ws, Sources: true, Env: env})
+			return err
+		}},
+		{"ide/model", func(ctx context.Context) error {
+			_, err := p.IdeModel(ctx, protocol.IdeModelParams{Dir: ws, Env: env})
 			return err
 		}},
 	} {

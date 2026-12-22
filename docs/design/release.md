@@ -147,7 +147,8 @@ build, the e2e suites and a developer's tree never fetch.
   `SHA256SUMS` lists.
 - **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`. The site is the `JK_RELEASES_URL` of the
   command (`jk pack install`'s own, or the environment a client sends with a job, a graph question,
-  `jk new`, `jk template` or `jk import`), else the one the home's jk and its updates come from:
+  `jk new`, `jk template`, `jk import`, `jk export`, `jk sync`, `jk ide`, `jk bsp` or a `jk deps`,
+  `jk why`, `jk outdated`, `jk update`, `jk add` or `jk remove`), else the one the home's jk and its updates come from:
   `[release] site` in `<home>/config.toml`, else `https://jumpkick.build/releases`
   (`release.HomeSite`; the home's keys are not read, so a bad one stops no fetch). jkd's own
   environment is not read for it: that is whatever shell started the daemon, and a project's `.envrc`

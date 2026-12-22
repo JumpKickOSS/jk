@@ -20,6 +20,7 @@ import (
 // nothing is written), then each member's pack is asked about the members it owns, with its lock
 // section. A pack that does not answer the method is said so in a diagnostic.
 func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.DepsResult
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
@@ -120,6 +121,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 // the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
 // mode, unless the request is a dry run. Only a member's own manifest may be written.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.DepsEditResult
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {

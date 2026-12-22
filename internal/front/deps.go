@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -49,7 +50,7 @@ func change(spelled, scope string) protocol.DepChange {
 }
 
 func (m mcpDeps) Edit(ctx context.Context, e tools.DepsEdit) (tools.DepsResult, error) {
-	p := protocol.DepsEditParams{Dir: e.Dir, DryRun: e.Preview}
+	p := protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: e.Dir, DryRun: e.Preview}
 	switch e.Action {
 	case "remove":
 		for _, n := range e.Packages {
@@ -72,7 +73,7 @@ func (m mcpDeps) Edit(ctx context.Context, e tools.DepsEdit) (tools.DepsResult, 
 }
 
 func (m mcpDeps) Why(ctx context.Context, dir, pkg string) (string, error) {
-	r, err := m.p.Deps(ctx, "deps/why", protocol.DepsParams{Dir: dir, Package: pkg})
+	r, err := m.p.Deps(ctx, "deps/why", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: dir, Package: pkg})
 	if err != nil {
 		return "", err
 	}
@@ -95,7 +96,7 @@ func (m mcpDeps) Why(ctx context.Context, dir, pkg string) (string, error) {
 }
 
 func (m mcpDeps) Outdated(ctx context.Context, dir string, all bool) (map[string]any, error) {
-	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Dir: dir})
+	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: dir})
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +129,7 @@ func (m mcpDeps) Outdated(ctx context.Context, dir string, all bool) (map[string
 // manifest (to the newest on its major; with Major, the newest); a range or latest floats on the
 // relock alone.
 func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpdatePlan, error) {
-	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Dir: u.Dir})
+	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: u.Dir})
 	if err != nil {
 		return tools.DepsUpdatePlan{}, err
 	}
@@ -149,7 +150,7 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 		return false
 	}
 	for _, mem := range r.Members {
-		p := protocol.DepsEditParams{Dir: u.Dir, Member: mem.Member, DryRun: u.Preview}
+		p := protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Member: mem.Member, DryRun: u.Preview}
 		for _, d := range mem.Updates {
 			to := d.Compatible
 			if u.Major {
@@ -183,7 +184,7 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 }
 
 func (m mcpDeps) Tree(ctx context.Context, dir string, members []string, transitive bool) ([]string, error) {
-	r, err := m.p.Deps(ctx, "deps/tree", protocol.DepsParams{Dir: dir, Members: members})
+	r, err := m.p.Deps(ctx, "deps/tree", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: dir, Members: members})
 	if err != nil {
 		return nil, err
 	}

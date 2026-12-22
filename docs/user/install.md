@@ -58,8 +58,8 @@ site = "https://mirror.example.com/jk"
 ```
 
 jk's updates and the Java pack's files then come from there and nowhere else. `JK_RELEASES_URL` goes
-over it for the command it is set for (`jk self update`, `jk pack install`, or a build or `jk new`
-that fetches a pack); the background update never reads it. The site is an `http://` or `https://`
+over it for the command it is set for (`jk self update`, `jk pack install`, or a build, `jk new`,
+`jk sync`, `jk ide`, `jk deps` or other command that fetches a pack); the background update never reads it. The site is an `http://` or `https://`
 URL without a login in it: jk prints the URL, so it refuses one.
 
 The mirror needs no key: what it serves must be what JumpKick released, checked against the release's

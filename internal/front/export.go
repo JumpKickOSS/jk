@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -19,7 +20,7 @@ func (m mcpLifecycle) Export(ctx context.Context, e tools.ExportAsk) (tools.Expo
 	if !ok {
 		return tools.ExportAnswer{}, errNoExport
 	}
-	r, err := ep.ProjectExport(ctx, protocol.ExportParams{Dir: e.Dir, Format: e.Format, Options: e.Options, Overwrite: e.Overwrite, DryRun: e.Preview})
+	r, err := ep.ProjectExport(ctx, protocol.ExportParams{Env: mcp.EnvOf(ctx), Dir: e.Dir, Format: e.Format, Options: e.Options, Overwrite: e.Overwrite, DryRun: e.Preview})
 	if err != nil {
 		return tools.ExportAnswer{}, err
 	}
