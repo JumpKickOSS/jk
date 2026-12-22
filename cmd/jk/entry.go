@@ -125,7 +125,8 @@ var entryExempt = []string{"self", "completion", "agent-hook"}
 var entryNeverFails = []string{"completion", "agent-hook"}
 
 // entryRetry is how long after a failed install an entry point runs as itself before it tries
-// again; entryResolveCap bounds how long a command waits for the site to name its latest release;
+// again; entryResolveCap bounds how long a command (not jk mcp) waits for the site to name its latest
+// release;
 // entryMCPCap bounds the whole install under jk mcp, whose client waits for its first answer.
 var (
 	entryRetry      = time.Hour
@@ -367,8 +368,9 @@ func (c *client) installEntry(ctx context.Context, t release.Target, cfg release
 			err = gerr
 		}
 	}()
+	// jk mcp's install has its own limit (entryMCPCap, ctx's deadline), whose end is not recorded.
 	rctx := ctx
-	if !explicit {
+	if _, bounded := ctx.Deadline(); !explicit && !bounded {
 		var cancel context.CancelFunc
 		rctx, cancel = context.WithTimeout(ctx, entryResolveCap)
 		defer cancel()

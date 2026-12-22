@@ -308,9 +308,9 @@ func TestEntryResolveCap(t *testing.T) {
 // Under jk mcp the install takes at most entryMCPCap; past it the relay runs as the entry point,
 // nothing reached stdout, and nothing is recorded: the next start tries again.
 func TestEntryMCPCap(t *testing.T) {
-	was := entryMCPCap
-	entryMCPCap = 100 * time.Millisecond
-	defer func() { entryMCPCap = was }()
+	was, wasResolve := entryMCPCap, entryResolveCap
+	entryMCPCap, entryResolveCap = 100*time.Millisecond, 10*time.Millisecond // a command's limit is not jk mcp's
+	defer func() { entryMCPCap, entryResolveCap = was, wasResolve }()
 	r := newEntryRig(t, nil)
 	r.site.blockAfter = true
 	start := time.Now()

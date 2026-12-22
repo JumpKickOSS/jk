@@ -502,7 +502,8 @@ once share one install. A person sees the download and one notice on stderr ("jk
 `jk mcp` stdout carries nothing of it and the whole install takes at most 20 s (past that the relay
 runs as the entry point, and its next start tries again). A failure is one warning, recorded in
 `versions/last-check`, and the command runs as the entry point; a site that has not named its latest
-release within 10 s is a failure (the download that follows has the client's own limits).
+release within 10 s is a failure (the download that follows has the client's own limits; `jk mcp`
+has its 20 s alone).
 
 It runs as itself, fetching and installing nothing, for `--version`, `--help`, `help`, `version`,
 `completion`, `agent-hook` and `jk self`; on CI and with the off switch (as the background update:
@@ -552,8 +553,8 @@ cause (no record of the attempt can be kept in such a home, so it is not held ba
 `jk self update`, asked for, fails naming the path (exit 1).
 
 Limits: once these pass, only the effective user (or root, or an administrator on Windows) can
-change what runs before it starts. Windows checks no directory above the home and reads no ACL
-beyond the owner. Unix modes are the check; a POSIX ACL granting another user write is not read.
+change what runs before it starts. Windows checks no directory above the home (a junction there is
+followed; the home itself may be none) and reads no ACL beyond the owner. Unix modes are the check; a POSIX ACL granting another user write is not read.
 
 The package manager's upgrade replaces only the entry point: the home keeps its version and
 updates itself; its uninstall leaves the home.

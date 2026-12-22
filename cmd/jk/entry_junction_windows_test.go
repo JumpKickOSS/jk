@@ -48,3 +48,27 @@ func TestFindEntryThroughJunctions(t *testing.T) {
 		t.Errorf("PrepareInstall below a junction: %v", err)
 	}
 }
+
+// What is itself a junction is refused: the home, and the directories jk runs from and writes to.
+func TestEntryRefusesJunctionsOfTheHome(t *testing.T) {
+	for _, name := range []string{"home", "bin", "versions"} {
+		t.Run(name, func(t *testing.T) {
+			l := layEntry(t, true)
+			l.install(t, "1.0.0")
+			at := l.home
+			if name != "home" {
+				at = filepath.Join(l.home, name)
+			}
+			aside := at + "-aside"
+			if err := os.Rename(at, aside); err != nil {
+				t.Fatal(err)
+			}
+			junction(t, at, aside)
+			exe := filepath.Join(filepath.Dir(l.home), "libexec", "bin", "jk.exe")
+			e := findEntry(exe, lookupOf(map[string]string{"JK_HOME": l.home}))
+			if e == nil || e.refused == "" || e.run != "" {
+				t.Errorf("%s a junction: %+v, want a refusal", name, e)
+			}
+		})
+	}
+}

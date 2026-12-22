@@ -64,7 +64,7 @@ func (c *client) serviceHome() string { return transport.Paths(c.jkHome()).Home 
 // run`), its arguments (never idle) and the environment it would pass.
 func (c *client) serviceSpec() (service.Spec, error) {
 	home := c.serviceHome()
-	exe, err := transport.DaemonExe(c.daemonExe)
+	exe, err := transport.ServiceExe(c.daemonExe)
 	if err != nil {
 		return service.Spec{}, err
 	}
