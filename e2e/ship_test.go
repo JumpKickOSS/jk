@@ -468,6 +468,46 @@ public final class Main {
 	}
 }
 
+// TestJavaNativeFindsGraalVM: jk native links with the GraalVM the caller's shell names, by
+// GRAALVM_HOME alone or by PATH alone, whichever shell started jkd; with neither it says what
+// installs one, in verbs jk has. The launcher is a script that writes the binary, so no image is
+// linked.
+func TestJavaNativeFindsGraalVM(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in launcher is a shell script")
+	}
+	e := javaEnv(t)
+	dir := filepath.Join(t.TempDir(), "hello")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"hello\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"hello.Main\"\n\n[java.native]\n")
+	writeFile(t, filepath.Join(dir, "src/main/java/hello/Main.java"), "package hello;\n\npublic final class Main {\n    public static void main(String[] args) {}\n}\n")
+	graal := func(name string) string {
+		home := filepath.Join(t.TempDir(), name)
+		launcher := filepath.Join(home, "bin", "native-image")
+		writeFile(t, launcher, "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\necho linked by "+name+" > \"$2\"\n")
+		if err := os.Chmod(launcher, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return home
+	}
+
+	r := e.run(dir, []string{"GRAALVM_HOME="}, filepath.Join(bin, exe("jk")), "native")
+	if r.code == 0 || !strings.Contains(r.String(), `jk toolchain install jdk "=graalvm-ce-25"`) {
+		t.Errorf("without a GraalVM: want a failure that says how to install one: %s", r)
+	}
+	path := os.Getenv("PATH")
+	for _, c := range []struct{ name, env string }{
+		{"one", "GRAALVM_HOME=" + graal("one")},
+		{"two", "PATH=" + filepath.Join(graal("two"), "bin") + string(os.PathListSeparator) + path},
+	} {
+		if r := e.run(dir, []string{c.env}, filepath.Join(bin, exe("jk")), "native"); r.code != 0 {
+			t.Fatalf("jk native with %s: %s", c.env, r)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "target", "hello")); err != nil || string(b) != "linked by "+c.name+"\n" {
+			t.Errorf("with %s the binary is %q (%v)", c.env, b, err)
+		}
+	}
+}
+
 // TestJavaNativeImage (opt-in: JK_E2E_NATIVE=<a GraalVM home>, minutes and gigabytes): jk build
 // leaves the native image out (even with jk's enabled = "always"), jk native links it with the
 // GraalVM the caller's GRAALVM_HOME names, and it runs.

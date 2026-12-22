@@ -84,7 +84,11 @@ final class Shipping {
         return b.build().jlink() != null || (verb.equals("native") && b.nativeMode() != JkBuild.NativeMode.DISABLED);
     }
 
-    /** The parts of one member's plan the shipping actions read. */
+    /**
+     * The parts of one member's plan the shipping actions read. {@code env} is the caller's
+     * environment; the files a plan looks at in the machine's own places (a GraalVM) go to {@code
+     * reads}, so a kept plan is made again when one moves.
+     */
     record Context(
             Members.Member m,
             JkBuild shipped,
@@ -99,7 +103,9 @@ final class Shipping {
             Set<String> siblingCoordinates,
             Map<String, String> skippedSiblings,
             List<Object> testGates,
-            List<Object> siblingClasspath) {}
+            List<Object> siblingClasspath,
+            Map<String, String> env,
+            Set<String> reads) {}
 
     /**
      * The shipping actions of {@code c.m()} for {@code verb}, after its jar (and fat jar, lib dir)
@@ -455,6 +461,16 @@ final class Shipping {
             throws IOException {
         Members.Member m = c.m();
         JkBuild b = m.build();
+        NativeTool.Found tool;
+        try {
+            tool = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+        } catch (IOException none) {
+            diags.add(J.obj(
+                    "severity", "error",
+                    "code", "java:native",
+                    "message", m.name() + ": " + none.getMessage()));
+            return;
+        }
         JkBuild.NativeConfig nc = b.nativeConfigOpt().orElse(null);
         String exe = layout.nativeBinary().getFileName().toString();
         List<Object> ins = new ArrayList<>();
@@ -494,9 +510,9 @@ final class Shipping {
                         "args",
                         String.join("\u0000", args),
                         "metadata",
-                        reach.digest()),
-                "jobEnv",
-                true,
+                        reach.digest(),
+                        "graal",
+                        tool.identity()),
                 // native-image is a process of its own (2.9 GiB resident linking jk's CLI): jkd
                 // leases it for the execution as cost.childBytes, apart from the worker.
                 "cost",
@@ -506,7 +522,8 @@ final class Shipping {
                         "threads",
                         Math.max(1, Runtime.getRuntime().availableProcessors() / 2)),
                 "run",
-                worker(J.obj("op", "native", "javaHome", c.jdk().home(), "mainClass", main, "args", args))));
+                worker(J.obj(
+                        "op", "native", "launcher", tool.launcher().toString(), "mainClass", main, "args", args))));
     }
 
     /** The install into this machine's Maven repository: never cached, it writes outside the build. */

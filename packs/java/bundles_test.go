@@ -2,8 +2,10 @@ package javapack_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +36,20 @@ args = ["--no-fallback"]
 	b := newBuilder(t, f, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "native", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
+	// The caller's shell names the GraalVM; the member's own JDK has no native-image.
+	graal := t.TempDir()
+	launcher := filepath.Join(graal, "bin", "native-image")
+	if runtime.GOOS == "windows" {
+		launcher += ".cmd"
+	}
+	write(t, launcher, "#!/bin/sh\n")
+	if err := os.Chmod(launcher, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := b.m.Plan(ctx, pack.PlanRequest{
+		Verb: "native", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock,
+		Env: map[string]string{"GRAALVM_HOME": graal, "PATH": ""},
+	})
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -46,6 +61,9 @@ args = ["--no-fallback"]
 	}
 	if spec == "" {
 		t.Fatalf("no java:native action planned")
+	}
+	if name, _ := json.Marshal(launcher); !strings.Contains(spec, string(name)) {
+		t.Errorf("the image is not linked by the caller's GRAALVM_HOME (%s): %s", launcher, spec)
 	}
 	if !strings.Contains(spec, "--no-fallback") {
 		t.Errorf("the image's args lost [native] args: %s", spec)

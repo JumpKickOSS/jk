@@ -257,30 +257,24 @@ final class ShipOps {
 
     /**
      * A native image ({@link NativeImageDriver}): the jar and its runtime jars, linked by the
-     * GraalVM the member runs on, else the caller's {@code GRAALVM_HOME}.
+     * launcher the plan found ({@link NativeTool}).
      */
     private static PackWorkerMain.Outcome nativeImage(PackWorkerMain.Exec x, Map<String, Object> spec)
             throws IOException, InterruptedException {
         Path out = x.output("binary");
-        Path home = Path.of(J.str(spec, "javaHome", System.getProperty("java.home")));
-        Map<String, String> env = x.jobEnv() == null ? ProcessEnv.all() : x.jobEnv();
-        Optional<Path> tool = NativeImageDriver.resolve(home, env::get);
-        if (tool.isEmpty() && env.get("GRAALVM_HOME") != null) {
-            home = Path.of(env.get("GRAALVM_HOME"));
-            tool = NativeImageDriver.resolve(home, env::get);
-        }
-        if (tool.isEmpty()) {
-            return failed(
-                    x,
-                    "a native image needs GraalVM's native-image: " + home
-                            + " has none; bind the member to a GraalVM JDK or set GRAALVM_HOME");
-        }
         List<Path> cp = new ArrayList<>(x.inputs("jar"));
         cp.addAll(x.inputs("dependency"));
         Files.createDirectories(out.getParent());
         int exit = NativeImageDriver.run(
                 new NativeImageDriver.Request(
-                        home, cp, J.str(spec, "mainClass"), out, J.strs(spec, "args"), false, out.getParent(), false),
+                        Path.of(J.str(spec, "launcher", "")),
+                        cp,
+                        J.str(spec, "mainClass"),
+                        out,
+                        J.strs(spec, "args"),
+                        false,
+                        out.getParent(),
+                        false),
                 null,
                 line -> x.event("output", J.obj("stream", "stdout", "line", line)));
         if (exit != 0) return failed(x, "native-image exited " + exit);

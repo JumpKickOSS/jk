@@ -40,7 +40,12 @@ class NativeImageDriverTest {
         assertThat(message.indexOf(resolved.toString()))
                 .as("in the order the search tried them")
                 .isLessThan(message.indexOf(project.toString()));
-        assertThat(message).contains("$GRAALVM_HOME", "PATH", "jk jdk install graalvm-25");
+        assertThat(message)
+                .contains(
+                        "$GRAALVM_HOME",
+                        "PATH",
+                        "jk toolchain install jdk \"=graalvm-ce-25\"",
+                        "jk toolchain home jdk");
     }
 
     @Test
@@ -59,8 +64,9 @@ class NativeImageDriverTest {
 
     @Test
     void an_unlabelled_home_is_named_without_an_origin() {
-        String message = requireNonNull(
-                NativeImageDriver.notFoundError(Path.of("/jdks/temurin-25")).getMessage());
+        String message = requireNonNull(NativeImageDriver.notFoundError(
+                        List.of(new NativeImageDriver.Candidate(null, Path.of("/jdks/temurin-25"))))
+                .getMessage());
 
         assertThat(message).contains(Path.of("/jdks/temurin-25").toString());
         assertThat(message).doesNotContain(" — ");
@@ -84,12 +90,8 @@ class NativeImageDriverTest {
     @Test
     void executable_command_ends_with_the_main_class_and_has_no_shared_flag() {
         var req = new NativeImageDriver.Request(
-                Path.of("/opt/graalvm"),
-                List.of(Path.of("app.jar")),
-                "com.example.Main",
-                Path.of("target/widget"),
-                List.of("--verbose"));
-        List<String> cmd = NativeImageDriver.buildCommand(BIN, req);
+                BIN, List.of(Path.of("app.jar")), "com.example.Main", Path.of("target/widget"), List.of("--verbose"));
+        List<String> cmd = NativeImageDriver.buildCommand(req);
 
         assertThat(cmd).doesNotContain("--shared");
         assertThat(cmd).contains("--no-fallback", "--verbose");
@@ -102,13 +104,8 @@ class NativeImageDriverTest {
     @Test
     void shared_library_command_has_shared_flag_and_no_main_class() {
         var req = new NativeImageDriver.Request(
-                Path.of("/opt/graalvm"),
-                List.of(Path.of("app.jar")),
-                null,
-                Path.of("target/libwidget"),
-                List.of(), /*shared*/
-                true);
-        List<String> cmd = NativeImageDriver.buildCommand(BIN, req);
+                BIN, List.of(Path.of("app.jar")), null, Path.of("target/libwidget"), List.of(), /*shared*/ true);
+        List<String> cmd = NativeImageDriver.buildCommand(req);
 
         assertThat(cmd).contains("--shared");
         // No trailing main class: the command ends at the output / fixed flags.
@@ -122,8 +119,8 @@ class NativeImageDriverTest {
     @Test
     @SuppressWarnings("NullAway") // the null is deliberate: an executable request must refuse it
     void executable_request_requires_a_main_class() {
-        assertThat(catchThrowable(() -> new NativeImageDriver.Request(
-                        Path.of("/opt/graalvm"), List.of(), null, Path.of("target/x"), List.of())))
+        assertThat(catchThrowable(
+                        () -> new NativeImageDriver.Request(BIN, List.of(), null, Path.of("target/x"), List.of())))
                 .isInstanceOf(NullPointerException.class);
     }
 
@@ -172,7 +169,7 @@ class NativeImageDriverTest {
         longCmd.add(tmp.resolve("out").toString());
         longCmd.add("com.example.Main");
 
-        List<String> rewritten = NativeImageDriver.withArgFile(BIN, longCmd, argFile);
+        List<String> rewritten = NativeImageDriver.withArgFile(longCmd, argFile);
         assertThat(rewritten)
                 .as("builder JVM flags stay where the engine sizes the builder's heap")
                 .containsExactly(BIN.toString(), "-J-Xmx6g", "@" + argFile.toAbsolutePath());
@@ -259,12 +256,8 @@ class NativeImageDriverTest {
     @Test
     void the_command_carries_the_basename_not_the_on_disk_name() {
         var req = new NativeImageDriver.Request(
-                Path.of("/opt/graalvm"),
-                List.of(Path.of("app.jar")),
-                "com.example.Main",
-                Path.of("target/clients/cli/jk.exe"),
-                List.of());
-        List<String> cmd = NativeImageDriver.buildCommand(BIN, req);
+                BIN, List.of(Path.of("app.jar")), "com.example.Main", Path.of("target/clients/cli/jk.exe"), List.of());
+        List<String> cmd = NativeImageDriver.buildCommand(req);
 
         assertThat(cmd).containsSequence("-o", NativeImageDriver.imageBasename(Path.of("target/clients/cli/jk.exe")));
     }

@@ -80,7 +80,7 @@ public enum KeyContract {
      * edit does not link every image again.
      */
     NATIVE(
-            "1b58447316c8",
+            "286cb11a1b5c",
             List.of("shared/toolchain-jdk/src/main/java/cc/jumpkick/tool/NativeImageDriver.java"),
             path -> true);
 

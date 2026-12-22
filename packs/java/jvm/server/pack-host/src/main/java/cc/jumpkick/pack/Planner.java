@@ -9,6 +9,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.JavacConfig;
@@ -635,6 +636,7 @@ final class Planner {
             throws IOException {
         String verb = J.str(p, "verb", "build");
         Map<String, Object> request = J.map(p, "request");
+        Map<String, String> env = PackHostMain.jobEnv(p);
         String jar = prefix(m) + "java:jar";
         String toolchain = jdk.toolchain();
         for (Object o : planned) {
@@ -669,7 +671,9 @@ final class Planner {
                 members.siblingCoordinates(),
                 members.skippedSiblings(m),
                 gates,
-                siblingClasspath(m));
+                siblingClasspath(m),
+                env == null ? ProcessEnv.all() : env,
+                picked.readFiles);
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
         // The minified jar, the war and the OCI image (Bundles).
         try {

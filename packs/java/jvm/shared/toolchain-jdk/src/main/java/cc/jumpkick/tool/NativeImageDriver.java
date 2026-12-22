@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.tool;
 
-import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.Forks;
@@ -31,13 +30,19 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Driver for GraalVM {@code native-image}: verify binary, assemble classpath, exec. Stdout/stderr
- * go to a caller sink (e.g. {@code TaskContext::output}); does not install GraalVM.
+ * Driver for GraalVM {@code native-image}: find the launcher ({@link #resolve}), assemble the
+ * command, exec. Stdout/stderr go to a caller sink (e.g. {@code TaskContext::output}); does not
+ * install GraalVM.
  */
 public final class NativeImageDriver {
 
+    /**
+     * One run of {@code launcher}, the {@code native-image} the caller found with {@link #resolve}
+     * in the environment the build was asked in. The run never searches for it: this process's own
+     * {@code GRAALVM_HOME} and {@code PATH} are those of whichever shell started it.
+     */
     public record Request(
-            Path javaHome,
+            Path launcher,
             List<Path> classpath,
             @Nullable String mainClass,
             Path outputPath,
@@ -47,7 +52,7 @@ public final class NativeImageDriver {
             boolean verbatim) {
 
         public Request {
-            Objects.requireNonNull(javaHome, "javaHome");
+            Objects.requireNonNull(launcher, "launcher");
             Objects.requireNonNull(outputPath, "outputPath");
             // An executable needs a main class; a shared library (--shared) has no entry point,
             // and a verbatim command carries its own (Quarkus enters through --features, not main).
@@ -59,18 +64,18 @@ public final class NativeImageDriver {
         }
 
         public Request(
-                Path javaHome,
+                Path launcher,
                 List<Path> classpath,
                 @Nullable String mainClass,
                 Path outputPath,
                 List<String> extraArgs,
                 boolean shared) {
-            this(javaHome, classpath, mainClass, outputPath, extraArgs, shared, null, false);
+            this(launcher, classpath, mainClass, outputPath, extraArgs, shared, null, false);
         }
 
         /** An executable image with the given entry point. */
-        public Request(Path javaHome, List<Path> classpath, String mainClass, Path outputPath, List<String> extraArgs) {
-            this(javaHome, classpath, mainClass, outputPath, extraArgs, false);
+        public Request(Path launcher, List<Path> classpath, String mainClass, Path outputPath, List<String> extraArgs) {
+            this(launcher, classpath, mainClass, outputPath, extraArgs, false);
         }
 
         /**
@@ -82,8 +87,8 @@ public final class NativeImageDriver {
          * @param outputPath where the produced binary ends up (the args name it themselves, so the
          *     caller moves it there afterwards)
          */
-        public static Request verbatim(Path javaHome, Path workingDir, List<String> args, Path outputPath) {
-            return new Request(javaHome, List.of(), null, outputPath, args, false, workingDir, true);
+        public static Request verbatim(Path launcher, Path workingDir, List<String> args, Path outputPath) {
+            return new Request(launcher, List.of(), null, outputPath, args, false, workingDir, true);
         }
     }
 
@@ -115,6 +120,12 @@ public final class NativeImageDriver {
     /** CreateProcess caps a command line near 8191 chars; leave room for the quoting we only estimate. */
     private static final int ARG_FILE_THRESHOLD = 8000;
 
+    /**
+     * The GraalVM the remedy installs. The {@code =} makes the vendor bind: without it a request is a
+     * preference, and any installed JDK of the line answers it.
+     */
+    private static final String INSTALLABLE = "=graalvm-ce-25";
+
     private NativeImageDriver() {}
 
     /** Exec native-image with no progress listener and a discarded output sink; return its exit code. */
@@ -142,7 +153,6 @@ public final class NativeImageDriver {
      */
     public static int run(Request request, @Nullable ProgressListener listener, @Nullable Consumer<String> out)
             throws IOException, InterruptedException {
-        Path binary = resolve(request.javaHome()).orElseThrow(() -> notFoundError(request.javaHome()));
         Files.createDirectories(request.outputPath().toAbsolutePath().getParent());
 
         // Do NOT use inheritIO() — it writes directly to fd 1/2, escaping the view
@@ -162,7 +172,7 @@ public final class NativeImageDriver {
                 pathingJar = writePathingJar(tempDir(request), request.classpath());
                 if (pathingJar != null) {
                     effective = new Request(
-                            request.javaHome(),
+                            request.launcher(),
                             List.of(pathingJar),
                             request.mainClass(),
                             request.outputPath(),
@@ -172,10 +182,10 @@ public final class NativeImageDriver {
                             request.verbatim());
                 }
             }
-            List<String> command = buildCommand(binary, effective);
+            List<String> command = buildCommand(effective);
             if (needsArgFile(command)) {
                 argFile = Files.createTempFile(tempDir(request), "ni-args-", ".txt");
-                command = withArgFile(binary, command, argFile);
+                command = withArgFile(command, argFile);
             }
             ProcessBuilder pb = new ProcessBuilder(command);
             sizeBuilderFromOwnLimit(pb.environment());
@@ -241,10 +251,10 @@ public final class NativeImageDriver {
      * Rewrite {@code [binary, arg…]} to {@code [binary, -J…, @argFile]} after writing each other arg
      * on its own line (Java/Graal argfile form).
      */
-    static List<String> withArgFile(Path binary, List<String> command, Path argFile) throws IOException {
+    static List<String> withArgFile(List<String> command, Path argFile) throws IOException {
         StringBuilder body = new StringBuilder();
         List<String> out = new ArrayList<>();
-        out.add(binary.toString());
+        out.add(command.getFirst());
         for (int i = 1; i < command.size(); i++) {
             String a = command.get(i);
             // Builder JVM flags stay on the command line, where the engine sizes the builder's heap.
@@ -285,9 +295,9 @@ public final class NativeImageDriver {
      * lib<name>.<ext>} + headers from {@code -o}. Package-private for unit testing the assembly
      * without execing.
      */
-    static List<String> buildCommand(Path binary, Request request) {
+    static List<String> buildCommand(Request request) {
         List<String> command = new ArrayList<>();
-        command.add(binary.toString());
+        command.add(request.launcher().toString());
         if (request.verbatim()) {
             command.addAll(request.extraArgs());
             return command;
@@ -352,10 +362,10 @@ public final class NativeImageDriver {
     }
 
     /**
-     * Locate the {@code native-image} binary, searching in order:
+     * Locate the {@code native-image} launcher, searching in order:
      *
      * <ol>
-     *   <li>{@code javaHome} — the project-pinned JDK
+     *   <li>{@code javaHome}: the JDK the project builds with
      *   <li>{@code $GRAALVM_HOME}
      *   <li>every {@code $PATH} entry
      * </ol>
@@ -364,18 +374,9 @@ public final class NativeImageDriver {
      * method owns the search POLICY (which homes, in what order) and {@code GraalLauncher} owns the
      * LAYOUT ({@code bin} vs {@code lib/svm/bin}, and the three filenames). Returns the first
      * candidate that exists as a regular file.
-     */
-    public static Optional<Path> resolve(@Nullable Path javaHome) {
-        return resolve(javaHome, BuildEnv.ambient());
-    }
-
-    /**
-     * As {@link #resolve(Path)} against a caller-supplied environment.
      *
-     * <p>Both tiers below read the environment, and inside the engine {@link System#getenv} is the
-     * daemon's — whichever shell started it, possibly days ago. A caller on a build path passes
-     * {@code BuildEnv.forModule(dir)} so {@code GRAALVM_HOME} and {@code PATH} are the ones the
-     * user actually invoked jk with.
+     * <p>{@code env} is the environment of the shell that asked for the build, never this process's:
+     * a daemon or a worker has the one of whichever shell started it, possibly days ago.
      */
     public static Optional<Path> resolve(@Nullable Path javaHome, Function<String, @Nullable String> env) {
         // 1. Project-pinned JDK
@@ -416,11 +417,6 @@ public final class NativeImageDriver {
         }
     }
 
-    /** {@link #notFoundError(List)} for a search that looked in one home it cannot label. */
-    public static IOException notFoundError(@Nullable Path javaHome) {
-        return notFoundError(javaHome == null ? List.of() : List.of(new Candidate(null, javaHome)));
-    }
-
     /**
      * The failure for a search that found no launcher, naming every home it looked in and in the
      * order it looked — so the home the caller expected to work is in the message whether or not it
@@ -442,9 +438,13 @@ public final class NativeImageDriver {
             message.append('\n');
         }
         return new IOException(message.append("    then $GRAALVM_HOME, and every PATH entry\n")
-                .append("  Install a GraalVM JDK and pin it:\n")
-                .append("    jk jdk install graalvm-25\n")
-                .append("    (or set $GRAALVM_HOME to your GraalVM installation)")
+                .append("  Install a GraalVM, then set GRAALVM_HOME to the home the second command prints:\n")
+                .append("    jk toolchain install jdk \"")
+                .append(INSTALLABLE)
+                .append("\"\n")
+                .append("    jk toolchain home jdk \"")
+                .append(INSTALLABLE)
+                .append("\"")
                 .toString());
     }
 

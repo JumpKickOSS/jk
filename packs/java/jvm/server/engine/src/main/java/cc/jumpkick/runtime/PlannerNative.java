@@ -711,13 +711,17 @@ public final class PlannerNative {
                 pid.set(started);
             }
         };
+        // The launcher the preflight found, in the request's environment.
+        Path launcher = NativeImageDriver.resolve(javaHome, BuildEnv.forModule(dir))
+                .orElseThrow(() -> NativeImageDriver.notFoundError(
+                        List.of(new NativeImageDriver.Candidate("the home this build chose", javaHome))));
         // Run the framework's list; jk's classpath and [application] main describe a
         // different image entirely (Quarkus enters through a generated --features
         // class, not a main method).
         var request = frameworkSources != null
                 ? NativeImageDriver.Request.verbatim(
-                        javaHome, frameworkSources, frameworkNativeArgs(frameworkSources, args), out)
-                : new NativeImageDriver.Request(javaHome, classpath, mainClass, out, args, shared);
+                        launcher, frameworkSources, frameworkNativeArgs(frameworkSources, args), out)
+                : new NativeImageDriver.Request(launcher, classpath, mainClass, out, args, shared);
         if (frameworkSources != null) {
             ctx.label("native-image from "
                     + ActivePlugins.packager(project, dir)
