@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -41,8 +40,7 @@ func (c *fakeClock) Advance(d time.Duration) {
 // conformanceEvents reads the job events and the submit's outcome from a transcript.
 func conformanceEvents(t *testing.T, name string) ([]protocol.JobEvent, *protocol.JobOutcome) {
 	t.Helper()
-	_, here, _, _ := runtime.Caller(0)
-	f, err := os.Open(filepath.Join(filepath.Dir(here), "..", "..", "protocol", "conformance", name))
+	f, err := os.Open(filepath.Join("..", "..", "protocol", "conformance", name))
 	if err != nil {
 		t.Fatal(err)
 	}
