@@ -1103,7 +1103,7 @@ func TestWorkerLeaseGrantsUnderTheExecution(t *testing.T) {
 // leave, with a line saying so.
 func TestWorkerLeaseNeverWaitsForItsOwnExecution(t *testing.T) {
 	defer func(d time.Duration) { growWait = d }(growWait)
-	growWait = 3 * time.Second
+	growWait = 30 * time.Second // well past what starting the host and the worker takes on a loaded machine
 	hold := filepath.Join(t.TempDir(), "go")
 	var mu sync.Mutex
 	var lines []string
@@ -1126,7 +1126,7 @@ func TestWorkerLeaseNeverWaitsForItsOwnExecution(t *testing.T) {
 	if r := w.run(context.Background(), w.plan(lib)); !r.Success {
 		t.Fatalf("run: %v", statuses(r))
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > growWait/2 {
 		t.Errorf("worker/lease took %s: it waited for room its own execution holds", d)
 	}
 	if !slices.Contains(w.labels("lib:toy:compile"), `lease granted=true refused=""`) {
