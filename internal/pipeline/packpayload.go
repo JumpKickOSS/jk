@@ -10,12 +10,16 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
+// releasesURLEnv names a release site over the home's, for the command that has it set.
+const releasesURLEnv = "JK_RELEASES_URL"
+
 // packDir is the pack managers' Config.PackDir: a release's pack whose payload (its
 // platform-independent files) is not in the platform archive runs from <home>/pack-payloads,
 // fetched and verified against the digest its stub pins the first time its host starts
 // (release.InstallPackPayload). A pack that is complete where it is (a checkout's, JK_PACKS) is
-// left alone. The release site is the job's JK_RELEASES_URL, else jkd's, else the home's
-// ([release] site in its config.toml, else the default: release.HomeRelease).
+// left alone. The release site is the JK_RELEASES_URL of the job's or the asker's environment, else
+// the home's ([release] site in its config.toml, else the default: release.HomeSite). jkd's own
+// environment is never asked: it is that of whatever shell started it, another project's perhaps.
 func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) (string, error) {
 	pl, err := release.ReadPackPayload(d.Dir)
 	if err != nil || pl == nil {
@@ -27,13 +31,9 @@ func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) 
 	if !fetch {
 		return "", nil
 	}
-	base := pack.JobEnvOf(ctx)["JK_RELEASES_URL"]
-	if base == "" {
-		base = p.getenv("JK_RELEASES_URL")
-	}
 	rep := newFetchReport(ctx, d.Pack+"-"+pl.Version, d.Pack+" pack "+pl.Version)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
-		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: base, Offline: pack.OfflineOf(ctx),
+		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: pack.JobEnvOf(ctx)[releasesURLEnv], Offline: pack.OfflineOf(ctx),
 		Progress: func(st release.Step) {
 			switch {
 			case st.Phase == protocol.PhaseDownload && st.From != "":

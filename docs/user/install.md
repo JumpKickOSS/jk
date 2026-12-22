@@ -58,12 +58,14 @@ site = "https://mirror.example.com/jk"
 ```
 
 jk's updates and the Java pack's files then come from there and nowhere else. `JK_RELEASES_URL` goes
-over it for `jk self update`, `jk pack install` and a build that fetches a pack; the background
-update never reads it. The mirror needs no key: what it serves must be what JumpKick released,
-checked against the release's signature, or the digest your installed jk holds for its pack, before
-anything is unpacked. A mirror that signs its own releases has its key in `trusted-keys = ["<key>"]`
-beside `site`. The site is an `http://` or `https://` URL without a login in it: jk prints the URL,
-so it refuses one. JDKs and a project's packages do not come from it.
+over it for the command it is set for (`jk self update`, `jk pack install`, or a build or `jk new`
+that fetches a pack); the background update never reads it. The site is an `http://` or `https://`
+URL without a login in it: jk prints the URL, so it refuses one.
+
+The mirror needs no key: what it serves must be what JumpKick released, checked against the release's
+signature, or the digest your installed jk holds for its pack, before anything is unpacked. A mirror
+that signs its own releases has its key in `trusted-keys = ["<key>"]` beside `site`. JDKs and a
+project's packages do not come from it.
 
 ## In CI
 

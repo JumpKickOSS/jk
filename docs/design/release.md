@@ -145,15 +145,18 @@ build, the e2e suites and a developer's tree never fetch.
   `[release] trusted-keys`, and for an install or update a person runs `JK_RELEASE_KEYS`) vouched
   for the stub, and the stub for the archive. `jk-dist verify` checks that every stub's pin is what
   `SHA256SUMS` lists.
-- **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`, the site being `JK_RELEASES_URL` (the job's,
-  else jkd's; for `jk pack install`, the command's), else the one the home's jk and its updates come
-  from: `[release] site` in `<home>/config.toml`, else `https://jumpkick.build/releases`
-  (`release.HomeSite`; the home's keys are not read, so a bad one stops no fetch). One site is asked,
-  with no fallback to another; a `config.toml` that is there and does not read stops the fetch rather
-  than have the default site asked. A site with a login in its URL is refused, for a pack, an update
-  and an entry point's install alike (`release.CheckSite`), and the refusal does not repeat it. An update fetches the new
-  version's payload from the site it fetched the version from. `JK_PACKS=<dir>` names an unpacked
-  pack directory (a developer's assembled pack).
+- **Where from.** `<site>/<v>/jk-pack-java-<v>.tar.gz`. The site is the `JK_RELEASES_URL` of the
+  command (`jk pack install`'s own, or the environment a client sends with a job, a graph question,
+  `jk new`, `jk template` or `jk import`), else the one the home's jk and its updates come from:
+  `[release] site` in `<home>/config.toml`, else `https://jumpkick.build/releases`
+  (`release.HomeSite`; the home's keys are not read, so a bad one stops no fetch). jkd's own
+  environment is not read for it: that is whatever shell started the daemon, and a project's `.envrc`
+  there would choose the site for every other project. A job jkd starts itself uses the home's. One
+  site is asked, with no fallback to another; a `config.toml` that is there and does not read stops
+  the fetch rather than have the default site asked. A site with a login in its URL is refused, for a
+  pack, an update and an entry point's install alike (`release.CheckSite`), and the refusal does not
+  repeat it. An update fetches the new version's payload from the site it fetched the version from.
+  `JK_PACKS=<dir>` names an unpacked pack directory (a developer's assembled pack).
 - **What a mirror can and cannot do.** It holds the site's files under the same paths and needs no
   key. It cannot change a pack: other bytes, or more of them, are refused whatever it signs. It can
   withhold one (the build stops, naming the URL asked), and it sees which versions are asked for.

@@ -58,6 +58,8 @@ type fakeDaemon struct {
 	// answers, when set, answers every method the fake does not serve: the method's entry, else
 	// an empty object.
 	answers map[string]any
+	// asked holds, by method, the last params answers served.
+	asked map[string]json.RawMessage
 }
 
 var hello = &protocol.HelloResult{Version: version, PID: 4242, StartedAt: 1_767_225_600_000, BuildID: "abcdef0123456789"}
@@ -191,6 +193,12 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 	})
 	if f.answers != nil {
 		mux.Fallback(rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
+			f.mu.Lock()
+			if f.asked == nil {
+				f.asked = map[string]json.RawMessage{}
+			}
+			f.asked[req.Method] = req.Params
+			f.mu.Unlock()
 			if a, ok := f.answers[req.Method]; ok {
 				return a, nil
 			}

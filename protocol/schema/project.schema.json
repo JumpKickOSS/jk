@@ -14,6 +14,13 @@
         "lang": {
           "type": "string",
           "description": "Only this language's templates (the pack's word)."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
         }
       },
       "additionalProperties": false
@@ -109,6 +116,13 @@
         },
         "offline": {
           "type": "boolean"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
         }
       },
       "required": [
@@ -169,6 +183,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
         }
       },
       "additionalProperties": false
@@ -228,7 +249,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The asker's environment (jk sends its own), as a job's: a toolchain home it names is found for the pack host that imports."
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
         }
       },
       "additionalProperties": false

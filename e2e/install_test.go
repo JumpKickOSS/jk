@@ -493,11 +493,8 @@ func TestReleaseShipsJavaPack(t *testing.T) {
 	if fileExists(payload) {
 		t.Fatal("a failed first use left the pack's directory")
 	}
-	// That daemon was started with the unreachable site in its environment, which a request that is
-	// not a job (jk new) fetches from; the next one starts with the release's.
-	if r := e.run(t.TempDir(), env, jk, "daemon", "stop"); r.code != 0 {
-		t.Fatalf("daemon stop: %s", r)
-	}
+	// That daemon has the unreachable site in its own environment and goes on: a command's site is the
+	// one in the environment it sends.
 
 	// A new user's first use is jk new's: it fetches the pack and says so, as a build does
 	// (JK-RDQT3: jk new had fetched it, and on macOS and Windows a JDK, in silence): on plain

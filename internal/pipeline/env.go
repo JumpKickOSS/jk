@@ -24,7 +24,8 @@ func newJobEnv(vars map[string]string, fallback []string) *jobEnv {
 	if e.vars == nil {
 		e.vars = map[string]string{}
 		for _, kv := range fallback {
-			if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			// A release site is named by the person's own command, never by jkd's environment (packDir).
+			if k, v, ok := strings.Cut(kv, "="); ok && k != "" && !strings.EqualFold(k, releasesURLEnv) {
 				e.vars[k] = v
 			}
 		}

@@ -189,6 +189,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	req := protocol.NewProjectParams{
 		Dir: cwd, Target: target, Name: name, Template: templateOf(inv), Lang: lang, Layout: layout,
 		Params: params, NoMember: inv.IsSet("no-member"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"),
+		Env: envMap(c.environ()),
 	}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
 	if err != nil {
@@ -325,7 +326,7 @@ func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int 
 	lang, _ := inv.Value("lang")
 	var r protocol.TemplatesResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Templates", "project/templates", func(dir string) any {
-		return protocol.TemplatesParams{Dir: dir, Lang: lang}
+		return protocol.TemplatesParams{Dir: dir, Lang: lang, Env: envMap(c.environ())}
 	}, &r)
 	defer con.Close()
 	if !ok {
@@ -358,7 +359,7 @@ func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int 
 func (c *client) cmdTemplateLint(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.TemplateLintResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Template", "project/lint", func(dir string) any {
-		return protocol.TemplateLintParams{Dir: dir, Paths: inv.Positionals()}
+		return protocol.TemplateLintParams{Dir: dir, Paths: inv.Positionals(), Env: envMap(c.environ())}
 	}, &r)
 	defer con.Close()
 	if !ok {

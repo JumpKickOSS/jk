@@ -77,6 +77,11 @@ func (p *Pipeline) packsServing(method string) []protocol.Descriptor {
 	return out
 }
 
+// callPack calls method of packName's host.
+//
+// The asker's environment is carried on ctx (pack.WithJobEnv) by each project/* method, as a job's:
+// the pack host is started on a toolchain its homes name (toolchain.Hints) and fetched from the
+// release site it names (packDir), whichever step starts it first. The pack is not sent it.
 func (p *Pipeline) callPack(ctx context.Context, mgr *pack.Manager, packName, method string, params, result any) error {
 	h, err := mgr.Host(packName)
 	if err != nil {
@@ -88,6 +93,7 @@ func (p *Pipeline) callPack(ctx context.Context, mgr *pack.Manager, packName, me
 // ProjectTemplates answers project/templates: every serving pack's templates, each tagged with
 // its pack.
 func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesParams) (protocol.TemplatesResult, error) {
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	out := protocol.TemplatesResult{Templates: []protocol.TemplateInfo{}}
 	packs := p.packsServing("project/templates")
 	if len(packs) == 0 {
@@ -119,6 +125,7 @@ func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesPa
 // project it joins as a member, unless NoMember. The pack renders the template into the target;
 // jkd then lists the member in the root's [workspace] members.
 func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams) (protocol.NewProjectResult, error) {
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.NewProjectResult
 	if in.Target == "" || !filepath.IsAbs(in.Target) {
 		return out, fmt.Errorf("project/new: target must be an absolute directory, got %q", in.Target)
@@ -261,6 +268,7 @@ func joinedRoot(target string, getenv func(string) string) string {
 
 // ProjectLint answers project/lint: every serving pack's lint over the paths, joined.
 func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintParams) (protocol.TemplateLintResult, error) {
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.TemplateLintResult
 	packs := p.packsServing("project/lint")
 	if len(packs) == 0 {
@@ -287,10 +295,7 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 // it.
 func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
 	var out protocol.ImportResult
-	// The asker's environment, as a job's: the pack host is started on a toolchain its homes
-	// name (toolchain.Hints), whichever step starts it first. The pack is not sent it.
-	ctx = pack.WithJobEnv(ctx, in.Env)
-	in.Env = nil
+	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	packName, source, err := p.importer(in)
 	if err != nil {
 		return out, err

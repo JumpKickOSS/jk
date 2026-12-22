@@ -86,7 +86,8 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   `PATH` or a ceiling directory behind one was not known by its real path.
 - **Pack files come from the release site the home names.** `jk pack install java` and a Java
   project's first build ask `[release] site` in `<home>/config.toml`, as updates do, where they
-  asked jumpkick.build whatever it said; `JK_RELEASES_URL` still goes over it. A refused pack
+  asked jumpkick.build whatever it said; `JK_RELEASES_URL` goes over it for the command it
+  is set for, no longer for every project from the shell that started the daemon. A refused pack
   archive names the URL it came from.
 - **A release site jk cannot read, or that carries a login, stops the fetch.** With a `config.toml`
   that could not be read, jk's updates asked jumpkick.build in place of the site it names; now they

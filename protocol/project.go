@@ -17,6 +17,8 @@ type TemplatesParams struct {
 	Dir string `json:"dir,omitempty"`
 	// Lang narrows the list to one language (the pack's word: java, kotlin, go).
 	Lang string `json:"lang,omitempty"`
+	// Env is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // TemplatesResult lists the templates, each with the pack that renders it.
@@ -62,6 +64,8 @@ type NewProjectParams struct {
 	// DryRun writes nothing: the result lists the files and the manifest a create would write.
 	DryRun  bool `json:"dryRun,omitempty"`
 	Offline bool `json:"offline,omitempty"`
+	// Env is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // NewProjectResult is what a create wrote (or, dry, would write).
@@ -87,6 +91,8 @@ type TemplateLintParams struct {
 	Dir string `json:"dir,omitempty"`
 	// Paths are templates or trees of them (default: Dir).
 	Paths []string `json:"paths,omitempty"`
+	// Env is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // TemplateLintResult counts the templates checked and lists every failure.
@@ -110,8 +116,9 @@ type ImportParams struct {
 	Overwrite bool     `json:"overwrite,omitempty"`
 	DryRun    bool     `json:"dryRun,omitempty"`
 	Offline   bool     `json:"offline,omitempty"`
-	// Env is the asker's environment (jk sends its own), as a job's: a toolchain home it names
-	// (JAVA_HOME) is found for the pack host that imports, though jkd's own environment names none.
+	// Env (client → jkd) is the asker's environment (jk sends its own), as a job's: the pack host
+	// this request starts is found on a toolchain home it names and fetched from the release site it
+	// names, though jkd's own environment has neither. No pack is sent it.
 	Env map[string]string `json:"env,omitempty"`
 }
 
