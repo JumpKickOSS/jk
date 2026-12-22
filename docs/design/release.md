@@ -674,7 +674,9 @@ served and signed (its `SHA256SUMS` and signature, read from `-from`), named by 
 (so it carries the updater), of the withdrawn release's form, and of a live form; anything else is
 refused before anything is signed. `sign.sh VERSION SITE --latest` runs it with `-version VERSION
 -from $JK_RELEASES_URL` after `LATEST` (`JK_RELEASE_NEW_INDEX=1`: `-from none`, once, for the
-first release that publishes an index; refused when the site serves one). `publish.sh` attaches `INDEX` and `INDEX.sig` to the GitHub
+first release that publishes an index; refused when the site serves one). The release workflow takes
+it from the variable of that name in the `release` environment (`gh variable set JK_RELEASE_NEW_INDEX
+--env release --body 1`): set it before that release's tag, and delete it once the index is served. `publish.sh` attaches `INDEX` and `INDEX.sig` to the GitHub
 release; `upload-site.sh` verifies and uploads `INDEX.sig`, `INDEX`, then `LATEST.sig`, `LATEST`;
 `jk-dist verify` checks a served index when it checks `LATEST`. **A stale index never replaces a
 newer one, and two changes never drop each other**: every index is built from the served one (only

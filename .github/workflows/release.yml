@@ -332,6 +332,8 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           JK_RELEASE_SIGNING_KEY: ${{ secrets.JK_RELEASE_SIGNING_KEY }}
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
+          # 1 for the one release that starts the site's index; sign.sh refuses it once one is served.
+          JK_RELEASE_NEW_INDEX: ${{ vars.JK_RELEASE_NEW_INDEX }}
         run: scripts/release/sign.sh "$VERSION" "$RUNNER_TEMP/site" --latest
       - name: SLSA build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
