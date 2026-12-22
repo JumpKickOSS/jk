@@ -104,6 +104,27 @@ class FormatPlansCollectTest {
         assertThat(FormatSources.collectSources(tmp).javaFiles()).containsExactly(keep);
     }
 
+    /** Each glob is relative to the directory given with it; the walk reads no manifest for them. */
+    @Test
+    void exclusions_the_caller_read_are_not_collected(@TempDir Path tmp) throws Exception {
+        Path app = tmp.resolve("app");
+        Path keep = app.resolve("src/main/java/Keep.java");
+        Path byMember = app.resolve("src/generated/java/Gen.java");
+        Path byRoot = app.resolve("legacy/Old.java");
+        Path generated = app.resolve("gen/Made.java");
+        for (Path f : List.of(keep, byMember, byRoot, generated)) {
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, "class X {}");
+        }
+        FormatExclusions exclusions = new FormatExclusions()
+                .globs(tmp, List.of("**/legacy/**", "src/main/**"))
+                .globs(app, List.of("src/generated/**"))
+                .generated(app.resolve("gen"));
+
+        assertThat(FormatSources.collectSources(app, exclusions).javaFiles()).containsExactly(keep);
+        assertThat(FormatPlans.formattable(app, exclusions)).isEqualTo(1);
+    }
+
     @Test
     void a_package_named_build_is_collected_while_gradles_build_dir_is_not(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("build.gradle.kts"), "plugins { java }");

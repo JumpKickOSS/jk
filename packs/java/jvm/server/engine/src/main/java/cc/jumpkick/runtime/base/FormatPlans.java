@@ -541,7 +541,8 @@ public final class FormatPlans {
     /**
      * {@link #javaFormatSpec} over every language jk's formatter formats under {@code root}: Java,
      * Kotlin (ktfmt), Groovy and Scala (scalafmt), each style's jars resolved as {@link #resolveStep}
-     * resolves them, and only for a language with files.
+     * resolves them, and only for a language with files. {@code exclusions} are the manifests', which
+     * the caller read.
      */
     public static Path formatSpec(
             ToolResolver resolver,
@@ -550,9 +551,10 @@ public final class FormatPlans {
             boolean check,
             FormatStyles.Resolved styles,
             Path root,
+            FormatExclusions exclusions,
             Path dest)
             throws IOException, InterruptedException {
-        FormatSources.CollectedSources s = FormatSources.collectSources(root);
+        FormatSources.CollectedSources s = FormatSources.collectSources(root, exclusions);
         List<Path> javaJars = List.of();
         List<Path> removeUnused = List.of();
         if (!s.javaFiles().isEmpty()) {
@@ -627,8 +629,8 @@ public final class FormatPlans {
     }
 
     /** How many files {@link #formatSpec} would format under {@code root}, every language together. */
-    public static int formattable(Path root) throws IOException {
-        return FormatSources.collectSources(root).total();
+    public static int formattable(Path root, FormatExclusions exclusions) throws IOException {
+        return FormatSources.collectSources(root, exclusions).total();
     }
 
     private static Coordinate javaCoord(@Nullable String style) {

@@ -32,4 +32,18 @@ class FormatEventsTest {
         FormatEvents.Tally apply = FormatEvents.read(STREAM, false);
         assertThat(apply.errors()).isEqualTo(1);
     }
+
+    /** A file the formatter leaves alone (generated source) is no finding, under --check or not. */
+    @Test
+    void aSkippedFileCountsAsClean() {
+        String stream = """
+                {"t":"file","path":"Generated.java","status":"skipped"}
+                """;
+        for (boolean check : new boolean[] {true, false}) {
+            FormatEvents.Tally t = FormatEvents.read(stream, check);
+            assertThat(t.clean()).isEqualTo(1);
+            assertThat(t.errors()).isZero();
+            assertThat(t.diagnostics()).isEmpty();
+        }
+    }
 }

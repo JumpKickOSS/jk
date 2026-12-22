@@ -2,13 +2,21 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.FormatStyles;
+import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.runtime.base.FormatExclusions;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,9 +31,10 @@ final class CheckVerbs {
      * {@code jk format}: one action per jk workspace the request's members are in, formatting
      * every Java source jk's walk finds under its root on the tools host, as jk's engine formats a
      * tree from its root, with the root manifest's {@code [format]} styles. It writes the sources
-     * in place, so it is never cached; with the request's {@code check}, it only reports.
+     * in place, so it is never cached; with the request's {@code check}, it only reports. The spec
+     * holds what the manifests exclude: a worker has no reading of jkd's manifests of its own.
      */
-    static Map<String, Object> format(Map<String, Object> p, Members members, String code) {
+    static Map<String, Object> format(Map<String, Object> p, Members members, String code) throws IOException {
         boolean check = J.bool(J.map(p, "request"), "check");
         Map<Path, Members.Member> roots = new LinkedHashMap<>();
         for (Map<String, Object> in : J.maps(p, "members")) {
@@ -73,6 +82,7 @@ final class CheckVerbs {
                                     J.obj(
                                             "op", "format",
                                             "root", e.getKey().toString(),
+                                            "exclusions", exclusions(e.getKey(), m, members),
                                             "check", check,
                                             "javaStyle", styles.java(),
                                             "kotlinStyle", styles.kotlin(),
@@ -81,6 +91,53 @@ final class CheckVerbs {
                                             "removeUnusedImports", styles.removeUnusedImports())))));
         }
         return J.obj("actions", actions, "diagnostics", J.list());
+    }
+
+    /**
+     * What the manifests keep out of formatting {@code root}, for the worker: by manifest directory
+     * its {@code [format] exclude} globs ({@code globs}, relative to it) and its generated roots
+     * ({@code generated}). They are the workspace root's globs and those of every member read in
+     * or above the tree.
+     */
+    static List<Object> exclusions(Path root, Members.Member owner, Members members) throws IOException {
+        Map<Path, Object> out = new TreeMap<>();
+        Path tree = root.toAbsolutePath().normalize();
+        Path workspace = TestPick.workspaceRoot(owner).toAbsolutePath().normalize();
+        Path toml = workspace.resolve(ManifestNames.MANIFEST);
+        if (Files.isRegularFile(toml)) {
+            String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml), Set.of("format"));
+            if (!text.isBlank()) {
+                List<String> globs = JkBuildParser.parseLocal("name = \"workspace-root\"\n" + text, toml)
+                        .format()
+                        .exclude();
+                if (!globs.isEmpty()) out.put(workspace, exclusion(workspace, globs, List.of()));
+            }
+        }
+        for (Members.Member m : members.all().values()) {
+            Path dir = m.dir().toAbsolutePath().normalize();
+            if (!dir.startsWith(tree) && !tree.startsWith(dir)) continue;
+            List<String> globs = m.build().format().exclude();
+            List<String> generated = new ArrayList<>(m.build().build().generatedSrc());
+            generated.addAll(PluginRoots.generated(m));
+            if (!globs.isEmpty() || !generated.isEmpty()) out.put(dir, exclusion(dir, globs, generated));
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    private static Map<String, Object> exclusion(Path dir, List<String> globs, List<String> generated) {
+        return J.obj(
+                "dir", dir.toString(), "globs", new ArrayList<>(globs), "generated", new ArrayList<>(generated));
+    }
+
+    /** The exclusions a format spec holds ({@link #exclusions(Path, Members.Member, Members)}). */
+    static FormatExclusions exclusions(List<Map<String, Object>> spec) {
+        FormatExclusions out = new FormatExclusions();
+        for (Map<String, Object> e : spec) {
+            Path dir = Path.of(J.str(e, "dir", "."));
+            out.globs(dir, J.strs(e, "globs"));
+            for (String g : J.strs(e, "generated")) out.generated(dir.resolve(g));
+        }
+        return out;
     }
 
     /**

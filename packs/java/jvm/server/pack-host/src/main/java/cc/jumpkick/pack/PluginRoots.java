@@ -24,6 +24,16 @@ final class PluginRoots {
         return select(PluginContributions.sourceRoots(m.build(), m.dir()), resource);
     }
 
+    /** The source roots the member's plugins generate, relative to its directory. */
+    static List<String> generated(Members.Member m) {
+        if (m.build().pluginConfigs().isEmpty() || !Plugins.anyActive(m.build(), m.dir())) return List.of();
+        List<String> out = new ArrayList<>();
+        for (PluginContributions.SourceRoot root : PluginContributions.sourceRoots(m.build(), m.dir())) {
+            if (root.generated()) out.add(root.dir());
+        }
+        return out;
+    }
+
     /**
      * Of {@code roots}, the source ({@code resource} false) or resource directories, slashed, once
      * each, in order; a root the plugin generates is a step's output, not a layout root.

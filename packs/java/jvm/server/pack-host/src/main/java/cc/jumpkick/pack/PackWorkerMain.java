@@ -34,6 +34,7 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.PackagedClasses;
 import cc.jumpkick.runtime.RepoGroupBuilder;
+import cc.jumpkick.runtime.base.FormatExclusions;
 import cc.jumpkick.runtime.base.FormatPlans;
 import cc.jumpkick.task.ClasspathAbi;
 import cc.jumpkick.task.ProducerAnalyses;
@@ -889,7 +890,7 @@ public final class PackWorkerMain {
 
     /**
      * jk's {@code format} over a workspace, in this process: the sources jk's walk finds under the
-     * root ({@code FormatSources}), the style's jars resolved as jk's engine resolves them, and
+     * root ({@code FormatSources}) less the plan's exclusions, the style's jars resolved as jk's engine resolves them, and
      * jk's formatter ({@link cc.jumpkick.format.CodeFormatter}) run on this JVM's threads instead
      * of a formatter JVM of its own. With {@code check}, nothing is written: a file that would
      * change is an error diagnostic. Its per-file stamps live in the jk cache, so an unchanged file
@@ -905,7 +906,8 @@ public final class PackWorkerMain {
                 J.bool(spec, "importOrder"),
                 J.bool(spec, "removeUnusedImports"));
         // Java, Kotlin (ktfmt), Groovy and Scala (scalafmt), as jk's format formats them.
-        int files = FormatPlans.formattable(root);
+        FormatExclusions exclusions = CheckVerbs.exclusions(J.maps(spec, "exclusions"));
+        int files = FormatPlans.formattable(root, exclusions);
         if (files == 0) {
             x.event("label", J.obj("text", "no sources to format"));
             return new Outcome("succeeded", 0, List.of(), 0);
@@ -921,7 +923,14 @@ public final class PackWorkerMain {
         Path specFile;
         try {
             specFile = FormatPlans.formatSpec(
-                    resolver, JkDirs.cache(), formatterJar, check, styles, root, dir.resolve("format.spec"));
+                    resolver,
+                    JkDirs.cache(),
+                    formatterJar,
+                    check,
+                    styles,
+                    root,
+                    exclusions,
+                    dir.resolve("format.spec"));
         } catch (IOException e) {
             // The formatters' jars are resolved into the store on a first run; say so in words,
             // not as the repository's exception.

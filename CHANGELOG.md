@@ -4,6 +4,12 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`).
 
+## 0.74.1 (unreleased)
+
+- **Java: `jk guard` and `jk format --check` failed on files the formatter skipped** ("not
+  formatted: skipped"), on the first run after the cache was cleared. A skipped file is clean.
+- **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.
+
 ## 0.74.0
 
 **Upgrading from 0.73.1.** Run the installer again (`curl -fsSL https://jumpkick.build/install.sh |

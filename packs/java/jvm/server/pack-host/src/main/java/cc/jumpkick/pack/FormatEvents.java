@@ -37,7 +37,8 @@ final class FormatEvents {
             String status = J.str(m, "status", "");
             Map<String, Object> at = J.obj("file", J.str(m, "path", ""));
             switch (status) {
-                case "clean" -> clean++;
+                // "skipped": a file the formatter leaves alone (generated source, an unnamed class).
+                case "clean", "skipped" -> clean++;
                 case "changed" -> {
                     changed++;
                     if (check) {
