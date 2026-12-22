@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -695,8 +696,10 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		return &workspace.Lock{Inputs: map[string]string{"x": "in"}, Packs: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}
 	}
 	const refused = "jk writes no lock by itself on a CI (CI is set) nor uploads what it made from another: run jk lock and commit the file, or pass --update-lock"
-	const release = "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
-	yes, no := func() bool { return true }, func() bool { return false }
+	const release = "a release is made only from the lock its commit holds: run jk lock, commit the file, move the tag v1 there and run this again"
+	const snapshot = "; to make a snapshot instead, run jk lock and run this again"
+	yes, no := func() error { return nil }, func() error { return releasetree.ErrNotHeld }
+	broken := func() error { return errors.New("git: smudge filter x failed") }
 	for _, c := range []struct {
 		name string
 		ls   lockState
@@ -709,11 +712,16 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		{"a CI ships, a current lock", lockState{lock: lock(), exists: true, ci: "CI", ships: true}, same, ""},
 		{"a CI uploads, a fresh lock asked for", lockState{lock: lock(), exists: true, ci: "CI", ships: true, asked: true}, moved, ""},
 		{"a CI builds", lockState{lock: lock(), exists: true, ci: "CI"}, moved, "this run went on with what it resolved"},
-		{"a release, a stale lock", lockState{lock: lock(), exists: true, ships: true, release: true}, moved, release},
-		{"a release, a fresh lock asked for", lockState{lock: lock(), exists: true, ships: true, release: true, asked: true}, moved, release},
+		{"a release, a stale lock", lockState{lock: lock(), exists: true, ships: true, release: true, tag: "v1", verb: "build"}, moved, release + snapshot},
+		{"a publish, a stale lock", lockState{lock: lock(), exists: true, ships: true, release: true, tag: "v1", verb: "publish"}, moved, release},
+		{"jk release's own job, a stale lock", lockState{lock: lock(), exists: true, ships: true, release: true, cut: true, tag: "v1", verb: "install"}, moved,
+			"its commit holds: run jk lock, commit the file and run jk release again"},
+		{"a release, a fresh lock asked for", lockState{lock: lock(), exists: true, ships: true, release: true, asked: true, tag: "v1", verb: "build"}, moved, release + snapshot},
 		{"a release, a current lock", lockState{lock: lock(), exists: true, ships: true, release: true, atHead: yes}, same, ""},
-		{"a release, a current lock its commit does not hold", lockState{lock: lock(), exists: true, ships: true, release: true, atHead: no}, same,
-			"jk-lock.toml is not committed, and a release is made only from the lock its commit holds: commit the file"},
+		{"a release, a current lock its commit does not hold", lockState{lock: lock(), exists: true, ships: true, release: true, tag: "v1", verb: "build", atHead: no}, same,
+			"jk-lock.toml is not committed, and a release is made only from the lock its commit holds: commit the file (out of .gitignore, if a line there names it), move the tag v1 there and run this again"},
+		{"a release whose git cannot say", lockState{lock: lock(), exists: true, ships: true, release: true, tag: "v1", verb: "build", atHead: broken}, same,
+			"jk-lock.toml cannot be compared with the one HEAD holds (git: smudge filter x failed), and a release is made only from the lock its commit holds: fix what git names and run this again"},
 		{"a release that locks nothing", lockState{exists: true, ships: true, release: true, atHead: no}, &pack.Plan{}, ""},
 		{"an upload that is no release of a checkout", lockState{lock: lock(), exists: true, ships: true}, moved, ""},
 		{"jk lock", lockState{lock: lock(), exists: true, ci: "CI", explicit: true}, moved, ""},
@@ -721,7 +729,7 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			c.ls.inputs = map[string]string{"x": "in"}
 			err := c.ls.held(c.plan)
-			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			if c.want == "" && err != nil || c.want != "" && (err == nil || c.ls.release && !strings.HasSuffix(err.Error(), c.want) || !strings.Contains(err.Error(), c.want)) {
 				t.Errorf("held: %v, want %q", err, c.want)
 			}
 			if err != nil {
@@ -742,6 +750,40 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		if got := shipping(c.verb, c.plan); got != c.want {
 			t.Errorf("shipping(%s) = %v, want %v", c.verb, got, c.want)
 		}
+	}
+}
+
+// The first lock an upload writes (a publish outside git, a pushed snapshot image) is made at this
+// jk's form, so the next build has nothing to rewrite; beside wiring of an older form, whose move
+// is the next build's, it names none, nor where jk may not write the form.
+func TestAnUploadsFirstLockNamesItsForm(t *testing.T) {
+	plan := &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}
+	for _, c := range []struct {
+		name, guide, frozen string
+		ships               bool
+		want                int
+	}{
+		{"an upload", "", "", true, release.Form},
+		{"an upload beside wiring of this form", agents.BeginAt(release.Form), "", true, release.Form},
+		{"an upload beside older wiring", agents.BeginPrefix + " -->", "", true, 0},
+		{"an upload with updates off", "", "off", true, 0},
+		{"any other job that moves nothing", "", "", false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.guide != "" {
+				writeFiles(t, dir, map[string]string{agents.GuideFile: c.guide + "\nx\n" + agents.End + "\n"})
+			}
+			ls := &lockState{home: t.TempDir(), file: filepath.Join(dir, workspace.LockName), owned: true, ships: c.ships, frozen: c.frozen,
+				inputs: map[string]string{"x": "in"}, packMembers: map[string][]string{}}
+			p := &Pipeline{cfg: Config{Version: "test"}}
+			if !p.settleLock(context.Background(), dir, ls, plan, false, func(d protocol.Diagnostic) { t.Errorf("said %+v", d) }, func() {}) {
+				t.Fatal("wrote no lock")
+			}
+			if form, _, err := workspace.ReadForm(ls.file); err != nil || form != c.want {
+				t.Errorf("form %d (%v), want %d", form, err, c.want)
+			}
+		})
 	}
 }
 

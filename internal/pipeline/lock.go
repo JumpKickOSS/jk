@@ -2,7 +2,9 @@ package pipeline
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -20,6 +22,7 @@ import (
 	"jumpkick.build/jk/internal/ownwrite"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
+	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -74,9 +77,14 @@ type lockState struct {
 	asked bool
 	// ships is a job whose results leave this machine (shipping) or are a release, release one that
 	// makes a release from a git checkout, whatever its verb: it is made from the lock its commit
-	// holds, or not at all, a fresh lock asked for or not (held). atHead asks git whether that commit holds the file as it is.
+	// holds, or not at all, a fresh lock asked for or not (held). atHead asks git whether that commit
+	// holds the file as it is (releasetree.Committed). tag is the release tag, cut a job of jk
+	// release's own, before it: with verb, what the refusal says to do (remedy).
 	ships, release bool
-	atHead         func() bool
+	atHead         func() error
+	tag            string
+	verb           string
+	cut            bool
 }
 
 // newer reports whether the lock is of a form newer than this jk's: nothing reads or writes it.
@@ -380,8 +388,8 @@ func (ls *lockState) held(plan *pack.Plan) error {
 	if ls.foreign != nil && !ls.ships {
 		return nil // the job's warning said so (brokenWarning)
 	}
-	if state := ls.fault(plan); state != "" {
-		return errLockHeld{state: state, ci: ls.ci, ships: ls.ships, release: ls.release}
+	if f := ls.fault(plan); f.state != "" {
+		return errLockHeld{lockFault: f, ci: ls.ci, ships: ls.ships, remedy: ls.remedy(f)}
 	}
 	return nil
 }
@@ -392,25 +400,80 @@ const (
 	lockMoved       = "is out of date"
 	lockBroken      = "does not parse"
 	lockUncommitted = "is not committed"
+	lockUnread      = "cannot be compared with the one HEAD holds"
 )
+
+// lockFault is a state of the lock (state, "" for none) and, where git could not say, its reason.
+type lockFault struct{ state, why string }
+
+func (f lockFault) String() string {
+	if f.why == "" {
+		return f.state
+	}
+	return f.state + " (" + f.why + ")"
+}
 
 // fault is what the lock is where the plan was not made from it as it is, and for a release where
 // it was but the commit does not hold the file (ignored by git, or hidden from its status), "" for
 // neither. A plan that locks nothing asks nothing of the file.
-func (ls *lockState) fault(plan *pack.Plan) string {
+func (ls *lockState) fault(plan *pack.Plan) lockFault {
 	if _, moved := ls.sections(plan); moved {
 		switch {
 		case ls.foreign != nil:
-			return lockBroken
+			return lockFault{state: lockBroken}
 		case !ls.exists:
-			return lockMissing
+			return lockFault{state: lockMissing}
 		}
-		return lockMoved
+		return lockFault{state: lockMoved}
 	}
-	if ls.release && len(plan.Locks)+len(ls.sources) > 0 && !ls.atHead() {
-		return lockUncommitted
+	if ls.release && len(plan.Locks)+len(ls.sources) > 0 {
+		switch err := ls.atHead(); {
+		case errors.Is(err, releasetree.ErrNotHeld):
+			return lockFault{state: lockUncommitted}
+		case err != nil:
+			return lockFault{lockUnread, err.Error()}
+		}
 	}
-	return ""
+	return lockFault{}
+}
+
+// remedy is what makes the release's lock the one its commit holds, for a job that makes a release
+// from a git checkout ("" for any other): the tag moves to the new commit where there is one, and a
+// snapshot is the way out for a verb that makes one, where git status will show the lock jk lock
+// writes.
+func (ls *lockState) remedy(f lockFault) string {
+	if !ls.release {
+		return ""
+	}
+	hidden := f.state == lockUncommitted || releasetree.Hidden(context.Background(), ls.file)
+	fix := "run jk lock, commit the file"
+	switch {
+	case f.state == lockUnread:
+		return "fix what git names and run this again"
+	case f.state == lockUncommitted:
+		fix = "commit the file"
+	}
+	if hidden {
+		fix += " (out of .gitignore, if a line there names it)"
+	}
+	if ls.cut {
+		return fix + " and run jk release again"
+	}
+	fix += ", move the tag " + ls.tag + " there and run this again"
+	if !hidden && !publishes(ls.verb) && effectOf(ls.verb) == makesArtifacts {
+		fix += "; to make a snapshot instead, run jk lock and run this again"
+	}
+	return fix
+}
+
+// SnapshotCode is the diagnostic code of a run at a release tag that is of a snapshot all the same.
+const SnapshotCode = "core:snapshot"
+
+// snapshotWarning is the warning of a verb that makes nothing for others and so runs at the
+// release tag without the lock its commit holds (f): what it built on the way, and what its tests
+// saw, is version, not the release.
+func (ls *lockState) snapshotWarning(f lockFault, version string) string {
+	return fmt.Sprintf("HEAD is %s but %s %s, so this run is of %s, not the release: %s", ls.tag, workspace.LockName, f, version, ls.remedy(f))
 }
 
 // shipping reports whether the job sends what it builds away from this machine: jk publish (a dry
@@ -433,19 +496,17 @@ func shipping(verb string, plan *pack.Plan) bool {
 // it resolved, and the text is its warning: every job says it until the lock is written (jk lock)
 // and committed; nothing it resolved is kept, so each resolves again.
 type errLockHeld struct {
-	state string // what the lock is
-	ci    string // the CI's variable
-	// ships is a job that uploads or makes a release, release one that makes a release from a git
-	// checkout.
-	ships, release bool
+	lockFault
+	ci string // the CI's variable
+	// ships is a job that uploads or makes a release; remedy what one that makes a release from a
+	// git checkout does about it (lockState.remedy), "" for any other.
+	ships  bool
+	remedy string
 }
 
 func (e errLockHeld) Error() string {
-	if e.state == lockUncommitted {
-		return fmt.Sprintf("%s %s, and a release is made only from the lock its commit holds: commit the file (out of .gitignore, if a line there names it) and run this again from that commit", workspace.LockName, e.state)
-	}
-	if e.release {
-		return fmt.Sprintf("%s %s, and a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit", workspace.LockName, e.state)
+	if e.remedy != "" {
+		return fmt.Sprintf("%s %s, and a release is made only from the lock its commit holds: %s", workspace.LockName, e.lockFault, e.remedy)
 	}
 	if e.ships {
 		return fmt.Sprintf("%s %s, and jk writes no lock by itself on a CI (%s is set) nor uploads what it made from another: run jk lock and commit the file, or pass --update-lock", workspace.LockName, e.state, e.ci)

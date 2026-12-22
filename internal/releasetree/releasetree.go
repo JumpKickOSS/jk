@@ -17,11 +17,15 @@ package releasetree
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Verb is what the request's verb contributes to the rule.
@@ -112,17 +116,106 @@ func (v Verdict) PublishRefusal(ctx context.Context) string {
 	return head + ", so this is a snapshot; publish from a clean checkout of " + v.Tag
 }
 
-// Committed reports whether HEAD holds file as it is on disk (CRLF line ends read as LF, git's
-// autocrlf), read from the commit itself: git status says nothing of a file git ignores. False
-// where there is no commit, and where git could not say.
-func Committed(ctx context.Context, file string) bool {
-	disk, err := os.ReadFile(file)
+// ErrNotHeld is Committed's answer for a file HEAD does not hold as it is on disk.
+var ErrNotHeld = errors.New("HEAD does not hold it")
+
+// Committed is nil where HEAD holds file as it is on disk, ErrNotHeld where it does not, and any
+// other error where git could not say (a filter that is missing or fails). HEAD's copy is read from
+// the commit, through the filters git checks it out with (line ends, git-lfs, git-crypt), so what
+// git status leaves out (an ignored file, one told to be assumed unchanged) is told apart from the
+// file the commit holds. A CRLF line end reads as LF.
+//
+// A symbolic link is held where the commit holds that same link and the file it leads to, in the
+// same checkout: a relative link into the tree is in every clone, one that leads out is in none.
+func Committed(ctx context.Context, file string) error {
+	dir, err := osfile.EvalLinks(filepath.Dir(file))
 	if err != nil {
-		return false
+		return err
 	}
-	held, ok := runGit(ctx, filepath.Dir(file), "cat-file", "blob", "HEAD:./"+filepath.Base(file))
+	home, ok := findGit(filepath.Dir(file))
+	if !ok {
+		return ErrNotHeld
+	}
+	top, err := osfile.EvalLinks(home.top)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(file)
+	for hops := 0; hops < 16; hops++ {
+		if g, ok := findGit(dir); !ok || g.top != top {
+			return ErrNotHeld
+		}
+		p := filepath.Join(dir, name)
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return ErrNotHeld
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			return heldAsIs(ctx, dir, name)
+		}
+		to, err := os.Readlink(p)
+		if err != nil {
+			return err
+		}
+		if held, _, err := gitOutput(ctx, dir, "cat-file", "blob", "HEAD:./"+name); err != nil || filepath.IsAbs(to) || held != filepath.ToSlash(to) {
+			return ErrNotHeld
+		}
+		next := filepath.Join(dir, to)
+		if dir, err = osfile.EvalLinks(filepath.Dir(next)); err != nil {
+			return ErrNotHeld
+		}
+		name = filepath.Base(next)
+	}
+	return ErrNotHeld
+}
+
+// heldAsIs is Committed for the regular file name in dir. A filter the path's attributes name is
+// made a required one: git would otherwise pass over one that is not configured, or fails, in
+// silence, and the comparison would be of the unfiltered bytes.
+func heldAsIs(ctx context.Context, dir, name string) error {
+	disk, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return err
+	}
+	attr, said, err := gitOutput(ctx, dir, "check-attr", "-z", "filter", "--", name)
+	if err != nil {
+		return gitFailed(said, err)
+	}
+	args := []string{"cat-file", "--filters", "HEAD:./" + name}
+	if f := strings.Split(attr, "\x00"); len(f) > 2 && f[2] != "unspecified" && f[2] != "unset" && f[2] != "set" {
+		args = append([]string{"-c", "filter." + f[2] + ".required=true"}, args...)
+	}
+	held, said, err := gitOutput(ctx, dir, args...)
+	if err != nil {
+		if _, _, missing := gitOutput(ctx, dir, "cat-file", "-e", "HEAD:./"+name); missing != nil {
+			return ErrNotHeld
+		}
+		return gitFailed(said, err)
+	}
 	lf := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
-	return ok && lf(held) == lf(string(disk))
+	if lf(held) != lf(string(disk)) {
+		return ErrNotHeld
+	}
+	return nil
+}
+
+// Hidden reports whether git status says nothing of file, were it written: git ignores it, or its
+// index entry is flagged (assume-unchanged, skip-worktree).
+func Hidden(ctx context.Context, file string) bool {
+	dir, name := filepath.Dir(file), filepath.Base(file)
+	if entry, ok := runGit(ctx, dir, "ls-files", "-v", "--", name); ok && entry != "" {
+		return !strings.HasPrefix(entry, "H ")
+	}
+	_, ok := runGit(ctx, dir, "check-ignore", "-q", "--", name)
+	return ok
+}
+
+// gitFailed is what git said of a command that failed, its last line, else err.
+func gitFailed(said string, err error) error {
+	if said = strings.TrimSpace(said); said == "" {
+		return fmt.Errorf("git: %w", err)
+	}
+	return errors.New("git: " + said[strings.LastIndex(said, "\n")+1:])
 }
 
 // repo is a git checkout as its files lay it out: the working tree, its git directory (a
@@ -238,15 +331,19 @@ func (r repo) dirty(ctx context.Context) (dirty, ok bool) {
 	return out != "", ok
 }
 
-// runGit runs git in dir and returns its trimmed output.
+// runGit is gitOutput's output, trimmed, and whether git succeeded.
 func runGit(ctx context.Context, dir string, args ...string) (string, bool) {
+	out, _, err := gitOutput(ctx, dir, args...)
+	return strings.TrimSpace(out), err == nil
+}
+
+// gitOutput runs git in dir: its output as it is, and what it said on stderr.
+func gitOutput(ctx context.Context, dir string, args ...string) (out, said string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return "", false
-	}
-	return strings.TrimSpace(out.String()), true
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	err = cmd.Run()
+	return o.String(), e.String(), err
 }

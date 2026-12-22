@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -296,13 +297,17 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	onCI := []string{"CI=true"}
 	publish := []string{"-O", "jsonl", "publish", "-S"}
 	with := func(flag string) []string { return append(slices.Clone(publish), flag) }
-	why := "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
+	why := "a release is made only from the lock its commit holds: run jk lock, commit the file, move the tag v1.2.0 there and run this again"
 	refused := func(name, state string, extra []string, args ...string) {
 		t.Helper()
+		why := why
+		if strings.Contains(why, "the tag v1.2.0") && !slices.Contains(args, "publish") {
+			why += "; to make a snapshot instead, run jk lock and run this again"
+		}
 		held, _ := os.ReadFile(lock)
 		r := e.runEnv(dir, extra, args...)
 		if r.code != protocol.ExitConfig || !strings.Contains(r.stdout, `"severity":"error"`) ||
-			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and "+why) {
+			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and "+why+`"`) {
 			t.Errorf("%s: want the refusal, got %s", name, r)
 		}
 		if st := stepStatuses(t, r.stdout); len(st) > 0 {
@@ -338,6 +343,14 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	write(t, manifest, strings.Replace(current, "commons-lang3 = \"3.21.0\"", "commons-lang3 = \"3.21.0\"\njspecify = \"1.0.0\"", 1))
 	tagged("Stale lock")
 	cases("out of date")
+	// As the refusal says, off a CI: jk lock, then the build again, is a snapshot.
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	if r := e.jk(dir, "-O", "jsonl", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout, "so this build is a snapshot") {
+		t.Errorf("the build again after jk lock: %s", r)
+	}
+	releaseGit(t, e, dir, "checkout", "-q", "--", ".")
 	// Off the tag nothing is a release: a CI's build and its local image warn, and a push is refused.
 	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
 	if r := e.runEnv(dir, onCI, "--no-ansi", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "jk writes no lock by itself on a CI") {
@@ -346,7 +359,7 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	// So a push is refused in words of its own, and with the lock asked for it goes.
 	why = "jk writes no lock by itself on a CI (CI is set) nor uploads what it made from another: run jk lock and commit the file, or pass --update-lock"
 	refused("a pushed snapshot image on a CI", "out of date", onCI, "-O", "jsonl", "image", "--registry", reg.host())
-	why = "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
+	why = "a release is made only from the lock its commit holds: run jk lock, commit the file, move the tag v1.2.0 there and run this again"
 	if r := e.runEnv(dir, onCI, "--no-ansi", "image", "--update-lock", "--registry", reg.host()); r.code != 0 || !strings.Contains(read(t, lock), "jspecify") {
 		t.Errorf("a pushed snapshot image with --update-lock on a CI: %s", r)
 	} else if _, ok := reg.manifest("hello", "1.2.0-SNAPSHOT"); !ok {
@@ -537,7 +550,7 @@ func TestJavaChecksRunAtATagWithoutItsLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := e.runEnv(dir, extra, append([]string{"-O", "jsonl"}, v...)...)
-			if r.code != 0 || !strings.Contains(r.stdout, "HEAD is v1.2.0 but jk-lock.toml "+state+", so this run is a snapshot") || strings.Contains(r.stdout, warned) != warns {
+			if r.code != 0 || strings.Count(r.stdout, "HEAD is v1.2.0 but jk-lock.toml "+state+", so this run is of 1.2.0-SNAPSHOT, not the release: ") != 1 || strings.Contains(r.stdout, warned) != warns {
 				t.Errorf("jk %v, the lock %s: %s", v, state, r)
 			}
 			release, snapshot := jars()
@@ -599,5 +612,89 @@ func TestJavaReleaseMovesNoForm(t *testing.T) {
 	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
 	if r := e.jk(dir, "--no-ansi", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "rewrote jk-lock.toml") || !strings.Contains(read(t, lock), formLine) {
 		t.Errorf("a build off the tag: %s", r)
+	}
+}
+
+// A test that asserts the version fails where the run is of a snapshot at the release tag: a
+// person and an agent see why beside the failure, with the version the run was of.
+func TestJavaSnapshotAtATagSaysWhyATestFails(t *testing.T) {
+	e := javaEnv(t)
+	dir, commit, _ := releaseApp(t, e, map[string]string{"src/test/java/com/example/VersionTest.java": `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class VersionTest {
+    @Test
+    void released() {
+        assertEquals("1.2.0", "1.2.0-SNAPSHOT");
+    }
+}
+`})
+	writeFile(t, filepath.Join(dir, "jk.toml"), read(t, filepath.Join(dir, "jk.toml"))+"\n[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n")
+	if err := os.Remove(filepath.Join(dir, "jk-lock.toml")); err != nil {
+		t.Fatal(err)
+	}
+	commit("No lock")
+	const why = "HEAD is v1.2.0 but jk-lock.toml is missing, so this run is of 1.2.0-SNAPSHOT, not the release"
+	for _, c := range [][]string{{"--no-ansi", "test"}, {"-q", "--no-ansi", "test"}, {"--agent", "test"}} {
+		r := e.runEnv(dir, []string{"CI=true"}, c...)
+		if r.code == 0 || !strings.Contains(strings.Join(strings.Fields(r.stdout+r.stderr), " "), why) {
+			t.Errorf("jk %v: %s", c, r)
+		}
+	}
+}
+
+// A lock behind a git filter that turns it into something else in the commit (git-lfs, git-crypt)
+// is held by it: the release is made. A clone without the filter is refused with git's reason.
+// Git compares the two once a job, and only for a job at a release's checkout.
+func TestJavaShipsFromAFilteredLock(t *testing.T) {
+	if _, err := exec.LookPath("tac"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("wants tac, and a shell script in git's place")
+	}
+	e := javaEnv(t)
+	dir, commit, _ := releaseApp(t, e, nil)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git")
+	}
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$*\" >> '"+calls+"'\nexec '"+git+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.vars = append(e.vars, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	e.jk(dir, "daemon", "stop")
+	// The commit holds the lock's lines last to first.
+	releaseGit(t, e, dir, "config", "filter.flip.clean", "tac")
+	releaseGit(t, e, dir, "config", "filter.flip.smudge", "tac")
+	write(t, filepath.Join(dir, ".gitattributes"), "jk-lock.toml filter=flip\n")
+	releaseGit(t, e, dir, "rm", "-q", "--cached", "jk-lock.toml")
+	commit("A filtered lock")
+	if raw := releaseGit(t, e, dir, "cat-file", "blob", "HEAD:jk-lock.toml"); raw == strings.TrimSpace(read(t, filepath.Join(dir, "jk-lock.toml"))) {
+		t.Fatal("the filter did not run: the checkout tests nothing")
+	}
+	compared := func(args ...string) int {
+		t.Helper()
+		write(t, calls, "")
+		if r := e.jk(dir, args...); r.code != 0 {
+			t.Errorf("jk %v: %s", args, r)
+		}
+		return strings.Count(read(t, calls), "cat-file --filters") + strings.Count(read(t, calls), "cat-file blob")
+	}
+	if n := compared("build", "-S"); n != 1 {
+		t.Errorf("a build at the tag asked git for the lock %d times, want 1:\n%s", n, read(t, calls))
+	}
+	if n := compared("publish", "-S", "--dry-run"); n != 1 {
+		t.Errorf("a dry run asked git for the lock %d times, want 1:\n%s", n, read(t, calls))
+	}
+	releaseGit(t, e, dir, "tag", "-d", "v1.2.0")
+	if n := compared("build", "-S"); n != 0 {
+		t.Errorf("a build off the tag asked git for the lock %d times", n)
+	}
+	releaseGit(t, e, dir, "tag", "v1.2.0")
+	releaseGit(t, e, dir, "config", "filter.flip.smudge", "false")
+	if r := e.jk(dir, "-O", "jsonl", "build", "-S"); r.code != protocol.ExitConfig || !strings.Contains(r.stdout, "cannot be compared with the one HEAD holds (git: ") {
+		t.Errorf("a build whose filter fails: %s", r)
 	}
 }

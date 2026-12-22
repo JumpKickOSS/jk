@@ -117,6 +117,10 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 // agent commits, so the verdict carries it.
 const formCode = "core:form"
 
+// snapshotCode is the warning of a run at a release tag that built a snapshot all the same
+// (pipeline.SnapshotCode): a test that asserts the version fails for it, so the verdict carries it.
+const snapshotCode = "core:snapshot"
+
 // agentMaxNotRun caps the N lines: one per cause.
 const agentMaxNotRun = 3
 
@@ -421,7 +425,7 @@ func (v *agentView) reason() (reason string, decided int) {
 func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode &&
+		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode &&
 			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}

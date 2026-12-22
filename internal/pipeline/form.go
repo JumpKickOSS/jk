@@ -144,7 +144,10 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	regenerated := move && ls.exists
 	// A first lock a pack wrote where no jk.toml asks for one (a native project alone) is written at this
 	// form in the same job: one job, one notice, never a lock without its form line to move next.
-	wrote, err := ls.write(plan, move || alone)
+	// So is the first lock of a job that uploads, which moves no form: it is made at this one, unless
+	// the wiring beside it is of an older form, which the lock's line would vouch for.
+	first := ls.ships && !ls.exists && ls.mayWrite() && len(plan.Locks)+len(ls.sources) > 0 && !agents.ReadMarker(root).Older()
+	wrote, err := ls.write(plan, move || alone || first)
 	if err != nil {
 		msg := "the lock was not written: " + err.Error()
 		if held := (errLockHeld{}); errors.As(err, &held) {

@@ -78,6 +78,10 @@ type Descriptor struct {
 	// commands:"). Read by the client alone, from the file.
 	Verbs   []string `json:"verbs,omitempty"`
 	Product string   `json:"product,omitempty"`
+	// SnapshotSuffix is what the pack adds to a declared version in a build that is no release
+	// ("-SNAPSHOT"; protocol.BuildRequest.Release), where it does not end so already: jkd says
+	// the version a run was of with it.
+	SnapshotSuffix string `json:"snapshotSuffix,omitempty"`
 	// Dir is the pack's install directory, ${pack}. Set by ReadDescriptor; not in the file.
 	Dir string `json:"-"`
 	// Static is the describe file's descriptor (nil without one). Set by ReadDescriptor.

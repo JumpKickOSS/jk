@@ -258,9 +258,15 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	bind := &binder{p: p, offline: req.Offline, requests: requests, on: func(s string) { emit(&protocol.Note{Text: s}) }, jobEnv: job.Request.Env}
 	frozen := p.FormFrozen(job.Request.Env)
 	freshen := req.FreshenLock || len(req.Update) > 0
+	// Git is asked once a job, and only by one at a release's checkout, whatever the rounds of its
+	// plan (lockState.fault).
+	atHead := sync.OnceValue(func() error {
+		return releasetree.Committed(ctx, filepath.Join(w.Root, workspace.LockName))
+	})
 	readLock := func() (*lockState, map[string]json.RawMessage, map[string]string) {
 		ls, locks, modes := readLockState(p.cfg.Home, w, freshen, frozen)
 		ls.ci, ls.asked = p.ciName(job.Request.Env), freshen
+		ls.atHead, ls.tag, ls.verb, ls.cut = atHead, v.Tag, verb, req.Cut
 		ls.explicit = verb == "lock" // jk lock, jk update: the write is the command's purpose
 		return ls, locks, modes
 	}
@@ -326,11 +332,15 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			// makes none for others (jk test at the tag) runs all the same, planned again as a
 			// snapshot, so what it packages on the way carries no release's name.
 			ls.release = v.Checkout != "" && req.Release && effect != takesBack
-			ls.atHead = sync.OnceValue(func() bool { return releasetree.Committed(ctx, ls.file) })
-			if state := ls.fault(plan); ls.release && state != "" && effect == checksOnly && !req.Cut {
-				ls.release, req.Release = false, false
-				v.Line = fmt.Sprintf("HEAD is %s but %s %s, so this run is a snapshot", v.Tag, workspace.LockName, state)
-				continue
+			if ls.release && effect == checksOnly && !req.Cut {
+				if f := ls.fault(plan); f.state != "" {
+					if verb == job.Verb { // the format pass before a guard's rules leaves it to them
+						r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: SnapshotCode,
+							Message: ls.snapshotWarning(f, p.snapshotOf(w, members))})
+					}
+					ls.release, req.Release, v.Line = false, false, ""
+					continue
+				}
 			}
 		}
 		var pe *pack.PlanError
@@ -433,7 +443,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// not hold, nor uploads on a CI from one that is not the file: it stops here, with nothing
 	// scheduled and nothing written.
 	ls.ships = ls.release || shipping(verb, plan)
-	ls.atHead = sync.OnceValue(func() bool { return releasetree.Committed(ctx, ls.file) })
 	if err := ls.held(plan); err != nil && ls.ships {
 		early.Stop()
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:lock"})
@@ -781,6 +790,18 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection, form callf
 		msg += suiteHints(sel.Suites, form)
 	}
 	return msg
+}
+
+// snapshotOf is the version the packs of members give a snapshot of w's declared version
+// (pack.Descriptor.SnapshotSuffix), or "a snapshot of <version>" where none says.
+func (p *Pipeline) snapshotOf(w *workspace.Workspace, members []pack.Member) string {
+	version := w.Manifest.Version // a release's checkout: the manifest declares one
+	for _, d := range p.disk {
+		if d.SnapshotSuffix != "" && slices.ContainsFunc(members, func(m pack.Member) bool { return m.Pack == d.Pack }) {
+			return strings.TrimSuffix(version, d.SnapshotSuffix) + d.SnapshotSuffix
+		}
+	}
+	return "a snapshot of " + version
 }
 
 // releaseVerdict is what verb builds of workspace w: the release its root manifest declares or a

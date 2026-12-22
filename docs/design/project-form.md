@@ -97,7 +97,10 @@ parse, a verb that makes, installs or ships artifacts (`build`, `package`, `dist
 `internal/pipeline/pipeline.go`) at the release tag's clean checkout, and any of `jk release`'s own
 jobs, ends with an error, on a CI or off one, a fresh lock asked for (`--update-lock`) or not:
 `jk-lock.toml is out of date, and a release is made only from the lock its commit holds: run jk lock,
-commit the file and run this again from that commit`. It says so once the plan shows it
+commit the file, move the tag v1.2.0 there and run this again`, and for a verb that makes a snapshot
+elsewhere (not `publish`) `; to make a snapshot instead, run jk lock and run this again`; under
+`jk release`, before its tag, the end is `and run jk release again` (`lockState.remedy`). It says so
+once the plan shows it
 (`lockState.held`), with nothing scheduled, sent or written, and `jk release` so before it tags. The
 job's own write would come after the tree was judged clean, and what it made would be in no commit's
 lock. `jk uninstall` makes nothing and is never stopped.
@@ -105,8 +108,11 @@ lock. `jk uninstall` makes nothing and is never stopped.
 A verb whose answer is its own (`checksOnly`: `test`, `guard`, `run`, `compile`, `check`, `format`,
 `audit`, `deny`, …) runs there all the same, with the warning any job gives. A pack may package on
 the way to its answer (the Java pack's `test`, `guard` and `run` make the jar), so the job is planned
-again as a snapshot, and says why (`HEAD is v1.2.0 but jk-lock.toml is out of date, so this run is a
-snapshot`): nothing it leaves is named for the release. A new verb is placed in that list, or
+again as a snapshot, and warns with the version it is of (`core:snapshot`: `HEAD is v1.2.0 but
+jk-lock.toml is out of date, so this run is of 1.2.0-SNAPSHOT, not the release: …`; the suffix is the
+pack's, `snapshotSuffix` in its `pack.json`): nothing it leaves is named for the release, and a test
+that asserts the release's version and fails there has its reason beside it, in the agent's verdict
+too. A new verb is placed in that list, or
 `TestEveryVerbIsPlaced` fails.
 
 No job at a release's checkout moves the form, whatever its verb, nor does an upload: the form line
@@ -115,14 +121,19 @@ publish after it. A lock current but for its form line ships as it is; the first
 moves it.
 
 An upload that is no such release (`jk image` pushing a snapshot, `jk publish` outside git:
-`shipping`) writes the lock off a CI as any job does. On a CI it is refused in words of its own, `jk
+`shipping`) writes the lock off a CI as any job does, a first one with its form line (unless the
+wiring beside it is of an older form, whose move is the next job's). On a CI it is refused in words of its own, `jk
 writes no lock by itself on a CI (CI is set) nor uploads what it made from another`, unless the lock
 was asked for: after `jk lock`, or with `--update-lock`, it goes.
 
 A release from a git checkout asks one thing more (`lockState.fault`, `releasetree.Committed`): that
 HEAD holds the lock as it is on disk, read from the commit and not from `git status`, which says
-nothing of an ignored file. A current lock git ignores is refused as `is not committed`. A plan that
-locks nothing asks nothing of the file.
+nothing of an ignored file. A current lock git ignores is refused as `is not committed`. HEAD's copy
+is read through the filters git checks it out with (git-lfs, git-crypt); one that is missing here or
+fails is a refusal with git's own reason, never a pass. A linked lock is held where the commit holds
+the link and the file it leads to, by a relative path inside the checkout; one that leads out of it
+is not. Git is asked once a job, and only at a release's checkout. A plan that locks nothing asks
+nothing of the file.
 
 **A lock that does not parse** (an unresolved merge's conflict markers, any TOML error, a key this
 jk does not know at a form it reads) names no form, whatever its text says: a form is trusted only

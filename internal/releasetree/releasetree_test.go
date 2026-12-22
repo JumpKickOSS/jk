@@ -2,6 +2,7 @@ package releasetree
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,8 +166,8 @@ func TestCommitted(t *testing.T) {
 	}
 	is := func(name, file string, want bool) {
 		t.Helper()
-		if got := Committed(ctx, file); got != want {
-			t.Errorf("%s: Committed = %v, want %v", name, got, want)
+		if err := Committed(ctx, file); (err == nil) != want || err != nil && !errors.Is(err, ErrNotHeld) {
+			t.Errorf("%s: Committed = %v, want held %v", name, err, want)
 		}
 	}
 	lock := put(filepath.Join(dir, "ws", "a.lock"), "a = 1\nb = 2\n")
@@ -192,6 +193,93 @@ func TestCommitted(t *testing.T) {
 	fresh := t.TempDir()
 	git(t, fresh, "init", "-q")
 	is("a checkout with no commit", put(filepath.Join(fresh, "a.lock"), "a = 1\n"), false)
+}
+
+// HEAD's copy is read through the filter git checks the file out with. A filter that fails, or that
+// this machine does not have, answers with git's own words, never that the file is held, though
+// the bytes the commit stores are the ones on disk.
+func TestCommittedThroughAFilter(t *testing.T) {
+	if _, err := exec.LookPath("tr"); err != nil {
+		t.Skip("no tr")
+	}
+	ctx := context.Background()
+	dir := checkout(t)
+	lock := filepath.Join(dir, "a.lock")
+	put := func(file, text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "config", "filter.up.clean", "tr a-z A-Z")
+	git(t, dir, "config", "filter.up.smudge", "tr A-Z a-z")
+	put(filepath.Join(dir, ".gitattributes"), "a.lock filter=up\n")
+	put(lock, "a = 1\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "Lock")
+	if raw := git(t, dir, "cat-file", "blob", "HEAD:a.lock"); raw != "A = 1" {
+		t.Fatalf("the filter did not run: %q", raw)
+	}
+	if err := Committed(ctx, lock); err != nil {
+		t.Errorf("behind a filter: %v", err)
+	}
+	put(lock, "a = 2\n")
+	if err := Committed(ctx, lock); !errors.Is(err, ErrNotHeld) {
+		t.Errorf("edited behind a filter: %v", err)
+	}
+	put(lock, "A = 1\n") // what the commit stores, as a checkout without the filter holds it
+	for _, broken := range [][]string{{"filter.up.smudge", "false"}, {"--remove-section", "filter.up"}} {
+		git(t, dir, append([]string{"config"}, broken...)...)
+		if err := Committed(ctx, lock); err == nil || errors.Is(err, ErrNotHeld) || !strings.Contains(err.Error(), "smudge filter up failed") {
+			t.Errorf("git config %v: %v, want git's reason", broken, err)
+		}
+	}
+}
+
+// A linked lock is held where the commit holds the link and, in the same checkout, its file.
+func TestCommittedThroughALink(t *testing.T) {
+	ctx := context.Background()
+	dir := checkout(t)
+	outside := filepath.Join(t.TempDir(), "o.lock")
+	put := func(file, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(outside, "a = 1\n")
+	put(filepath.Join(dir, "shared", "s.lock"), "a = 1\n")
+	link := func(to, at string) string {
+		t.Helper()
+		if err := os.Symlink(to, filepath.Join(dir, at)); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+		return filepath.Join(dir, at)
+	}
+	in, abs, out := link("shared/s.lock", "in.lock"), link(filepath.Join(dir, "shared", "s.lock"), "abs.lock"), link(outside, "out.lock")
+	link("shared", "dir")
+	loop := link("loop.lock", "loop.lock")
+	if err := Committed(ctx, in); !errors.Is(err, ErrNotHeld) {
+		t.Errorf("an uncommitted link: %v", err)
+	}
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "Links")
+	for name, c := range map[string]struct {
+		file string
+		held bool
+	}{"into the tree": {in, true}, "in a linked directory": {filepath.Join(dir, "dir", "s.lock"), true},
+		"absolute": {abs, false}, "out of the tree": {out, false}, "a loop": {loop, false}} {
+		if err := Committed(ctx, c.file); (err == nil) != c.held {
+			t.Errorf("a link %s: %v, want held %v", name, err, c.held)
+		}
+	}
+	put(filepath.Join(dir, "shared", "s.lock"), "a = 2\n")
+	if err := Committed(ctx, in); !errors.Is(err, ErrNotHeld) {
+		t.Errorf("a link to an edited file: %v", err)
+	}
 }
 
 // A linked worktree (.git a file naming its git directory, refs in the common one) and a member

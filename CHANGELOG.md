@@ -27,7 +27,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   only from the lock its commit holds, on a CI or not, `--update-lock` or not: missing, out of date
   or not in git (a `.gitignore` that names it), it is an error of `jk publish` (`--dry-run` too), of
   `jk release` before it tags, and of a build, package, image, install or docs verb at the clean
-  release tag. `jk test`, `jk guard`, `jk run` and the like still run there, as a snapshot.
+  release tag, which says what to do: commit the lock and move the tag there. A lock behind a git
+  filter (git-lfs, git-crypt) or a link inside the checkout counts as the file it stands for; a
+  filter that is missing or fails is refused with git's reason. `jk test`, `jk guard`, `jk run` and
+  the like still run there, as a snapshot, and warn with the version they ran as.
 - **A dry run or a build at the release tag leaves the tree clean.** No job there moves the project's
   form, which made the publish after it a refused snapshot. An untracked file counts as a change to
   the tree even where `status.showUntrackedFiles` is `no`.
