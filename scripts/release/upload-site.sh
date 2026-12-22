@@ -28,8 +28,7 @@
 # that verified (FILE.sig beside it, as every successful upload keeps them in <scratch>/served/),
 # and is accepted only while the served pair does not verify, for an index that verifies, is made
 # from FILE (its previous line) and issued after it.
-# Nothing is deleted by this script. (The Java pack's build downloads its pinned 0.60.0 files from
-# gs://<bucket>/bootstrap/, not from releases/.)
+# Nothing is deleted by this script.
 #
 #   scripts/release/upload-site.sh VERSION DIR [--repair FILE]
 #   scripts/release/upload-site.sh --index DIR [--repair FILE]

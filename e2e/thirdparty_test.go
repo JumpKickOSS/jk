@@ -44,12 +44,12 @@ func seedPluginSDKAt(t *testing.T, repo, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := filepath.Join(root, "packs", "java", "jvm", "shared")
+	shared := filepath.Join(root, "packs", "java", "jvm", "target", "shared")
 	mods := map[string]string{"jk-host": filepath.Join(shared, "host"), "jk-plugin-sdk": filepath.Join(shared, "plugin-sdk")}
 	built := true
 	for a, mod := range mods {
-		_, plain := os.Stat(filepath.Join(mod, "target", a+"-"+version+".pom"))
-		_, snapshot := os.Stat(filepath.Join(mod, "target", a+"-"+version+"-SNAPSHOT.pom"))
+		_, plain := os.Stat(filepath.Join(mod, a+"-"+version+".pom"))
+		_, snapshot := os.Stat(filepath.Join(mod, a+"-"+version+"-SNAPSHOT.pom"))
 		built = built && (plain == nil || snapshot == nil)
 	}
 	if built {

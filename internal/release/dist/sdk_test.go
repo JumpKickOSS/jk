@@ -11,8 +11,7 @@ import (
 func fakeSDKModule(t *testing.T, root, artifact, built string) string {
 	t.Helper()
 	mod := filepath.Join(root, artifact)
-	target := filepath.Join(mod, "target")
-	_ = os.MkdirAll(target, 0o755)
+	_ = os.MkdirAll(mod, 0o755)
 	dep := ""
 	if artifact == "jk-plugin-sdk" {
 		dep = "<dependencies><dependency>\n      <groupId>cc.jumpkick</groupId>\n      <artifactId>jk-host</artifactId>\n      <version>" + built + "</version>\n    </dependency></dependencies>"
@@ -23,7 +22,7 @@ func fakeSDKModule(t *testing.T, root, artifact, built string) string {
 		artifact + "-" + built + ".pom":         "<project>\n  <groupId>cc.jumpkick</groupId>\n  <artifactId>" + artifact + "</artifactId>\n  <version>" + built + "</version>\n  " + dep + "\n</project>\n",
 	}
 	for n, b := range files {
-		if err := os.WriteFile(filepath.Join(target, n), []byte(b), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(mod, n), []byte(b), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,11 +81,11 @@ func TestStageSDK(t *testing.T) {
 }
 
 // jk-plugin-sdk 0.70.0 and 0.70.1 were published with jk-host at compile scope and again at test
-// scope; Maven and jk read the last, and plugins built on the SDK lost jk-host at run time
-// (JK-SKECW). The staging drops the test-scoped edges, which no consumer reads, and refuses a POM
-// that still names a coordinate twice or no compile edge onto jk-host.
+// scope; Maven and jk read the last, and plugins built on the SDK lost jk-host at run time. The
+// staging refuses a POM that names a coordinate twice or has no compile edge onto jk-host, and
+// publishes the one the build wrote as it is.
 func TestStageSDKPOMKeepsTheHostEdge(t *testing.T) {
-	const released = `<project>
+	const built = `<project>
   <groupId>cc.jumpkick</groupId>
   <artifactId>jk-plugin-sdk</artifactId>
   <version>1.2.3</version>
@@ -102,55 +101,50 @@ func TestStageSDKPOMKeepsTheHostEdge(t *testing.T) {
       <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
-    <dependency>
+  </dependencies>
+</project>
+`
+	const again = `    <dependency>
       <groupId>cc.jumpkick</groupId>
       <artifactId>jk-host</artifactId>
       <version>1.2.3</version>
       <scope>test</scope>
     </dependency>
-  </dependencies>
-</project>
-`
-	got := string(dropTestScoped([]byte(released)))
-	if strings.Count(got, "<artifactId>jk-host</artifactId>") != 1 || strings.Contains(got, "<scope>") || strings.Contains(got, "junit") {
-		t.Fatalf("test-scoped edges kept:\n%s", got)
-	}
-	if strings.Contains(got, "\n\n") || !strings.Contains(got, "    </dependency>\n  </dependencies>") {
-		t.Errorf("the blocks' lines are left behind:\n%s", got)
-	}
-	if err := checkSDKPOM("jk-plugin-sdk", "1.2.3", []byte(got)); err != nil {
-		t.Errorf("the staged POM: %v", err)
-	}
-	if err := checkSDKPOM("jk-plugin-sdk", "1.2.3", []byte(released)); err == nil || !strings.Contains(err.Error(), "twice") {
-		t.Errorf("the released POM, unstaged: %v", err)
-	}
-	noHost := strings.Replace(got, "jk-host", "jk-other", 1)
-	if err := checkSDKPOM("jk-plugin-sdk", "1.2.3", []byte(noHost)); err == nil || !strings.Contains(err.Error(), "does not depend on cc.jumpkick:jk-host") {
-		t.Errorf("no host edge: %v", err)
-	}
-	provided := strings.Replace(got, "<version>1.2.3</version>\n    </dependency>", "<version>1.2.3</version>\n      <scope>provided</scope>\n    </dependency>", 1)
-	if err := checkSDKPOM("jk-plugin-sdk", "1.2.3", []byte(provided)); err == nil || !strings.Contains(err.Error(), "provided scope") {
-		t.Errorf("a provided host edge: %v", err)
+  </dependencies>`
+	for _, c := range []struct{ name, pom, want string }{
+		{"as built", built, ""},
+		{"the host again at test scope", strings.Replace(built, "  </dependencies>", again, 1), "twice"},
+		{"no host edge", strings.Replace(built, "jk-host", "jk-other", 1), "does not depend on cc.jumpkick:jk-host"},
+		{"a provided host edge", strings.Replace(built, "<version>1.2.3</version>\n    </dependency>",
+			"<version>1.2.3</version>\n      <scope>provided</scope>\n    </dependency>", 1), "provided scope"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			mods := map[string]string{}
+			for _, a := range SDKArtifacts {
+				mods[a] = fakeSDKModule(t, root, a, "1.2.3")
+			}
+			if err := os.WriteFile(filepath.Join(mods["jk-plugin-sdk"], "jk-plugin-sdk-1.2.3.pom"), []byte(c.pom), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "repo")
+			_, err := StageSDK(context.Background(), SDKOptions{Version: "1.2.3", Modules: mods, Out: out})
+			if c.want != "" {
+				if err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Fatalf("staged: %v, want %q", err, c.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			staged, _ := os.ReadFile(filepath.Join(out, "cc/jumpkick/jk-plugin-sdk/1.2.3/jk-plugin-sdk-1.2.3.pom"))
+			if string(staged) != c.pom {
+				t.Errorf("staged:\n%s", staged)
+			}
+		})
 	}
 	if err := checkSDKPOM("jk-host", "1.2.3", []byte("<project><dependencies/></project>")); err != nil {
 		t.Errorf("jk-host depends on no SDK artifact: %v", err)
-	}
-
-	// Through StageSDK: the staged jk-plugin-sdk POM is the released one without its test edges.
-	root := t.TempDir()
-	mods := map[string]string{}
-	for _, a := range SDKArtifacts {
-		mods[a] = fakeSDKModule(t, root, a, "1.2.3")
-	}
-	if err := os.WriteFile(filepath.Join(mods["jk-plugin-sdk"], "target", "jk-plugin-sdk-1.2.3.pom"), []byte(released), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), "repo")
-	if _, err := StageSDK(context.Background(), SDKOptions{Version: "1.2.3", Modules: mods, Out: out}); err != nil {
-		t.Fatal(err)
-	}
-	staged, _ := os.ReadFile(filepath.Join(out, "cc/jumpkick/jk-plugin-sdk/1.2.3/jk-plugin-sdk-1.2.3.pom"))
-	if string(staged) != got {
-		t.Errorf("staged:\n%s", staged)
 	}
 }

@@ -26,7 +26,7 @@ import (
 //	<repo>/cc/jumpkick/<artifact>/maven-metadata.xml                            (every version)
 //	<site>/<v>/jk-repo-<v>.sha256         "<hex>  <path under repo>" per file, listed in SHA256SUMS
 //
-// The jars and POMs are what the Java tree's build wrote for each module (target/), at the
+// The jars and POMs are what the Java tree's build wrote for each module (target/<module>/), at the
 // release's version: a clean checkout of the tag builds them unsuffixed. jk-repo-<v>.sha256 is
 // signed with the release (SHA256SUMS lists it), so a mirror of the repository is checked against
 // the release key, as the Java-only jk's repository was.
@@ -44,7 +44,7 @@ func RepoManifestName(version string) string { return "jk-repo-" + version + ".s
 // SDKOptions is one SDK staging.
 type SDKOptions struct {
 	Version string
-	// Modules maps an artifact to the module directory whose target/ holds its build.
+	// Modules maps an artifact to the directory that holds its module's build output.
 	Modules map[string]string
 	// Out is the repository root the files are laid into.
 	Out string
@@ -66,11 +66,10 @@ func StageSDK(ctx context.Context, o SDKOptions) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for _, a := range SDKArtifacts {
-		mod, ok := o.Modules[a]
+		target, ok := o.Modules[a]
 		if !ok {
 			return nil, fmt.Errorf("no module for %s", a)
 		}
-		target := filepath.Join(mod, "target")
 		built := o.Version
 		if _, err := os.Stat(filepath.Join(target, a+"-"+built+".jar")); err != nil {
 			if !o.AllowSnapshot {
@@ -96,7 +95,6 @@ func StageSDK(ctx context.Context, o SDKOptions) (map[string]string, error) {
 				if !bytes.Contains(b, []byte("<artifactId>"+a+"</artifactId>\n  <version>"+o.Version+"</version>")) {
 					return nil, fmt.Errorf("%s is not the POM of %s:%s:%s", src, SDKGroup, a, o.Version)
 				}
-				b = dropTestScoped(b)
 				if err := checkSDKPOM(a, o.Version, b); err != nil {
 					return nil, fmt.Errorf("%s: %w", src, err)
 				}
@@ -126,43 +124,6 @@ func StageSDK(ctx context.Context, o SDKOptions) (map[string]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// dropTestScoped is pom without the <dependency> blocks of test scope. A consumer never reads a
-// test-scoped edge (Maven does not follow one), but a POM that declares a coordinate twice is read
-// as its last declaration: jk-plugin-sdk 0.70.0 and 0.70.1 named jk-host at compile scope and
-// again at test scope (the tree's `fixtures = true` edge), and every plugin built on them lost
-// jk-host at run time (JK-SKECW). The tree's POM writer no longer writes the repeat; the build
-// that writes the SDK's POM is the pinned Java jk's, so the staging drops what no consumer reads.
-func dropTestScoped(pom []byte) []byte {
-	var out bytes.Buffer
-	rest := pom
-	for {
-		i := bytes.Index(rest, []byte("<dependency>"))
-		if i < 0 {
-			out.Write(rest)
-			return out.Bytes()
-		}
-		j := bytes.Index(rest[i:], []byte("</dependency>"))
-		if j < 0 {
-			out.Write(rest)
-			return out.Bytes()
-		}
-		end := i + j + len("</dependency>")
-		block := rest[i:end]
-		if !bytes.Contains(block, []byte("<scope>test</scope>")) {
-			out.Write(rest[:end])
-			rest = rest[end:]
-			continue
-		}
-		// The block's own line goes with it: back to the newline before, on to the one after.
-		head := bytes.TrimRight(rest[:i], " \t")
-		out.Write(head)
-		rest = rest[end:]
-		if w := out.Bytes(); len(rest) > 0 && rest[0] == '\n' && len(w) > 0 && w[len(w)-1] == '\n' {
-			rest = rest[1:]
-		}
-	}
 }
 
 type pomDependency struct {

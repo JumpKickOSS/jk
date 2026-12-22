@@ -57,8 +57,7 @@
 #
 # Unless the clone assembles it, the Java pack must be assembled (packs/java/assemble.sh), which
 # also builds the SDK modules; JAVA_REPO, a checkout of JumpKickOSS/jk-java, adds the hosting.sh
-# step. JAVA_HOME names a JDK 25 or later for the Java steps (default: the newest the pack's build
-# home installed, under $JK_PACK_BUILD_HOME/jdks). Needs python3, curl, ssh-keygen, go, network for
+# step. JAVA_HOME names a JDK 25 or later for the Java steps. Needs python3, curl, ssh-keygen, go, network for
 # the previous release's files and Maven Central; pwsh for install.ps1 (DOTNET_ROOT for a
 # dotnet-tool pwsh). What cannot be proved here: docs/design/release.md, "What only the real
 # release proves".
@@ -79,9 +78,6 @@ WT="$(cd "$(dirname "$0")/../.." && pwd)"
 case "$S" in /var/tmp/?*) ;; *) echo "rehearse.sh: $S: use a scratch directory under /var/tmp" >&2; exit 2 ;; esac
 if [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
   case "$JK_PACK_BUILD_HOME" in /var/tmp/?*) ;; *) echo "rehearse.sh: JK_PACK_BUILD_HOME=$JK_PACK_BUILD_HOME: use a directory under /var/tmp" >&2; exit 2 ;; esac
-fi
-if [ -z "${JAVA_HOME:-}" ]; then
-  for j in "${JK_PACK_BUILD_HOME:-/var/tmp/jk-pack-build}"/jdks/temurin-2[5-9]*/bin/java; do [ -x "$j" ] && JAVA_HOME=${j%/bin/java}; done
 fi
 [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ] || { echo "rehearse.sh: set JAVA_HOME to a JDK 25 or later" >&2; exit 2; }
 export JAVA_HOME
@@ -208,15 +204,10 @@ ok "committed $(git rev-parse --short HEAD) in the clone"
 if [ "$REASSEMBLE" = 1 ]; then
   step "the Java pack assembled in the clone as $V"
   assemble "$S/src"
-  # The build rewrites the lock's manifests-sha256 for the new version, as the version commit does.
-  if [ "$(git status --porcelain)" = " M packs/java/jvm/jk-lock.toml" ]; then
-    git -c user.name=rehearsal -c user.email=rehearsal@invalid commit -q -am "rehearsal: the lock for $V"
-    ok "the lock the build rewrote for $V committed in the clone"
-  fi
 else
   step "the pack's built files and the SDK's build, from $WT"
   (cd "$WT/packs/java" && tar -cf - lib plugins describe.json THIRD_PARTY_NOTICES.md \
-    jvm/shared/host/target/*.jar jvm/shared/host/target/*.pom jvm/shared/plugin-sdk/target/*.jar jvm/shared/plugin-sdk/target/*.pom) |
+    jvm/target/shared/host/*.jar jvm/target/shared/host/*.pom jvm/target/shared/plugin-sdk/*.jar jvm/target/shared/plugin-sdk/*.pom) |
     (cd "$S/src/packs/java" && tar -xf -)
 fi
 grep -q "\"version\":\"$V\"" packs/java/describe.json || fail "the assembled pack does not describe itself as $V: assemble it again"

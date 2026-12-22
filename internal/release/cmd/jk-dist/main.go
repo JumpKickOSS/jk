@@ -475,7 +475,7 @@ func cmdSDK(ctx context.Context, args []string) error {
 		return errors.New("sdk needs -version, -out and -manifest")
 	}
 	o := dist.SDKOptions{Version: *version, Out: *out, AllowSnapshot: *snapshot, Modules: map[string]string{
-		"jk-host": filepath.Join(*tree, "shared", "host"), "jk-plugin-sdk": filepath.Join(*tree, "shared", "plugin-sdk")}}
+		"jk-host": filepath.Join(*tree, "target", "shared", "host"), "jk-plugin-sdk": filepath.Join(*tree, "target", "shared", "plugin-sdk")}}
 	if *existing != "" {
 		get := dist.SiteFetcher(*existing, nil)
 		o.Existing = func(ctx context.Context, rel string) ([]byte, error) { return get(ctx, rel) }
