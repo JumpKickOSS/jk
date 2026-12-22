@@ -137,14 +137,14 @@ final class PluginShapes {
     /**
      * Whether the member's carried packager writes a jar that is a program and not a class path
      * entry ({@code [packaging] layered-image}: Spring Boot nests the classes under {@code
-     * BOOT-INF/}), so an image ships the compiled classes in its place.
+     * BOOT-INF/}), so what starts its main class from a class path takes the compiled classes in its place.
      */
-    static boolean layeredImage(JkBuild b, Path dir) {
+    static boolean nestsClasses(JkBuild b, Path dir) {
         Plugins.bundled();
-        var found = ActivePlugins.packager(b, dir);
-        if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return false;
-        var shape = found.get().manifest().packaging();
-        return shape != null && shape.layeredImage();
+        return ActivePlugins.packager(b, dir)
+                .map(a -> a.manifest().packaging())
+                .filter(PluginDescriptor.Packaging::layeredImage)
+                .isPresent();
     }
 
     /** The Main-Class of Quarkus's run jar. */

@@ -137,8 +137,7 @@ final class Images {
         ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
         for (Bundles.Entry e : entries) ins.add(e.input());
         if (tree != null) ins.add(J.obj("role", ROLE_APP_TREE, "action", c.jar(), "output", tree.output()));
-        else if (PluginShapes.layeredImage(b, m.dir()))
-            ins.add(J.obj("role", ROLE_CLASSES, "action", c.compile(), "output", "classes"));
+        else if (PluginShapes.nestsClasses(b, m.dir())) ins.add(c.onClasspath(ROLE_CLASSES));
         List<Object> outs = new ArrayList<>();
         BuildLayout layout = BuildLayout.of(m.dir(), b);
         if (archive && tarball == null) {

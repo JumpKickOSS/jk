@@ -106,7 +106,19 @@ final class Shipping {
             List<Object> testGates,
             List<Object> siblingClasspath,
             Map<String, String> env,
-            Set<String> reads) {}
+            Set<String> reads) {
+
+        /**
+         * What stands for the member itself on a class path that starts its main class, as an
+         * input of {@code role}: its jar, or its compiled classes where the packager's jar is a
+         * program of its own that no class path can read ({@link PluginShapes#nestsClasses}).
+         */
+        Map<String, Object> onClasspath(String role) {
+            return PluginShapes.nestsClasses(m.build(), m.dir())
+                    ? J.obj("role", role, "action", compile, "output", "classes")
+                    : J.obj("role", role, "action", jar, "output", "jar");
+        }
+    }
 
     /**
      * The shipping actions of {@code c.m()} for {@code verb}, after its jar (and fat jar, lib dir)
@@ -452,7 +464,7 @@ final class Shipping {
     }
 
     /** The native image of the main class, with GraalVM's reachability metadata for its packages. */
-    private static void nativeImage(
+    static void nativeImage(
             Context c,
             String prefix,
             BuildLayout layout,
@@ -475,7 +487,7 @@ final class Shipping {
         JkBuild.NativeConfig nc = b.nativeConfigOpt().orElse(null);
         String exe = layout.nativeBinary().getFileName().toString();
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
+        ins.add(c.onClasspath("jar"));
         ins.addAll(c.runtimeDeps());
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
         // [native] args.

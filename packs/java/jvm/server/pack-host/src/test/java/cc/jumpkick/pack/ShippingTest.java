@@ -4,6 +4,8 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.Coordinate;
@@ -19,9 +21,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -315,6 +320,61 @@ class ShippingTest {
         assertThat(svc).isNotNull();
         assertThat(Shipping.nativeArgs(svc, svc.build().nativeConfigOpt().orElseThrow()))
                 .containsExactly("-H:+SharedArenaSupport", "-O1");
+    }
+
+    /**
+     * Spring Boot's jar nests its classes under {@code BOOT-INF/}, where a class path finds no main
+     * class: the native image, as the container image, takes the compiled classes in its place.
+     */
+    @Test
+    void aNativeImageOfABootJarsMemberTakesItsClasses(@TempDir Path dir) throws Exception {
+        assertThat(nativeInputs(dir.resolve("boot"), "[java.spring-boot]\nversion = \"4.1.2\"\n"))
+                .containsExactly(J.obj("role", "jar", "action", "svc:java:compile", "output", "classes"));
+        assertThat(nativeInputs(dir.resolve("plain"), ""))
+                .containsExactly(J.obj("role", "jar", "action", "svc:java:jar", "output", "jar"));
+    }
+
+    /** The inputs of the native image planned for a member with {@code tables}, by a GraalVM that is only a file. */
+    @SuppressWarnings("unchecked")
+    private static List<Object> nativeInputs(Path dir, String tables) throws Exception {
+        Path graal = dir.resolve("graal");
+        Files.createDirectories(graal.resolve("bin"));
+        Files.writeString(graal.resolve("bin").resolve(GraalLauncher.filenames().getFirst()), "");
+        Members members = new Members(() -> "s");
+        List<Object> workspace = List.of(J.obj("member", "svc", "name", "svc", "packs", List.of("java")));
+        Map<String, Object> root = J.obj("java", J.obj("group", "com.example"));
+        readWorkspaceMember(members, dir, workspace, root, "svc", tables + "[java.native]\n");
+        Members.Member svc = members.get("svc");
+        assertThat(svc).isNotNull();
+        Lockfile lock = LockfileReader.parse("""
+                version = 1
+                generated-by = "jk 0.74.0"
+                resolution-algorithm = "pubgrub-v1"
+                """);
+        Shipping.Context c = new Shipping.Context(
+                svc,
+                svc.build(),
+                new Resolutions.Resolved(
+                        lock, "", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false),
+                "toolchain:jdk:x",
+                new Planner.Jdk("toolchain:jdk:x", graal.toString()),
+                "code",
+                "svc:java:compile",
+                "svc:java:jar",
+                List.of(),
+                "demo.Main",
+                Set.of(),
+                Map.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
+                new TreeSet<>());
+        List<Object> out = new ArrayList<>();
+        Shipping.nativeImage(
+                c, "svc:", BuildLayout.of(svc.dir(), svc.build()), J.obj("offline", true), new ArrayList<>(), out);
+        assertThat(out).hasSize(1);
+        assertThat(out.getFirst()).isInstanceOf(Map.class);
+        return (List<Object>) ((Map<?, ?>) out.getFirst()).get("inputs");
     }
 
     @Test
