@@ -135,6 +135,15 @@ final class PluginShapes {
     }
 
     /**
+     * Whether a main class nobody named is found in the member's compiled classes when it is built
+     * for shipping: its packager finds the boot jar's so ({@link #scansMain}), and the classes are
+     * what stands for the member on a class path ({@link #nestsClasses}).
+     */
+    static boolean findsMain(JkBuild b, Path dir) {
+        return scansMain(b, dir) && nestsClasses(b, dir);
+    }
+
+    /**
      * Whether the member's carried packager writes a jar that is a program and not a class path
      * entry ({@code [packaging] layered-image}: Spring Boot nests the classes under {@code
      * BOOT-INF/}), so what starts its main class from a class path takes the compiled classes in its place.

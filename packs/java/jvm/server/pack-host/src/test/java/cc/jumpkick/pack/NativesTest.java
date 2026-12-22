@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -134,16 +135,7 @@ class NativesTest {
         read("svc", BOOT);
         Object dep = J.obj("role", "dependency", "action", "lib:java:jar", "output", "jar");
         Shipping.Context c = context("svc", List.of(dep)).withMember(Natives.asked(member("svc")));
-        ActivePlugin boot = ActivePlugins.packager(c.m().build(), c.m().dir()).orElseThrow();
-        assertThat(Plugins.nativeImageStep(boot)).isEqualTo("spring-aot");
-        Plugins.NativeStep planned = Plugins.nativeStep(
-                c,
-                boot,
-                new PluginCode(List.of(), "digest", null),
-                new PluginDeclarations(List.of(AOT), null, List.of()),
-                AOT,
-                members,
-                repos());
+        Plugins.NativeStep planned = step(c, "demo.Main");
         assertThat(planned.action()).containsEntry("id", "svc:java:plugin:spring-aot");
         assertThat(J.maps(planned.action(), "inputs"))
                 .contains(
@@ -151,14 +143,54 @@ class NativesTest {
                         J.obj("role", "runtime-classpath", "action", "lib:java:jar", "output", "jar"));
 
         List<Object> out = new ArrayList<>();
-        NativeTool.Found tool = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
-        Natives.image(c, tool, "demo.Main", planned.classpath(), J.obj("offline", true), new ArrayList<>(), out);
+        Natives.image(c, tool(c), "demo.Main", planned.classpath(), J.obj("offline", true), new ArrayList<>(), out);
         assertThat(((Map<?, ?>) out.getLast()).get("inputs"))
                 .isEqualTo(List.of(
                         J.obj("role", "added", "action", "svc:java:plugin:spring-aot", "output", "classes"),
                         J.obj("role", "added", "action", "svc:java:plugin:spring-aot", "output", "resources"),
                         J.obj("role", "jar", "action", "svc:java:compile", "output", "classes"),
                         dep));
+    }
+
+    /** The step reads the program the image starts, whichever table names it; another program is another step. */
+    @Test
+    void aFrameworksStepIsOfTheImagesMain() throws Exception {
+        read("svc", BOOT + "[java.native]\nmain = \"demo.Admin\"\n");
+        Shipping.Context c = context("svc", List.of()).withMember(Natives.asked(member("svc")));
+        Map<String, Object> admin = step(c, "demo.Admin").action();
+        assertThat(spec(admin).get("head").toString())
+                .contains("\"mainClass\":\"demo.Admin\"")
+                .doesNotContain("demo.Main");
+        assertThat(admin.get("key")).isNotEqualTo(step(c, "demo.Main").action().get("key"));
+    }
+
+    /** What a framework decides ahead of time may ask for the Java it runs on, so the JDK is keyed. */
+    @Test
+    void aFrameworksStepIsKeyedOnTheJdkThatRunsIt() throws Exception {
+        read("svc", BOOT);
+        Shipping.Context c = context("svc", List.of()).withMember(Natives.asked(member("svc")));
+        assertThat(step(c, "demo.Main").action())
+                .containsEntry("toolchain", "toolchain:jdk:x")
+                .containsEntry("toolchainExact", true);
+    }
+
+    /** With no main class named, step and image find it where the boot jar does, after it said it can be found. */
+    @Test
+    void aBootProgramWithoutAMainIsLinkedFromTheOneCompiled() throws Exception {
+        read("svc", "[java.spring-boot]\nversion = \"4.1.2\"\n");
+        assertThat(choose("svc").members()).containsExactly("svc");
+        Shipping.Context c = context("svc", List.of()).withMember(Natives.asked(member("svc")));
+        Object after = J.obj("role", "after", "action", "svc:java:jar", "output", "jar");
+        Map<String, Object> aot = step(c, null).action();
+        assertThat(spec(aot)).containsEntry("scanMain", true);
+        assertThat(J.maps(aot, "inputs")).contains(J.map(J.obj("x", after), "x"));
+
+        List<Object> out = new ArrayList<>();
+        Natives.image(c, tool(c), null, List.of(), J.obj("offline", true), new ArrayList<>(), out);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> image = (Map<String, Object>) out.getLast();
+        assertThat(spec(image)).containsEntry("scanMain", true).doesNotContainKey("mainClass");
+        assertThat(J.maps(image, "inputs")).contains(J.map(J.obj("x", after), "x"));
     }
 
     @Test
@@ -218,6 +250,29 @@ class NativesTest {
         assertThat(diags).isEmpty();
         assertThat(out).isNotEmpty();
         return (Map<?, ?>) out.getLast();
+    }
+
+    private Plugins.NativeStep step(Shipping.Context c, @Nullable String main) throws Exception {
+        ActivePlugin boot = ActivePlugins.packager(c.m().build(), c.m().dir()).orElseThrow();
+        assertThat(Plugins.nativeImageStep(boot)).isEqualTo("spring-aot");
+        return Plugins.nativeStep(
+                c,
+                main,
+                boot,
+                new PluginCode(List.of(), "digest", null),
+                new PluginDeclarations(List.of(AOT), null, List.of()),
+                AOT,
+                members,
+                repos());
+    }
+
+    private static NativeTool.Found tool(Shipping.Context c) throws Exception {
+        return NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
+    }
+
+    /** The worker's spec of {@code action}. */
+    private static Map<String, Object> spec(Map<String, Object> action) {
+        return J.map(J.map(J.map(action, "run"), "worker"), "spec");
     }
 
     private String refusal(String id) throws Exception {

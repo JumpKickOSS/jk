@@ -52,7 +52,7 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
 | `jk native` | The native executable of every program asked for, with GraalVM `native-image` (the member's JDK if it is a GraalVM, else your shell's `GRAALVM_HOME`, else its `PATH`; `jk toolchain install jdk "=graalvm-ce-25"` installs one, the `=` making the vendor bind). The GraalVM must be of the code's Java level or later. A `GRAALVM_HOME` without `native-image` is passed over with a warning, and a version manager's shim is refused: jk cannot tell which GraalVM it runs, so set `GRAALVM_HOME`. Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. For a Spring Boot application it runs Spring's ahead-of-time step first (below). Refused for Grails, Quarkus and JavaFX applications. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeSpringBoot`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
-| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its classes and runtime jars, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
+| `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its runtime jars and a jar of its classes, whose manifest has `[java.manifest]`'s attributes, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
 | `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. A step that fails, or Ctrl-C before the commit, takes back what jk wrote and leaves what you did. `--undo` takes back a release `jk release` cut in this checkout and neither pushed nor began to upload, or one a kill cut off | `TestJavaRelease`, `TestJavaReleaseCutOff` (throwaway git repositories, a loopback repository, a fake Portal) |
 
 \* off the default MCP list.
@@ -65,13 +65,20 @@ release there is on the day.
 
 **Spring Boot.** An image cannot start without the output of Spring's ahead-of-time step, so `jk
 native` runs it (`spring-aot`) on the main class path, compiles what it generates and puts that
-ahead of the program's classes. It reads the application's bean definitions without starting it: a
-wrong definition fails there, with Spring's own error. The step is cached and runs again when a
-class, a dependency, `application.*` or `config/` changes; it does not see other files or variables
-the context reads. Profiles are fixed at this step, by `[java.spring-boot] aot-args =
-["--spring.profiles.active=prod"]`; `aot-jvm-args` are its JVM's flags. `aot = false` refuses the
-image. No other verb runs the step: the boot jar, `jk run` and `jk image` start on a JVM without its
-output, and warn if the table says `aot = true`.
+ahead of the program's classes. It is run for the main class the image starts: `[java.native] main`,
+else `[java.application] main`, else, as for the boot jar and `jk image`, the one class with a main
+method. It reads the application's bean definitions without starting it: a wrong definition fails
+there, with Spring's own error. The step is cached and runs again when a class, a dependency, the
+JDK, or an `application*.properties`, `.xml`, `.yml` or `.yaml` in the module's directory or
+anything under its `config/` changes. It does not see other files the context reads, such as one
+named by `spring.config.import`, `spring.config.location` or `spring.config.additional-location`,
+nor variables: after changing one of those, run `jk native --redo`. Profiles are fixed at this step,
+by `[java.spring-boot] aot-args = ["--spring.profiles.active=prod"]`; `aot-jvm-args` are its JVM's
+flags. `aot = false` refuses the image. No other verb runs the step: the boot jar, `jk run` and `jk
+image` start on a JVM without its output, and warn if the table says `aot = true`.
+
+A native executable has no manifest, so
+`Package.getImplementationVersion()` is null there.
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a
 `[java.repositories]` entry's `publish-url`, else its `url`. A declared `-SNAPSHOT` version needs `--allow-snapshot`.

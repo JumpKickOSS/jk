@@ -416,6 +416,13 @@ final class PluginFork {
             for (Object d : dirs) w.siblingFiles(e.getKey(), Path.of(String.valueOf(d)));
         }
         List<String> lines = new ArrayList<>(J.strs(spec, "head"));
+        if (J.bool(spec, Plugins.SPEC_SCAN_MAIN)) {
+            try {
+                lines = withMain(lines, soleMain(classes.getFirst()));
+            } catch (IOException none) {
+                return failed(x, "plugin " + id + " step " + stepName + ": " + none.getMessage());
+            }
+        }
         lines.addAll(w.lines());
         // A declared plugin forks from jk's store, where its jar and SDK floor are named by their
         // bytes, and only while the user still trusts it (runDeclared: a revoke after the plan holds).
@@ -603,24 +610,15 @@ final class PluginFork {
             }
             chained(w, x, spec);
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
-            if (J.bool(spec, "scanMain")) {
-                String main = null;
+            if (J.bool(spec, Plugins.SPEC_SCAN_MAIN)) {
                 try {
-                    main = MainClassScanner.scanUnique(classes.getFirst());
+                    lines = withMain(lines, soleMain(classes.getFirst()));
                 } catch (MainClassScanner.NoMainFoundException e) {
-                    if (!J.bool(spec, "mainOptional")) {
-                        return failed(
-                                x,
-                                "plugin " + id + " packager: no main class for the jar: no compiled class declares"
-                                        + " a main method; set [java.application] main = \"...\"");
-                    }
+                    if (!J.bool(spec, "mainOptional"))
+                        return failed(x, "plugin " + id + " packager: " + e.getMessage());
                 } catch (MainClassScanner.AmbiguousMainException e) {
-                    return failed(
-                            x,
-                            "plugin " + id + " packager: several classes declare a main method ("
-                                    + String.join(", ", e.candidates()) + "); set [java.application] main = \"...\"");
+                    return failed(x, "plugin " + id + " packager: " + e.getMessage());
                 }
-                if (main != null) lines = withMain(lines, main);
             }
             lines.addAll(w.lines());
             Path specFile = scratch.resolve("spec.jsonl");
@@ -745,6 +743,27 @@ final class PluginFork {
     /** An error diagnostic of the step's own failure. */
     private static Map<String, Object> failure(String message) {
         return J.obj("severity", "error", "message", message);
+    }
+
+    /**
+     * The one class under {@code classes} that declares a main method: a program's main class where
+     * its manifest names none.
+     *
+     * @throws MainClassScanner.NoMainFoundException when none does, saying what to set
+     * @throws MainClassScanner.AmbiguousMainException when several do, naming them
+     */
+    static String soleMain(Path classes) throws IOException {
+        try {
+            return MainClassScanner.scanUnique(classes);
+        } catch (MainClassScanner.NoMainFoundException e) {
+            throw new MainClassScanner.NoMainFoundException(
+                    "no compiled class declares a main method; set [java.application] main = \"...\"");
+        } catch (MainClassScanner.AmbiguousMainException e) {
+            throw new MainClassScanner.AmbiguousMainException(
+                    "several classes declare a main method (" + String.join(", ", e.candidates())
+                            + "); set [java.application] main = \"...\"",
+                    e.candidates());
+        }
     }
 
     /** {@code head} with its project line naming {@code main} as the main class (a scanned one). */

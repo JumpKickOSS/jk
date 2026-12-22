@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -71,6 +72,8 @@ final class Images {
                 ? tree.main()
                 : mainOrRefusal(c, config, request, diags);
         if (main == null) return;
+        boolean scanMain = main.equals(FOUND_WHEN_BUILT);
+        boolean nested = tree == null && PluginShapes.nestsClasses(b, m.dir());
         warnUnsupported(m, config, diags);
         boolean archive = J.bool(request, "archive") || Programs.blank(J.str(request, "tarball")) != null;
         String tarball = Programs.blank(J.str(request, "tarball"));
@@ -79,15 +82,17 @@ final class Images {
         String mode = archive ? "tarball" : push ? "push" : "daemon";
         String ref = config.targetReference(m.name(), m.version());
 
-        SpecWriter head = builderHead(m, config, main, mode, push, archive);
+        SpecWriter head = builderHead(m, config, scanMain ? null : main, mode, push, archive);
         if (tree != null) head.configString("appJar", tree.jar());
 
         List<Bundles.Entry> entries = Bundles.runtimeEntries(c, seams.members(), "lib");
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "jar", "action", c.jar(), "output", "jar"));
+        ins.add(c.onClasspath(nested ? ROLE_CLASSES : "jar"));
+        if (scanMain) ins.add(Plugins.mainFound(c));
         for (Bundles.Entry e : entries) ins.add(e.input());
         if (tree != null) ins.add(J.obj("role", ROLE_APP_TREE, "action", c.jar(), "output", tree.output()));
-        else if (PluginShapes.nestsClasses(b, m.dir())) ins.add(c.onClasspath(ROLE_CLASSES));
+        // The jar the worker makes of the classes says what any jar of the member does.
+        Map<String, Object> attributes = nested ? new TreeMap<>(b.manifest()) : null;
         List<Object> outs = new ArrayList<>();
         BuildLayout layout = BuildLayout.of(m.dir(), b);
         if (archive && tarball == null) {
@@ -129,7 +134,11 @@ final class Images {
                         "tarball",
                         tarball,
                         "names",
-                        String.valueOf(Bundles.entrySpecs(entries))),
+                        String.valueOf(Bundles.entrySpecs(entries)),
+                        Plugins.SPEC_SCAN_MAIN,
+                        scanMain ? "true" : null,
+                        "attributes",
+                        String.valueOf(attributes)),
                 // The base is a tag in a registry, which may move; a push or a load is a side effect.
                 "cacheable",
                 false,
@@ -156,18 +165,32 @@ final class Images {
                                         "ref",
                                         ref,
                                         "entries",
-                                        Bundles.entrySpecs(entries))))));
+                                        Bundles.entrySpecs(entries),
+                                        Plugins.SPEC_SCAN_MAIN,
+                                        scanMain ? true : null,
+                                        "mainClass",
+                                        nested && !scanMain ? main : null,
+                                        "attributes",
+                                        attributes)))));
     }
 
     /** The input role of a packager's runnable tree, which the image ships in place of the classpath. */
     static final String ROLE_APP_TREE = "app-tree";
 
-    /** The input role of the compiled classes, which the image ships in place of a jar no class path can read. */
+    /**
+     * The input role of the compiled classes, which the image ships as a jar of their own in place
+     * of a packager's no class path can read. A jar, not the tree: a class asks its package for
+     * {@code Implementation-Version}, and only a jar's manifest answers.
+     */
     static final String ROLE_CLASSES = "classes";
 
+    /** For a main class: the one the compiled classes declare, which the worker finds. */
+    private static final String FOUND_WHEN_BUILT = "";
+
     /**
-     * The image's main class (--main, else [java.image] main, else [java.application] main), or
-     * null after adding why the Java pack does not build this image to {@code diags}.
+     * The image's main class (--main, else [java.image] main, else [java.application] main, else
+     * {@link #FOUND_WHEN_BUILT} where the packager would find it), or null after adding why the
+     * Java pack does not build this image to {@code diags}.
      */
     private static @Nullable String mainOrRefusal(
             Shipping.Context c, ImageConfig config, Map<String, Object> request, List<Object> diags) {
@@ -197,6 +220,7 @@ final class Images {
         String main = Programs.blank(J.str(request, "main"));
         if (main == null) main = Programs.blank(config.main());
         if (main == null) main = Programs.blank(c.mainClass());
+        if (main == null && PluginShapes.findsMain(m.build(), m.dir())) return FOUND_WHEN_BUILT;
         if (main == null) {
             diags.add(error(
                     m, "no main class; pass --main, or set [java.image] main or [java.application] main", tomlFile));
@@ -228,14 +252,14 @@ final class Images {
 
     /** The image builder's spec head: the image's settings and the project's facts, as jk's image step writes them. */
     private static SpecWriter builderHead(
-            Members.Member m, ImageConfig config, String main, String mode, boolean push, boolean archive) {
+            Members.Member m, ImageConfig config, @Nullable String main, String mode, boolean push, boolean archive) {
         JkBuild b = m.build();
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_IMAGE, null, "jk-image-builder")
                 .configString("artifact", m.name())
                 .configString("version", m.version())
-                .configString("mainClass", main)
                 .configString("mode", mode);
+        if (main != null) head.configString("mainClass", main);
         if (config.base() != null) head.configString("base", config.base());
         if (config.name() != null) head.configString("name", config.name());
         if (config.user() != null) head.configString("user", config.user());

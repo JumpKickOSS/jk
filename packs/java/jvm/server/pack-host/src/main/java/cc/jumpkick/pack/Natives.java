@@ -91,7 +91,7 @@ final class Natives {
             return;
         }
         String main = Programs.blank(Objects.requireNonNullElse(SOUGHT.main().apply(b), c.mainClass()));
-        if (main == null) {
+        if (main == null && !PluginShapes.findsMain(b, m.dir())) {
             diags.add(error(m, "java:native", "no main class; set [java.application] main or [java.native] main"));
             return;
         }
@@ -114,7 +114,7 @@ final class Natives {
                                 + "; jk image ships the application on a JVM"));
                 return;
             }
-            Plugins.NativeStep planned = Plugins.nativeStep(c, framework, code, decls, decl, members, repos);
+            Plugins.NativeStep planned = Plugins.nativeStep(c, main, framework, code, decls, decl, members, repos);
             out.add(planned.action());
             added = planned.classpath();
         }
@@ -179,7 +179,7 @@ final class Natives {
     static void image(
             Shipping.Context c,
             NativeTool.Found tool,
-            String main,
+            @Nullable String main,
             List<Object> added,
             Map<String, Object> request,
             List<Object> diags,
@@ -192,6 +192,7 @@ final class Natives {
         ins.addAll(added);
         ins.add(c.onClasspath("jar"));
         ins.addAll(c.runtimeDeps());
+        if (main == null) ins.add(Plugins.mainFound(c));
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
         // [native] args.
         Reachability.Planned reach =
@@ -249,6 +250,8 @@ final class Natives {
                         tool.launcher().toString(),
                         "mainClass",
                         main,
+                        Plugins.SPEC_SCAN_MAIN,
+                        main == null ? true : null,
                         "args",
                         args,
                         "resourceJars",

@@ -59,16 +59,18 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
         PluginConfig boot = ctx.config();
         // AOT gate: explicit aot = true, or auto when the project is built as a native image.
         if (boot.bool("aot").orElse(ctx.project().nativeDeclared())) {
-            // The AOT run forks in the module directory, and Spring reads application.* from it
-            // and from config/ there: those are keyed, present or not.
+            // The AOT run forks in the module directory, and Spring reads application.* and each
+            // profile's application-<profile>.* from it and from config/ and the directories in
+            // config/ there: those are keyed, present or not.
             ctx.named("spring-aot")
                     .inputs(
                             In.classes(),
                             In.runtimeClasspath(),
                             In.config(),
-                            In.projectFiles("application.properties"),
-                            In.projectFiles("application.yml"),
-                            In.projectFiles("application.yaml"),
+                            In.projectFiles("application*.properties"),
+                            In.projectFiles("application*.xml"),
+                            In.projectFiles("application*.yml"),
+                            In.projectFiles("application*.yaml"),
                             In.projectFiles("config"))
                     .outputs("classes", "resources", "sources")
                     .contributesClasses("classes")

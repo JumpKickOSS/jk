@@ -800,6 +800,22 @@ public final class PackWorkerMain {
 
     // ---- jar -------------------------------------------------------------------------------
 
+    /**
+     * jk's plain jar of {@code tree}, with its main class and the manifest attributes the plan
+     * names; with versioned classes ({@link Versions}) Multi-Release too, without which a JDK
+     * reads none of {@code META-INF/versions/}.
+     */
+    static void packageJar(PackagedTree tree, Path out, @Nullable String main, Map<String, Object> attributes)
+            throws IOException {
+        JarPackager.JarRequest req = JarPackager.JarRequest.of(tree, out);
+        if (main != null && !main.isBlank()) req = req.withMainClass(main);
+        Map<String, String> attrs = new LinkedHashMap<>();
+        attributes.forEach((k, v) -> attrs.put(k, String.valueOf(v)));
+        if (Versions.multiRelease(tree.root())) attrs.put(Versions.MULTI_RELEASE, "true");
+        if (!attrs.isEmpty()) req = req.withAttributes(attrs);
+        new JarPackager().packageJar(req);
+    }
+
     private Outcome jar(Exec x, Map<String, Object> spec) throws IOException {
         List<Path> classes = x.inputs("classes");
         Path out = x.output("jar");
@@ -812,16 +828,7 @@ public final class PackWorkerMain {
         // [jar] exclude: entries the jar leaves out (the classes tree keeps them).
         List<String> exclude = J.strs(spec, "exclude");
         if (!exclude.isEmpty()) tree = tree.without(JarExcludes.matcher(exclude));
-        JarPackager.JarRequest req = JarPackager.JarRequest.of(tree, out);
-        String main = J.str(spec, "mainClass");
-        if (main != null && !main.isBlank()) req = req.withMainClass(main);
-        // [java.manifest]'s attributes; versioned classes (Versions): a JDK reads META-INF/versions/
-        // only with Multi-Release.
-        Map<String, String> attrs = new LinkedHashMap<>();
-        J.map(spec, "attributes").forEach((k, v) -> attrs.put(k, String.valueOf(v)));
-        if (Versions.multiRelease(in)) attrs.put(Versions.MULTI_RELEASE, "true");
-        if (!attrs.isEmpty()) req = req.withAttributes(attrs);
-        new JarPackager().packageJar(req);
+        packageJar(tree, out, J.str(spec, "mainClass"), J.map(spec, "attributes"));
         x.event("label", J.obj("text", "packaged " + out.getFileName()));
         return new Outcome("succeeded", 0, List.of(), 0);
     }

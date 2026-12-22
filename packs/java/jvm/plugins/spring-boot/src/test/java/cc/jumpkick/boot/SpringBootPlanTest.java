@@ -57,9 +57,11 @@ class SpringBootPlanTest {
                         "classes",
                         "runtime-classpath",
                         "config",
-                        "project:application.properties",
-                        "project:application.yml",
-                        "project:application.yaml",
+                        // The profiles' files too: application-prod.yml is what a prod image is made of.
+                        "project:application*.properties",
+                        "project:application*.xml",
+                        "project:application*.yml",
+                        "project:application*.yaml",
                         "project:config");
         assertThat(arrayOf(task, "outputs")).containsExactly("classes", "resources", "sources");
         assertThat(arrayOf(task, "contributesClasses")).containsExactly("classes");

@@ -27,7 +27,7 @@ exec-mode      = "jar"         # the produced jar is the self-contained executab
 self-contained = true          # install links one artifact, no dependency jars
 classes-run    = true          # run/dev exec from classes (BOOT-INF nesting isn't classpath-able)
 main-scan      = true          # a unique main may be discovered by scanning compiled classes
-layered-image  = true          # images split release/snapshot dep layers + exploded classes
+layered-image  = true          # images split release/snapshot dep layers + the classes in a jar of their own
 native-image-step = "spring-aot" # an image without its output links, and dies as it starts
 
 [schema]

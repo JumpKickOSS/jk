@@ -9,6 +9,7 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.ProjectFacts;
@@ -473,6 +474,8 @@ final class Plugins {
                         toolchain,
                         forkHome,
                         packCode,
+                        b.mainClass(),
+                        null,
                         product
                                 ? "package"
                                 : feedsTestJvm(step)
@@ -572,11 +575,14 @@ final class Plugins {
     }
 
     /**
-     * {@code step} of jk's own plugin {@code a} for {@code c}'s native image: run on the member's
-     * classes and the class path the image is built of, keyed and cached as any plugin step is.
+     * {@code step} of jk's own plugin {@code a} for {@code c}'s native image of {@code main} (null:
+     * the one main class the worker finds, as the packager does): run on the member's classes and
+     * the class path the image is built of, keyed and cached as any plugin step is, and on the JDK
+     * that runs it: what a framework decides ahead of time may ask which Java this is.
      */
     static NativeStep nativeStep(
             Shipping.Context c,
+            @Nullable String main,
             ActivePlugin a,
             PluginCode code,
             PluginDeclarations decls,
@@ -601,6 +607,7 @@ final class Plugins {
         Map<String, Object> extras =
                 stepTools(new PluginBuild.StepTools(), m, b, id, step, materializedLock(c.r()), repos, keyed);
         String home = c.jdk().home();
+        if (main == null) in.ins().add(mainFound(c));
         String stepId = Planner.prefix(m) + "java:plugin:" + step.name();
         Map<String, Object> action = stepAction(
                 m,
@@ -612,15 +619,29 @@ final class Plugins {
                 in,
                 keyed,
                 extras,
-                c.toolchain(),
+                c.jdk().toolchain(),
                 HOST_JDK_FORKS.contains(id) ? hostJavaHome(home) : home,
                 c.code(),
+                main,
+                J.obj(SPEC_SCAN_MAIN, main == null ? true : null),
                 "package");
+        action.put("toolchainExact", true);
         List<Object> added = new ArrayList<>();
         for (List<String> rels : List.of(step.contributesClasses(), step.contributesResources())) {
             for (String rel : rels) added.add(J.obj("role", "added", "action", stepId, "output", outputName(rel)));
         }
         return new NativeStep(action, added);
+    }
+
+    /** The key of a worker's spec that has it find the main class in the compiled classes itself. */
+    static final String SPEC_SCAN_MAIN = "scanMain";
+
+    /**
+     * What an action that finds the main class itself waits for: the member's jar, whose packager
+     * looks first and says why there is no one answer, so that is said once.
+     */
+    static Map<String, Object> mainFound(Shipping.Context c) {
+        return J.obj("role", "after", "action", c.jar(), "output", "jar");
     }
 
     /**
@@ -811,7 +832,10 @@ final class Plugins {
         }
     }
 
-    /** The {@code java:plugin-step} action of {@code step}: the plugin forked on the javac pool with its spec. */
+    /**
+     * The {@code java:plugin-step} action of {@code step}: the plugin forked on the javac pool with
+     * its spec, {@code more} added to it, for a program whose main class is {@code main}.
+     */
     private static Map<String, Object> stepAction(
             Members.Member m,
             JkBuild b,
@@ -825,6 +849,8 @@ final class Plugins {
             String toolchain,
             String javaHome,
             String packCode,
+            @Nullable String main,
+            @Nullable Map<String, Object> more,
             String stage)
             throws IOException {
         String id = a.manifest().id();
@@ -838,8 +864,37 @@ final class Plugins {
         SpecWriter head = new SpecWriter()
                 .op(PluginProtocol.OP_RUN_STEP, step.name(), id)
                 .configValues(LintVerb.keyed(a))
-                .project(Plugins.facts(b, b.mainClass()));
-        List<Object> headLines = new ArrayList<>(head.lines());
+                .project(Plugins.facts(b, main));
+        Map<String, Object> spec = J.obj(
+                "op",
+                PluginFork.OP,
+                "plugin",
+                id,
+                "declared",
+                code.spec(),
+                "prefix",
+                prefixOf(a),
+                "step",
+                step.name(),
+                "head",
+                new ArrayList<Object>(head.lines()),
+                "javaHome",
+                javaHome,
+                "moduleDir",
+                m.dir().toString(),
+                "outputs",
+                new ArrayList<Object>(step.outputs()),
+                "extras",
+                extras,
+                "chained",
+                in.chained(),
+                "siblingFiles",
+                in.siblingFiles(),
+                "entries",
+                in.entries().isEmpty() ? null : in.entries(),
+                "repositories",
+                in.repositories().isEmpty() ? null : in.repositories());
+        if (more != null) spec.putAll(more);
         return J.obj(
                 "id",
                 stepId,
@@ -865,7 +920,9 @@ final class Plugins {
                         "spec",
                         Hashing.sha256Hex(String.join("\n", head.lines()).getBytes(StandardCharsets.UTF_8)),
                         "tools",
-                        String.join("\n", keyed)),
+                        String.join("\n", keyed),
+                        "more",
+                        more == null ? null : MiniJson.write(more)),
                 "cost",
                 J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",
@@ -873,41 +930,7 @@ final class Plugins {
                 "logins",
                 StepRoutes.logins(in.repositories(), code.spec() != null),
                 "run",
-                J.obj(
-                        "worker",
-                        J.obj(
-                                "pool",
-                                PackWorkerMain.POOL_JAVAC,
-                                "spec",
-                                J.obj(
-                                        "op",
-                                        PluginFork.OP,
-                                        "plugin",
-                                        id,
-                                        "declared",
-                                        code.spec(),
-                                        "prefix",
-                                        prefixOf(a),
-                                        "step",
-                                        step.name(),
-                                        "head",
-                                        headLines,
-                                        "javaHome",
-                                        javaHome,
-                                        "moduleDir",
-                                        m.dir().toString(),
-                                        "outputs",
-                                        new ArrayList<Object>(step.outputs()),
-                                        "extras",
-                                        extras,
-                                        "chained",
-                                        in.chained(),
-                                        "siblingFiles",
-                                        in.siblingFiles(),
-                                        "entries",
-                                        in.entries().isEmpty() ? null : in.entries(),
-                                        "repositories",
-                                        in.repositories().isEmpty() ? null : in.repositories()))));
+                J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", spec)));
     }
 
     /** The output a step's diagnostics report is written to. */
@@ -1198,7 +1221,7 @@ final class Plugins {
                                                 && !scanShape.appJar().isBlank()
                                         ? true
                                         : null,
-                                "scanMain",
+                                SPEC_SCAN_MAIN,
                                 scanMain)));
         var shape = a.manifest().packaging();
         boolean program = shape != null && "jar".equals(shape.execMode()) && shape.selfContained();

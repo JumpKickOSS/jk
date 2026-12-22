@@ -272,6 +272,9 @@ final class ShipOps {
         }
         // What a framework's step added for the image (Spring's ahead-of-time classes and hints) comes first.
         cp.addAll(0, x.inputs("added"));
+        String main = J.bool(spec, Plugins.SPEC_SCAN_MAIN)
+                ? PluginFork.soleMain(x.inputs("jar").getFirst())
+                : J.str(spec, "mainClass");
         Path config = Files.createTempDirectory(out.getParent(), ".native-config-");
         int exit;
         try {
@@ -281,14 +284,7 @@ final class ShipOps {
             args.addAll(J.strs(spec, "args"));
             exit = NativeImageDriver.run(
                     new NativeImageDriver.Request(
-                            Path.of(J.str(spec, "launcher", "")),
-                            cp,
-                            J.str(spec, "mainClass"),
-                            out,
-                            args,
-                            false,
-                            out.getParent(),
-                            false),
+                            Path.of(J.str(spec, "launcher", "")), cp, main, out, args, false, out.getParent(), false),
                     null,
                     line -> x.event("output", J.obj("stream", "stdout", "line", line)));
         } finally {

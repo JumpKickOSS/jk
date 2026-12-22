@@ -335,8 +335,8 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   the path as a comment.
 - **`jk image` builds a workspace's programs.** Its library members are left out instead of failing
   the verb with `no main class`, whole or by `-m`; a workspace with no program says so once, naming
-  its members. A Spring Boot image starts: it holds the compiled classes, not the boot jar, whose
-  classes `java -cp` cannot find.
+  its members. A Spring Boot image starts: it holds the compiled classes in a jar of their own, not
+  the boot jar, whose classes `java -cp` cannot find, and they read their version from its manifest.
 - **`jk native` builds Micronaut applications.** Where GraalVM's metadata repository overrides a
   jar's own native-image settings (Netty's), the jar's are left out, and entries are chosen by its
   `default-for` ranges, for every project. A Micronaut image embeds the application's own
@@ -344,11 +344,14 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
 - **`jk native` on Windows takes the class path whole.** With a program and its Maven repository on
   different drives, the GraalVMs of 25.5 and later left the libraries out of the image without a
   word. Paths outside the machine's code page work too.
-- **`jk native` builds Spring Boot applications.** It runs Spring's ahead-of-time step first, cached,
-  with `[java.spring-boot] aot-args` and `aot-jvm-args`; a wrong bean definition fails there with
-  Spring's error, before the image. The boot jar, `jk run` and `jk image` are as they were, and a
-  table with `aot = true` is told that they start without the step's output. A Grails application is
-  refused before it builds: its plugin runs no such step.
+- **`jk native` builds Spring Boot applications.** It runs Spring's ahead-of-time step first,
+  cached, with `[java.spring-boot] aot-args` and `aot-jvm-args`; a wrong bean definition fails there
+  with Spring's error, before the image. The step is of the image's main class (`[java.native] main`
+  first) and runs again when a profile's file or the JDK changes. The boot jar, `jk run` and `jk
+  image` are as they were, and a table with `aot = true` is told that they start without the step's
+  output. A Grails application is refused before it builds: its plugin runs no such step.
+- **`jk native` and `jk image` find a Spring Boot program's main class** where the manifest names
+  none, as the boot jar does.
 
 ## 0.73.1
 

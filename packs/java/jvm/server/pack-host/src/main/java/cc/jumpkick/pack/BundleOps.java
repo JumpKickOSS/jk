@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.compile.WarPackager;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
@@ -134,11 +135,20 @@ final class BundleOps {
             w.configString("jkCache", cache.toString());
             if (target != null)
                 w.configString("tarball", target.toAbsolutePath().toString());
-            Path jar = x.inputs("jar").getFirst();
             // Jib names a layer's files by their paths: lay the jar and its runtime jars down by name.
             Path app = Files.createDirectories(work.resolve("app"));
             Path named = app.resolve(J.str(spec, "ref", "app").replaceAll("[^A-Za-z0-9._-]", "_") + ".jar");
-            Files.copy(jar, named);
+            List<Path> classes = x.inputs(Images.ROLE_CLASSES);
+            if (classes.isEmpty()) {
+                Files.copy(x.inputs("jar").getFirst(), named);
+            } else {
+                String main = J.str(spec, "mainClass");
+                if (J.bool(spec, Plugins.SPEC_SCAN_MAIN)) {
+                    main = PluginFork.soleMain(classes.getFirst());
+                    w.configString("mainClass", main);
+                }
+                PackWorkerMain.packageJar(PackagedTree.of(classes.getFirst()), named, main, J.map(spec, "attributes"));
+            }
             w.artifact(named);
             int n = 0;
             for (Map.Entry<String, Path> e : entries(x, spec, "lib")) {
@@ -151,7 +161,6 @@ final class BundleOps {
             List<Path> tree = x.inputs(Images.ROLE_APP_TREE);
             if (!tree.isEmpty())
                 w.configString("appDir", tree.getFirst().toAbsolutePath().toString());
-            for (Path classes : x.inputs(Images.ROLE_CLASSES)) w.layout(classes, x.cwd(), work);
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
             lines.addAll(w.lines());
             Path specFile = work.resolve("spec.jsonl");
