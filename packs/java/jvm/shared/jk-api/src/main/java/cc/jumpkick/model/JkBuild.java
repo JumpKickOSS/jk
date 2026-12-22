@@ -218,6 +218,11 @@ public record JkBuild(
         return toBuilder(project).build(build).build();
     }
 
+    /** This build with {@code config} as its {@code [native]} table. */
+    public JkBuild withNative(NativeConfig config) {
+        return toBuilder(project).nativeConfig(config).build();
+    }
+
     /** This build with its {@code [repositories]} replaced. */
     public JkBuild withRepositories(List<RepositorySpec> repositories) {
         return toBuilder(project).repositories(repositories).build();

@@ -276,8 +276,13 @@ final class Planner {
             }
         }
         if ("image".equals(J.str(p, "verb", ""))) {
-            Images.Choice chosen = Images.choose(p, members);
+            Programs.Choice chosen = Images.choose(p, members);
             picked.images.addAll(chosen.members());
+            if (chosen.refusal() != null) diags.add(chosen.refusal());
+        }
+        if ("native".equals(J.str(p, "verb", ""))) {
+            Programs.Choice chosen = Natives.choose(p, members);
+            picked.natives.addAll(chosen.members());
             if (chosen.refusal() != null) diags.add(chosen.refusal());
         }
         List<Quality.Planned> guarded = new ArrayList<>();
@@ -564,6 +569,9 @@ final class Planner {
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */
         final Set<String> images = new TreeSet<>();
 
+        /** The members {@code jk native} builds an executable of ({@link Natives#choose}). */
+        final Set<String> natives = new TreeSet<>();
+
         /** Directories read with every directory below them (an extra-src root outside the member). */
         final Set<String> readTrees = new TreeSet<>();
 
@@ -662,7 +670,8 @@ final class Planner {
                 codeDigest(),
                 ClassesTransform.classesAction(m),
                 jar,
-                Shipping.readsRuntime(m.build(), verb)
+                Shipping.readsRuntime(m.build())
+                                || picked.natives.contains(m.id())
                                 || Bundles.readsRuntime(m.build(), verb)
                                 || AotCaches.asked(request)
                         ? graph.runtimeDeps(m, r)
@@ -675,6 +684,7 @@ final class Planner {
                 env == null ? ProcessEnv.all() : env,
                 picked.readFiles);
         List<Object> out = new ArrayList<>(Shipping.actions(c, verb, request, diags));
+        if (picked.natives.contains(m.id())) Natives.plan(c, request, diags, out);
         // The minified jar, the war and the OCI image (Bundles).
         try {
             out.addAll(Bundles.actions(

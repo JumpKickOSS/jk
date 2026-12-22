@@ -15,9 +15,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,75 +35,28 @@ final class Images {
     /** The pack's word for the image action's output. */
     static final String OUTPUT = "image";
 
-    /** What a request for images plans: the members an image is built of, or why there is none. */
-    record Choice(Set<String> members, @Nullable Map<String, Object> refusal) {}
-
-    /**
-     * The members of plan request {@code p} that {@code jk image} builds an image of: those that are
-     * programs ({@link #ships}). A library beside them (or planned only for a sibling that reads it)
-     * ships inside their images, so it is left out and nothing is said of it. Where none is a
-     * program, {@code --main} makes one of each member asked for; without it a single member is
-     * chosen, for its own refusal, and several are refused in one line naming them.
-     */
-    static Choice choose(Map<String, Object> p, Members members) {
-        Set<String> asked = new TreeSet<>();
-        for (Map<String, Object> in : J.maps(p, "members")) {
-            members.require(
-                    J.str(in, "member", "."),
-                    Path.of(J.str(in, "dir", ".")).toAbsolutePath().normalize());
-            asked.add(J.str(in, "member", "."));
-        }
-        Set<String> programs = new TreeSet<>();
-        for (String id : asked) if (ships(members, id)) programs.add(id);
-        if (!programs.isEmpty()) return new Choice(programs, null);
-        if (asked.size() <= 1 || blank(J.str(J.map(J.map(p, "request"), "image"), "main")) != null)
-            return new Choice(asked, null);
-        // Where another pack's member lies between this pack's, jkd plans them in several calls: a
-        // program planned by another call answers for the libraries of this one.
-        if (!J.strs(p, "later").isEmpty()) return new Choice(Set.of(), null);
-        boolean first = asked.stream()
-                .flatMap(id -> members.closure(id, false).stream())
-                .allMatch(s -> asked.contains(s.id()));
-        if (!first && members.all().keySet().stream().anyMatch(id -> ships(members, id)))
-            return new Choice(Set.of(), null);
-        List<String> names = asked.stream()
-                .map(id -> Objects.requireNonNull(members.get(id)).name())
-                .toList();
-        return new Choice(
-                Set.of(),
-                J.obj(
-                        "severity",
-                        "error",
-                        "code",
-                        "java:image",
-                        "message",
-                        "no image to build: none of " + String.join(", ", names) + " has a main class; set"
-                                + " [java.application] main or [java.image] main in the one to ship, or pass --main"));
+    /** The programs {@code jk image} builds an image of ({@link Programs#choose}). */
+    static Programs.Choice choose(Map<String, Object> p, Members members) {
+        boolean mainGiven = Programs.blank(J.str(J.map(J.map(p, "request"), "image"), "main")) != null;
+        return Programs.choose(p, members, SOUGHT, mainGiven);
     }
 
-    /**
-     * Whether member {@code id} is a program an image is built of: it has an entry point or an
-     * application's packager, or its own {@code [java.image]} table asks for an image (one without
-     * a main class is refused, never passed over). A workspace root's table is the members' shared
-     * settings, which asks for nothing by itself.
-     */
-    private static boolean ships(Members members, String id) {
-        Members.Member m = members.get(id);
-        if (m == null) return false;
-        JkBuild b = m.build();
-        if (b.application() != null || blank(b.image().main()) != null) return true;
-        if (!id.equals(".") && members.packTable(id, false).get("image") != null) return true;
-        return PluginShapes.appTree(b, m.dir()) != null || PluginShapes.scansMain(b, m.dir());
-    }
+    private static final Programs.Sought SOUGHT = new Programs.Sought(
+            "image",
+            b -> b.image().main(),
+            b -> false,
+            "java:image",
+            "no image to build",
+            "set [java.application] main or [java.image] main in the one to ship, or pass --main");
 
     static void plan(
             Shipping.Context c, Bundles.Seams seams, Map<String, Object> request, List<Object> out, List<Object> diags)
             throws IOException {
         Members.Member m = c.m();
         JkBuild b = m.build();
-        String registry = blank(J.str(request, "registry"));
-        String tag = blank(J.str(request, "tag"));
-        String engine = blank(J.str(request, "engine"));
+        String registry = Programs.blank(J.str(request, "registry"));
+        String tag = Programs.blank(J.str(request, "tag"));
+        String engine = Programs.blank(J.str(request, "engine"));
         boolean sign = J.bool(request, "sign");
         ImageConfig config = ImagePlans.buildConfig(b, m.release(), registry, tag, engine, sign);
         if (JvmModules.refused(m, "OCI image", diags)) return;
@@ -115,15 +65,15 @@ final class Images {
         // application without its build-time output.
         PluginShapes.AppTree tree = PluginShapes.appTree(b, m.dir());
         String main = tree != null
-                        && blank(J.str(request, "main")) == null
-                        && blank(config.main()) == null
-                        && blank(c.mainClass()) == null
+                        && Programs.blank(J.str(request, "main")) == null
+                        && Programs.blank(config.main()) == null
+                        && Programs.blank(c.mainClass()) == null
                 ? tree.main()
                 : mainOrRefusal(c, config, request, diags);
         if (main == null) return;
         warnUnsupported(m, config, diags);
-        boolean archive = J.bool(request, "archive") || blank(J.str(request, "tarball")) != null;
-        String tarball = blank(J.str(request, "tarball"));
+        boolean archive = J.bool(request, "archive") || Programs.blank(J.str(request, "tarball")) != null;
+        String tarball = Programs.blank(J.str(request, "tarball"));
         boolean push =
                 !archive && config.registry() != null && !config.registry().isBlank();
         String mode = archive ? "tarball" : push ? "push" : "daemon";
@@ -244,9 +194,9 @@ final class Images {
             diags.add(error(m, tooOld, tomlFile));
             return null;
         }
-        String main = blank(J.str(request, "main"));
-        if (main == null) main = blank(config.main());
-        if (main == null) main = blank(c.mainClass());
+        String main = Programs.blank(J.str(request, "main"));
+        if (main == null) main = Programs.blank(config.main());
+        if (main == null) main = Programs.blank(c.mainClass());
         if (main == null) {
             diags.add(error(
                     m, "no main class; pass --main, or set [java.image] main or [java.application] main", tomlFile));
@@ -308,10 +258,6 @@ final class Images {
         List<String> out = new ArrayList<>();
         m.forEach((k, v) -> out.add(k + "=" + v));
         return out;
-    }
-
-    private static @Nullable String blank(@Nullable String s) {
-        return s == null || s.isBlank() ? null : s.strip();
     }
 
     private static Map<String, Object> error(Members.Member m, String message, String file) {

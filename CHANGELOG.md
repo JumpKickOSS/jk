@@ -308,6 +308,10 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   path; a path to another file holding the name is not. 0.73.0 and 0.73.1 have the bug this fixes:
   they renamed the key with the mention beside it, and any path holding a type's name as a
   segment, another file's included.
+- **`jk native` builds every program, with a `[java.native]` table or without.** Without the table it
+  made only the jar and reported success. A workspace's libraries are left out; a library alone, by
+  `-m`, or a workspace with no program is an error naming what to set, and `[java.native] enabled =
+  false` leaves a program out. Every other verb still builds no native executable.
 - **`jk native` finds the GraalVM your shell names.** `GRAALVM_HOME` or `PATH` is read from the
   shell that asked, not from the one that started jkd, and another GraalVM links the image again.
   Without one it stops before compiling and names the two commands that install one.

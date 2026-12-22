@@ -5,12 +5,16 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.base.ReachabilityMetadata;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -20,8 +24,9 @@ import java.util.regex.Pattern;
  * member's runtime packages, the matched directories handed to native-image by {@code
  * -H:ConfigurationFileDirectories} ahead of {@code [native] args} (so the user's flags win), and
  * keyed by their content. Where the repository's entry replaces what a jar carries itself, the
- * jar's is left out, as GraalVM's Gradle and Maven plugins leave it ({@link #excluded}). No pin, or a repository out of reach (offline), builds without it and
- * says so. Not carried: the trained metadata of {@code jk train} (the pack does not train).
+ * jar's is left out, as GraalVM's Gradle and Maven plugins leave it ({@link #excluded}). A lock pins
+ * a release for a member with a {@code [java.native]} table; without a pin the newest one is read,
+ * and said. A repository out of reach (offline) builds without it and says so. Not carried: the trained metadata of {@code jk train} (the pack does not train).
  */
 final class Reachability {
 
@@ -37,40 +42,44 @@ final class Reachability {
         for (Lockfile.Artifact a : lock.artifacts()) {
             if (a.inAnyScope(ClasspathResolver.RUNTIME) && a.checksum() != null) runtime.add(a);
         }
+        // A program of its own classes alone has nothing in the repository, which is 3.3 MB to fetch.
+        if (runtime.isEmpty()) return new Planned(args, "");
         List<String> said = new ArrayList<>();
+        Lockfile.NativeMetadata pin = lock.nativeMetadata();
+        RepoGroup repos = offline ? null : RepoGroupBuilder.buildFor(m.build(), null, JkStores.storeCas());
+        if (pin == null && repos != null) {
+            pin = LockPipeline.nativeMetadata(
+                    m.build()
+                            .nativeConfigOpt()
+                            .map(JkBuild.NativeConfig::metadataRepository)
+                            .orElse(JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT),
+                    repos);
+            if (pin != null)
+                diags.add(said(
+                        m,
+                        "info",
+                        "the newest reachability metadata, " + pin.version() + ", is read for the native image; a"
+                                + " [java.native] table has jk lock pin it"));
+        }
         List<ReachabilityMetadata.Config> configs;
-        if (offline) {
+        if (pin == null) {
+            said.add("building without reachability metadata: the lock pins no release of it and "
+                    + (offline ? "the build is offline" : "none can be looked up"));
+            configs = List.of();
+        } else if (repos == null) {
             // Offline, only a release already extracted: never a fetch.
-            configs = ReachabilityMetadata.extractedConfigs(JkStores.store(), lock.nativeMetadata(), runtime)
+            configs = ReachabilityMetadata.extractedConfigs(JkStores.store(), pin, runtime)
                     .orElse(null);
-            if (lock.nativeMetadata() == null) {
-                said.add("building without reachability metadata: the lock has no [native] metadata-repository"
-                        + " pin (resolved online)");
-            } else if (configs == null) {
-                said.add("building without reachability metadata: release "
-                        + lock.nativeMetadata().version() + " is not extracted yet, and the build is offline");
+            if (configs == null) {
+                said.add("building without reachability metadata: release " + pin.version()
+                        + " is not extracted yet, and the build is offline");
+                configs = List.of();
             }
-            if (configs == null) configs = List.of();
         } else {
-            configs = ReachabilityMetadata.configs(
-                    JkStores.store(),
-                    RepoGroupBuilder.buildFor(m.build(), null, JkStores.storeCas()),
-                    lock.nativeMetadata(),
-                    runtime,
-                    said::add);
+            configs = ReachabilityMetadata.configs(JkStores.store(), repos, pin, runtime, said::add);
         }
         for (String s : said) {
-            if (s.startsWith("building without")) {
-                diags.add(J.obj(
-                        "severity",
-                        "warning",
-                        "code",
-                        "java:native-metadata",
-                        "message",
-                        m.name() + ": " + s,
-                        "location",
-                        J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString())));
-            }
+            if (s.startsWith("building without")) diags.add(said(m, "warning", s));
         }
         StringBuilder joined = new StringBuilder();
         StringBuilder digest = new StringBuilder();
@@ -88,6 +97,18 @@ final class Reachability {
         out.addAll(excluded(configs, c.r().runtime()));
         out.addAll(args);
         return new Planned(out, digest.toString());
+    }
+
+    private static Map<String, Object> said(Members.Member m, String severity, String message) {
+        return J.obj(
+                "severity",
+                severity,
+                "code",
+                "java:native-metadata",
+                "message",
+                m.name() + ": " + message,
+                "location",
+                J.obj("file", m.dir().resolve(ManifestNames.MANIFEST).toString()));
     }
 
     /**

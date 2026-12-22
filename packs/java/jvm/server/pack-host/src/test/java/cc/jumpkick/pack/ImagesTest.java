@@ -35,14 +35,14 @@ class ImagesTest {
 
     @Test
     void theProgramsShipAndTheLibrariesBesideThemAreLeftOut() {
-        Images.Choice c = choose(null, "core", "rest", "service", "worker");
+        Programs.Choice c = choose(null, "core", "rest", "service", "worker");
         assertThat(c.members()).containsExactly("rest", "worker");
         assertThat(c.refusal()).isNull();
     }
 
     @Test
     void aWorkspaceWithNothingRunnableIsRefusedOnceNamingItsMembers() {
-        Images.Choice c = choose(null, "core", "service");
+        Programs.Choice c = choose(null, "core", "service");
         assertThat(c.members()).isEmpty();
         assertThat(c.refusal()).isNotNull();
         assertThat(String.valueOf(c.refusal().get("message")))
@@ -64,7 +64,7 @@ class ImagesTest {
         assertThat(choose(null, "broken", "core", "rest").members()).containsExactly("broken", "rest");
     }
 
-    private Images.Choice choose(@Nullable String main, String... ids) {
+    private Programs.Choice choose(@Nullable String main, String... ids) {
         List<Object> asked = new ArrayList<>();
         for (String id : ids)
             asked.add(J.obj("member", id, "dir", dir.resolve(id).toString()));

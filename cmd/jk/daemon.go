@@ -164,7 +164,7 @@ func (c *client) commands() []*args.Command {
 		c.jobCommand("format", "Format", "Format the sources (--check: report what is not formatted)"),
 		c.jobCommand("install", "Install", "Build and install the members' artifacts into the local package repository"),
 		c.jobCommand("publish", "Publish", "Build and publish the members' artifacts to a package repository"),
-		c.jobCommand("native", "Native", "Build the members' native executables (slow: minutes and gigabytes)"),
+		c.jobCommand("native", "Native", "Build the programs' native executables (slow: minutes and gigabytes)"),
 		c.jobCommand("docs", "Docs", "Build the API documentation archive of every library (no tests)"),
 		c.jobCommand("assemble", "Assemble", "Build the bundled archive: every runtime dependency in one (--fat), or shrunk (--minified)"),
 		c.jobCommand("image", "Image", "Build the members' container images: pushed, loaded, or written as an archive (--tarball)"),

@@ -18,7 +18,6 @@ import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.SourcesMode;
-import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.PackagingKeys;
@@ -40,8 +39,7 @@ import org.jspecify.annotations.Nullable;
  * What a member ships beside its jar, planned as actions the {@code javac} worker runs with jk's
  * own builders ({@link ShipOps}): the {@code -sources} and {@code -javadoc} jars of a library, the
  * POM of a member outside a jk workspace, the distribution archives of the lib-dir layout and the
- * jlink runtime image, the image itself, a native image when the manifest asks for one in every
- * build, and the two verbs that send it away: {@code jk install} (into the Maven local repository)
+ * jlink runtime image, the image itself, and the two verbs that send it away: {@code jk install} (into the Maven local repository)
  * and {@code jk publish} (to a Maven repository through jkd, which holds the login, or as the
  * Central Portal's bundle).
  *
@@ -58,31 +56,27 @@ final class Shipping {
 
     static final String PORTAL_ENV = "JK_CENTRAL_PORTAL_URL";
 
-    /** What a native image's builder process holds (jk's CLI: 2,925 MiB resident), leased by jkd. */
-    static final long NATIVE_CHILD_BYTES = 4L << 30;
-
     /** What jdeps, jlink and the image's training start hold at most at once, leased by jkd. */
     static final long JLINK_CHILD_BYTES = 1L << 30;
 
     private Shipping() {}
 
-    /** What the verb asks of shipping: the docs pair, an install, a publish, the native image. */
-    record Ask(boolean docs, boolean install, boolean publish, boolean nativeImage) {
+    /** What the verb asks of shipping: the docs pair, an install, a publish. */
+    record Ask(boolean docs, boolean install, boolean publish) {
         static Ask of(String verb) {
             return switch (verb) {
-                case "install" -> new Ask(false, true, false, false);
-                case "publish" -> new Ask(true, false, true, false);
-                case "native" -> new Ask(false, false, false, true);
+                case "install" -> new Ask(false, true, false);
+                case "publish" -> new Ask(true, false, true);
                 // jk javadoc: the docs pair of every library, as jk publish makes it, no tests.
-                case "docs" -> new Ask(true, false, false, false);
-                default -> new Ask(false, false, false, false);
+                case "docs" -> new Ask(true, false, false);
+                default -> new Ask(false, false, false);
             };
         }
     }
 
-    /** Whether a member's shipping actions read its runtime classpath (the jlink and native images). */
-    static boolean readsRuntime(JkBuild b, String verb) {
-        return b.build().jlink() != null || (verb.equals("native") && b.nativeMode() != JkBuild.NativeMode.DISABLED);
+    /** Whether a member's shipping actions read its runtime classpath (the jlink image). */
+    static boolean readsRuntime(JkBuild b) {
+        return b.build().jlink() != null;
     }
 
     /**
@@ -107,6 +101,27 @@ final class Shipping {
             List<Object> siblingClasspath,
             Map<String, String> env,
             Set<String> reads) {
+
+        /** This context planning {@code other}, the same member under another model. */
+        Context withMember(Members.Member other) {
+            return new Context(
+                    other,
+                    shipped,
+                    r,
+                    toolchain,
+                    jdk,
+                    code,
+                    compile,
+                    jar,
+                    runtimeDeps,
+                    mainClass,
+                    siblingCoordinates,
+                    skippedSiblings,
+                    testGates,
+                    siblingClasspath,
+                    env,
+                    reads);
+        }
 
         /**
          * What stands for the member itself on a class path that starts its main class, as an
@@ -154,40 +169,6 @@ final class Shipping {
         libDirArchive(c, prefix, stem, out);
         jlink(c, prefix, stem, layout, out);
         AotCaches.plan(c, prefix, request, diags, out);
-        // A native image only for `jk native`, for a member with a [java.native] table (or
-        // `[java.application] native-image`): it takes minutes and gigabytes, so no other verb plans
-        // one, even where jk's `enabled = "always"` put it in every build.
-        String missingStep = ask.nativeImage() && b.nativeMode() != JkBuild.NativeMode.DISABLED
-                ? PluginShapes.nativeImageStep(b, m.dir())
-                : null;
-        String ownNative = ask.nativeImage() ? PluginShapes.ownNativeImage(b, m.dir()) : null;
-        if (ownNative != null) {
-            // A framework that computes its own native-image invocation (Quarkus: its augmentation
-            // for the closed world writes the runner jar and the argument list): a plain image of
-            // the classpath would not be the application, so none is planned, and the job fails.
-            diags.add(J.obj(
-                    "severity", "error",
-                    "code", "java:unsupported",
-                    "message",
-                            m.name() + ": not built: the native image of a [" + ownNative + "] application is the"
-                                    + " framework's own (its augmentation's native sources), which the Java pack"
-                                    + " does not run yet"));
-        } else if (missingStep != null) {
-            // A step that contributes classes is not run yet (Plugins.unsupported), so its output is
-            // never there: an image without it takes minutes to link and cannot start.
-            diags.add(J.obj(
-                    "severity", "error",
-                    "code", "java:unsupported",
-                    "message",
-                            m.name() + ": no native image: it cannot start without the output of the " + missingStep
-                                    + " step, which the Java pack does not run yet; jk image ships the application"
-                                    + " on a JVM"));
-        } else if (ask.nativeImage()
-                && b.nativeMode() != JkBuild.NativeMode.DISABLED
-                && !c.mainClass().isEmpty()
-                && !JvmModules.refused(m, "native image", diags)) {
-            nativeImage(c, prefix, layout, request, diags, out);
-        }
 
         if (!ask.install() && !ask.publish()) return out;
         List<Object> ship = new ArrayList<>();
@@ -476,120 +457,6 @@ final class Shipping {
                 "run", worker(J.obj("op", "jlink-archive", "top", stem))));
     }
 
-    /** The native image of the main class, with GraalVM's reachability metadata for its packages. */
-    static void nativeImage(
-            Context c,
-            String prefix,
-            BuildLayout layout,
-            Map<String, Object> request,
-            List<Object> diags,
-            List<Object> out)
-            throws IOException {
-        Members.Member m = c.m();
-        JkBuild b = m.build();
-        NativeTool.Found tool;
-        try {
-            tool = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.reads());
-        } catch (IOException none) {
-            diags.add(J.obj(
-                    "severity", "error",
-                    "code", "java:native",
-                    "message", m.name() + ": " + none.getMessage()));
-            return;
-        }
-        JkBuild.NativeConfig nc = b.nativeConfigOpt().orElse(null);
-        String exe = layout.nativeBinary().getFileName().toString();
-        List<Object> ins = new ArrayList<>();
-        ins.add(c.onClasspath("jar"));
-        ins.addAll(c.runtimeDeps());
-        // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
-        // [native] args.
-        Reachability.Planned reach = Reachability.plan(
-                c, nativeArgs(m, nc), J.bool(request, "offline") || Resolutions.offlineByEnv(), diags);
-        List<String> args = reach.args();
-        String main = nc != null && nc.mainClass() != null ? nc.mainClass() : c.mainClass();
-        List<Object> resourceJars =
-                PluginContributions.nativeApplicationResources(b, m.dir()) ? ownJars(c.runtimeDeps()) : J.list();
-        out.add(J.obj(
-                "id",
-                prefix + "java:native",
-                "member",
-                m.id(),
-                "kind",
-                KIND_PACKAGE,
-                "label",
-                "native image",
-                "stage",
-                "package",
-                "inputs",
-                ins,
-                "outputs",
-                J.list(J.obj("name", "binary", "path", exe, "kind", "file")),
-                "toolchain",
-                c.jdk().toolchain(),
-                "toolchainExact",
-                true,
-                "key",
-                key(
-                        c.code(),
-                        "op",
-                        "native",
-                        "main",
-                        main,
-                        "args",
-                        String.join("\u0000", args),
-                        "resourceJars",
-                        resourceJars.toString(),
-                        "metadata",
-                        reach.digest(),
-                        "graal",
-                        tool.identity()),
-                // native-image is a process of its own (2.9 GiB resident linking jk's CLI): jkd
-                // leases it for the execution as cost.childBytes, apart from the worker.
-                "cost",
-                J.obj(
-                        "childBytes",
-                        NATIVE_CHILD_BYTES,
-                        "threads",
-                        Math.max(1, Runtime.getRuntime().availableProcessors() / 2)),
-                "run",
-                worker(J.obj(
-                        "op",
-                        "native",
-                        "launcher",
-                        tool.launcher().toString(),
-                        "mainClass",
-                        main,
-                        "args",
-                        args,
-                        "resourceJars",
-                        resourceJars))));
-    }
-
-    /**
-     * Where the application's own jars stand on the image's class path: the member's first, then
-     * the siblings among {@code runtimeDeps}, which are the ones another action builds.
-     */
-    static List<Object> ownJars(List<Object> runtimeDeps) {
-        List<Object> out = J.list(0);
-        for (int i = 0; i < runtimeDeps.size(); i++) {
-            if (runtimeDeps.get(i) instanceof Map<?, ?> in && in.get("action") != null) out.add(i + 1);
-        }
-        return out;
-    }
-
-    /**
-     * The arguments {@code m}'s image takes: what its active plugins' frameworks need ({@code
-     * [[contribute.native-args]]}, what the framework's own build plugin passes), then {@code
-     * [java.native] args}, so the manifest's win.
-     */
-    static List<String> nativeArgs(Members.Member m, JkBuild.@Nullable NativeConfig nc) {
-        Plugins.bundled();
-        List<String> args = new ArrayList<>(PluginContributions.nativeArgs(m.build(), m.dir()));
-        if (nc != null) args.addAll(nc.args());
-        return args;
-    }
-
     /** The install into this machine's Maven repository: never cached, it writes outside the build. */
     private static Map<String, Object> install(Context c, String prefix, Map<String, Object> coord, List<Object> ship) {
         Members.Member m = c.m();
@@ -837,11 +704,11 @@ final class Shipping {
         return out;
     }
 
-    private static Map<String, Object> worker(Map<String, Object> spec) {
+    static Map<String, Object> worker(Map<String, Object> spec) {
         return J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", spec));
     }
 
-    private static Map<String, Object> key(String code, @Nullable String... nameValues) {
+    static Map<String, Object> key(String code, @Nullable String... nameValues) {
         return Planner.key(code, nameValues);
     }
 }

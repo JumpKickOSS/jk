@@ -478,26 +478,16 @@ func TestJavaNativeFindsGraalVM(t *testing.T) {
 	}
 	e := javaEnv(t)
 	dir := filepath.Join(t.TempDir(), "hello")
-	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"hello\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"hello.Main\"\n\n[java.native]\n")
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"hello\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.application]\nmain = \"hello.Main\"\n")
 	writeFile(t, filepath.Join(dir, "src/main/java/hello/Main.java"), "package hello;\n\npublic final class Main {\n    public static void main(String[] args) {}\n}\n")
-	graal := func(name string) string {
-		home := filepath.Join(t.TempDir(), name)
-		launcher := filepath.Join(home, "bin", "native-image")
-		writeFile(t, launcher, "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\necho linked by "+name+" > \"$2\"\n")
-		if err := os.Chmod(launcher, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		return home
-	}
-
 	r := e.run(dir, []string{"GRAALVM_HOME="}, filepath.Join(bin, exe("jk")), "native")
 	if r.code == 0 || !strings.Contains(r.String(), `jk toolchain install jdk "=graalvm-ce-25"`) {
 		t.Errorf("without a GraalVM: want a failure that says how to install one: %s", r)
 	}
 	path := os.Getenv("PATH")
 	for _, c := range []struct{ name, env string }{
-		{"one", "GRAALVM_HOME=" + graal("one")},
-		{"two", "PATH=" + filepath.Join(graal("two"), "bin") + string(os.PathListSeparator) + path},
+		{"one", "GRAALVM_HOME=" + standInGraalVM(t, "one")},
+		{"two", "PATH=" + filepath.Join(standInGraalVM(t, "two"), "bin") + string(os.PathListSeparator) + path},
 	} {
 		if r := e.run(dir, []string{c.env}, filepath.Join(bin, exe("jk")), "native"); r.code != 0 {
 			t.Fatalf("jk native with %s: %s", c.env, r)
@@ -505,6 +495,68 @@ func TestJavaNativeFindsGraalVM(t *testing.T) {
 		if b, err := os.ReadFile(filepath.Join(dir, "target", "hello")); err != nil || string(b) != "linked by "+c.name+"\n" {
 			t.Errorf("with %s the binary is %q (%v)", c.env, b, err)
 		}
+	}
+}
+
+// standInGraalVM is a GraalVM home whose native-image writes "linked by <name>" as the binary.
+func standInGraalVM(t *testing.T, name string) string {
+	t.Helper()
+	home := filepath.Join(t.TempDir(), name)
+	launcher := filepath.Join(home, "bin", "native-image")
+	writeFile(t, launcher, "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\necho linked by "+name+" > \"$2\"\n")
+	if err := os.Chmod(launcher, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// TestJavaNativeWorkspace: jk native builds the executable of every program, with a [java.native]
+// table or without, and leaves the libraries beside them out; a library alone (or by -m) and a
+// workspace with no program are errors naming what to set. jk build makes no executable, not even
+// under jk's enabled = "always". The launcher only writes the file it is asked for.
+func TestJavaNativeWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in launcher is a shell script")
+	}
+	e := javaEnv(t)
+	env := []string{"GRAALVM_HOME=" + standInGraalVM(t, "stub")}
+	jk := func(dir string, args ...string) result {
+		return e.run(dir, env, filepath.Join(bin, exe("jk")), args...)
+	}
+	dir := filepath.Join(t.TempDir(), "shop")
+	java := "\n[java]\ngroup = \"com.example\"\nversion = 25\n"
+	member := func(name, toml string) {
+		writeFile(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n"+toml)
+		writeFile(t, filepath.Join(dir, name, "src/main/java", name, "Main.java"), "package "+name+";\n\npublic final class Main {\n    public static void main(String[] args) {}\n}\n")
+	}
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"core\", \"api\", \"plain\", \"tabled\"]\n"+java)
+	member("core", "")
+	member("api", "")
+	member("plain", "\n[java.application]\nmain = \"plain.Main\"\n\n[java.dependencies]\ncore.workspace = true\n")
+	member("tabled", "\n[java.application]\nmain = \"tabled.Main\"\n\n[java.native]\nenabled = \"always\"\n")
+	binary := func(name string) bool {
+		b, err := os.ReadFile(filepath.Join(dir, "target", name, name))
+		return err == nil && string(b) == "linked by stub\n"
+	}
+
+	if r := jk(dir, "build", "-S"); r.code != 0 || binary("tabled") {
+		t.Fatalf("jk build makes no native executable: %s", r)
+	}
+	if r := jk(dir, "native", "-m", "core"); r.code == 0 || !strings.Contains(r.String(), "core: no main class; set [java.application] main or [java.native] main") {
+		t.Errorf("a library asked for by -m: %s", r)
+	}
+	if r := jk(dir, "native"); r.code != 0 || !binary("plain") || !binary("tabled") {
+		t.Errorf("jk native: plain %v, tabled %v: %s", binary("plain"), binary("tabled"), r)
+	}
+	for _, lib := range []string{"core", "api"} {
+		if _, err := os.Stat(filepath.Join(dir, "target", lib, lib)); err == nil {
+			t.Errorf("the library %s has a native executable", lib)
+		}
+	}
+
+	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"core\", \"api\"]\n"+java)
+	if r := jk(dir, "native"); r.code == 0 || !strings.Contains(r.String(), "no native executable to build: none of api, core has a main class; set [java.application] main or [java.native] main") {
+		t.Errorf("a workspace with no program: %s", r)
 	}
 }
 

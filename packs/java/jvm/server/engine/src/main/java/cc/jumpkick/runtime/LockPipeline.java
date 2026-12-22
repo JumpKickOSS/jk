@@ -571,14 +571,24 @@ public final class LockPipeline {
             return lock; // unreadable manifest: the solve above already reported it
         }
         if (declared.isEmpty()) return lock;
-        String version = highestMatch(declared.get(), repos, ReachabilityMetadata.coordinate("0"));
-        if (version == null) {
+        Lockfile.NativeMetadata pin = nativeMetadata(declared.get(), repos);
+        if (pin == null) {
             throw new IllegalStateException(
                     "[native] metadata-repository `" + declared.get().raw()
                             + "` matches no released version of org.graalvm.buildtools:graalvm-reachability-metadata");
         }
-        progress.label("resolved reachability metadata " + version);
-        return lock.withNativeMetadata(new Lockfile.NativeMetadata(version, metadataChecksum(repos, version)));
+        progress.label("resolved reachability metadata " + pin.version());
+        return lock.withNativeMetadata(pin);
+    }
+
+    /**
+     * The reachability-metadata repository release {@code wanted} takes from {@code repos}, with
+     * its digest; null when none can be looked up. What a lock pins, and what an image of a
+     * program whose lock pins none is built with.
+     */
+    public static Lockfile.@Nullable NativeMetadata nativeMetadata(VersionSelector wanted, RepoGroup repos) {
+        String version = highestMatch(wanted, repos, ReachabilityMetadata.coordinate("0"));
+        return version == null ? null : new Lockfile.NativeMetadata(version, metadataChecksum(repos, version));
     }
 
     /**

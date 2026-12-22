@@ -1281,7 +1281,7 @@ measured 450–536 MiB of self-host peak; back in every build since wave A was i
 costs 27 MiB at the median of three A/B runs) and its javadoc jar when asked (`javadoc = true`, or under publish),
 the fat jar and lib dir for every member, the lib-dir and jlink archives (`DistArchive`), the jlink
 image (`JlinkImage`, trained and started), the native image under `jk native` only
-(`NativeImageDriver`), the install into the Maven local repository under jk's slot policy
+(`NativeImageDriver`, `Natives`: every program, table or not), the install into the Maven local repository under jk's slot policy
 (`InstallPlans.installToM2`, split out and public) and the publish: `MavenPublisher` (public `over`)
 whose every request is jkd's `fetch/get` or the new `fetch/put` (pack or worker → jkd; jkd adds the
 login it holds for the realm, so the worker never sees one), signed by `GpgSigner` over `[publish]
