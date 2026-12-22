@@ -97,12 +97,11 @@
 // A lookup reads without an existence check (a concurrent prune may unlink between the two), and a
 // hit refreshes the record's mtime at most once per ReadRefresh, which is the last-use clock the
 // prune ranks by. Restorable is the one question both forecast and step ask: a record whose blobs
-// are gone is a miss. StoreTree refuses an empty tree (ErrNoOutputs); a passing check records a
+// are gone is a miss. A store of no outputs is refused (ErrNoOutputs); a passing check records a
 // verdict. Outputs are hashed first and copied only when the CAS lacks them; a store fans out over
-// up to 16 lanes for a wide tree and joins them all before the record is written. A tree restore
-// prunes what the record does not own (sparing Keep and a fresh staging file), leaves a
-// byte-identical output alone so its mtime does not move, lays every output down verified, and on
-// any failure leaves only the kept files; a file restore removes its own outputs on failure. A
+// up to 16 lanes for a wide tree and joins them all before the record is written. A restore
+// clears nothing (the caller clears a stale output first), leaves a byte-identical output alone so
+// its mtime does not move, lays every output down verified, and removes its own on any failure. A
 // corrupt blob is dropped. On Windows a record replace refused because a reader held the name is
 // logged and the step still succeeds. A remote tier is asked after a local miss; its records are
 // parsed as untrusted, a refused one is remembered as a miss for the cache's lifetime and never
@@ -140,7 +139,7 @@
 //	LookupHit (100 outputs)          40 µs/op   read + parse + mtime check
 //	LookupMiss                      1.5 µs/op
 //	RestorableHit (100 outputs)     237 µs/op   adds a stat per blob
-//	StoreTreeWarm (500 files)       2.4 ms/op   every blob already stored: hash + stat
-//	RestoreTree cold (500 files)     20 ms/op   empty directory: 500 verified copies
-//	RestoreTree identical (500)     2.7 ms/op   every output hashed and left alone
+//	StoreWarm (500 files)           2.4 ms/op   every blob already stored: hash + stat
+//	Restore cold (500 files)         20 ms/op   empty directory: 500 verified copies
+//	Restore identical (500)         2.7 ms/op   every output hashed and left alone
 package action

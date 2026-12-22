@@ -45,14 +45,11 @@ func TestRestoreRefusesOutputsThatCollideByCase(t *testing.T) {
 		t.Skip("this file system folds case:", err)
 	}
 	dst := filepath.Join(f.dir, "dst")
-	if ok, _ := f.cache.RestoreFiles(ctx, r, dst, false); ok {
+	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
 		t.Fatal("restored a record whose outputs collide by case")
 	}
-	if ok, _ := f.cache.RestoreMapped(ctx, r, func(rel string) string { return filepath.Join(dst, rel) }); ok {
-		t.Fatal("restored (mapped) a record whose outputs collide by case")
-	}
-	if ok, _ := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{}); ok {
-		t.Fatal("restored (tree) a record whose outputs collide by case")
+	if ok, _ := f.cache.RestoreNew(ctx, r, placeUnder(dst)); ok {
+		t.Fatal("restored (new) a record whose outputs collide by case")
 	}
 }
 
@@ -71,14 +68,11 @@ func TestRestoreRefusesCaseCollidingRecordFromElsewhere(t *testing.T) {
 	r.Outputs["foo.class"] = r.Outputs["bar.class"]
 	delete(r.Outputs, "bar.class")
 	dst := filepath.Join(f.dir, "dst")
-	if ok, _ := f.cache.RestoreFiles(ctx, r, dst, false); ok {
+	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
 		t.Fatal("restored a record whose outputs collide by case")
 	}
-	if ok, _ := f.cache.RestoreMapped(ctx, r, func(rel string) string { return filepath.Join(dst, rel) }); ok {
-		t.Fatal("restored (mapped) a record whose outputs collide by case")
-	}
-	if ok, _ := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{}); ok {
-		t.Fatal("restored (tree) a record whose outputs collide by case")
+	if ok, _ := f.cache.RestoreNew(ctx, r, placeUnder(dst)); ok {
+		t.Fatal("restored (new) a record whose outputs collide by case")
 	}
 	if ents, _ := os.ReadDir(dst); len(ents) != 0 {
 		t.Fatalf("a refused restore wrote %d entries", len(ents))
@@ -86,7 +80,7 @@ func TestRestoreRefusesCaseCollidingRecordFromElsewhere(t *testing.T) {
 	// The control: the same record with the renamed output not colliding is restored.
 	r.Outputs["baz.class"] = r.Outputs["foo.class"]
 	delete(r.Outputs, "foo.class")
-	if ok, err := f.cache.RestoreFiles(ctx, r, dst, false); !ok {
+	if ok, err := restoreInto(ctx, f.cache, r, dst); !ok {
 		t.Fatalf("the record without a collision was not restored: %v", err)
 	}
 }

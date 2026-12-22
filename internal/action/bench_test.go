@@ -56,7 +56,7 @@ func BenchmarkLookupHit(b *testing.B) {
 	c, _, dir := benchCache(b)
 	spec := benchSpec(b, "t@1", 1)
 	out := benchTree(b, filepath.Join(dir, "out"), 100, 64)
-	if _, err := c.StoreTree(context.Background(), spec, out, StoreOptions{}); err != nil {
+	if _, err := storeTree(context.Background(), c, spec, out); err != nil {
 		b.Fatal(err)
 	}
 	for b.Loop() {
@@ -71,7 +71,7 @@ func BenchmarkRestorableHit(b *testing.B) {
 	c, _, dir := benchCache(b)
 	spec := benchSpec(b, "t@1", 1)
 	out := benchTree(b, filepath.Join(dir, "out"), 100, 64)
-	c.StoreTree(context.Background(), spec, out, StoreOptions{})
+	storeTree(context.Background(), c, spec, out)
 	for b.Loop() {
 		if _, ok := c.Restorable(context.Background(), spec.Key, Want{}); !ok {
 			b.Fatal("miss")
@@ -86,42 +86,42 @@ func BenchmarkLookupMiss(b *testing.B) {
 	}
 }
 
-// BenchmarkStoreTreeWarm stores a 500-file tree whose blobs are all already stored.
-func BenchmarkStoreTreeWarm(b *testing.B) {
+// BenchmarkStoreWarm stores a 500-file tree whose blobs are all already stored.
+func BenchmarkStoreWarm(b *testing.B) {
 	c, _, dir := benchCache(b)
 	out := benchTree(b, filepath.Join(dir, "out"), 500, 2048)
 	spec := benchSpec(b, "t@1", 1)
-	c.StoreTree(context.Background(), spec, out, StoreOptions{})
+	storeTree(context.Background(), c, spec, out)
 	for b.Loop() {
-		if _, err := c.StoreTree(context.Background(), spec, out, StoreOptions{}); err != nil {
+		if _, err := storeTree(context.Background(), c, spec, out); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-// BenchmarkRestoreTree restores a 500-file tree into an empty directory, then over an identical
+// BenchmarkRestore restores a 500-file tree into an empty directory, then over an identical
 // one (the warm case: every output is hashed and left alone).
-func BenchmarkRestoreTree(b *testing.B) {
+func BenchmarkRestore(b *testing.B) {
 	c, _, dir := benchCache(b)
 	out := benchTree(b, filepath.Join(dir, "out"), 500, 2048)
 	spec := benchSpec(b, "t@1", 1)
-	r, err := c.StoreTree(context.Background(), spec, out, StoreOptions{})
+	r, err := storeTree(context.Background(), c, spec, out)
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Run("cold", func(b *testing.B) {
 		for i := 0; b.Loop(); i++ {
 			dst := filepath.Join(dir, fmt.Sprint("cold", i))
-			if ok, err := c.RestoreTree(context.Background(), r, dst, RestoreOptions{}); !ok || err != nil {
+			if ok, err := restoreInto(context.Background(), c, r, dst); !ok || err != nil {
 				b.Fatal(ok, err)
 			}
 		}
 	})
 	b.Run("identical", func(b *testing.B) {
 		dst := filepath.Join(dir, "warm")
-		c.RestoreTree(context.Background(), r, dst, RestoreOptions{})
+		restoreInto(context.Background(), c, r, dst)
 		for b.Loop() {
-			if ok, err := c.RestoreTree(context.Background(), r, dst, RestoreOptions{}); !ok || err != nil {
+			if ok, err := restoreInto(context.Background(), c, r, dst); !ok || err != nil {
 				b.Fatal(ok, err)
 			}
 		}

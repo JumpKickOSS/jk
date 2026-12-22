@@ -73,6 +73,31 @@ func (f *fixture) tree(dir string, files map[string]string) string {
 	return dir
 }
 
+// storeTree stores every file under dir as the outputs of spec's action (StoreFiles).
+func storeTree(ctx context.Context, c *Cache, spec Spec, dir string) (*Record, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(p string, de fs.DirEntry, err error) error {
+		if err == nil && de.Type().IsRegular() {
+			files = append(files, p)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return c.StoreFiles(ctx, spec, dir, files)
+}
+
+// restoreInto lays r's outputs down under dir (RestoreMapped).
+func restoreInto(ctx context.Context, c *Cache, r *Record, dir string) (bool, error) {
+	return c.RestoreMapped(ctx, r, placeUnder(dir))
+}
+
+// placeUnder places every output under dir by its record name.
+func placeUnder(dir string) func(rel string) string {
+	return func(rel string) string { return filepath.Join(dir, filepath.FromSlash(rel)) }
+}
+
 func listTree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -116,7 +141,7 @@ func TestStoreThenLookupThenRestoreRoundTrip(t *testing.T) {
 	spec := f.spec("compile-main@1")
 	spec.Said = []string{"note: something"}
 	spec.Wall = 42
-	stored, err := f.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	stored, err := storeTree(ctx, f.cache, spec, out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,9 +163,9 @@ func TestStoreThenLookupThenRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("LastFor = %v, %v", last, err)
 	}
 	dst := filepath.Join(f.dir, "restored")
-	ok, err := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{})
+	ok, err := restoreInto(ctx, f.cache, r, dst)
 	if err != nil || !ok {
-		t.Fatalf("RestoreTree = %v, %v", ok, err)
+		t.Fatalf("restore = %v, %v", ok, err)
 	}
 	sameTree(t, dst, files)
 }
@@ -148,16 +173,14 @@ func TestStoreThenLookupThenRestoreRoundTrip(t *testing.T) {
 func TestAnActionThatProducedNothingIsNotRecordedButAVerdictIs(t *testing.T) {
 	f := newFixture(t)
 	spec := f.spec("compile-main@1")
-	empty := filepath.Join(f.dir, "empty")
-	os.MkdirAll(empty, 0o755)
-	if _, err := f.cache.StoreTree(ctx, spec, empty, StoreOptions{}); !errors.Is(err, ErrNoOutputs) {
-		t.Fatalf("err = %v, want ErrNoOutputs", err)
+	if _, err := f.cache.StoreFiles(ctx, spec, f.dir, nil); !errors.Is(err, ErrNoOutputs) {
+		t.Fatalf("StoreFiles of none: %v, want ErrNoOutputs", err)
 	}
-	if _, err := f.cache.StoreTree(ctx, spec, filepath.Join(f.dir, "absent"), StoreOptions{}); !errors.Is(err, ErrNoOutputs) {
-		t.Fatalf("absent dir: err = %v", err)
+	if _, err := f.cache.StoreMixed(ctx, spec, nil, nil); !errors.Is(err, ErrNoOutputs) {
+		t.Fatalf("StoreMixed of none: %v, want ErrNoOutputs", err)
 	}
 	if r, _ := f.cache.Lookup(ctx, spec.Key, Want{}); r != nil {
-		t.Fatal("an empty tree became a hit")
+		t.Fatal("no outputs became a hit")
 	}
 	v, err := f.cache.StoreVerdict(ctx, spec)
 	if err != nil || v.Writes != WritesVerdict {
@@ -172,20 +195,6 @@ func TestAnActionThatProducedNothingIsNotRecordedButAVerdictIs(t *testing.T) {
 	}
 }
 
-func TestStoreExcludesWhatTheCallerSaysIsNotAnOutput(t *testing.T) {
-	f := newFixture(t)
-	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A.class": "A", ".jk-scratch/x": "s", ".stamp": "t", "jk-named.txt": "kept"})
-	r, err := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{Exclude: func(rel string) bool {
-		return strings.HasPrefix(rel, ".jk-") || rel == ".stamp"
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(r.Outputs) != 2 || r.Outputs["A.class"].Blob.IsZero() || r.Outputs["jk-named.txt"].Blob.IsZero() {
-		t.Fatalf("outputs %v", r.Outputs)
-	}
-}
-
 func TestAWideTreeFansOutAndRestoresEveryOutput(t *testing.T) {
 	f := newFixture(t)
 	files := map[string]string{}
@@ -194,58 +203,27 @@ func TestAWideTreeFansOutAndRestoresEveryOutput(t *testing.T) {
 	}
 	out := f.tree(filepath.Join(f.dir, "out"), files)
 	spec := f.spec("wide@1")
-	if _, err := f.cache.StoreTree(ctx, spec, out, StoreOptions{}); err != nil {
+	if _, err := storeTree(ctx, f.cache, spec, out); err != nil {
 		t.Fatal(err)
 	}
 	r, _ := f.cache.Lookup(ctx, spec.Key, Want{})
 	dst := filepath.Join(f.dir, "dst")
-	if ok, err := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{}); !ok || err != nil {
+	if ok, err := restoreInto(ctx, f.cache, r, dst); !ok || err != nil {
 		t.Fatalf("restore %v %v", ok, err)
 	}
 	sameTree(t, dst, files)
 }
 
-func TestRestoreCleansStaleFilesButSparesKeptOnes(t *testing.T) {
-	f := newFixture(t)
-	spec := f.spec("t@1")
-	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A.class": "A"})
-	r, _ := f.cache.StoreTree(ctx, spec, out, StoreOptions{})
-	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{
-		"Stale.class": "old", "deep/dir/Gone.class": "old", ".jstamp": "stamp", "res/app.properties": "laid by another step",
-	})
-	ok, err := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{Keep: func(rel string) bool {
-		return rel == ".jstamp" || strings.HasPrefix(rel, "res/")
-	}})
-	if !ok || err != nil {
-		t.Fatal(ok, err)
-	}
-	sameTree(t, dst, map[string]string{"A.class": "A", ".jstamp": "stamp", "res/app.properties": "laid by another step"})
-	if _, err := os.Stat(filepath.Join(dst, "deep")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("an emptied directory was left")
-	}
-}
-
-func TestRestoreKeepsTheTempOfAWriteInFlight(t *testing.T) {
-	f := newFixture(t)
-	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A": "A"})
-	r, _ := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{})
-	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{".put-w-1-x-1.tmp": "a stamp being written"})
-	f.cache.RestoreTree(ctx, r, dst, RestoreOptions{})
-	if _, err := os.Stat(filepath.Join(dst, ".put-w-1-x-1.tmp")); err != nil {
-		t.Fatal("the in-flight temp was deleted")
-	}
-}
-
 func TestRestoringAnIdenticalOutputLeavesItsMtimeUntouched(t *testing.T) {
 	f := newFixture(t)
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"app.jar": "jar bytes", "same-size.txt": "aaaa"})
-	r, _ := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{})
+	r, _ := storeTree(ctx, f.cache, f.spec("t@1"), out)
 	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{"app.jar": "jar bytes", "same-size.txt": "bbbb"})
 	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
 	for _, n := range []string{"app.jar", "same-size.txt"} {
 		os.Chtimes(filepath.Join(dst, n), old, old)
 	}
-	if ok, err := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{}); !ok || err != nil {
+	if ok, err := restoreInto(ctx, f.cache, r, dst); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	fi, _ := os.Stat(filepath.Join(dst, "app.jar"))
@@ -262,13 +240,13 @@ func TestTheExecutableBitRidesTheRecord(t *testing.T) {
 	f := newFixture(t)
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"bin/tool": "#!/bin/sh", "lib/data": "d"})
 	os.Chmod(filepath.Join(out, "bin/tool"), 0o755)
-	r, _ := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{})
+	r, _ := storeTree(ctx, f.cache, f.spec("t@1"), out)
 	if !r.IsExec("bin/tool") || r.IsExec("lib/data") {
 		t.Fatalf("exec %v", r.Exec)
 	}
 	dst := filepath.Join(f.dir, "dst")
 	f.tree(dst, map[string]string{"bin/tool": "#!/bin/sh"}) // identical but lost its bit
-	f.cache.RestoreTree(ctx, r, dst, RestoreOptions{})
+	restoreInto(ctx, f.cache, r, dst)
 	fi, _ := os.Stat(filepath.Join(dst, "bin/tool"))
 	if fi.Mode().Perm()&0o111 == 0 {
 		t.Fatal("the bit was not restored")
@@ -283,9 +261,9 @@ func TestARestoredOutputRewrittenInPlaceNeverReachesTheBlob(t *testing.T) {
 	f := newFixture(t)
 	big := strings.Repeat("x", cas.CloneMinBytes+10)
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"small": "s", "big": big})
-	r, _ := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{})
+	r, _ := storeTree(ctx, f.cache, f.spec("t@1"), out)
 	dst := filepath.Join(f.dir, "dst")
-	f.cache.RestoreTree(ctx, r, dst, RestoreOptions{})
+	restoreInto(ctx, f.cache, r, dst)
 	for _, n := range []string{"small", "big"} {
 		a, _ := os.Stat(filepath.Join(dst, n))
 		b, _ := os.Stat(f.store.Path(r.Outputs[n].Blob))
@@ -302,12 +280,12 @@ func TestARestoredOutputRewrittenInPlaceNeverReachesTheBlob(t *testing.T) {
 func TestACorruptBlobFailsTheRestoreAndIsDropped(t *testing.T) {
 	f := newFixture(t)
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A": "aaaa", "B": "bbbb"})
-	r, _ := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{})
+	r, _ := storeTree(ctx, f.cache, f.spec("t@1"), out)
 	p := f.store.Path(r.Outputs["B"].Blob)
 	os.Chmod(p, 0o600)
 	os.WriteFile(p, []byte("evil"), 0o600)
-	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{"keep.me": "k", "stale": "s"})
-	ok, err := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{Keep: func(rel string) bool { return rel == "keep.me" }})
+	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{"keep.me": "k"})
+	ok, err := restoreInto(ctx, f.cache, r, dst)
 	if ok || err != nil {
 		t.Fatalf("restore = %v, %v; want a miss", ok, err)
 	}
@@ -324,7 +302,7 @@ func TestARecordWhosePayloadWasPrunedIsAMissAndAnExtraStoreServesIt(t *testing.T
 	f := newFixture(t)
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"app.bin": "native image"})
 	spec := f.spec("t@1")
-	r, _ := f.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	r, _ := storeTree(ctx, f.cache, spec, out)
 	if _, ok := f.cache.Restorable(ctx, spec.Key, Want{}); !ok {
 		t.Fatal("not restorable with its payload")
 	}
@@ -340,7 +318,7 @@ func TestARecordWhosePayloadWasPrunedIsAMissAndAnExtraStoreServesIt(t *testing.T
 		t.Fatal("a payload promoted to another store is not restorable")
 	}
 	dst := filepath.Join(f.dir, "dst")
-	if ok, err := c2.RestoreFiles(ctx, got, dst, false); !ok || err != nil {
+	if ok, err := restoreInto(ctx, c2, got, dst); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	sameTree(t, dst, map[string]string{"app.bin": "native image"})
@@ -350,7 +328,7 @@ func TestTornAndRefusedRecordsAreMissesAndAreRemoved(t *testing.T) {
 	f := newFixture(t)
 	spec := f.spec("t@1")
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A": "A", "B": "B"})
-	f.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	storeTree(ctx, f.cache, spec, out)
 	path := f.cache.Local().RecordPath(spec.Key)
 	text, _ := os.ReadFile(path)
 	cases := []struct {
@@ -396,7 +374,7 @@ func TestLastForReturnsTheMostRecentStore(t *testing.T) {
 	f := newFixture(t)
 	for i := 0; i < 3; i++ {
 		out := f.tree(filepath.Join(f.dir, fmt.Sprint("out", i)), map[string]string{"A": fmt.Sprint(i)})
-		f.cache.StoreTree(ctx, f.spec("t@1", fmt.Sprint(i)), out, StoreOptions{})
+		storeTree(ctx, f.cache, f.spec("t@1", fmt.Sprint(i)), out)
 	}
 	r, _ := f.cache.LastFor(ctx, "t@1")
 	if r == nil || r.Key != f.spec("t@1", "2").Key {
@@ -501,13 +479,13 @@ func TestStoreFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A restore over a dirty target keeps unrelated files, drops stale extras under the record's
-	// directory roots, and overwrites a stale artifact.
+	// A restore over a dirty target keeps the files the record does not name and overwrites a stale
+	// artifact; clearing an output before its restore is the caller's (internal/pack).
 	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{"app.jar": "stale", "lib/old.jar": "old", "unrelated.log": "mine"})
-	if ok, err := f.cache.RestoreFiles(ctx, r, dst, true); !ok || err != nil {
+	if ok, err := restoreInto(ctx, f.cache, r, dst); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	sameTree(t, dst, map[string]string{"app.jar": "jar", "lib/a.jar": "a", "unrelated.log": "mine"})
+	sameTree(t, dst, map[string]string{"app.jar": "jar", "lib/a.jar": "a", "lib/old.jar": "old", "unrelated.log": "mine"})
 }
 
 func TestAnArtifactRestoreCutShortRemovesOnlyItsOwnOutputs(t *testing.T) {
@@ -517,24 +495,24 @@ func TestAnArtifactRestoreCutShortRemovesOnlyItsOwnOutputs(t *testing.T) {
 	r, _ := f.cache.StoreFiles(ctx, spec, base, []string{filepath.Join(base, "a.jar"), filepath.Join(base, "b.jar")})
 	f.store.Delete(r.Outputs["b.jar"].Blob)
 	dst := f.tree(filepath.Join(f.dir, "dst"), map[string]string{"other.txt": "o"})
-	if ok, _ := f.cache.RestoreFiles(ctx, r, dst, false); ok {
+	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
 		t.Fatal("restored with a blob missing")
 	}
 	sameTree(t, dst, map[string]string{"other.txt": "o"})
 }
 
-func TestBothRestoresRefuseAPathOutsideTheirDirectoryForARecordBuiltInMemory(t *testing.T) {
+func TestEveryRestoreRefusesAPathOutsideItsDirectoryForARecordBuiltInMemory(t *testing.T) {
 	f := newFixture(t)
 	info, _ := f.store.PutBytes([]byte("payload"))
 	r := &Record{Task: "t", Key: keyA, Outputs: map[string]Output{"../escape": BlobOutput(info.Digest, 7)}}
 	parent := filepath.Join(f.dir, "p")
 	dst := f.tree(filepath.Join(parent, "dst"), map[string]string{"x": "x"})
 	f.tree(parent, map[string]string{"sibling": "s"})
-	if ok, _ := f.cache.RestoreTree(ctx, r, dst, RestoreOptions{}); ok {
-		t.Fatal("tree restore wrote outside")
+	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
+		t.Fatal("RestoreMapped wrote outside")
 	}
-	if ok, _ := f.cache.RestoreFiles(ctx, r, dst, true); ok {
-		t.Fatal("file restore wrote outside")
+	if ok, _ := f.cache.RestoreNew(ctx, r, placeUnder(dst)); ok {
+		t.Fatal("RestoreNew wrote outside")
 	}
 	sameTree(t, parent, map[string]string{"dst/x": "x", "sibling": "s"})
 }
@@ -549,7 +527,7 @@ func TestMarkersAliasesAndPrewrittenOutputs(t *testing.T) {
 	if err != nil || m.Writes != WritesTestMarker {
 		t.Fatal(m, err)
 	}
-	if ok, _ := f.cache.RestoreTree(ctx, m, filepath.Join(f.dir, "x"), RestoreOptions{}); ok {
+	if ok, _ := restoreInto(ctx, f.cache, m, filepath.Join(f.dir, "x")); ok {
 		t.Fatal("a marker record restored files")
 	}
 
@@ -575,7 +553,7 @@ func TestAdmission(t *testing.T) {
 	var asked int64
 	f := newFixture(t, WithAdmit(func(n int64) bool { asked = n; return false }))
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A": "12345"})
-	if _, err := f.cache.StoreTree(ctx, f.spec("t@1"), out, StoreOptions{}); !errors.Is(err, ErrNotAdmitted) {
+	if _, err := storeTree(ctx, f.cache, f.spec("t@1"), out); !errors.Is(err, ErrNotAdmitted) {
 		t.Fatalf("err = %v", err)
 	}
 	if asked != 5 {
@@ -595,7 +573,7 @@ func TestToolchainVariants(t *testing.T) {
 		s := spec
 		s.Toolchains = []Toolchain{tc}
 		out := f.tree(filepath.Join(f.dir, tc.Identity[:20]), map[string]string{"A.class": content})
-		if _, err := f.cache.StoreTree(ctx, s, out, StoreOptions{}); err != nil {
+		if _, err := storeTree(ctx, f.cache, s, out); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -626,7 +604,7 @@ func TestConcurrentStoreAndLookupNeverReadATornRecord(t *testing.T) {
 	f := newFixture(t)
 	spec := f.spec("t@1")
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A": "A"})
-	if _, err := f.cache.StoreTree(ctx, spec, out, StoreOptions{}); err != nil {
+	if _, err := storeTree(ctx, f.cache, spec, out); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -643,7 +621,7 @@ func TestConcurrentStoreAndLookupNeverReadATornRecord(t *testing.T) {
 				}
 				s := spec
 				s.Said = []string{strings.Repeat("x", i%500)}
-				if _, err := f.cache.StoreTree(ctx, s, out, StoreOptions{}); err != nil {
+				if _, err := storeTree(ctx, f.cache, s, out); err != nil {
 					t.Error(err)
 					return
 				}
@@ -777,7 +755,7 @@ func TestUploadThenAnotherMachineRestoresFromTheRemote(t *testing.T) {
 	spec := a.spec("t@1")
 	spec.Said = []string{"/home/someone/src/A.java:3: warning"}
 	out := a.tree(filepath.Join(a.dir, "out"), map[string]string{"A.class": "A", "B.class": "B"})
-	r, _ := a.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	r, _ := storeTree(ctx, a.cache, spec, out)
 	if err := a.cache.Upload(ctx, r, known); err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +769,7 @@ func TestUploadThenAnotherMachineRestoresFromTheRemote(t *testing.T) {
 		t.Fatal("not restorable from the remote")
 	}
 	dst := filepath.Join(b.dir, "dst")
-	if ok, err := b.cache.RestoreTree(ctx, got, dst, RestoreOptions{}); !ok || err != nil {
+	if ok, err := restoreInto(ctx, b.cache, got, dst); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	sameTree(t, dst, map[string]string{"A.class": "A", "B.class": "B"})
@@ -859,12 +837,12 @@ func TestRemoteBlobsThatDoNotMatchTheirDigestAreRefused(t *testing.T) {
 	a := newFixture(t, WithRemote(remote))
 	spec := a.spec("t@1")
 	out := a.tree(filepath.Join(a.dir, "out"), map[string]string{"A": "A"})
-	r, _ := a.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	r, _ := storeTree(ctx, a.cache, spec, out)
 	a.cache.Upload(ctx, r, Namespaces{"java": true})
 	remote.blobs[r.Outputs["A"].Blob] = []byte("forged")
 	b := newFixture(t, WithRemote(remote))
 	got, _ := b.cache.Restorable(ctx, spec.Key, Want{})
-	if ok, _ := b.cache.RestoreTree(ctx, got, filepath.Join(b.dir, "dst"), RestoreOptions{}); ok {
+	if ok, _ := restoreInto(ctx, b.cache, got, filepath.Join(b.dir, "dst")); ok {
 		t.Fatal("restored forged bytes")
 	}
 	if u, _ := b.store.Usage(); u.Blobs != 0 {
@@ -908,7 +886,7 @@ func TestLocalBackendAnswersAsAStore(t *testing.T) {
 	f := newFixture(t)
 	spec := f.spec("t@1")
 	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A": "A"})
-	r, _ := f.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	r, _ := storeTree(ctx, f.cache, spec, out)
 	l := f.cache.Local()
 	got, err := l.Records(ctx, Lookup{Keys: []Key{spec.Key, keyB}})
 	if err != nil || len(got) != 1 {

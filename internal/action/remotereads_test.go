@@ -281,7 +281,7 @@ func TestUploadingIsTheContexts(t *testing.T) {
 			ctx := c.ctx(context.Background())
 			spec := a.spec("up@1")
 			out := a.tree(filepath.Join(a.dir, "out"), map[string]string{"A.class": "a"})
-			if _, err := a.cache.StoreTree(ctx, spec, out, StoreOptions{}); err != nil {
+			if _, err := storeTree(ctx, a.cache, spec, out); err != nil {
 				t.Fatal(err)
 			}
 			a.cache.ShareReadSet(ctx, spec.Key, []byte(`{"env":["A"]}`))

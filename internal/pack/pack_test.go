@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1265,4 +1266,70 @@ func TestHeldHostDoesNotIdleOut(t *testing.T) {
 	if st := w.m.Status()[0]; st.Inflight != 0 {
 		t.Fatalf("released twice, counted once: %+v", st)
 	}
+}
+
+// A directory output restored from the cache is what the action wrote and nothing else: files another
+// state of the sources, or a hand, left in it are gone with their directories.
+func TestARestoredDirectoryHoldsNoStaleFiles(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	lib, app := libApp(w, "toy")
+	p := w.plan(lib, app)
+	if r := w.run(context.Background(), p); !r.Success {
+		t.Fatalf("first run: %v", statuses(r))
+	}
+	w.executed()
+	out := outputDir(t, p, "lib:toy:compile")
+	want := dirFiles(t, out)
+	for _, f := range []string{"stale.txt", filepath.Join("deep", "er", "stale.txt")} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(out, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, f), []byte("old\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := w.run(context.Background(), p)
+	if got := w.executed(); !r.Success || len(got) != 0 {
+		t.Fatalf("restore run: %v, executed %v", statuses(r), got)
+	}
+	if got := dirFiles(t, out); !reflect.DeepEqual(got, want) {
+		t.Errorf("the restored directory holds %v, want %v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(out, "deep")); err == nil {
+		t.Error("a stale file's directory was left")
+	}
+}
+
+// outputDir is the first directory output of action id.
+func outputDir(t *testing.T, p *Plan, id string) string {
+	t.Helper()
+	for _, pa := range p.Actions {
+		if pa.ID != id {
+			continue
+		}
+		for _, o := range pa.Outputs {
+			if o.Kind == "dir" {
+				return pa.outputPath(o)
+			}
+		}
+	}
+	t.Fatalf("%s has no directory output", id)
+	return ""
+}
+
+// dirFiles are the files under dir, relative to it.
+func dirFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, de fs.DirEntry, err error) error {
+		if err == nil && !de.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, rel)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

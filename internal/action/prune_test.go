@@ -41,7 +41,7 @@ func (p *pruneFixture) entry(task string, recordAge, blobAge time.Duration, cont
 			files[fmt.Sprintf("out%d", i)] = c
 		}
 		out := p.tree(filepath.Join(p.dir, "trees", task, fmt.Sprint(len(contents), contents[0][:min(4, len(contents[0]))])), files)
-		r, err = p.cache.StoreTree(ctx, spec, out, StoreOptions{})
+		r, err = storeTree(ctx, p.cache, spec, out)
 	}
 	if err != nil {
 		p.t.Fatal(err)
@@ -240,7 +240,7 @@ func TestAVariantAgesLikeAnyRecordAndLeavesThePointer(t *testing.T) {
 	spec := p.spec("v@1", "v")
 	spec.Toolchains = []Toolchain{{Kind: "jdk", Identity: "other/26"}}
 	out := p.tree(filepath.Join(p.dir, "v2"), map[string]string{"out0": "v"})
-	r, err := p.cache.StoreTree(ctx, spec, out, StoreOptions{})
+	r, err := storeTree(ctx, p.cache, spec, out)
 	if err != nil {
 		t.Fatal(err)
 	}

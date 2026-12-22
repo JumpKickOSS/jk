@@ -85,7 +85,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("the second cache does not find the record")
 	}
 	dst := t.TempDir()
-	if ok, err := b.RestoreFiles(context.Background(), r, dst, false); !ok || err != nil {
+	if ok, err := b.RestoreMapped(context.Background(), r, func(rel string) string { return filepath.Join(dst, rel) }); !ok || err != nil {
 		t.Fatalf("restore: %v %v", ok, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dst, "big.bin")); len(got) != 4096 {

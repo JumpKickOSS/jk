@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/osfile"
 )
 
 // ReadRefresh is how old a record's mtime may grow before a hit refreshes it: the window a
@@ -472,55 +471,6 @@ func (c *Cache) PointAt(r *Record) error {
 
 // --- storing ---------------------------------------------------------------------------------
 
-// StoreOptions tune StoreTree.
-type StoreOptions struct {
-	// Exclude names files under the output directory (relative, /-separated) that are not
-	// outputs: freshness stamps, a tool's scratch directory.
-	Exclude func(rel string) bool
-}
-
-// StoreTree records every regular file under outDir as the outputs of spec's action: each is put
-// in the CAS, then the record, then the task pointer. An action that produced no file is refused
-// with ErrNoOutputs. Symbolic links are not outputs.
-func (c *Cache) StoreTree(ctx context.Context, spec Spec, outDir string, opt StoreOptions) (*Record, error) {
-	if real, err := osfile.EvalLinks(outDir); err == nil {
-		outDir = real // a linked output directory is walked as the tree it names
-	}
-	var files []string
-	err := filepath.WalkDir(outDir, func(path string, de fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) && path == outDir {
-				return filepath.SkipAll
-			}
-			return err
-		}
-		if !de.Type().IsRegular() || cas.IsStagingName(de.Name()) {
-			return nil
-		}
-		rel, err := filepath.Rel(outDir, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if opt.Exclude != nil && opt.Exclude(rel) {
-			return nil
-		}
-		files = append(files, rel)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		return nil, ErrNoOutputs
-	}
-	outputs, execs, err := c.deposit(ctx, outDir, files)
-	if err != nil {
-		return nil, err
-	}
-	return c.storeRecord(ctx, WritesOutputs, spec, outputs, execs, true)
-}
-
 // StoreFiles records files (paths under baseDir) as the outputs of spec's action, each named by
 // its path relative to baseDir. Every file must exist: a record of fewer would restore a short
 // set under a key that promises all of it.
@@ -606,7 +556,7 @@ func (c *Cache) StoreOutputs(ctx context.Context, spec Spec, outputs map[string]
 }
 
 // StoreVerdict records that an action succeeded and produced nothing: a check whose whole result
-// is that these inputs are clean. A separate call rather than an empty StoreTree, so the caller
+// is that these inputs are clean. A separate call rather than a StoreFiles of none, so the caller
 // asserts there is nothing to restore.
 func (c *Cache) StoreVerdict(ctx context.Context, spec Spec) (*Record, error) {
 	return c.storeRecord(ctx, WritesVerdict, spec, map[string]Output{}, nil, false)
@@ -861,84 +811,6 @@ func (c *Cache) Upload(ctx context.Context, r *Record, known Namespaces) error {
 
 // --- restoring -------------------------------------------------------------------------------
 
-// RestoreOptions tune RestoreTree.
-type RestoreOptions struct {
-	// Keep names files under the directory (relative, /-separated) that the restore leaves
-	// alone although the record does not name them: freshness stamps, files another step lays
-	// into the same tree.
-	Keep func(rel string) bool
-}
-
-// RestoreTree makes outDir hold exactly r's outputs, plus whatever opt.Keep spares: stale files
-// go, each output is laid down from the CAS (verified), and an output already byte-identical on
-// disk is left alone so its mtime does not move. It returns false, with outDir holding only the
-// kept files, when a blob is missing or corrupt (a corrupt blob is dropped so the next store puts
-// it again) or an output cannot be written: the caller runs the action instead of building on a
-// short or wrong tree.
-func (c *Cache) RestoreTree(ctx context.Context, r *Record, outDir string, opt RestoreOptions) (bool, error) {
-	if !c.restorableShape(r) {
-		return false, nil
-	}
-	if !c.fetchMissing(ctx, r) {
-		return false, nil
-	}
-	keep := func(rel string) bool {
-		_, own := r.Outputs[rel]
-		return own || opt.Keep != nil && opt.Keep(rel)
-	}
-	if err := c.pruneUnowned(outDir, keep); err != nil {
-		return false, err
-	}
-	if err := c.layDownAll(ctx, r, outDir); err != nil {
-		c.logf("jk: action-cache restore cut short: key=%s cause=%v", r.Key, err)
-		c.pruneUnowned(outDir, func(rel string) bool { return opt.Keep != nil && opt.Keep(rel) })
-		return false, nil
-	}
-	c.restored.Add(1)
-	return true, nil
-}
-
-// RestoreFiles lays r's outputs down under baseDir without clearing it, for outputs that sit
-// among files the action does not own (a package in a shared output directory, a generated file
-// among sources). With pruneRoots, each top-level directory the record's outputs live under is
-// cleared of files the record does not name, so a multi-file layout restored over a dirty tree
-// keeps no stale extras. A restore cut short leaves none of the record's outputs behind.
-func (c *Cache) RestoreFiles(ctx context.Context, r *Record, baseDir string, pruneRoots bool) (bool, error) {
-	if len(r.Outputs) == 0 || !c.restorableShape(r) {
-		return false, nil
-	}
-	if !c.fetchMissing(ctx, r) {
-		return false, nil
-	}
-	if pruneRoots {
-		roots := map[string]bool{}
-		for rel := range r.Outputs {
-			if root, _, ok := strings.Cut(rel, "/"); ok {
-				roots[root] = true
-			}
-		}
-		for root := range roots {
-			prefix := root + "/"
-			err := c.pruneUnowned(filepath.Join(baseDir, root), func(rel string) bool {
-				_, own := r.Outputs[prefix+rel]
-				return own
-			})
-			if err != nil {
-				return false, err
-			}
-		}
-	}
-	if err := c.layDownAll(ctx, r, baseDir); err != nil {
-		c.logf("jk: action-cache restore cut short: key=%s cause=%v", r.Key, err)
-		for rel := range r.Outputs {
-			os.Remove(filepath.Join(baseDir, filepath.FromSlash(rel)))
-		}
-		return false, nil
-	}
-	c.restored.Add(1)
-	return true, nil
-}
-
 // RestoreMapped lays each of r's outputs down at the path place gives its record name ("" leaves
 // it to the caller, who reads it with OpenBlob), clearing nothing: for a record whose outputs live
 // under several roots. Missing blobs are fetched first. It returns false, with none of the
@@ -1060,17 +932,6 @@ func (c *Cache) restorableShape(r *Record) bool {
 	return true
 }
 
-func (c *Cache) layDownAll(ctx context.Context, r *Record, dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	rels := sortedKeys(r.Outputs)
-	return parallel(ctx, len(rels), c.lanes, func(i int) error {
-		rel := rels[i]
-		return c.layDown(r.Outputs[rel].Blob, filepath.Join(dir, filepath.FromSlash(rel)), r.IsExec(rel))
-	})
-}
-
 // layDown puts blob d at target unless a byte-identical file is already there.
 func (c *Cache) layDown(d cas.Digest, target string, exec bool) error {
 	store, info, ok := c.local.blobInfo(d)
@@ -1087,56 +948,6 @@ func (c *Cache) layDown(d cas.Digest, target string, exec bool) error {
 	}
 	_, err := store.Materialize(d, target, cas.MaterializeOptions{Mode: c.mode, Executable: exec, Verify: true})
 	return err
-}
-
-// pruneUnowned deletes every file under dir that keep does not name, then every directory left
-// empty, in one walk. A writer's staging file younger than the sweep grace is spared: a stamp
-// another step is writing this moment keeps its temp until its rename.
-func (c *Cache) pruneUnowned(dir string, keep func(rel string) bool) error {
-	if real, err := osfile.EvalLinks(dir); err == nil {
-		dir = real
-	}
-	var dirs []string
-	now := c.now()
-	err := filepath.WalkDir(dir, func(path string, de fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if path == dir {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if de.IsDir() {
-			dirs = append(dirs, path)
-			return nil
-		}
-		if keep(rel) {
-			return nil
-		}
-		if cas.IsStagingName(de.Name()) {
-			if fi, err := de.Info(); err == nil && now.Sub(fi.ModTime()) < cas.MinAgeForSweep {
-				return nil
-			}
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for i := len(dirs) - 1; i >= 0; i-- {
-		os.Remove(dirs[i]) // only succeeds when empty
-	}
-	return nil
 }
 
 // parallel runs fn(0..n-1) on up to lanes goroutines, sized so each lane has at least 32 items;
