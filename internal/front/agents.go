@@ -176,7 +176,7 @@ func (a *agentsService) AgentsSetup(ctx context.Context, p protocol.AgentsSetupP
 		r, err = agents.InstallGlobal(root, agents.GlobalOptions{Mode: mode, Present: p.Present})
 		rec.Note(true, root, mode, r.Dirs)
 	default:
-		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(used), Packs: a.workspacePacks(used)})
+		r, err = agents.Install(root, agents.Options{Mode: mode, Present: p.Present, Caps: a.caps(used), Packs: a.workspacePacks(used), Group: workspace.DeclaresGroup(root)})
 		rec.Note(false, root, mode, r.Dirs)
 	}
 	var left interface{ LeftByForm() }

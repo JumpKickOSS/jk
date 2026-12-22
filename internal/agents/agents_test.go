@@ -88,6 +88,36 @@ func TestSectionBudgetAndContent(t *testing.T) {
 	}
 }
 
+// groupSectionCeiling is what the section at a group root may cost, on every request of a session
+// there: three sentences, no longer than the core's own section.
+var groupSectionCeiling = mcptest.Ceiling{Limit: 770, Headroom: 64}
+
+// At a group root jk agents writes the group's section, whatever packs and tools there are: work in
+// one member, the verbs that run over them. None of a project's lines, whose tools answer only in a
+// member, and no language.
+func TestGroupSection(t *testing.T) {
+	root := t.TempDir()
+	o := Options{Mode: None, Caps: Caps{Rename: true, Signature: true}, Packs: []Pack{javaLike()}, Group: true}
+	if _, err := Install(root, o); err != nil {
+		t.Fatal(err)
+	}
+	s := GroupSection()
+	if got := read(t, root, GuideFile); !strings.Contains(got, "\n"+s+End) {
+		t.Errorf("AGENTS.md at a group root:\n%s", got)
+	}
+	groupSectionCeiling.Check(t, "group section", len(s))
+	for _, want := range []string{"`cd <member>`", "`dir` is its absolute path", "`-m <member>`", "-p <profile>", rewriteComment} {
+		if !strings.Contains(s, want) {
+			t.Errorf("the group section lacks %q", want)
+		}
+	}
+	for _, not := range []string{"builds and tests this project", "`rename`", "never run `mk`", "java", "Java"} {
+		if strings.Contains(s, not) {
+			t.Errorf("the group section says %q", not)
+		}
+	}
+}
+
 func TestGuideSync(t *testing.T) {
 	sec := "## JumpKick\n\nbody\n"
 	blk := Begin + "\n## JumpKick\n\nbody\n" + End + "\n"

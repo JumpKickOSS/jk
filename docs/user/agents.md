@@ -42,6 +42,11 @@ rename lines appear only where jkd serves rename. A harness adds its lines; the 
 `[java]`, dependencies are `group:artifact`, and never to add `pom.xml` or Gradle files
 (`packs/java/agents/section.md`).
 
+At a group root (a `jk.toml` of `[workspaces]`, which lists self-contained workspaces and builds
+nothing itself) the section is another one: work inside one member, which verbs run over every
+member from the root, and which run only in a member. Run `jk agents` in a member too for its own
+section. No build runs at the group root itself, so only `jk agents` there rewrites its section.
+
 `check` (on `rename` and `signature`) runs the tests that reach the change, not the whole suite:
 the test containers the code graph links to the renamed or re-parameterised declaration within two
 hops (a test that uses it, or uses a declaration whose body the change edited) and every test

@@ -3,13 +3,48 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 )
+
+// The AGENTS.md section of a group root names, as running over the members, only verbs that do, and
+// as running in a member only verbs a group root refuses.
+func TestGroupSectionNamesTheVerbs(t *testing.T) {
+	over, in, ok := strings.Cut(agents.GroupSection(), "run over every member")
+	_, over, found := strings.Cut(over, "From here ")
+	in = in[strings.LastIndex(in, "`jk run`"):]
+	in, _, ends := strings.Cut(in, " run only in a member")
+	if !ok || !found || !ends {
+		t.Fatalf("the section's sentences moved:\n%s", agents.GroupSection())
+	}
+	verbs := func(s string) (out []string) {
+		for i, w := range strings.Split(s, "`") {
+			if i%2 == 1 {
+				out = append(out, strings.TrimPrefix(w, "jk "))
+			}
+		}
+		return out
+	}
+	if v := verbs(over); len(v) < 5 {
+		t.Errorf("verbs over the members: %q", v)
+	}
+	for _, v := range verbs(over) {
+		if !slices.Contains(groupVerbs, v) {
+			t.Errorf("the section says jk %s runs over the members; it does not", v)
+		}
+	}
+	for _, v := range verbs(in) {
+		if groupRefused[v] == "" {
+			t.Errorf("the section says jk %s runs only in a member; a group root does not refuse it", v)
+		}
+	}
+}
 
 func TestGroupTotal(t *testing.T) {
 	for _, c := range []struct {

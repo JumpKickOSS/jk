@@ -697,7 +697,8 @@ check at the member's root. A member whose lock or marker is of a newer form sto
 run with the error its job would end with (`jk-lock.toml is at form N and this jk (V) reads form M
 at most: run any jk command in the project from a shell, which updates jk first`); the others run,
 and the group fails naming it. Each member's job writes its own lock back and says its own notice
-line: one line per member lock rewritten.
+line: one line per member lock rewritten. The group root itself has no lock and no job, so nothing
+rewrites its own `AGENTS.md` section (`agents.GroupSection`) but `jk agents` run there.
 
 ## The first run of 0.74.0 on a developer's machine
 

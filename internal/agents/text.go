@@ -117,6 +117,18 @@ const rewriteComment = "<!-- jk rewrites this section; put project rules outside
 // by a closing build in 9 of 10 renames when the sentence said only "unless the task asks for tests".
 const RenameDone = "When `rename` succeeds the task is done: it compiled every use, so no re-read, grep or build is needed; for tests, pass `check`."
 
+// GroupSection is jk's AGENTS.md section at a group root (a jk.toml of [workspaces]), which builds
+// nothing itself: its members do, so it says where to work and which verbs run over them, and what a
+// member's own section says it leaves there. It names no pack's lines, as the root has no packs, and
+// every agent reads it on every request, so it is three sentences.
+func GroupSection() string {
+	return "## JumpKick\n\n" +
+		"This repository groups self-contained `jk` workspaces, the `[workspaces] members` of `jk.toml`: work inside one (`cd <member>`; in a call to jk's MCP server, `dir` is its absolute path), where its own `jk.toml` and `AGENTS.md` apply.\n" +
+		"From here `jk build`, `test`, `format`, `install`, `guard`, `lock`, `update`, `clean` and `explain` run over every member, `-m <member>` over that one; a member left out by default is named with why, and `jk build -p <profile>` adds it back.\n" +
+		"`jk run`, `release` and `publish` run only in a member.\n" +
+		rewriteComment + "\n"
+}
+
 // Deny is every program the packs turn back to jk, sorted, once each.
 func Deny(packs []Pack) []string {
 	var out []string

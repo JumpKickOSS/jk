@@ -22,6 +22,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   `jk.toml` moved), a job on a CI goes on with what it resolved, leaves the file as it is and
   warns: run `jk lock` and commit it. `jk lock`, `jk update` and `--update-lock` write there as
   everywhere; updates turned off alone (`JK_AUTO_UPDATE=0`) keep no lock from being written.
+- **`jk agents` at a group root says how to work there.** Where `jk.toml` only lists `[workspaces]`,
+  the `AGENTS.md` section named verbs that answer only in a project; it now says to work inside one
+  member, which verbs run over every member and which run only in one. Run `jk agents` there again.
 - **A rename says what still spells the old name.** A symbol's rename ends with every place a
   file the graph reads still writes the old name, either case: another declaration, an anchor
   of that name (a SQL column), or text not proven a use of it, eight entries named and the rest

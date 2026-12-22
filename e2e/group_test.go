@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/agents"
 )
 
 // A group root ([workspaces]) runs a verb over its members, one job each, all at once, printed in
@@ -39,6 +41,16 @@ exclude = [{ path = "gamma", reason = "does not compile yet" }]
 [profiles.all.workspaces]
 include = ["gamma"]
 `)
+
+	// jk agents writes the group's section there, not a project's; a member keeps a project's.
+	for dir, want := range map[string]string{root: agents.GroupSection(), filepath.Join(root, "libs/beta"): "`jk` builds and tests this project."} {
+		if r := e.jk(dir, "agents", "--all"); r.code != 0 {
+			t.Fatalf("jk agents in %s: %s", dir, r)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, agents.GuideFile)); !strings.Contains(string(b), want) || strings.Count(string(b), "## JumpKick") != 1 {
+			t.Errorf("AGENTS.md in %s lacks %q:\n%s", dir, want, b)
+		}
+	}
 
 	r := e.jk(root, "build")
 	if r.code != 0 {

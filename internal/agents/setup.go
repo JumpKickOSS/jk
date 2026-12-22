@@ -109,6 +109,16 @@ type Options struct {
 	Present []string
 	Caps    Caps
 	Packs   []Pack
+	// Group: the root is a group root, whose section is GroupSection.
+	Group bool
+}
+
+// section is the AGENTS.md section the options ask for.
+func (o Options) section() string {
+	if o.Group {
+		return GroupSection()
+	}
+	return Section(o.Caps, o.Packs)
 }
 
 // FileChange is one file a setup touched.
@@ -463,7 +473,7 @@ func install(root string, w writer, o Options, hosts []string, only map[string]b
 	if slices.Contains(hosts, Claude) {
 		r.Notes = append(r.Notes, AllowNote)
 	}
-	c, err := syncGuide(w, root, Section(o.Caps, o.Packs))
+	c, err := syncGuide(w, root, o.section())
 	if err != nil {
 		return r, err
 	}

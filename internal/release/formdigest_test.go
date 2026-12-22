@@ -28,7 +28,7 @@ const formDigestFile = "testdata/form-digest.txt"
 
 // projectFiles is every file jk writes into a project, by its path: what jk agents --all writes
 // into an empty one (with the shipped packs' agents parts), the same without the rename tool (the
-// section's other text), the same merged into a project's own files (a person's server, hook and
+// section's other text), the same at a group root, the same merged into a project's own files (a person's server, hook and
 // note), and the encoding of a sample lock.
 func projectFiles(t *testing.T) map[string]string {
 	t.Helper()
@@ -46,11 +46,13 @@ func projectFiles(t *testing.T) map[string]string {
 	for _, v := range []struct {
 		prefix string
 		caps   agents.Caps
+		group  bool
 		own    map[string]string // the project's own files before jk agents
 	}{
-		{"", agents.Caps{Rename: true}, nil},
-		{"norename/", agents.Caps{}, nil},
-		{"merged/", agents.Caps{Rename: true}, map[string]string{
+		{"", agents.Caps{Rename: true}, false, nil},
+		{"norename/", agents.Caps{}, false, nil},
+		{"group/", agents.Caps{Rename: true}, true, nil},
+		{"merged/", agents.Caps{Rename: true}, false, map[string]string{
 			"AGENTS.md":             "# The project's own notes\n\nKeep them.\n",
 			".mcp.json":             `{"mcpServers": {"other": {"command": "x"}}}` + "\n",
 			".claude/settings.json": `{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}]}}` + "\n",
@@ -68,7 +70,7 @@ func projectFiles(t *testing.T) map[string]string {
 				t.Fatal(err)
 			}
 		}
-		if _, err := agents.Install(root, agents.Options{Mode: agents.All, Caps: v.caps, Packs: packs}); err != nil {
+		if _, err := agents.Install(root, agents.Options{Mode: agents.All, Caps: v.caps, Packs: packs, Group: v.group}); err != nil {
 			t.Fatal(err)
 		}
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
