@@ -39,9 +39,10 @@ reach checks $units
 reach suites ./e2e ./packs/java/...
 reach longtmp ./cmd/jk ./internal/tui/... ./e2e
 reach selfhost ./e2e
-# The Windows unit lane's packages, as remote-windows.sh names them.
+# The Windows unit lane's packages, as remote-windows.sh lists them.
+winunits=$(scripts/ci/remote-windows.sh list) || exit 2
 # shellcheck disable=SC2046 # one package per word is wanted
-reach windows $(sed -n '/^units=(/,/)/p' scripts/ci/remote-windows.sh | tr -d '()' | sed 's/^units=//' | tr ' ' '\n' | grep . | sed 's|^|./|')
+reach windows $(printf '%s\n' "$winunits" | sed 's|^|./|')
 
 fail=0
 cases=0

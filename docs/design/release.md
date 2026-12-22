@@ -357,16 +357,18 @@ any file but the budgets file and `e2e/BENCH.md`. `gate.sh --tier batch` is the 
 (`scripts/ci/units.sh`) after `checks` in its lane, `suites` with `-tags slow`, `packtests` with
 `--rerun`, and `perf` (`selfhost-perf.sh`) alone at the end in place of `selfhost`. The `windows`
 lane (`scripts/ci/remote-windows.sh`) runs Windows' tests before a merge rather than in the daily
-run: everything is cross-built here (`go test -c` for the packages with Windows code or path
-handling, and every pack's; `jk.exe` and `e2e.test.exe`, which `JK_E2E_BIN` points at
+run: everything is cross-built here (`go test -c` for every package with tests for Windows but the
+few the script's `left_out` names with their reasons, so a new package is covered by default, and
+`remote-windows.sh list` prints them; `jk.exe` and `e2e.test.exe`, which `JK_E2E_BIN` points at
 so the harness builds nothing and needs no Go), packed with the working tree's tracked files (the
-Java tree aside, but its templates), copied over ssh to a directory of the run's own under the
+Java tree aside, but its templates) and the modules `go.mod` names, copied over ssh to a directory of the run's own under the
 remote user's temp directory, run there in one session with every home, user directory and temp
 directory inside it, and removed at the end, also on failure; what outlived the run is stopped by
 PID (a process whose executable is inside that directory). The machine is `JK_REMOTE_WINDOWS` (an
 ssh destination; more ssh options in `JK_REMOTE_WINDOWS_SSH`); unset, the stage is skipped and the
-gate's summary lists it among the stages not proven. The merge tier runs its unit lane (33
-packages, the packs' among them, about a minute, a dozen seconds of this machine's cores); the batch tier also its
+gate's summary lists it among the stages not proven. The merge tier runs its unit lane (93
+packages, eight at a time, the longest first: six to eight minutes on a desktop at belownormal
+priority, `internal/graphsvc` most of it); the batch tier also its
 end-to-end lane (every test: the Java tests skip, no pack is copied; about four and a half
 minutes). On an ssh login to a Windows administrator the session is elevated: four tests whose
 daemon (started de-elevated) works in what the elevated test wrote are left out and named

@@ -1,10 +1,10 @@
 # The far side of scripts/ci/remote-windows.sh, run by Windows PowerShell in the run's own
 # directory (-Dir), where remote-windows.sh unpacked the tree with a test binary in each unit package's
-# directory, units.txt naming those packages, and bin\ holding jk.exe. Every process it starts
+# directory, units.txt naming those packages, gomod\ the modules of go.mod, and bin\ holding jk.exe. Every process it starts
 # has its environment inside -Dir. It prints each
 # package's output whole between "=== PKG <pkg> rc=<n> wall=<s>s" and "=== END", one lane after the
 # other ("=== LANE <lane>", "=== DONE <lane>"), and stops by PID whatever outlived its lane.
-param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2EParallel, [string]$Priority = '')
+param([string]$Dir, [string]$Lanes, [string]$E2ERun, [string]$E2EParallel, [int]$UnitsParallel = 8, [string]$Priority = '')
 $ErrorActionPreference = 'Continue'
 Set-Location $Dir
 
@@ -72,7 +72,7 @@ function shortPath([string]$dir) {
 $script:homes = 0
 function privateEnv {
     $script:homes++
-    $h = Join-Path $Dir ([string]$script:homes)
+    $h = Join-Path $Dir ('{0:x}' -f $script:homes) # two characters up to 255: the path's length counts
     $user = Join-Path $h 'user'
     $tmp = Join-Path $h 'temporary'
     New-Item -ItemType Directory -Force (Join-Path $user 'AppData\Roaming'), (Join-Path $user 'AppData\Local'), $tmp | Out-Null
@@ -108,33 +108,72 @@ function launch([string]$pkg, [string]$exe, [string]$testArgs) {
     [pscustomobject]@{ Pkg = $pkg; Proc = $p; Out = $out; Start = Get-Date }
 }
 
-# finish waits for each run (stopping it by PID past the deadline) and prints its output.
-function finish($runs, [int]$minutes) {
-    $deadline = (Get-Date).AddMinutes($minutes)
-    foreach ($r in $runs) {
-        $left = [int][Math]::Max(1000, ($deadline - (Get-Date)).TotalMilliseconds)
-        if (-not $r.Proc.WaitForExit($left)) {
-            Write-Output "=== $($r.Pkg) still running after $minutes minutes: stopped"
-            Stop-Process -Id $r.Proc.Id -Force -ErrorAction SilentlyContinue
-            $r.Proc.WaitForExit()
+# runPool runs the packages' test binaries in the order given, at most $width at a time (an ssh
+# session's processes share one small desktop heap, past which a process fails to start with
+# 0xC0000142), and prints each one's output as it ends. One still running after $each minutes, or
+# at the lane's own deadline of $total minutes, is stopped with its children, by PID; a package
+# the deadline left no time for is reported as not run. Neither has a 0 for its rc.
+function runPool([string[]]$pkgs, [scriptblock]$start, [int]$width, [int]$each, [int]$total) {
+    $deadline = (Get-Date).AddMinutes($total)
+    $next = 0
+    $live = @()
+    while ($next -lt $pkgs.Count -or $live.Count -gt 0) {
+        while ($next -lt $pkgs.Count -and $live.Count -lt $width -and (Get-Date) -lt $deadline) {
+            $live += & $start $pkgs[$next]
+            $next++
         }
-        $wall = [int]($r.Proc.ExitTime - $r.Start).TotalSeconds
-        Write-Output "=== PKG $($r.Pkg) rc=$($r.Proc.ExitCode) wall=$($wall)s"
-        if (Test-Path $r.Out) { Get-Content $r.Out }
-        Write-Output "=== END"
+        $still = @()
+        foreach ($r in $live) {
+            $rc = $null
+            if (-not $r.Proc.HasExited) {
+                $now = Get-Date
+                if ($now -lt $deadline -and $now -lt $r.Start.AddMinutes($each)) { $still += $r; continue }
+                Write-Output "=== $($r.Pkg) still running after $([int]($now - $r.Start).TotalMinutes) minutes: stopped"
+                $null = taskkill.exe /T /F /PID $r.Proc.Id 2>&1
+                $r.Proc.WaitForExit()
+                $rc = 'stopped'
+            }
+            if ($null -eq $rc) { $rc = $r.Proc.ExitCode }
+            $wall = [int]($r.Proc.ExitTime - $r.Start).TotalSeconds
+            Write-Output "=== PKG $($r.Pkg) rc=$rc wall=$($wall)s"
+            if (Test-Path $r.Out) { Get-Content $r.Out }
+            Write-Output "=== END"
+        }
+        $live = $still
+        if ((Get-Date) -ge $deadline) {
+            for (; $next -lt $pkgs.Count; $next++) {
+                Write-Output "=== PKG $($pkgs[$next]) rc=not-run wall=0s"
+                Write-Output "the lane's $total minutes were over before it started"
+                Write-Output "=== END"
+            }
+        }
+        if ($live.Count -gt 0) { Start-Sleep -Milliseconds 100 }
     }
+}
+
+# tools names the go command and git the tests find, or their absence.
+function tools {
+    $go = if (Get-Command go.exe -ErrorAction SilentlyContinue) { (go.exe version) -replace '^go version ', '' } else { 'no go' }
+    $git = if (Get-Command git.exe -ErrorAction SilentlyContinue) { (git.exe version) -replace ' version', '' } else { 'no git' }
+    Write-Output "=== TOOLS $go, $git"
 }
 
 foreach ($lane in ($Lanes -split ' ')) {
     Write-Output "=== LANE $lane"
     if ($lane -eq 'units') {
-        $runs = @()
-        foreach ($pkg in (Get-Content units.txt)) {
-            if (-not $pkg) { continue }
-            $exe = (Split-Path $pkg -Leaf) + '.test.exe'
-            $runs += launch $pkg $exe '-test.short -test.v -test.timeout 15m'
-        }
-        finish $runs 20
+        tools
+        # The go command the tests run finds go.mod's modules where they were copied, and asks no
+        # proxy for another.
+        $env:GOMODCACHE = Join-Path $Dir 'gomod'
+        $env:GOPROXY = 'off'
+        $env:GOTOOLCHAIN = 'local'
+        # As go test sets it: a test that reads the standard library's sources asks runtime.GOROOT,
+        # which would answer with the building machine's directory.
+        if (Get-Command go.exe -ErrorAction SilentlyContinue) { $env:GOROOT = go.exe env GOROOT }
+        runPool @(Get-Content units.txt | Where-Object { $_ }) {
+            param($pkg)
+            launch $pkg ((Split-Path $pkg -Leaf) + '.test.exe') '-test.short -test.v -test.timeout 15m'
+        } $UnitsParallel 17 45
     }
     elseif ($lane -eq 'e2e') {
         $env:JK_E2E_BIN = Join-Path $Dir 'bin'
@@ -142,9 +181,7 @@ foreach ($lane in ($Lanes -split ' ')) {
         # A release a test builds links with four compiles at a time, not one per CPU (the desktop
         # heap, as above); the tests' own children get GOFLAGS from the harness.
         $env:GOFLAGS = '-p=4'
-        $r = launch 'e2e' 'e2e.test.exe' "-test.v -test.timeout 25m -test.run `"$E2ERun`""
-        Remove-Item Env:JK_E2E_BIN, Env:JK_E2E_PARALLEL, Env:GOFLAGS
-        finish @($r) 30
+        runPool @('e2e') { param($pkg) launch $pkg 'e2e.test.exe' "-test.v -test.timeout 25m -test.run `"$E2ERun`"" } 1 30 30
     }
     sweep
     Write-Output "=== TEMP $script:temps"

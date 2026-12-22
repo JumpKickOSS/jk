@@ -46,7 +46,7 @@
 #              Node directories and /usr/bin:/bin, no coding agent's variables)
 #   longtmp    the tests about temp-path length (cmd/jk, internal/tui, the e2e output goldens)
 #              under a long TMPDIR, as on a hosted runner, in the same sandbox as suites
-#   windows    scripts/ci/remote-windows.sh: the packages with Windows code (and, in the batch tier,
+#   windows    scripts/ci/remote-windows.sh: every package's unit tests (and, in the batch tier,
 #              the end-to-end tests), cross-built here and run on a Windows machine over ssh
 #              (JK_REMOTE_WINDOWS); without one it is skipped, and the summary says so
 #   selfhost   TestSelfHostJavaTree's correctness legs: jk's Java tree built through jkd (network
@@ -312,8 +312,9 @@ stage_longtmp() {
 }
 
 # Its log goes to the gate's logs; its scratch under the gate's TMPDIR.
-# The unit lane takes about a minute and a dozen seconds of this machine's cores (the cross-build);
-# the end-to-end lane about four minutes, so only the batch tier runs it.
+# The unit lane takes six to eight minutes on a desktop at belownormal priority (its longest package
+# is most of that), the cross-build a minute of this machine; the end-to-end lane adds its own
+# minutes, so only the batch tier runs it.
 stage_windows() {
   local lanes=(units)
   [ "$tier" != batch ] || lanes=(units e2e)
