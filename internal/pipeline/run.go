@@ -416,11 +416,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
-	// A job that ships, or whose build is a release (uninstalling ships nothing), never does so from
-	// a lock its commit does not hold: it stops here, with nothing scheduled and nothing written.
-	ships := shipping(verb, plan)
-	ls.ships = ships || req.Release && verb != "uninstall"
-	ls.release = v.Checkout != "" && ls.ships && (ships && v.Release || req.Cut)
+	// A job that makes a release (uninstalling makes none) never does so from a lock its commit does
+	// not hold, nor uploads on a CI from one that is not the file: it stops here, with nothing
+	// scheduled and nothing written.
+	ls.release = v.Checkout != "" && req.Release && verb != "uninstall"
+	ls.ships = ls.release || shipping(verb, plan)
 	ls.atHead = sync.OnceValue(func() bool { return releasetree.Committed(ctx, ls.file) })
 	if err := ls.held(plan); err != nil && ls.ships {
 		early.Stop()

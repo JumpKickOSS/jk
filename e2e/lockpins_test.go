@@ -266,7 +266,8 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	e := javaEnv(t)
 	repo := newLoopbackRepo(t)
 	reg := newOCIRegistry(t)
-	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n")
+	reg.seedBase(t, "e2e/base", "25-jre")
+	dir := bundleApp(t, "\n[java.publish]\nrepository = \"corp\"\n\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp.none\"]\n\n[java.image]\nbase = \""+reg.host()+"/e2e/base:25-jre\"\n")
 	manifest, lock := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
 	write(t, filepath.Join(dir, ".gitignore"), "target/\n")
 	if r := firstJavaBuild(t, e, dir, "lock"); r.code != 0 {
@@ -292,12 +293,13 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	onCI := []string{"CI=true"}
 	publish := []string{"-O", "jsonl", "publish", "-S"}
 	with := func(flag string) []string { return append(slices.Clone(publish), flag) }
+	why := "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
 	refused := func(name, state string, extra []string, args ...string) {
 		t.Helper()
 		held, _ := os.ReadFile(lock)
 		r := e.runEnv(dir, extra, args...)
 		if r.code != protocol.ExitConfig || !strings.Contains(r.stdout, `"severity":"error"`) ||
-			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and a release") || !strings.Contains(r.stdout, "run jk lock, commit the file") {
+			!strings.Contains(r.stdout, "jk-lock.toml is "+state+", and "+why) {
 			t.Errorf("%s: want the refusal, got %s", name, r)
 		}
 		if st := stepStatuses(t, r.stdout); len(st) > 0 {
@@ -318,6 +320,8 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 		refused("a lone publish on a CI, "+state, state, onCI, publish...)
 		refused("a dry run on a CI, "+state, state, onCI, with("--dry-run")...)
 		refused("a build of the tag on a CI, "+state, state, onCI, "-O", "jsonl", "build", "-S")
+		refused("a build of the tag with --update-lock on a CI, "+state, state, onCI, "-O", "jsonl", "build", "-S", "--update-lock")
+		refused("a build of the tag, "+state, state, nil, "-O", "jsonl", "build", "-S")
 		refused("a publish after it, "+state, state, onCI, publish...)
 		refused("a pushing image on a CI, "+state, state, onCI, "-O", "jsonl", "image", "--registry", reg.host())
 		refused("a lone publish, "+state, state, nil, publish...)
@@ -336,7 +340,15 @@ func TestJavaShipsOnlyFromACommittedLock(t *testing.T) {
 	if r := e.runEnv(dir, onCI, "--no-ansi", "build", "-S"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "jk writes no lock by itself on a CI") {
 		t.Errorf("a snapshot build on a CI: %s", r)
 	}
+	// So a push is refused in words of its own, and with the lock asked for it goes.
+	why = "jk writes no lock by itself on a CI (CI is set) nor uploads what it made from another: run jk lock and commit the file, or pass --update-lock"
 	refused("a pushed snapshot image on a CI", "out of date", onCI, "-O", "jsonl", "image", "--registry", reg.host())
+	why = "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
+	if r := e.runEnv(dir, onCI, "--no-ansi", "image", "--update-lock", "--registry", reg.host()); r.code != 0 || !strings.Contains(read(t, lock), "jspecify") {
+		t.Errorf("a pushed snapshot image with --update-lock on a CI: %s", r)
+	} else if _, ok := reg.manifest("hello", "1.2.0-SNAPSHOT"); !ok {
+		t.Error("the registry holds no hello:1.2.0-SNAPSHOT")
+	}
 
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
@@ -446,6 +458,7 @@ func TestJavaShipsNoLockGitDoesNotHold(t *testing.T) {
 	write(t, filepath.Join(dir, ".gitignore"), "target/\njk-lock.toml\n")
 	releaseGit(t, e, dir, "rm", "-q", "--cached", "jk-lock.toml")
 	commit("Ignore the lock")
+	refused("a build off a CI", "not committed", dir, nil, "build", "-S")
 	refused("a publish off a CI", "not committed", dir, nil, publish...)
 	refused("a dry run", "not committed", dir, nil, dry...)
 	if r := e.runEnv(dir, onCI, "lock"); r.code != 0 {

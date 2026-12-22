@@ -72,9 +72,9 @@ type lockState struct {
 	// (asked: --update-lock), does.
 	ci    string
 	asked bool
-	// ships is a job whose results leave this machine or are a release (shipping), release one that
-	// makes a release from a git checkout: it is made from the lock its commit holds, or not at all
-	// (held). atHead asks git whether that commit holds the file as it is.
+	// ships is a job whose results leave this machine (shipping) or are a release, release one that
+	// makes a release from a git checkout, whatever its verb: it is made from the lock its commit
+	// holds, or not at all, a fresh lock asked for or not (held). atHead asks git whether that commit holds the file as it is.
 	ships, release bool
 	atHead         func() bool
 }
@@ -448,7 +448,7 @@ func (e errLockHeld) Error() string {
 		return fmt.Sprintf("%s %s, and a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit", workspace.LockName, e.state)
 	}
 	if e.ships {
-		return fmt.Sprintf("%s %s, and a release or an upload is made only from a committed lock that is current: run jk lock, commit the file and run this again from that commit", workspace.LockName, e.state)
+		return fmt.Sprintf("%s %s, and jk writes no lock by itself on a CI (%s is set) nor uploads what it made from another: run jk lock and commit the file, or pass --update-lock", workspace.LockName, e.state, e.ci)
 	}
 	return fmt.Sprintf("%s %s, and jk writes no lock by itself on a CI (%s is set): this run went on with what it resolved; run jk lock and commit the file", workspace.LockName, e.state, e.ci)
 }

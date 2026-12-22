@@ -693,7 +693,7 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 	lock := func() *workspace.Lock {
 		return &workspace.Lock{Inputs: map[string]string{"x": "in"}, Packs: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}
 	}
-	const refused = "a release or an upload is made only from a committed lock that is current: run jk lock, commit the file"
+	const refused = "jk writes no lock by itself on a CI (CI is set) nor uploads what it made from another: run jk lock and commit the file, or pass --update-lock"
 	const release = "a release is made only from the lock its commit holds: run jk lock, commit the file and run this again from that commit"
 	yes, no := func() bool { return true }, func() bool { return false }
 	for _, c := range []struct {
@@ -706,6 +706,7 @@ func TestShippingNeedsACommittedLock(t *testing.T) {
 		{"a CI ships, no lock", lockState{ci: "CI", ships: true}, moved, "jk-lock.toml is missing, and " + refused},
 		{"a CI ships, a lock that does not parse", lockState{exists: true, foreign: errors.New("x"), ci: "CI", ships: true}, moved, "jk-lock.toml does not parse, and " + refused},
 		{"a CI ships, a current lock", lockState{lock: lock(), exists: true, ci: "CI", ships: true}, same, ""},
+		{"a CI uploads, a fresh lock asked for", lockState{lock: lock(), exists: true, ci: "CI", ships: true, asked: true}, moved, ""},
 		{"a CI builds", lockState{lock: lock(), exists: true, ci: "CI"}, moved, "this run went on with what it resolved"},
 		{"a release, a stale lock", lockState{lock: lock(), exists: true, ships: true, release: true}, moved, release},
 		{"a release, a fresh lock asked for", lockState{lock: lock(), exists: true, ships: true, release: true, asked: true}, moved, release},
