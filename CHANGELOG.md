@@ -22,17 +22,18 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   `jk.toml` moved), a job on a CI goes on with what it resolved, leaves the file as it is and
   warns: run `jk lock` and commit it. `jk lock`, `jk update` and `--update-lock` write there as
   everywhere; updates turned off alone (`JK_AUTO_UPDATE=0`) keep no lock from being written.
-  Two things refuse instead, before they run a step. A release from a git checkout (what a build,
-  package, image, install or docs verb makes at the clean release tag, `jk publish`, its `--dry-run`, `jk release` before it tags) is made only from
-  the lock its commit holds, on a CI or not, `--update-lock` or not: missing, out of date, or not in
-  git (a `.gitignore` that names it) is an error; `jk test`, `jk guard`, `jk run` and the like still
-  run there, as a snapshot. No job there moves the project's form, so a dry run or a build no longer
-  dirties the tree and stops the publish after it. On a CI, an upload that is no release (a snapshot
-  image) needs a current lock or `--update-lock`. An untracked file counts as a change to the tree even
-  where `status.showUntrackedFiles` is `no`.
-- **No login lookup carries the signing passphrase or the remote-cache token.** `jk deps`, `jk
-  sync`, `jk ide`, `jk export`, `jk new` and `jk import` handed a pack's host `JK_GPG_PASSPHRASE` and
-  `JK_CACHE_REMOTE_TOKEN` from your shell when it looked up a repository's login; builds did not.
+  Two things refuse instead, before they run a step. On a CI, an upload that is no release (a
+  snapshot image) needs a current lock or `--update-lock`. And a release from a git checkout is made
+  only from the lock its commit holds, on a CI or not, `--update-lock` or not: missing, out of date
+  or not in git (a `.gitignore` that names it), it is an error of `jk publish` (`--dry-run` too), of
+  `jk release` before it tags, and of a build, package, image, install or docs verb at the clean
+  release tag. `jk test`, `jk guard`, `jk run` and the like still run there, as a snapshot.
+- **A dry run or a build at the release tag leaves the tree clean.** No job there moves the project's
+  form, which made the publish after it a refused snapshot. An untracked file counts as a change to
+  the tree even where `status.showUntrackedFiles` is `no`.
+- **No login lookup carries the signing passphrase or the remote-cache token.** `jk import`, and a
+  build that looked for a toolchain, could hand a pack's host `JK_GPG_PASSPHRASE` and
+  `JK_CACHE_REMOTE_TOKEN` from your shell when it looked up a repository's login.
 - **A lock is as current in a CRLF checkout as in an LF one.** With Git for Windows' `autocrlf` a
   current committed lock read as out of date wherever the project has a `jk-guards.toml`, and the
   lock `jk lock` wrote there was out of date everywhere else. Line ends no longer count.
