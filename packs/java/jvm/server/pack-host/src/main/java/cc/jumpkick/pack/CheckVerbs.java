@@ -125,8 +125,7 @@ final class CheckVerbs {
     }
 
     private static Map<String, Object> exclusion(Path dir, List<String> globs, List<String> generated) {
-        return J.obj(
-                "dir", dir.toString(), "globs", new ArrayList<>(globs), "generated", new ArrayList<>(generated));
+        return J.obj("dir", dir.toString(), "globs", new ArrayList<>(globs), "generated", new ArrayList<>(generated));
     }
 
     /** The exclusions a format spec holds ({@link #exclusions(Path, Members.Member, Members)}). */
