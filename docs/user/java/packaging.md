@@ -78,10 +78,11 @@ flags. `aot = false` refuses the image. No other verb runs the step: the boot ja
 image` start on a JVM without its output, and warn if the table says `aot = true`.
 
 What Spring Boot has for development is not shipped, though it is among the runtime dependencies
-(where `jk import` of a Maven project puts it): `spring-boot-devtools`,
-`spring-boot-docker-compose`, and jars whose manifest says they are an annotation processor, a
-starter without code or a development tool. The boot jar, the image, the native executable and the
-ahead-of-time step are all without them. A native executable has no manifest, so
+(where `jk import` of a Maven project puts it): `spring-boot-devtools`, and jars whose manifest says
+they are an annotation processor, a starter without code or a development tool. The boot jar, the
+image, the native executable and the ahead-of-time step are all without them.
+`spring-boot-docker-compose` stays in the boot jar, since `jk run` starts that jar and the module
+starts the services of the project's `compose.yaml`; the others are without it. A native executable has no manifest, so
 `Package.getImplementationVersion()` is null there.
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a

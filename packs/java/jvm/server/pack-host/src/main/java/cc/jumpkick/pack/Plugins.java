@@ -1148,7 +1148,7 @@ final class Plugins {
         List<Object> ins = new ArrayList<>();
         List<Object> entries = new ArrayList<>();
         Unshipped unshipped = Unshipped.of(b, m.dir());
-        entries(m, members, unshipped.packages(r.runtime()), false, ins, entries);
+        entries(m, members, unshipped.packaged(r.runtime()), false, ins, entries);
         // The steps whose output the packager reads (In.stepOutput: Quarkus's augmentation), each
         // by its first output, the directory the worker hands over being the one that output lies in.
         // Only a product the bridge plans ({@link #plan}): a step output is optional to a packager

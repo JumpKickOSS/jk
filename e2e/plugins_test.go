@@ -297,9 +297,34 @@ func springBootEnv(t *testing.T) *env {
 	}
 	return javaEnvWith(t, func(dir string) javatest.Stores {
 		s := javatest.Seed(t, dir, bootPackages)
+		seedComposeStandIn(t, s)
 		seedListings(t, s, nil)
 		return s
 	})
+}
+
+// withCompose is the manifest m with Boot's Docker Compose support among its runtime dependencies.
+func withCompose(m string) string {
+	return m + "\n[java.runtime-dependencies]\ndocker-compose = { group = \"org.springframework.boot\", name = \"spring-boot-docker-compose\" }\n"
+}
+
+// seedComposeStandIn puts a jar with one resource, compose-stand-in, in the private repository as
+// spring-boot-docker-compose: a test asks whether it is on a class path, and nothing runs Docker.
+func seedComposeStandIn(t *testing.T, s javatest.Stores) {
+	t.Helper()
+	const name = "spring-boot-docker-compose"
+	dir := filepath.Join(s.M2, "org", "springframework", "boot", name, "4.1.2")
+	var jar bytes.Buffer
+	z := zip.NewWriter(&jar)
+	if _, err := z.Create("compose-stand-in"); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, name+"-4.1.2.jar"), jar.String())
+	writeFile(t, filepath.Join(dir, name+"-4.1.2.pom"), "<project><modelVersion>4.0.0</modelVersion>"+
+		"<groupId>org.springframework.boot</groupId><artifactId>"+name+"</artifactId><version>4.1.2</version></project>\n")
 }
 
 // jk's Spring Boot plugin through the bridge: [java.spring-boot] imports Boot's BOM (the
@@ -334,10 +359,24 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		}
 	}
 
+	// Docker Compose support starts the project's services under jk run, which starts the boot jar.
+	table := filepath.Join(dir, "jk.toml")
+	plain := read(t, table)
+	app := filepath.Join(dir, "src", "main", "java", "sb", "App.java")
+	source := read(t, app)
+	write(t, table, withCompose(plain))
+	write(t, app, strings.Replace(source, `" param=" + param`, `" compose=" + (App.class.getResource("/compose-stand-in") != null)`, 1))
+	if r = e.jk(dir, "run", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada compose=true") {
+		t.Fatalf("jk run with Docker Compose support: %s", r)
+	}
+	write(t, table, plain)
+	write(t, app, source)
+
 	// The image starts the main class from a class path, where a boot jar shows none of its
 	// classes: it holds them in a jar of their own, whose manifest the application's classes read
 	// their version from. Devtools, on the runtime class path as a Maven import writes it, is a
-	// development run's: neither the boot jar nor the image ships it.
+	// development run's: neither the boot jar nor the image ships it. The image has no Docker Compose
+	// support either.
 	reg := newOCIRegistry(t)
 	reg.seedBase(t, "e2e/base", "25-jre")
 	declared, err := os.ReadFile(filepath.Join(dir, "jk.toml"))
@@ -345,7 +384,7 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	const mainTable = "[java.application]\nmain = \"sb.App\"\n"
-	shipped := string(declared) + "\n[java.runtime-dependencies]\ndevtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n" +
+	shipped := withCompose(string(declared)) + "devtools = { group = \"org.springframework.boot\", name = \"spring-boot-devtools\" }\n" +
 		"\n[java.manifest]\nImplementation-Version = \"1.0.0-e2e\"\n\n[java.image]\nbase = \"" + reg.host() + "/e2e/base:25-jre\"\n"
 	for _, c := range []struct{ name, toml string }{
 		{"with a declared main", shipped},
@@ -369,12 +408,14 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 			t.Errorf("the image %s has no spring-boot: %v", c.name, names)
 		}
 		for _, n := range names {
-			if strings.Contains(n, "devtools") {
+			if strings.Contains(n, "devtools") || strings.Contains(n, "docker-compose") {
 				t.Errorf("the image %s ships %s", c.name, n)
 			}
 		}
 		if b, err := os.ReadFile(jar); err != nil || strings.Contains(string(b), "BOOT-INF/lib/spring-boot-devtools") {
 			t.Errorf("the boot jar %s ships devtools (%v)", c.name, err)
+		} else if !strings.Contains(string(b), "BOOT-INF/lib/spring-boot-docker-compose") {
+			t.Errorf("the boot jar %s, which jk run starts, lost Docker Compose support", c.name)
 		}
 	}
 	write(t, filepath.Join(dir, "jk.toml"), string(declared))
@@ -534,6 +575,23 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 	step("after a profile's file appeared", "succeeded")
 	write(t, filepath.Join(dir, "application-prod.properties"), "a=2\n")
 	step("after a profile's file changed", "succeeded")
+
+	// Docker Compose support is on neither class path, the step's (the program refuses it there) nor
+	// the image's.
+	write(t, toml, withCompose(declared))
+	write(t, app, strings.Replace(string(src), "public class App {\n", `public class App {
+    static {
+        if (Boolean.getBoolean("spring.aot.processing") && App.class.getResource("/compose-stand-in") != null)
+            throw new IllegalStateException("compose-stand-in in the step");
+    }
+
+`, 1))
+	step("with Docker Compose support", "succeeded")
+	if args := read(t, filepath.Join(dir, "target", "sb")); strings.Contains(args, "docker-compose") {
+		t.Errorf("the image's class path has Docker Compose support: %s", args)
+	}
+	write(t, toml, declared)
+	write(t, app, string(src))
 
 	// The step is of the program the image starts: [java.native] main's, else the declared one,
 	// else the one compiled.

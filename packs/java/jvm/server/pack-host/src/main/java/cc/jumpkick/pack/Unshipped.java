@@ -17,29 +17,42 @@ import java.util.jar.Manifest;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What of a member's runtime class path its framework keeps out of everything that ships: the boot
- * jar, a war, an image, a native executable, and the class path a step ahead of one reads. The
- * plugin's manifest says it, once for all of them: {@code [packaging] development-only} by module,
- * which a plan leaves out, and {@code unshipped-jars} by what a jar's own manifest says, which only
- * the worker can read ({@link #SPEC} of its spec).
+ * What of a member's runtime class path its framework keeps out of what ships: the boot jar, a war,
+ * an image, a native executable, and the class path a step ahead of one reads. The plugin's
+ * manifest says it, once for all of them: {@code [packaging] development-only} by module, which a
+ * plan leaves out; {@code run-only} likewise, but for the packager's artifact, which {@code jk run}
+ * starts; and {@code unshipped-jars} by what a jar's own manifest says, which only the worker can
+ * read ({@link #SPEC} of its spec).
  */
-record Unshipped(Set<String> modules, Map<String, List<String>> jars) {
+record Unshipped(Set<String> developmentOnly, Set<String> runOnly, Map<String, List<String>> jars) {
 
     /** The key of a worker's spec that holds {@link #jars}. */
     static final String SPEC = "unshipped";
 
-    private static final Unshipped NONE = new Unshipped(Set.of(), Map.of());
+    private static final Unshipped NONE = new Unshipped(Set.of(), Set.of(), Map.of());
 
     /** What the packager active on {@code b} at {@code dir} leaves out; nothing without one. */
     static Unshipped of(JkBuild b, Path dir) {
         Plugins.bundled();
         ActivePlugin a = ActivePlugins.packager(b, dir).orElse(null);
         var shape = a == null ? null : a.manifest().packaging();
-        return shape == null ? NONE : new Unshipped(Set.copyOf(shape.developmentOnly()), shape.unshippedJars());
+        return shape == null
+                ? NONE
+                : new Unshipped(
+                        Set.copyOf(shape.developmentOnly()), Set.copyOf(shape.runOnly()), shape.unshippedJars());
     }
 
-    /** {@code packages} without those only a development run takes. */
+    /** What of {@code packages} ships beside or without the packager's artifact. */
     List<Resolutions.Pkg> packages(List<Resolutions.Pkg> packages) {
+        return without(runOnly, packaged(packages));
+    }
+
+    /** What of {@code packages} the packager's artifact holds. */
+    List<Resolutions.Pkg> packaged(List<Resolutions.Pkg> packages) {
+        return without(developmentOnly, packages);
+    }
+
+    private static List<Resolutions.Pkg> without(Set<String> modules, List<Resolutions.Pkg> packages) {
         if (modules.isEmpty()) return packages;
         return packages.stream().filter(p -> !modules.contains(module(p.id()))).toList();
     }

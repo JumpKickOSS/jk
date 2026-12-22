@@ -20,6 +20,7 @@ class UnshippedTest {
 
     private static final Unshipped BOOT = new Unshipped(
             Set.of("org.springframework.boot:spring-boot-devtools"),
+            Set.of("org.springframework.boot:spring-boot-docker-compose"),
             Map.of("Spring-Boot-Jar-Type", List.of("annotation-processor", "development-tool")));
 
     @TempDir
@@ -35,6 +36,17 @@ class UnshippedTest {
                         pkg("maven:org.springframework.boot:spring-boot-devtools:sources"),
                         other)))
                 .containsExactly(boot, other);
+    }
+
+    /** jk run starts the packager's jar, and Docker Compose support there starts the project's services. */
+    @Test
+    void theJarThatRunsKeepsWhatNothingElseShips() {
+        Resolutions.Pkg boot = pkg("maven:org.springframework.boot:spring-boot");
+        Resolutions.Pkg compose = pkg("maven:org.springframework.boot:spring-boot-docker-compose");
+        List<Resolutions.Pkg> runtime =
+                List.of(boot, compose, pkg("maven:org.springframework.boot:spring-boot-devtools"));
+        assertThat(BOOT.packaged(runtime)).containsExactly(boot, compose);
+        assertThat(BOOT.packages(runtime)).containsExactly(boot);
     }
 
     @Test

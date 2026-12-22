@@ -341,8 +341,9 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   the boot jar, whose classes `java -cp` cannot find, and they read their version from its manifest.
 - **Spring Boot's development tools are not shipped.** `spring-boot-devtools` among the runtime
   dependencies, where `jk import` of a Maven project puts it, was in the boot jar and active in the
-  image. The boot jar, the image and the native executable leave it out, with
-  `spring-boot-docker-compose` and the jar types Spring Boot's own plugins leave out.
+  image. The boot jar, the image and the native executable leave it out, with the jar types Spring
+  Boot's own plugins leave out. `spring-boot-docker-compose` is left out of the image and the native
+  executable and stays in the boot jar, where it starts a project's services under `jk run`.
 - **`jk native` builds Micronaut applications.** Where GraalVM's metadata repository overrides a
   jar's own native-image settings (Netty's), the jar's are left out, and entries are chosen by its
   `default-for` ranges, for every project. A Micronaut image embeds the application's own

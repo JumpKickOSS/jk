@@ -168,6 +168,12 @@ public record PluginDescriptor(
              */
             List<String> developmentOnly,
             /**
+             * The {@code group:artifact} modules the packager's artifact keeps, since {@code jk
+             * run} starts it (Spring Boot's Docker Compose support), and nothing else built for
+             * shipping does: no image, native executable or step ahead of one.
+             */
+            List<String> runOnly,
+            /**
              * The jars that do not ship, by what their own manifest says: a main attribute to the
              * values that keep a jar out (Boot's {@code Spring-Boot-Jar-Type} of a starter or an
              * annotation processor).

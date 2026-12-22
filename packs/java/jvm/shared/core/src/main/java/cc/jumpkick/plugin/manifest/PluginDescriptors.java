@@ -272,12 +272,12 @@ public final class PluginDescriptors {
     }
 
     /** {@code [packaging] development-only}: {@code group:artifact} modules. */
-    private static List<String> modules(TomlTable packaging, String displayPath) {
-        List<String> modules = stringList(packaging, "development-only", displayPath + ".packaging");
+    private static List<String> modules(TomlTable packaging, String key, String displayPath) {
+        List<String> modules = stringList(packaging, key, displayPath + ".packaging");
         for (String module : modules) {
             if (!module.matches("[^:\\s]+:[^:\\s]+"))
-                throw new JkBuildParseException(displayPath
-                        + ".packaging.development-only lists group:artifact modules — got: \"" + module + "\"");
+                throw new JkBuildParseException(
+                        displayPath + ".packaging." + key + " lists group:artifact modules — got: \"" + module + "\"");
         }
         return modules;
     }
@@ -332,7 +332,8 @@ public final class PluginDescriptors {
                 appDir,
                 appJar,
                 runSystemProperties(packaging, displayPath),
-                modules(packaging, displayPath),
+                modules(packaging, "development-only", displayPath),
+                modules(packaging, "run-only", displayPath),
                 unshippedJars(packaging, displayPath),
                 variants);
     }

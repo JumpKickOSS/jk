@@ -26,11 +26,10 @@ main-scan      = true          # a unique main may be discovered by scanning com
 layered-image  = true          # images split release/snapshot dep layers + the classes in a jar of their own
 native-image-step = "spring-aot" # an image without its output links, and dies as it starts
 # What Boot's own build plugins leave out of what ships, though it is on the runtime class path: by
-# module (these jars' manifests do not say it), and by what a jar's manifest says it is.
-development-only = [
-    "org.springframework.boot:spring-boot-devtools",
-    "org.springframework.boot:spring-boot-docker-compose",
-]
+# module (these jars' manifests do not say it), and by what a jar's manifest says it is. Docker
+# Compose support stays in the boot jar, which jk run starts: it starts the project's services.
+development-only = ["org.springframework.boot:spring-boot-devtools"]
+run-only         = ["org.springframework.boot:spring-boot-docker-compose"]
 unshipped-jars = { Spring-Boot-Jar-Type = ["annotation-processor", "dependencies-starter", "development-tool"] }
 # What Grails' Gradle plugin passes a run: the build directory, where dev mode writes its pid file.
 run-system-properties = { "grails.project.target.dir" = "target" }
