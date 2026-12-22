@@ -44,7 +44,7 @@ func DaemonExe(explicit string) (string, error) {
 // ServiceExe is DaemonExe for what outlives this process, a service's definition: the running
 // executable by the path it was started with, no link resolved. A package manager's path
 // (Homebrew's bin/jk, Scoop's current) stays through its upgrades; the version's directory it
-// leads to does not.
+// leads to does not. Windows' 8.3 short names are spelled out.
 func ServiceExe(explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil
@@ -53,7 +53,7 @@ func ServiceExe(explicit string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("transport: locating jk: %w", err)
 	}
-	return besideJkx(self), nil
+	return besideJkx(osfile.LongPath(self)), nil
 }
 
 // besideJkx is jk beside exe when exe is jkx (Windows' hard link, or a copy, which no link
