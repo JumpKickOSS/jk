@@ -333,10 +333,16 @@ TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
   `GRAALVM_HOME` without `native-image` is said when the one on `PATH` is used instead.
 - **`jk native` links from a directory with a `#` in its path.** `native-image` read the rest of
   the path as a comment.
+- **`jk native` takes reachability metadata for the program's own packages**, no longer for those
+  of the whole workspace.
 - **`jk image` builds a workspace's programs.** Its library members are left out instead of failing
   the verb with `no main class`, whole or by `-m`; a workspace with no program says so once, naming
   its members. A Spring Boot image starts: it holds the compiled classes in a jar of their own, not
   the boot jar, whose classes `java -cp` cannot find, and they read their version from its manifest.
+- **Spring Boot's development tools are not shipped.** `spring-boot-devtools` among the runtime
+  dependencies, where `jk import` of a Maven project puts it, was in the boot jar and active in the
+  image. The boot jar, the image and the native executable leave it out, with
+  `spring-boot-docker-compose` and the jar types Spring Boot's own plugins leave out.
 - **`jk native` builds Micronaut applications.** Where GraalVM's metadata repository overrides a
   jar's own native-image settings (Netty's), the jar's are left out, and entries are chosen by its
   `default-for` ranges, for every project. A Micronaut image embeds the application's own

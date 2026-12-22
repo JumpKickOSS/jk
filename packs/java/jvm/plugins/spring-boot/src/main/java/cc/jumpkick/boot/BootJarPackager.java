@@ -48,16 +48,6 @@ public final class BootJarPackager {
     /** The loader's service registrations that ride along with its classes ({@code nested:} URLs). */
     private static final String SERVICES_PREFIX = "META-INF/services/";
 
-    /**
-     * Manifest {@code Spring-Boot-Jar-Type} values Boot's Gradle and Maven plugins leave out of
-     * {@code BOOT-INF/lib}: a starter is a POM with a manifest, a processor runs at compile time,
-     * and devtools is never meant to ship.
-     */
-    static final Set<String> EXCLUDED_JAR_TYPES =
-            Set.of("annotation-processor", "dependencies-starter", "development-tool");
-
-    private static final String JAR_TYPE_ATTRIBUTE = "Spring-Boot-Jar-Type";
-
     /** Classpath locations Boot's own readers use ({@code BuildProperties}, the sbom actuator). */
     static final String SBOM_ENTRY = CLASSES_PREFIX + "META-INF/sbom/application.cdx.json";
 
@@ -125,9 +115,9 @@ public final class BootJarPackager {
                 zip.writeEntry(jos, SBOM_ENTRY, request.sbom());
             }
 
-            // 4. Nested dependency jars — STORED with a precomputed CRC. Jars whose manifest
-            //    declares a type Boot does not nest are dropped here and from both indexes.
-            List<Lib> nested = nestable(request.libs());
+            // 4. Nested dependency jars — STORED with a precomputed CRC. What Boot does not nest
+            //    is no runtime entry here: the plugin's [packaging] table names it.
+            List<Lib> nested = request.libs();
             zip.writeDir(jos, LIB_PREFIX, dirsWritten);
             for (Lib lib : nested) {
                 zip.writeStored(jos, LIB_PREFIX + lib.fileName(), lib.jar());
@@ -190,28 +180,6 @@ public final class BootJarPackager {
                     sb.append(key).append('=').append(String.join(",", values)).append('\n'));
         }
         return sb.toString().getBytes(StandardCharsets.UTF_8);
-    }
-
-    /** The libs that belong under {@code BOOT-INF/lib}, in the given order. */
-    private static List<Lib> nestable(List<Lib> libs) throws IOException {
-        List<Lib> out = new ArrayList<>(libs.size());
-        for (Lib lib : libs) {
-            if (nests(lib.jar())) out.add(lib);
-        }
-        return out;
-    }
-
-    /**
-     * Whether Boot's own plugins would nest {@code jar}: yes unless its manifest's {@code
-     * Spring-Boot-Jar-Type} is one of {@link #EXCLUDED_JAR_TYPES}. Reads the manifest only.
-     */
-    static boolean nests(Path jar) throws IOException {
-        try (JarFile jf = new JarFile(jar.toFile(), false)) {
-            Manifest manifest = jf.getManifest();
-            if (manifest == null) return true;
-            String type = manifest.getMainAttributes().getValue(JAR_TYPE_ATTRIBUTE);
-            return type == null || !EXCLUDED_JAR_TYPES.contains(type);
-        }
     }
 
     /** {@code classpath.idx}: one {@code - "BOOT-INF/lib/…jar"} line per nested jar, in order. */

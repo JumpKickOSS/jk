@@ -73,8 +73,13 @@ final class SiblingGraph {
 
     /** The runtime classpath jk packages, as dependency inputs: the lock's runtime rows, then the main siblings' jars. */
     List<Object> runtimeDeps(Members.Member m, Resolutions.Resolved r) {
+        return runtimeDeps(m, r.runtime());
+    }
+
+    /** {@link #runtimeDeps(Members.Member, Resolutions.Resolved)} with {@code packages} for its packages. */
+    List<Object> runtimeDeps(Members.Member m, List<Resolutions.Pkg> packages) {
         List<Object> deps = new ArrayList<>();
-        Planner.addPackages(deps, r.runtime(), "dependency");
+        Planner.addPackages(deps, packages, "dependency");
         for (Members.Member s : members.closure(m.id(), false)) {
             deps.add(J.obj("role", "dependency", "action", Planner.prefix(s) + "java:jar", "output", "jar"));
         }

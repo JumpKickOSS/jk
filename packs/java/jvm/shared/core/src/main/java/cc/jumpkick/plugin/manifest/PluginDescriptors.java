@@ -6,12 +6,14 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.JkVersion;
 import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
 import org.tomlj.TomlArray;
@@ -269,6 +271,28 @@ public final class PluginDescriptors {
         return Map.copyOf(out);
     }
 
+    /** {@code [packaging] development-only}: {@code group:artifact} modules. */
+    private static List<String> modules(TomlTable packaging, String displayPath) {
+        List<String> modules = stringList(packaging, "development-only", displayPath + ".packaging");
+        for (String module : modules) {
+            if (!module.matches("[^:\\s]+:[^:\\s]+"))
+                throw new JkBuildParseException(displayPath
+                        + ".packaging.development-only lists group:artifact modules — got: \"" + module + "\"");
+        }
+        return modules;
+    }
+
+    /** {@code [packaging] unshipped-jars}: a jar manifest's main attribute to the values that keep the jar out. */
+    private static Map<String, List<String>> unshippedJars(TomlTable packaging, String displayPath) {
+        TomlTable table = packaging.getTable("unshipped-jars");
+        if (table == null) return Map.of();
+        Map<String, List<String>> out = new TreeMap<>();
+        for (String attribute : table.keySet()) {
+            out.put(attribute, stringList(table, attribute, displayPath + ".packaging.unshipped-jars"));
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
     private static PluginDescriptor.Packaging parsePackagingTable(
             TomlTable packaging, String displayPath, List<PluginDescriptor.Packaging.Variant> variants) {
         String execMode = packaging.getString("exec-mode");
@@ -308,6 +332,8 @@ public final class PluginDescriptors {
                 appDir,
                 appJar,
                 runSystemProperties(packaging, displayPath),
+                modules(packaging, displayPath),
+                unshippedJars(packaging, displayPath),
                 variants);
     }
 

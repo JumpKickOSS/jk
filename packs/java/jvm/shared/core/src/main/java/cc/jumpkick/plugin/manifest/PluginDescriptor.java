@@ -161,6 +161,18 @@ public record PluginDescriptor(
              * it — Grails reads its build directory from {@code grails.project.target.dir}.
              */
             Map<String, String> runSystemProperties,
+            /**
+             * The {@code group:artifact} modules only a development run takes (Spring Boot's
+             * devtools): on the runtime class path they stay out of whatever ships or is built
+             * for shipping, the packager's artifact, an image and a native executable alike.
+             */
+            List<String> developmentOnly,
+            /**
+             * The jars that do not ship, by what their own manifest says: a main attribute to the
+             * values that keep a jar out (Boot's {@code Spring-Boot-Jar-Type} of a starter or an
+             * annotation processor).
+             */
+            Map<String, List<String>> unshippedJars,
             List<Variant> variants) {
 
         /** Config-conditional packaging override; first matching {@code when} wins. */

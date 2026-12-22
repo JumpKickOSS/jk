@@ -623,7 +623,11 @@ final class Plugins {
                 HOST_JDK_FORKS.contains(id) ? hostJavaHome(home) : home,
                 c.code(),
                 main,
-                J.obj(SPEC_SCAN_MAIN, main == null ? true : null),
+                J.obj(
+                        SPEC_SCAN_MAIN,
+                        main == null ? true : null,
+                        Unshipped.SPEC,
+                        Unshipped.of(b, m.dir()).spec()),
                 "package");
         action.put("toolchainExact", true);
         List<Object> added = new ArrayList<>();
@@ -1143,7 +1147,8 @@ final class Plugins {
         if (decls.packager() == null) return null;
         List<Object> ins = new ArrayList<>();
         List<Object> entries = new ArrayList<>();
-        entries(m, members, r.runtime(), false, ins, entries);
+        Unshipped unshipped = Unshipped.of(b, m.dir());
+        entries(m, members, unshipped.packages(r.runtime()), false, ins, entries);
         // The steps whose output the packager reads (In.stepOutput: Quarkus's augmentation), each
         // by its first output, the directory the worker hands over being the one that output lies in.
         // Only a product the bridge plans ({@link #plan}): a step output is optional to a packager
@@ -1222,7 +1227,9 @@ final class Plugins {
                                         ? true
                                         : null,
                                 SPEC_SCAN_MAIN,
-                                scanMain)));
+                                scanMain,
+                                Unshipped.SPEC,
+                                unshipped.spec())));
         var shape = a.manifest().packaging();
         boolean program = shape != null && "jar".equals(shape.execMode()) && shape.selfContained();
         // What a packager lays beside the jar (Quarkus's fast-jar: the application tree, and the

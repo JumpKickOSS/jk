@@ -82,7 +82,8 @@ final class Shipping {
     /**
      * The parts of one member's plan the shipping actions read. {@code env} is the caller's
      * environment; the files a plan looks at in the machine's own places (a GraalVM) go to {@code
-     * reads}, so a kept plan is made again when one moves.
+     * reads}, so a kept plan is made again when one moves. {@code runtimeDeps} is the runtime class
+     * path that ships, the member itself apart.
      */
     record Context(
             Members.Member m,
@@ -121,6 +122,11 @@ final class Shipping {
                     siblingClasspath,
                     env,
                     reads);
+        }
+
+        /** The packages of the member's runtime class path that ship ({@link Unshipped}). */
+        List<Resolutions.Pkg> packages() {
+            return Unshipped.of(m.build(), m.dir()).packages(r.runtime());
         }
 
         /**

@@ -77,7 +77,11 @@ by `[java.spring-boot] aot-args = ["--spring.profiles.active=prod"]`; `aot-jvm-a
 flags. `aot = false` refuses the image. No other verb runs the step: the boot jar, `jk run` and `jk
 image` start on a JVM without its output, and warn if the table says `aot = true`.
 
-A native executable has no manifest, so
+What Spring Boot has for development is not shipped, though it is among the runtime dependencies
+(where `jk import` of a Maven project puts it): `spring-boot-devtools`,
+`spring-boot-docker-compose`, and jars whose manifest says they are an annotation processor, a
+starter without code or a development tool. The boot jar, the image, the native executable and the
+ahead-of-time step are all without them. A native executable has no manifest, so
 `Package.getImplementationVersion()` is null there.
 
 Where `jk publish` sends: `--repository`, else `[java.publish] repository`: `central`, a URL, or a

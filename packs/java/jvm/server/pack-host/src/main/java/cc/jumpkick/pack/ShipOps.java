@@ -284,7 +284,14 @@ final class ShipOps {
             args.addAll(J.strs(spec, "args"));
             exit = NativeImageDriver.run(
                     new NativeImageDriver.Request(
-                            Path.of(J.str(spec, "launcher", "")), cp, main, out, args, false, out.getParent(), false),
+                            Path.of(J.str(spec, "launcher", "")),
+                            Unshipped.shipped(cp, spec),
+                            main,
+                            out,
+                            args,
+                            false,
+                            out.getParent(),
+                            false),
                     null,
                     line -> x.event("output", J.obj("stream", "stdout", "line", line)));
         } finally {

@@ -121,8 +121,8 @@ final class Bundles {
     record Entry(Map<String, Object> input, String name, String file, String group, String artifact, String version) {}
 
     /**
-     * {@code m}'s runtime closure in classpath order, named: its siblings' jars first, as jk's
-     * packagers read them, then the resolution's runtime packages, each under its own file name.
+     * What {@code c.m()} ships of its runtime closure, in classpath order, named: its siblings'
+     * jars first, as jk's packagers read them, then the packages, each under its own file name.
      */
     static List<Entry> runtimeEntries(Shipping.Context c, Members members, String role) {
         List<Entry> out = new ArrayList<>();
@@ -143,7 +143,7 @@ final class Bundles {
             }
         }
         Set<String> seen = new HashSet<>();
-        for (Resolutions.Pkg k : c.r().runtime()) {
+        for (Resolutions.Pkg k : c.packages()) {
             if (!seen.add(k.id() + "@" + k.version())) continue;
             String name = "e" + n++;
             String[] ga = k.id().startsWith("maven:") ? k.id().substring(6).split(":") : new String[] {"", k.id()};
@@ -360,6 +360,8 @@ final class Bundles {
                                         inside && Files.isDirectory(webDir) ? webDir.toString() : null,
                                         "entries",
                                         entrySpecs(entries),
+                                        Unshipped.SPEC,
+                                        Unshipped.of(m.build(), m.dir()).spec(),
                                         "attributes",
                                         new LinkedHashMap<String, Object>(manifest))))));
     }

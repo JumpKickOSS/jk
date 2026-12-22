@@ -2,7 +2,6 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
@@ -13,8 +12,10 @@ import cc.jumpkick.runtime.base.ReachabilityMetadata;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -38,10 +39,8 @@ final class Reachability {
     static Planned plan(Shipping.Context c, List<String> args, boolean offline, List<Object> diags) throws IOException {
         Members.Member m = c.m();
         Lockfile lock = c.r().lock();
-        List<Lockfile.Artifact> runtime = new ArrayList<>();
-        for (Lockfile.Artifact a : lock.artifacts()) {
-            if (a.inAnyScope(ClasspathResolver.RUNTIME) && a.checksum() != null) runtime.add(a);
-        }
+        List<Resolutions.Pkg> packages = c.packages();
+        List<Lockfile.Artifact> runtime = own(lock, packages);
         // A program of its own classes alone has nothing in the repository, which is 3.3 MB to fetch.
         if (runtime.isEmpty()) return new Planned(args, "");
         List<String> said = new ArrayList<>();
@@ -94,9 +93,20 @@ final class Reachability {
             out.add("-H:ConfigurationFileDirectories=" + joined);
             out.add("-H:-UnlockExperimentalVMOptions");
         }
-        out.addAll(excluded(configs, c.r().runtime()));
+        out.addAll(excluded(configs, packages));
         out.addAll(args);
         return new Planned(out, digest.toString());
+    }
+
+    /** The rows of {@code lock}, the workspace's, that {@code packages} are the files of. */
+    static List<Lockfile.Artifact> own(Lockfile lock, List<Resolutions.Pkg> packages) {
+        Set<String> digests = new HashSet<>();
+        for (Resolutions.Pkg p : packages) digests.add(p.digest());
+        List<Lockfile.Artifact> out = new ArrayList<>();
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            if (a.checksum() != null && digests.contains("sha256:" + a.checksumHex())) out.add(a);
+        }
+        return out;
     }
 
     private static Map<String, Object> said(Members.Member m, String severity, String message) {

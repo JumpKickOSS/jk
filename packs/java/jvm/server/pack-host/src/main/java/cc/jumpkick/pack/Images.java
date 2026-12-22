@@ -93,6 +93,7 @@ final class Images {
         if (tree != null) ins.add(J.obj("role", ROLE_APP_TREE, "action", c.jar(), "output", tree.output()));
         // The jar the worker makes of the classes says what any jar of the member does.
         Map<String, Object> attributes = nested ? new TreeMap<>(b.manifest()) : null;
+        Map<String, Object> unshipped = Unshipped.of(b, m.dir()).spec();
         List<Object> outs = new ArrayList<>();
         BuildLayout layout = BuildLayout.of(m.dir(), b);
         if (archive && tarball == null) {
@@ -138,7 +139,9 @@ final class Images {
                         Plugins.SPEC_SCAN_MAIN,
                         scanMain ? "true" : null,
                         "attributes",
-                        String.valueOf(attributes)),
+                        String.valueOf(attributes),
+                        Unshipped.SPEC,
+                        String.valueOf(unshipped)),
                 // The base is a tag in a registry, which may move; a push or a load is a side effect.
                 "cacheable",
                 false,
@@ -171,7 +174,9 @@ final class Images {
                                         "mainClass",
                                         nested && !scanMain ? main : null,
                                         "attributes",
-                                        attributes)))));
+                                        attributes,
+                                        Unshipped.SPEC,
+                                        unshipped)))));
     }
 
     /** The input role of a packager's runnable tree, which the image ships in place of the classpath. */

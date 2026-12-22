@@ -8,6 +8,7 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.runtime.workspace.ImagePlans;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,13 +47,18 @@ final class BundleOps {
         return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
     }
 
-    /** The runtime entries by the names the plan gave them, each its file in this execution. */
-    private static List<Map.Entry<String, Path>> entries(PackWorkerMain.Exec x, Map<String, Object> spec, String role) {
+    /**
+     * The runtime entries by the names the plan gave them, each its file in this execution; without
+     * the jars {@code spec} leaves out by their manifest ({@link Unshipped}).
+     */
+    private static List<Map.Entry<String, Path>> entries(PackWorkerMain.Exec x, Map<String, Object> spec, String role)
+            throws IOException {
         Map<String, Path> named = x.named(role);
         List<Map.Entry<String, Path>> out = new ArrayList<>();
         for (Map<String, Object> e : J.maps(spec, "entries")) {
             Path p = named.get(J.str(e, "name", ""));
-            if (p != null) out.add(Map.entry(J.str(e, "file", p.getFileName().toString()), p));
+            if (p != null && Unshipped.ships(p, spec))
+                out.add(Map.entry(J.str(e, "file", p.getFileName().toString()), p));
         }
         return out;
     }

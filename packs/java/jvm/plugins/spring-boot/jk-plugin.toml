@@ -29,6 +29,13 @@ classes-run    = true          # run/dev exec from classes (BOOT-INF nesting isn
 main-scan      = true          # a unique main may be discovered by scanning compiled classes
 layered-image  = true          # images split release/snapshot dep layers + the classes in a jar of their own
 native-image-step = "spring-aot" # an image without its output links, and dies as it starts
+# What Boot's own build plugins leave out of what ships, though it is on the runtime class path: by
+# module (these jars' manifests do not say it), and by what a jar's manifest says it is.
+development-only = [
+    "org.springframework.boot:spring-boot-devtools",
+    "org.springframework.boot:spring-boot-docker-compose",
+]
+unshipped-jars = { Spring-Boot-Jar-Type = ["annotation-processor", "dependencies-starter", "development-tool"] }
 
 [schema]
 version       = { type = "string", required = true, example = "4.1.0", hint = "spring-boot-dependencies version — a release such as 4.1.0 (exact), ^4 for the newest 4.x, or latest" }

@@ -675,7 +675,7 @@ final class Planner {
                                 || picked.natives.contains(m.id())
                                 || Bundles.readsRuntime(m.build(), verb)
                                 || AotCaches.asked(request)
-                        ? graph.runtimeDeps(m, r)
+                        ? graph.runtimeDeps(m, Unshipped.of(m.build(), m.dir()).packages(r.runtime()))
                         : List.of(),
                 mainClass(m),
                 members.siblingCoordinates(),

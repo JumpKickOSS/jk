@@ -401,7 +401,7 @@ final class PluginFork {
         SpecWriter w = new SpecWriter()
                 .layout(classes.isEmpty() ? scratch.resolve(".classes") : classes.getFirst(), moduleDir, scratch)
                 .javaHome(Path.of(J.str(spec, "javaHome", System.getProperty("java.home"))))
-                .classpath(x.inputs("runtime-classpath"), PluginProtocol.ROLE_RUNTIME)
+                .classpath(Unshipped.shipped(x.inputs("runtime-classpath"), spec), PluginProtocol.ROLE_RUNTIME)
                 .classpath(x.inputs("compile-classpath"), PluginProtocol.ROLE_COMPILE)
                 .offline(J.bool(x.params, "offline") || Resolutions.offlineByEnv());
         for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
@@ -552,13 +552,14 @@ final class PluginFork {
 
     /**
      * The runtime entries the plan named ({@code entries}: each with its coordinate and file name),
-     * at the paths their inputs of role {@link Plugins#ROLE_ENTRY} resolved to.
+     * at the paths their inputs of role {@link Plugins#ROLE_ENTRY} resolved to; without the jars
+     * {@code spec} leaves out by their manifest ({@link Unshipped}).
      */
-    private static void entries(SpecWriter w, PackWorkerMain.Exec x, Map<String, Object> spec) {
+    private static void entries(SpecWriter w, PackWorkerMain.Exec x, Map<String, Object> spec) throws IOException {
         Map<String, Path> named = x.named(Plugins.ROLE_ENTRY);
         for (Map<String, Object> e : J.maps(spec, "entries")) {
             Path p = named.get(J.str(e, "name", ""));
-            if (p == null) continue;
+            if (p == null || !Unshipped.ships(p, spec)) continue;
             String version = J.str(e, "version", "");
             w.entry(
                     J.str(e, "file", p.getFileName().toString()),

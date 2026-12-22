@@ -193,6 +193,7 @@ final class Natives {
         ins.add(c.onClasspath("jar"));
         ins.addAll(c.runtimeDeps());
         if (main == null) ins.add(Plugins.mainFound(c));
+        Map<String, Object> unshipped = Unshipped.of(b, m.dir()).spec();
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
         // [native] args.
         Reachability.Planned reach =
@@ -232,6 +233,8 @@ final class Natives {
                         resourceJars.toString(),
                         "metadata",
                         reach.digest(),
+                        Unshipped.SPEC,
+                        String.valueOf(unshipped),
                         "graal",
                         tool.identity()),
                 // native-image is a process of its own (2.9 GiB resident linking jk's CLI): jkd
@@ -252,6 +255,8 @@ final class Natives {
                         main,
                         Plugins.SPEC_SCAN_MAIN,
                         main == null ? true : null,
+                        Unshipped.SPEC,
+                        unshipped,
                         "args",
                         args,
                         "resourceJars",
