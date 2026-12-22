@@ -5,7 +5,7 @@ exit 0
 \e[38;2;0;0;0;48;2;255;184;0m Core:unclaimed \e[0m \e[38;2;160;160;160mWarning\e[0m
  \e[38;2;255;184;0m┃\e[0m \e[38;2;160;160;160mmember docs: no pack claims it, so it is not built (pack = "<id>" in its jk.toml names one)\e[0m
  \e[38;2;255;184;0m┗━\e[0m
-\e[1;38;2;0;179;104m✓\e[0m \e[38;2;84;110;122m[\e[0m1 of 1\e[38;2;84;110;122m]\e[0m \e[1;9;38;2;0;179;104mexample.com/tiny\e[0m \e[38;2;160;160;160m6 passed before, same inputs\e[0m \e[3;38;2;84;110;122mtook <T>\e[0m
+\e[1;38;2;0;179;104m✓\e[0m \e[38;2;84;110;122m[\e[0m1 of 1\e[38;2;84;110;122m]\e[0m \e[1;9;38;2;0;179;104mexample.com/tiny\e[0m \e[38;2;160;160;160m4 passed before, same inputs\e[0m \e[3;38;2;84;110;122mtook <T>\e[0m
 \e[38;2;255;255;255;48;2;0;125;73m ✓ Build  \e[0m \e[1;38;2;0;179;104mBuild successful\e[0m. Built before, same inputs \e[3;38;2;84;110;122mtook <T>\e[0m
 
 == plain: jk build --no-ansi
@@ -13,6 +13,6 @@ exit 0
 -- stdout
 
 warning: Core:unclaimed: member docs: no pack claims it, so it is not built (pack = "<id>" in its jk.toml names one)
-+ [1 of 1] example.com/tiny 6 passed before, same inputs - took <T>
++ [1 of 1] example.com/tiny 4 passed before, same inputs - took <T>
 jk: + Build > Build successful. Built before, same inputs - took <T>
 

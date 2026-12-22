@@ -44,8 +44,12 @@ type memberState struct {
 	finished     bool
 	didWork      bool
 	hasTests     bool
-	testsServed  bool
-	testsTotal   int
+	// testStepsRan and testStepsKept count its test steps (isTestStep) that ran and those answered
+	// from the cache.
+	testStepsRan, testStepsKept int
+	testsTotal                  int
+	// testsKept counts the tests of testsTotal whose outcome an earlier run of the same inputs gave.
+	testsKept    int
 	testsSkipped int
 	testsFailed  int
 	// testsRerun counts the outermost test containers that passed only on a rerun.
@@ -326,8 +330,12 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		}
 		if isTestStep(w) {
 			m.hasTests = true
-			if ev.Status == "cached" {
-				m.testsServed = true
+			switch ev.Status {
+			case "cached":
+				m.testStepsKept++
+			case "skipped":
+			default:
+				m.testStepsRan++
 			}
 		}
 	case *protocol.MemberFinished:
@@ -377,9 +385,14 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 	case *protocol.TestContainer:
 		m := r.member(ev.Member)
 		m.hasTests = true
-		m.testsTotal += ev.Result.Tests
-		m.testsSkipped += ev.Result.Skipped
-		m.testsFailed += ev.Result.Failed
+		if len(ev.Result.Container) <= 1 { // an outermost container counts its nested ones' tests too
+			m.testsTotal += ev.Result.Tests
+			m.testsSkipped += ev.Result.Skipped
+			m.testsFailed += ev.Result.Failed
+			if ev.Result.ReplayedFrom != 0 || ev.Result.FromCache {
+				m.testsKept += ev.Result.Tests
+			}
+		}
 		if ev.Result.PassedOnRerun && len(ev.Result.Container) == 1 {
 			m.testsRerun++
 		}
@@ -452,7 +465,6 @@ const (
 	changeDownloads
 )
 
-// isTestStep reports whether a row runs tests: its stage or kind says test.
 // toolEvidence is what a failed member shows of its process output: the output of its failed
 // steps that are not test runs (a failed tool's output is its only evidence; a failed test run has
 // its failed tests), after the output that names no step. Nil when no tool step of the member
@@ -475,9 +487,26 @@ func (r *Run) toolEvidence(member string) []string {
 	return out
 }
 
+// isTestStep reports whether a row runs tests: its kind says so. A step of another kind in the
+// test stage (a coverage report, a plugin's step that prepares the tests) runs none. A row the plan
+// gave no kind is known by its stage or its step's name.
 func isTestStep(w *row) bool {
+	if w.kind != "" {
+		return w.kind == "test" || strings.HasSuffix(w.kind, ":test")
+	}
 	k := w.phaseKey()
-	return k == "test" || k == "tests" || strings.HasSuffix(w.kind, ":test")
+	return k == "test" || k == "tests"
+}
+
+// testsServed reports whether m's tests all passed before: a test step was answered from the
+// cache and none ran.
+func (m *memberState) testsServed() bool { return m.testStepsKept > 0 && m.testStepsRan == 0 }
+
+// testsMixed reports whether some of m's tests ran and others passed before: some of its test
+// steps ran and others were answered from the cache, or a step that ran took some of its outcomes
+// from the test tool's own cache.
+func (m *memberState) testsMixed() bool {
+	return m.testStepsRan > 0 && (m.testStepsKept > 0 || m.testsKept > 0 && m.testsKept < m.testsTotal)
 }
 
 func firstLine(s string) string {

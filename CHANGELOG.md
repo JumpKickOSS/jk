@@ -15,6 +15,9 @@ action cache starts cold once. A CI that uploaded to a remote cache on `CI` alon
 TeamCity or CircleCI job, sets `JK_CACHE_REMOTE_WRITE=1`.
 
 
+- **`jk test` says "passed before, same inputs" only when no test ran.** Where some tests ran and
+  others passed before, it counts both (`Tests passed: 1 ran, 10 before, same inputs`), and a
+  kept step that runs no tests (a plugin's test model, a coverage report) no longer decides it.
 - **A rename says what still spells the old name.** A symbol's rename ends with every place a
   file the graph reads still writes the old name, either case: another declaration, an anchor
   of that name (a SQL column), or text not proven a use of it, eight entries named and the rest

@@ -366,7 +366,9 @@ func (r *Run) buildTail(t Theme, _ int) string {
 }
 
 // testTail is the test verb's success message at level (fitTail): "Tests passed before, same
-// inputs; 3 tests skipped", "Tests passed for 4 members, 2 before, same inputs". Level 1 counts
+// inputs; 3 tests skipped", "Tests passed for 4 members, 2 before, same inputs". Where one member's
+// tests ran in part, the tests are counted, not the members: "Tests passed: 3 ran, 5 before, same
+// inputs". Level 1 counts
 // skipped tests and reruns tersely, level 2 drops the member count, level 3 says only how many
 // members passed before and calls a rerun flaky, level 4 leaves the skipped out beside a rerun
 // (each member's line has them); a rerun is always said.
@@ -374,17 +376,24 @@ func (r *Run) testTail(t Theme, level int) string {
 	count := func(n int) string {
 		return t.Paint(fmt.Sprint(n), t.focused()) + " member" + map[bool]string{true: "", false: "s"}[n == 1]
 	}
-	n, served, ran, skipped, rerun := 0, 0, 0, 0, 0
+	n, served, total, kept, skipped, rerun := 0, 0, 0, 0, 0, 0
+	stepsRan, stepsKept, mixed := 0, 0, false
 	for _, id := range r.finishOrder() {
 		m := r.members[id]
 		if !m.hasTests {
 			continue
 		}
 		n++
-		if m.testsServed {
+		if m.testsServed() {
 			served++
+			kept += m.testsTotal
+		} else {
+			kept += m.testsKept
 		}
-		ran += m.testsTotal
+		mixed = mixed || m.testsMixed()
+		stepsRan += m.testStepsRan
+		stepsKept += m.testStepsKept
+		total += m.testsTotal
 		skipped += m.testsSkipped
 		rerun += m.testsRerun
 	}
@@ -399,7 +408,7 @@ func (r *Run) testTail(t Theme, level int) string {
 			skips = fmt.Sprintf("; %d skipped", skipped)
 		}
 	}
-	if served == 0 && skipped > 0 && skipped >= ran {
+	if served == 0 && skipped > 0 && skipped >= total {
 		return "No test ran" + skips + " " + r.took(t)
 	}
 	lead := "Tests passed"
@@ -407,6 +416,15 @@ func (r *Run) testTail(t Theme, level int) string {
 		lead = "Tests passed for " + count(n)
 	}
 	switch {
+	case mixed:
+		ran, before := fmt.Sprint(total-kept), kept
+		if kept == 0 || kept >= total { // a pack that reports no counts of one half
+			ran, before = plural(stepsRan, "test step"), stepsKept
+		}
+		lead += ": " + t.Paint(ran, t.focused()) + " ran, " + t.Paint(fmt.Sprint(before), t.focused()) + " before"
+		if level < 3 {
+			lead += ", same inputs"
+		}
 	case served == 0:
 	case served >= n:
 		lead += " before, same inputs"
@@ -448,7 +466,7 @@ func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 	case "succeeded", "skipped":
 		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
-		if m.hasTests && m.testsServed && !m.didWork {
+		if m.hasTests && m.testsServed() && !m.didWork {
 			none := "passed before, same inputs"
 			if m.testsTotal > 0 {
 				none = fmt.Sprintf("%d %s", m.testsTotal, none)

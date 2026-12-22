@@ -54,6 +54,16 @@ func TestVerdictSaysWhatRanAndWhatPassedBefore(t *testing.T) {
 	if isErr || !strings.HasPrefix(text, "OK test tiny · 4 tests pass, 1 skipped · all passed before on identical inputs · ") {
 		t.Errorf("verdict with nothing changed: %q", text)
 	}
+
+	// A person reads the same counts (an edit that compiles to other code: go test answers the
+	// same binary from its cache).
+	write(t, calc, strings.Replace(string(src), "return a * b", "return a - -a*(b-1)", 1))
+	if r := e.jk(dir, "test", "--no-ansi"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "Tests passed: 4 ran, 1 before, same inputs; 1 skipped") {
+		t.Errorf("a person's verdict after an edit to calc:\n%s", r)
+	}
+	if r := e.jk(dir, "test", "--no-ansi"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "Tests passed before, same inputs") {
+		t.Errorf("a person's verdict with nothing changed:\n%s", r)
+	}
 }
 
 // TestJavaVerdictSaysWhatPassedBefore: the same on the Java path, three modules: with nothing
