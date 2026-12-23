@@ -139,15 +139,7 @@ final class MemberActions {
         List<Object> out = new ArrayList<>();
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
-        List<String> suiteRoots = want.tests() ? seams.picked().pick().extraSuiteRoots(m) : List.of();
-        if (want.tests() && m.simpleLayout()) {
-            // Which siblings are suites is read from the disk, outside the trees the descriptor names.
-            for (String n : TestSuites.simpleCandidates(m.dir()))
-                seams.picked()
-                        .readTrees
-                        .add(TestSuites.simpleSuiteSrc(m.dir().toAbsolutePath().normalize(), n)
-                                .toString());
-        }
+        List<String> suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
         boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
         boolean fixtures = want.tests() && hasFixtures(m);
         // A module without main sources still compiles (to an empty tree) when a sibling or its
@@ -662,7 +654,7 @@ final class MemberActions {
         for (Planner.SiblingOutput o : siblings) {
             Members.Member s =
                     o.action().endsWith(":java:compile-test") ? ownerOf(o.action(), "java:compile-test") : null;
-            if (s != null && !compilesTests(s, seams.picked().pick().extraSuiteRoots(s))) continue;
+            if (s != null && !compilesTests(s, extraSuiteRoots(s))) continue;
             Members.Member f =
                     o.action().endsWith(":java:compile-fixtures") ? ownerOf(o.action(), "java:compile-fixtures") : null;
             if (f != null && !hasFixtures(f)) continue;
@@ -675,6 +667,22 @@ final class MemberActions {
     static boolean hasFixtures(Members.Member s) {
         return s.build().build().fixtures() != null
                 && Planner.hasFiles(s.dir(), s.build().build().fixtures(), ".java");
+    }
+
+    /**
+     * {@link TestPick#extraSuiteRoots}, and what it read reported: in the simple layout which
+     * directories of the member are suites is outside the trees the descriptor names.
+     */
+    private List<String> extraSuiteRoots(Members.Member s) {
+        if (s.simpleLayout()) {
+            Path dir = s.dir().toAbsolutePath().normalize();
+            seams.picked().searchedForSrc.add(dir.toString());
+            for (String n : TestSuites.simpleCandidates(dir)) {
+                Path src = TestSuites.simpleSuiteSrc(dir, n);
+                if (Files.isDirectory(src)) seams.picked().readTrees.add(src.toString());
+            }
+        }
+        return seams.picked().pick().extraSuiteRoots(s);
     }
 
     /** The member whose action {@code action} is ({@code <prefix>kind}), or null. */

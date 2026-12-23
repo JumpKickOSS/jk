@@ -101,7 +101,12 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   `jk test -g` now warn, naming the modules; `jk guard explain --schema guard-test` says so too.
 - **Java: a source or test directory jk cannot read fails the build.** Where its Kotlin, Groovy or
   Scala sources, or its tests, could not be listed, the build could pass with them left out. The
-  error names the directory. One that does not exist is still fine.
+  error names the directory. One that does not exist is still fine. In the simple layout a directory
+  beside `src` that nothing names as a suite and jk cannot read is left out; `jk test -A`, which
+  would have run a suite there, warns of it.
+- **Java: a test suite added to a simple-layout project is run.** `jk test -A` or `-g` that had just
+  passed went on passing without a new `integration/src`, and `jk test -s perf` went on calling the
+  suite unknown after it was made, until something else in the project changed.
 - **Java: `jk test -A` at a simple-layout workspace root no longer compiles its members as test
   suites of the root.**
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM

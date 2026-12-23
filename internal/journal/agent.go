@@ -426,7 +426,7 @@ func (v *agentView) notices(reason string) []string {
 	var out []string
 	for _, d := range v.r.Diagnostics {
 		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != "inputs-changed" && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode &&
-			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
+			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}
 		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))
@@ -902,6 +902,10 @@ const testNotCachedSuffix = ":test-not-cached"
 // guardsNotRunSuffix ends the code of a pack's warning that a guard run left rules unjudged
 // (<pack>:guards-not-run): a verdict that only said the guards pass would claim them.
 const guardsNotRunSuffix = ":guards-not-run"
+
+// suiteUnreadableSuffix ends the code of a pack's warning that a test run left out a directory
+// that may hold a suite, since it cannot be read (<pack>:suite-unreadable).
+const suiteUnreadableSuffix = ":suite-unreadable"
 
 // testRanAgainSuffix ends the code of a note that a test step ran rather than replay, and why
 // (core:test-ran-again: its last run went red, was not kept, or what it read moved).

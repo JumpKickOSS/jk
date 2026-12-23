@@ -169,6 +169,36 @@ public final class TestSuites {
         }
     }
 
+    /**
+     * The directories a run of {@code selected}, the suites {@code selection} resolves to, would
+     * read as suites, were they not closed: {@code --all} takes every directory suite, and so does a
+     * declared suite that claims tags. Those something names are no part of this: they are errors.
+     */
+    public static List<UnreadableDirectory> leftOut(
+            TestSelection selection,
+            Path projectDir,
+            boolean compact,
+            List<String> selected,
+            Map<String, DeclaredSuite> declared) {
+        if (!compact || !selection.allSuites() && !everySource(selected, declared)) return List.of();
+        List<UnreadableDirectory> out = new ArrayList<>();
+        for (String n : simpleCandidates(projectDir)) {
+            try {
+                hasSources(List.of(simpleSuiteSrc(projectDir, n)));
+            } catch (UnreadableDirectory refused) {
+                out.add(refused);
+            }
+        }
+        return out;
+    }
+
+    /** Whether a suite of {@code selected} claims tests by tag, from every source the module has. */
+    private static boolean everySource(List<String> selected, Map<String, DeclaredSuite> declared) {
+        return selected.stream()
+                .map(declared::get)
+                .anyMatch(suite -> suite != null && !suite.tags().isEmpty());
+    }
+
     private static boolean isSource(Path file) {
         String name = file.toString();
         return name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".groovy") || name.endsWith(".scala");
@@ -275,10 +305,8 @@ public final class TestSuites {
         if (selected.stream().noneMatch(declared::containsKey)) return selected;
         LinkedHashSet<String> out = new LinkedHashSet<>();
         out.add(DEFAULT);
-        boolean everySource = selected.stream()
-                .map(declared::get)
-                .anyMatch(suite -> suite != null && !suite.tags().isEmpty());
-        if (everySource) out.addAll(discover(projectDir, compact, union(declared.keySet(), selected)));
+        if (everySource(selected, declared))
+            out.addAll(discover(projectDir, compact, union(declared.keySet(), selected)));
         for (String suite : selected) {
             if (!declared.containsKey(suite) || hasSuiteSources(projectDir, compact, suite)) out.add(suite);
         }

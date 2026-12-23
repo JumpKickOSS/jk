@@ -153,11 +153,27 @@ class InputTreesTest {
         closed(module.resolve("pgdata"), () -> {
             assertThat(TestSuites.discover(module, true)).containsExactly("e2e", "integration");
             assertThat(resolved(module, Map.of()).suites()).containsExactly("e2e", "integration");
+            String left = "cannot read the directory " + module.resolve("pgdata") + ": permission denied";
+            assertThat(leftOut(module, true, "e2e")).containsExactly(left);
+            assertThat(leftOut(module, false, "tagged"))
+                    .as("a suite that claims tags reads every source")
+                    .containsExactly(left);
+            assertThat(leftOut(module, false, "e2e")).isEmpty();
             String refused = "cannot read the directory " + module.resolve("pgdata") + ": permission denied";
             assertThatThrownBy(() -> resolved(module, Map.of(), "pgdata")).hasMessage(refused);
             assertThatThrownBy(() -> resolved(module, Map.of("pgdata", DeclaredSuite.ofClasses(List.of("*DbTest")))))
                     .hasMessage(refused);
         });
+        assertThat(leftOut(module, true, "e2e")).isEmpty();
+        Path listed = module.resolve("pgdata/src");
+        Files.setPosixFilePermissions(listed, PosixFilePermissions.fromString("r--r--r--"));
+        try {
+            assertThatThrownBy(() -> TestSuites.discover(module, true))
+                    .as("a source whose name shows")
+                    .hasMessage("cannot read the directory " + listed + ": permission denied");
+        } finally {
+            Files.setPosixFilePermissions(listed, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
         closed(module.resolve("pgdata/src"), () -> assertThat(TestSuites.discover(module, true))
                 .containsExactly("e2e", "integration"));
         closed(module.resolve("integration"), () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
@@ -167,7 +183,7 @@ class InputTreesTest {
 
         Path within = module.resolve("e2e/src/closed");
         closed(within, () -> assertThat(TestSuites.discover(module, true)).containsExactly("integration", "pgdata"));
-        Files.writeString(module.resolve("e2e/src/BTest.java"), "class BTest {}");
+        Symlinks.create(module.resolve("e2e/src/BTest.java"), module.resolve("integration/src/ATest.java"));
         closed(within, () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
                 .hasMessage("cannot read the directory " + within + ": permission denied"));
     }
@@ -187,6 +203,18 @@ class InputTreesTest {
     private static TestSelection.Resolved resolved(Path module, Map<String, DeclaredSuite> declared, String... suites) {
         return TestSuites.resolve(
                 TestSelection.of(List.of(suites), suites.length == 0, List.of(), List.of()), module, true, declared);
+    }
+
+    private static List<String> leftOut(Path module, boolean all, String suite) {
+        return TestSuites.leftOut(
+                        TestSelection.of(List.of(), all, List.of(), List.of()),
+                        module,
+                        true,
+                        List.of(suite),
+                        Map.of("tagged", new DeclaredSuite(List.of(), List.of("slow"), List.of(), List.of())))
+                .stream()
+                .map(Throwable::getMessage)
+                .toList();
     }
 
     /** Runs {@code body} with {@code dir} closed to everyone. */

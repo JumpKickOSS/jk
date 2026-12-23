@@ -5,6 +5,8 @@ import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.TestSuites;
+import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.orchestrator.TestClassMatch;
@@ -34,6 +36,34 @@ final class CaseLaunches {
 
     private CaseLaunches() {}
 
+    /**
+     * A warning for each directory the selection would have run as a suite and that cannot be read;
+     * none for one an {@code extra-src} names, whose compile fails on it.
+     */
+    private static void leftOut(MemberActions a, TestSelection sel, List<String> suites) {
+        Members.Member m = a.m;
+        Path dir = m.dir().toAbsolutePath().normalize();
+        List<String> named = new ArrayList<>(a.b.build().extraSrc());
+        named.addAll(a.b.build().testExtraSrc());
+        for (UnreadableDirectory refused : TestSuites.leftOut(
+                sel, dir, m.simpleLayout(), suites, a.b.build().runSuites())) {
+            if (named.stream()
+                    .map(n -> dir.resolve(n).normalize())
+                    .anyMatch(p -> p.startsWith(refused.directory())
+                            || refused.directory().startsWith(p))) continue;
+            a.seams
+                    .picked()
+                    .diags
+                    .add(J.obj(
+                            "severity",
+                            "warning",
+                            "code",
+                            "java:suite-unreadable",
+                            "message",
+                            refused.getMessage() + "; tests there, if any, were left out"));
+        }
+    }
+
     /** The member's test runs, added to {@code out}. */
     static void plan(MemberActions a, List<String> suiteRoots, boolean fixtures, List<Object> out) throws IOException {
         // The launches of the member's tests under the request's selection (TestPick): its default
@@ -48,6 +78,7 @@ final class CaseLaunches {
             TestSelection.Resolved resolved = pick.suitesOf(m, sel);
             picked.missing.addAll(resolved.missing());
             picked.known.addAll(resolved.discovered());
+            leftOut(a, sel, resolved.suites());
             List<String> roots = new ArrayList<>(List.of(a.l.testRoot()));
             roots.addAll(suiteRoots);
             if (!pick.mayMatch(m, sel, roots)) launches = List.of();

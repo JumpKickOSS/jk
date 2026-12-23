@@ -140,11 +140,38 @@ func TestJavaUnreadableOutsideTheSourceTree(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "pgdata"), 0o755) })
 	chmod("pgdata", 0)
-	for _, args := range [][]string{{"test", "-A"}, {"test", "-s", "test"}, {"test", "-g"}, {"build"}} {
-		if r := e.jk(dir, args...); strings.Contains(r.stdout+r.stderr, "permission denied") {
-			t.Errorf("jk %v beside a data directory nobody named: %s", args, r)
+	// What takes every suite says that it left the directory out, from the kept plan too; what
+	// would not have read it says nothing.
+	for _, c := range []struct {
+		warns int
+		args  []string
+	}{
+		{1, []string{"test", "-A"}},
+		{1, []string{"test", "-A"}},
+		{1, []string{"-O", "jsonl", "test", "-A"}},
+		{1, []string{"test", "-g"}},
+		{0, []string{"test"}},
+		{0, []string{"test", "-s", "test"}},
+		{0, []string{"build"}},
+	} {
+		r := e.jk(dir, c.args...)
+		out := filepath.ToSlash(r.stdout + r.stderr)
+		if n := strings.Count(out, "app/pgdata: permission denied; tests there"); r.code != 0 || n != c.warns {
+			t.Errorf("jk %v beside a data directory nobody named: warned %d times, want %d: %s", c.args, n, c.warns, r)
 		}
 	}
+	// A source whose name shows makes it a suite, though the directory tells no more of it.
+	chmod("pgdata", 0o755)
+	write("pgdata/src/Shown.java", "class Shown {}\n")
+	chmod("pgdata/src", 0o444)
+	if r := e.jk(dir, "test", "-A"); r.code == 0 || !strings.Contains(filepath.ToSlash(r.stdout+r.stderr), "pgdata/src: permission denied") {
+		t.Errorf("jk test -A beside a suite whose sources show and cannot be read: %s", r)
+	}
+	chmod("pgdata/src", 0o755)
+	if err := os.RemoveAll(filepath.Join(dir, "pgdata/src")); err != nil {
+		t.Fatal(err)
+	}
+	chmod("pgdata", 0)
 	if r := e.jk(dir, "test", "-s", "pgdata"); r.code == 0 {
 		t.Errorf("jk test -s pgdata, which cannot be read: %s", r)
 	}

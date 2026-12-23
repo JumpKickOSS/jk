@@ -176,6 +176,12 @@ func TestAgentVerdict(t *testing.T) {
 				Message: "guard tests were not run: src/guard of lib"}}}
 			return r
 		}, want: []string{"\nW guard tests were not run: src/guard of lib\n"}},
+		{name: "a directory that may hold tests was left out", rec: func() *Record {
+			r := base()
+			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "lang:suite-unreadable",
+				Message: "cannot read the directory /w/pgdata: permission denied; tests there, if any, were left out"}}}
+			return r
+		}, want: []string{"\nW cannot read the directory /w/pgdata: permission denied; tests there"}},
 		{name: "a test step that ran rather than replay says why", rec: func() *Record {
 			r := base()
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "core:test-ran-again",

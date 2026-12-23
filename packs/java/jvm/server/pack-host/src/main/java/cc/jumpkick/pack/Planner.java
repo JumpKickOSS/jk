@@ -364,6 +364,12 @@ final class Planner {
                         picked.readDigests.isEmpty() ? null : new TreeMap<String, Object>(picked.readDigests),
                         "listings",
                         picked.readListings.isEmpty() ? null : new ArrayList<Object>(picked.readListings),
+                        "holders",
+                        picked.searchedForSrc.isEmpty()
+                                ? null
+                                : picked.searchedForSrc.stream()
+                                        .<Object>map(dir -> J.obj("dir", dir, "entry", "src"))
+                                        .toList(),
                         "trees",
                         picked.readTrees.isEmpty() ? null : new ArrayList<Object>(picked.readTrees),
                         "dirs",
@@ -585,6 +591,9 @@ final class Planner {
         final Map<String, String> readDigests = new TreeMap<>();
 
         final Set<String> readListings = new TreeSet<>();
+
+        /** Directories searched for their own directories that hold a {@code src} (PlanReads.holders). */
+        final Set<String> searchedForSrc = new TreeSet<>();
 
         /** The members {@code jk image} builds an image of ({@link Images#choose}). */
         final Set<String> images = new TreeSet<>();

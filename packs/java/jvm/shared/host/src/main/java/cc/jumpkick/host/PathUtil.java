@@ -409,8 +409,10 @@ public final class PathUtil {
     }
 
     /**
-     * Whether what can be read of {@code root} holds a regular file {@code pred} takes: a directory
-     * that refuses is passed over. For a tree whose refusal is already known.
+     * Whether what can be seen of {@code root} holds a file {@code pred} takes, a link to one
+     * included as in {@link #forEachRegularFile}: a directory that refuses is passed over, and a name
+     * whose kind its directory will not tell is taken for a file's. For a tree whose refusal is
+     * already known.
      */
     public static boolean anyReadableFile(Path root, Predicate<Path> pred) {
         WALKS.incrementAndGet();
@@ -419,13 +421,20 @@ public final class PathUtil {
             Files.walkFileTree(root, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                    hit[0] = attrs.isRegularFile() && pred.test(file);
-                    return hit[0] ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                    return found(pred.test(file)
+                            && (attrs.isRegularFile() || attrs.isSymbolicLink() && Files.isRegularFile(file)));
                 }
 
                 @Override
                 public FileVisitResult visitFileFailed(Path file, IOException refused) {
-                    return FileVisitResult.CONTINUE;
+                    return found(refused instanceof AccessDeniedException
+                            && !Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)
+                            && pred.test(file));
+                }
+
+                private FileVisitResult found(boolean one) {
+                    hit[0] = one;
+                    return one ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
                 }
 
                 @Override
