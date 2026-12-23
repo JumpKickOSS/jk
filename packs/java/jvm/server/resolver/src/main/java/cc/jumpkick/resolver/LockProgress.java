@@ -85,6 +85,10 @@ final class LockProgress {
         observer.onPackage(module, version);
     }
 
+    void warning(String line) {
+        observer.onWarning(line);
+    }
+
     /** Human-facing module id: {@code group:artifact} for Maven package keys. */
     static String displayModule(String moduleOrKey) {
         if (moduleOrKey == null) return "";

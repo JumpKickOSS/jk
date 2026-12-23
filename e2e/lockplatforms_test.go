@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -150,13 +151,21 @@ public final class Main {
 
 // Offline, a manifest that changed is locked again by the build with the other platforms' rows as they
 // were: those were pinned from the digests the repository publishes, so their jars are not on this
-// machine, and the lock being replaced holds the digests.
+// machine, and the lock being replaced holds the digests. A platform no repository publishes, which
+// that lock has no row for, is left out again with one warning, and a build on it fails, naming it.
 func TestJavaOfflineKeepsOtherPlatformsRows(t *testing.T) {
 	e := javaEnv(t)
 	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
 	nativeModule(t, repo)
+	missing := "windows-arm64"
+	if hostPlatform() == missing {
+		missing = "darwin-amd64"
+	}
+	if err := os.Remove(filepath.Join(repo, "org/demo/tcnative/1.0", "tcnative-1.0-"+platformClassifiers[missing]+".jar")); err != nil {
+		t.Fatal(err)
+	}
 	if err := filepath.WalkDir(repo, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			writeAll(t, p+".sha256", sha256File(t, p))
@@ -204,10 +213,10 @@ tcnative = "org.demo:tcnative:1.0"
 	rows := map[string]string{}
 	for platform, c := range platformClassifiers {
 		rows[c] = lockRow(online, "[[pack.java.artifact]]", `name = "org.demo:tcnative:jar:`+c+`"`)
-		if rows[c] == "" {
+		if (rows[c] == "") != (platform == missing) {
 			t.Fatalf("no row of %s:\n%s", c, online)
 		}
-		if platform != hostPlatform() && slices.ContainsFunc(asked, func(p string) bool { return strings.HasSuffix(p, "-"+c+".jar") }) {
+		if platform != hostPlatform() && platform != missing && slices.ContainsFunc(asked, func(p string) bool { return strings.HasSuffix(p, "-"+c+".jar") }) {
 			t.Fatalf("the %s jar was downloaded: the test would prove nothing", c)
 		}
 	}
@@ -216,8 +225,12 @@ tcnative = "org.demo:tcnative:1.0"
 
 	// A changed manifest: the lock's inputs moved.
 	writeAll(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "\nversion = 25", "\nversion = 24", 1))
-	if r := e.jk(dir, "build", "--offline"); r.code != 0 {
+	r := e.jk(dir, "build", "--offline")
+	if r.code != 0 {
 		t.Fatalf("jk build offline over a changed manifest: %s", r)
+	}
+	if n := strings.Count(r.stdout+r.stderr, "holds no row of org.demo:tcnative 1.0 for "+missing+":"); n != 1 {
+		t.Errorf("the platform left out was said %d times, want once: %s", n, r)
 	}
 	offline := read(t, lockFile)
 	if offline == online {
@@ -227,6 +240,22 @@ tcnative = "org.demo:tcnative:1.0"
 		if got := lockRow(offline, "[[pack.java.artifact]]", `name = "org.demo:tcnative:jar:`+c+`"`); platform != hostPlatform() && got != rows[c] {
 			t.Errorf("the %s row changed:\n%s\nwas:\n%s", c, got, rows[c])
 		}
+	}
+
+	e.stopDaemon()
+	e.vars = append(e.vars, "JK_PACK_JAVA_PLATFORM="+missing)
+	r = e.jk(dir, "build", "--offline")
+	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "it holds no "+missing+" artifact of org.demo:tcnative") {
+		t.Errorf("a build on %s, which the lock leaves out: want a refusal naming the artifact, got %s", missing, r)
+	}
+	// Nor does the build there that locks again run without the jar.
+	writeAll(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "\nversion = 25", "\nversion = 23", 1))
+	r = e.jk(dir, "build", "--offline")
+	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "org.demo:tcnative:1.0:"+platformClassifiers[missing]+" is needed and this run is offline") {
+		t.Errorf("a build on %s that locks again offline: want a failure naming the jar, got %s", missing, r)
+	}
+	if got := read(t, lockFile); got != offline {
+		t.Errorf("the failed build wrote the lock:\n%s", got)
 	}
 }
 

@@ -41,6 +41,9 @@ public interface ResolveObserver {
      */
     default void onNote(String line) {}
 
+    /** What the person should know of the lock and act on, rendered as a sentence; once per distinct line. */
+    default void onWarning(String line) {}
+
     /** No-op observer — used when no progress tracking is needed. */
     ResolveObserver NOOP = new ResolveObserver() {
         @Override

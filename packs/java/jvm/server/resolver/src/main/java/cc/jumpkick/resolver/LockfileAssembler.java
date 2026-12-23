@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
@@ -18,6 +19,7 @@ import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.RepoArtifactResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.SpdxLicenses;
+import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -31,6 +33,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -60,6 +64,9 @@ final class LockfileAssembler {
 
     /** Rows of another platform that no repository publishes an artifact for, left out of the lock. */
     private final Set<String> unpublished = ConcurrentHashMap.newKeySet();
+
+    /** {@code <group>:<artifact> <version>} to the platforms left without a row, as nobody could be asked. */
+    private final Map<String, Set<String>> notAsked = new ConcurrentSkipListMap<>();
 
     /** The replaced lock's rows that pin a file, by {@code <package key>@<version>}. */
     private Map<String, Lockfile.Artifact> held = Map.of();
@@ -117,10 +124,30 @@ final class LockfileAssembler {
     private Lockfile.@Nullable Artifact heldRow(Resolution.ResolvedModule mod, Coordinate coord, RepoGroup group) {
         Lockfile.Artifact row = held.get(mod.module() + "@" + mod.version());
         if (row == null) return null;
+        // A redeploy moves a snapshot's bytes under its version: online its digest is read again.
+        if (Versions.isNonUniqueSnapshot(mod.version())
+                && !SessionContext.current().config().offlineOr(false)) return null;
         for (MavenRepo repo : group.repositoriesFor(coord)) {
             if (sourceOf(group, repo).equals(row.source())) return row;
         }
         return null;
+    }
+
+    /**
+     * Whether the replaced lock covers this package at this version for other platforms and holds
+     * nothing for {@code platforms}: no repository published theirs when it was made, or it was not
+     * made for them.
+     */
+    private boolean heldForOthersOnly(Resolution.ResolvedModule mod, Coordinate coord, List<String> platforms) {
+        boolean others = false;
+        for (Lockfile.Artifact row : held.values()) {
+            if (row.platforms().isEmpty() || !row.version().equals(mod.version())) continue;
+            PackageId id = PackageId.parse(row.name());
+            if (!id.ga().equals(coord.group() + ":" + coord.artifact())) continue;
+            if (row.platforms().stream().anyMatch(platforms::contains)) return false;
+            others = true;
+        }
+        return others;
     }
 
     /** Rows in declaration order: Maven rows first, then the file dependencies. */
@@ -181,6 +208,9 @@ final class LockfileAssembler {
             List<String> addedBy = addedByKey.get(row.name());
             packages.add(addedBy == null ? row : row.withAddedBy(addedBy));
         }
+        notAsked.forEach((what, platforms) -> progress.warning("jk-lock.toml holds no row of " + what + " for "
+                + String.join(", ", platforms)
+                + ": the lock before this one held none, and this run is offline" + LockOrchestrator.ASKS_AGAIN));
         Map<String, List<String>> platformsByName = new HashMap<>();
         for (Lockfile.Artifact row : packages) {
             if (!row.platforms().isEmpty()) platformsByName.put(row.name(), row.platforms());
@@ -416,9 +446,10 @@ final class LockfileAssembler {
      * The row of a package only {@code platforms} take. This host's build takes it: its artifact is
      * downloaded, as every row's is. Another platform's: the digest the replaced lock holds ({@link
      * #held}), else the one its repository publishes beside it ({@code .sha256}) when there is one,
-     * else the artifact is downloaded to digest it. One no
-     * repository publishes is noted and left out ({@link #unpublished}): that platform's build lacks
-     * it, and says so.
+     * else the artifact is downloaded to digest it. One no repository publishes is noted and left out
+     * ({@link #unpublished}): that platform's build lacks it, and says so. So is one that cannot be
+     * asked for offline when the replaced lock left it out too ({@link #heldForOthersOnly}), with a
+     * warning; any other, and this host's own, fails, naming it.
      */
     private Lockfile.Artifact platformRow(
             Resolution.ResolvedModule mod,
@@ -442,7 +473,20 @@ final class LockfileAssembler {
             source = sourceOf(group, published.get().repo());
             checksum = "sha256:" + published.get().sha256();
         } else {
-            RepoGroup.RepoFetched hit = group.tryFetchArtifact(coord, abort).orElse(null);
+            RepoGroup.RepoFetched hit;
+            try {
+                hit = group.tryFetchArtifact(coord, abort).orElse(null);
+            } catch (IOException e) {
+                // This host's own is never left out so: the build that follows would run without it.
+                boolean unasked = e.getCause() instanceof MavenRepo.NotAskedException;
+                if (ours || !unasked || !heldForOthersOnly(mod, coord, platforms)) throw e;
+                unpublished.add(mod.module());
+                notAsked.computeIfAbsent(
+                                coord.group() + ":" + coord.artifact() + " " + mod.version(),
+                                k -> new ConcurrentSkipListSet<>())
+                        .addAll(platforms);
+                return new Lockfile.Artifact(mod.module(), mod.version(), "", null, null, List.of());
+            }
             if (hit == null) {
                 unpublished.add(mod.module());
                 Log.info("no repository publishes " + coord + " (for " + String.join(", ", platforms)

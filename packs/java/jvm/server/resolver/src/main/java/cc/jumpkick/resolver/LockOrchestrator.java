@@ -42,6 +42,12 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LockOrchestrator {
 
+    /**
+     * What the warning of a platform left without a row offline ends with. It is about the package,
+     * not the member whose solve says it.
+     */
+    public static final String ASKS_AGAIN = "; an online `jk lock` asks for them again";
+
     private final RepoGroup repos;
     private final @Nullable Resolver resolverOverride;
 

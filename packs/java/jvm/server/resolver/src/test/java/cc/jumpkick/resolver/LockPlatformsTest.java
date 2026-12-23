@@ -148,6 +148,106 @@ class LockPlatformsTest {
         }
     }
 
+    /**
+     * Offline, a platform the replaced lock left out while it covers others is left out again, and
+     * said; at a version that lock does not hold, nothing is known of any platform and the lock fails.
+     */
+    @Test
+    void offline_a_platform_the_lock_held_no_row_for_is_left_out_again(@TempDir Path dir) throws Exception {
+        String missing = host.equals("windows-arm64") ? "darwin-amd64" : "windows-arm64";
+        String v = MavenStub.freshVersion();
+        MavenStub stub = tcnative(v, "${os.detected.classifier}");
+        DETECTED.forEach((platform, c) -> {
+            if (platform.equals(missing)) return;
+            stub.bytes(jarPath(v, c), jar(c)).text(jarPath(v, c) + ".sha256", sha256(jar(c)));
+        });
+        Lockfile online = lock(dir, v, Platform.ALL);
+        JkBuild project = project("org.demo:tcnative", "=" + v);
+        List<String> warnings = new ArrayList<>();
+        ResolveObserver warned = new ResolveObserver() {
+            @Override
+            public void onTotal(int total) {}
+
+            @Override
+            public void onPackage(String module, String version) {}
+
+            @Override
+            public void onWarning(String line) {
+                warnings.add(line);
+            }
+        };
+
+        clean();
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        try {
+            Lockfile offline = orchestrator(dir, Platform.ALL)
+                    .withHeldRows(online)
+                    .lockConservative(project, online, List.of(), true, warned);
+            assertThat(offline.artifacts()).isEqualTo(online.artifacts());
+            assertThat(warnings)
+                    .singleElement()
+                    .asString()
+                    .contains("no row of org.demo:tcnative " + v + " for " + missing + ":", "online `jk lock`");
+
+            clean();
+            Lockfile another = new Lockfile(online.artifacts().stream()
+                    .map(r -> r.platforms().isEmpty() ? r : atVersion(r, "0.1"))
+                    .toList());
+            assertThatThrownBy(() -> orchestrator(dir, Platform.ALL)
+                            .withHeldRows(another)
+                            .lockConservative(project, online, List.of(), true, warned))
+                    .hasMessageContaining("org.demo:tcnative:" + v)
+                    .hasMessageContaining("offline");
+        } finally {
+            SessionContext.reset();
+        }
+    }
+
+    private static Lockfile.Artifact atVersion(Lockfile.Artifact r, String version) {
+        return new Lockfile.Artifact(
+                        r.name(),
+                        version,
+                        r.source(),
+                        r.checksum(),
+                        r.path(),
+                        r.scopes(),
+                        r.deps(),
+                        r.pinnedBy(),
+                        r.excludedBy())
+                .withPlatforms(r.platforms());
+    }
+
+    /** A redeployed snapshot has other bytes at its version: its digest is read again, except offline. */
+    @Test
+    void another_platforms_snapshot_row_follows_a_redeploy_online(@TempDir Path dir) throws Exception {
+        String v = MavenStub.freshVersion() + "-SNAPSHOT";
+        MavenStub stub = tcnative(v, "${os.detected.classifier}");
+        DETECTED.values()
+                .forEach(c -> stub.bytes(jarPath(v, c), jar(c)).text(jarPath(v, c) + ".sha256", sha256(jar(c))));
+        Lockfile first = lock(dir, v, Platform.ALL);
+        JkBuild project = project("org.demo:tcnative", "=" + v);
+        String other = host.equals("darwin-arm64") ? "linux-amd64" : "darwin-arm64";
+        String c = Objects.requireNonNull(DETECTED.get(other));
+        stub.text(jarPath(v, c) + ".sha256", sha256(jar("redeployed")));
+
+        clean();
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        try {
+            Lockfile offline = orchestrator(dir, Platform.ALL)
+                    .withHeldRows(first)
+                    .lockConservative(project, first, List.of(), true, NOOP);
+            assertThat(row(offline, "org.demo:tcnative:jar:" + c).checksum()).isEqualTo("sha256:" + sha256(jar(c)));
+        } finally {
+            SessionContext.reset();
+        }
+        clean();
+        Lockfile online = orchestrator(dir, Platform.ALL)
+                .withHeldRows(first)
+                .lockConservative(project, first, List.of(), true, NOOP);
+        assertThat(row(online, "org.demo:tcnative:jar:" + c).checksum())
+                .isEqualTo("sha256:" + sha256(jar("redeployed")));
+    }
+
     @Test
     void a_manifest_that_narrows_the_platforms_locks_theirs_alone(@TempDir Path dir) throws Exception {
         String v = MavenStub.freshVersion();

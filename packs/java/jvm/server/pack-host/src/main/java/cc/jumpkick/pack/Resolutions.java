@@ -267,6 +267,7 @@ final class Resolutions {
             EarlyResolutions.@Nullable Keep keep)
             throws Exception {
         long[] done = {0};
+        Set<String> said = new HashSet<>();
         // The compilers whose versions are known before a solve start now (CompilerWarm), not at
         // their members' turns: never for a frozen or offline resolve, which pin nothing new.
         boolean warmable = !"frozen".equals(mode) && !offline;
@@ -313,7 +314,11 @@ final class Resolutions {
                     diags.add(J.obj("severity", "error", "message", "member " + id + " was not read"));
                     return;
                 }
-                diags.addAll(turn.warnings());
+                for (Map<String, Object> w : turn.warnings()) {
+                    String line = J.str(w, "message");
+                    // Said once, by the first member that takes the package.
+                    if (line == null || !line.endsWith(LockOrchestrator.ASKS_AGAIN) || said.add(line)) diags.add(w);
+                }
                 Resolved r = turn.resolved();
                 if (r == null) {
                     if (turn.diagnostic() != null) diags.add(turn.diagnostic());
@@ -341,6 +346,22 @@ final class Resolutions {
                 diags,
                 "reads",
                 reads(ids));
+    }
+
+    /** An observer that hands a solve's warnings to {@code warn}. */
+    private static ResolveObserver warning(Consumer<String> warn) {
+        return new ResolveObserver() {
+            @Override
+            public void onTotal(int total) {}
+
+            @Override
+            public void onPackage(String module, String version) {}
+
+            @Override
+            public void onWarning(String line) {
+                warn.accept(line);
+            }
+        };
     }
 
     /**
@@ -533,8 +554,7 @@ final class Resolutions {
                     prior = prior.withArtifacts(kept);
                 }
                 if (!anew) lo.withHeldRows(prior);
-                lock = lo.lockConservative(
-                        Variants.unionDependencies(eff), prior, List.of(), true, ResolveObserver.NOOP);
+                lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning(warn));
             } else if (locked != null && "update".equals(mode)) {
                 // jk update moves forward: the lock it replaces is a floor, never a preference, and
                 // the repositories' version lists are asked afresh, as jk update's were.

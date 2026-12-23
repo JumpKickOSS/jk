@@ -364,7 +364,9 @@ file that could not be asked for (offline and not on this machine, a transport f
 `aar` packaging, a relocation). A miss in one of this machine's installs (`~/.m2`) is no such
 answer: Maven leaves the POM of a version it mediated away there, without its jar. Another platform's
 row, whose jar is normally not here, keeps the digest and source of the lock being replaced
-(`LockfileAssembler.held`), unless that member's rows were not the ones jk wrote.
+(`LockfileAssembler.held`), unless that member's rows were not the ones jk wrote, or it is a snapshot
+and the solve is online. Offline, a platform that lock has no row for, while it has other platforms'
+of the package at the version, is left out again with a warning; this host's own fails the lock.
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape
