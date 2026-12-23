@@ -73,13 +73,14 @@ func combinedWithin(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
 }
 
 // installer is install.sh of version v over the test home, from the fixture site. Run to the end
-// (not killed) it gets commandLimit, then is killed with what it said.
+// (not killed) it gets commandLimit, then is killed with what it said. Its downloads go under the
+// test's directory: a killed one leaves them there.
 func installer(t *testing.T, h *updateHome, dir, v string) *exec.Cmd {
 	t.Helper()
 	root, _ := repoRoot()
 	ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 	t.Cleanup(cancel)
-	cmd := h.e.command(ctx, dir, append(slices.Clone(h.installVars), "JK_VERSION="+v), "sh", filepath.Join(root, "install.sh"))
+	cmd := h.e.command(ctx, dir, append(slices.Clone(h.installVars), "JK_VERSION="+v, "TMPDIR="+t.TempDir()), "sh", filepath.Join(root, "install.sh"))
 	cmd.WaitDelay = 5 * time.Second
 	return cmd
 }
