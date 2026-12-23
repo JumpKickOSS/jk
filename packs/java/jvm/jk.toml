@@ -12,8 +12,8 @@ enforce = true
 
 # jk's own suites keep to the allow-list and the names each module declares: they must not reach the
 # developer's real shell (tokens, JK_* overrides of the real home), and the hermeticity guards
-# (TestEnvRules, HermeticReads, the sandboxed homes) assume it. Written false, inherit is that strict
-# switch; set here, it holds for every member.
+# (TestEnvForwardedTest, HermeticReads, the sandboxed homes) assume it. Written false, inherit is
+# that strict switch; set here, it holds for every member.
 [env]
 inherit = false
 
@@ -106,7 +106,8 @@ members = [
 #                          CI run it (scripts/ci/java-pack-tests.sh).
 #   jk test -g             test + integration + e2e + tree (guard-suites), then the guards.
 #   jk test -s docs        tests that scan the doc tree.
-#   jk test -s tree        tests that scan every module's sources.
+#   jk test -s tree        tests that scan every module's sources, the house rules that need code
+#                          among them. scripts/ci/java-pack-tests.sh runs it after the fast tier.
 #   jk test -s slow        framework and language e2e.
 #   jk test -s network     talks to a real remote.
 #   jk test -s release     a real browser, or an end-to-end too slow for the fast tier.

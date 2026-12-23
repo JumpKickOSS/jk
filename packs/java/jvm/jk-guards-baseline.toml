@@ -223,9 +223,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 population = { files = 1638 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
-[cheapest-rejection-first]
-population = { examined = 2086 }
-
 [child-env-owner]
 [child-env-owner.populations]
 "server/toolchain" = { classes = 250, sites = 19097 }
@@ -294,9 +291,6 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
-
-[config-error-through-broad-catch]
-population = { examined = 98 }
 
 [engine-log-owner]
 [engine-log-owner.populations]
@@ -384,22 +378,13 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 population = { files = 1586 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
-[hand-built-java-binary]
-population = { examined = 2085 }
-
 [install-tests-redirect-m2]
 population = { files = 1364 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
-[jk-version-parity]
-population = { examined = 1 }
-
 [json-concat]
 population = { files = 1586 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
-
-[junit-pin-parity]
-population = { examined = 49 }
 
 [local-repo-owner]
 population = { files = 1590 }
@@ -675,9 +660,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
-[one-json-codec]
-population = { examined = 2084 }
-
 [one-json-splicer]
 population = { files = 1586 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
@@ -722,12 +704,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
-[pipe-reader-platform-thread]
-population = { examined = 2086 }
-
-[plugin-family]
-population = { examined = 28 }
-
 [plugin-fork-owner]
 [plugin-fork-owner.populations]
 "plugins/formatter" = { classes = 27, sites = 1571 }
@@ -741,9 +717,6 @@ population = { examined = 28 }
 "plugins/spring-boot" = { classes = 10, sites = 751 }
 "plugins/test-runner" = { classes = 54, sites = 3397 }
 "shared/plugin-sdk" = { classes = 71, sites = 2850 }
-
-[process-output-owner]
-population = { examined = 4164 }
 
 [properties-render-owner]
 [properties-render-owner.populations]
@@ -846,31 +819,9 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 population = { files = 1375 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
-[sdk-version-is-the-release]
-population = { examined = 2 }
-
 [single-home-root]
 population = { files = 3165 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
-
-[single-truth-set]
-population = { examined = 2086 }
-[[single-truth-set.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java"
-value  = 2
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-[[single-truth-set.entries]]
-unit   = "server/io/src/main/java/cc/jumpkick/repo/PomParser.java"
-value  = 1
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-[[single-truth-set.entries]]
-unit   = "server/resolver/src/main/java/cc/jumpkick/resolver/VersionSelectors.java"
-value  = 1
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-[[single-truth-set.entries]]
-unit   = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java"
-value  = 2
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
 
 [swallowed-broad-catch]
 population = { files = 1586 }
@@ -887,9 +838,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 [task-names]
 population = { constants = 84, files = 1604, literals = 36640 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
-
-[test-env-forwarded]
-population = { examined = 47 }
 
 [test-paths-from-checkout-root]
 population = { files = 1416 }
@@ -930,9 +878,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 [tree-copy-owner]
 population = { files = 1569 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
-
-[wire-key-closure]
-population = { examined = 2082 }
 
 [wire-prefix-pairs]
 population = { files = 1611 }

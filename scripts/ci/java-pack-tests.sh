@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The Java pack's own JUnit suite: every module of the Java tree in packs/java/jvm, built and tested
-# by the released jk that packs/java/build-jk.sha256 pins, in the private build home that
-# packs/java/build-home.sh makes (the one assemble.sh builds with). Exits non-zero when a test
-# fails or the build does, after listing every failing test, not only the first few.
+# The Java pack's own JUnit suites, the default one and `tree` (the house rules that need code):
+# every module of the Java tree in packs/java/jvm, built and tested by the released jk that
+# packs/java/build-jk.sha256 pins, in the private build home that packs/java/build-home.sh makes
+# (the one assemble.sh builds with). Exits non-zero when a test fails or the build does, after
+# listing every failing test, not only the first few.
 #
 #   scripts/ci/java-pack-tests.sh [extra jk test flags, e.g. -m server/engine -S SomeTest]
 #
@@ -62,19 +63,32 @@ drop_quarantine() {
 }
 drop_quarantine "an earlier run left classes in quarantine"
 
+# The suites a whole run runs: the default one, and `tree`, the tests that scan every module's
+# sources. A run told which tests to run runs only those.
+suites=(default tree)
+for a in "$@"; do [ "$a" = --rerun ] || suites=(default); done
+
 uptime 2>/dev/null || true
-start=$(date +%s)
+: >"$log"
+: >"$results"
 rc=0
-# shellcheck disable=SC2086 # one VAR=value per word is wanted
-(cd "$root/packs/java/jvm" && env $benv "$jk" test -x -u "$@") >"$log" 2>&1 || rc=$?
-echo "java-pack-tests: $(($(date +%s) - start)) s wall, jk test rc=$rc"
+for suite in "${suites[@]}"; do
+  start=$(date +%s)
+  code=0
+  named=()
+  [ "$suite" = default ] || named=(-s "$suite")
+  # shellcheck disable=SC2086 # one VAR=value per word is wanted
+  (cd "$root/packs/java/jvm" && env $benv "$jk" test -x -u ${named[@]+"${named[@]}"} "$@") >>"$log" 2>&1 || code=$?
+  echo "java-pack-tests: $suite suite: $(($(date +%s) - start)) s wall, jk test rc=$code"
+  [ "$code" -eq 0 ] || rc=$code
+  # Every failure: jk's record of this run, read with the same environment (the record is keyed by
+  # it), the failing tests counted per class.
+  # shellcheck disable=SC2086
+  (cd "$root/packs/java/jvm" && env $benv "$jk" results -A -u) >>"$results" 2>&1 || true
+done
 uptime 2>/dev/null || true
 grep -E '^(OK|FAIL) ' "$log" || tail -n 15 "$log"
 drop_quarantine "the pinned jk quarantined flaky classes (each failed, then passed on a re-run, as often as [test] quarantine allows)"
-# Every failure: jk's record of this run, read with the same environment (the record is keyed by
-# it), the failing tests counted per class.
-# shellcheck disable=SC2086
-(cd "$root/packs/java/jvm" && env $benv "$jk" results -A -u) >"$results" 2>&1 || true
 failed=$(grep -c '^T ' "$results" || true)
 if [ "$failed" -gt 0 ]; then
   echo "java-pack-tests: $failed failing tests (every one in $results)"

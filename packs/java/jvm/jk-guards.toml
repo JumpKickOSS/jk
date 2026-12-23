@@ -1835,3 +1835,128 @@ reason = "one watchdog thread for every protocol stream; it only closes an idle 
 in     = "cc.jumpkick.run.BuildPlan"
 reason = "the progress interpolation timer eases step bars forward and reads no request"
 
+
+# <javaHome>/bin/java written by hand drops the .exe Windows needs, and the fork is dead there.
+[guards.hand-built-java-binary]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments"
+patterns = [
+  'resolve\("bin/javac?(?:\.exe)?"\)',
+  'resolve\("bin"\)\.resolve\("javac?(?:\.exe)?"\)',
+  ',"bin","javac?(?:\.exe)?"',
+  '"(java|javac)\.exe":"\1"',
+  '"(java|javac)":"\1\.exe"',
+]
+hit      = 'Path java = javaHome.resolve("bin").resolve("java");'
+miss     = 'Path java = JdkFingerprint.java(javaHome);'
+instead  = "JdkFingerprint.java(javaHome), .javac(javaHome), or .tool(javaHome, name)"
+why      = "a hand-built <javaHome>/bin/java drops the Windows .exe and the fork is dead there"
+
+# A child's output is captured in one place. Reading a pipe to its end returns only when every holder
+# of the pipe closes it, so the timeout waited on afterwards never starts.
+[guards.process-output-owner]
+kind     = "text"
+files    = [
+  "**/src/main/java/**/*.java", "**/src/test/java/**/*.java",
+  "**/src/fixtures/java/**/*.java", "**/src/e2e/java/**/*.java",
+]
+blank    = "comments+strings"
+patterns = [
+  '\.(?:getInputStream|getErrorStream)\(\)\.(?:readAllBytes|readNBytes)\(',
+  '\b(\w+)=[\w.]*\.(?:getInputStream|getErrorStream)\(\)[\s\S]*?\b\1\.(?:readAllBytes|readNBytes)\(',
+]
+hit      = 'try (InputStream in = p.getInputStream()) { out = new String(in.readAllBytes(), UTF_8); }'
+miss     = 'try (InputStream in = Files.newInputStream(log)) { out = in.readAllBytes(); }'
+instead  = "cc.jumpkick.host.Processes.capture(command, timeout), or outputIfOk for a probe: it drains on platform threads and kills the tree at the deadline"
+why      = "a child that keeps its pipe open hangs a caller that reads to the end before it waits with a timeout"
+
+[[guards.process-output-owner.allow]]
+in     = "plugins/asyncapi/src/main/java/cc/jumpkick/asyncapi/Protoc.java"
+reason = "runs inside a generator step's forked JVM, which carries nothing of jk's; protoc's merged output is read to its end and waited for without a deadline"
+
+# jk reads a boolean in one way, EnvValues.parseBool: 1/true/yes/on against 0/false/no/off, trimmed,
+# whatever the case. A comparison with one of the words is a second truth set. A reader of someone
+# else's format is an allow entry that says whose.
+[guards.single-truth-set]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments"
+patterns = [
+  '"(?:true|1|yes|on|false|0|no|off)"\.equals(?:IgnoreCase)?\(',
+  '\.equals(?:IgnoreCase)?\("(?:true|1|yes|on|false|0|no|off)"\)',
+]
+hit      = 'return "true".equals(raw) || raw.equalsIgnoreCase("yes");'
+miss     = 'return EnvValues.parseBool(raw);'
+instead  = "cc.jumpkick.config.EnvValues.parseBool(raw), or .bool(env, name) for a JK_* variable"
+why      = "two truth sets read one value two ways"
+
+[[guards.single-truth-set.allow]]
+in     = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java"
+reason = "Giter8's own truth set: a template's `truthy` conditional is y, yes or true"
+
+[[guards.single-truth-set.allow]]
+in     = "server/io/src/main/java/cc/jumpkick/repo/PomParser.java"
+reason = "a POM's <optional>, which Maven reads as true or anything else"
+
+[[guards.single-truth-set.allow]]
+in     = "server/resolver/src/main/java/cc/jumpkick/resolver/VersionSelectors.java"
+reason = "a version's leading \"0\" component, not a boolean"
+
+[[guards.single-truth-set.allow]]
+in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java"
+reason = "the JDK catalog's own flags, written true or false by its publisher"
+
+# jk escapes and parses JSON in Jsonl and MiniJson. A second codec shows by its alphabet: a writer
+# holds the \u%04x fallback, a case for the quote and an object literal; a reader has cases for the
+# escapes / n t and u.
+[guards.one-json-codec]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments"
+patterns = [
+  '''\A(?=[\s\S]*u%04[xX]")(?=[\s\S]*\bcase(?:'(?:\\.|[^\\'])',)*'\\?"')(?=[\s\S]*\\"[A-Za-z_][\w.-]*\\":)[\s\S]''',
+  '''\A(?=[\s\S]*\bcase(?:'(?:\\.|[^\\'])',)*'/')(?=[\s\S]*\bcase(?:'(?:\\.|[^\\'])',)*'n')(?=[\s\S]*\bcase(?:'(?:\\.|[^\\'])',)*'t')(?=[\s\S]*\bcase(?:'(?:\\.|[^\\'])',)*'u')[\s\S]''',
+]
+owner    = [
+  "shared/host/src/main/java/cc/jumpkick/jsonl/Jsonl.java",
+  "shared/host/src/main/java/cc/jumpkick/jsonl/MiniJson.java",
+]
+hit      = "switch (c) { case '\"', '\\\\', '/' -> sb.append(c); case 'n' -> nl(); case 't' -> tab(); case 'u' -> hex(); }"
+miss     = "switch (c) { case 'n' -> nl(); case 't' -> tab(); }"
+instead  = "Jsonl.quote for one string, MiniJson.write or writePretty for a document, MiniJson.parse to read"
+why      = "a second JSON codec agrees today and disagrees after one bug fix"
+
+# A stat costs a system call; a test on the name is free. The name goes first.
+[guards.cheapest-rejection-first]
+kind     = "text"
+files    = ["**/src/main/java/**/*.java"]
+blank    = "comments"
+pattern  = '\.filter\(Files::isRegularFile\)\.filter\((?:(?!Files\.|\.(?:filter|map|sorted|toList|forEach|collect)\()[^;])*?(?:getFileName|endsWith\(|startsWith\(|\.equals\()'
+hit      = 'walk.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".java")).toList();'
+miss     = 'walk.filter(p -> p.toString().endsWith(".java")).filter(Files::isRegularFile).toList();'
+instead  = "put the name test ahead of Files::isRegularFile"
+why      = "a stat before a name test spends a system call on every entry the name test was going to reject"
+
+# The build stamps JkVersion.VERSION from the root jk.toml.
+[guards.jk-version-parity]
+kind     = "text"
+files    = ["shared/jk-api/src/main/java/cc/jumpkick/model/JkVersion.java"]
+blank    = "comments"
+pattern  = 'String VERSION="'
+hit      = 'public static final String VERSION = "0.75.0";'
+miss     = 'public static final String VERSION = read();'
+instead  = "drop the literal: a bump of the root jk.toml version is the whole edit"
+why      = "a typed version drifts from the one the jars are named by"
+
+# A plugin pins jk-plugin-sdk at the jk release it targets, so the SDK and the jk-host it depends on
+# publish under the workspace's version. A `version` above the first table is a module's own.
+[guards.sdk-version-is-the-release]
+kind     = "text"
+files    = ["shared/host/jk.toml", "shared/plugin-sdk/jk.toml"]
+blank    = "none"
+pattern  = '\A(?:(?!\[)[^\n]*\n)*?version\s*='
+hit      = 'version = "1.2.3"'
+miss     = 'name = "jk-host"'
+instead  = "drop the `version` key and inherit the root jk.toml version"
+why      = "an SDK with its own version drifts from the release the moment the release moves"
