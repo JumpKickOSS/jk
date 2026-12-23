@@ -10,7 +10,7 @@
 #   JK_PACK_BUILD_HOME  the build home (default $RUNNER_TEMP/jk-pack-build, else
 #                       /var/tmp/jk-pack-build); never the owner's ~/.jk
 #   JK_PACK_TEST_LOG    jk's output (default <home>/java-pack-tests.log); every failure goes to
-#                       the same name ending .results
+#                       the same name ending .results, whole messages to the one ending .failures
 #
 # No installed jk is used: ~/.jk/bin is taken out of PATH, and every variable jk, the JVM, Gradle
 # and Maven read for a home points into the build home. The build home's daemon is stopped before
@@ -35,6 +35,7 @@ esac
 jk="$jkhome/bin/jk"
 log="${JK_PACK_TEST_LOG:-$home/java-pack-tests.log}"
 results="${log%.log}.results"
+failures="${log%.log}.failures"
 packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true
 trap 'packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true' EXIT
 
@@ -42,6 +43,20 @@ trap 'packs/java/build-home.sh "$home" --stop >/dev/null 2>&1 || true' EXIT
 # "T <class>.<method>(<parameters>)", or "T <class>" for a failure of the class itself.
 classes() {
   sed -n -e 's/^T \(.*\)\.[^.(]*(.*$/\1/p' -e t -e 's/^T //p' "$results"
+}
+
+# keep_failures: adds to $failures the whole messages and causes of the failures of the suite that
+# just ran, without the frames (a @TempDir cleanup names the path it could not delete there), from
+# the results the build keeps per member (target/<member>/test-results/results.jsonl) written since
+# $failures.start. The next suite writes to the same files, so each suite's are read before it.
+keep_failures() {
+  find "$root/packs/java/jvm/target" -path '*/test-results/results.jsonl' -newer "$failures.start" -exec cat {} + 2>/dev/null | jq -r '
+    select(.type == "test-case" or .type == "test-container") | .result
+    | select(.message != null and .outcome != "passed" and .outcome != "skipped")
+    | "  " + ((.test.container // .container) | join(".")) + (if .test then "." + .test.case else "" end),
+      ((.message, .stack // "") | split("\n")
+       | map(select(test("^\\s*(at |\\.\\.\\. [0-9]+ more|$)") | not)) | .[:12][] | "      " + .)
+  ' >>"$failures" || true
 }
 
 # The pinned jk puts a class in quarantine on its own when it failed and then passed on a re-run
@@ -71,9 +86,11 @@ for a in "$@"; do [ "$a" = --rerun ] || suites=(default); done
 uptime 2>/dev/null || true
 : >"$log"
 : >"$results"
+: >"$failures"
 rc=0
 for suite in "${suites[@]}"; do
   start=$(date +%s)
+  : >"$failures.start"
   code=0
   named=()
   [ "$suite" = default ] || named=(-s "$suite")
@@ -85,7 +102,9 @@ for suite in "${suites[@]}"; do
   # it), the failing tests counted per class.
   # shellcheck disable=SC2086
   (cd "$root/packs/java/jvm" && env $benv "$jk" results -A -u) >>"$results" 2>&1 || true
+  keep_failures
 done
+rm -f "$failures.start"
 uptime 2>/dev/null || true
 grep -E '^(OK|FAIL) ' "$log" || tail -n 15 "$log"
 drop_quarantine "the pinned jk quarantined flaky classes (each failed, then passed on a re-run, as often as [test] quarantine allows)"
@@ -99,17 +118,9 @@ if [ "$failed" -gt 0 ]; then
   awk '/^T / { n++; k = 0; if (n <= 25) print "  " substr($0, 3); next }
        /^  / && n > 0 && n <= 25 && k < 6 { k++; print "  " $0 }
        END { if (n > 25) print "  ... and " n - 25 " more" }' "$results"
-  # What that summary cuts, from the results the build keeps per member (target/<member>/
-  # test-results/results.jsonl): the first 25 failures' whole messages and their causes, without
-  # the frames (a @TempDir cleanup names the path it could not delete there).
-  echo "failures in full:"
-  find "$root/packs/java/jvm/target" -path '*/test-results/results.jsonl' -exec cat {} + 2>/dev/null | jq -r '
-    select(.type == "test-case" or .type == "test-container") | .result
-    | select(.message != null and .outcome != "passed" and .outcome != "skipped")
-    | "  " + ((.test.container // .container) | join(".")) + (if .test then "." + .test.case else "" end),
-      ((.message, .stack // "") | split("\n")
-       | map(select(test("^\\s*(at |\\.\\.\\. [0-9]+ more|$)") | not)) | .[:12][] | "      " + .)
-  ' | awk '/^  [^ ]/ { n++ } n <= 25'
+  # What that summary cuts: the first 25 failures' whole messages and their causes.
+  echo "failures in full (every one in $failures):"
+  awk '/^  [^ ]/ { n++ } n <= 25' "$failures"
   [ "$rc" -ne 0 ] || rc=1
 fi
 exit "$rc"
