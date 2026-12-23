@@ -17,8 +17,8 @@ asm = "9.11.1"
 asm-tree = "9.11.1"
 asm-commons = "9.11.1"
 jgit = "7.8.0.202609011348-r"
-ST4 = { group = "org.antlr", name = "ST4", version = "4.3.4" }
 xz = "1.12"
+ST4 = { group = "org.antlr", name = "ST4", version = "4.3.4" }
 
 [java.provided-dependencies]
 lombok = "1.18.48"

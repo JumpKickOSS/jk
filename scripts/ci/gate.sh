@@ -52,7 +52,8 @@
 #   selfhost   TestSelfHostJavaTree's correctness legs: jk's Java tree built through jkd (network
 #              on), a no-op from the plan cache, a body edit compiling one member, an ABI edit
 #              compiling its dependents
-#   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home
+#   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suite, in the build home; then
+#              packs/java/prove-bootstrap.sh: the pack built by itself is the same bytes
 #   starved    scripts/ci/starved.sh: the unit packages under GOMAXPROCS=2 beside a busy loop per
 #              CPU, -count=3 -shuffle=on (timing races), alone
 #   perf       scripts/ci/selfhost-perf.sh: TestSelfHostJavaTree in its performance mode (the
@@ -313,7 +314,8 @@ stage_packtests() {
   local flags=${JK_GATE_PACKTESTS_FLAGS:-}
   [ -n "$flags" ] || [ "$tier" != batch ] || flags=--rerun
   # shellcheck disable=SC2086 # one flag per word is wanted
-  JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh $flags
+  JK_PACK_TEST_LOG="$logs/packtests-jk.log" scripts/ci/java-pack-tests.sh $flags || return
+  packs/java/prove-bootstrap.sh
 }
 
 # selfhost-perf.sh holds JK_GATE_SELFHOST_LOCK itself and keeps its runs in JK_SELFHOST_PERF_DIR.
