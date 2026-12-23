@@ -18,7 +18,7 @@
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -37,7 +37,7 @@ population = { files = 2064 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -66,7 +66,7 @@ population = { files = 4171 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -174,7 +174,7 @@ population = { files = 1871 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -211,7 +211,7 @@ population = { examined = 2086 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -243,7 +243,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/toolchain-jdk" = { classes = 188, sites = 10270 }
@@ -266,7 +266,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -285,7 +285,7 @@ population = { examined = 98 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -308,7 +308,7 @@ population = { examined = 98 }
 "server/io" = { classes = 86 }
 "server/resolver" = { classes = 135 }
 "server/toolchain" = { classes = 249 }
-"shared/client-io" = { classes = 248 }
+"shared/client-io" = { classes = 196 }
 "shared/core" = { classes = 550 }
 "shared/dynamic-surface" = { classes = 8 }
 "shared/host" = { classes = 134 }
@@ -335,7 +335,7 @@ population = { files = 1871 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -421,7 +421,7 @@ population = { files = 4353 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -437,7 +437,7 @@ population = { files = 4353 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -469,7 +469,7 @@ population = { files = 4771 }
 "server/io" = { classes = 87, elements = 1 }
 "server/resolver" = { classes = 140, elements = 3 }
 "server/toolchain" = { classes = 255, elements = 4 }
-"shared/client-io" = { classes = 261, elements = 11 }
+"shared/client-io" = { classes = 207, elements = 11 }
 "shared/core" = { classes = 578, elements = 19 }
 "shared/dynamic-surface" = { classes = 11, elements = 1 }
 "shared/host" = { classes = 141, elements = 6 }
@@ -495,7 +495,7 @@ population = { files = 4771 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -520,7 +520,7 @@ population = { files = 4771 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -546,7 +546,7 @@ population = { files = 4771 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -572,7 +572,7 @@ population = { files = 4771 }
 "server/io" = { classes = 87, sites = 4287 }
 "server/resolver" = { classes = 140, sites = 7562 }
 "server/toolchain" = { classes = 255, sites = 15334 }
-"shared/client-io" = { classes = 261, sites = 10584 }
+"shared/client-io" = { classes = 207, sites = 8238 }
 "shared/core" = { classes = 578, sites = 28980 }
 "shared/dynamic-surface" = { classes = 11, sites = 511 }
 "shared/host" = { classes = 141, sites = 4296 }
@@ -598,7 +598,7 @@ population = { files = 4771 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -632,7 +632,7 @@ population = { files = 2138 }
 "server/io" = { classes = 87, sites = 0 }
 "server/resolver" = { classes = 140, sites = 0 }
 "server/toolchain" = { classes = 255, sites = 0 }
-"shared/client-io" = { classes = 261, sites = 0 }
+"shared/client-io" = { classes = 207, sites = 0 }
 "shared/core" = { classes = 578, sites = 0 }
 "shared/dynamic-surface" = { classes = 11, sites = 0 }
 "shared/host" = { classes = 141, sites = 0 }
@@ -661,7 +661,7 @@ population = { files = 2064 }
 "server/io" = { classes = 87, sites = 4287 }
 "server/resolver" = { classes = 140, sites = 7562 }
 "server/toolchain" = { classes = 255, sites = 15334 }
-"shared/client-io" = { classes = 261, sites = 10584 }
+"shared/client-io" = { classes = 207, sites = 8238 }
 "shared/core" = { classes = 578, sites = 28980 }
 "shared/dynamic-surface" = { classes = 11, sites = 511 }
 "shared/host" = { classes = 141, sites = 4296 }
@@ -710,7 +710,7 @@ population = { examined = 4164 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -729,7 +729,7 @@ population = { poms = 46 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 0 }
 "shared/toolchain-jdk" = { classes = 188, sites = 10270 }
@@ -745,7 +745,7 @@ population = { constants = 6, files = 2099, literals = 47624 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -771,7 +771,7 @@ population = { constants = 6, files = 2099, literals = 47624 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -865,7 +865,7 @@ population = { files = 2079 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -913,7 +913,7 @@ population = { files = 1 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 261, sites = 13830 }
+"shared/client-io" = { classes = 207, sites = 10821 }
 "shared/core" = { classes = 578, sites = 36200 }
 "shared/dynamic-surface" = { classes = 11, sites = 637 }
 "shared/host" = { classes = 141, sites = 5797 }

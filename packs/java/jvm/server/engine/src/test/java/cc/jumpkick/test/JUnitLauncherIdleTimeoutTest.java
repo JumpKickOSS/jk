@@ -17,8 +17,7 @@ class JUnitLauncherIdleTimeoutTest {
 
     @Test
     void the_manifest_setting_holds_the_suite_jvm_and_every_pool_worker() {
-        ForkSpec fork =
-                new ForkSpec(true, false, 90_000, false, List.of(), List.of(), List.of(), List.of(), List.of(), false);
+        ForkSpec fork = new ForkSpec(true, false, 90_000, List.of(), List.of(), List.of(), List.of(), List.of(), false);
         long setting = new JUnitLauncher().withFork(fork).idleTimeoutMs();
         assertThat(TestWorkerEnv.suiteIdleTimeoutMs(setting)).isEqualTo(90_000);
         assertThat(TestWorkerEnv.poolIdleTimeoutMs(setting)).isEqualTo(90_000);

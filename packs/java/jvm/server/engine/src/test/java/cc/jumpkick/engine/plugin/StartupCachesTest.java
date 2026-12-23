@@ -54,26 +54,15 @@ class StartupCachesTest {
                 hoursAgo);
     }
 
-    private Path engine(Path state, String version, long hoursAgo) throws IOException {
-        String key = HexFormat.of().toHexDigits((long) ++keys);
-        Path dir = Files.createDirectories(state.resolve("engine-aot"));
-        return aged(Files.write(dir.resolve("engine-" + version + "-" + key + ".aot"), new byte[10]), hoursAgo);
-    }
-
     private static Path aged(Path p, long hoursAgo) throws IOException {
         Files.setLastModifiedTime(p, FileTime.fromMillis(NOW - hoursAgo * HOUR));
         return p;
     }
 
     private static List<Path> left(Path state) throws IOException {
-        List<Path> out = new ArrayList<>();
-        for (Path dir : StartupCaches.dirs(state)) {
-            if (!Files.isDirectory(dir)) continue;
-            try (Stream<Path> s = Files.list(dir)) {
-                s.forEach(out::add);
-            }
+        try (Stream<Path> s = Files.list(StartupCaches.dir(state))) {
+            return s.toList();
         }
-        return out;
     }
 
     private static Set<Path> held(Path... paths) {
@@ -83,8 +72,8 @@ class StartupCachesTest {
     }
 
     /**
-     * Ten installs of one snapshot version two hours apart, each a new key for every tool and a new
-     * engine jar: what stays is the live set and what was mapped in the last 12 hours, nothing older.
+     * Ten installs of one snapshot version two hours apart, each a new key for every tool:
+     * what stays is the live set and what was mapped in the last 12 hours, nothing older.
      * On the base every one of them stayed for 14 days.
      */
     @Test
@@ -98,11 +87,11 @@ class StartupCachesTest {
                     worker(state, "java-compiler", SNAPSHOT, "aaaaaaaa", hoursAgo, 10),
                     worker(state, "formatter", SNAPSHOT, "aaaaaaaa", hoursAgo, 10),
                     worker(state, "graph", SNAPSHOT, "aaaaaaaa", hoursAgo, 10),
-                    engine(state, SNAPSHOT, hoursAgo));
+                    worker(state, "scalac", SNAPSHOT, "aaaaaaaa", hoursAgo, 10));
             (hoursAgo < 12 ? recent : old).addAll(set);
         }
         Path liveWorker = worker(state, "java-compiler", SNAPSHOT, "aaaaaaaa", 30, 10);
-        Path liveEngine = engine(state, SNAPSHOT, 30);
+        Path liveEngine = worker(state, "scalac", SNAPSHOT, "aaaaaaaa", 30, 10);
 
         StartupCaches.Report r =
                 StartupCaches.sweep(state, SNAPSHOT, held(liveWorker, liveEngine), NOW, DELETE, NO_RECORDER);
@@ -136,7 +125,7 @@ class StartupCachesTest {
         Path sameJdk = worker(state, "java-compiler", RELEASE, "aaaaaaaa", 24 * 60, 10);
         Path otherJdk = worker(state, "java-compiler", RELEASE, "bbbbbbbb", 24 * 60, 10);
         Path sibling = worker(state, "java-compiler", RELEASE, "aaaaaaaa", 24 * 61, 10);
-        Path ownEngine = engine(state, RELEASE, 24 * 60);
+        Path ownEngine = worker(state, "scalac", RELEASE, "aaaaaaaa", 24 * 60, 10);
 
         StartupCaches.Report r = StartupCaches.sweep(state, RELEASE, Set.of(), NOW, DELETE, NO_RECORDER);
 
@@ -148,7 +137,7 @@ class StartupCachesTest {
     @Test
     void an_engine_of_another_version_deletes_all_of_the_old_versions(@TempDir Path state) throws IOException {
         Path snapWorker = worker(state, "graph", SNAPSHOT, "aaaaaaaa", 0, 10);
-        Path snapEngine = engine(state, SNAPSHOT, 0);
+        Path snapEngine = worker(state, "scalac", SNAPSHOT, "aaaaaaaa", 0, 10);
         Path olderRelease = worker(state, "graph", "0.53.0", "aaaaaaaa", 0, 10);
         Path legacy = Files.writeString(state.resolve("aot").resolve("kotlinc-0.13.8-3d5aa37c6f2e823d.aot"), "x");
         Path notACache = Files.writeString(state.resolve("aot").resolve("aot.toml"), "x");
@@ -162,7 +151,7 @@ class StartupCachesTest {
         assertThat(legacy).doesNotExist();
 
         Path release = worker(state, "graph", RELEASE, "aaaaaaaa", 0, 10);
-        Path releaseEngine = engine(state, RELEASE, 0);
+        Path releaseEngine = worker(state, "scalac", RELEASE, "aaaaaaaa", 0, 10);
         StartupCaches.sweep(state, "0.55.0-SNAPSHOT", Set.of(), NOW, DELETE, NO_RECORDER);
         assertThat(release).doesNotExist();
         assertThat(releaseEngine).doesNotExist();
@@ -245,7 +234,7 @@ class StartupCachesTest {
             throws IOException {
         Path oldestMapped = worker(state, "kotlinc", RELEASE, "aaaaaaaa", 100, 100);
         Path oldest = worker(state, "kotlinc", RELEASE, "aaaaaaaa", 90, 100);
-        Path oldEngine = engine(state, RELEASE, 80);
+        Path oldEngine = worker(state, "scalac", RELEASE, "aaaaaaaa", 80, 10);
         Path middle = worker(state, "formatter", RELEASE, "aaaaaaaa", 50, 100);
         Path newest = worker(state, "graph", RELEASE, "bbbbbbbb", 1, 100);
 
@@ -310,7 +299,7 @@ class StartupCachesTest {
     @Test
     void a_dry_run_counts_and_deletes_nothing(@TempDir Path state) throws IOException {
         Path a = worker(state, "graph", RELEASE, "aaaaaaaa", 5, 40);
-        Path b = engine(state, RELEASE, 5);
+        Path b = worker(state, "scalac", RELEASE, "aaaaaaaa", 5, 10);
 
         StartupCaches.Report r = StartupCaches.reclaim(state, Set.of(), Long.MAX_VALUE, true, DELETE, NO_RECORDER, NOW);
 
@@ -325,7 +314,7 @@ class StartupCachesTest {
     @Test
     void storage_clean_takes_every_cache_this_engine_does_not_use(@TempDir Path state) throws IOException {
         Path fresh = worker(state, "graph", RELEASE, "aaaaaaaa", 0, 10);
-        Path engineCache = engine(state, SNAPSHOT, 0);
+        Path engineCache = worker(state, "scalac", SNAPSHOT, "aaaaaaaa", 0, 10);
         Path notACache = Files.writeString(state.resolve("aot").resolve("aot.toml"), "x");
         System.setProperty("jk.env.JK_STATE_DIR", state.toString());
         StartupCaches.Report r;

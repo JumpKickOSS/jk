@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.config.CallerEnv;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.wire.protocol.ProjectInfo;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -120,7 +119,7 @@ class SuiteEnvReadsTest {
         assertThat(SuiteReads.load(module, TestSelection.DEFAULT).env())
                 .isEqualTo(new SuiteEnvReads.Record(Set.of("A", "B"), true, false));
         assertThat(SuiteEnvReads.wanted(List.of(module.toString())))
-                .containsExactlyInAnyOrder("A", "B", ProjectInfo.ENV_READS_NAMES);
+                .containsExactlyInAnyOrder("A", "B", SuiteEnvReads.ENV_READS_NAMES);
         SuiteReads.Discovered more = SuiteReads.load(module, TestSelection.DEFAULT)
                 .with(Set.of(), Set.of(), Set.of(), new SuiteEnvReads.Record(Set.of("C"), false, true));
         assertThat(more.env()).isEqualTo(new SuiteEnvReads.Record(Set.of("A", "B", "C"), true, true));

@@ -37,7 +37,6 @@ import cc.jumpkick.orchestrator.TestProgressListener;
 import cc.jumpkick.run.SessionCancel;
 import cc.jumpkick.run.TestFailureInfo;
 import cc.jumpkick.run.TestSummary;
-import cc.jumpkick.runtime.base.HostBusy;
 import cc.jumpkick.runtime.base.RecentClassWalls;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -176,18 +175,6 @@ public final class JUnitLauncher {
         return this;
     }
 
-    /** Whether the module under test is the engine, whose tests run engines in the test JVM itself. */
-    private boolean runsEngines;
-
-    /**
-     * Mark the suite as the engine's own: outside the fast tier its test JVMs run engines in-process,
-     * whose compilers and test JVMs are forks of the test JVM, so it is leased at its process tree.
-     */
-    public JUnitLauncher withRunsEngines(boolean runs) {
-        this.runsEngines = runs;
-        return this;
-    }
-
     /** Workers the run's sharded pool started, the ones it widened to included. */
     private int pooled;
 
@@ -270,7 +257,7 @@ public final class JUnitLauncher {
         return fork.idleTimeoutMs();
     }
 
-    /** {@code [test] jvm-args}, its system properties and the active profile's {@code jvm-args}. */
+    /** {@code [java.test] jvm-args}, its system properties and the active profile's {@code jvm-args}. */
     private List<String> jvmArgs = List.of();
 
     /** JDK the suite JVM is launched with; set for the duration of {@link #run}. */
@@ -462,105 +449,25 @@ public final class JUnitLauncher {
         return f == null ? "" : f.toString();
     }
 
-    /**
-     * Whether each test JVM of a pool of more than one gets its own {@code JK_HOME} under the suite's,
-     * for a suite whose tests start engines and write the product's home ({@link TestWorkerEnv}).
-     */
-    boolean workerHomes() {
-        return fork.workerHomes();
-    }
-
-    /**
-     * How a pooled test JVM is forked and leased: with no JVM slot when it {@linkplain
-     * ForkSpec#drivesEngines drives engines}, so the slot stays free for the forks of the engine it
-     * waits on; at its process tree, slot kept, when it {@linkplain #withRunsEngines runs engines}
-     * in-process outside the fast tier; otherwise as every worker is.
-     */
+    /** How a pooled test JVM is forked and leased. */
     PluginProcess.Starter poolStarter() {
         LearnedHeaps heaps = heaps();
-        JobWorkers.Lease lease = poolLease();
-        return (pb, heap) -> JobWorkers.start(pb, heap, heaps, lease);
-    }
-
-    /**
-     * The share an auto-sized pool runs at out of {@code share}: half of it, at least one, when its
-     * test JVMs {@linkplain ForkSpec#drivesEngines drive engines}. Such a JVM mostly waits while the
-     * engine it started compiles and tests on other cores, so a pool as wide as the share leaves that
-     * work no cores and no memory: on a seven-core host six test JVMs sat idle while their engines'
-     * builds waited for room, one gave up after ten minutes and the memory limit killed two.
-     */
-    int poolShare(int share) {
-        return fork.drivesEngines() ? Math.max(1, share / CORES_PER_DRIVING_RUNNER) : share;
-    }
-
-    /** The cores a test JVM that drives an engine keeps busy: its own and its engine's work. */
-    static final int CORES_PER_DRIVING_RUNNER = 2;
-
-    /**
-     * The load an auto pool is sized against, out of the host's one-minute {@code loadAverage}: for
-     * a pool of engine-driving test JVMs, the cores busy outside this engine and its child processes
-     * ({@link HostBusy#external}), since the load average counts this build's own suites too; on a
-     * 24-core host at load 24 to 30, much of it this build's other modules, such a pool started at
-     * one runner and ran 447 s. The load average where that share is unknown, and for every other
-     * pool.
-     */
-    double poolLoad(double loadAverage, int processors) {
-        if (!fork.drivesEngines()) return loadAverage;
-        return foreignLoad(loadAverage, HostBusy.external(), processors);
-    }
-
-    /**
-     * The cores {@code externalShare} of {@code processors} keeps busy, or {@code loadAverage} when
-     * the share is unknown (negative).
-     */
-    static double foreignLoad(double loadAverage, double externalShare, int processors) {
-        return externalShare >= 0 && processors > 0 ? externalShare * processors : loadAverage;
+        return (pb, heap) -> JobWorkers.start(pb, heap, heaps);
     }
 
     /**
      * The engine-log line of a pool that may grow to {@code share} runners when it starts or widens
-     * ({@code event}, "widens to 3 runners"), with the {@code loadAverage} it read and the {@code
-     * sizedBy} load it was sized against ({@link #poolLoad}).
+     * ({@code event}, "widens to 3 runners"), with the {@code loadAverage} it read.
      */
-    static String poolLine(String module, String event, int share, double loadAverage, double sizedBy, int processors) {
+    static String poolLine(String module, String event, int share, double loadAverage, int processors) {
         return String.format(
                 Locale.ROOT,
-                "test pool %s: %s; share %d, load1 %.2f, sized by load %.2f on %d processors",
+                "test pool %s: %s; share %d, load1 %.2f on %d processors",
                 module.isEmpty() ? "-" : module,
                 event,
                 share,
                 loadAverage,
-                sizedBy,
                 processors);
-    }
-
-    /**
-     * The share an auto pool of engine-driving test JVMs starts at out of {@code share}: no more
-     * runners than the host's idle cores give two each, at least one, the idle cores read from the
-     * {@link #poolLoad} {@code loadAverage}. Cores another build or session is using are not free for
-     * this suite's engines, and a pool past the cores runs slower, not faster: on a seven-core host
-     * eight runners took 519 s where four took 445 s. Every other pool keeps the share.
-     */
-    int startShare(int share, double loadAverage, int processors) {
-        if (!fork.drivesEngines()) return share;
-        int idle = HostLoad.idleProcessors(loadAverage, processors);
-        return Math.clamp(idle / CORES_PER_DRIVING_RUNNER, 1, Math.max(1, share));
-    }
-
-    /**
-     * Whether the host has the cores for one more pooled test JVM: an engine-driving one needs
-     * {@link #CORES_PER_DRIVING_RUNNER} idle under the {@link #poolLoad} {@code loadAverage}, since
-     * its lease holds no JVM slot; every other one is bounded by the lease ledger alone.
-     */
-    boolean coresForAnother(double loadAverage, int processors) {
-        return !fork.drivesEngines() || HostLoad.idleProcessors(loadAverage, processors) >= CORES_PER_DRIVING_RUNNER;
-    }
-
-    /** How {@link #poolStarter} leases a pooled test JVM. */
-    JobWorkers.Lease poolLease() {
-        if (fork.drivesEngines()) return JobWorkers.Lease.DRIVES_ENGINES;
-        if (runsEngines && !fork.walled()) return JobWorkers.Lease.RUNS_ENGINES;
-        return JobWorkers.Lease.SLOT;
     }
 
     /** The runner arguments of pull-mode shard worker {@code workerId}: the pull protocol plus this run's filters. */
@@ -736,29 +643,20 @@ public final class JUnitLauncher {
                 if (settledEverything(discovery)) return nothingLeft(listener);
                 preDiscovered = discovery.classes();
             }
-            int share = poolShare(wanted > 0 ? wanted : TestWorkers.effectiveJobs());
-            int processors = HostProcessors.count();
-            double load1 = HostLoad.loadAverage();
-            double sizedBy = poolLoad(load1, processors);
-            int start = startShare(share, sizedBy, processors);
+            int share = wanted > 0 ? wanted : TestWorkers.effectiveJobs();
             Map<String, Long> recorded = RecentClassWalls.forModule(inferredModuleDir);
             List<String> selection = preDiscovered;
             resolvedWorkers =
-                    selection.isEmpty() ? 1 : TestWorkers.autoCount(start, recorded, selection, selection.size());
-            String event = "starts at " + resolvedWorkers + " runners, " + start + " by the idle cores";
-            Log.info(poolLine(moduleLabel, event, share, load1, sizedBy, processors));
-            // A pool started below its share for want of idle cores widens back to it as they free up.
-            int asked = wanted;
-            IntSupplier live = widening != null || start == share
-                    ? widening
-                    : () -> asked > 0 ? asked : TestWorkers.effectiveJobs();
+                    selection.isEmpty() ? 1 : TestWorkers.autoCount(share, recorded, selection, selection.size());
+            String event = "starts at " + resolvedWorkers + " runners";
+            Log.info(poolLine(moduleLabel, event, share, HostLoad.loadAverage(), HostProcessors.count()));
+            IntSupplier live = widening;
             // Worth a pool only when the whole jobs budget would make more of the suite than now.
             if (live != null
                     && selection.size() > 1
-                    && TestWorkers.autoCount(
-                                    poolShare(TestWorkers.effectiveJobs()), recorded, selection, selection.size())
+                    && TestWorkers.autoCount(TestWorkers.effectiveJobs(), recorded, selection, selection.size())
                             > resolvedWorkers) {
-                widen = () -> TestWorkers.autoCount(poolShare(live.getAsInt()), recorded, selection, selection.size());
+                widen = () -> TestWorkers.autoCount(live.getAsInt(), recorded, selection, selection.size());
             }
         } else if (!classNames.isEmpty()) {
             preDiscovered = classNames;

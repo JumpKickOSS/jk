@@ -277,12 +277,12 @@ class GlobalConfigTest {
         assertThatThrownBy(() -> JkBuildParser.parse("""
                         name = "demo"
 
-                        [repositories.gitlab]
+                        [java.repositories.gitlab]
                         url = "https://gitlab.example/maven/"
                         credential-only = true
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage("repositories.gitlab.credential-only: only in ~/.jk/config.toml");
+                .hasMessage("java.repositories.gitlab.credential-only: only in ~/.jk/config.toml");
     }
 
     @Test
@@ -295,8 +295,7 @@ class GlobalConfigTest {
         Path config = dir.resolve("config.toml");
         Files.writeString(config, table);
         List<RepositorySpec> global = GlobalConfig.repositories(config);
-        List<RepositorySpec> project =
-                JkBuildParser.parse("name = \"demo\"\n" + table).repositories();
+        List<RepositorySpec> project = JkBuildParser.parse(inProject(table)).repositories();
 
         // Pinned to the declared values, not merely to each other: two readers that both went
         // blank would compare equal and prove nothing.
@@ -329,7 +328,7 @@ class GlobalConfigTest {
                 .extracting(RepositorySpec::name)
                 .containsExactly("good");
 
-        assertThatThrownBy(() -> JkBuildParser.parse("name = \"demo\"\n" + table))
+        assertThatThrownBy(() -> JkBuildParser.parse(inProject(table)))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("repositories.bad");
     }
@@ -352,7 +351,7 @@ class GlobalConfigTest {
                 .extracting(RepositorySpec::name)
                 .containsExactly("allowed");
 
-        assertThatThrownBy(() -> JkBuildParser.parse("name = \"demo\"\n" + table))
+        assertThatThrownBy(() -> JkBuildParser.parse(inProject(table)))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("is plain http; use https or set allow-insecure = true");
     }
@@ -365,7 +364,7 @@ class GlobalConfigTest {
         Path config = dir.resolve("config.toml");
         Files.writeString(config, table);
         assertThat(GlobalConfig.repositories(config)).isEmpty();
-        assertThatThrownBy(() -> JkBuildParser.parse("name = \"demo\"\n" + table))
+        assertThatThrownBy(() -> JkBuildParser.parse(inProject(table)))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("jk-local");
     }
@@ -391,7 +390,7 @@ class GlobalConfigTest {
 
         var manifest = JkBuildParser.parse("""
                 name = "demo"
-                [repositories.internal]
+                [java.repositories.internal]
                 url = "https://nexus.example.com/repo"
                 token = "${JK_TEST_DEFINITELY_UNSET_TOKEN}"
                 """);
@@ -543,5 +542,10 @@ class GlobalConfigTest {
         assertThat(GlobalConfig.updatesCheck(file)).isTrue();
         Files.writeString(file, "[updates]\ncheck = false\n");
         assertThat(GlobalConfig.updatesCheck(file)).isFalse();
+    }
+
+    /** A jk.toml whose repositories are {@code table}'s, as the user's config.toml writes them. */
+    private static String inProject(String table) {
+        return "name = \"demo\"\n" + table.replace("[repositories", "[java.repositories");
     }
 }

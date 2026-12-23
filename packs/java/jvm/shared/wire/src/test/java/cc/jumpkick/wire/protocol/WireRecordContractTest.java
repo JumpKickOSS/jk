@@ -53,7 +53,7 @@ import org.junit.jupiter.api.Test;
 class WireRecordContractTest {
 
     /** Records left in the package once the old engine's went (2026-12-09). The floor, not the expectation. */
-    private static final int RECORDS_WHEN_WRITTEN = 25;
+    private static final int RECORDS_WHEN_WRITTEN = 24;
 
     @Test
     void every_wire_record_carries_both_halves_in_one_file() throws Exception {

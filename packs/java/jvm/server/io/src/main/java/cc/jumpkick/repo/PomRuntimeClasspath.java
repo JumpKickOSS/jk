@@ -94,15 +94,6 @@ public final class PomRuntimeClasspath {
     }
 
     /**
-     * The POM a launch of {@code workerJar} rebuilds its classpath from — the jar's sibling, or the
-     * store's copy for the jar's coordinate — or {@code null} when there is none. What {@code jk
-     * doctor} names as a worker's classpath source.
-     */
-    public static @Nullable Path pomOf(Path workerJar) {
-        return pomFor(workerJar.toAbsolutePath().normalize());
-    }
-
-    /**
      * Worker jar plus located compile/runtime jars. The POM is the sibling of the jar, the
      * installed POM for the jar's Maven coordinate in the artifact store, or — for a workspace
      * {@code target/} worker — the host product store ({@link #HOST_STORE_PROPERTY} / unsandboxed
@@ -115,23 +106,7 @@ public final class PomRuntimeClasspath {
             throw new IllegalStateException("worker jar is missing: " + workerJar);
         }
         Path worker = workerJar.toAbsolutePath().normalize();
-        return resolveFrom(worker, pomFor(worker));
-    }
-
-    /**
-     * As {@link #resolve(Path)}, walking {@code pom} instead of the POM found beside the jar: the
-     * engine's shelf manifest pins a worker's POM, and hands the store's copy here when the shelf
-     * holds another install's.
-     */
-    public static List<Path> resolve(Path workerJar, Path pom) {
-        if (workerJar == null || !Files.isRegularFile(workerJar)) {
-            throw new IllegalStateException("worker jar is missing: " + workerJar);
-        }
-        return resolveFrom(
-                workerJar.toAbsolutePath().normalize(), pom.toAbsolutePath().normalize());
-    }
-
-    private static List<Path> resolveFrom(Path worker, @Nullable Path pom) {
+        Path pom = pomFor(worker);
         Path extra = extraStoreFor(worker);
         String key = pom == null ? null : resolveCacheKey(worker, pom, extra);
         if (key != null) {

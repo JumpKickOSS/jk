@@ -29,7 +29,7 @@ import org.tomlj.TomlTable;
 /**
  * Machine-scoped preferences from {@code ~/.jk/config.toml}: root-level UI flags (e.g.
  * {@code nerd-font}) and global {@code [repositories]}. Not project-overridable; env overrides
- * apply. Project {@code [repositories]} win on name collision; global fills gaps.
+ * apply. A project's {@code [java.repositories]} win on name collision; global fills gaps.
  */
 public final class GlobalConfig {
 
@@ -39,8 +39,6 @@ public final class GlobalConfig {
     public static final UserConfigTable ROOT = UserConfigTable.of();
 
     public static final UserConfigTable.Key NERD_FONT = ROOT.key("nerd-font");
-
-    public static final UserConfigTable.Key SELF_UPDATE = ROOT.key("self-update");
 
     public static final UserConfigTable TOOLCHAIN = UserConfigTable.of("toolchain");
 
@@ -228,16 +226,6 @@ public final class GlobalConfig {
     static Optional<String> engineJdkPin(Path file, @Nullable String envValue) {
         if (envValue != null && !envValue.isBlank()) return Optional.of(envValue.trim());
         return string(file, TOOLCHAIN_JDK);
-    }
-
-    /** Root-level {@code self-update} as written, before {@link SelfUpdatePolicy} reads it. */
-    public static Optional<String> selfUpdate() {
-        return selfUpdate(JkDirs.userConfigFile());
-    }
-
-    /** As {@link #selfUpdate()} against an explicit config file. */
-    public static Optional<String> selfUpdate(Path configFile) {
-        return string(configFile, SELF_UPDATE);
     }
 
     /** {@code [updates] check}: whether the engine checks the update manifest; on unless written {@code false}. */

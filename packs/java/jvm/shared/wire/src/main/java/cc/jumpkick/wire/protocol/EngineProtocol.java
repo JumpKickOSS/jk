@@ -411,7 +411,7 @@ public final class EngineProtocol {
     public static final String CATALOG_READ_ACK = "catalog-read-ack";
 
     /**
-     * Client → server: evaluate {@code [deny]} against the lock ({@code jk deny}). Engine-hosted so
+     * Client → server: evaluate {@code [java.deny]} against the lock ({@code jk deny}). Engine-hosted so
      * policy is never client-parsed; one {@link #DENY_CHECK_ACK}.
      */
     public static final String DENY_CHECK_REQUEST = "deny-check-request";

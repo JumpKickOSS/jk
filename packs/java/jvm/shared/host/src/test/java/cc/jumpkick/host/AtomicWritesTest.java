@@ -453,7 +453,7 @@ class AtomicWritesTest {
     /** A channel that takes three bytes per call still receives every byte, each at its own position. */
     @Test
     void write_fully_drains_the_buffer_across_short_writes() throws IOException {
-        byte[] payload = "pid=4242\nbuild=17\nkind=build\n".getBytes(StandardCharsets.UTF_8);
+        byte[] payload = "pid=4242\nkind=build\n\n[java]\nbuild=17\n".getBytes(StandardCharsets.UTF_8);
         byte[] file = new byte[8 + payload.length];
         List<Long> positions = new ArrayList<>();
         AtomicWrites.PositionalWrite threeAtATime = (src, position) -> {

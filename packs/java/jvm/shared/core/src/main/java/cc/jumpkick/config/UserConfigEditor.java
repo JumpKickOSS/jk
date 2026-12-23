@@ -23,7 +23,7 @@ import org.tomlj.TomlTable;
 
 /**
  * Minimal merge editor for {@code ~/.jk/config.toml}. Preserves unknown keys; only touches the
- * root-level {@code nerd-font} and {@code self-update}, and appends credential-only {@code
+ * root-level {@code nerd-font}, and appends credential-only {@code
  * [repositories.<id>]} tables.
  */
 public final class UserConfigEditor {
@@ -141,11 +141,6 @@ public final class UserConfigEditor {
      */
     public static Path setNerdFont(Path configFile, NerdFontMode mode) throws IOException {
         return setRoot(configFile, "nerd-font", mode.toToml());
-    }
-
-    /** Set root-level {@code self-update}, creating the file as needed. Returns the path written. */
-    public static Path setSelfUpdate(Path configFile, SelfUpdatePolicy.Mode mode) throws IOException {
-        return setRoot(configFile, SelfUpdatePolicy.KEY, "\"" + mode.spelling() + "\"");
     }
 
     private static Path setRoot(Path configFile, String key, String value) throws IOException {

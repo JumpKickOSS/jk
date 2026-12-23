@@ -3,16 +3,13 @@ package cc.jumpkick.engine.plugin;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.cache.ShelfManifest;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.repo.ArtifactMemo;
 import cc.jumpkick.repo.PomRuntimeClasspath;
 import cc.jumpkick.repo.RepoArtifactResolver;
-import cc.jumpkick.repo.RepoArtifactStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,8 +17,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,33 +27,20 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>{@code repos/jk-local} jars reach a fork as artifact-CAS blobs, never as shelf paths: a
  * {@code cache-install} from another checkout replaces the shelf path in place, and on Windows
- * that rename is refused while a worker still has the shelf file mapped. The engine's shelf
- * manifest ({@link ShelfPins}) says which blob: a jar it pins launches at the pinned sha whatever
- * the shelf holds now, so every fork of one engine runs the workers that engine was installed
- * with. A jar the manifest does not name launches as the shelf has it. The worker's POM is pinned
- * the same way: the runtime closure is walked from the store's copy of the pinned POM when the
- * shelf holds another install's, so a worker never forks on another checkout's dependency list.
+ * that rename is refused while a worker still has the shelf file mapped.
  */
 public final class WorkerLaunchClasspath {
 
     private WorkerLaunchClasspath() {}
 
     public static List<Path> paths(Path workerJar) {
-        return paths(workerJar, ShelfPins.current());
-    }
-
-    static List<Path> paths(Path workerJar, @Nullable ShelfManifest pins) {
         // A CAS blob can only reach a fork as a path-pinned plugin jar — coordinate pins and
         // first-party workers resolve to Maven-layout paths. A path pin carries no POM, so the
         // sha-verified jar is its whole classpath here; the SDK floor it compiled against joins at
         // the launch from the consumer's lock (PluginSdkFloor).
         if (Cas.isBlobPath(workerJar)) return List.of(workerJar);
         Path worker = workerJar.toAbsolutePath().normalize();
-        Path pinnedPom = pinnedPom(worker, pins);
-        List<Path> closure = pinnedPom == null
-                ? PomRuntimeClasspath.resolve(worker)
-                : PomRuntimeClasspath.resolve(worker, pinnedPom);
-        List<Path> resolved = pinJkLocal(closure, pins);
+        List<Path> resolved = pinJkLocal(PomRuntimeClasspath.resolve(worker));
         List<Path> codec = workspaceCodec(worker);
         if (codec.isEmpty()) return resolved;
         // Codec dirs FIRST so a just-compiled target/classes wins over the copy the worker jar vendors
@@ -75,19 +57,14 @@ public final class WorkerLaunchClasspath {
     }
 
     /**
-     * Copy each {@code repos/jk-local} jar into the artifact CAS (idempotent by sha), at the sha
-     * the engine's shelf manifest pins when it names the jar. POM resolution still reads the
-     * shelf; only the paths handed to the forked JVM change.
+     * Copy each {@code repos/jk-local} jar into the artifact CAS (idempotent by sha). POM resolution
+     * still reads the shelf; only the paths handed to the forked JVM change.
      */
     static List<Path> pinJkLocal(List<Path> resolved) {
-        return pinJkLocal(resolved, ShelfPins.current());
-    }
-
-    static List<Path> pinJkLocal(List<Path> resolved, @Nullable ShelfManifest pins) {
         Cas cas = JkStores.storeCas();
         List<Path> out = new ArrayList<>(resolved.size());
         for (Path p : resolved) {
-            out.add(isJkLocalJar(p) ? pinOne(cas, p, pins) : p);
+            out.add(isJkLocalJar(p) ? blobOf(cas, p) : p);
         }
         return List.copyOf(out);
     }
@@ -111,91 +88,19 @@ public final class WorkerLaunchClasspath {
         return path.toAbsolutePath().normalize().startsWith(shelfRoot());
     }
 
-    /** {@code group:artifact:version} of a shelf jar, from its Maven-layout path. */
-    static String coordinateOf(Path shelfJar) {
-        Path rel = shelfRoot().relativize(shelfJar.toAbsolutePath().normalize());
-        return RepoArtifactStore.inferGav(rel.toString().replace('\\', '/'));
-    }
-
-    /** Shelf artifacts already reported as served from the store instead of the shelf, so the log says it once each. */
-    private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
-
     /**
-     * The POM to walk {@code worker}'s runtime closure from when it is not the shelf's own: the
-     * store's copy at the sha the manifest pins, once another install has replaced the shelf POM.
-     * Null when the worker is not a shelf jar, the manifest pins no POM for it, or the shelf POM
-     * is the pinned one.
+     * The blob of the bytes {@code jar} holds now. Launch with the shelf path when they cannot be
+     * read or stored: a full disk must not refuse every worker.
      */
-    static @Nullable Path pinnedPom(Path worker, @Nullable ShelfManifest pins) {
-        if (pins == null || !isJkLocalJar(worker)) return null;
-        String coordinate = coordinateOf(worker);
-        String pinned = pins.pomSha(coordinate).orElse(null);
-        if (pinned == null) return null;
-        Path shelfPom = PomRuntimeClasspath.pomOf(worker);
-        if (shelfPom != null) {
-            try {
-                if (pinned.equalsIgnoreCase(shaOf(shelfPom))) return null;
-            } catch (IOException unreadable) {
-                // Not the shelf's to answer: the pinned copy below decides.
-            }
-        }
-        Cas cas = JkStores.storeCas();
-        String from = pins.source().isEmpty() ? "" : " from " + pins.source();
-        if (cas.contains(pinned)) {
-            if (REPORTED.add(coordinate + ".pom@" + pinned)) {
-                Log.info("jk engine: the POM of " + coordinate + " on the shelf is another install's; walking the"
-                        + " pinned " + pinned.substring(0, 12) + " from the store (installed" + from + ")");
-            }
-            return cas.pathFor(pinned);
-        }
-        throw new IllegalStateException("POM of " + coordinate + ": this engine needs " + pinned.substring(0, 12)
-                + from + ", but another install replaced it; run jk install from that checkout, or rerun jk to"
-                + " start the installed engine");
-    }
-
-    /**
-     * The blob to launch {@code jar} from. Pinned by the manifest: the shelf's bytes when they
-     * are the pinned ones, else the store's copy at the pinned sha — the install put it there
-     * before it wrote the shelf — and a launch failure naming both shas when the store has none.
-     * Unpinned: the shelf's bytes, whatever they are.
-     */
-    private static Path pinOne(Cas cas, Path jar, @Nullable ShelfManifest pins) {
-        String coordinate = coordinateOf(jar);
-        String pinned = pins == null ? null : pins.sha(coordinate).orElse(null);
-        String from = pins == null || pins.source().isEmpty() ? "" : " from " + pins.source();
-        String hex;
+    private static Path blobOf(Cas cas, Path jar) {
         try {
-            hex = shaOf(jar);
+            Optional<Path> held = cas.reuse(shaOf(jar));
+            // Another process may replace the shelf jar since it was hashed: the copy is stored
+            // under the hash of what it took.
+            return held.isPresent() ? held.get() : cas.putFile(jar).path();
         } catch (IOException unreadable) {
-            if (pinned != null && cas.contains(pinned)) return cas.pathFor(pinned);
-            // Launch with the shelf path: cache-install may still race, but a pin failure must not
-            // refuse every worker on a full disk.
             return jar;
         }
-        if (pinned == null || pinned.equalsIgnoreCase(hex)) {
-            Optional<Path> held = cas.reuse(hex);
-            if (held.isPresent()) return held.get();
-            try {
-                // Another install may replace the shelf jar since it was hashed: the copy is
-                // stored and checked under the hash of what it took.
-                Cas.Stored stored = cas.putFile(jar);
-                hex = stored.sha256();
-                if (pinned == null || pinned.equalsIgnoreCase(hex)) return stored.path();
-            } catch (IOException e) {
-                return jar;
-            }
-        }
-        if (cas.contains(pinned)) {
-            if (REPORTED.add(coordinate + "@" + pinned)) {
-                Log.info("jk engine: " + coordinate + " on the shelf is " + hex.substring(0, 12)
-                        + ", another install's; launching the pinned " + pinned.substring(0, 12)
-                        + " from the store (installed" + from + ")");
-            }
-            return cas.pathFor(pinned);
-        }
-        throw new IllegalStateException(coordinate + ": this engine needs " + pinned.substring(0, 12) + from
-                + ", but another install replaced it with " + hex.substring(0, 12)
-                + "; run jk install from that checkout, or rerun jk to start the installed engine");
     }
 
     /**

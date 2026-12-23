@@ -2,13 +2,11 @@
 package cc.jumpkick.engine.plugin;
 
 import cc.jumpkick.config.DiskGuard;
-import cc.jumpkick.config.EngineAotCache;
 import cc.jumpkick.config.JkCacheConfig;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
-import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.model.JkVersion;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
@@ -29,17 +27,15 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * How long the JEP 514 startup caches under {@code <state>/} live: the workers' ({@code aot/},
- * {@link WorkerAotCache}) and the engine's own ({@code engine-aot/}, {@link EngineAotCache}). Each
- * file's name carries the jk version that recorded it. Starting a process with a cache touches it
- * (a worker in {@link JobWorkers}, the engine in its spawner), so a cache's mtime says when it was
- * last mapped.
+ * How long the workers' JEP 514 startup caches under {@code <state>/aot/} live ({@link
+ * WorkerAotCache}). Each file's name carries the jk version that recorded it. Starting a worker
+ * with a cache touches it ({@link JobWorkers}), so a cache's mtime says when it was last mapped.
  *
  * <ul>
  *   <li>Another jk version's cache can never map again and goes, a snapshot's under a release and a
  *       release's under a snapshot alike.
  *   <li>Under a {@code -SNAPSHOT} jk (a contributor's checkout, CI, a gate host) every rebuilt worker
- *       or engine jar is a new key under the same version, so every cache not mapped for {@link
+ *       jar is a new key under the same version, so every cache not mapped for {@link
  *       #SNAPSHOT_UNUSED} goes, whatever its key. No end user runs a snapshot.
  *   <li>Under a release nothing goes by age: only a volume {@link DiskGuard} calls critical takes
  *       caches, least recently mapped first, as many as get it back over the line ({@link
@@ -49,7 +45,7 @@ import org.jspecify.annotations.Nullable;
  * <p>{@link #sweep} runs at engine start, when a worker cache lands and on the engine's 12 h
  * maintenance cycle. Never deleted ({@link #inUse}): a cache a live worker of this engine was
  * started with, from the engine's own lease ledger ({@link WorkerLeases.Ledger#mappedCaches}, on
- * every OS); the one this engine maps; one it is recording; and the engine cache for its own jar.
+ * every OS); the one this process maps; and one it is recording.
  * Where the OS shows other processes' arguments (macOS, Linux; never Windows) a cache another
  * process names in {@code -XX:AOTCache=} counts too. Another engine of the same home is otherwise
  * covered by mtime: it touched what it maps when it started each process, and its own sweeps touch
@@ -111,10 +107,6 @@ public final class StartupCaches {
             .filter(args -> !args.isEmpty())
             .toList();
 
-    /** {@code engine-<jk-version>-<16 hex key>.aot}, as {@link EngineAotCache#cacheFile} names it. */
-    private static final Pattern ENGINE_NAME =
-            Pattern.compile("engine-(?<version>\\d[^-]*(?:-SNAPSHOT)?)-[0-9a-f]{16}\\.aot");
-
     /** What a pass removed (or, dry, would), and the deletes the platform refused. */
     public record Report(int deleted, long freedBytes, int skipped) {
         static final Report NONE = new Report(0, 0, 0);
@@ -131,23 +123,21 @@ public final class StartupCaches {
     /** One cache on disk: {@code version} is null for a name no jk of today writes. */
     record Entry(Path path, @Nullable String version, long mtimeMillis, long bytes) {}
 
-    /** The two directories, workers' first. */
-    static List<Path> dirs(Path state) {
-        return List.of(state.resolve("aot"), EngineAotCache.dir(state));
+    /** The directory the caches live in. */
+    static Path dir(Path state) {
+        return state.resolve("aot");
     }
 
-    /** Files and bytes under both directories, for {@code jk storage usage}. */
+    /** Files and bytes under it, for {@code jk storage usage}. */
     public static long[] usage(Path state) {
         long[] total = {0, 0};
-        for (Path dir : dirs(state)) {
-            try {
-                PathUtil.forEachRegularFile(dir, (file, attrs) -> {
-                    total[0]++;
-                    total[1] += attrs.size();
-                });
-            } catch (IOException unreadable) {
-                // a directory that cannot be listed counts nothing
-            }
+        try {
+            PathUtil.forEachRegularFile(dir(state), (file, attrs) -> {
+                total[0]++;
+                total[1] += attrs.size();
+            });
+        } catch (IOException unreadable) {
+            // a directory that cannot be listed counts nothing
         }
         return total;
     }
@@ -191,26 +181,24 @@ public final class StartupCaches {
             Path state, String running, Set<Path> inUse, long nowMillis, Deleter deleter, Recorders recorders) {
         boolean snapshot = Versions.isSnapshot(running);
         List<Entry> doomed = new ArrayList<>();
-        for (Path dir : dirs(state)) {
-            try {
-                PathUtil.forEachChild(dir, (p, attrs) -> {
-                    if (!attrs.isRegularFile()) return true;
-                    String name = p.getFileName().toString();
-                    long age = nowMillis - attrs.lastModifiedTime().toMillis();
-                    if (name.endsWith(".aot")) {
-                        Entry e = entry(dir, p, attrs.lastModifiedTime(), attrs.size());
-                        if (inUse.contains(normal(p))) return true;
-                        if (!running.equals(e.version()) || (snapshot && age > SNAPSHOT_UNUSED.toMillis())) {
-                            doomed.add(e);
-                        }
-                    } else if (staleTemp(name, attrs.lastModifiedTime().toMillis(), nowMillis, recorders)) {
-                        doomed.add(new Entry(p, null, attrs.lastModifiedTime().toMillis(), attrs.size()));
+        try {
+            PathUtil.forEachChild(dir(state), (p, attrs) -> {
+                if (!attrs.isRegularFile()) return true;
+                String name = p.getFileName().toString();
+                long age = nowMillis - attrs.lastModifiedTime().toMillis();
+                if (name.endsWith(".aot")) {
+                    Entry e = entry(p, attrs.lastModifiedTime(), attrs.size());
+                    if (inUse.contains(normal(p))) return true;
+                    if (!running.equals(e.version()) || (snapshot && age > SNAPSHOT_UNUSED.toMillis())) {
+                        doomed.add(e);
                     }
-                    return true;
-                });
-            } catch (IOException unreadable) {
-                // opportunistic: a leftover cache costs disk, not correctness
-            }
+                } else if (staleTemp(name, attrs.lastModifiedTime().toMillis(), nowMillis, recorders)) {
+                    doomed.add(new Entry(p, null, attrs.lastModifiedTime().toMillis(), attrs.size()));
+                }
+                return true;
+            });
+        } catch (IOException unreadable) {
+            // opportunistic: a leftover cache costs disk, not correctness
         }
         return delete(doomed, Long.MAX_VALUE, false, deleter);
     }
@@ -312,22 +300,20 @@ public final class StartupCaches {
             Recorders recorders,
             long nowMillis) {
         List<Entry> candidates = new ArrayList<>();
-        for (Path dir : dirs(state)) {
-            try {
-                PathUtil.forEachChild(dir, (p, attrs) -> {
-                    if (!attrs.isRegularFile()) return true;
-                    String name = p.getFileName().toString();
-                    long mtime = attrs.lastModifiedTime().toMillis();
-                    if (name.endsWith(".aot") && !inUse.contains(normal(p))) {
-                        candidates.add(entry(dir, p, attrs.lastModifiedTime(), attrs.size()));
-                    } else if (staleTemp(name, mtime, nowMillis, recorders)) {
-                        candidates.add(new Entry(p, null, Long.MIN_VALUE, attrs.size()));
-                    }
-                    return true;
-                });
-            } catch (IOException unreadable) {
-                // nothing to take from a directory that cannot be listed
-            }
+        try {
+            PathUtil.forEachChild(dir(state), (p, attrs) -> {
+                if (!attrs.isRegularFile()) return true;
+                String name = p.getFileName().toString();
+                long mtime = attrs.lastModifiedTime().toMillis();
+                if (name.endsWith(".aot") && !inUse.contains(normal(p))) {
+                    candidates.add(entry(p, attrs.lastModifiedTime(), attrs.size()));
+                } else if (staleTemp(name, mtime, nowMillis, recorders)) {
+                    candidates.add(new Entry(p, null, Long.MIN_VALUE, attrs.size()));
+                }
+                return true;
+            });
+        } catch (IOException unreadable) {
+            // nothing to take from a directory that cannot be listed
         }
         candidates.sort(Comparator.comparingLong(Entry::mtimeMillis));
         return delete(candidates, goalBytes, dryRun, deleter);
@@ -353,21 +339,17 @@ public final class StartupCaches {
         return new Report(deleted, freed, skipped);
     }
 
-    private static Entry entry(Path dir, Path p, FileTime mtime, long bytes) {
+    private static Entry entry(Path p, FileTime mtime, long bytes) {
         String name = p.getFileName().toString();
-        Matcher m = dir.getFileName().toString().equals("aot")
-                ? WorkerAotCache.NAME.matcher(name)
-                : ENGINE_NAME.matcher(name);
+        Matcher m = WorkerAotCache.NAME.matcher(name);
         return new Entry(p, m.matches() ? m.group("version") : null, mtime.toMillis(), bytes);
     }
 
     /**
      * What must stay: the caches live workers of this engine were started with ({@code workers},
-     * the engine's lease ledger), the one this engine maps (its own JVM flags), those it is
-     * recording, the engine cache for its own jar and JDK (mapped by the next engine of this
-     * install even when this one started before it was recorded), and any cache {@code others}
-     * names in {@code -XX:AOTCache=} (another engine of the home and its workers, where the OS
-     * shows their arguments).
+     * the engine's lease ledger), the one this process maps (its own JVM flags), those it is
+     * recording, and any cache {@code others} names in {@code -XX:AOTCache=} (another engine of the
+     * home and its workers, where the OS shows their arguments).
      */
     static Set<Path> inUse(WorkerLeases.Ledger workers, CommandLines others) {
         Set<Path> held = new HashSet<>();
@@ -375,25 +357,22 @@ public final class StartupCaches {
         held.addAll(mappedBy(ManagementFactory.getRuntimeMXBean().getInputArguments()));
         for (List<String> args : others.read()) held.addAll(mappedBy(args));
         for (Path p : WorkerAotCache.training()) held.add(normal(p));
-        Path own = ownEngineCache();
-        if (own != null) held.add(normal(own));
         return held;
     }
 
     /**
      * The startup caches of this home {@code command} maps, each touched so its mtime says it was
      * mapped now: what {@link JobWorkers} lists on a worker's lease as it starts it. A cache outside
-     * {@code <state>/aot} and {@code <state>/engine-aot} (an application's own, under its target)
+     * {@code <state>/aot} (an application's own, under its target)
      * is neither listed nor touched.
      */
     static Set<Path> mapping(List<String> command) {
         Set<Path> mapped = mappedBy(command);
         if (mapped.isEmpty()) return mapped;
-        List<Path> ours =
-                dirs(JkDirs.state()).stream().map(StartupCaches::normal).toList();
+        Path ours = normal(dir(JkDirs.state()));
         Set<Path> out = new HashSet<>();
         for (Path p : mapped) {
-            if (ours.contains(p.getParent())) out.add(p);
+            if (ours.equals(p.getParent())) out.add(p);
         }
         touch(out);
         return out;
@@ -414,20 +393,6 @@ public final class StartupCaches {
     }
 
     private static final String MAP_FLAG = "-XX:AOTCache=";
-
-    /** The engine cache for this process's jar and JDK, or null when this process is not an installed engine. */
-    private static @Nullable Path ownEngineCache() {
-        Path jar;
-        try {
-            jar = Path.of(System.getProperty("java.class.path", ""));
-        } catch (InvalidPathException severalEntries) {
-            // A class path of several entries is no path on Windows (its ';' and second drive colon).
-            return null;
-        }
-        Path home = JavaHomes.runningJavaHome();
-        if (home == null || !Files.isRegularFile(jar)) return null;
-        return EngineAotCache.cacheFile(JkDirs.state(), home, jar);
-    }
 
     /** Starting a process with a cache touches it; a sweep says so again for the ones still mapped. */
     private static void touch(Set<Path> held) {

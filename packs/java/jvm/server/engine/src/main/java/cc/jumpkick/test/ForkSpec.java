@@ -20,12 +20,11 @@ import org.jspecify.annotations.Nullable;
  * so a change to what it spells moves the key of exactly the suites whose launch spells it, and a
  * change to the code that forks the JVMs moves none.
  *
- * @param assertions whether the test JVMs run with {@code -ea} ({@code [test] assertions})
+ * @param assertions whether the test JVMs run with {@code -ea} ({@code [java.test] assertions})
  * @param failureSnapshot whether a failure carries its throwing frames' variables ({@code [test]
  *     failure-snapshot})
  * @param idleTimeoutMs the silence after which a test JVM is killed ({@code [test] idle-timeout});
  *     0 when the module sets none
- * @param workerHomes whether each pooled test JVM gets a {@code JK_HOME} of its own
  * @param serialTags the class tags whose classes run on one trailing worker ({@code [test]
  *     serial-tags})
  * @param includeTags the run's include tags; empty for no include filter
@@ -36,13 +35,12 @@ import org.jspecify.annotations.Nullable;
  * @param walled whether the launch is the fast tier's, whose JVMs may not leave the host or start an
  *     engine
  * @param nestedClasses whether a nested class an engine reports as a class of its own runs ({@code
- *     [test] nested-classes}); by default the runner leaves it out
+ *     [java.test] nested-classes}); by default the runner leaves it out
  */
 public record ForkSpec(
         boolean assertions,
         boolean failureSnapshot,
         long idleTimeoutMs,
-        boolean workerHomes,
         List<String> serialTags,
         List<String> includeTags,
         List<String> excludeTags,
@@ -53,7 +51,7 @@ public record ForkSpec(
 
     /** A launch with nothing set: assertions on, every class, no walls. */
     public static final ForkSpec DEFAULT =
-            new ForkSpec(true, false, 0, false, List.of(), List.of(), List.of(), List.of(), List.of(), false);
+            new ForkSpec(true, false, 0, List.of(), List.of(), List.of(), List.of(), List.of(), false);
 
     /** The runner's argument that keeps nested classes an engine reports as classes of their own. */
     public static final String NESTED_CLASSES_ARG = "--nested-classes";
@@ -63,7 +61,6 @@ public record ForkSpec(
             boolean assertions,
             boolean failureSnapshot,
             long idleTimeoutMs,
-            boolean workerHomes,
             List<String> serialTags,
             List<String> includeTags,
             List<String> excludeTags,
@@ -74,7 +71,6 @@ public record ForkSpec(
                 assertions,
                 failureSnapshot,
                 idleTimeoutMs,
-                workerHomes,
                 serialTags,
                 includeTags,
                 excludeTags,
@@ -98,14 +94,6 @@ public record ForkSpec(
         excludeTags = List.copyOf(excludeTags);
         classPatterns = List.copyOf(classPatterns);
         excludeClasses = List.copyOf(excludeClasses);
-    }
-
-    /**
-     * Whether the launch's test JVMs start engines of their own and wait on them. Those engines'
-     * forks lease the JVM slots the work needs, so a pooled test JVM leases its memory and no slot.
-     */
-    public boolean drivesEngines() {
-        return workerHomes && !walled;
     }
 
     /** The flags ahead of the module's own JVM arguments, which may override them. */
@@ -202,7 +190,6 @@ public record ForkSpec(
         String exclude = excludeBody(List.of());
         if (exclude != null) parts.add("exclude=" + exclude);
         if (!serialTags.isEmpty()) parts.add("serial-tags=" + String.join(",", serialTags));
-        if (workerHomes) parts.add("worker-homes");
         if (failureSnapshot) parts.add("failure-snapshot");
         if (idleTimeoutMs > 0) parts.add("idle-timeout=" + idleTimeoutMs);
         if (nestedClasses) parts.add(NESTED_CLASSES_ARG);

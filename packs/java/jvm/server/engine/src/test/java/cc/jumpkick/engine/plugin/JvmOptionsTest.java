@@ -164,7 +164,7 @@ class JvmOptionsTest {
         assertThat(JvmOptions.batchFlags(2)).contains(PreferIpv4.JVM_FLAG);
         PluginTuning own = new PluginTuning(null, null, null, List.of(PreferIpv4.JVM_FLAG));
         assertThat(JvmOptions.suiteAbsoluteFlags(plan, own, List.of()))
-                .as("the module's [jvm] args still pass")
+                .as("the module's [java.jvm] args still pass")
                 .containsOnlyOnce(PreferIpv4.JVM_FLAG);
     }
 
@@ -441,11 +441,13 @@ class JvmOptionsTest {
     void reads_jvm_table_from_toml(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "x"
                 name = "y"
                 version = "1"
 
-                [jvm]
+                [java]
+                group = "x"
+
+                [java.jvm]
                 max-ram-percent = 33
                 gc = "g1"
                 string-dedup = false
@@ -461,13 +463,13 @@ class JvmOptionsTest {
     @Test
     void missing_jvm_table_is_empty(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
-        Files.writeString(toml, "group=\"x\"\nname=\"y\"\nversion=\"1\"\n");
+        Files.writeString(toml, "name=\"y\"\nversion=\"1\"\n\n[java]\ngroup=\"x\"\n");
         assertThat(JkBuildParser.jvmTuning(toml)).isEqualTo(PluginTuning.NONE);
     }
 
     /**
-     * {@code [jvm]} is read by the manifest owner, so the owner's interpolation whitelist decides
-     * what a {@code [jvm]} value may contain. A JVM flag sourced from the environment is exactly
+     * {@code [java.jvm]} is read by the manifest owner, so the owner's interpolation whitelist decides
+     * what a {@code [java.jvm]} value may contain. A JVM flag sourced from the environment is exactly
      * what {@link cc.jumpkick.config.Interpolation} exists to refuse: it feeds a worker fork
      * without feeding the action key.
      */
@@ -475,7 +477,7 @@ class JvmOptionsTest {
     void jvm_table_interpolation_is_rejected(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                [jvm]
+                [java.jvm]
                 gc = "${MY_GC}"
                 """);
         assertThatThrownBy(() -> JkBuildParser.jvmTuning(toml))
@@ -486,10 +488,12 @@ class JvmOptionsTest {
     @Test
     void cli_overrides_toml(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group="x"
                 name="y"
                 version="1"
-                [jvm]
+
+                [java]
+                group="x"
+                [java.jvm]
                 max-ram-percent = 30
                 """);
         // CLI maxRam is non-null → wins over the toml layer regardless of env.

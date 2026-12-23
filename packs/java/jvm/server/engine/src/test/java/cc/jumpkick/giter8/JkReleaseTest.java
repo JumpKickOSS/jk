@@ -3,7 +3,6 @@ package cc.jumpkick.giter8;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.winhost.ReleasePin;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

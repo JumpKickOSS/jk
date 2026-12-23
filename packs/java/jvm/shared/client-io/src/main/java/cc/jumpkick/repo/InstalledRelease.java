@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.Coordinate;
@@ -73,7 +74,7 @@ public final class InstalledRelease {
                     Path p = file.resolveSibling(file.getFileName() + suffix);
                     if (Files.deleteIfExists(p)) removed.add(p);
                 }
-                M2Clean.forgetRemote(file);
+                forgetRemote(file);
             }
             Files.deleteIfExists(memoFile);
             deleteIfEmpty(slot(m2Repository, c));
@@ -88,6 +89,23 @@ public final class InstalledRelease {
 
     private static @Nullable String sha(Path file) throws IOException {
         return Files.isRegularFile(file) ? Hashing.sha256Hex(file) : null;
+    }
+
+    /** Drop {@code artifact}'s line from its directory's {@code _remote.repositories}; the file goes with its last one. */
+    private static void forgetRemote(Path artifact) throws IOException {
+        Path hint = artifact.resolveSibling("_remote.repositories");
+        if (!Files.isRegularFile(hint)) return;
+        String own = artifact.getFileName() + ">";
+        List<String> kept = new ArrayList<>();
+        boolean entries = false;
+        for (String line : Files.readAllLines(hint)) {
+            String entry = line.strip();
+            if (entry.startsWith(own)) continue;
+            kept.add(line);
+            if (!entry.isEmpty() && !entry.startsWith("#")) entries = true;
+        }
+        if (entries) AtomicWrites.replace(hint, String.join("\n", kept) + "\n");
+        else Files.deleteIfExists(hint);
     }
 
     private static void deleteIfEmpty(Path dir) {

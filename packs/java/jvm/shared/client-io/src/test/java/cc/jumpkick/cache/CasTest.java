@@ -288,7 +288,7 @@ class CasTest {
         assertThat(cas.read(upper)).isEqualTo(payload);
         assertThat(cas.reuse(upper)).isPresent();
         assertThat(AccessLedger.at(root.resolve(".access")).load())
-                .containsKey(StoreCasGc.key(lower))
-                .doesNotContainKey(StoreCasGc.key(upper));
+                .containsKey(Cas.useKey(lower))
+                .doesNotContainKey(Cas.useKey(upper));
     }
 }

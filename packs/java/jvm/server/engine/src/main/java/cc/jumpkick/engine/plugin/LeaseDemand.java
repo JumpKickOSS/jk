@@ -60,35 +60,9 @@ record LeaseDemand(
                 "");
     }
 
-    /** What {@code command}, priced as {@code choice}, leases against {@code capacityBytes} when forked as {@code lease}. */
-    static LeaseDemand of(
-            List<String> command, JvmOptions.HeapChoice choice, long capacityBytes, JobWorkers.Lease lease) {
-        LeaseDemand own = of(command, choice, capacityBytes);
-        return switch (lease) {
-            case SLOT -> own;
-            case DRIVES_ENGINES ->
-                own.drivingEngines(choice.priceBytes(), capacityBytes).withoutSlot();
-            case RUNS_ENGINES -> own.drivingEngines(choice.priceBytes(), capacityBytes);
-        };
-    }
-
-    /** The same demand without a JVM slot: a resident helper, or a JVM whose work runs in forks leased elsewhere. */
+    /** The same demand without a JVM slot: a resident helper. */
     LeaseDemand withoutSlot() {
         return new LeaseDemand(bytes, xmxBytes, jvm, clamped, userPinned, overBudget, false, worstBytes, pin);
-    }
-
-    /**
-     * The same demand for a JVM that runs engines of its own: it leases {@code priceBytes} when that
-     * is more than its own {@code -Xmx} lease, at most {@code capacityBytes}. Those engines' forks
-     * run under it and lease from the inner engines' own ledger ({@link LeaseScope#NESTED}), which no
-     * engine outside a worker reads, so what it holds is its whole process tree, not its heap. A
-     * user pin keeps its lease.
-     */
-    LeaseDemand drivingEngines(long priceBytes, long capacityBytes) {
-        if (userPinned || priceBytes <= bytes) return this;
-        long next = Math.min(Math.max(1, capacityBytes), priceBytes);
-        return new LeaseDemand(
-                next, xmxBytes, jvm, clamped, false, overBudget, cpuSlot, Math.max(worstBytes, next), pin);
     }
 
     /** The same demand leasing {@code next} bytes. */

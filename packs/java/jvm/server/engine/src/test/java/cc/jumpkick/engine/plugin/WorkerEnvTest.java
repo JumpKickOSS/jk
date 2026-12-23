@@ -101,7 +101,7 @@ class WorkerEnvTest {
     @Test
     void a_default_module_hands_its_compiler_no_undeclared_variable(@TempDir Path dir) throws Exception {
         Map<String, String> shell = Map.of("PATH", "/req/bin", "UNDECLARED_FOR_TESTS", "canary-compile");
-        EnvConfig config = JkBuildParser.parse("group = \"ex\"\nname = \"m\"\nversion = \"1.0.0\"\n")
+        EnvConfig config = JkBuildParser.parse("name = \"m\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"ex\"\n")
                 .build()
                 .env();
         assertThat(config.strict()).isFalse();

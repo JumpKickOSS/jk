@@ -99,27 +99,6 @@ class UserConfigEditorTest {
                 .contains("jdk = \"temurin-25\"");
     }
 
-    @Test
-    void self_update_is_upserted_beside_nerd_font_without_touching_it(@TempDir Path dir) throws Exception {
-        Path cfg = dir.resolve("config.toml");
-        Files.writeString(cfg, "nerd-font = \"auto\"\n\n[cache]\nauto-prune = true\n");
-
-        UserConfigEditor.setSelfUpdate(cfg, SelfUpdatePolicy.Mode.NEVER);
-        UserConfigEditor.setSelfUpdate(cfg, SelfUpdatePolicy.Mode.ASK);
-
-        String out = Files.readString(cfg);
-        assertThat(countOccurrences(out, "self-update")).isEqualTo(1);
-        assertThat(out).contains("self-update = \"ask\"").contains("nerd-font = \"auto\"");
-        assertThat(out.indexOf("self-update")).isLessThan(out.indexOf("[cache]"));
-        assertThat(GlobalConfig.selfUpdate(cfg)).contains("ask");
-    }
-
-    private static int countOccurrences(String haystack, String needle) {
-        int n = 0;
-        for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) n++;
-        return n;
-    }
-
     private static final UserConfigEditor.CredentialTable GITLAB = new UserConfigEditor.CredentialTable(
             "gitlab",
             URI.create("https://gitlab.example/api/v4/projects/7/packages/maven/"),
@@ -224,5 +203,11 @@ class UserConfigEditorTest {
 
         assertThat(Files.readString(config)).contains("nerd-font");
         assertThat(Files.readString(reader)).isEqualTo("color = \"auto\"\n");
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int n = 0;
+        for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) n++;
+        return n;
     }
 }

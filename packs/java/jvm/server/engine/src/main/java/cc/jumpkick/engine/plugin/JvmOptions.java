@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * JVM flags for forked worker processes (compilers, test runners, …). Concurrent workers share a
  * RAM budget ({@link #DEFAULT_MAX_RAM_PERCENT} divided by concurrency). Tuning comes from the
- * request {@link cc.jumpkick.config.Session} via {@link #tuning()} (CLI &gt; env &gt; {@code [jvm]}
+ * request {@link cc.jumpkick.config.Session} via {@link #tuning()} (CLI &gt; env &gt; {@code [java.jvm]}
  * &gt; default).
  */
 public final class JvmOptions {
@@ -35,12 +35,12 @@ public final class JvmOptions {
     /** Conservative default: a worker plus the resident CLI fit under it. */
     public static final double DEFAULT_MAX_RAM_PERCENT = 50.0;
 
-    /** JVM default collector (usually G1). Override with {@code [jvm] gc}. */
+    /** JVM default collector (usually G1). Override with {@code [java.jvm] gc}. */
     public static final String DEFAULT_GC = "default";
 
     /**
      * Batch GC for jk-owned forks (compilers/plugins). Test JVMs always run the JVM's own default;
-     * only flags the user wrote ({@code [test] jvm-args}, {@code [jvm] args}) choose theirs.
+     * only flags the user wrote ({@code [java.test] jvm-args}, {@code [java.jvm] args}) choose theirs.
      */
     public static final String BATCH_DEFAULT_GC = "parallel";
 
@@ -78,7 +78,7 @@ public final class JvmOptions {
         /**
          * The platform defaults, as Surefire's and Gradle's test forks run: no {@code -Xss}, no
          * metaspace cap, no {@code ExitOnOutOfMemoryError}, no {@code ActiveProcessorCount}, no
-         * collector flag and no IPv4 preference. {@code [jvm] gc} does not reach it.
+         * collector flag and no IPv4 preference. {@code [java.jvm] gc} does not reach it.
          */
         SUITE
     }
@@ -93,7 +93,7 @@ public final class JvmOptions {
     }
 
     /**
-     * {@code userArgs} are the flags that follow these on the fork ({@code [test] jvm-args}). A heap
+     * {@code userArgs} are the flags that follow these on the fork ({@code [java.test] jvm-args}). A heap
      * pinned there or in the tuning's own args leaves out jk's {@code MaxRAMPercentage}.
      */
     private static List<String> flags(
@@ -161,7 +161,7 @@ public final class JvmOptions {
      */
     /**
      * The JVM tuning the current request asks for: its flags and environment layers with the
-     * project's {@code [jvm]} table over them. A worker that outlives the request captures it here.
+     * project's {@code [java.jvm]} table over them. A worker that outlives the request captures it here.
      */
     public static PluginTuning currentTuning() {
         return tuning();
@@ -171,9 +171,9 @@ public final class JvmOptions {
         var session = SessionContext.current();
         PluginTuning t = session.jvm();
         PluginTuning base = t == null ? PluginTuning.NONE : t;
-        // The jk.toml [jvm] table overlays here, at fork time, engine-side (thin-client contract):
+        // The jk.toml [java.jvm] table overlays here, at fork time, engine-side (thin-client contract):
         // the session carries only the client's flag/env layers, so a client of any age gets
-        // current-engine [jvm] interpretation.
+        // current-engine [java.jvm] interpretation.
         return PluginTunings.overlayProject(base, session.workingDir());
     }
 
@@ -189,7 +189,7 @@ public final class JvmOptions {
      * #BATCH_DEFAULT_GC batch collector} keeps the heap a run grew committed for the worker's whole
      * linger (it honours no {@code SoftMaxHeapSize}), so an idle graph worker held gigabytes it was
      * not using. G1 with a periodic collection returns it seconds after the run ends. A collector
-     * the request or {@code [jvm] gc} names is kept.
+     * the request or {@code [java.jvm] gc} names is kept.
      */
     public static List<String> residentCollector(List<String> command) {
         if (tuning().gc() != null) return command;
@@ -203,7 +203,7 @@ public final class JvmOptions {
 
     /**
      * Worker-fork JVM flags for {@code concurrency} simultaneously-launched JVMs, built from the
-     * request's {@linkplain #tuning() tuning} — so a {@code --ram-percent} flag or a {@code [jvm]}
+     * request's {@linkplain #tuning() tuning} — so a {@code --ram-percent} flag or a {@code [java.jvm]}
      * table reaches the worker.
      *
      * <p>When a {@linkplain #heapPlan() heap plan} is in effect (the default — no explicit
@@ -217,7 +217,7 @@ public final class JvmOptions {
 
     /**
      * The user's own flags every suite JVM gets from the request's tuning: {@code --jvm-arg}, {@code
-     * JK_JVM_ARGS} and {@code [jvm] args}. {@link #suiteFlags} appends exactly these, so the run-tests
+     * JK_JVM_ARGS} and {@code [java.jvm] args}. {@link #suiteFlags} appends exactly these, so the run-tests
      * stamp keys them; the heap jk plans per host is not keyed.
      */
     public static List<String> suiteUserArgs() {
@@ -226,14 +226,14 @@ public final class JvmOptions {
 
     /**
      * Flags for the JVMs that run a module's test suite, placed before {@code testJvmArgs} (the
-     * plugins' arguments, {@code [test] jvm-args} and system properties, the profile's {@code
+     * plugins' arguments, {@code [java.test] jvm-args} and system properties, the profile's {@code
      * jvm-args}). jk plans the heap and leaves everything else the JVM chooses for itself: no
      * {@code -Xss}, no metaspace cap, no {@code -XX:+ExitOnOutOfMemoryError}, no {@code
      * -XX:ActiveProcessorCount}, no collector and no {@code java.net.preferIPv4Stack}, so the suite
      * runs the JVM's default GC (G1 on a host with two or more CPUs) and sees every core and both IP
      * stacks, as under Surefire and Gradle. A test may
      * provoke an {@link OutOfMemoryError} and catch it. When {@code testJvmArgs} pin a heap ({@link
-     * #pinsHeap}), jk adds no heap flag of its own. The user's {@code [jvm] args} still apply.
+     * #pinsHeap}), jk adds no heap flag of its own. The user's {@code [java.jvm] args} still apply.
      */
     public static List<String> suiteFlags(int concurrency, List<String> testJvmArgs) {
         return workerFlags(concurrency, DEFAULT_GC, Role.SUITE, testJvmArgs == null ? List.of() : testJvmArgs);
@@ -242,7 +242,7 @@ public final class JvmOptions {
     /**
      * {@link #workerFlags} with the {@linkplain #BATCH_DEFAULT_GC batch collector} as the GC
      * default — for jk-owned batch forks (compilers, plugin tools), never test workers. An
-     * explicit {@code [jvm] gc} still wins.
+     * explicit {@code [java.jvm] gc} still wins.
      *
      * <p>When the host JVM is feature ≥ {@link #JEP498_UNSAFE_MEMORY_ACCESS_MIN_FEATURE}, also
      * acknowledges JEP 498 memory-access {@code sun.misc.Unsafe} use so annotation processors and
@@ -280,7 +280,7 @@ public final class JvmOptions {
      * what is live, so a worker between builds holds about its live set. It sees every core, since
      * it runs one compile per core, and names no stack size, since its compile threads set their
      * own. An out-of-memory error still exits the JVM: what is left after one compile ran out is
-     * not trusted with the others, and the engine runs them again. {@code [jvm] args} come last and
+     * not trusted with the others, and the engine runs them again. {@code [java.jvm] args} come last and
      * win; a heap flag among them, or {@code --ram-percent}, replaces jk's heap sizing.
      */
     public static List<String> compilerWorkerFlags() {
@@ -480,8 +480,8 @@ public final class JvmOptions {
 
     /**
      * True when jk should auto-size worker heaps: the request pinned neither a {@code
-     * --ram-percent} / {@code [jvm] max-ram-percent} nor an explicit heap flag ({@link #pinsHeap})
-     * via {@code --jvm-arg} / {@code [jvm] args}.
+     * --ram-percent} / {@code [java.jvm] max-ram-percent} nor an explicit heap flag ({@link #pinsHeap})
+     * via {@code --jvm-arg} / {@code [java.jvm] args}.
      */
     public static boolean autoHeapEnabled() {
         return autoHeapEnabled(tuning());
@@ -500,8 +500,8 @@ public final class JvmOptions {
      * the flags. {@link JobWorkers} rewrites a planned heap that does not fit the budget and leaves
      * a user pin unchanged.
      *
-     * @param userPinned the user wrote this heap ({@code --ram-percent}, {@code [jvm] args},
-     *     {@code [test] jvm-args}, a module {@code -J} flag, or another caller {@code -Xmx} /
+     * @param userPinned the user wrote this heap ({@code --ram-percent}, {@code [java.jvm] args},
+     *     {@code [java.test] jvm-args}, a module {@code -J} flag, or another caller {@code -Xmx} /
      *     {@code -XX:MaxRAM*})
      * @param xmxBytes the {@code -Xmx} in force, or {@code -1} when the command names none
      * @param label the pin, for the engine log; empty when {@code userPinned} is false
@@ -543,8 +543,8 @@ public final class JvmOptions {
 
     /**
      * True when the heap on {@code command} belongs to the user. The session pin ({@code
-     * --ram-percent}, {@code [jvm] args} with a heap flag) is one case. A heap flag jk did not emit
-     * — {@code [test] jvm-args}, a module {@code -J} flag, or any other caller {@code -Xmx} /
+     * --ram-percent}, {@code [java.jvm] args} with a heap flag) is one case. A heap flag jk did not emit
+     * — {@code [java.test] jvm-args}, a module {@code -J} flag, or any other caller {@code -Xmx} /
      * {@code -XX:MaxRAM*} — is the other.
      */
     public static boolean userPinnedHeap(List<String> command) {

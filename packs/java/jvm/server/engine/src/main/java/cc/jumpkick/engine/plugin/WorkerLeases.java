@@ -534,44 +534,19 @@ public final class WorkerLeases {
          */
         public Grant acquire(List<String> command, @Nullable Long requestId, JvmOptions.HeapChoice choice)
                 throws InterruptedException {
-            return acquire(LeaseDemand.of(command, choice, capacityBytes(), JobWorkers.Lease.SLOT), requestId);
+            return acquire(LeaseDemand.of(command, choice, capacityBytes()), requestId);
         }
 
         /**
-         * As {@link #acquire(List, Long, JvmOptions.HeapChoice)} for a JVM that takes no CPU slot: one
-         * whose work runs in processes that lease their own slots, such as a test JVM that drives
-         * engines of its own. It holding a slot for its whole life would keep that slot from the very
-         * forks it waits on. Those engines lease from the JVM's own ledger, which no engine of the host
-         * reads, so {@code choice}'s price, learned from the JVM's whole process tree, is leased even
-         * past its own {@code -Xmx} lease.
-         */
-        public Grant acquireWithoutSlot(List<String> command, @Nullable Long requestId, JvmOptions.HeapChoice choice)
-                throws InterruptedException {
-            return acquire(
-                    LeaseDemand.of(command, choice, capacityBytes(), JobWorkers.Lease.DRIVES_ENGINES), requestId);
-        }
-
-        /**
-         * As {@link #acquire(List, Long, JvmOptions.HeapChoice)} for a JVM that runs engines in its
-         * own process and does their work itself, such as a test JVM of the engine's own suite: it
-         * takes a CPU slot, and, as {@link #acquireWithoutSlot}, leases {@code choice}'s price,
-         * learned from its whole process tree, even past its own {@code -Xmx} lease.
-         */
-        public Grant acquireRunningEngines(List<String> command, @Nullable Long requestId, JvmOptions.HeapChoice choice)
-                throws InterruptedException {
-            return acquire(LeaseDemand.of(command, choice, capacityBytes(), JobWorkers.Lease.RUNS_ENGINES), requestId);
-        }
-
-        /**
-         * Whether {@code command}, priced as {@code choice} and leased as {@code lease}, would be
+         * Whether {@code command}, priced as {@code choice}, would be
          * granted now without waiting: nobody is waiting ahead of it and the rule that grants a
          * waiting lease admits it, past the budget when the host has room to overbook. Nothing is
          * granted.
          */
-        public boolean admitsNow(List<String> command, JvmOptions.HeapChoice choice, JobWorkers.Lease lease) {
+        public boolean admitsNow(List<String> command, JvmOptions.HeapChoice choice) {
             refresh();
             synchronized (lock) {
-                LeaseDemand demand = LeaseDemand.of(command, choice, capacityBytes(), lease);
+                LeaseDemand demand = LeaseDemand.of(command, choice, capacityBytes());
                 if (!queue.isEmpty() || demand.worstBytes() > ceiling(capacityBytes())) return false;
                 return admit(new LeaseWaiter(demand, null, null));
             }

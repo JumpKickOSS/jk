@@ -456,33 +456,24 @@ class WorkerLeasesOverbookTest {
                 .isFalse();
     }
 
-    /** Asserts a lease of {@code bytes} stays queued. The caller is holding whatever blocks it. */
     @Test
-    void a_second_engine_driving_runner_is_admitted_now_only_when_the_host_has_room_to_overbook() throws Exception {
+    void a_second_runner_is_admitted_now_only_when_the_host_has_room_to_overbook() throws Exception {
         long budget = 8 * GIB;
-        List<String> runner = List.of("java", "-Xmx1g", "Main");
-        JvmOptions.HeapChoice tree = new JvmOptions.HeapChoice(false, GIB, "", 4 * GIB + 400 * WorkerLeases.MIB);
-        JobWorkers.Lease drives = JobWorkers.Lease.DRIVES_ENGINES;
+        List<String> runner = List.of("java", "-Xmx4g", "Main");
+        JvmOptions.HeapChoice priced = new JvmOptions.HeapChoice(false, 4 * GIB, "", 4 * GIB + 400 * WorkerLeases.MIB);
         FakeSignals signals = healthy();
-        WorkerLeases.Ledger overbooks = ledger(budget, 1, signals).underCi(false);
-        WorkerLeases.Ledger off = new WorkerLeases.Ledger(() -> budget, () -> 1, id -> false).underCi(false);
+        WorkerLeases.Ledger overbooks = ledger(budget, 4, signals).underCi(false);
+        WorkerLeases.Ledger off = new WorkerLeases.Ledger(() -> budget, () -> 4, id -> false).underCi(false);
         for (WorkerLeases.Ledger ledger : List.of(overbooks, off)) {
-            try (WorkerLeases.Grant first = ledger.acquireWithoutSlot(runner, null, tree);
+            try (WorkerLeases.Grant first = ledger.acquire(runner, null, priced);
                     WorkerLeases.Grant other = ledger.acquireBytes(2 * GIB, true, null)) {
                 long leased = ledger.snapshot().leasedBytes();
                 assertThat(leased)
                         .as("the second runner does not fit the budget")
                         .isGreaterThan(budget - first.bytes());
-                assertThat(ledger.snapshot().runningJvms())
-                        .as("the one JVM slot is held")
-                        .isEqualTo(1);
-
-                assertThat(ledger.admitsNow(runner, tree, drives))
-                        .as("a runner that takes no JVM slot, past the budget")
+                assertThat(ledger.admitsNow(runner, priced))
+                        .as("a runner past the budget")
                         .isEqualTo(ledger == overbooks);
-                assertThat(ledger.admitsNow(runner, tree, JobWorkers.Lease.SLOT))
-                        .as("a runner that needs the held JVM slot")
-                        .isFalse();
                 assertThat(ledger.snapshot().leasedBytes())
                         .as("asking grants nothing")
                         .isEqualTo(leased);
@@ -490,15 +481,15 @@ class WorkerLeasesOverbookTest {
         }
 
         signals.freeBytes = 4 * GIB;
-        try (WorkerLeases.Grant first = overbooks.acquireWithoutSlot(runner, null, tree)) {
-            assertThat(overbooks.admitsNow(runner, tree, drives))
-                    .as("the host has no room for its tree")
+        try (WorkerLeases.Grant first = overbooks.acquire(runner, null, priced)) {
+            assertThat(overbooks.admitsNow(runner, priced))
+                    .as("the host has no room for it")
                     .isFalse();
             signals.freeBytes = 64 * GIB;
             try (WorkerLeases.Grant held = overbooks.acquireBytes(budget, false, null)) {
                 CompletableFuture<WorkerLeases.Grant> waiting = spawn(overbooks, 2 * budget, false, 9L);
                 awaitQueued(overbooks, 1);
-                assertThat(overbooks.admitsNow(runner, tree, drives))
+                assertThat(overbooks.admitsNow(runner, priced))
                         .as("a lease is already waiting")
                         .isFalse();
                 overbooks.cancelRequest(9);
@@ -508,6 +499,7 @@ class WorkerLeasesOverbookTest {
         }
     }
 
+    /** Asserts a lease of {@code bytes} stays queued. The caller is holding whatever blocks it. */
     private static void assertStaysQueued(WorkerLeases.Ledger ledger, long bytes) throws Exception {
         int already = ledger.queued();
         CompletableFuture<WorkerLeases.Grant> waiting = spawn(ledger, bytes, false, 9L);

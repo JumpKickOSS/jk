@@ -13,7 +13,6 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.task.EnvReadKey;
 import cc.jumpkick.task.KeyAudit;
 import cc.jumpkick.task.KeySeed;
-import cc.jumpkick.wire.protocol.ProjectInfo;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -497,9 +496,15 @@ public final class SuiteEnvReads {
         return sorted;
     }
 
+    /** The {@link #wanted} entry that asks for the names the caller's shell sets (a suite listed them). */
+    static final String ENV_READS_NAMES = "#names";
+
+    /** The {@link #wanted} entry that asks for the caller's whole environment (a suite started a program). */
+    static final String ENV_READS_ALL = "#all";
+
     /**
      * Every variable name the suites of {@code moduleDirs} were found to read, with {@link
-     * ProjectInfo#ENV_READS_NAMES} when one listed the names and {@link ProjectInfo#ENV_READS_ALL}
+     * #ENV_READS_NAMES} when one listed the names and {@link #ENV_READS_ALL}
      * when one started a program: what the client ships with its next request, so their keys are
      * taken with no question back. Names only.
      */
@@ -517,8 +522,8 @@ public final class SuiteEnvReads {
                     for (String line : Files.readAllLines(file, StandardCharsets.UTF_8))
                         Record.read(line, names, flags);
                     out.addAll(names);
-                    if (flags[0]) out.add(ProjectInfo.ENV_READS_NAMES);
-                    if (flags[1]) out.add(ProjectInfo.ENV_READS_ALL);
+                    if (flags[0]) out.add(ENV_READS_NAMES);
+                    if (flags[1]) out.add(ENV_READS_ALL);
                 });
             } catch (IOException | RuntimeException none) {
                 // a module whose suites never ran reads nothing yet

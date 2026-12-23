@@ -1702,10 +1702,6 @@ in     = "cc.jumpkick.engine.plugin.WorkerContainment#state"
 reason = "engine-process fact: the cgroup arrangement this engine made of itself at start"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.engine.plugin.WorkerLaunchClasspath#REPORTED"
-reason = "log-once: one note per shelf POM walked from the store instead"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.engine.plugin.WorkerLeases#replaced"
 reason = "seam: null in production; a test swaps the engine's ledger"
 
@@ -1844,18 +1840,6 @@ reason = "engine-process fact: the sample window this process last wrote to its 
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.cache.LockTimings#memo"
 reason = "engine-process fact: the sample window this process last wrote to its timings file; a sample another engine wrote and this one overwrites only slows an advisory prior"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.cache.WindowsFileIdentity#closeHandle"
-reason = "engine-process fact: kernel32's CloseHandle, looked up once"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.cache.WindowsFileIdentity#createFileW"
-reason = "engine-process fact: kernel32's CreateFileW, looked up once"
-
-[[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.cache.WindowsFileIdentity#getFileInformationByHandle"
-reason = "engine-process fact: kernel32's GetFileInformationByHandle, looked up once"
 
 [[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.http.InFlightRequests#IN_FLIGHT"

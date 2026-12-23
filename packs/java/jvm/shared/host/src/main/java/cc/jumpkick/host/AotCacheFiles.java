@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Reads a JVM's {@code -Xlog:aot} transcript for the user-facing trainers ({@code jk build
- * --aot-cache}, {@code [image] aot-cache}): a JEP 514 cache the JVM refuses is silent at default
+ * --aot-cache}, {@code [java.image] aot-cache}): a JEP 514 cache the JVM refuses is silent at default
  * log level, so the line that proves the refusal is the only evidence a build can act on.
  */
 public final class AotCacheFiles {

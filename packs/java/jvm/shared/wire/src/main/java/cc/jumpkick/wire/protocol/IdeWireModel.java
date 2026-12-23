@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * ({@code java,scala}); {@code scalaVersions} its Scala compiler version, {@code ""} for a module
  * that compiles no Scala; {@code scalaJars} the {@code i|path} rows of the Scala compiler closure
  * the store holds for it, empty until a build fetched one. {@code runJvmArgs} holds the {@code i|flag}
- * rows of the flags {@code jk run} puts on each module's app JVM: its {@code [application] jvm-args},
+ * rows of the flags {@code jk run} puts on each module's app JVM: its {@code [java.application] jvm-args},
  * then a {@code -D} per system property its packaging plugin runs the app with. {@code testJvmArgs}
  * holds the {@code i|suite|flag} rows and {@code testEnv} the {@code i|suite|NAME=value} rows a
  * module's test JVMs get from its manifest: {@code [test]}'s under the empty suite, then each
@@ -110,7 +110,7 @@ public record IdeWireModel(
         return v == null || v.isBlank() ? null : v;
     }
 
-    /** The flags {@code [application] jvm-args} puts on module {@code i}'s JVM, in order. */
+    /** The flags {@code [java.application] jvm-args} puts on module {@code i}'s JVM, in order. */
     public List<String> runJvmArgsOf(int i) {
         if (runJvmArgs == null) return List.of();
         List<String> out = new ArrayList<>();

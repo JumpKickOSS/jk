@@ -50,7 +50,7 @@ class JavacLevelTest {
     }
 
     /**
-     * Against the build JDK ({@code [javac] source-target}): {@code -source N -target N} ahead of the
+     * Against the build JDK ({@code [java.javac] source-target}): {@code -source N -target N} ahead of the
      * arguments, no {@code --release} beside them, and a versioned compile drops them for its own.
      */
     @Test

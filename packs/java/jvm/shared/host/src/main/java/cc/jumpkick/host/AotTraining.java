@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * a JEP 483/514 AOT cache (record, then create), or a dynamic CDS archive for a JDK older than 25.
  * Framework-agnostic, because the JVM writes its recording on SIGTERM as well as on a normal exit,
  * so a server is trained the same way as a command that ends by itself. Used by the image builder's
- * {@code [image] aot-cache} and the {@code [jlink]} runtime image.
+ * {@code [java.image] aot-cache} and the {@code [java.jlink]} runtime image.
  */
 public final class AotTraining {
 

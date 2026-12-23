@@ -4,7 +4,6 @@ package cc.jumpkick.repo;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.version.Versions;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,16 +12,13 @@ import java.net.URI;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Map;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The verified download path from a release directory ({@code releases/<version>/}): the signed
  * {@code SHA256SUMS} first ({@link Manifest}), then each artifact, whose bytes must hash to the
- * manifest's entry. The engine jar, the Maven spy jar, {@code jk self update}'s engine and client
- * and the engine's digests of the first-party repository ({@link ReleaseRepoDigests}) are fetched
- * through here and nowhere else, so all are held to the same evidence; {@link #latestVersion}
- * reads the signed latest-release pointer the same way.
+ * manifest's entry. A plugin's jar and the digests of the first-party repository ({@link
+ * ReleaseRepoDigests}) are fetched through here and nowhere else, so all are held to the same
+ * evidence; {@link #latestVersion} reads the signed latest-release pointer the same way.
  */
 public final class ReleaseArtifacts {
 
@@ -146,90 +142,12 @@ public final class ReleaseArtifacts {
         return new Manifest(http, versionDir, sumsBytes);
     }
 
-    /**
-     * Download one artifact of {@code releasesBase/version/} through its verified manifest. {@code
-     * what} names the artifact in messages ({@code engine jar}).
-     */
-    public static Verified fetch(
-            URI releasesBase,
-            String version,
-            String artifactName,
-            String what,
-            ReleaseVerifier verifier,
-            Progress progress)
-            throws IOException {
-        return manifest(releasesBase, version, verifier).fetch(artifactName, what, progress);
-    }
-
-    /**
-     * The version the signed {@code latest/LATEST} object under {@code releasesBase} names, once
-     * its signature verifies and it is not older than {@code running}. The object is the one
-     * mutable input of an update, so a bucket writer or a mirror that rolls it back to an older,
-     * validly signed release gets a refusal rather than a downgrade; an explicit {@code jk self
-     * update <version>} never reads the pointer and stays the deliberate way down.
-     */
-    public static String latestVersion(URI releasesBase, ReleaseVerifier verifier, String running) throws IOException {
-        Http http = new Http();
-        byte[] object = get(http, URI.create(releasesBase + "/latest/LATEST"), "latest-release pointer");
-        return latestVersion(verifier, object, running);
-    }
-
-    /** {@link #latestVersion(URI, ReleaseVerifier, String)} over the pointer object already fetched. */
-    public static String latestVersion(ReleaseVerifier verifier, byte[] object, String running) throws IOException {
-        String latest = pointerVersion(verifier, object);
-        if (Versions.compare(latest, running) < 0) {
-            throw new IOException("refusing latest release " + latest + ": older than this jk " + running
-                    + "; `jk self update " + latest + "` downgrades on purpose");
-        }
-        return latest;
-    }
-
-    /** The version a signed pointer object names, once its signature verifies. */
-    static String pointerVersion(ReleaseVerifier verifier, byte[] object) throws IOException {
+    /** The version the signed {@code latest/LATEST} object under {@code releasesBase} names, once its signature verifies. */
+    public static String latestVersion(URI releasesBase, ReleaseVerifier verifier) throws IOException {
+        byte[] object = get(new Http(), URI.create(releasesBase + "/latest/LATEST"), "latest-release pointer");
         ReleaseVerifier.SignedPointer signed = ReleaseVerifier.parseSignedPointer(object);
         verifier.verify(signed.signedBytes(), signed.signature());
         return signed.pointer().version();
-    }
-
-    /**
-     * What a check of the latest-release pointer found: the pointer is unchanged since the ETag the
-     * caller sent ({@code version} empty), or it names {@code version} and carries {@code etag}.
-     */
-    public record PointerCheck(
-            @Nullable String version, @Nullable String etag) {
-        /** Whether the server answered 304 to the caller's {@code If-None-Match}. */
-        public boolean notModified() {
-            return version == null;
-        }
-    }
-
-    /**
-     * Read the signed {@code latest/LATEST} pointer for a check, sending {@code etag} as {@code
-     * If-None-Match} when there is one: a 304 says the version recorded with that ETag still
-     * stands, and nothing is downloaded. Unlike {@link #latestVersion} an older release is not
-     * refused here: a check only records what the site says, and nothing older than the running
-     * version is ever downloaded or installed from it.
-     */
-    public static PointerCheck checkLatest(URI releasesBase, ReleaseVerifier verifier, @Nullable String etag)
-            throws IOException {
-        URI uri = URI.create(releasesBase + "/latest/LATEST");
-        Http http = new Http();
-        String what = "latest-release pointer";
-        HttpResponse<byte[]> response;
-        try {
-            response =
-                    etag == null ? http.documents().get(uri) : http.documents().get(uri, Map.of("If-None-Match", etag));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted while downloading the " + what + " from " + uri);
-        } catch (IOException e) {
-            throw downloadFailed(uri, what, e);
-        }
-        if (etag != null && response.statusCode() == 304) return new PointerCheck(null, etag);
-        byte[] object = ok(response, uri, what);
-        return new PointerCheck(
-                pointerVersion(verifier, object),
-                response.headers().firstValue("ETag").orElse(null));
     }
 
     /**

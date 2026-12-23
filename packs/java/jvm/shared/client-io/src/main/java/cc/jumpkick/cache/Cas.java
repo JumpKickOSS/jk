@@ -71,8 +71,7 @@ public final class Cas {
 
     /**
      * A CAS that records each blob it is asked for in the access ledger kept under {@code root}, which
-     * is what lets {@link StoreCasGc} weigh how often a blob is reached for and not only how old it is.
-     * The action-cache CAS is not tracked: its own budgeted pruning decides what stays.
+     * says how often a blob is reached for and not only how old it is.
      */
     public static Cas tracked(Path root) {
         Objects.requireNonNull(root, "root");
@@ -94,11 +93,16 @@ public final class Cas {
      */
     public Path pathFor(String sha256Hex) {
         String hex = lowerHex(sha256Hex);
-        if (ledger != null) ledger.touch(StoreCasGc.key(hex));
+        if (ledger != null) ledger.touch(useKey(hex));
         return root.resolve("sha256")
                 .resolve(hex.substring(0, 2))
                 .resolve(hex.substring(2, 4))
                 .resolve(hex.substring(4));
+    }
+
+    /** The ledger key of the blob with {@code sha256Hex}. */
+    static String useKey(String sha256Hex) {
+        return "cas:" + sha256Hex;
     }
 
     /** {@code sha256Hex} lowercased; refused unless it is at least 4 hex digits. */
