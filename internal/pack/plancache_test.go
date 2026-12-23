@@ -778,12 +778,14 @@ func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 		reads *protocol.PlanReads
 		kinds []string
 		diag  protocol.Severity
+		lacks []string
 		kept  bool
 	}{
 		{name: "no reads", kept: false},
 		{name: "reads reported", reads: &protocol.PlanReads{}, kept: true},
 		{name: "a warning", reads: &protocol.PlanReads{}, diag: protocol.SeverityWarning, kept: true},
 		{name: "an error", reads: &protocol.PlanReads{}, diag: protocol.SeverityError, kept: false},
+		{name: "a suite asked for and not there", reads: &protocol.PlanReads{}, lacks: []string{"perf"}, kept: false},
 		{name: "uncached kind", reads: &protocol.PlanReads{}, kinds: []string{"toy:compile"}, kept: false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -794,7 +796,7 @@ func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 			_, err := m.planCall(&planSession{deferred: map[string][]deferredCall{}}, h, protocol.Descriptor{}, "id", "plan/actions", nil, struct{}{}, &r,
 				true, func() bool { return true }, func() error {
 					r = *pc
-					r.Reads = c.reads
+					r.Reads, r.UnknownSuites = c.reads, c.lacks
 					if c.diag != "" {
 						r.Diagnostics = []protocol.Diagnostic{{Severity: c.diag, Message: "x"}}
 					}
@@ -1083,6 +1085,134 @@ func TestStampSetListings(t *testing.T) {
 	}
 	if _, ok := st.dirs[sub]; !ok {
 		t.Fatal("a tree over a listed directory did not walk below it")
+	}
+}
+
+// A reported search holds while the same directories hold the entry, whatever else comes and goes
+// there; a directory that refuses to say is a state of its own. It is the same once kept on disk.
+func TestStampSetHolders(t *testing.T) {
+	defer setRacyWindow(0)()
+	closing := func(rel string) func(t *testing.T, root string) {
+		return func(t *testing.T, root string) { closeDir(t, filepath.Join(root, rel)) }
+	}
+	mkdir := func(rel string) func(t *testing.T, root string) {
+		return func(t *testing.T, root string) {
+			if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name         string
+		before, edit func(t *testing.T, root string)
+		holds        bool
+	}{
+		{name: "nothing", edit: func(*testing.T, string) {}, holds: true},
+		{name: "a file beside them", edit: func(t *testing.T, root string) { writeAt(t, filepath.Join(root, "notes.md"), "x") }, holds: true},
+		{name: "a file named as the entry", edit: func(t *testing.T, root string) { writeAt(t, filepath.Join(root, "src"), "x") }, holds: true},
+		{name: "a directory without it", edit: mkdir("out/deep/src"), holds: true},
+		{name: "below one that holds it", edit: mkdir("a/src/more"), holds: true},
+		{name: "a directory with it", edit: mkdir("b/src")},
+		{name: "one that gets it", before: mkdir("b"), edit: mkdir("b/src")},
+		{name: "one that loses it", edit: func(t *testing.T, root string) {
+			if err := os.RemoveAll(filepath.Join(root, "a", "src")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "one that closes", edit: closing("a")},
+		{name: "one that opens", before: closing("a"), edit: func(t *testing.T, root string) {
+			if err := os.Chmod(filepath.Join(root, "a"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "beside a closed one", before: closing("a"), edit: mkdir("out"), holds: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			mkdir("a/src")(t, root)
+			if c.before != nil {
+				c.before(t, root)
+			}
+			time.Sleep(20 * time.Millisecond)
+			st := newStampSet(time.Now(), "")
+			if why := st.addReported(&protocol.PlanReads{Holders: []protocol.PlanHolders{{Dir: root, Entry: "src"}, {Dir: filepath.Join(root, "absent"), Entry: "src"}}}); why != "" {
+				t.Fatal(why)
+			}
+			back := keptStampsOf(st).set()
+			c.edit(t, root)
+			if st.holds() != c.holds || back.holds() != c.holds {
+				t.Fatalf("holds %v, read back %v, want %v (moved: %s)", st.holds(), back.holds(), c.holds, st.moved())
+			}
+		})
+	}
+}
+
+// A search is not kept when a directory it found changed during the plan.
+func TestStampSetHoldersChangedDuringThePlan(t *testing.T) {
+	root := t.TempDir()
+	taken := time.Now().Add(-time.Minute)
+	if err := os.MkdirAll(filepath.Join(root, "a", "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if why := newStampSet(taken, "").addReported(&protocol.PlanReads{Holders: []protocol.PlanHolders{{Dir: root, Entry: "src"}}}); !strings.Contains(why, "changed during the plan") {
+		t.Fatalf("kept (%q)", why)
+	}
+}
+
+// A directory that may not be read is stamped as that: the set holds while it refuses, on disk
+// too, and not once it can be read.
+func TestStampSetRefusals(t *testing.T) {
+	defer setRacyWindow(0)()
+	for _, how := range []string{"tree", "listing"} {
+		for _, closed := range []string{"data", "data/inner"} {
+			t.Run(how+" "+closed, func(t *testing.T) {
+				root := t.TempDir()
+				inner := filepath.Join(root, "data", "inner")
+				if err := os.MkdirAll(inner, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				closeDir(t, filepath.Join(root, closed))
+				time.Sleep(20 * time.Millisecond)
+				st := newStampSet(time.Now(), "")
+				reads := &protocol.PlanReads{Trees: []string{inner}}
+				if how == "listing" {
+					reads = &protocol.PlanReads{Listings: []string{inner}}
+				}
+				if why := st.addReported(reads); why != "" {
+					t.Fatal(why)
+				}
+				back := keptStampsOf(st).set()
+				if !st.holds() || !back.holds() {
+					t.Fatalf("still closed: holds %v, read back %v (moved: %s)", st.holds(), back.holds(), st.moved())
+				}
+				if err := os.Chmod(filepath.Join(root, closed), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if st.holds() || back.holds() {
+					t.Fatal("readable again: still held")
+				}
+			})
+		}
+	}
+}
+
+// closeDir takes every permission from dir until the test ends; the test is skipped where that
+// refuses nothing.
+func closeDir(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no directory refuses")
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
+func writeAt(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

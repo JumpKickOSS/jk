@@ -388,7 +388,7 @@ var exampleResults = map[string][]any{
 		SourceFilters: []SourceFilter{{Root: "src/main/java", Ext: []string{".java"}, Exclude: []string{"**/Generated*"}}},
 		Includes:      []Include{{Name: "util", Dir: "/elsewhere/util"}, {Name: "json", Git: "https://example.com/json.git", Ref: "tag:v1.2.0", Path: "core"}},
 		Diagnostics:   []Diagnostic{exDiag},
-		Reads:         &PlanReads{Files: []string{"/work/app/gradle.properties"}, Digests: map[string]string{"/work/app/gradle.properties": "sha256:abababababababababababababababababababababababababababababababab"}, Trees: []string{"/work/app/src/test"}, Dirs: []string{"/work/app/build-logic"}}}},
+		Reads:         &PlanReads{Holders: []PlanHolders{{Dir: "/w/app", Entry: "src"}}, Files: []string{"/work/app/gradle.properties"}, Digests: map[string]string{"/work/app/gradle.properties": "sha256:abababababababababababababababababababababababababababababababab"}, Trees: []string{"/work/app/src/test"}, Dirs: []string{"/work/app/build-logic"}}}},
 	"tool/resolve": {&ToolResolveResult{Pack: "java", Name: "tool", Identity: "maven:com.example:tool:1.2.0",
 		Argv: []string{"/opt/jdk/bin/java", "-cp", "/home/u/.jk/store/tool.jar", "com.example.Main"}, EnvDefault: map[string]string{"TOOL_HOME": "${HOME}/.tool"}, ArgvDefault: []string{"--home=${HOME}"}, Diagnostics: []Diagnostic{exDiag}}},
 	"workspace/members": {&WorkspaceMembersResult{Members: []string{"app", "lib/core"}, Diagnostics: []Diagnostic{exDiag}}},

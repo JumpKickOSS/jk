@@ -247,6 +247,12 @@ type keptStamps struct {
 	Files         []keptFile
 	Dirs          []keptDir
 	Copies        []keptCopy
+	Holders       []keptHolders
+}
+
+type keptHolders struct {
+	Dir, Entry string
+	Held       cas.Digest
 }
 
 type keptFile struct {
@@ -259,7 +265,7 @@ type keptFile struct {
 type keptDir struct {
 	Path           string
 	Exists, Listed bool
-	Exact          bool
+	Exact, Refused bool
 	Stamp          fstamp.Stamp
 	Listing        cas.Digest
 }
@@ -494,13 +500,16 @@ func keptStampsOf(s *stampSet) *keptStamps {
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.dirs)) {
 		d := s.dirs[p]
-		ks.Dirs = append(ks.Dirs, keptDir{Path: p, Exists: d.exists, Listed: d.listed, Exact: d.exact, Stamp: d.stamp, Listing: d.listing})
+		ks.Dirs = append(ks.Dirs, keptDir{Path: p, Exists: d.exists, Listed: d.listed, Exact: d.exact, Refused: d.refused, Stamp: d.stamp, Listing: d.listing})
 		win(d.stamp)
 	}
 	for _, p := range slices.Sorted(maps.Keys(s.copies)) {
 		c := s.copies[p]
 		ks.Copies = append(ks.Copies, keptCopy{Path: p, Stamp: c.stamp, Alg: c.want.Alg, Sum: c.want.Sum, SHA256: c.want.SHA256})
 		win(c.stamp)
+	}
+	for h, held := range s.holders {
+		ks.Holders = append(ks.Holders, keptHolders{Dir: h.Dir, Entry: h.Entry, Held: held})
 	}
 	return ks
 }
@@ -512,7 +521,8 @@ func (ks *keptStamps) set() *stampSet {
 	}
 	s := &stampSet{taken: time.Unix(0, ks.Taken), window: time.Duration(ks.Window), skip: ks.Skip,
 		files: make(map[string]fileStamp, len(ks.Files)), dirs: make(map[string]dirStamp, len(ks.Dirs)),
-		copies: make(map[string]copyStamp, len(ks.Copies)), listed: map[string]bool{}, now: time.Now}
+		copies: make(map[string]copyStamp, len(ks.Copies)), holders: make(map[protocol.PlanHolders]cas.Digest, len(ks.Holders)),
+		listed: map[string]bool{}, now: time.Now}
 	if len(ks.DevWin) > 0 {
 		s.devWin = make(map[uint64]time.Duration, len(ks.DevWin))
 		for d, w := range ks.DevWin {
@@ -523,10 +533,13 @@ func (ks *keptStamps) set() *stampSet {
 		s.files[f.Path] = fileStamp{exists: f.Exists, stamp: f.Stamp, digest: f.Digest}
 	}
 	for _, d := range ks.Dirs {
-		s.dirs[d.Path] = dirStamp{exists: d.Exists, listed: d.Listed, exact: d.Exact, stamp: d.Stamp, listing: d.Listing}
+		s.dirs[d.Path] = dirStamp{exists: d.Exists, listed: d.Listed, exact: d.Exact, refused: d.Refused, stamp: d.Stamp, listing: d.Listing}
 	}
 	for _, c := range ks.Copies {
 		s.copies[c.Path] = copyStamp{stamp: c.Stamp, want: cas.FileDigest{Alg: c.Alg, Sum: c.Sum, SHA256: c.SHA256}}
+	}
+	for _, h := range ks.Holders {
+		s.holders[protocol.PlanHolders{Dir: h.Dir, Entry: h.Entry}] = h.Held
 	}
 	return s
 }

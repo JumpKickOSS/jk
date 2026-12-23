@@ -444,7 +444,7 @@ func init() {
 		(*JSONPaths)(nil), "JSONPaths", (*ToolchainProbe)(nil), "ToolchainProbe", (*ToolchainFeature)(nil), "ToolchainFeature",
 		(*ToolchainActivation)(nil), "ToolchainActivation", (*ToolchainCatalog)(nil), "ToolchainCatalog",
 		(*ToolchainCatalogEntry)(nil), "ToolchainCatalogEntry",
-		(*PlanCacheDecl)(nil), "PlanCacheDecl", (*PlanPath)(nil), "PlanPath", (*PlanReads)(nil), "PlanReads")
+		(*PlanCacheDecl)(nil), "PlanCacheDecl", (*PlanPath)(nil), "PlanPath", (*PlanHolders)(nil), "PlanHolders", (*PlanReads)(nil), "PlanReads")
 	register(sTool, (*DiscoverParams)(nil), "DiscoverParams", (*DiscoverResult)(nil), "DiscoverResult",
 		(*InspectParams)(nil), "InspectParams", (*InspectResult)(nil), "InspectResult", (*Install)(nil), "Install",
 		(*SelectParams)(nil), "SelectParams", (*SelectResult)(nil), "SelectResult", (*Download)(nil), "Download",

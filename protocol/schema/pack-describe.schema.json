@@ -1105,6 +1105,26 @@
       ],
       "additionalProperties": false
     },
+    "PlanHolders": {
+      "description": "Which of the directories directly in dir hold an entry of that name.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Absolute; one that does not exist holds none."
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One name."
+        }
+      },
+      "required": [
+        "dir",
+        "entry"
+      ],
+      "additionalProperties": false
+    },
     "PlanReads": {
       "description": "What a planning answer read besides its request and the descriptor's planCache inputs.",
       "type": "object",
@@ -1137,6 +1157,13 @@
             "type": "string"
           },
           "description": "Absolute directories whose own entries (names, not contents, not the directories below) the answer depends on: where a file it read sits, a PATH directory a program was looked up in. One that does not exist is stamped as absent."
+        },
+        "holders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanHolders"
+          },
+          "description": "Directories searched for those of their own directories that hold an entry: the answer depends on which do, and on nothing else that comes and goes there."
         },
         "dirs": {
           "type": "array",

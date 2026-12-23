@@ -154,12 +154,22 @@ type PlanReads struct {
 	// directories below) the answer depends on: the directory a file it read sits in, a PATH
 	// directory a program was looked up in. One that does not exist is stamped as absent.
 	Listings []string `json:"listings,omitempty"`
+	// Holders are directories searched for those of their own directories that hold an entry: the
+	// answer depends on which do, and on nothing else that comes and goes there.
+	Holders []PlanHolders `json:"holders,omitempty"`
 	// Dirs are absolute directories whose own entries and the content of each file among them the
 	// answer depends on (PlanCacheDecl.Dirs). One that does not exist is stamped as absent.
 	Dirs []string `json:"dirs,omitempty"`
 	// Uncacheable says why the answer must not be reused (it read the network, the clock, a file
 	// it cannot name); empty when it may be.
 	Uncacheable string `json:"uncacheable,omitempty"`
+}
+
+// PlanHolders asks which of the directories directly in Dir hold an entry named Entry: any
+// directory beside a project's sources that holds a "src", say.
+type PlanHolders struct {
+	Dir   string `json:"dir"`   // absolute; one that does not exist holds none
+	Entry string `json:"entry"` // one name
 }
 
 // ManifestUse says what the core reads of the pack's jk.toml table. A pack owns exactly one

@@ -451,8 +451,13 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	switch {
 	case answerFailed(result):
 		// What an error rests on may be what no stamp names: a directory that refused, a tool
-		// that was missing. Nothing is built from such an answer, so asking again costs nothing.
+		// that was missing. The price is the host's answer at every ask, of a build or of an
+		// editor that reads a broken member, until the error is mended.
 		return notKept("it holds an error")
+	case unknownSuites(result):
+		// The request fails for it unless another pack has the suite, and what would make it
+		// known is where the pack found nothing to report.
+		return notKept("it does not know a suite asked for")
 	case r != nil && r.Uncacheable != "":
 		return notKept("uncacheable: " + r.Uncacheable)
 	case !keep():
@@ -506,6 +511,12 @@ func answerFailed(result any) bool {
 		return anyError(r.Diagnostics)
 	}
 	return false
+}
+
+// unknownSuites reports whether a planning answer names suites it was asked for and does not know.
+func unknownSuites(result any) bool {
+	r, ok := result.(*protocol.PlanResult)
+	return ok && len(r.UnknownSuites) > 0
 }
 
 func anyError(ds []protocol.Diagnostic) bool {
@@ -698,6 +709,8 @@ type stampSet struct {
 	// copies are the package copies on this machine an answer names: by stat, and by the digest
 	// the answer gives them when the stat moved (another resolve placing the same bytes again).
 	copies map[string]copyStamp
+	// holders are the searches for directories that hold an entry, by what each found.
+	holders map[protocol.PlanHolders]cas.Digest
 	// listed are the directories stamped as a listing alone: a tree over one still walks below it.
 	listed map[string]bool
 	// now is the clock a check compares the entries' change times with; time.Now. Tests move it
@@ -739,6 +752,9 @@ type dirStamp struct {
 	// exact: the directory is in a stamp tree (PlanCacheDecl.StampTrees), and its stamp moving is
 	// a change whatever its entries: what is renamed into place there is content an answer read.
 	exact bool
+	// refused: the directory, or one above it, may not be read. That is a state like its absence:
+	// it holds while the directory refuses. stamp is that of what could be seen of it.
+	refused bool
 }
 
 // win is the racy window of an entry of stamp st: the set's, else its file system's.
@@ -772,7 +788,7 @@ func (s *stampSet) settleAfter() time.Duration {
 }
 
 func newStampSet(taken time.Time, skip string) *stampSet {
-	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, listed: map[string]bool{}, now: time.Now}
+	return &stampSet{taken: taken, window: racyWin(), skip: skip, files: map[string]fileStamp{}, dirs: map[string]dirStamp{}, copies: map[string]copyStamp{}, holders: map[protocol.PlanHolders]cas.Digest{}, listed: map[string]bool{}, now: time.Now}
 }
 
 // addDecl stamps the declared files and trees for every directory; false when one cannot be.
@@ -865,6 +881,21 @@ func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 			return "the directory " + p + " could not be listed"
 		}
 	}
+	for _, h := range r.Holders {
+		if !filepath.IsAbs(h.Dir) || h.Entry == "" {
+			return "the search of " + h.Dir + " names no directory or no entry"
+		}
+		held, found, err := holding(h)
+		if err != nil {
+			return "the directory " + h.Dir + " could not be searched"
+		}
+		for _, p := range found {
+			if st, _, err := fstamp.Stat(p); err == nil && fresh(st) {
+				return "the directory " + p + " changed during the plan"
+			}
+		}
+		s.holders[h] = held
+	}
 	for _, p := range r.Dirs {
 		if !filepath.IsAbs(p) || !s.addDir(p) {
 			return "the directory " + p + " could not be read"
@@ -876,7 +907,7 @@ func (s *stampSet) addReported(r *protocol.PlanReads) (why string) {
 		}
 	}
 	for p, d := range s.dirs {
-		if !before[p] && d.exists && fresh(d.stamp) {
+		if !before[p] && (d.exists || d.refused) && fresh(d.stamp) {
 			return "the directory " + p + " changed during the plan"
 		}
 	}
@@ -957,10 +988,18 @@ func (s *stampSet) addListing(dir string) bool {
 		s.dirs[dir] = dirStamp{}
 		return true
 	}
+	if errors.Is(err, fs.ErrPermission) {
+		s.dirs[dir] = refusal(dir)
+		return true
+	}
 	if err != nil || !fi.IsDir() {
 		return false
 	}
 	ents, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrPermission) {
+		s.dirs[dir] = refusal(dir)
+		return true
+	}
 	if err != nil {
 		return false
 	}
@@ -1027,10 +1066,18 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 			s.dirs[dir] = dirStamp{}
 			return true
 		}
+		if errors.Is(err, fs.ErrPermission) {
+			s.dirs[dir] = refusal(dir)
+			return true
+		}
 		if err != nil || !fi.IsDir() {
 			return false
 		}
 		ents, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrPermission) {
+			s.dirs[dir] = refusal(dir)
+			return true
+		}
 		if err != nil {
 			return false
 		}
@@ -1052,6 +1099,59 @@ func (s *stampSet) walkTree(root string, exact bool) bool {
 		return true
 	}
 	return walk(root)
+}
+
+// refusal is the stamp of a directory that may not be read.
+func refusal(dir string) dirStamp {
+	for p := dir; ; p = filepath.Dir(p) {
+		if st, _, err := fstamp.Stat(p); err == nil || p == filepath.Dir(p) {
+			return dirStamp{refused: true, stamp: st}
+		}
+	}
+}
+
+// refuses reports whether dir, or one above it, may not be read.
+func refuses(dir string) bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return errors.Is(err, fs.ErrPermission)
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	return errors.Is(err, fs.ErrPermission)
+}
+
+// holding is the digest of which directories directly in h.Dir hold h.Entry, a link to a directory
+// among them, and the paths it rests on: each such directory and its entry. One that refuses to say
+// is told from one that holds it and from one that does not.
+func holding(h protocol.PlanHolders) (cas.Digest, []string, error) {
+	ents, err := os.ReadDir(h.Dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return cas.Sum(nil), nil, nil
+	case errors.Is(err, fs.ErrPermission):
+		return cas.Sum([]byte("refused")), []string{h.Dir}, nil
+	case err != nil:
+		return cas.Digest{}, nil, err
+	}
+	var b []byte
+	var found []string
+	for _, e := range ents {
+		if !e.IsDir() && e.Type()&fs.ModeSymlink == 0 {
+			continue
+		}
+		dir := filepath.Join(h.Dir, e.Name())
+		at := filepath.Join(dir, h.Entry)
+		state := byte('+')
+		if _, err := os.Stat(at); errors.Is(err, fs.ErrPermission) {
+			state = '!'
+		} else if err != nil {
+			continue
+		}
+		b = append(append(b, e.Name()...), 0, state)
+		found = append(found, dir, at)
+	}
+	return cas.Sum(b), found, nil
 }
 
 // listingDigest is the digest of a directory's entries (os.ReadDir's, sorted by name): each name,
@@ -1113,7 +1213,18 @@ func (s *stampSet) moved() string {
 			}
 		}
 	}
+	for h, held := range s.holders {
+		if now, _, err := holding(h); err != nil || now != held {
+			return "which directories of " + h.Dir + " hold " + h.Entry
+		}
+	}
 	for p, d := range s.dirs {
+		if d.refused {
+			if !refuses(p) {
+				return "directory " + p + ", which could not be read"
+			}
+			continue
+		}
 		st, _, err := fstamp.Stat(p)
 		if errors.Is(err, fs.ErrNotExist) != !d.exists {
 			return "directory " + p + " appeared or went"
@@ -1141,7 +1252,7 @@ func (s *stampSet) check() (bool, *stampSet) {
 	var fresh *stampSet
 	renew := func() *stampSet {
 		if fresh == nil {
-			fresh = &stampSet{taken: now, window: s.window, devWin: s.devWin, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies), now: s.now}
+			fresh = &stampSet{taken: now, window: s.window, devWin: s.devWin, skip: s.skip, files: maps.Clone(s.files), dirs: maps.Clone(s.dirs), copies: maps.Clone(s.copies), holders: s.holders, now: s.now}
 		}
 		return fresh
 	}
@@ -1176,7 +1287,18 @@ func (s *stampSet) check() (bool, *stampSet) {
 			renew().files[p] = fileStamp{exists: true, stamp: st, digest: dg}
 		}
 	}
+	for h, held := range s.holders {
+		if now, _, err := holding(h); err != nil || now != held {
+			return false, nil
+		}
+	}
 	for p, d := range s.dirs {
+		if d.refused {
+			if !refuses(p) {
+				return false, nil
+			}
+			continue
+		}
 		st, fi, err := fstamp.Stat(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			if d.exists {
