@@ -83,6 +83,21 @@ func lineEndings(data []byte) []byte {
 // one document however git checked it out.
 func parseDocument(file string, data []byte) (*document, error) {
 	data = lineEndings(data)
+	d, err := decodeDocument(file, data)
+	if err != nil {
+		return nil, err
+	}
+	d.pos, d.keys, d.raw = map[string]Pos{}, map[string][]string{}, map[string]string{}
+	if err := d.index(data); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// decodeDocument is parseDocument's values alone, without the index: every position is the file,
+// and keys come sorted. For a caller that needs a position only to refuse the document, which then
+// parses it again (ParseLock): the index costs several times what the values do.
+func decodeDocument(file string, data []byte) (*document, error) {
 	var root map[string]any
 	if err := toml.Unmarshal(data, &root); err != nil {
 		var de *toml.DecodeError
@@ -96,11 +111,7 @@ func parseDocument(file string, data []byte) (*document, error) {
 		root = map[string]any{}
 	}
 	normalize(root)
-	d := &document{file: file, root: root, pos: map[string]Pos{}, keys: map[string][]string{}, raw: map[string]string{}}
-	if err := d.index(data); err != nil {
-		return nil, err
-	}
-	return d, nil
+	return &document{file: file, root: root}, nil
 }
 
 // normalize turns go-toml's date and time types into strings, in place, so every value is

@@ -250,10 +250,23 @@ func ReadLock(file string) (*Lock, error) {
 // ParseLock parses a lock. An unknown key is refused with its position: the lock is written by
 // jk alone, and a key this version does not know is a lock from another version.
 func ParseLock(file string, data []byte) (*Lock, error) {
-	doc, err := parseDocument(file, data)
+	doc, err := decodeDocument(file, lineEndings(data))
 	if err != nil {
 		return nil, err
 	}
+	l, err := lockOf(doc)
+	if err == nil {
+		return l, nil
+	}
+	// Refused: again with the document's positions, to say where.
+	if doc, err = parseDocument(file, data); err != nil {
+		return nil, err
+	}
+	return lockOf(doc)
+}
+
+// lockOf is the lock doc holds.
+func lockOf(doc *document) (*Lock, error) {
 	l := &Lock{}
 	for _, key := range doc.orderedKeys(nil, doc.root) {
 		v := doc.root[key]
@@ -699,10 +712,12 @@ func isTableArray(v any) bool {
 }
 
 // writeTable writes obj as the table at path ([path], or [[path]] for a row of an array of
-// tables): its plain keys, then its sub-tables and arrays of tables, each group sorted by key.
+// tables): its plain keys, then its sub-tables and arrays of tables, each group sorted by key. A
+// row leads with its name and version: what it is, on the lines beside its header.
 func writeTable(b *bytes.Buffer, path []string, obj map[string]any, isRow bool) error {
 	keys := sortedKeys(obj)
 	if isRow {
+		slices.SortStableFunc(keys, func(x, y string) int { return leading(x) - leading(y) })
 		fmt.Fprintf(b, "\n[[%s]]\n", dotted(path))
 	} else {
 		fmt.Fprintf(b, "\n[%s]\n", dotted(path))
@@ -736,6 +751,17 @@ func writeTable(b *bytes.Buffer, path []string, obj map[string]any, isRow bool) 
 	return nil
 }
 
+// leading is a row key's place before the sorted ones.
+func leading(key string) int {
+	switch key {
+	case "name":
+		return 0
+	case "version":
+		return 1
+	}
+	return 2
+}
+
 func dotted(path []string) string {
 	parts := make([]string, len(path))
 	for i, p := range path {
@@ -747,12 +773,6 @@ func dotted(path []string) string {
 // writeKV writes key = value; an array of scalars that would pass 100 columns goes one element per
 // line, so adding an element is a one-line change.
 func writeKV(b *bytes.Buffer, key string, v any, where string) error {
-	if str, ok := v.(string); ok && multiLineLiteral(str) {
-		// A pack's text (the Java pack keeps each member's rendered lock this way) stays readable
-		// and merges line by line: a multi-line literal string holds it byte for byte.
-		b.WriteString(tomlKey(key) + " = '''\n" + str + "'''\n")
-		return nil
-	}
 	s, err := inlineValue(v, where)
 	if err != nil {
 		return err
@@ -828,32 +848,20 @@ func inlineValue(v any, where string) (string, error) {
 	}
 }
 
-var bareKeyRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_-]+$`) })
-
+// tomlKey is k as one TOML key: bare when it can be, else quoted.
 func tomlKey(k string) string {
-	if bareKeyRE().MatchString(k) {
-		return k
+	for i := range len(k) {
+		if c := k[i]; (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			return tomlString(k)
+		}
 	}
-	return tomlString(k)
+	if k == "" {
+		return `""`
+	}
+	return k
 }
 
 // tomlString is s as a TOML basic string.
-// multiLineLiteral reports whether s is text best written as a TOML multi-line literal string:
-// it has a line break, and nothing a literal cannot hold byte for byte (control characters other
-// than tab and line feed, three single quotes in a row, a single quote at the end where it would
-// run into the closing delimiter).
-func multiLineLiteral(s string) bool {
-	if !strings.Contains(s, "\n") || strings.Contains(s, "'''") || strings.HasSuffix(s, "'") {
-		return false
-	}
-	for _, r := range s {
-		if r < 0x20 && r != '\n' && r != '\t' || r == 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
 func tomlString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')

@@ -31,7 +31,7 @@ func sampleLock() *Lock {
 				}},
 		},
 		Packs: map[string]json.RawMessage{
-			"java": json.RawMessage(`{"resolution":"pubgrub","artifact":[{"id":"com.google.guava:guava","version":"33.0","sha256":"ff","members":["core"]},{"id":"org.junit:junit","version":"5","scope":"test"}],"notes":{"big":12345678901,"ratio":0.25,"exp":1e-7,"flag":true,"empty":{},"none":[],"mixed":[1,"two",{"three":3}],"weird key":"x\ny\"z\u0001"}}`),
+			"java": json.RawMessage(`{"resolution":"pubgrub","artifact":[{"name":"com.google.guava:guava","version":"33.0","checksum":"ff","members":{"libs/core":["main"]}},{"name":"org.junit:junit","version":"5","checksum":"ee"}],"notes":{"big":12345678901,"ratio":0.25,"exp":1e-7,"flag":true,"empty":{},"none":[],"mixed":[1,"two",{"three":3}],"weird key":"x\ny\"z\u0001"}}`),
 			"go":   json.RawMessage(`{}`),
 		},
 	}
@@ -81,15 +81,17 @@ version = "24.21.0"
 resolution = "pubgrub"
 
 [[pack.java.artifact]]
-id = "com.google.guava:guava"
-members = ["core"]
-sha256 = "ff"
+name = "com.google.guava:guava"
 version = "33.0"
+checksum = "ff"
+
+[pack.java.artifact.members]
+"libs/core" = ["main"]
 
 [[pack.java.artifact]]
-id = "org.junit:junit"
-scope = "test"
+name = "org.junit:junit"
 version = "5"
+checksum = "ee"
 
 [pack.java.notes]
 big = 12345678901
@@ -133,7 +135,7 @@ func TestLockDeterministic(t *testing.T) {
 	a, _ := sampleLock().Encode()
 	l := sampleLock()
 	l.Toolchains[0], l.Toolchains[1] = l.Toolchains[1], l.Toolchains[0]
-	l.Packs["java"] = json.RawMessage(`{"notes":{"weird key":"x\ny\"z\u0001","ratio":0.25,"none":[],"mixed":[1,"two",{"three":3}],"flag":true,"exp":1e-7,"empty":{},"big":12345678901},"artifact":[{"version":"33.0","sha256":"ff","members":["core"],"id":"com.google.guava:guava"},{"id":"org.junit:junit","version":"5","scope":"test"}],"resolution":"pubgrub"}`)
+	l.Packs["java"] = json.RawMessage(`{"notes":{"weird key":"x\ny\"z\u0001","ratio":0.25,"none":[],"mixed":[1,"two",{"three":3}],"flag":true,"exp":1e-7,"empty":{},"big":12345678901},"artifact":[{"version":"33.0","checksum":"ff","members":{"libs/core":["main"]},"name":"com.google.guava:guava"},{"checksum":"ee","version":"5","name":"org.junit:junit"}],"resolution":"pubgrub"}`)
 	b, _ := l.Encode()
 	if string(a) != string(b) {
 		t.Fatal("key and row order changed the bytes")
@@ -306,13 +308,10 @@ func TestLockInputsIgnoreLineEnds(t *testing.T) {
 		t.Errorf("a binary file read as %q", got)
 	}
 
-	l := &Lock{Form: 1, Inputs: want, Packs: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{"core":"version = 1\nrow = 2\n"}}`)}}
+	l := &Lock{Form: 1, Inputs: want, Packs: map[string]json.RawMessage{"java": json.RawMessage(`{"members":{"core":{"note":"one\ntwo"}},"row":[{"name":"a","deps":["b@1"]}]}`)}}
 	data, err := l.Encode()
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "\nrow = 2\n") {
-		t.Fatalf("the section is no multi-line string:\n%s", data)
 	}
 	got, err := ParseLock("jk-lock.toml", []byte(strings.ReplaceAll(string(data), "\n", "\r\n")))
 	if err != nil {
@@ -373,48 +372,45 @@ func TestLockPinIsProtocolPin(t *testing.T) {
 	}
 }
 
-// Text a pack keeps in its section (the Java pack's rendered per-member lock) is written as a
-// multi-line literal string, readable and merge-friendly, and reads back byte for byte; text a
-// literal cannot hold stays a basic string.
-func TestLockPackTextIsMultiLine(t *testing.T) {
-	text := "# rendered by the pack\n[[artifact]]\nid = \"org.example:lib\"\nsha256 = 'ab'\n\tindented\n"
-	for _, tc := range []struct {
-		name, value string
-		literal     bool
-	}{
-		{"lock text", text, true},
-		{"no trailing newline", "a\nb", true},
-		{"three quotes", "a\n'''\n", false},
-		{"ends with a quote", "a\nb'", false},
-		{"carriage return", "a\r\nb\r\n", false},
-		{"one line", "plain", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sec, _ := json.Marshal(map[string]any{"members": map[string]any{"app": tc.value}})
-			l := &Lock{Packs: map[string]json.RawMessage{"java": sec}}
-			data, err := l.Encode()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Contains(string(data), "app = '''\n"); got != tc.literal {
-				t.Errorf("literal %v, want %v:\n%s", got, tc.literal, data)
-			}
-			back, err := ParseLock("jk-lock.toml", data)
-			if err != nil {
-				t.Fatalf("%v\n%s", err, data)
-			}
-			var m struct{ Members map[string]string }
-			if err := json.Unmarshal(back.Packs["java"], &m); err != nil || m.Members["app"] != tc.value {
-				t.Errorf("read back %q, want %q (%v)", m.Members["app"], tc.value, err)
-			}
-		})
+// Text with line breaks, quotes or control characters in a section stays on its key's line and reads
+// back byte for byte.
+func TestLockPackTextRoundTrips(t *testing.T) {
+	for _, value := range []string{"plain", "a\nb\n", "a\n'''\n", "a\r\nb\r\n", "say \"hi\"\\", "\u0001\t\u007f"} {
+		sec, _ := json.Marshal(map[string]any{"notes": map[string]any{"app": value}})
+		data, err := (&Lock{Packs: map[string]json.RawMessage{"java": sec}}).Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := ParseLock("jk-lock.toml", data)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, data)
+		}
+		var m struct{ Notes map[string]string }
+		if err := json.Unmarshal(back.Packs["java"], &m); err != nil || m.Notes["app"] != value {
+			t.Errorf("read back %q, want %q (%v)\n%s", m.Notes["app"], value, err, data)
+		}
 	}
 }
 
-// The Java pack's section beside its member texts: one row per rule pack a guard root extends
+// A lock that is refused is refused at the place at fault, though a lock that is read is read
+// without positions.
+func TestParseLockNamesTheLine(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{"form = 1\n\n[inputs]\njava = 3\n", "jk-lock.toml:4:1:"},
+		{"form = 1\n\n[[toolchain]]\nkind = \"jdk\"\nbogus = 1\n", "jk-lock.toml:5:1:"},
+		{"form = 1\nzebra = 1\napple = 2\n", "jk-lock.toml:2:1:"},
+		{"form = 1\n<<<<<<< HEAD\n", "jk-lock.toml:2:"},
+	} {
+		if _, err := ParseLock("jk-lock.toml", []byte(tc.text)); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+			t.Errorf("%q: %v, want it at %s", tc.text, err, tc.want)
+		}
+	}
+}
+
+// The Java pack's section beside its rows: one row per rule pack a guard root extends
 // ([[pack.java.guards]], packs/java/DESIGN.md), written as TOML rows and read back as the same JSON.
 func TestLockPackSectionRowsRoundTrip(t *testing.T) {
-	sec := json.RawMessage(`{"members":{".":"version = 1\n"},"guards":[` +
+	sec := json.RawMessage(`{"members":{".":{}},"guards":[` +
 		`{"root":".","pack":"cc.jumpkick.guards:library","version":"0.70.0","sha256":"` + strings.Repeat("ab", 32) + `","source":"pack:java"},` +
 		`{"root":"svc","pack":"com.acme:rules","version":"1.2","sha256":"` + strings.Repeat("cd", 32) + `","source":"central+https://repo.maven.apache.org/maven2"}]}`)
 	l := &Lock{Packs: map[string]json.RawMessage{"java": sec}}
