@@ -99,8 +99,9 @@ writes the new one over it says so in one warning a job (code `core:lock`, `lock
 and so does `jk lock` over a file that does not parse; the warning names a few members where not all
 were resolved, its `data` every one, and it is not given where the old file held no pack's rows, no
 git dependency and no toolchain pin. No other verb writes over a file that does not parse: `jk add`,
-`jk remove`, `jk update` and the relocks of `jk release` refuse it, naming `jk lock`, the first three
-before they edit `jk.toml` (`lockState.editable`). Until then its pins bind nothing, in a build, in a
+`jk remove`, `jk update`, the relocks of `jk release`, and `jk lock` with `-m` or `--update-lock`,
+which resolves not every member, refuse it, naming `jk lock`, the first three before they edit
+`jk.toml` (`lockState.editable`). Until then its pins bind nothing, in a build, in a
 shell's activation or in `jk toolchain list`, which notes it (`readLockAsJob`). A job that may not
 write the new lock, as its wiring did not move or as it is the IDE sync, warns and names `jk lock`;
 `jk lock` itself then fails, naming the file in the way, since that lock is what it was run for.

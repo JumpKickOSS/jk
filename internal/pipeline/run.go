@@ -236,8 +236,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// jk lock with no -m is about the workspace's one lock, wherever it is run: every member's rows
 	// are in it, and one written over a lock that cannot be used must hold them all. A lock job after
 	// an edit or a release's (no Relock) keeps the scope of where it runs.
-	relocks := verb == "lock" && req.Relock
-	wholeLock := relocks && !freshen && len(req.Members) == 0
+	wholeLock := verb == "lock" && req.Relock && !freshen && len(req.Members) == 0
 	if wholeLock {
 		picked = w.IDs()
 	}
@@ -311,7 +310,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Note{Text: n})
 	}
 	ls.replace = verb == "lock"
-	if verb == "lock" && !relocks {
+	if verb == "lock" && !wholeLock {
 		if err := ls.unusable(); err != nil {
 			return configFailure(emit, err), nil
 		}

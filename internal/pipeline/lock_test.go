@@ -768,8 +768,8 @@ func TestReplacedWarning(t *testing.T) {
 	}{
 		{"nothing held", false, false, five, ""},
 		{"rows, every member", true, false, five, "every version was chosen anew"},
-		{"rows, some members", true, false, five[:4], "each version of a, b, c and 1 more was chosen anew"},
-		{"rows, one member", true, true, five[:1], "each version of a was chosen anew; run jk toolchain pin again for what it pinned"},
+		{"rows, some members", true, false, five[:4], "each version of a, b, c and 1 more was chosen anew, and the other members' will be"},
+		{"rows, one member", true, true, five[:1], "each version of a was chosen anew, and the other members' will be; run jk toolchain pin again for what it pinned"},
 		{"pins alone", false, true, five, "run jk toolchain pin again for what it pinned"},
 	} {
 		ls := &lockState{stale: true, form: 1, lostRows: c.rows, lostPins: c.pins, packMembers: map[string][]string{"x": five}}
@@ -805,7 +805,7 @@ func TestSaidOnce(t *testing.T) {
 
 // What stops a manifest's edit, and jk update: a lock the job after it would not write over.
 func TestEditableLock(t *testing.T) {
-	broken := "jk-lock.toml does not parse at line 1 (<<<<<<< HEAD): resolve it, or run jk lock to write it again"
+	broken := "jk-lock.toml does not parse at line 1 (<<<<<<< HEAD): resolve it, or run jk lock (for the whole workspace) to write it again"
 	for _, c := range []struct {
 		name, text, frozen string
 		update             bool

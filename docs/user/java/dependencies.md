@@ -145,7 +145,7 @@ still hold for it.
 
 Each member's table (`[pack.java.members.<id>]`) holds a digest over the member's rows and scopes. When a merge
 without a conflict or an edit by hand leaves a member rows that jk did not resolve for it, every verb
-fails and names the member. `jk lock` (without `-m`) resolves it again and says so. Only `jk lock`
+fails and names the member. `jk lock` (without `-m` or `--update-lock`) resolves it again and says so. Only `jk lock`
 does: `jk add`, `jk remove` and `jk update` refuse such a lock before they change `jk.toml`.
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it

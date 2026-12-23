@@ -74,6 +74,9 @@ func TestJavaEditsRefuseABrokenLock(t *testing.T) {
 		if c.update {
 			verbs = append([][]string{{"update"}, {"update", g + ":guava"}}, edits...)
 		}
+		if c.what == "a conflict" { // these resolve one member: the file would lose the others
+			verbs = append([][]string{{"lock", "-m", "lib"}, {"lock", "--update-lock"}}, verbs...)
+		}
 		for _, args := range verbs {
 			write(t, lock, c.lock)
 			r := e.runEnv(lib, c.env, args...)

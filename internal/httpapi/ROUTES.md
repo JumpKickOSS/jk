@@ -31,7 +31,7 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 |---|---|---|---|
 | `GET /api/identity` | `Options.Identity`, **no token** (names nothing secret) | — | `GET /api/identity` |
 | `GET /api/status` | `StatusResult`; header `X-Jk-Daemon-Epoch` | `daemon/status` | `GET /api/status` (Java fields: heap, worker JVMs, MCP counts, `engineEpoch` in the body) |
-| `POST /api/jobs` | `SubmitParams` → **202** `JobOutcome` (status `detached`, `job`). Any verb. `env` dropped (the daemon's minimal environment); `detach` forced true; `trigger` defaults `web`, `origin` `http-<n>`. Same-project job in flight: 409 with its job in `data` | `job/submit` (detached) | `POST /api/build` (its own field set: `kind`, `modules`, `classes`, `skip_tests`, …) |
+| `POST /api/jobs` | `SubmitParams` → **202** `JobOutcome` (status `detached`, `job`). Any verb. `env` dropped (the daemon's minimal environment); `detach` forced true; `trigger` defaults `web`, `origin` `http-<n>`. A `lock` job repairs a broken lock, as `jk lock` does, only with `build.relock` true. Same-project job in flight: 409 with its job in `data` | `job/submit` (detached) | `POST /api/build` (its own field set: `kind`, `modules`, `classes`, `skip_tests`, …) |
 | `GET /api/jobs/{id}` | `JobInfo.Summary` (a `JobSummary`) | `daemon/status` `jobs[]` entry | — (Java had only the history row) |
 | `POST /api/jobs/{id}/cancel` | optional `{}` → `CancelResult` | `job/cancel` `{job}` | `POST /api/cancel {jid}` |
 | `POST /api/cancel` | `CancelParams` (`job` or `dir`) → `CancelResult` | `job/cancel` | `POST /api/cancel {jid \| dir}` |

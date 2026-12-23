@@ -53,7 +53,7 @@ type lockState struct {
 	badLine int
 	badText string
 	// replace is a job that asked for the lock itself (jk lock, jk update, a relock): it writes the
-	// lock whatever the file holds. Of these only jk lock gets as far over a foreign one (unusable),
+	// lock whatever the file holds. Of these only a whole jk lock gets as far over a foreign one (unusable),
 	// as the foreign one's error tells the user to do.
 	replace bool
 	// packMembers is each pack's members in the workspace: a section a plan of only some of them
@@ -187,13 +187,14 @@ type formRefusal string
 
 func (e formRefusal) Error() string { return string(e) }
 
-// unusable is the error of a job that writes the lock and is not jk lock (jk update, the relock
-// after an edit or a release) over one that does not parse, or nil: only jk lock writes over that.
+// unusable is the error of a job that writes the lock and is not the whole workspace's jk lock (one
+// with -m or --update-lock, jk update, the relock after an edit or a release) over one that does not
+// parse, or nil: only jk lock alone, which resolves every member, writes over that.
 func (ls *lockState) unusable() error {
 	if ls.foreign == nil {
 		return nil
 	}
-	return errors.New(ls.brokenText() + ": resolve it, or run jk lock to write it again")
+	return errors.New(ls.brokenText() + ": resolve it, or run jk lock (for the whole workspace) to write it again")
 }
 
 // editable is why no manifest may be edited over this lock, which the relock after the edit would
@@ -394,11 +395,11 @@ func (ls *lockState) replacedWarning(plan *pack.Plan) *protocol.Diagnostic {
 	var said []string
 	ids := slices.Sorted(maps.Keys(plan.Members))
 	if ls.lostRows {
-		what := "every version"
+		what := "every version was chosen anew"
 		if !ls.coversAll(plan) {
-			what = "each version of " + some(ids, 3)
+			what = "each version of " + some(ids, 3) + " was chosen anew, and the other members' will be"
 		}
-		said = append(said, what+" was chosen anew")
+		said = append(said, what)
 	}
 	if ls.lostPins {
 		said = append(said, "run jk toolchain pin again for what it pinned")
