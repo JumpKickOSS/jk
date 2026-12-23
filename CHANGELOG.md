@@ -102,6 +102,8 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **Java: a source or test directory jk cannot read fails the build.** Where its Kotlin, Groovy or
   Scala sources, or its tests, could not be listed, the build could pass with them left out. The
   error names the directory. One that does not exist is still fine.
+- **Java: `jk test -A` at a simple-layout workspace root no longer compiles its members as test
+  suites of the root.**
 - **Java: a JVM that dies without a word is no longer blamed on `JAVA_TOOL_OPTIONS`.** The line a JVM
   prints about that variable, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` stood as the reason a test JVM,
   a build script or a Gradle import failed; it is left out.
