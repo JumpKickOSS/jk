@@ -227,17 +227,7 @@ class ResolutionsTest {
 
         Map<String, Object> answer = new Resolutions(members)
                 .resolve(
-                        J.obj(
-                                "mode",
-                                "lock",
-                                "offline",
-                                true,
-                                "repair",
-                                true,
-                                "members",
-                                ids,
-                                "lock",
-                                section),
+                        J.obj("mode", "lock", "offline", true, "repair", true, "members", ids, "lock", section),
                         (type, fields) -> {});
 
         assertThat(J.maps(answer, "diagnostics")).first().satisfies(d -> {

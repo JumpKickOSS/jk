@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -47,9 +48,14 @@ final class CompilerPins {
 
     /** Every compiler pin of a member, taking closures {@code warm} started. */
     static Lockfile pinAll(
-            Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos, CompilerWarm warm)
+            Lockfile lock,
+            @Nullable Lockfile previous,
+            Members.Member m,
+            RepoGroup repos,
+            CompilerWarm warm,
+            Consumer<String> warn)
             throws IOException, InterruptedException {
-        return pinCompilers(pin(lock, previous, m, repos), previous, m, repos, warm);
+        return pinCompilers(pin(lock, previous, m, repos), previous, m, repos, warm, warn);
     }
 
     /** The digest (hex) {@code lock}'s {@code plugin} row pins for {@code c}, or null when none does. */
@@ -157,16 +163,17 @@ final class CompilerPins {
      * {@code lock} with a closure row for every compiler {@code m} compiles with ({@link
      * #compilers}) and a row pinning each jar of it: the {@code previous} lock's rows for the same
      * roots, else the closure resolved through {@code repos} as the compile resolves it, each jar
-     * fetched and pinned by its bytes; a closure that cannot be resolved now (offline) is left out.
+     * fetched and pinned by its bytes (taking closures {@code warm} started). A closure that cannot be
+     * solved now (offline, without its POMs) is left out and {@code warn} told which compiler that
+     * leaves unpinned; one that is solved and lacks a jar fails ({@link Unfetched}).
      */
-    static Lockfile pinCompilers(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
-            throws IOException, InterruptedException {
-        return pinCompilers(lock, previous, m, repos, CompilerWarm.OFF);
-    }
-
-    /** {@link #pinCompilers(Lockfile, Lockfile, Members.Member, RepoGroup)}, taking closures {@code warm} started. */
     static Lockfile pinCompilers(
-            Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos, CompilerWarm warm)
+            Lockfile lock,
+            @Nullable Lockfile previous,
+            Members.Member m,
+            RepoGroup repos,
+            CompilerWarm warm,
+            Consumer<String> warn)
             throws IOException, InterruptedException {
         List<Compiler> compilers = compilers(m, lock);
         List<ToolEntry> pinnedBefore = lock.tools();
@@ -189,7 +196,13 @@ final class CompilerPins {
         for (int i = 0; i < compilers.size(); i++) {
             Compiler c = compilers.get(i);
             if (ToolEntry.closureIn(rows, c.root().toString(), c.withSpecs(), null) != null) continue;
-            if (answers.get(i).isEmpty()) continue;
+            if (answers.get(i).isEmpty()) {
+                warn.accept(
+                        m.name() + ": the " + c.name() + " compiler " + c.root().version()
+                                + " is left unpinned in jk-lock.toml: its closure could not be resolved now;"
+                                + " run `jk lock` with the network to pin it");
+                continue;
+            }
             for (ToolEntry row : answers.get(i).get()) {
                 if (!rows.contains(row)) rows.add(row);
             }
@@ -216,7 +229,8 @@ final class CompilerPins {
 
     /**
      * {@code c}'s closure rows: the {@code previous} lock's when it holds them all, else resolved
-     * through {@code repos}; none when that fails.
+     * through {@code repos}; none when it cannot be solved. A closure solved short of a jar is an
+     * {@link Unfetched}: pinned without it, the compiler would run without it.
      */
     static @Nullable List<ToolEntry> closure(Compiler c, @Nullable Lockfile previous, RepoGroup repos)
             throws InterruptedException {
@@ -227,6 +241,8 @@ final class CompilerPins {
         if (rows != null) return rows;
         try {
             return resolve(c, repos);
+        } catch (Unfetched missing) {
+            throw missing;
         } catch (IOException | RuntimeException unresolved) {
             // Offline, or a repository without the compiler: the lock goes without its rows,
             // and the compile says so (check) rather than the resolve failing.
@@ -249,6 +265,16 @@ final class CompilerPins {
         return out;
     }
 
+    /** A jar of a compiler's solved closure that could not be fetched: the lock is not written. */
+    static final class Unfetched extends RuntimeException {
+        Unfetched(Compiler c, IOException why) {
+            super(
+                    "the " + c.name() + " compiler " + c.root().toGav() + " cannot be pinned whole: "
+                            + why.getMessage(),
+                    why);
+        }
+    }
+
     /** {@code c}'s closure resolved and fetched: its closure row, then a row per jar. */
     private static List<ToolEntry> resolve(Compiler c, RepoGroup repos) throws IOException, InterruptedException {
         List<Dependency> roots = new ArrayList<>();
@@ -258,7 +284,12 @@ final class CompilerPins {
         for (Resolution.ResolvedModule mod : resolution.modules().values()) modules.add(mod.coordinate());
         // The closure's jars at once, answered in resolution order (Kotlin's is a dozen jars, one
         // of them the compiler at about 60 MB): one after another they took the sum of their waits.
-        List<Optional<RepoGroup.RepoFetched>> hits = ArtifactFanOut.artifacts(repos, modules);
+        List<Optional<RepoGroup.RepoFetched>> hits;
+        try {
+            hits = ArtifactFanOut.artifacts(repos, modules);
+        } catch (IOException unfetched) {
+            throw new Unfetched(c, unfetched);
+        }
         List<Coordinate> jars = new ArrayList<>();
         List<ToolEntry> pins = new ArrayList<>();
         for (int i = 0; i < modules.size(); i++) {

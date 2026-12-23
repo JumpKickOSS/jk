@@ -695,4 +695,32 @@ func TestJavaThirdPartyPluginByCoordinate(t *testing.T) {
 	swapped[len(swapped)/2] ^= 0xff
 	publish("hello-plugin", "0.1.0", swapped, pluginDeps)
 	refused("a re-published plugin jar", "pins com.example:hello-plugin:0.1.0 at sha256 "+sha, "other bytes", "jk lock")
+
+	// jk lock that resolves the closure again never writes it short of an SDK jar: not one that could
+	// not be asked for (offline, the SDK's repository not on this machine), nor one no repository
+	// serves. The plugin's POM names no SDK here, so its floor is what asks.
+	publish("hello-plugin", "0.1.0", pluginJar, dep("com.example", "hello-extra", "1.0"))
+	unlocked := func(what, coordinate string, vars ...string) {
+		t.Helper()
+		g := newHome()
+		g.vars = append(g.vars, vars...)
+		trust(g)
+		write(t, lockFile, short)
+		r := g.jk(consumer, "lock")
+		if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "plugin hello") || !strings.Contains(out, coordinate) {
+			t.Errorf("%s: want jk lock to fail naming plugin hello and %s, got %s", what, coordinate, r)
+		}
+		if got := read(t, lockFile); got != short {
+			t.Errorf("%s: the failed jk lock wrote the lock:\n%s", what, got)
+		}
+		g.stopDaemon()
+	}
+	unlocked("offline", "cc.jumpkick:jk-plugin-sdk:"+sdkVersion, "JK_OFFICIAL_REPO_URL=http://127.0.0.1:1/", "JK_PACK_JAVA_OFFLINE=1")
+	hosts, _ := filepath.Glob(filepath.Join(sdkRepo, "cc", "jumpkick", "jk-host", "*", "*.jar"))
+	for _, h := range hosts {
+		if err := os.Remove(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unlocked("no repository serves it", "cc.jumpkick:jk-host:"+sdkVersion)
 }

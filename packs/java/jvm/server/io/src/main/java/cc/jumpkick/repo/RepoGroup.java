@@ -406,6 +406,11 @@ public final class RepoGroup {
         return found;
     }
 
+    /**
+     * {@code coord}'s file from the first repository that has it. Empty is an answer: the
+     * repositories, or the coordinate's POM, say no such file is published. A file that could not
+     * be asked for (offline and not on this machine, a transport failure) is thrown, naming it.
+     */
     public Optional<RepoFetched> tryFetchArtifact(Coordinate coord) throws IOException, InterruptedException {
         return tryFetchArtifact(coord, NO_ABORT);
     }
@@ -499,7 +504,11 @@ public final class RepoGroup {
                 + (coord.classifier() == null ? "" : coord.classifier());
     }
 
-    /** Fetch an artifact under its SHA-256 pin, preferring the POM's repository when known. */
+    /**
+     * Fetch an artifact under its SHA-256 pin, preferring the POM's repository when known. A pinned
+     * file is known to exist: empty means only that it was not found from here, offline too, and
+     * every caller that needs the file refuses it.
+     */
     public Optional<RepoFetched> tryFetchArtifact(Coordinate coord, @Nullable String expectedSha256Hex)
             throws IOException, InterruptedException {
         if (expectedSha256Hex == null) return tryFetchArtifact(coord);
@@ -552,7 +561,7 @@ public final class RepoGroup {
                 MavenRepo.notePinnedMismatch(coord, repo.name());
                 continue;
             } catch (MavenRepo.ArtifactNotFoundException missing) {
-                failures.notFound(repo);
+                failures.missed(repo, missing);
                 continue;
             } catch (MavenRepo.FetchAbortedException | HeldOpen.Held stopped) {
                 throw stopped;
@@ -973,7 +982,34 @@ public final class RepoGroup {
         found = tryFetchFrom(serving(lastResort, coord), coord, localProbe, fetcher, abort, fanOut, resolve);
         if (found.isPresent()) return found;
         fanOut.settle();
+        if (!resolve) {
+            IOException unanswered = fanOut.unanswered();
+            if (unanswered != null && !publishesNone(coord, fanOut)) throw unanswered;
+        }
         return Optional.empty();
+    }
+
+    /**
+     * Whether {@code coord}, a file some repository could not be asked for, is known not to be
+     * published: the repository that serves its POM answered so, or the POM itself says there is no
+     * jar (a BOM's or an aggregator's {@code pom} packaging, an {@code aar}, a relocation).
+     */
+    private boolean publishesNone(Coordinate coord, FetchFanOut fanOut) throws IOException, InterruptedException {
+        RepoFetched pom = tryFetchPom(coord).orElse(null);
+        if (pom == null) return false;
+        if (fanOut.answeredBy(pom.repo())) return true;
+        boolean jar =
+                (coord.type() == null || coord.type().isEmpty() || coord.type().equals("jar"))
+                        && (coord.classifier() == null || coord.classifier().isEmpty());
+        if (!jar) return false;
+        try {
+            Pom said = PomParser.parse(Files.readAllBytes(pom.fetched().cachePath()));
+            return said.relocation() != null
+                    || said.packaging().equalsIgnoreCase("pom")
+                    || said.packaging().equalsIgnoreCase("aar");
+        } catch (PomParseException unreadable) {
+            return false;
+        }
     }
 
     /** {@code repos} whose policy covers {@code coord}'s version: a snapshot is never asked of a releases-only repo. */
@@ -1082,7 +1118,7 @@ public final class RepoGroup {
                     return Optional.of(new RepoFetched(
                             wave.get(i), RepoLegs.await(legs.get(i).future())));
                 } catch (MavenRepo.ArtifactNotFoundException notFound) {
-                    fanOut.notFound(wave.get(i)); // the next candidate in order
+                    fanOut.missed(wave.get(i), notFound); // the next candidate in order
                 } catch (MavenRepo.FetchAbortedException aborted) {
                     throw aborted;
                 } catch (MavenRepo.RepositoryUnreachableException dead) {

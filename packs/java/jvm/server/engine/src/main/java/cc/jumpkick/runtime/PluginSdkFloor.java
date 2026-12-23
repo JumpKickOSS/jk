@@ -59,9 +59,9 @@ public final class PluginSdkFloor {
         return manifest == null || manifest.sdk() == null ? JkVersion.VERSION : manifest.sdk();
     }
 
-    /** The one sentence for a plugin whose SDK floor no declared repository serves. */
-    public static String missing(String coordinate, String version) {
-        return coordinate + " needs " + PluginJar.GROUP + ":jk-plugin-sdk:" + version
+    /** The one sentence for a plugin of whose SDK floor no declared repository serves {@code jar}. */
+    public static String missing(String coordinate, Coordinate jar) {
+        return coordinate + " needs " + jar.toGav()
                 + ", which no repository serves; add one to [java.repositories] and run jk lock";
     }
 }

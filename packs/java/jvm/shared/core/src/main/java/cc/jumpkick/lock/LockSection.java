@@ -79,14 +79,19 @@ public final class LockSection {
      */
     public record Held(
             Map<String, Lockfile> members, List<String> changed, List<Object> guards, List<String> problems) {
-        /** Whether nothing of a section that held something reads: no version is left to prefer. */
+        /**
+         * Whether what did not read leaves no member a version to prefer: no row, and no language's
+         * or metadata repository's version. The rule packs' rows are no member's.
+         */
         public boolean lost() {
             return !problems.isEmpty()
-                    && guards.isEmpty()
                     && members.values().stream()
                             .allMatch(l -> l.artifacts().isEmpty()
                                     && l.plugins().isEmpty()
-                                    && l.tools().isEmpty());
+                                    && l.tools().isEmpty()
+                                    && l.kotlin() == null
+                                    && l.scala() == null
+                                    && l.nativeMetadata() == null);
         }
     }
 

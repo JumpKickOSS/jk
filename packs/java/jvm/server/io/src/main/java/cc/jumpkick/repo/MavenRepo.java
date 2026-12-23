@@ -1302,7 +1302,7 @@ public final class MavenRepo {
     }
 
     /** Thrown when the requested artifact returns 404 from this repo. */
-    public static final class ArtifactNotFoundException extends IOException {
+    public static class ArtifactNotFoundException extends IOException {
         /** The GAV that was missing, when the thrower knows it; lets callers that walk a POM
          * chain tell "this dep's own POM is absent" from "an ancestor/BOM of it is absent". */
         private final transient @Nullable Coordinate coordinate;
@@ -1314,6 +1314,17 @@ public final class MavenRepo {
         public ArtifactNotFoundException(String message, @Nullable Coordinate coordinate) {
             super(message);
             this.coordinate = coordinate;
+        }
+    }
+
+    /**
+     * Thrown offline for a file this machine does not hold: the repository was not asked, so this
+     * is no answer that there is none. A POM's reader takes it as a version it cannot use; {@link
+     * RepoGroup} never reads it as an artifact that is not published.
+     */
+    public static final class NotAskedException extends ArtifactNotFoundException {
+        public NotAskedException(String message, @Nullable Coordinate coordinate) {
+            super(message, coordinate);
         }
     }
 

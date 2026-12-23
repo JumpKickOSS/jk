@@ -371,8 +371,7 @@ class LockClosuresTest {
         return relock(lock, previous, false, dir, build);
     }
 
-    private static Lockfile relock(
-            Lockfile lock, @Nullable Lockfile previous, boolean anew, Path dir, JkBuild build) {
+    private static Lockfile relock(Lockfile lock, @Nullable Lockfile previous, boolean anew, Path dir, JkBuild build) {
         return LockClosures.pin(
                 lock,
                 previous,

@@ -547,8 +547,8 @@ final class ThirdPartyPlugins {
      * {@code repos} and pinned by the digest of what was fetched, in classpath order. A coordinate
      * pin's are its POM's runtime closure; the SDK it compiled against ({@code jk-plugin-sdk} and
      * {@code jk-host} at its manifest's {@code sdk}) joins any closure that lacks it. A plugin
-     * without a code layer never forks and has none. A floor no repository serves is left out with
-     * a note: the fork refuses with the remedy ({@link PluginSdkFloor#missing}).
+     * without a code layer never forks and has none. A jar no repository serves, or that cannot be
+     * asked for, fails, naming it: a list short of it would read as whole ({@link #covers}).
      */
     static List<String> closureOf(
             PluginDeclaration d, @Nullable PluginDescriptor manifest, RepoGroup repos, Consumer<String> note)
@@ -559,7 +559,7 @@ final class ThirdPartyPlugins {
         Set<String> modules = new HashSet<>();
         if (!d.isPathPin()) {
             for (Coordinate jar : PluginSdkFloor.closure(repos, Coordinate.of(d.group(), d.name(), d.version()))) {
-                RepoGroup.RepoFetched hit = repos.tryFetchArtifact(jar).orElse(null);
+                RepoGroup.RepoFetched hit = fetched(d, jar, repos);
                 if (hit == null) {
                     throw new IOException("plugin " + d.alias() + " (" + d.coordinateWithVersion() + ") runs on "
                             + jar.toGav() + ", which no repository the member reads serves");
@@ -573,20 +573,26 @@ final class ThirdPartyPlugins {
         if (manifest == null || manifest.sdk() == null) {
             note.accept("note: " + d.coordinate() + " declares no SDK version; using this JumpKick's, " + version);
         }
-        List<String> floor = new ArrayList<>();
         for (Coordinate jar : PluginSdkFloor.floor(version)) {
             if (modules.contains(jar.module())) continue;
-            RepoGroup.RepoFetched hit = repos.tryFetchArtifact(jar).orElse(null);
+            RepoGroup.RepoFetched hit = fetched(d, jar, repos);
             if (hit == null) {
-                note.accept("note: " + PluginSdkFloor.missing(d.coordinate(), version));
-                floor.clear();
-                break;
+                throw new IOException("plugin " + d.alias() + ": " + PluginSdkFloor.missing(d.coordinate(), jar));
             }
-            floor.add(Lockfile.PluginEntry.closureLine(
+            out.add(Lockfile.PluginEntry.closureLine(
                     jar, cas.putFile(hit.fetched().cachePath()).sha256()));
         }
-        out.addAll(floor);
         return List.copyOf(out);
+    }
+
+    /** {@code jar} of {@code d}'s closure, null when no repository serves it; a failure names {@code d}. */
+    private static RepoGroup.@Nullable RepoFetched fetched(PluginDeclaration d, Coordinate jar, RepoGroup repos)
+            throws IOException, InterruptedException {
+        try {
+            return repos.tryFetchArtifact(jar).orElse(null);
+        } catch (IOException e) {
+            throw new IOException("plugin " + d.alias() + " runs on " + jar.toGav() + ": " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -609,7 +615,10 @@ final class ThirdPartyPlugins {
         }
         if (out.isEmpty() && forks(d, manifest)) {
             throw new IOException("plugin " + d.alias() + ": "
-                    + PluginSdkFloor.missing(d.coordinate(), PluginSdkFloor.version(manifest)));
+                    + PluginSdkFloor.missing(
+                            d.coordinate(),
+                            PluginSdkFloor.floor(PluginSdkFloor.version(manifest))
+                                    .getFirst()));
         }
         return out;
     }

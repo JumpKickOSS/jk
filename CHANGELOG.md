@@ -40,12 +40,18 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   digest over its rows: when they do not fit, or a row does not parse, every verb fails naming it and
   `jk lock`, which warns and writes it again, keeping the versions of every row that reads. Before, a
   build resolved everything anew in its place. `jk add`, `jk remove` and `jk update` refuse a lock
-  that is broken or does not parse before they change `jk.toml`, and `jk release`'s relock refuses it.
+  that is broken or does not parse before they change `jk.toml`; so do `jk release`'s relock, `jk lock
+  -m` and `jk lock --update-lock` one that does not parse.
 - **`jk lock` normally needs the network**, as it resolves; a build over a lock that is up to
   date fetches only what this machine lacks.
 - **`jk lock`, `jk update` and `jk agents` work with updates off** (`JK_AUTO_UPDATE=0`,
-  `auto-update = false`) in a project of an older form: they bring it to the installed jk's form. On
-  a CI the release that reads the project's form runs them.
+  `auto-update = false`) in a project of an older form: the first two bring the lock and the agent
+  wiring to the installed jk's form, `jk agents` the wiring alone. On a CI the release that reads the
+  project's form runs them.
+- **Java: a jar that could not be asked for is never taken for one that does not exist.** Offline, with
+  a compiler's or a plugin's jar missing from this machine, `jk lock` pinned the closure without it;
+  it fails now, naming the jar. So it does where no repository serves the plugin SDK a plugin needs.
+  A compiler it cannot resolve at all it leaves unpinned, and warns.
 - **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
   `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
   list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the

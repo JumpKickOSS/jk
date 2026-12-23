@@ -207,6 +207,34 @@ class ThirdPartyPinsTest {
         assertThat(JkStores.storeCas().pathFor(pinned)).doesNotExist();
     }
 
+    /** An SDK jar no repository serves fails the lock, naming it: a closure without it reads as whole. */
+    @Test
+    void aClosureWithoutItsSdkIsNeverLocked(@TempDir Path tmp) throws Exception {
+        for (String artifact : List.of("jk-plugin-sdk", "jk-host")) {
+            Path repo = tmp.resolve(artifact).resolve("repo");
+            Published p = publish(repo);
+            // A POM that names no SDK, as a plugin that compiles against it alone publishes.
+            byte[] plugin = jar(Map.of("jk-plugin.toml", manifest(p.sdk())));
+            put(
+                    repo,
+                    "com.example",
+                    "hello-plugin",
+                    p.version(),
+                    plugin,
+                    dep("com.example", "hello-util", p.version()));
+            Files.delete(
+                    repo.resolve("cc/jumpkick/" + artifact + "/" + p.sdk() + "/" + artifact + "-" + p.sdk() + ".jar"));
+            Path project = tmp.resolve(artifact).resolve("proj");
+            JkBuild b = consumer(project, p, Hashing.sha256Hex(plugin));
+            RepoGroup repos = RepoGroupBuilder.buildFor(b, p.repo().toUri(), JkStores.storeCas());
+
+            assertThatThrownBy(() -> ThirdPartyPlugins.pin(empty(), null, x -> false, project, b, repos, n -> {}))
+                    .hasMessageContaining("plugin hello")
+                    .hasMessageContaining("cc.jumpkick:" + artifact + ":" + p.sdk())
+                    .hasMessageContaining("jk lock");
+        }
+    }
+
     /** A pin the previous lock holds keeps its closure; only a refresh (jk update) resolves it again. */
     @Test
     void aLockedPinKeepsItsBytesUntilUpdated(@TempDir Path tmp) throws Exception {

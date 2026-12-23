@@ -2,6 +2,7 @@
 package cc.jumpkick.tool;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.jdk.HostPlatform;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
@@ -149,8 +150,15 @@ public final class ToolResolver {
         String protocArch = "aarch64".equals(arch) ? "aarch_64" : arch;
         List<String> classifiers = List.of("native-" + arch + "-" + os, protocOs + "-" + protocArch);
         for (String classifier : classifiers) {
-            var fetched = repos.tryFetchArtifact(
-                    new Coordinate(primary.group(), primary.artifact(), primary.version(), classifier, "exe"));
+            Optional<RepoGroup.RepoFetched> fetched;
+            try {
+                fetched = repos.tryFetchArtifact(
+                        new Coordinate(primary.group(), primary.artifact(), primary.version(), classifier, "exe"));
+            } catch (IOException unasked) {
+                // Offline nobody says whether there is one: the tool runs from its jar, if that is here.
+                if (!SessionContext.current().offline()) throw unasked;
+                continue;
+            }
             if (fetched.isPresent()) {
                 return Optional.of(fetched.get().fetched().cachePath());
             }

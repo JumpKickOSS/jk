@@ -4,8 +4,8 @@ package cc.jumpkick.repo;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.model.Coordinate;
-import cc.jumpkick.repo.MavenRepo.ArtifactNotFoundException;
 import cc.jumpkick.repo.MavenRepo.Fetched;
+import cc.jumpkick.repo.MavenRepo.NotAskedException;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -100,17 +100,18 @@ final class LocalMirrorVerifier {
     /**
      * An offline fetch, served from the store: a coordinate that was never fetched (or mirrored)
      * here, or whose only copy is an {@linkplain #unvouched unvouched} file in the Maven local
-     * repository, is treated as not-found and the resolver falls through cleanly.
+     * repository, is a {@link NotAskedException}: a resolver falls through as at a missing POM, and
+     * nobody takes it for the repository's word that the file is not published.
      */
     Fetched offline(Coordinate coord, String relativePath, @Nullable String expectedSha256) throws IOException {
         if (unvouched(relativePath, expectedSha256)) {
             noteUnverifiedOffline(coord);
-            throw new ArtifactNotFoundException(unverifiedOffline(coord), coord);
+            throw new NotAskedException(unverifiedOffline(coord), coord);
         }
         Optional<Fetched> local = stored(relativePath, expectedSha256);
         if (local.isPresent()) return local.get();
-        throw new ArtifactNotFoundException(
-                "offline: " + coord + " (" + relativePath + ") not in local index for " + name);
+        throw new NotAskedException(
+                "offline: " + coord + " (" + relativePath + ") not in local index for " + name, coord);
     }
 
     /** Said once per run: an offline lock found files in {@code ~/.m2} it cannot use. */

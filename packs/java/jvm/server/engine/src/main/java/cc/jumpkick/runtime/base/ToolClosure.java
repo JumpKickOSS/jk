@@ -61,17 +61,13 @@ final class ToolClosure {
         for (Resolution.ResolvedModule mod : resolution.modules().values()) coords.add(mod.coordinate());
         // The closure's jars at once, in resolution order: a compiler's closure is dozens of jars.
         for (var hit : ArtifactFanOut.artifacts(repos, coords)) {
-            // POM-only modules (BOMs/parents) carry no jar — tryFetchArtifact
-            // returns empty and we simply omit them from the classpath.
+            // POM-only modules (BOMs/parents) carry no jar, and are omitted from the classpath; a
+            // jar that could not be asked for (offline) was thrown, not empty.
             if (hit.isEmpty()) continue;
             jars.add(hit.get().fetched().cachePath());
             shas.add(hit.get().fetched().sha256());
         }
         if (jars.isEmpty()) {
-            if (SessionContext.current().config().offlineOr(false)) {
-                throw new IOException(label + " " + version + " (" + module + ":" + version
-                        + ") is not on this machine and this run is offline: build once with the network to fetch it");
-            }
             throw new IOException(label + " " + version + " resolved to no jars; check that a repository has " + module
                     + ":" + version);
         }

@@ -488,11 +488,7 @@ class LockSectionTest {
                         List.of("app " + v, "lib " + v),
                         "has the unknown key edges"),
                 Arguments.of(
-                        "rows that are none",
-                        edit(s -> s.put("plugin", "x")),
-                        List.of(),
-                        all,
-                        "plugin is not a list"),
+                        "rows that are none", edit(s -> s.put("plugin", "x")), List.of(), all, "plugin is not a list"),
                 Arguments.of("a key that is none", edit(s -> s.put("rows", 1)), List.of(), all, "unknown key rows"),
                 Arguments.of(
                         "a rule pack's row",
@@ -506,11 +502,21 @@ class LockSectionTest {
         return edit;
     }
 
-    /** Only a section of which nothing reads has no version left to prefer. */
+    /** Only a section that keeps no member's version has none left to prefer. */
     @Test
     void a_section_of_which_nothing_reads_is_lost() {
-        assertThat(LockSection.held(Map.of("members", Map.of("app", "version = 1"))).lost()).isTrue();
+        assertThat(LockSection.held(Map.of("members", Map.of("app", "version = 1")))
+                        .lost())
+                .isTrue();
         assertThat(LockSection.held(Map.of("artifact", "x")).lost()).isTrue();
+        assertThat(LockSection.held(Map.of("artifact", "x", "guards", List.of(GUARD)))
+                        .lost())
+                .as("a rule pack's row is no member's version")
+                .isTrue();
+        assertThat(LockSection.held(Map.of("artifact", "x", "members", Map.of("app", Map.of("kotlin", "2.4.21"))))
+                        .lost())
+                .as("Kotlin's version is kept")
+                .isFalse();
         assertThat(LockSection.held(Map.of()).lost()).isFalse();
     }
 

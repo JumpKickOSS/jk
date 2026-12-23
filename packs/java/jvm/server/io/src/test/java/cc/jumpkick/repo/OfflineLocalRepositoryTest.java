@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkConfig;
@@ -15,6 +16,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -101,6 +103,54 @@ class OfflineLocalRepositoryTest {
         RepoGroup group = RepoGroup.of(repo);
         assertThat(group.tryFetchPom(JSPECIFY)).isEmpty();
         assertThat(group.tryFetchArtifact(JSPECIFY, Hashing.sha256Hex(JAR))).isEmpty();
+    }
+
+    /** A repository of the network whose POM of {@code c} this machine holds, and no other file of it. */
+    private static RepoGroup holdingPomOf(Coordinate c, String packaging, Path dir) throws Exception {
+        Cas cas = new Cas(dir.resolve("cas"));
+        byte[] pom = pom(c, packaging);
+        RepoArtifactStore.forRepository(cas.root(), "corp", ORIGIN, true)
+                .materialize(MavenLayout.pomPath(c), cas.put(pom), Hashing.sha256Hex(pom));
+        goOffline();
+        RepoGroup group = RepoGroup.of(new MavenRepo("corp", ORIGIN, new Http(), cas));
+        assertThat(group.tryFetchPom(c)).isPresent();
+        return group;
+    }
+
+    @Test
+    void a_jar_nobody_could_be_asked_for_is_not_an_absent_jar(@TempDir Path dir) throws Exception {
+        RepoGroup group = holdingPomOf(JSPECIFY, "jar", dir);
+
+        assertThatThrownBy(() -> group.tryFetchArtifact(JSPECIFY))
+                .isInstanceOf(IOException.class)
+                .isNotInstanceOf(MavenRepo.ArtifactNotFoundException.class)
+                .hasMessageContaining("offline")
+                .hasMessageContaining("org.jspecify:jspecify:1.0.1");
+        assertThatThrownBy(() -> ArtifactFanOut.artifacts(group, List.of(JSPECIFY)))
+                .hasMessageContaining("org.jspecify:jspecify:1.0.1");
+    }
+
+    @Test
+    void a_pom_that_says_there_is_no_jar_answers_offline(@TempDir Path dir) throws Exception {
+        for (String packaging : List.of("pom", "aar")) {
+            assertThat(holdingPomOf(BOM, packaging, dir.resolve(packaging)).tryFetchArtifact(BOM))
+                    .as(packaging)
+                    .isEmpty();
+            reset();
+        }
+    }
+
+    @Test
+    void a_file_repository_that_serves_the_pom_answers_for_the_jar_beside_one_that_cannot(@TempDir Path dir)
+            throws Exception {
+        Path disk = dir.resolve("repo");
+        write(disk, MavenLayout.pomPath(JSPECIFY), pom(JSPECIFY, "jar"));
+        Cas cas = new Cas(dir.resolve("cas"));
+        goOffline();
+        RepoGroup group = new RepoGroup(List.of(
+                new MavenRepo("corp", ORIGIN, new Http(), cas), new MavenRepo("local", disk.toUri(), new Http(), cas)));
+
+        assertThat(group.tryFetchArtifact(JSPECIFY)).isEmpty();
     }
 
     @Test

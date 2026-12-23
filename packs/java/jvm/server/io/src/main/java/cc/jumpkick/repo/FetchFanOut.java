@@ -5,7 +5,9 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.model.Coordinate;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,6 +29,10 @@ final class FetchFanOut {
     private @Nullable IOException firstFailure;
     private @Nullable MavenRepo failed;
     private boolean holderAnswered;
+    /** The repositories that answered not-found themselves. */
+    private final Set<MavenRepo> answered = new HashSet<>();
+    /** The first leg that could not ask its repository: offline, with no copy on this machine. */
+    private MavenRepo.@Nullable NotAskedException notAsked;
     /** What each repository asked said, in the order they were read: {@code <name>: <answer>}. */
     private final List<String> said = new ArrayList<>();
 
@@ -42,10 +48,34 @@ final class FetchFanOut {
         return holder;
     }
 
-    /** {@code repo} answered not-found. */
-    void notFound(MavenRepo repo) {
+    /** {@code repo}'s leg missed: its own not-found answer, or offline no answer at all. */
+    void missed(MavenRepo repo, MavenRepo.ArtifactNotFoundException miss) {
+        if (miss instanceof MavenRepo.NotAskedException unasked) {
+            if (notAsked == null) notAsked = unasked;
+            return;
+        }
+        answered.add(repo);
         if (repo == holder) holderAnswered = true;
         said.add(answer(repo, null));
+    }
+
+    /** Whether {@code repo} itself answered that it has no such file. */
+    boolean answeredBy(MavenRepo repo) {
+        return answered.contains(repo);
+    }
+
+    /**
+     * Why the miss is no answer, or null when it is one: a repository could not be asked, and the
+     * one that holds the coordinate's POM did not say itself that the file is not there. It is never
+     * an {@link MavenRepo.ArtifactNotFoundException}: a caller that catches one reads an absent file.
+     */
+    @Nullable
+    IOException unanswered() {
+        if (notAsked == null || holderAnswered) return null;
+        return new IOException(
+                coord + " is needed and this run is offline: run once with the network to fetch it ("
+                        + notAsked.getMessage() + ")",
+                notAsked);
     }
 
     /** {@code repo}'s leg failed in transport: a reset, a 5xx, a timeout. */

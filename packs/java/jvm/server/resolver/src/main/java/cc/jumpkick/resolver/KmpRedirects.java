@@ -269,6 +269,8 @@ public final class KmpRedirects {
             MavenRepo.Fetched moduleFile;
             try {
                 moduleFile = pomHit.get().repo().fetchModuleMetadata(moduleCoord);
+            } catch (MavenRepo.NotAskedException offline) {
+                return Answer.UNKNOWN;
             } catch (MavenRepo.ArtifactNotFoundException absent) {
                 return Answer.NONE;
             }

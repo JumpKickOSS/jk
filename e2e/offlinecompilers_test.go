@@ -62,19 +62,9 @@ func TestJavaOfflineCompilersAskNothing(t *testing.T) {
 	}
 }
 
-// TestJavaOfflineMissingCompilerJar: offline, a locked jar a compile needs that is on no path of
-// this machine fails the build with one plain line naming it and how to fetch it, and
-// nothing is asked of a registry. (A member whose plan takes no such jar builds: the build-logic
-// tests in exrows_test.go, whose script host's jars are not in the seeded stores.)
-func TestJavaOfflineMissingCompilerJar(t *testing.T) {
-	e := langEnv(t)
-	asked := offlineProxy(t, e)
-	// The lock, written while the jar is here: then the jar goes from every store.
-	dir := fixture(t, "langgroovymix")
-	if r := e.jk(dir, "lock"); r.code != 0 {
-		t.Fatalf("jk lock offline: %s", r)
-	}
-	const jar = "groovy-6.0.0.jar"
+// removeFromStores deletes every copy of the file jar from e's stores: each by name, and the content
+// store's blob of each by its digest. It returns how many there were by name.
+func removeFromStores(e *env, jar string) int {
 	removed := 0
 	for _, kv := range e.vars {
 		k, dir, _ := strings.Cut(kv, "=")
@@ -100,6 +90,23 @@ func TestJavaOfflineMissingCompilerJar(t *testing.T) {
 			_ = os.Remove(filepath.Join(dir, "sha256", h[:2], h[2:4], h[4:]))
 		}
 	}
+	return removed
+}
+
+// TestJavaOfflineMissingCompilerJar: offline, a locked jar a compile needs that is on no path of
+// this machine fails the build with one plain line naming it and how to fetch it, and
+// nothing is asked of a registry. (A member whose plan takes no such jar builds: the build-logic
+// tests in exrows_test.go, whose script host's jars are not in the seeded stores.)
+func TestJavaOfflineMissingCompilerJar(t *testing.T) {
+	e := langEnv(t)
+	asked := offlineProxy(t, e)
+	// The lock, written while the jar is here: then the jar goes from every store.
+	dir := fixture(t, "langgroovymix")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock offline: %s", r)
+	}
+	const jar = "groovy-6.0.0.jar"
+	removed := removeFromStores(e, jar)
 	if removed == 0 {
 		t.Skipf("no store here holds %s", jar)
 	}
@@ -109,11 +116,62 @@ func TestJavaOfflineMissingCompilerJar(t *testing.T) {
 	}
 	// The plan's compiler closure, or the step that takes the jar, names it and the remedy.
 	out := r.stdout + r.stderr
-	if !strings.Contains(out, "org.apache.groovy:groovy") || !strings.Contains(out, "is not on this machine") ||
-		!strings.Contains(out, "build once with the network to fetch it") {
+	if !strings.Contains(out, "org.apache.groovy:groovy") || !strings.Contains(out, "this run is offline") ||
+		!strings.Contains(out, "run once with the network to fetch it") {
 		t.Errorf("the failure does not name the jar and how to fetch it:\n%s", r)
 	}
 	if got := asked(); len(got) > 0 {
 		t.Errorf("offline, %d requests reached the network:\n  %s", len(got), strings.Join(got, "\n  "))
+	}
+}
+
+// TestJavaOfflineLockPinsNoShortCompiler: offline with one jar of the Kotlin compiler's closure gone
+// from this machine, its POM here, jk lock fails naming the jar and leaves the lock as it was; it
+// never pins the closure without it. With the compiler itself out of reach jk lock writes the lock
+// without that pin, and warns, naming the compiler.
+func TestJavaOfflineLockPinsNoShortCompiler(t *testing.T) {
+	e := langEnv(t)
+	offlineProxy(t, e)
+	dir := fixture(t, "langmixed")
+	lock := filepath.Join(dir, "jk-lock.toml")
+	if r := e.jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock offline: %s", r)
+	}
+	complete := read(t, lock)
+	_, v, _ := strings.Cut(complete, `"org.jetbrains.kotlin:kotlin-script-runtime:`)
+	v, _, ok := strings.Cut(v, `"`)
+	if !ok {
+		t.Fatalf("the compiler's closure lists no kotlin-script-runtime:\n%s", complete)
+	}
+	e.stopDaemon()
+
+	f := langEnv(t)
+	offlineProxy(t, f)
+	if removeFromStores(f, "kotlin-script-runtime-"+v+".jar") == 0 {
+		t.Skip("no store here holds kotlin-script-runtime")
+	}
+	dropLockRow(t, lock, "[[pack.java.tool]]", "closure = [")
+	dropLockRow(t, lock, "[[pack.java.tool]]", `"org.jetbrains.kotlin:kotlin-script-runtime"`)
+	without := read(t, lock)
+	r := f.jk(dir, "lock")
+	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "org.jetbrains.kotlin:kotlin-script-runtime:"+v) {
+		t.Errorf("jk lock offline without a jar of the compiler: want a failure naming it, got %s", r)
+	}
+	if got := read(t, lock); got != without {
+		t.Errorf("the failed jk lock wrote the lock:\n%s", got)
+	}
+	f.stopDaemon()
+
+	g := langEnv(t, "org/jetbrains/kotlin/kotlin-compiler-embeddable")
+	offlineProxy(t, g)
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	r = g.jk(dir, "lock")
+	if out := r.stdout + r.stderr; r.code != 0 || !strings.Contains(out, "the Kotlin compiler "+v+" is left unpinned") {
+		t.Errorf("jk lock offline without the compiler: want a warning naming it, got %s", r)
+	}
+	if strings.Contains(read(t, lock), "closure = [") {
+		t.Errorf("a closure was pinned:\n%s", read(t, lock))
 	}
 }

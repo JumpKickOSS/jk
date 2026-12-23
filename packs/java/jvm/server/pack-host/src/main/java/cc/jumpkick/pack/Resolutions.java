@@ -175,7 +175,12 @@ final class Resolutions {
                 // Edited by hand, or a merge left it broken. Resolving on without it would move
                 // versions unasked, so only the verb that writes it again does (jk lock).
                 diags.add(J.obj(
-                        "severity", "error", "code", "java:lock", "message", refused(unreadable.getMessage()) + RELOCK));
+                        "severity",
+                        "error",
+                        "code",
+                        "java:lock",
+                        "message",
+                        refused(unreadable.getMessage()) + RELOCK));
                 return J.obj("packages", J.list(), "diagnostics", diags, "reads", reads(ids));
             }
         }
@@ -194,7 +199,8 @@ final class Resolutions {
                         early.keep(m, eff, () -> rows(JkStores.storeCas(), LockSection.canonical(rows), eff, m), ev)
                 : null;
         try {
-            return resolveAll(p, ev, mode, offline, section, lockIn, changed, ids, lockOut, packages, diags, changes, keep);
+            return resolveAll(
+                    p, ev, mode, offline, section, lockIn, changed, ids, lockOut, packages, diags, changes, keep);
         } finally {
             early.clear(); // an early plan from here on refuses: the answer is the truth
         }
@@ -288,7 +294,15 @@ final class Resolutions {
                                 prior,
                                 mode,
                                 warn -> resolveMember(
-                                        m, prior, changed.contains(id), mode, offline, J.strs(p, "update"), warm, keep, warn))));
+                                        m,
+                                        prior,
+                                        changed.contains(id),
+                                        mode,
+                                        offline,
+                                        J.strs(p, "update"),
+                                        warm,
+                                        keep,
+                                        warn))));
             }
             MemberSolves solves =
                     "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
@@ -352,7 +366,8 @@ final class Resolutions {
                         LockPipeline.Progress.SILENT,
                         ResolveObserver.NOOP);
                 for (CompilerPins.Compiler c : CompilerPins.beforeSolve(m, tools)) {
-                    warm.closure(m.id(), c, () -> CompilerPins.closure(c, changed.contains(id) ? null : previous, repos));
+                    warm.closure(
+                            m.id(), c, () -> CompilerPins.closure(c, changed.contains(id) ? null : previous, repos));
                 }
             } catch (UserConfigParseException unparsed) {
                 throw unparsed; // the walk ends; the member's own turn says it
@@ -447,7 +462,15 @@ final class Resolutions {
             throw new IllegalStateException("no early resolution of " + m.name());
         }
         return resolveMember(
-                m, locked, false, mode, offline, update, CompilerWarm.OFF, null, line -> Log.info("pack-host: " + line));
+                m,
+                locked,
+                false,
+                mode,
+                offline,
+                update,
+                CompilerWarm.OFF,
+                null,
+                line -> Log.info("pack-host: " + line));
     }
 
     /**
@@ -530,7 +553,9 @@ final class Resolutions {
                 lock = ThirdPartyPlugins.pin(
                         lock,
                         locked,
-                        d -> anew || updating && (update.isEmpty() || update.stream().anyMatch(q -> names(d, q))),
+                        d -> anew
+                                || updating
+                                        && (update.isEmpty() || update.stream().anyMatch(q -> names(d, q))),
                         m.dir(),
                         eff,
                         repos,
@@ -578,7 +603,7 @@ final class Resolutions {
             }
             // What the member's compilers load, by digest (after the plugin tools, which replace the rows).
             started = PhaseTrace.start();
-            lock = CompilerPins.pinAll(lock, anew ? null : locked, m, repos, warm);
+            lock = CompilerPins.pinAll(lock, anew ? null : locked, m, repos, warm, warn);
             PhaseTrace.mark("pack/resolve-compilers", started, "member", m.id());
             // The [java.native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.

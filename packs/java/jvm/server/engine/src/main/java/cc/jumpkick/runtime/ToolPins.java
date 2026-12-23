@@ -220,7 +220,8 @@ public final class ToolPins {
         if (kept != null && !anew) return kept;
         progress.label("lock " + spec);
         try {
-            ToolClosures.Resolved closure = ToolClosures.resolve(kept == null ? tool : tool.at(kept), repos, line -> progress.warn(UNSERVED, line));
+            ToolClosures.Resolved closure = ToolClosures.resolve(
+                    kept == null ? tool : tool.at(kept), repos, line -> progress.warn(UNSERVED, line));
             return ToolEntry.closureOf(closure.root(), closure.with(), closure.managedBy(), closure.jars());
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();

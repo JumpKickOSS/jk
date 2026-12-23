@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.JkConfig;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
@@ -31,6 +33,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -129,14 +132,20 @@ class CompilerPinsTest {
                 List.of(J.obj("member", "g", "name", "g", "packs", List.of("java")))));
         Members.Member m = members.get("g");
 
-        Lockfile pinned = CompilerPins.pinCompilers(Lockfile.EMPTY, null, m, repos(repo, dir.resolve("cas")));
+        Lockfile pinned = CompilerPins.pinCompilers(
+                Lockfile.EMPTY, null, m, repos(repo, dir.resolve("cas")), CompilerWarm.OFF, SILENT);
         assertThat(pinned.tools()).hasSize(2);
         assertThat(pinned.tools().getFirst().isClosure()).isTrue();
         String sha = Hashing.sha256Hex(bytes);
         assertThat(pinned.tools().get(1).sha256Hex(null)).isEqualTo(sha);
         // A relock keeps the closure it holds.
         assertThat(CompilerPins.pinCompilers(
-                                Lockfile.EMPTY, pinned, m, repos(dir.resolve("empty"), dir.resolve("cas2")))
+                                Lockfile.EMPTY,
+                                pinned,
+                                m,
+                                repos(dir.resolve("empty"), dir.resolve("cas2")),
+                                CompilerWarm.OFF,
+                                SILENT)
                         .tools())
                 .isEqualTo(pinned.tools());
 
@@ -203,7 +212,7 @@ class CompilerPinsTest {
                     RepoCredential.ANONYMOUS,
                     false));
 
-            Lockfile pinned = CompilerPins.pinCompilers(Lockfile.EMPTY, null, m, repos);
+            Lockfile pinned = CompilerPins.pinCompilers(Lockfile.EMPTY, null, m, repos, CompilerWarm.OFF, SILENT);
 
             assertThat(pinned.tools()).hasSize(4);
             assertThat(pinned.tools().getFirst().closure())
@@ -232,6 +241,98 @@ class CompilerPinsTest {
             server.stop(0);
         }
     }
+
+    /**
+     * Offline, a jar of the compiler's closure that this machine lacks fails the lock, naming it: left
+     * out, the closure would read as whole and the compiler run without the jar. A dependency that is
+     * a POM alone has none to lack. Without the compiler's POMs there is no closure: the lock goes
+     * without it, and says so.
+     */
+    @Test
+    void offline_a_compilers_closure_is_pinned_whole_or_not_at_all(@TempDir Path dir) throws Exception {
+        String v = GroovyResolver.floored(GroovyResolver.DEFAULT_VERSION);
+        Path repo = dir.resolve("repo");
+        artifact(repo, "org.apache.groovy", "groovy", v, """
+                <dependencies>
+                  <dependency><groupId>dev.example</groupId><artifactId>a</artifactId><version>1.0</version></dependency>
+                  <dependency><groupId>dev.example</groupId><artifactId>all</artifactId><version>1.0</version></dependency>
+                </dependencies>""");
+        artifact(repo, "dev.example", "a", "1.0", "");
+        artifact(repo, "dev.example", "all", "1.0", "<packaging>pom</packaging>");
+        Files.delete(repo.resolve("dev/example/all/1.0/all-1.0.jar"));
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            Path file = repo.resolve(ex.getRequestURI().getPath().substring(1));
+            byte[] body = Files.isRegularFile(file) ? Files.readAllBytes(file) : new byte[0];
+            ex.sendResponseHeaders(body.length > 0 ? 200 : 404, body.length > 0 ? body.length : -1);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.start();
+        System.setProperty("jk.m2.local", dir.resolve("m2").toString());
+        try {
+            Members.Member m = groovyMember(dir);
+            URI at = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+            RepoGroup.clearProcessFetchCache();
+            List<String> said = new ArrayList<>();
+            Lockfile whole = CompilerPins.pinCompilers(
+                    Lockfile.EMPTY, null, m, remote(at, dir.resolve("cas")), CompilerWarm.OFF, said::add);
+            assertThat(whole.tools().getFirst().closure())
+                    .containsExactly("dev.example:a:1.0", "org.apache.groovy:groovy:" + v);
+
+            SessionContext.installConfig(JkConfig.empty().withOffline(true));
+            RepoGroup.clearProcessFetchCache();
+            assertThat(CompilerPins.pinCompilers(
+                                    Lockfile.EMPTY,
+                                    null,
+                                    m,
+                                    remote(at, dir.resolve("cas")),
+                                    CompilerWarm.OFF,
+                                    said::add)
+                            .tools())
+                    .as("every jar is here, and the POM-only dependency has none")
+                    .isEqualTo(whole.tools());
+
+            RepoGroup.clearProcessFetchCache();
+            RepoGroup lacking = remote(at, dir.resolve("cas"));
+            Files.delete(lacking.tryFetchArtifact(Coordinate.of("dev.example", "a", "1.0"))
+                    .orElseThrow()
+                    .fetched()
+                    .cachePath());
+            RepoGroup.clearProcessFetchCache();
+            assertThatThrownBy(() ->
+                            CompilerPins.pinCompilers(Lockfile.EMPTY, null, m, lacking, CompilerWarm.OFF, said::add))
+                    .hasMessageContaining("the Groovy compiler org.apache.groovy:groovy:" + v)
+                    .hasMessageContaining("dev.example:a:1.0");
+            assertThat(said).isEmpty();
+
+            RepoGroup.clearProcessFetchCache();
+            assertThat(CompilerPins.pinCompilers(
+                                    Lockfile.EMPTY,
+                                    null,
+                                    m,
+                                    remote(at, dir.resolve("cas-of-nothing")),
+                                    CompilerWarm.OFF,
+                                    said::add)
+                            .tools())
+                    .isEmpty();
+            assertThat(said)
+                    .singleElement()
+                    .asString()
+                    .contains("the Groovy compiler " + v + " is left unpinned in jk-lock.toml", "jk lock");
+        } finally {
+            SessionContext.reset();
+            RepoGroup.clearProcessFetchCache();
+            System.clearProperty("jk.m2.local");
+            server.stop(0);
+        }
+    }
+
+    private static RepoGroup remote(URI at, Path cas) {
+        return RepoGroup.of(new MavenRepo("central", at, new Http(), new Cas(cas), RepoCredential.ANONYMOUS, false));
+    }
+
+    private static final Consumer<String> SILENT = line -> {};
 
     /** {@code g:a:v} in {@code repo}: its jar (its own bytes), its POM with {@code deps}, their SHA-1s, its version list. */
     private static void artifact(Path repo, String g, String a, String v, String deps) throws Exception {

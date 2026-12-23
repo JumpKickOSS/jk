@@ -207,8 +207,9 @@ class ToolPinsTest {
 
         assertThat(pin(tmp, build, Lockfile.EMPTY, broken).tools())
                 .as("a row jk wrote is kept as it is")
-                .containsExactlyInAnyOrderElementsOf(
-                        shortened.stream().filter(row -> !row.pins(Coordinate.parse(FAM + ":fam-model:1.0"))).toList());
+                .containsExactlyInAnyOrderElementsOf(shortened.stream()
+                        .filter(row -> !row.pins(Coordinate.parse(FAM + ":fam-model:1.0")))
+                        .toList());
         assertThat(pin(tmp, build, Lockfile.EMPTY, broken, true).tools())
                 .containsExactlyInAnyOrderElementsOf(whole.tools());
     }

@@ -358,7 +358,10 @@ reads (`LockSection.held`): a member that locks as jk wrote it stays so, and a c
 holder without a table, is solved again with its rows as preferences. Only a section of which nothing
 reads loses every version, and the warning then says so. A plugin's, a tool's or a compiler's
 closure that a changed member holds is resolved again and never copied, at its pinned versions: one
-that lost a line reads like a whole one.
+that lost a line reads like a whole one. For the same reason no closure is written short of a jar: a
+file that could not be asked for (offline and not on this machine, a transport failure) is thrown by
+`RepoGroup.tryFetchArtifact`, whose empty answer is the repositories' own, or the POM's (`pom` or
+`aar` packaging, a relocation).
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape

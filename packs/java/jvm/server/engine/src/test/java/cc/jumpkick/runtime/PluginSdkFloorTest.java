@@ -73,7 +73,8 @@ class PluginSdkFloorTest {
 
     @Test
     void a_floor_nothing_serves_is_named_with_its_remedy() {
-        assertThat(PluginSdkFloor.missing("com.acme:hello-plugin:1.0", "9.9"))
+        assertThat(PluginSdkFloor.missing(
+                        "com.acme:hello-plugin:1.0", PluginSdkFloor.floor("9.9").getFirst()))
                 .isEqualTo("com.acme:hello-plugin:1.0 needs cc.jumpkick:jk-plugin-sdk:9.9, which no repository serves;"
                         + " add one to [java.repositories] and run jk lock");
     }
