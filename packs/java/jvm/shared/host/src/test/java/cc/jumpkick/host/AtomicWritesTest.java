@@ -466,4 +466,21 @@ class AtomicWritesTest {
         assertThat(Arrays.copyOfRange(file, 8, file.length)).isEqualTo(payload);
         assertThat(positions).hasSize((payload.length + 2) / 3).startsWith(8L, 11L, 14L);
     }
+
+    /** A sweep asks before it takes a temp file: a fresh one of this class's names the file it is replacing. */
+    @Test
+    void a_fresh_temp_names_the_file_it_replaces_and_a_stale_or_foreign_one_none(@TempDir Path dir) throws IOException {
+        Path target = dir.resolve("jk-lock.toml");
+        Path temp = AtomicWrites.staging(target);
+        assertThat(AtomicWrites.inFlightTarget(temp)).isEqualTo(target);
+
+        Files.setLastModifiedTime(temp, FileTime.fromMillis(System.currentTimeMillis() - 120_000));
+        assertThat(AtomicWrites.inFlightTarget(temp))
+                .as("a crashed write's residue")
+                .isNull();
+        assertThat(AtomicWrites.inFlightTarget(Files.createFile(dir.resolve(".notes-draft.tmp"))))
+                .as("not one of these temp names")
+                .isNull();
+        assertThat(AtomicWrites.inFlightTarget(dir.resolve(".gone-1.tmp"))).isNull();
+    }
 }

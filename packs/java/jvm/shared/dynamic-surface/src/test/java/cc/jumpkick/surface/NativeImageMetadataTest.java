@@ -3,6 +3,7 @@ package cc.jumpkick.surface;
 
 import static cc.jumpkick.surface.DynamicSurface.Kind.JNI_TYPE;
 import static cc.jumpkick.surface.DynamicSurface.Kind.PROXY_INTERFACE;
+import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_MEMBER;
 import static cc.jumpkick.surface.DynamicSurface.Kind.REFLECTIVE_TYPE;
 import static cc.jumpkick.surface.DynamicSurface.Kind.RESOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,5 +178,148 @@ class NativeImageMetadataTest {
         assertThat(NativeImageMetadata.parse("x/reflect-config.json", body, "lib")
                         .entries())
                 .isEmpty();
+    }
+
+    @Test
+    void a_type_asking_for_named_fields_becomes_a_member_entry() {
+        // The real shape, taken from micronaut-http-netty's reflect-config.json.
+        String body = """
+                [
+                  {
+                    "name":"io.netty.util.internal.shaded.org.jctools.queues.MpmcArrayQueueConsumerIndexField",
+                    "fields":[{"name":"consumerIndex"}]
+                  }
+                ]
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse(
+                "META-INF/native-image/io.micronaut/http-netty/reflect-config.json", body, "library:http-netty");
+
+        assertThat(surface.entries()).singleElement().satisfies(e -> {
+            assertThat(e.kind()).isEqualTo(REFLECTIVE_MEMBER);
+            assertThat(e.members()).containsExactly("f:consumerIndex");
+            assertThat(e.origin()).isEqualTo("library:http-netty");
+        });
+        assertThat(KeepRuleEmitter.emit(surface)).contains("*** consumerIndex;").doesNotContain("consumerIndex(...)");
+    }
+
+    @Test
+    void a_multi_interface_proxy_is_one_ordered_list_and_keeps_every_interface() {
+        // A proxy is registered by its exact ordered interface list, the declaration's, not sorted.
+        String body = """
+                [{"interfaces":["com.acme.J","com.acme.I"]}]
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/proxy-config.json", body, "lib");
+
+        assertThat(surface.of(PROXY_INTERFACE)).extracting(Entry::name).containsExactly("com.acme.J,com.acme.I");
+        assertThat(KeepRuleEmitter.emit(surface))
+                .contains("-keep interface com.acme.J { *; }")
+                .contains("-keep interface com.acme.I { *; }");
+    }
+
+    @Test
+    void split_schema_resource_patterns_are_globs_only_when_a_glob_says_the_same() {
+        String body = """
+                {"resources":{"includes":[
+                  {"pattern":"\\\\Qapplication.yml\\\\E"},{"pattern":".*[.]properties$"}
+                ]}}
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/resource-config.json", body, "lib");
+
+        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("application.yml");
+        assertThat(surface.of(DynamicSurface.Kind.RESOURCE_PATTERN))
+                .extracting(Entry::name)
+                .containsExactly(".*[.]properties$");
+    }
+
+    @Test
+    void resource_excludes_are_read_and_keep_no_class() {
+        // A library's excludes are part of its declared surface; glob excludes convert exactly.
+        String body = """
+                {"resources":{
+                  "includes":[{"pattern":"\\\\Qapplication.yml\\\\E"}],
+                  "excludes":[{"pattern":".*\\\\.key"},{"glob":"secrets/**"}]
+                }}
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/resource-config.json", body, "lib");
+
+        assertThat(surface.of(RESOURCE)).extracting(Entry::name).containsExactly("application.yml");
+        assertThat(surface.of(DynamicSurface.Kind.RESOURCE_EXCLUDE_PATTERN))
+                .extracting(Entry::name)
+                .containsExactly(".*\\.key", "\\Qsecrets/\\E.*");
+        assertThat(KeepRuleEmitter.emit(surface)).isEmpty();
+    }
+
+    @Test
+    void jni_members_are_members_the_native_side_looks_up() {
+        String body = """
+                [{"name":"com.acme.Native","methods":[{"name":"callback"}]}]
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/jni-config.json", body, "lib");
+
+        assertThat(surface.entries()).singleElement().satisfies(e -> {
+            assertThat(e.kind()).isEqualTo(DynamicSurface.Kind.JNI_MEMBER);
+            assertThat(e.members()).containsExactly("m:callback");
+        });
+        assertThat(KeepRuleEmitter.emit(surface)).contains("-keep class com.acme.Native { *** callback(...); }");
+    }
+
+    @Test
+    void a_custom_target_constructor_class_keeps_its_constructors() {
+        // The declared deserialization constructor's class is invoked reflectively, so R8 keeps it too.
+        String body = """
+                [{"name":"com.acme.S","customTargetConstructorClass":"com.acme.Base"}]
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/serialization-config.json", body, "lib");
+
+        assertThat(surface.entries()).singleElement().satisfies(e -> {
+            assertThat(e.kind()).isEqualTo(DynamicSurface.Kind.SERIALIZATION_TYPE);
+            assertThat(e.members()).containsExactly("c:com.acme.Base");
+        });
+        assertThat(KeepRuleEmitter.emit(surface)).contains("-keepclassmembers class com.acme.Base { <init>(...); }");
+    }
+
+    @Test
+    void serialization_members_still_register_the_type_for_serialization() {
+        String body = """
+                [{"name":"com.acme.S","fields":[{"name":"state"}]}]
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/serialization-config.json", body, "lib");
+
+        assertThat(surface.of(DynamicSurface.Kind.SERIALIZATION_TYPE))
+                .extracting(Entry::name)
+                .containsExactly("com.acme.S");
+    }
+
+    @Test
+    void array_and_primitive_names_never_reach_keep_rules_verbatim() {
+        // `-keep class byte[]` is not ProGuard syntax and aborts R8. Reference arrays keep their
+        // element class; primitives and primitive arrays need no keeping.
+        String body = """
+                [
+                  {"name":"byte[]"},
+                  {"name":"int"},
+                  {"name":"[B"},
+                  {"name":"[Ljava.lang.String;"},
+                  {"name":"[[Lcom/acme/Grid;"},
+                  {"name":"java.lang.Object[]"}
+                ]
+                """;
+
+        DynamicSurface surface = NativeImageMetadata.parse("x/reflect-config.json", body, "library:acme");
+
+        assertThat(KeepRuleEmitter.emit(surface))
+                .contains("-keep class java.lang.String { *; }")
+                .contains("-keep class com.acme.Grid { *; }")
+                .contains("-keep class java.lang.Object { *; }")
+                .doesNotContain("byte[]")
+                .doesNotContain("[B")
+                .doesNotContain("-keep class int");
     }
 }

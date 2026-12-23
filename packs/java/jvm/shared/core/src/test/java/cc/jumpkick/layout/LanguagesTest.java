@@ -63,4 +63,28 @@ class LanguagesTest {
         assertThat(Languages.resolve(project, module).kotlin()).isTrue();
         assertThat(Languages.anySourceUnder(module.resolve("src"), ".kt")).isTrue();
     }
+
+    /** A template under a resource tree is a file, not a source; a package named resources is one. */
+    @Test
+    void files_under_a_resource_tree_are_no_sources_and_a_package_named_resources_is(@TempDir Path tmp)
+            throws Exception {
+        Files.createDirectories(tmp.resolve("src/main/resources/templates"));
+        Files.writeString(tmp.resolve("src/main/resources/templates/Hello.kt"), "fun unused() {}");
+        Files.writeString(tmp.resolve("src/main/resources/templates/Util.groovy"), "class Util {}");
+        Files.writeString(Files.createDirectories(tmp.resolve("resources")).resolve("Snippet.kt"), "fun unused() {}");
+        Project project = Project.builder("com.example", "hello", "1.0.0").build();
+
+        assertThat(Languages.anySourceUnder(tmp, ".kt")).isFalse();
+        assertThat(Languages.anySourceUnder(tmp.resolve("src"), ".kt")).isFalse();
+        assertThat(Languages.resolve(project, tmp).kotlin()).isFalse();
+        assertThat(Languages.resolve(project, tmp).groovy()).isFalse();
+        assertThat(Languages.anySourceUnder(tmp.resolve("src/main/resources"), ".kt"))
+                .as("a walk rooted inside the resource tree sees files, not sources")
+                .isTrue();
+
+        Path kotlin = Files.createDirectories(tmp.resolve("src/main/kotlin/com/resources"));
+        Files.writeString(kotlin.resolve("Lib.kt"), "package com.resources; class Lib");
+        assertThat(Languages.anySourceUnder(tmp.resolve("src"), ".kt")).isTrue();
+        assertThat(Languages.resolve(project, tmp).kotlin()).isTrue();
+    }
 }

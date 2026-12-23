@@ -36,4 +36,17 @@ class TestClassMatchTest {
     private static final String TAG_EXCLUDED = "--class named 1 class the tag filter excluded:"
             + " a.FormatThreadsBenchTest [bench]; drop --exclude-tags bench"
             + " to run it";
+
+    /** The failure opens with the patterns, then the suite that owns the class, then the tags that dropped it. */
+    @Test
+    void a_no_match_names_the_patterns_the_owning_suite_and_the_tags() {
+        TestSelection typed = TestSelection.DEFAULT.withClasses(List.of("FooIT"));
+        String head = TestClassMatch.noMatchMessage(List.of("FooIT"));
+
+        assertThat(TestClassMatch.noMatchMessage(typed, null, " ")).isEqualTo(head);
+        assertThat(TestClassMatch.noMatchMessage(typed, "FooIT is tagged slow", null))
+                .isEqualTo("FooIT is tagged slow");
+        assertThat(TestClassMatch.noMatchMessage(typed, "FooIT is tagged slow", "FooIT is in the integration suite"))
+                .isEqualTo(head + ": FooIT is in the integration suite; FooIT is tagged slow");
+    }
 }

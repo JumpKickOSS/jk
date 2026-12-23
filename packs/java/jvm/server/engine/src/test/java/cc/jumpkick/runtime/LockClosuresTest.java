@@ -318,4 +318,67 @@ class LockClosuresTest {
                 """.formatted(QUARKUS, http.baseUrl()));
         return JkBuildParser.parse(tmp.resolve("jk.toml"));
     }
+
+    /** A plain relock with the module's inputs unchanged keeps the row; the plugin is not asked. */
+    @Test
+    void a_relock_with_nothing_changed_keeps_the_row_without_asking(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        Lockfile previous = lockWithRow(build, tmp);
+
+        assertThat(relock(Lockfile.empty("test"), previous, tmp, build).tools())
+                .containsExactlyElementsOf(previous.tools());
+        assertThat(http.requested()).isEmpty();
+    }
+
+    /**
+     * The inputs are read off the lock as it reads back from disk: a row the writer drops an empty
+     * field of (no scopes reads back as main) still matches the row a pin computed, so a fresh lock
+     * is never taken for stale and asked again.
+     */
+    @Test
+    void the_inputs_are_the_written_locks(@TempDir Path tmp) throws Exception {
+        JkBuild build = project(tmp);
+        Lockfile inMemory = Lockfile.empty("test")
+                .withArtifacts(List.of(new Lockfile.Artifact(
+                        "io.quarkus:quarkus-arc",
+                        QUARKUS,
+                        "central+https://repo.maven.apache.org/maven2/",
+                        "sha256:" + "5".repeat(64),
+                        null,
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        null)));
+        Lockfile previous = lockWith(inMemory, build, tmp, digests());
+
+        assertThat(relock(inMemory, previous, tmp, build).tools()).containsExactlyElementsOf(previous.tools());
+    }
+
+    @Test
+    void a_module_without_the_plugin_is_left_as_it_was(@TempDir Path tmp) throws Exception {
+        Files.writeString(tmp.resolve("jk.toml"), "name = \"n\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
+        Lockfile lock = Lockfile.empty("test");
+
+        assertThat(relock(lock, null, tmp, JkBuildParser.parse(tmp.resolve("jk.toml"))))
+                .isSameAs(lock);
+    }
+
+    /** {@code lock} pinned over {@code previous} by a plugin that must not be asked. */
+    private static Lockfile relock(Lockfile lock, @Nullable Lockfile previous, Path dir, JkBuild build) {
+        return LockClosures.pin(
+                lock,
+                previous,
+                dir,
+                Map.of(dir, build),
+                (b, d) -> {
+                    throw new AssertionError("no repository is needed");
+                },
+                (active, spec, onLabel, onDiagnostic) -> {
+                    throw new AssertionError("the plugin is not asked again");
+                },
+                null,
+                false,
+                LockPipeline.Progress.SILENT);
+    }
 }

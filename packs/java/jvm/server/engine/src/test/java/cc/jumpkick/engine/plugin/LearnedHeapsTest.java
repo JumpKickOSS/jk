@@ -2,6 +2,7 @@
 package cc.jumpkick.engine.plugin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -165,5 +166,39 @@ class LearnedHeapsTest {
         assertThat(Files.readString(heaps.file(dir.resolve("a"))))
                 .contains("g:a	test	25		0		" + (10 * mib) + "," + (200 * mib) + "," + (300 * mib));
         assertThat(Files.readString(dir.resolve(LearnedHeaps.HOST_FILE))).contains("*	test	0	");
+    }
+
+    /**
+     * A test row never stores a heap past the test ceiling: a run at the ceiling whose resident
+     * peak lands a little above its {@code -Xmx} cannot raise the next plan, and a row past the
+     * ceiling on disk is brought under it the next time it is read for a plan.
+     */
+    @Test
+    void a_test_row_never_stores_past_the_ceiling(@TempDir Path dir) throws Exception {
+        long ceiling = LearnedHeaps.testCeiling();
+        assumeTrue(ceiling > 0, "host memory known");
+        LearnedHeaps heaps = new LearnedHeaps(dir);
+        Path project = dir.resolve("p");
+        HeapScope.Key key = new HeapScope.Key(project, "g:app", HeapScope.TEST, 25);
+        heaps.note(key, ceiling + (1L << 30));
+        assertThat(heaps.peak(key)).isEqualTo(ceiling);
+        assertThat(heaps.choose(project, "g:app", HeapScope.TEST, 25, 128L << 20))
+                .as("the plan is the heap that runs: a peak at the ceiling, with headroom, plans the ceiling")
+                .isEqualTo(ceiling);
+        HeapScope.Key compile = new HeapScope.Key(project, "g:app", HeapScope.KOTLIN_COMPILE, 25);
+        heaps.note(compile, ceiling + (1L << 30));
+        assertThat(heaps.peak(compile)).as("only a test row").isEqualTo(ceiling + (1L << 30));
+
+        Path other = dir.resolve("other");
+        long over = ceiling * 2;
+        Files.writeString(
+                heaps.file(other),
+                "# module\tkind\tjdk\tpeaks\tgood\tinputs\tresident\n" + "g:app\ttest\t25\t" + over + ",1024\t" + over
+                        + "\t\t\n");
+        heaps.choose(other, "g:app", HeapScope.TEST, 25, 128L << 20);
+        assertThat(Files.readString(heaps.file(other)))
+                .as("the stored row is brought under the ceiling")
+                .contains("g:app\ttest\t25\t" + ceiling + ",1024\t" + ceiling + "\t")
+                .doesNotContain(Long.toString(over));
     }
 }

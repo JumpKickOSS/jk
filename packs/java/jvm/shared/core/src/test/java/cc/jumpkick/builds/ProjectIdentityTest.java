@@ -208,4 +208,28 @@ class ProjectIdentityTest {
         assertThat(id.source()).isEqualTo(ProjectIdentity.Source.LOCK);
         assertThat(id.id()).isEqualTo("ffeeddccbbaa99887766554433221100");
     }
+
+    /** The manifest's own id first, then the one the lock records, before anything is hashed. */
+    @Test
+    void an_explicit_id_wins_over_the_locks_and_the_locks_over_a_hash(@TempDir Path dir) throws Exception {
+        String manifest = """
+                name = "demo"
+                version = "0.1.0"
+
+                [java]
+                group = "com.example"
+                """;
+        Files.writeString(dir.resolve("jk.toml"), manifest);
+        Files.writeString(dir.resolve("jk-lock.toml"), "project-id = \"aabbccddeeff00112233445566778899\"\n");
+
+        ProjectIdentity locked = ProjectIdentity.resolve(dir);
+        assertThat(locked.source()).isEqualTo(ProjectIdentity.Source.LOCK);
+        assertThat(locked.id()).isEqualTo("aabbccddeeff00112233445566778899");
+
+        Files.writeString(dir.resolve("jk.toml"), "id = \"explicit-project-id-00112233\"\n" + manifest);
+        ProjectIdentity explicit = ProjectIdentity.resolve(dir);
+        assertThat(explicit.source()).isEqualTo(ProjectIdentity.Source.EXPLICIT);
+        assertThat(explicit.id()).isEqualTo("explicit-project-id-00112233");
+        assertThat(explicit.coord()).isEqualTo("com.example:demo");
+    }
 }

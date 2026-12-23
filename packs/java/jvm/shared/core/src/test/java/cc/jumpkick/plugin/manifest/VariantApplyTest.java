@@ -284,4 +284,30 @@ class VariantApplyTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("mystery-section");
     }
+
+    @Test
+    void unknown_build_type_unknown_value_and_unset_env_fail_loudly(@TempDir Path dir) throws Exception {
+        JkBuild build = parse(dir, """
+                [java.variants.build-type.release.android]
+                signing = "release"
+
+                [java.variants.tier.free.android]
+                application-id-suffix = ".free"
+
+                [java.android.signing.release]
+                store-file = "env:DEFINITELY_NOT_SET_ANYWHERE"
+                key-alias  = "upload"
+                """);
+        assertThatThrownBy(
+                        () -> VariantApply.apply(build, dir, Variants.Selection.parse("staging|tier=free"), Map.of()))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("staging");
+        assertThatThrownBy(() -> VariantApply.apply(build, dir, Variants.Selection.parse("tier=premium"), Map.of()))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("premium");
+        assertThatThrownBy(
+                        () -> VariantApply.apply(build, dir, Variants.Selection.parse("release|tier=free"), Map.of()))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("DEFINITELY_NOT_SET_ANYWHERE");
+    }
 }

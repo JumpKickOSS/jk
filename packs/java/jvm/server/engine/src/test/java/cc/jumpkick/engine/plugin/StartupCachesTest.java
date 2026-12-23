@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.testing.Sleepers;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -215,5 +216,63 @@ class StartupCachesTest {
         }
         assertThat(StartupCaches.inUse(WorkerLeases.engine(), StartupCaches.OTHER_PROCESSES))
                 .doesNotContain(normal);
+    }
+
+    /**
+     * A trainer temp ({@code <cache>.tmp-<engine pid>}) goes once no recording can write it: a dead
+     * process's after a few minutes' grace, this one's own at once when it records that cache no
+     * more, any after a day; a live process's recording and this one's own stay.
+     */
+    @Test
+    void a_trainer_temp_goes_once_no_recording_can_write_it(@TempDir Path state) throws IOException {
+        Path dir = Files.createDirectories(state.resolve("aot"));
+        long own = ProcessHandle.current().pid();
+        long deadPid = 7;
+        long livePid = 8;
+        String recording = "graph-" + RELEASE + "-aaaaaaaa-0000000000000005.aot";
+        StartupCaches.Recorders recorders =
+                (pid, cache, mtime) -> pid == livePid || (pid == own && cache.equals(recording));
+        Path dead = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000001.aot.tmp-" + deadPid, 60);
+        Path deadConfig =
+                temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000001.aot.tmp-" + deadPid + ".config", 60);
+        Path deadJustNow = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000002.aot.tmp-" + deadPid, 1);
+        Path live = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000003.aot.tmp-" + livePid, 60);
+        Path ownFailed = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000004.aot.tmp-" + own, 0);
+        Path ownRecording = temp(dir, recording + ".tmp-" + own, 0);
+        Path dayOld = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000006.aot.tmp-" + livePid, 25 * 60);
+
+        StartupCaches.sweep(state, RELEASE, Set.of(), NOW, DELETE, recorders);
+
+        assertThat(dead).as("its process is gone").doesNotExist();
+        assertThat(deadConfig).as("with its recording's config").doesNotExist();
+        assertThat(deadJustNow).as("an orphaned trainer may still be finishing").exists();
+        assertThat(live).as("a live process may still be recording it").exists();
+        assertThat(ownFailed).as("this process records it no more").doesNotExist();
+        assertThat(ownRecording).as("this process is recording it").exists();
+        assertThat(dayOld).as("no recording runs a day").doesNotExist();
+    }
+
+    /** A delete the platform refuses (Windows, another process maps it) is counted and passed over. */
+    @Test
+    void a_file_that_cannot_be_deleted_is_skipped_without_failing_anything(@TempDir Path state) throws IOException {
+        Path stuck = worker(state, "graph", "0.53.0", "aaaaaaaa", 0, 10);
+        Path other = worker(state, "formatter", "0.53.0", "aaaaaaaa", 0, 10);
+        StartupCaches.Deleter refusing = p -> {
+            if (p.equals(stuck)) throw new AccessDeniedException(p.toString());
+            Files.deleteIfExists(p);
+        };
+
+        StartupCaches.Report swept = StartupCaches.sweep(state, RELEASE, Set.of(), NOW, refusing, NO_RECORDER);
+        assertThat(swept.skipped()).isEqualTo(1);
+        assertThat(swept.deleted()).isEqualTo(1);
+        assertThat(stuck).exists();
+        assertThat(other).doesNotExist();
+    }
+
+    /** {@code name} under {@code dir}, last written {@code minutesAgo}. */
+    private static Path temp(Path dir, String name, long minutesAgo) throws IOException {
+        Path p = Files.writeString(dir.resolve(name), "x");
+        Files.setLastModifiedTime(p, FileTime.fromMillis(NOW - minutesAgo * 60_000));
+        return p;
     }
 }

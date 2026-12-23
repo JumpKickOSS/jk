@@ -94,4 +94,28 @@ class ActivePluginsTest {
         assertThat(active).extracting(a -> a.manifest().id()).containsExactly("openapi");
         assertThat(ActivePlugins.packager(active)).isEmpty();
     }
+
+    /** Asked for alone: the packager that writes beside the main artifact, never the one that replaces it. */
+    @Test
+    void the_packager_beside_the_main_artifact_is_the_one_that_does_not_replace_it(@TempDir Path dir) {
+        JkBuild both = JkBuildParser.parse(HEADER + """
+                [java.application]
+                main     = "com.example.App"
+                minified = true
+
+                [java.spring-boot]
+                version = "4.1.1"
+
+                [java.minified]
+                """);
+        assertThat(ActivePlugins.besideMainArtifact(both, dir))
+                .map(a -> a.manifest().id())
+                .contains("minified");
+
+        JkBuild framework = JkBuildParser.parse(HEADER + """
+                [java.spring-boot]
+                version = "4.1.1"
+                """);
+        assertThat(ActivePlugins.besideMainArtifact(framework, dir)).isEmpty();
+    }
 }

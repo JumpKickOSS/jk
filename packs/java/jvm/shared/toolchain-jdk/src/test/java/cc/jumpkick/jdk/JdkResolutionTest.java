@@ -414,4 +414,20 @@ class JdkResolutionTest {
                     projectDir, switchSpec, envSpec, lockJdk, projectJdkSpec, projectJavaRelease, javaHome, lookup);
         }
     }
+
+    /** With no JDK named, a module's level takes its own major, newest first, else the nearest above. */
+    @Test
+    void the_java_release_takes_its_own_major_else_the_nearest_above(@TempDir Path tmp) throws IOException {
+        Path jdks = jdks(tmp);
+        makeJdk(jdks, "temurin-17.0.9");
+        Path newest17 = makeJdk(jdks, "temurin-17.0.13");
+        Path j21 = makeJdk(jdks, "temurin-21.0.5");
+        makeJdk(jdks, "temurin-25.0.3");
+
+        var same = JdkResolution.resolve(req(tmp).projectJavaRelease(17).build(), reg(jdks), gdj(tmp), LATEST_LTS);
+        assertThat(same.tier()).isEqualTo(JdkResolution.Tier.LEVEL);
+        assertThat(same.jdkOpt().get().home()).isEqualTo(newest17);
+        var above = JdkResolution.resolve(req(tmp).projectJavaRelease(18).build(), reg(jdks), gdj(tmp), LATEST_LTS);
+        assertThat(above.jdkOpt().get().home()).isEqualTo(j21);
+    }
 }

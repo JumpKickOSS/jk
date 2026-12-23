@@ -307,6 +307,22 @@ class JvmOptionsTest {
     }
 
     @Test
+    void the_unsafe_memory_flag_goes_only_to_a_jvm_that_knows_it() {
+        assertThat(JvmOptions.batchFlags(1, 17)).doesNotContain(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
+        assertThat(JvmOptions.batchFlags(1, 22)).doesNotContain(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
+        assertThat(JvmOptions.batchFlags(1, 23)).contains(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
+        assertThat(JvmOptions.batchFlags(1, 25)).contains(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
+    }
+
+    @Test
+    void a_jdk_s_feature_is_read_from_its_release_file(@TempDir Path tmp) throws Exception {
+        Files.writeString(tmp.resolve("release"), "JAVA_VERSION=\"17.0.13\"\n");
+        assertThat(JvmOptions.hostFeature(tmp)).isEqualTo(17);
+        Files.writeString(tmp.resolve("release"), "JAVA_VERSION=\"25.0.1\"\n");
+        assertThat(JvmOptions.hostFeature(tmp)).isEqualTo(25);
+    }
+
+    @Test
     void gc_parallel_and_serial_are_recognized_names() {
         assertThat(JvmOptions.flags(new PluginTuning(null, "parallel", false, List.of()), 1))
                 .contains("-XX:+UseParallelGC");

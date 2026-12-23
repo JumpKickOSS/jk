@@ -4,14 +4,26 @@ package cc.jumpkick.jdk;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.DownloadOrigin;
+import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.Os;
 import cc.jumpkick.m2.MavenSettings;
+import cc.jumpkick.testing.LoopbackHttp;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 /** The JDK feed and the vendor archives it names come from a configured mirror, under each host's prefix. */
@@ -65,5 +77,123 @@ class JdkMirrorTest {
 
     private static DownloadOrigin origin(JdkMirror mirror) {
         return Objects.requireNonNull(mirror.origin(), "mirror origin");
+    }
+
+    private static final List<String> OVERLAID = List.of("JK_STORE_DIR", "JK_STATE_DIR", "JK_JDKS_DIR", JdkMirror.ENV);
+
+    @RegisterExtension
+    final LoopbackHttp http = new LoopbackHttp();
+
+    @AfterEach
+    void reset() {
+        JdkEnsure.resetSharedRegistries();
+        for (String name : OVERLAID) System.clearProperty("jk.env." + name);
+    }
+
+    /** An install takes the feed and the archive from the mirror, reports its download, and is found the next time. */
+    @Test
+    void an_install_fetches_feed_and_archive_from_the_mirror_and_reports_its_download(@TempDir Path tmp)
+            throws Exception {
+        byte[] archive = zip("jdk-25.0.1+8", Map.of("bin/java", "fake", "release", "JAVA_VERSION=25.0.1\n"));
+        String vendorPath = "/adoptium/temurin25-binaries/releases/download/OpenJDK25U-jdk.zip";
+        http.served().put("/mirror/vendor.example" + vendorPath, archive);
+        http.serve(
+                "/mirror/download.jetbrains.com/jdk/feed/v1/jdks.json",
+                feed("https://vendor.example" + vendorPath, archive));
+        overlay("JK_STORE_DIR", tmp.resolve("store").toString());
+        overlay("JK_STATE_DIR", tmp.resolve("state").toString());
+        overlay("JK_JDKS_DIR", tmp.resolve("jdks").toString());
+        overlay(JdkMirror.ENV, http.base().resolve("/mirror/").toString());
+
+        List<String> events = new CopyOnWriteArrayList<>();
+        InstalledJdk installed = JdkEnsure.install("temurin-25", w -> {}, recorder(events));
+
+        assertThat(installed.home().resolve("release")).exists();
+        assertThat(installed.home()).startsWith(tmp.resolve("jdks"));
+        assertThat(events.getFirst()).startsWith("start ").endsWith(" " + archive.length);
+        assertThat(events).contains("progress " + archive.length + "/" + archive.length);
+        assertThat(events.getLast()).isEqualTo("installed");
+
+        events.clear();
+        assertThat(JdkEnsure.install("temurin-25", w -> {}, recorder(events)).home())
+                .isEqualTo(installed.home());
+        assertThat(events).containsExactly("already");
+        assertThat(http.requestsFor("/mirror/vendor.example" + vendorPath)).isEqualTo(1);
+    }
+
+    private static JdkInstallListener recorder(List<String> events) {
+        return new JdkInstallListener() {
+            @Override
+            public void onDownloadStart(String label, long totalBytes) {
+                events.add("start " + label + " " + totalBytes);
+            }
+
+            @Override
+            public void onDownloadProgress(long readBytes, long totalBytes) {
+                events.add("progress " + readBytes + "/" + totalBytes);
+            }
+
+            @Override
+            public void onInstalled(InstalledJdk jdk) {
+                events.add("installed");
+            }
+
+            @Override
+            public void onAlreadyInstalled(InstalledJdk jdk) {
+                events.add("already");
+            }
+        };
+    }
+
+    private static void overlay(String name, String value) {
+        System.setProperty("jk.env." + name, value);
+    }
+
+    /** A one-JDK JetBrains feed for this host's platform naming {@code url}, one key per line as the feed is. */
+    private static String feed(String url, byte[] archive) {
+        return """
+                {
+                  "jdks": [
+                    {
+                      "vendor": "Eclipse",
+                      "product": "Temurin",
+                      "default": true,
+                      "jdk_version_major": 25,
+                      "jdk_version": "25.0.1",
+                      "suggested_sdk_name": "temurin-25",
+                      "shared_index_aliases": ["temurin-25.0.1", "temurin-25", "25.0.1", "25"],
+                      "packages": [
+                        {
+                          "os": "%s",
+                          "arch": "%s",
+                          "version": "25.0.1",
+                          "url": "%s",
+                          "package_type": "zip",
+                          "package_to_java_home_prefix": "",
+                          "install_folder_name": "temurin-25.0.1",
+                          "archive_size": %d,
+                          "sha256": "%s"
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """.formatted(
+                HostPlatform.currentOs(), HostPlatform.currentArch(), url, archive.length, Hashing.sha256Hex(archive));
+    }
+
+    private static byte[] zip(String top, Map<String, String> files) throws IOException {
+        Map<String, String> all = new LinkedHashMap<>(files);
+        all.put(Os.isWindows() ? "bin/java.exe" : "bin/java", "fake");
+        all.put(Os.isWindows() ? "bin/javac.exe" : "bin/javac", "fake");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (var e : all.entrySet()) {
+                zip.putNextEntry(new ZipEntry(top + "/" + e.getKey()));
+                zip.write(e.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
     }
 }

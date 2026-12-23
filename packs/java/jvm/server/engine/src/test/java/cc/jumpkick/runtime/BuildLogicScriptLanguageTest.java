@@ -2,6 +2,7 @@
 package cc.jumpkick.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
@@ -16,8 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Build logic written as stem scripts: Groovy, {@code .kts}, scripts-only trees, same-stem
- * priority, and Groovy child-process isolation.
+ * A Groovy build-logic script runs in a child JVM: its exit is the step's, and a cancel ends it.
  */
 @Tag("integration")
 class BuildLogicScriptLanguageTest {
@@ -65,5 +65,34 @@ class BuildLogicScriptLanguageTest {
                 .hasMessageContaining("cancelled with its build");
         assertThat(untilCancelled).isLessThan(Duration.ofSeconds(10));
         assertThat(out.resolve("done")).doesNotExist();
+    }
+
+    /** The script runs in a JVM of its own, so its {@code System.exit} ends that one alone. */
+    @Test
+    void a_script_that_exits_zero_has_run_and_this_jvm_goes_on(@TempDir Path dir) throws Exception {
+        Path out = Files.createDirectories(dir.resolve("o"));
+
+        evaluate(dir, """
+                outDir.resolve('survived.txt').toFile().text = 'ok'
+                System.exit(0)
+                """, out);
+
+        assertThat(out.resolve("survived.txt")).hasContent("ok");
+    }
+
+    @Test
+    void a_script_that_exits_non_zero_fails_the_step_with_what_it_printed(@TempDir Path dir) throws Exception {
+        Path out = Files.createDirectories(dir.resolve("o"));
+
+        assertThatThrownBy(() -> evaluate(dir, "System.exit(1)\n", out)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> evaluate(dir, "println 'the schema is missing'\nSystem.exit(1)\n", out))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("the schema is missing");
+    }
+
+    private static void evaluate(Path dir, String body, Path out) throws Exception {
+        Path script = Files.writeString(dir.resolve("after-resources.groovy"), body);
+        BuildLogicGroovyHost.evaluate(
+                script, dir, out, () -> false, () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()));
     }
 }

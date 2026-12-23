@@ -46,4 +46,16 @@ class GuardMessagesSiteTest {
                 .contains("Exempt:   ask the user to add [guards.r].allow")
                 .endsWith("Explain:  jk guard explain r");
     }
+
+    /** An outcome that is no site says what was observed, what to do instead, why and where it is written. */
+    @Test
+    void an_outcome_names_the_rule_the_observation_and_the_remedy() {
+        RuleReport r = report();
+        assertThat(GuardMessages.outcome(new RuleReport(r.rule(), Outcome.BLIND, r.evaluation(), null, "0 files")))
+                .startsWith("GUARD r  " + Outcome.BLIND.id() + "\n")
+                .contains("  Observed: 0 files\n")
+                .contains("  Instead:  i\n")
+                .contains("  Why:      w\n")
+                .endsWith("  Explain:  jk guard explain r");
+    }
 }

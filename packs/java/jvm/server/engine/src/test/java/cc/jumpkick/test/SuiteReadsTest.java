@@ -3,6 +3,7 @@ package cc.jumpkick.test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.orchestrator.DiscoveryRules;
@@ -17,6 +18,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
@@ -488,5 +490,132 @@ class SuiteReadsTest {
                                 + "\">\\s*<setting name=\"enabled\">false</setting>");
             }
         }
+    }
+
+    /**
+     * What a suite was found to read is kept under the module's portable tag with checkout-relative
+     * names: another checkout of the project finds it and reads it as its own files.
+     */
+    @Test
+    void another_checkout_of_the_project_finds_the_reads_as_its_own_files(@TempDir Path tmp) throws Exception {
+        Path one = checkout(tmp.resolve("one/app"));
+        Path two = checkout(tmp.resolve("elsewhere/deeper/two"));
+        Path kept = SuiteReads.discoveredFile(one, TestSelection.DEFAULT);
+        assertThat(kept).isEqualTo(SuiteReads.discoveredFile(two, TestSelection.DEFAULT));
+
+        SuiteReads.Discovered read = SuiteReads.Discovered.NONE.with(
+                Set.of(one.resolve("data/in.txt")),
+                Set.of(one.resolve("tools/gen").toString(), "git"),
+                Set.of("repo.example"),
+                new SuiteEnvReads.Record(Set.of("B", "A"), true, false));
+        SuiteReads.save(kept, one, read);
+
+        assertThat(Files.readString(kept))
+                .as("no checkout path is kept")
+                .contains("file ws:data/in.txt\n")
+                .contains("command ws:tools/gen\n")
+                .doesNotContain(tmp.toString());
+        assertThat(SuiteReads.load(kept, one)).isEqualTo(read);
+        SuiteReads.Discovered there = SuiteReads.load(kept, two);
+        assertThat(there.files()).containsExactly(two.resolve("data/in.txt"));
+        assertThat(there.commands())
+                .containsExactlyInAnyOrder(two.resolve("tools/gen").toString(), "git");
+        assertThat(there.hosts()).containsExactly("repo.example");
+        assertThat(there.env()).isEqualTo(new SuiteEnvReads.Record(Set.of("A", "B"), true, false));
+    }
+
+    /** Two homes with their own store and Maven repository spell the same reads alike, each naming its own files. */
+    @Test
+    void two_homes_keep_reads_and_programs_under_their_roots_alike(@TempDir Path tmp) throws Exception {
+        Path module = checkout(tmp.resolve("ws/app"));
+        Path one = tmp.resolve("home-1");
+        Path two = tmp.resolve("home-2");
+        Path keptOne = tmp.resolve("one.txt");
+        Path keptTwo = tmp.resolve("two.txt");
+        inHome(one, () -> SuiteReads.save(keptOne, module, readsUnder(one)));
+        inHome(two, () -> SuiteReads.save(keptTwo, module, readsUnder(two)));
+
+        assertThat(Files.readString(keptOne))
+                .contains("file m2:org/acme/a/1.0/a-1.0.pom\n")
+                .contains("file state:tmp/unpacked/lib/nio-fs.jar\n")
+                .contains("command store:tools/node/bin/node\n")
+                .doesNotContain(tmp.toString());
+        assertThat(keptTwo).as("the second home's list").hasSameTextualContentAs(keptOne);
+        inHome(two, () -> assertThat(SuiteReads.load(keptOne, module)).isEqualTo(readsUnder(two)));
+    }
+
+    /** A program whose path holds a space is kept whole and read back as a run observes it. */
+    @Test
+    void a_program_whose_path_holds_a_space_is_kept_whole(@TempDir Path tmp) throws Exception {
+        Path tool = Files.writeString(
+                Files.createDirectories(tmp.resolve("Program Files/bin")).resolve("tool"), "#!/bin/sh\n");
+        String slashed = tool.toString().replace('\\', '/');
+        assertThat(DiscoveryRules.executable(tool + " --flag " + tmp.resolve("an arg")))
+                .isEqualTo(tool.toString());
+        assertThat(DiscoveryRules.executable(slashed + " --flag")).isEqualTo(tool.toString());
+        assertThat(DiscoveryRules.executable("git status --short")).isEqualTo("git");
+
+        Path module = Files.createDirectories(tmp.resolve("module"));
+        Path kept = tmp.resolve("kept.txt");
+        SuiteReads.save(kept, module, SuiteReads.Discovered.NONE.with(Set.of(), Set.of(tool.toString()), Set.of()));
+        assertThat(Files.readString(kept))
+                .as("kept with forward slashes on every host")
+                .contains("command " + slashed + "\n");
+        assertThat(SuiteReads.load(kept, module).commands()).containsExactly(tool.toString());
+    }
+
+    /** Unknown is not "none": a kept list that cannot be read keeps the suite from replaying. */
+    @Test
+    void a_kept_list_that_cannot_be_read_is_a_suite_that_reads_everything(@TempDir Path tmp) throws Exception {
+        assertThat(SuiteReads.load(tmp.resolve("absent"), tmp)).isEqualTo(SuiteReads.Discovered.NONE);
+
+        Path torn = Files.write(tmp.resolve("torn"), new byte[] {'f', 'i', 'l', 'e', ' ', (byte) 0xC3, (byte) 0x28});
+        SuiteReads.Discovered unknown = SuiteReads.load(torn, tmp);
+        assertThat(unknown.network()).isTrue();
+        assertThat(unknown.env().listed()).isTrue();
+        assertThat(unknown.env().whole()).isTrue();
+    }
+
+    /** What a suite read and started under {@code home}'s own roots. */
+    private static SuiteReads.Discovered readsUnder(Path home) {
+        return SuiteReads.Discovered.NONE.with(
+                Set.of(home.resolve("m2/org/acme/a/1.0/a-1.0.pom"), home.resolve("state/tmp/unpacked/lib/nio-fs.jar")),
+                Set.of(home.resolve("store/tools/node/bin/node").toString()),
+                Set.of());
+    }
+
+    /** {@code body} with every jk root and the Maven repository under {@code home}. */
+    private static void inHome(Path home, Runnable body) {
+        List<String> keys = List.of(
+                "jk.env.JK_HOME", "jk.env.JK_STORE_DIR", "jk.env.JK_CACHE_DIR", "jk.env.JK_STATE_DIR", "jk.m2.local");
+        List<Path> roots =
+                List.of(home, home.resolve("store"), home.resolve("cache"), home.resolve("state"), home.resolve("m2"));
+        String[] was = new String[keys.size()];
+        for (int i = 0; i < was.length; i++) {
+            was[i] = System.getProperty(keys.get(i));
+            System.setProperty(keys.get(i), roots.get(i).toString());
+        }
+        try {
+            body.run();
+        } finally {
+            for (int i = 0; i < was.length; i++) {
+                if (was[i] == null) System.clearProperty(keys.get(i));
+                else System.setProperty(keys.get(i), Objects.requireNonNull(was[i]));
+            }
+        }
+    }
+
+    /** A checkout of one project: two clones of one commit carry one project id. */
+    private static Path checkout(Path dir) throws Exception {
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("jk.toml"), """
+                id = "portable-reads-1"
+                name = "portable-reads"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                """);
+        return dir.toRealPath();
     }
 }
