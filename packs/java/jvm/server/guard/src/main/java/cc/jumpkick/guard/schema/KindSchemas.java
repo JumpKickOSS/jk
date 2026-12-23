@@ -255,6 +255,7 @@ final class KindSchemas {
                 """);
         define(m, Kind.TEST, InsteadRule.OPTIONAL, List.of(), List.of(), """
                 # not a TOML kind: a guard test is a @Guard method in a @GuardSuite class under src/guard/java.
+                # jk does not run them: use another kind here, or write the rule as a test under src/test.
                 # jk guard explain --schema guard-test prints the skeleton; the id shares the rule namespace.
                 """);
         define(

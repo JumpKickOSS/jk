@@ -182,7 +182,8 @@ A test action whose failures are all in quarantined containers succeeds, is not 
 - `-X` and `--rerun` are unit-tested only, not run on a fixture.
 - The per-class test cache's cross-key half is not done (only the same-key half).
 - Affected tests for Java from exact facts and test-read records are not done.
-- `src/guard` suites do not run. No coverage rollup.
+- Guard tests (`src/guard`) do not run; `jk guard` and `jk test -g` warn of the members that have
+  some. No coverage rollup.
 - Declared test suites in jkd's format for IDEs, and BSP run and debug, are not done.
 - Spock and Kotest are untested.
 - `JK_WORKER_MEMORY=junit=…` caps the test JVMs together; jkd's sizing is unit-tested, the cap was

@@ -7,6 +7,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.BuildBlock;
@@ -208,6 +209,7 @@ final class Quality {
             Map<String, Object> ask = J.map(request, "guard");
             boolean asksOnly =
                     J.bool(ask, "explain") || !J.str(ask, "schema", "").isBlank();
+            if (!asksOnly) warnSuites(e.getValue(), diags);
             if (!Files.isRegularFile(GuardsPresence.rulesFile(root)) && !asksOnly) {
                 diags.add(J.obj(
                         "severity", "info",
@@ -336,6 +338,26 @@ final class Quality {
                 "the guard over " + root + " sees part of the workspace: " + String.join(", ", unseen)
                         + " depend on another pack's members that depend on this pack's, so jkd plans"
                         + " them later and the workspace rules do not see them"));
+    }
+
+    /**
+     * A warning naming the members of {@code planned} with guard tests ({@code src/guard/java}):
+     * nothing here runs them, so a guard run says nothing about what they check.
+     */
+    static void warnSuites(List<Planned> planned, List<Object> diags) {
+        List<String> with = new ArrayList<>();
+        for (Planned p : planned) {
+            if (TestSuites.hasGuardSuite(p.m().dir(), p.m().simpleLayout())) with.add(p.m().id());
+        }
+        if (with.isEmpty()) return;
+        diags.add(J.obj(
+                "severity",
+                "warning",
+                "code",
+                "java:guards-not-run",
+                "message",
+                "guard tests were not run: jk runs no @Guard method (src/guard of " + String.join(", ", with)
+                        + "). Move each rule to jk-guards.toml, or to a test under src/test"));
     }
 
     /** One lock as a worker's spec holds it, which {@link #lock} reads back. */

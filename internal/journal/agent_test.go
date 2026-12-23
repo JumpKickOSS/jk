@@ -170,6 +170,12 @@ func TestAgentVerdict(t *testing.T) {
 				Message: "test results not cached: a test read /w/target/state.txt and then wrote it"}}}
 			return r
 		}, want: []string{"\nnote: test results not cached: a test read /w/target/state.txt and then wrote it\n"}, not: []string{"W test results"}},
+		{name: "guards that pass with rules nothing judged", rec: func() *Record {
+			r := base()
+			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "lang:guards-not-run",
+				Message: "guard tests were not run: src/guard of lib"}}}
+			return r
+		}, want: []string{"\nW guard tests were not run: src/guard of lib\n"}},
 		{name: "a test step that ran rather than replay says why", rec: func() *Record {
 			r := base()
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "core:test-ran-again",

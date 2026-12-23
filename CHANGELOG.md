@@ -96,6 +96,9 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
   or a test has, their JVM still took the account's: `mavenLocal()` in a build jk ran through Gradle
   (`jk gradle`, `jk import`, a Gradle project built with Gradle), and all of Maven's `~/.m2` in a
   project built with Maven.
+- **Java: `jk guard` says when guard tests were not run.** It passed a module whose rules are
+  `@Guard` tests under `src/guard` without a word, though jk runs none of them. `jk guard` and
+  `jk test -g` now warn, naming the modules; `jk guard explain --schema guard-test` says so too.
 - **Java: a source or test directory jk cannot read fails the build.** Where its Kotlin, Groovy or
   Scala sources, or its tests, could not be listed, the build could pass with them left out. The
   error names the directory. One that does not exist is still fine.

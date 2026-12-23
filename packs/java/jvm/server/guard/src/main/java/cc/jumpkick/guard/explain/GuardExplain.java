@@ -356,7 +356,9 @@ public final class GuardExplain {
     }
 
     static final String GUARD_TEST_SKELETON = """
-            // src/guard/java/<pkg>/HouseRules.java — compiled as the `guard` suite, run by `jk guard test`
+            // jk does not run guard tests: `jk guard` warns of a src/guard suite and judges nothing in it.
+            // Declare the rule in jk-guards.toml, or write it as a test under src/test.
+            // The form jk reads the ids of: src/guard/java/<pkg>/HouseRules.java
             @GuardSuite(scope = Scope.MODULE)          // MODULE: lane guard:<module>; WORKSPACE: guard-workspace
             final class HouseRules {
 

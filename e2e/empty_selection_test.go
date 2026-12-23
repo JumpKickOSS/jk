@@ -151,7 +151,7 @@ func TestUnknownSuitesJava(t *testing.T) {
 	}{
 		{"NamesTest", []string{"unknown test suite NamesTest; the suites are ", `NamesTest reads as a test container, which tests selects: jk test -S NamesTest`}, ""},
 		{"integation", []string{"unknown test suite integation; the suites are "}, "reads as a test container"},
-		{"guard", []string{"unknown test suite guard", "the guard's tests run under jk guard, not jk test: jk guard;"}, "reads as a test container"},
+		{"guard", []string{"unknown test suite guard", "guards are judged by the guard verb, not by a test suite: jk guard;"}, "reads as a test container"},
 	} {
 		r := e.jk(dir, "-O", "jsonl", "test", "-s", c.suite)
 		msg := selectionRefusal(t, r.stdout)

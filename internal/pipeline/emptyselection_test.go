@@ -137,10 +137,9 @@ func TestUnknownSuites(t *testing.T) {
 			`unknown test suites slow, ./internal/cas; no member here has a named suite; ./internal/cas reads as a test container, which tests selects: build(kind=test, tests=["./internal/cas"]) (CLI: jk test -S ./internal/cas); nothing was run`},
 		{"two containers", []string{"a.FooTest", "parser_test"}, []string{"test"},
 			`unknown test suites a.FooTest, parser_test; the suites are test; a.FooTest, parser_test read as test containers, which tests selects: build(kind=test, tests=["a.FooTest","parser_test"]) (CLI: jk test -S a.FooTest,parser_test); nothing was run`},
-		// The guard's tests are jk guard's (the Java pack's diagnostic said so before the core
-		// held the refusal).
+		// The suite name a pack reserves for guards: a test run takes none.
 		{"the guard", []string{"guard"}, []string{"integration", "test"},
-			"unknown test suite guard; the suites are integration, test; the guard's tests run under jk guard, not jk test: build(kind=guard) (CLI: jk guard); nothing was run"},
+			"unknown test suite guard; the suites are integration, test; guards are judged by the guard verb, not by a test suite: build(kind=guard) (CLI: jk guard); nothing was run"},
 		{"many suites, bounded", []string{"x"}, many,
 			"unknown test suite x; the suites are a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3 and 2 more; nothing was run"},
 	} {

@@ -288,7 +288,9 @@ class GuardSuitesTest {
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "[guards.x]\nkind = \"test\"\nwhy = \"w\"\n");
         var load = GuardRules.load(root, GuardsConfig.ABSENT);
         assertThat(load.hasErrors()).isTrue();
-        assertThat(load.problems().get(0).render()).contains("@Guard method").contains("--schema guard-test");
+        assertThat(load.problems().get(0).render())
+                .contains("not a rule jk runs")
+                .contains("src/test");
     }
 
     @Test

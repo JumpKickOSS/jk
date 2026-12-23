@@ -57,7 +57,7 @@ public final class GuardExtension
         return GuardRuntime.current() != null
                 ? ConditionEvaluationResult.enabled("jk configured the views")
                 : ConditionEvaluationResult.disabled(
-                        "guard tests run under jk (jk build / jk guard), which hands the suite its views");
+                        "nothing handed this suite its views: jk does not run guard tests");
     }
 
     private static final ExtensionContext.Namespace NS = ExtensionContext.Namespace.create(GuardExtension.class);

@@ -119,17 +119,17 @@ func unknownSuites(unknown, known []string, form callform.Form) string {
 	return msg + suiteHints(unknown, form) + "; nothing was run"
 }
 
-// guardSuite is the suite name of the guard's own tests ([test] guard-suites), which run under
-// jk guard, never under jk test.
+// guardSuite is the suite name a pack reserves for guards written as tests, which no verb runs: the
+// guard verb judges the declared ones.
 const guardSuite = "guard"
 
 // suiteHints is what a refusal of suites adds for those that are not suites a test run takes: the
-// selection that runs a test container, and the verb that runs the guard's tests, as form says
+// selection that runs a test container, and the verb that judges the guards, as form says
 // them (a tool call says the command line beside it, for a person reading the run).
 func suiteHints(suites []string, form callform.Form) string {
 	h := containerHint(suites, form)
 	if slices.Contains(suites, guardSuite) {
-		h += "; the guard's tests run under jk guard, not jk test: " + form.Guard()
+		h += "; guards are judged by the guard verb, not by a test suite: " + form.Guard()
 		if form == callform.MCP {
 			h += " (CLI: " + callform.CLI.Guard() + ")"
 		}

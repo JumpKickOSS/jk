@@ -68,7 +68,7 @@ import org.jspecify.annotations.Nullable;
  * holds the digest of every manifest, which are read from the tree.
  *
  * <p>Not done here: the output lane (packaged artefacts and coverage reports in jk's layout), a
- * module's {@code src/guard} suite, baseline tightening, and the engine validations.
+ * module's {@code src/guard} suite (the plan warns of one: {@link Quality#warnSuites}), baseline tightening, and the engine validations.
  */
 final class GuardRun {
 

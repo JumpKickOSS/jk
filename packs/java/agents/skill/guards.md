@@ -6,4 +6,4 @@
 
 Stop and ask when the fix is an exemption, the message names `jk guard freeze <id> -W "…"`, or the outcome is `blind`, `owner-missing`, `stale-allow`, `no-bite`, or `scanner-failed`.
 
-`jk guard` (`build(kind=guard)`) runs every lane over the compiled classes, no tests; with `[format] enforce` it formats first (only checks under CI). Generated sources under `target/` are not judged. A module's `src/guard` suites do not run yet, and there is no `jk test -g`.
+`jk guard` (`build(kind=guard)`) runs every lane over the compiled classes, no tests; with `[format] enforce` it formats first (only checks under CI). Generated sources under `target/` are not judged. A module's `src/guard` tests are never run: `jk guard` warns of them. `jk test -g` runs the default and integration suites, then the guards.

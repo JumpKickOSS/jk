@@ -286,7 +286,7 @@ public record TestSelection(
         public String missingMessage() {
             if (ok()) return "";
             if (missing.contains(TestSuites.GUARD)) {
-                return "guard tests do not run under jk test; use jk guard";
+                return "jk runs no guard tests (src/guard); declare the rule in jk-guards.toml or test it under src/test";
             }
             String known =
                     discovered == null || discovered.isEmpty() ? TestSuites.DEFAULT : String.join(", ", discovered);

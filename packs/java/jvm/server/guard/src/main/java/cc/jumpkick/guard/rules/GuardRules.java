@@ -395,7 +395,7 @@ public final class GuardRules {
                 null,
                 worst.size() + (worst.size() == 1 ? " rule is" : " rules are") + " over the " + TOKEN_BUDGET
                         + "-token budget (" + named + more
-                        + "); consider a guard test instead"));
+                        + "); consider a test under src/test instead"));
     }
 
     /** A rule above {@link #TOKEN_BUDGET}: its id, its size, and where it starts. */
@@ -443,8 +443,8 @@ public final class GuardRules {
                     file,
                     source.line(),
                     id,
-                    "kind = \"test\" is not written in TOML: a guard test is a @Guard method in a"
-                            + " @GuardSuite class under src/guard/java (jk guard explain --schema guard-test)"));
+                    "kind = \"test\" is not a rule jk runs: use another kind, or write the rule as a test"
+                            + " under src/test"));
             return null;
         }
         if (kind == null) {

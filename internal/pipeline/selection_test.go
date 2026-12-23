@@ -31,7 +31,7 @@ func TestUnappliedSelection(t *testing.T) {
 		{&protocol.TestSelection{Suites: []string{"TestParse"}}, []string{"pack go does not apply the test selection's suites",
 			`TestParse reads as a test container, which tests selects: build(kind=test, tests=["TestParse"]) (CLI: jk test -S TestParse)`}},
 		{&protocol.TestSelection{Suites: []string{"guard"}}, []string{"pack go does not apply the test selection's suites",
-			"the guard's tests run under jk guard, not jk test: build(kind=guard) (CLI: jk guard)"}},
+			"guards are judged by the guard verb, not by a test suite: build(kind=guard) (CLI: jk guard)"}},
 	}
 	for _, c := range cases {
 		got := unappliedSelection(plan, c.sel, callform.MCP)

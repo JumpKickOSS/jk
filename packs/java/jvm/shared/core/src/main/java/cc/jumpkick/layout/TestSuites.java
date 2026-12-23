@@ -48,8 +48,8 @@ public final class TestSuites {
     public static final List<String> GUARD_SUITES = List.of(DEFAULT, INTEGRATION);
 
     /**
-     * The guard suite: {@code src/guard/java} holds guard tests, compiled by {@code compile-guard}
-     * and run by the guard lanes — never by {@code jk test}, {@code -A} or the gate. Reserved,
+     * The guard suite: {@code src/guard/java} holds guard tests, which nothing in jk runs; {@code jk
+     * guard} warns of the members that have some. Reserved,
      * like {@code fixtures}: discovery does not return it and a {@code --suite guard} is an error.
      */
     public static final String GUARD = "guard";

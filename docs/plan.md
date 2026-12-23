@@ -1489,7 +1489,7 @@ results are diagnostics whose `data` is the neutral `protocol.Finding` (advisory
 coverage), so the journal and MCP's build answers carry them unchanged. Two old-code fixes:
 `WorkspaceScan.modulesListed`'s memo answered a `ManifestOverlay` read with the disk's
 (`WorkspaceScanOverlayTest`), and google-java-format 1.28.0 is refused by Spotless on JDK 25
-(now 1.34.1). Not done: `src/guard` suites and the output lane, guard baseline tightening, a
+(now 1.34.1). Not done: `src/guard` suites (`jk guard` warns of them) and the output lane, guard baseline tightening, a
 coverage rollup, `-f affected`, lint (PMD, SpotBugs); the format lane's wall loss was not profiled
 (quarantine and the same-inputs half of the per-class test cache since branch `rest`; `verify`, the
 release flow, the OCI image, `war`, the minified jar, `assemble`, `javadoc`, reachability metadata

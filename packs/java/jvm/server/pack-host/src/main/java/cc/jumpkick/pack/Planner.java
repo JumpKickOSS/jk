@@ -10,6 +10,7 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
@@ -308,6 +309,11 @@ final class Planner {
         if (want.runTests()) diags.addAll(testJdks.diagnostics());
         // jk guard, and jk test -g: the guard lanes after the members' actions.
         if (guardLanes(J.str(p, "verb", ""), want, picked.pick()) && !guarded.isEmpty()) {
+            // Whether a member has guard tests is read from the disk; a simple layout's are outside
+            // the trees the descriptor's planCache names.
+            for (Quality.Planned g : guarded)
+                if (g.m().simpleLayout())
+                    picked.readTrees.add(g.m().dir().resolve(TestSuites.GUARD).toString());
             actions.addAll(Quality.guard(
                     guarded,
                     members.all(),
