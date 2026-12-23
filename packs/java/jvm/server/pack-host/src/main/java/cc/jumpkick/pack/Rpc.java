@@ -32,6 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -74,23 +75,48 @@ final class Rpc {
     static final class Call {
         final Object id;
         volatile boolean cancelled;
-        volatile @Nullable Thread thread;
-        /**
-         * False for a request whose thread a cancel must not interrupt: a compile reads jars through
-         * channels an interrupt closes, and javac's jar cache, shared by every later compile in this
-         * JVM, would keep them closed (each next compile: "bad class file … ClosedChannelException").
-         */
-        volatile boolean interruptible = true;
 
-        Call(Object id) {
+        /**
+         * False for a request whose thread a cancel must not interrupt: a compile reads files through
+         * channels an interrupt closes, and what javac keeps for every later compile in this JVM
+         * would be left broken: its jar cache ("bad class file … ClosedChannelException") and the
+         * releases it supports, read once ("release version 25 not supported"). Known before the
+         * request can be cancelled, so no cancel comes too early for it.
+         */
+        private final boolean interruptible;
+
+        /** The thread the request runs on, while it does: a cancel after that interrupts nothing. */
+        private @Nullable Thread thread;
+
+        Call(Object id, boolean interruptible) {
             this.id = id;
+            this.interruptible = interruptible;
+        }
+
+        /** Takes the thread the request runs on; a cancel that came first interrupts it now. */
+        synchronized void begin() {
+            thread = Thread.currentThread();
+            if (cancelled && interruptible) thread.interrupt();
+        }
+
+        synchronized void end() {
+            thread = null;
+        }
+
+        synchronized void cancel() {
+            cancelled = true;
+            Thread t = thread;
+            if (t != null && interruptible) t.interrupt();
         }
     }
+
+    /** A method's handler, and which of its requests a cancel may interrupt. */
+    private record Method(Handler handler, Predicate<Map<String, Object>> interruptible) {}
 
     private final BufferedReader in;
     private final OutputStream out;
     private final PrintStream log;
-    private final Map<String, Handler> methods = new ConcurrentHashMap<>();
+    private final Map<String, Method> methods = new ConcurrentHashMap<>();
     private final Map<String, Call> inflight = new ConcurrentHashMap<>();
     private final ExecutorService pool = JkThreads.platform();
     private volatile boolean stopping;
@@ -143,7 +169,12 @@ final class Rpc {
     }
 
     void on(String method, Handler h) {
-        methods.put(method, h);
+        on(method, h, params -> true);
+    }
+
+    /** Serves {@code method} with {@code h}; a cancel interrupts only the requests {@code interruptible} takes. */
+    void on(String method, Handler h, Predicate<Map<String, Object>> interruptible) {
+        methods.put(method, new Method(h, interruptible));
     }
 
     /** After the current response is written, stop reading and return from {@link #serve}. */
@@ -178,12 +209,13 @@ final class Rpc {
                 notification(name, params);
                 continue;
             }
-            Handler h = methods.get(name);
-            if (h == null) {
+            Method served = methods.get(name);
+            if (served == null) {
                 writeError(id, METHOD_NOT_FOUND, "method not found: " + name, null);
                 continue;
             }
-            Call call = new Call(id);
+            Handler h = served.handler();
+            Call call = new Call(id, served.interruptible().test(params));
             inflight.put(String.valueOf(id), call);
             boolean inline = name.endsWith("/shutdown") || name.endsWith("/describe") || name.equals("worker/hello");
             if (inline) {
@@ -293,7 +325,7 @@ final class Rpc {
     }
 
     private void run(String name, Handler h, Map<String, Object> params, Call call) {
-        call.thread = Thread.currentThread();
+        call.begin();
         long t0 = Clock.SYSTEM.nanos();
         try {
             writeResult(call.id, scoped(params, () -> h.handle(params, call)));
@@ -309,7 +341,7 @@ final class Rpc {
                 writeError(call.id, REQUEST_FAILED, name + ": " + t, null);
             }
         } finally {
-            call.thread = null;
+            call.end();
             inflight.remove(String.valueOf(call.id));
         }
     }
@@ -317,11 +349,7 @@ final class Rpc {
     private void notification(String name, Map<String, Object> params) {
         if (name.equals("$/cancel")) {
             Call c = inflight.get(String.valueOf(params.get("id")));
-            if (c != null) {
-                c.cancelled = true;
-                Thread t = c.thread;
-                if (t != null && c.interruptible) t.interrupt();
-            }
+            if (c != null) c.cancel();
         }
         // Unknown notifications are ignored, as the contract asks of readers.
     }

@@ -3,11 +3,17 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.jsonl.MiniJson;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -48,5 +54,94 @@ class RpcCancelTest {
                 .contains("\"method\":\"$/cancel\"")
                 .contains("\"id\":1")
                 .doesNotContain("\"result\"");
+    }
+
+    /**
+     * A cancel does not interrupt a compile's thread, however early it comes: javac's lasting
+     * state in this JVM would break for every later compile.
+     */
+    @Test
+    void aCancelInterruptsOnlyTheRequestsThatStopWhenCancelled() throws Exception {
+        assertThat(interruptedByACancel(J.obj("spec", J.obj("op", "compile")))).isFalse();
+        assertThat(interruptedByACancel(J.obj("spec", J.obj("op", "")))).isFalse();
+        assertThat(interruptedByACancel(J.obj("spec", J.obj("op", "test")))).isTrue();
+    }
+
+    /** Whether a cancel already served when a worker's request with {@code params} looks interrupts it. */
+    private static boolean interruptedByACancel(Map<String, Object> params) throws Exception {
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch cancelServed = new CountDownLatch(1);
+        CompletableFuture<Boolean> interrupted = new CompletableFuture<>();
+        try (PipedOutputStream peer = new PipedOutputStream();
+                PipedInputStream in = new PipedInputStream(peer)) {
+            Rpc rpc = new Rpc(
+                    in,
+                    new ByteArrayOutputStream(),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+            rpc.on(
+                    "worker/execute",
+                    (p, c) -> {
+                        running.countDown();
+                        boolean seen = false;
+                        while (cancelServed.getCount() > 0) {
+                            try {
+                                cancelServed.await();
+                            } catch (InterruptedException e) {
+                                seen = true;
+                            }
+                        }
+                        interrupted.complete(seen || Thread.interrupted());
+                        return Map.of();
+                    },
+                    PackWorkerMain::interruptible);
+            // Served on the reading thread, so after the cancel sent before it.
+            rpc.on("worker/hello", (p, c) -> {
+                cancelServed.countDown();
+                return Map.of();
+            });
+            Thread serving = Thread.ofPlatform().start(() -> {
+                try {
+                    rpc.serve();
+                } catch (IOException e) {
+                    interrupted.completeExceptionally(e);
+                }
+            });
+            send(peer, J.obj("jsonrpc", "2.0", "id", 1, "method", "worker/execute", "params", params));
+            assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+            send(peer, J.obj("jsonrpc", "2.0", "method", "$/cancel", "params", J.obj("id", 1)));
+            send(peer, J.obj("jsonrpc", "2.0", "id", 2, "method", "worker/hello", "params", J.obj()));
+            boolean answer = interrupted.get(10, TimeUnit.SECONDS);
+            peer.close();
+            serving.join(TimeUnit.SECONDS.toMillis(10));
+            return answer;
+        }
+    }
+
+    private static void send(PipedOutputStream peer, Map<String, Object> message) throws IOException {
+        peer.write((MiniJson.write(message) + "\n").getBytes(StandardCharsets.UTF_8));
+        peer.flush();
+    }
+
+    /** A cancel that comes before the request has its thread: only one that may be interrupted is. */
+    @Test
+    void aCancelBeforeTheRequestStartsHolds() {
+        for (boolean interruptible : new boolean[] {true, false}) {
+            Rpc.Call call = new Rpc.Call(1, interruptible);
+            call.cancel();
+            call.begin();
+            assertThat(Thread.interrupted()).isEqualTo(interruptible);
+            call.end();
+        }
+    }
+
+    /** A request may run on the reading thread, which goes on: a cancel after its end interrupts nothing. */
+    @Test
+    void aCancelAfterTheRequestEndedInterruptsNothing() {
+        Rpc.Call call = new Rpc.Call(1, true);
+        call.begin();
+        call.end();
+        call.cancel();
+        assertThat(Thread.interrupted()).isFalse();
+        assertThat(call.cancelled).isTrue();
     }
 }

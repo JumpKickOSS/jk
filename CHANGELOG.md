@@ -47,6 +47,9 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
   so frozen ones come back once: run `jk guard freeze` again.
 - **Java: `jk guard` and `jk format --check` failed on files the formatter skipped** ("not
   formatted: skipped"), on the first run after the cache was cleared. A skipped file is clean.
+- **Java: a cancelled build could break every later one** with `release version 25 not supported`
+  or `ClosedChannelException`, on the right JDK, until jk's daemon was restarted. A cancel that came
+  as a compile started interrupted it, which javac does not survive.
 - **Java: `jk guard` could time out formatting a large workspace** ("not formatted: timed out after
   3.1s") when many members were formatted at once: they now share the machine's processors.
 - **Java: `[format] exclude` was ignored** in every project whose `jk.toml` has a `[java]` table.

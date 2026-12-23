@@ -134,7 +134,7 @@ public final class PackWorkerMain {
             HostSettle.compilesHere = true;
         }
         rpc.on("worker/hello", (p, c) -> w.hello(p));
-        rpc.on("worker/execute", (p, c) -> w.execute(p, c));
+        rpc.on("worker/execute", (p, c) -> w.execute(p, c), PackWorkerMain::interruptible);
         rpc.on("worker/trim", (p, c) -> {
             // As jk's resident compiler trims: stamps and decoded producer analyses go, then a
             // collection, only with nothing in flight. When memory is wanted, the idle plugin
@@ -233,6 +233,14 @@ public final class PackWorkerMain {
         return Math.max(1, Math.min(offered, cores));
     }
 
+    /**
+     * Whether a cancel may interrupt the thread of the execution {@code params} ask for: a test
+     * run's alone ({@link Rpc.Call}). The other ops that stop early watch {@link Exec#cancel}.
+     */
+    static boolean interruptible(Map<String, Object> params) {
+        return "test".equals(J.str(J.map(params, "spec"), "op", ""));
+    }
+
     private Map<String, Object> execute(Map<String, Object> p, Rpc.Call call) throws Exception {
         inflight.incrementAndGet();
         started.incrementAndGet();
@@ -242,9 +250,6 @@ public final class PackWorkerMain {
         try (KeyedLocks.Held held = ACTIONS.hold(x.key())) {
             Map<String, Object> spec = J.map(p, "spec");
             String op = J.str(spec, "op", "");
-            // Only a test run stops when cancelled; every other op runs to its end, so a cancel
-            // must not interrupt it (Rpc.Call.interruptible).
-            call.interruptible = "test".equals(op);
             HostSettle.begin(op);
             try {
                 o = run(op, x, spec, call);
