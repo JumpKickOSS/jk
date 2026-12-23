@@ -49,4 +49,23 @@ func TestJavaGuardSuitesNotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	says("no jk-guards.toml", "guard")
+
+	// In the simple layout the tests are in guard/src, and the root is named, not shown as a dot;
+	// a member of the workspace called guard is not the root's guard tests.
+	simple := t.TempDir()
+	manifest := "name = \"solo\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\nlayout = \"simple\"\n"
+	writeFile(t, filepath.Join(simple, "jk.toml"), manifest+"\n[workspace]\nmembers = [\".\", \"guard\"]\n")
+	writeFile(t, filepath.Join(simple, "src/A.java"), "/** A leaf. */\npublic final class A {\n    private A() {}\n}\n")
+	writeFile(t, filepath.Join(simple, "guard/src/B.java"), "/** A leaf. */\npublic final class B {\n    private B() {}\n}\n")
+	writeFile(t, filepath.Join(simple, "guard/jk.toml"), strings.Replace(manifest, "solo", "guard", 1))
+	if r := e.jk(simple, "guard"); r.code != 0 || strings.Contains(r.stdout+r.stderr, warning) {
+		t.Errorf("a member named guard: %s", r)
+	}
+	if err := os.Remove(filepath.Join(simple, "guard/jk.toml")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(simple, "jk.toml"), manifest)
+	if r := e.jk(simple, "guard"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "(guard/src of solo)") {
+		t.Errorf("a simple layout's guard tests: %s", r)
+	}
 }

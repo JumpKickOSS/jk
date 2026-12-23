@@ -345,19 +345,24 @@ final class Quality {
      * nothing here runs them, so a guard run says nothing about what they check.
      */
     static void warnSuites(List<Planned> planned, List<Object> diags) {
-        List<String> with = new ArrayList<>();
+        Map<String, List<String>> with = new LinkedHashMap<>();
         for (Planned p : planned) {
-            if (TestSuites.hasGuardSuite(p.m().dir(), p.m().simpleLayout())) with.add(p.m().id());
+            boolean simple = p.m().simpleLayout();
+            if (!TestSuites.hasGuardSuite(p.m().dir(), simple)) continue;
+            with.computeIfAbsent(simple ? "guard/src" : "src/guard", d -> new ArrayList<>())
+                    .add(p.m().project().name());
         }
         if (with.isEmpty()) return;
+        List<String> where = new ArrayList<>();
+        with.forEach((dir, names) -> where.add(dir + " of " + String.join(", ", names)));
         diags.add(J.obj(
                 "severity",
                 "warning",
                 "code",
                 "java:guards-not-run",
                 "message",
-                "guard tests were not run: jk runs no @Guard method (src/guard of " + String.join(", ", with)
-                        + "). Move each rule to jk-guards.toml, or to a test under src/test"));
+                "guard tests were not run: jk runs no @Guard method (" + String.join("; ", where)
+                        + "). Move each rule to jk-guards.toml, or to an ordinary test"));
     }
 
     /** One lock as a worker's spec holds it, which {@link #lock} reads back. */
