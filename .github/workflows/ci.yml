@@ -322,10 +322,10 @@ jobs:
           TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^TestMaven' -count=1 -v -timeout 25m | tee "$RUNNER_TEMP/maven.log"
           grep -q -- '--- PASS: TestMavenReactor' "$RUNNER_TEMP/maven.log"
 
-  # The pack's own Java suite (scripts/ci/gate.sh packtests: every module of packs/java/jvm built
-  # and tested by the pinned jk). JK_WORKER_MEMORY caps its test JVMs and its compilers, which keeps
-  # it inside the runner's 16 GiB. Then it saves the build home for the next day's jobs and the
-  # push-time guard.
+  # The pack's own Java suite (scripts/ci/gate.sh assemble packtests: every module of
+  # packs/java/jvm built and tested by the pinned jk, then the assembled pack built again by itself
+  # and compared). JK_WORKER_MEMORY caps its test JVMs and its compilers, which keeps it inside the
+  # runner's 16 GiB. Then it saves the build home for the next day's jobs and the push-time guard.
   java-tests:
     name: java pack's own suite (ubuntu)
     needs: checks
@@ -364,7 +364,7 @@ jobs:
           JK_GATE_LOGS: ${{ runner.temp }}/gate-logs
           JK_WORKER_MEMORY: junit=4g,javac=2g
           JK_GATE_PACKTESTS_FLAGS: --rerun # every test runs, none replayed from the cached home
-        run: scripts/ci/gate.sh packtests
+        run: scripts/ci/gate.sh assemble packtests
       - name: Memory
         if: always()
         run: scripts/ci/job-memory.sh
