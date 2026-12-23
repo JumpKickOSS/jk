@@ -43,9 +43,6 @@ import org.jspecify.annotations.Nullable;
  */
 final class TestPick {
 
-    /** No selection and no profile: the default suite of every member. */
-    static final TestPick DEFAULT = new TestPick(TestSelection.DEFAULT, false, List.of(), null, List.of());
-
     /** jk's model of the selection; {@link TestSelection#DEFAULT} when the request carries none. */
     final TestSelection selection;
     /** Whether the request carried a selection. */

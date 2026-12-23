@@ -113,22 +113,6 @@ public record JavaCompileJob(
         return ZincWorkdir.processingAsked(extraOptions) ? classpath : List.of();
     }
 
-    /** The same job with {@code classpathAnalyses} as its producer analyses. */
-    public JavaCompileJob withClasspathAnalyses(Map<Path, Path> classpathAnalyses) {
-        return new JavaCompileJob(
-                sources,
-                classpath,
-                classOutput,
-                workdir,
-                sourceOutput,
-                release,
-                extraOptions,
-                processorPath,
-                phasesLog,
-                classpathAnalyses,
-                producerRoots);
-    }
-
     /**
      * The same job with these producer analyses, where an entry in {@code producerRoots} is a copy
      * of the producer's class output, which its analysis recorded its products under: the analysis

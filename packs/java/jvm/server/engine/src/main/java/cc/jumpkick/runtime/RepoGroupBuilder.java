@@ -2,7 +2,6 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.ConfigReference;
 import cc.jumpkick.config.GlobalConfig;
@@ -179,11 +178,6 @@ public final class RepoGroupBuilder {
                 .withLocalInstalls(localInstalls(cas, mirrorToM2));
     }
 
-    /** {@code project}'s repositories over the artifact store, for a read that fetches nothing new. */
-    public static RepoGroup buildFor(JkBuild project) {
-        return buildFor(project, null, JkStores.storeCas(), BuildEnv.ambient());
-    }
-
     /** As {@link #buildFor(JkBuild, URI, Cas)} but resolving credentials against {@code env}. */
     public static RepoGroup buildFor(
             JkBuild project, @Nullable URI overrideUrl, Cas cas, Function<String, @Nullable String> env) {
@@ -239,15 +233,6 @@ public final class RepoGroupBuilder {
     public static RepoGroup buildDefault(@Nullable URI overrideUrl, Cas cas) {
         if (overrideUrl == null) return buildDefault(cas);
         return RepoGroup.of(new MavenRepo(RepositorySpec.CENTRAL, overrideUrl, new Http(), cas));
-    }
-
-    /**
-     * The repositories a POM is imported against — {@code jk import} and the coexistence shadow:
-     * the repositories of the active {@code settings.xml} profiles, the way Maven consults them for
-     * a parent or a BOM the POM does not name a repository for, over {@link #buildDefault}'s set.
-     */
-    public static RepoGroup buildForImport(Cas cas) {
-        return build(MavenSettings.current().profileRepositories(), false, cas, BuildEnv.ambient(), null);
     }
 
     /**

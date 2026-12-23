@@ -44,8 +44,10 @@ class PluginBuildPlatformPinsTest {
                         "org.example:the-bom:2.0")
                 .withMembers(List.of("lib"));
         Path lockFile = root.resolve("jk-lock.toml");
-        LockfileWriter.write(
-                new Lockfile(1, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(workspace, partition)), lockFile);
+        Files.writeString(
+                lockFile,
+                LockfileWriter.render(
+                        new Lockfile(1, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of(workspace, partition))));
 
         assertThat(PluginBuild.platformPins(root, lockFile)).isEqualTo(Map.of("org.example:the-bom", "1.0"));
         assertThat(PluginBuild.platformPins(root.resolve("lib"), lockFile))

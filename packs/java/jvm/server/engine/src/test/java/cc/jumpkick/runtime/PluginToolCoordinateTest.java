@@ -109,22 +109,6 @@ class PluginToolCoordinateTest {
         assertThat(metadataRequests()).isEqualTo(0);
     }
 
-    @Test
-    void packager_tool_versions_follow_the_same_rule(@TempDir Path tmp) throws Exception {
-        upstream.metadata("com.android.tools", "r8", "8.13.19", "8.20.0");
-        served("com.android.tools", "r8", "8.13.19", "8.20.0");
-        RepoGroup repos = repos(tmp);
-
-        assertThat(PluginBuild.resolveToolVersion(repos, "com.android.tools:r8", "8.13.19", unserved::add))
-                .isEqualTo("8.13.19");
-        assertThat(metadataRequests()).isEqualTo(0);
-
-        assertThat(PluginBuild.resolveToolVersion(repos, "com.android.tools:r8", "^8.13.19", unserved::add))
-                .isEqualTo("8.20.0");
-        assertThat(metadataRequests()).isEqualTo(1);
-        assertThat(unserved).isEmpty();
-    }
-
     /**
      * Maven Central lists a release hours before its mirror carries it; while Central refuses this
      * network no repository serves it. A float lands on the newest release that is served, and

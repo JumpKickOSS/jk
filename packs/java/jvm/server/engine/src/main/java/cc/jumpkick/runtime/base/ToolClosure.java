@@ -100,21 +100,6 @@ final class ToolClosure {
         return hit.get().fetched().cachePath();
     }
 
-    /**
-     * The {@code index}-th dot/dash-separated part of {@code version} as its leading integer, or 0
-     * when the part is absent or does not start with a digit. Enough to read a major/minor for a
-     * supported-version floor; it is deliberately not version <em>comparison</em>, which has its
-     * own owner in {@code cc.jumpkick.version.Versions}.
-     */
-    static int versionPart(String version, int index) {
-        String[] parts = version.split("[.-]");
-        if (index >= parts.length) return 0;
-        String part = parts[index];
-        int end = 0;
-        while (end < part.length() && Character.isDigit(part.charAt(end))) end++;
-        return end == 0 ? 0 : Integer.parseInt(part.substring(0, end));
-    }
-
     private static Path cacheFile(Cas cas, String tool, String version) {
         return cas.root().resolve("tools").resolve(tool).resolve(version).resolve("closure.shas");
     }

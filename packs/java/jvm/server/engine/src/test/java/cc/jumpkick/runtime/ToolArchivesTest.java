@@ -75,20 +75,6 @@ class ToolArchivesTest {
                 .isEqualTo(part);
     }
 
-    @Test
-    void a_glob_matches_within_one_segment_and_a_double_star_across_them(@TempDir Path tmp) throws Exception {
-        for (String rel : new String[] {"lib/b.jar", "lib/a.jar", "lib/modules/m.jar", "lib/notes.txt"}) {
-            Path file = tmp.resolve(rel);
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, rel);
-        }
-        assertThat(ProvidedClasspath.matching(tmp, "lib/*.jar"))
-                .containsExactly(tmp.resolve("lib/a.jar"), tmp.resolve("lib/b.jar"));
-        assertThat(ProvidedClasspath.matching(tmp, "lib/**.jar"))
-                .containsExactly(tmp.resolve("lib/a.jar"), tmp.resolve("lib/b.jar"), tmp.resolve("lib/modules/m.jar"));
-        assertThat(ProvidedClasspath.matching(tmp, "plugins/*/lib/*.jar")).isEmpty();
-    }
-
     private static Path zip(Path file, String... entries) throws IOException {
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(file))) {
             for (String entry : entries) {

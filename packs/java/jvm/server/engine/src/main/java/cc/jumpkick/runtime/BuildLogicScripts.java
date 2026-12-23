@@ -32,8 +32,7 @@ import java.util.Optional;
  *
  * <p>The first four are module anchors and the last two are root-scoped; neither set is legal in
  * the other's scope, and a standalone project — root and module at once — carries the module
- * stems and {@code guard}. {@link BuildLogicScope} classifies the directory and
- * {@link BuildLogicSupport} enforces it on every anchor's pass.
+ * stems and {@code guard}.
  *
  * <p>Optional suffix for multiple scripts at one anchor: {@code before-compile-collections.groovy}
  * → task name {@code before-compile-collections}, same anchor. Underscores accepted as aliases
@@ -96,25 +95,6 @@ public final class BuildLogicScripts {
                     .filter(l -> l.startsWith("//"))
                     .anyMatch(l -> l.substring(2).strip().equalsIgnoreCase("jk: always"));
         }
-    }
-
-    /**
-     * True when a build-logic script of the module at {@code moduleDir} carries the {@code jk:
-     * always} pragma, or the scripts cannot be read (run rather than skip): its plan runs on every
-     * build, whatever the forecast says about its inputs — the script judges state the inputs do
-     * not show, such as what other modules just produced.
-     */
-    public static boolean anyAlways(Path moduleDir) {
-        try {
-            for (Path dir : BuildLogicToml.dirs(moduleDir)) {
-                for (ScriptTask task : discover(dir)) {
-                    if (task.always()) return true;
-                }
-            }
-        } catch (IOException unreadable) {
-            return true;
-        }
-        return false;
     }
 
     private BuildLogicScripts() {}

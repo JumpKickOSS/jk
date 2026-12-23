@@ -101,10 +101,6 @@ public final class JkTemplateToml {
             internal = internal == null ? List.of() : List.copyOf(internal);
         }
 
-        public Meta(String language, String framework, String name, String description, List<String> layouts) {
-            this(language, framework, name, description, layouts, List.of(), List.of());
-        }
-
         /** The template's form step, or empty when it asks nothing. */
         public Optional<Step> step() {
             return asks.isEmpty() ? Optional.empty() : Optional.of(new Step(STEP_ID, "Template options", asks));

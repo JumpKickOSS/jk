@@ -62,7 +62,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * jk's house-rule guards over a guard root ({@link Quality#guard} plans it): the rules jk's {@link
  * GuardRules} loads from {@code jk-guards.toml} (and the packs it extends), judged by jk's {@link
- * LaneRun} lane by lane as jk's engine judges them ({@code PlannerGuards}): the model lane, each
+ * LaneRun} lane by lane as jk's engine judges them: the model lane, each
  * member's module lane over the facts of the classes its compile made, the workspace lane over
  * all of them, then the tree lane and its bite evidence. Each red site is an error diagnostic whose
  * {@code data} is jkd's neutral finding (kind {@code rule}); {@code target/jk-guards.sarif} and the
@@ -140,7 +140,7 @@ final class GuardRun {
         // The files the text rules can read and the directories they sit in, walked once: the
         // lane verdicts' key below and the reads jkd keys the result over (reads) both cover them.
         TreeCorpus.Scan tree = TreeCorpus.scan(root);
-        // jk's lane verdicts (PlannerGuards): a lane that came back green over the same inputs is
+        // jk's lane verdicts: a lane that came back green over the same inputs is
         // not judged again; a red one always is. The inputs here are one key for every lane: the
         // rules and baseline, every manifest's text and the lock, every member's facts and the
         // action's inputs, and the tree's corpus (each file's stat, each directory's names).
@@ -336,7 +336,7 @@ final class GuardRun {
     private record Judged(int red, int rules, @Nullable String label) {}
 
     /**
-     * One lane, as jk's engine runs it ({@code PlannerGuards.evaluateLane}): a verdict {@code
+     * One lane, as jk's engine runs it: a verdict {@code
      * verdicts} holds for it (green over the same inputs, its evidence files still in place) is
      * replayed, its warnings said again; else it is judged, and a green judgement is kept.
      */

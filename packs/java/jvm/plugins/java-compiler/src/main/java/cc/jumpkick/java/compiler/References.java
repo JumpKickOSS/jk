@@ -214,11 +214,6 @@ public final class References implements TaskListener {
         new Scanner(cu, refs).scan(path, null);
     }
 
-    /** The sources this compile analyzed, with what each one references. */
-    Map<CompilationUnitTree, List<Ref>> units() {
-        return units;
-    }
-
     /**
      * Writes one file per analyzed source under {@link #dirFor}{@code (classOutput)}, at the source's
      * path relative to {@code moduleRoot} (an absolute path's digest when the source is outside it).

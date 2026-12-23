@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compile;
 
-import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.engine.plugin.JvmOptions;
 import cc.jumpkick.host.AotTraining;
 import cc.jumpkick.host.ChildEnv;
@@ -369,9 +368,7 @@ public final class JlinkImage {
 
             @Override
             public Process start(ProcessBuilder pb) throws IOException {
-                Process process = ChildEnv.start(pb);
-                JobWorkers.register(process);
-                return process;
+                return ChildEnv.start(pb);
             }
         };
         Duration timeout = Duration.ofSeconds(plan.config().startTimeoutSeconds());
@@ -429,16 +426,11 @@ public final class JlinkImage {
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         if (cwd != null) pb.directory(cwd.toFile());
         Process process = ChildEnv.start(pb);
-        JobWorkers.register(process);
-        try {
-            Processes.Captured c = Processes.capture(pb, process, Duration.ofMinutes(TOOL_TIMEOUT_MINUTES));
-            if (c.timedOut()) {
-                return new Tool(-1, "timed out after " + TOOL_TIMEOUT_MINUTES + " minutes: " + String.join(" ", cmd));
-            }
-            return new Tool(c.exit(), c.output());
-        } finally {
-            JobWorkers.unregister(process);
+        Processes.Captured c = Processes.capture(pb, process, Duration.ofMinutes(TOOL_TIMEOUT_MINUTES));
+        if (c.timedOut()) {
+            return new Tool(-1, "timed out after " + TOOL_TIMEOUT_MINUTES + " minutes: " + String.join(" ", cmd));
         }
+        return new Tool(c.exit(), c.output());
     }
 
     private static String tail(String text) {

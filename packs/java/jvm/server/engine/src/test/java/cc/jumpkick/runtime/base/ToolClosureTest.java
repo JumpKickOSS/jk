@@ -68,17 +68,6 @@ class ToolClosureTest {
         assertThat(ToolClosure.readCachedClosure(cacheFile, cas)).hasSize(1);
     }
 
-    /** A part that is absent, or does not start with a digit, reads 0 rather than throwing. */
-    @Test
-    void version_parts_are_leading_integers() {
-        assertThat(ToolClosure.versionPart("2.4.0", 0)).isEqualTo(2);
-        assertThat(ToolClosure.versionPart("2.4.0", 1)).isEqualTo(4);
-        assertThat(ToolClosure.versionPart("5.0.0-alpha-1", 0)).isEqualTo(5);
-        assertThat(ToolClosure.versionPart("2.4.0-RC2", 3)).isZero(); // "RC2" has no leading digit
-        assertThat(ToolClosure.versionPart("2", 1)).isZero();
-        assertThat(ToolClosure.versionPart("latest", 0)).isZero();
-    }
-
     private static List<String> seedBlobs(Cas cas, String... bodies) throws IOException {
         List<String> shas = new ArrayList<>();
         for (String body : bodies) {

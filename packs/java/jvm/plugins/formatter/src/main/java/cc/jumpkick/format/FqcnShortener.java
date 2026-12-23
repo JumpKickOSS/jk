@@ -255,10 +255,6 @@ final class FqcnShortener {
         return out;
     }
 
-    static String insertImports(String source, Set<String> fqcns) {
-        return insertImports(source, fqcns, Syntax.JAVA, JavaText.blanked(source));
-    }
-
     static String insertImports(String source, Set<String> fqcns, Syntax syntax) {
         return insertImports(source, fqcns, syntax, JavaText.blanked(source));
     }

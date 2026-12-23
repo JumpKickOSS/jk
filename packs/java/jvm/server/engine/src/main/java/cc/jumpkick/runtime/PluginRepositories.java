@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.config.CredentialHelpers;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.http.CentralMirror;
-import cc.jumpkick.http.ProxyEnvironment;
-import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.RepositoryRoute;
-import cc.jumpkick.plugin.build.In;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import java.net.URI;
@@ -30,9 +24,6 @@ import org.jspecify.annotations.Nullable;
  * routing or a credential: a mirror window opening or a token rotating re-runs nothing, a
  * repository added to {@code [java.repositories]} does.
  *
- * <p>The worker hands the routes to a forked resolver that cannot ask jk for a credential again,
- * so a fork is given {@link #forHandOff()}: a {@code ${cmd:}} helper's value printed during this
- * command, not one cached from an earlier one.
  *
  * @param routes what the step's key and its plan read
  * @param token the declared set's identity for the action key
@@ -45,39 +36,6 @@ record PluginRepositories(
 
     /** A step that declared no {@code repositories} input. */
     static final PluginRepositories NONE = new PluginRepositories(List.of(), "none", null);
-
-    /**
-     * The routes a forked worker receives: {@link #routes} again, unless a credential among them is
-     * a helper's value that no run of this request printed. That value is dropped, the helper runs,
-     * and the routes are resolved again with what it prints, so the fork holds a value as young as
-     * the command rather than one up to its time to live old.
-     */
-    List<RepositoryRoute> forHandOff() {
-        if (rebuild == null) return routes;
-        boolean renewed = false;
-        for (RepositoryRoute route : routes) {
-            if (CredentialHelpers.renewForHandOff(route.secret())) renewed = true;
-        }
-        return renewed ? rebuild.get() : routes;
-    }
-
-    /**
-     * The routes for {@code inputs}: built from the module's repository group when the input is
-     * declared, {@link #NONE} otherwise so an undeclared step never resolves a credential.
-     */
-    static PluginRepositories forInputs(
-            List<String> inputs, JkBuild project, Cas cas, Function<String, @Nullable String> env) {
-        if (!inputs.contains(In.repositories().wireName())) return NONE;
-        ProxyEnvironment proxies = ProxyEnvironment.ambient();
-        Function<URI, @Nullable URI> proxyFor =
-                url -> proxies.proxyUrl(url).map(URI::create).orElse(null);
-        PluginRepositories built =
-                of(RepoGroupBuilder.buildFor(project, null, cas, env), CentralMirror.standard()::route, proxyFor);
-        Supplier<List<RepositoryRoute>> rebuild =
-                () -> of(RepoGroupBuilder.buildFor(project, null, cas, env), CentralMirror.standard()::route, proxyFor)
-                        .routes();
-        return new PluginRepositories(built.routes(), built.token(), rebuild);
-    }
 
     /** As below, every route going direct. */
     static PluginRepositories of(RepoGroup group, UnaryOperator<URI> centralRoute) {

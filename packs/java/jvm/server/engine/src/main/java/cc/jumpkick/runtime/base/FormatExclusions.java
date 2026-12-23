@@ -105,14 +105,4 @@ public final class FormatExclusions {
         }
         return false;
     }
-
-    /** {@code files} less the ones this excludes. */
-    public List<Path> filter(List<Path> files) {
-        if (roots.isEmpty() && globs.isEmpty()) return files;
-        List<Path> out = new ArrayList<>(files.size());
-        for (Path f : files) {
-            if (!excludes(f)) out.add(f);
-        }
-        return out;
-    }
 }

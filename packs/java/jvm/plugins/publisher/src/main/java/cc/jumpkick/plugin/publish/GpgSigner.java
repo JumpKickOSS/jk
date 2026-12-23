@@ -151,14 +151,6 @@ public final class GpgSigner {
     }
 
     /**
-     * For programmatic use (e.g. tests): wrap an already-extracted {@link PGPPrivateKey} together
-     * with its matching {@link PGPPublicKey}.
-     */
-    public static GpgSigner of(PGPPrivateKey privateKey, PGPPublicKey publicKey) {
-        return new GpgSigner(privateKey, publicKey);
-    }
-
-    /**
      * Produce a detached, ASCII-armored signature over {@code file}, read through a fixed buffer. The
      * returned bytes are what gets uploaded as the {@code .asc} file.
      */

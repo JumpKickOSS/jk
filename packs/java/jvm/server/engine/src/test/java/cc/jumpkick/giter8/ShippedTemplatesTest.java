@@ -18,9 +18,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ShippedTemplatesTest {
 
-    /** The templates jk ships: these names, framework none, in every language the checkout has them. */
-    static final List<String> SHIPPED = List.of("app", "library");
-
     @AfterEach
     void dropMemo() {
         Giter8TemplateIndex.invalidate();

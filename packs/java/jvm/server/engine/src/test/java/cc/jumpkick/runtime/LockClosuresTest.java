@@ -136,24 +136,6 @@ class LockClosuresTest {
     }
 
     @Test
-    void the_sync_stages_every_pinned_file_and_a_missing_row_is_a_stale_lock(@TempDir Path tmp) throws Exception {
-        JkBuild build = project(tmp);
-        Lockfile lock = lockWithRow(build, tmp);
-
-        assertThat(LockClosures.stage(build, tmp, tmp, JkStores.storeCas(), lock, lock))
-                .containsExactly("quarkus/deployment", "quarkus/test-deployment");
-        for (Coordinate file : published.keySet()) {
-            assertThat(http.requestsFor(path(file))).as(file.toString()).isEqualTo(1);
-        }
-
-        assertThatThrownBy(() -> LockClosures.stage(
-                        build, tmp, tmp, JkStores.storeCas(), Lockfile.empty("test"), Lockfile.empty("test")))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("quarkus/deployment")
-                .hasMessageContaining("run jk lock");
-    }
-
-    @Test
     void bytes_other_than_the_pinned_ones_are_refused(@TempDir Path tmp) throws Exception {
         JkBuild build = project(tmp);
         Map<Coordinate, String> pinned = digests();
@@ -164,59 +146,6 @@ class LockClosuresTest {
                         Map.of(), LockClosures.planned(build, tmp, tmp, "quarkus", JkStores.storeCas(), lock, lock)))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("quarkus/deployment");
-    }
-
-    /** A plain relock with the module's inputs unchanged keeps the row; no worker is forked to ask. */
-    @Test
-    void a_relock_with_nothing_changed_keeps_the_row_without_asking(@TempDir Path tmp) throws Exception {
-        JkBuild build = project(tmp);
-        Lockfile previous = lockWithRow(build, tmp);
-
-        Lockfile relocked = LockClosures.pin(
-                Lockfile.empty("test"),
-                previous,
-                tmp,
-                Map.of(tmp, build),
-                null,
-                tmp.resolve("no-worker-jars-here"),
-                LockPipeline.Progress.SILENT);
-
-        assertThat(relocked.tools()).containsExactlyElementsOf(previous.tools());
-        assertThat(http.requested()).isEmpty();
-    }
-
-    /**
-     * The inputs are read off the lock as it reads back from disk: a row the writer drops an empty
-     * field of (no scopes reads back as main) still matches the row a pin computed, so a fresh lock
-     * is never taken for stale and asked again.
-     */
-    @Test
-    void the_inputs_are_the_written_locks(@TempDir Path tmp) throws Exception {
-        JkBuild build = project(tmp);
-        Lockfile inMemory = Lockfile.empty("test")
-                .withArtifacts(List.of(new Lockfile.Artifact(
-                        "io.quarkus:quarkus-arc",
-                        QUARKUS,
-                        "central+https://repo.maven.apache.org/maven2/",
-                        "sha256:" + "5".repeat(64),
-                        null,
-                        List.of(),
-                        List.of(),
-                        null,
-                        null,
-                        null)));
-        Lockfile previous = lockWith(inMemory, build, tmp, digests());
-
-        Lockfile relocked = LockClosures.pin(
-                inMemory,
-                previous,
-                tmp,
-                Map.of(tmp, build),
-                null,
-                tmp.resolve("no-worker-jars-here"),
-                LockPipeline.Progress.SILENT);
-
-        assertThat(relocked.tools()).containsExactlyElementsOf(previous.tools());
     }
 
     /**
@@ -335,18 +264,6 @@ class LockClosuresTest {
                 .as("read from the store's mirror, not fetched")
                 .isEmpty();
         assertThat(LockClosures.HELD_EXTRA).isEqualTo("lock-closure-held");
-    }
-
-    @Test
-    void a_module_without_the_plugin_is_left_as_it_was(@TempDir Path tmp) throws Exception {
-        Files.writeString(tmp.resolve("jk.toml"), "name = \"n\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
-        JkBuild plain = JkBuildParser.parse(tmp.resolve("jk.toml"));
-        Lockfile lock = Lockfile.empty("test");
-
-        assertThat(LockClosures.pin(lock, null, tmp, Map.of(tmp, plain), null, tmp, LockPipeline.Progress.SILENT))
-                .isSameAs(lock);
-        assertThat(LockClosures.stage(plain, tmp, tmp, JkStores.storeCas(), lock, lock))
-                .isEmpty();
     }
 
     private Lockfile lockWithRow(JkBuild build, Path dir) {

@@ -42,9 +42,6 @@ final class Bundles {
 
     private Bundles() {}
 
-    /** The verbs that plan a member's jar and its bundles without tests. */
-    static final Set<String> VERBS = Set.of("docs", "assemble", "image");
-
     /** The plugin the minified jar is jk's packager of. */
     static final String MINIFIED = "minified";
 

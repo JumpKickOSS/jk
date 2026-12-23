@@ -41,7 +41,7 @@ final class PackageActions {
         // of the same sources is then byte for byte this one.
         String main = PluginModule.isWorker(m.dir()) ? PluginModule.WORKER_MAIN : Planner.mainClass(m);
         // [java.manifest]: the thin jar carries the attributes as jk's packaging wrote them
-        // (LocalProjectBuilder: the project's manifest on every jar).
+        // (the project's manifest on every jar).
         Map<String, Object> attrs = new LinkedHashMap<>(new TreeMap<>(a.b.manifest()));
         out.add(J.obj(
                 "id",

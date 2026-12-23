@@ -107,11 +107,6 @@ public final class MemoryProbe {
         return measure(HOST_ROOT);
     }
 
-    /** This process's resident bytes, uncached; {@code -1} when the OS will not say. See {@link ProcessMemory}. */
-    public static long ownRssBytes() {
-        return ProcessMemory.self().residentBytes();
-    }
-
     /** The memory read from {@code /proc} and {@code /sys} under {@code root}, uncached. */
     static Memory measure(Path root) {
         long hostTotal = -1;

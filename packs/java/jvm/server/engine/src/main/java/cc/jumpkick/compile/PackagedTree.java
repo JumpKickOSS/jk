@@ -79,7 +79,7 @@ public final class PackagedTree {
         return new PackagedTree(root, kept);
     }
 
-    /** {@link #root}'s files, then each {@link #layer}'s, later names replacing earlier ones. */
+    /** The tree's own files, then each layer's, later names replacing earlier ones. */
     public static Builder builder(Path root) throws IOException {
         TreeMap<String, Entry> start = new TreeMap<>();
         addTree(start, root, dir -> false);

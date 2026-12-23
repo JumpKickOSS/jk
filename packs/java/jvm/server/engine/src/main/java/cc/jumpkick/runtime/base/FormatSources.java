@@ -18,38 +18,11 @@ public final class FormatSources {
 
     private FormatSources() {}
 
-    /** The Java sources {@code jk format} formats under {@code root}, with its walk's exclusions. */
-    public static List<Path> javaSources(Path root) throws IOException {
-        return collectSources(root).javaFiles();
-    }
-
     record CollectedSources(
             List<Path> javaFiles, List<Path> kotlinFiles, List<Path> groovyFiles, List<Path> scalaFiles) {
         int total() {
             return javaFiles.size() + kotlinFiles.size() + groovyFiles.size() + scalaFiles.size();
         }
-    }
-
-    /** The formattable files of {@code files}, by language and sorted, with the walk's exclusions applied. */
-    static CollectedSources of(Path root, List<Path> files) {
-        List<Path> java = new ArrayList<>();
-        List<Path> kotlin = new ArrayList<>();
-        List<Path> groovy = new ArrayList<>();
-        List<Path> scala = new ArrayList<>();
-        for (Path file : files) {
-            Path rel = file.startsWith(root) ? root.relativize(file) : file;
-            if (!notExcluded(rel)) continue;
-            String name = file.getFileName().toString();
-            if (name.endsWith(".java")) java.add(file);
-            else if (name.endsWith(".kt")) kotlin.add(file);
-            else if (name.endsWith(".groovy")) groovy.add(file);
-            else if (name.endsWith(".scala")) scala.add(file);
-        }
-        java.sort(null);
-        kotlin.sort(null);
-        groovy.sort(null);
-        scala.sort(null);
-        return new CollectedSources(List.copyOf(java), List.copyOf(kotlin), List.copyOf(groovy), List.copyOf(scala));
     }
 
     /**
@@ -116,14 +89,5 @@ public final class FormatSources {
             if (WalkSkip.formatSegment(seg.toString())) return false;
         }
         return true;
-    }
-
-    /**
-     * Directory (or path-segment) names we never format under. A giter8 template root is a
-     * directory literally suffixed {@code .g8} or named {@code g8}. A bare "templates"/"giter8"
-     * segment is not excluded — this repo's {@code cc.jumpkick.templates} package is real source.
-     */
-    static boolean excludedSegment(String s) {
-        return WalkSkip.formatSegment(s);
     }
 }

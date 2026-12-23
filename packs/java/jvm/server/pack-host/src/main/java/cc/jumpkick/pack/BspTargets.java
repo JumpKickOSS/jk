@@ -92,11 +92,6 @@ final class BspTargets {
         return hash < 0 || at < 0 ? null : targetUri.substring(at + SUITE_SEPARATOR.length());
     }
 
-    /** Package-visible for contract tests. */
-    static String targetJson(String id, String display, String baseDir) {
-        return targetJson(id, display, baseDir, false, null, 0);
-    }
-
     static String targetJson(String id, String display, String baseDir, boolean canRun) {
         return targetJson(id, display, baseDir, canRun, null, 0);
     }

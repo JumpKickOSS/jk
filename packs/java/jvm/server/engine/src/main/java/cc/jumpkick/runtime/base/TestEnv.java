@@ -52,9 +52,7 @@ import org.jspecify.annotations.Nullable;
  * fixture lock needs, version lists included, are on disk before the first fixture asks, and a
  * Central that throttles this host cannot turn a suite red.
  *
- * <p>The declared values themselves are resolved by {@link TestEnvValues}, which the run-tests cache
- * key also uses: the two must agree about an unset {@code ${VAR}} or a build's outcome depends on
- * what is already cached. Machine env is deliberately not part of that key.
+ * <p>The declared values themselves are resolved by {@link TestEnvValues}.
  */
 public final class TestEnv {
 
@@ -86,7 +84,7 @@ public final class TestEnv {
      * the project's {@code jk.toml} walking up.
      *
      * <p>All three names, because a test that forks a process hands it the environment, not this
-     * JVM's system properties. {@link cc.jumpkick.test.JUnitLauncher} mirrors the same directory
+     * JVM's system properties. The launch mirrors the same directory
      * into {@code java.io.tmpdir} for the Java side.
      */
     static final String TMPDIR = "TMPDIR";
@@ -144,14 +142,6 @@ public final class TestEnv {
     }
 
     /**
-     * Mark the slot {@code moduleDir}'s test JVMs read as held by a live launch until the hold is
-     * closed, so no reaper takes their jars while the suite runs.
-     */
-    public static TestHomes.Hold holdSandboxes(Path moduleDir) {
-        return TestHomes.hold(TestHomes.slotFor(moduleDir));
-    }
-
-    /**
      * The child environment for {@code project}'s test JVMs: the caller's machine env ({@link
      * BuildEnv#MACHINE}), then the sandbox defaults, then the module's {@code [env] vars} and {@code
      * [test] env}, with {@code ${target}} / {@code ${module}} / {@code ${VAR}} expanded — all on top
@@ -201,29 +191,22 @@ public final class TestEnv {
         Path sandboxHome = TestHomes.prepare(moduleDir);
         Path m2 = sandboxM2(sandboxHome);
         if (seed) warmStore(sandboxHome, m2);
-        // Created and emptied at launch, not here: JUnitLauncher makes it. The slot already exists,
+        // Created and emptied at launch, not here. The slot already exists,
         // so its real spelling can be had now.
         out.putAll(sandbox(sandboxHome, m2, TestHomes.tmpFor(moduleDir).toString()));
         EnvConfig policy = project.build().env();
         out.putAll(WorkerEnv.declared(policy, moduleDir, target));
-        Function<String, @Nullable String> buildEnv = BuildEnv.forModule(moduleDir);
         Map<String, String> testEnv = TestEnvValues.resolve(
-                "[test].env",
-                project.build().testEnv(),
-                moduleDir,
-                target,
-                new TestEnvValues.Mode.Launch(buildEnv::apply));
-        WorkerEnv.fileSecrets(moduleDir, project.build().testEnv(), testEnv);
+                "[test].env", project.build().testEnv(), moduleDir, target, BuildEnv.forModule(moduleDir));
         out.putAll(testEnv);
         out.putIfAbsent(SearchCeiling.ENV, ceilings(out.get(TMPDIR), shortTempRoot()));
         return WorkerEnv.policy(policy).with(out);
     }
 
     /**
-     * The variables of the sandbox under {@code home}, whose local repository is {@code m2} and whose
-     * temp root is {@code tmp}: the product layout, the temp root, the nested engine's listeners, the
-     * update policy, git's configuration and the keychain. Pure: {@link #forModule} hands it the
-     * prepared sandbox, {@link #constants} stand-ins, so the stamp keys exactly what a launch sets.
+     * The variables of the sandbox under {@code home}, whose local repository is {@code m2} and
+     * whose temp root is {@code tmp}: the product layout, the temp root, the nested engine's
+     * listeners, the update policy, git's configuration and the keychain. Pure.
      */
     static Map<String, String> sandbox(Path home, Path m2, String tmp) {
         Map<String, String> out = new LinkedHashMap<>();
@@ -246,7 +229,7 @@ public final class TestEnv {
         // git's configuration is the sandbox's: no system file, and a global file under the sandbox
         // home that starts absent. A commit, a URL rewrite or a signing rule in a fixture repository
         // then depends on the suite, not on whoever runs it, and a `git config --global` a test
-        // makes lands in the sandbox. JGit reads the same two variables (JGitEnvironment).
+        // makes lands in the sandbox.
         out.put(GIT_CONFIG_NOSYSTEM, "1");
         out.put(GIT_CONFIG_GLOBAL, home.resolve(GIT_CONFIG_FILE).toString());
         // The OS keychain is the sandbox's: a login's secret goes to a file under the sandbox home,
@@ -257,49 +240,18 @@ public final class TestEnv {
     }
 
     /**
-     * What every test JVM of a module whose test settings are {@code jvm} gets from jk on any host,
-     * with each host's directories spelled under the stand-in roots {@code home} (the sandbox
-     * home), {@code tmp} (its temp root) and {@code userHome}: the fixed terminal, the locale and
-     * zone unless the module inherits the caller's, the sandbox ({@link #sandbox}) and the default
-     * search ceilings. The caller's variables and the module's declared ones are keyed apart.
-     */
-    public static Map<String, String> constants(TestJvm jvm, Path home, Path tmp, Path userHome) {
-        Map<String, String> out = new LinkedHashMap<>();
-        if (!jvm.inheritsLocale()) out.putAll(localeEnv(jvm, Os.isWindows(), Os.isDarwin()));
-        if (!jvm.inheritsTimezone()) out.put("TZ", jvm.timezone());
-        out.put("TERM", TERM);
-        out.putAll(sandbox(home, sandboxM2(home), tmp.toString()));
-        out.put(SearchCeiling.ENV, ceilings(tmp.toString(), userHome.resolve(SHORT_TEMP_DIR)));
-        return out;
-    }
-
-    /**
-     * Which trees warm a sandbox store before its suite runs: the store-relative trees linked into
-     * the host's pool ({@link TestStorePool}), the JUnit Platform trees and injected test roots the
-     * seed copies and lists, the repositories it lists them as absent from, and the library
-     * registry ({@link TestStoreSeed}).
-     */
-    public static String seeds() {
-        return "pool=" + String.join(",", TestStorePool.SHARED)
-                + ";trees=" + String.join(",", TestStoreSeed.TREES)
-                + ";roots=" + String.join(",", TestStoreSeed.TEST_ROOTS)
-                + ";absent-from=" + String.join(",", TestStoreSeed.OTHER_PUBLIC_BASES)
-                + ";registry";
-    }
-
-    /**
      * The values {@code project}'s {@code [test] env} sets, with {@code ${target}}, {@code ${module}}
      * and {@code ${VAR}} expanded as a launch expands them, for a test JVM another program starts (an
      * IDE). A name the table only forwards is that program's own to pass, and a value naming a
      * variable that is not set is left out: {@code jk test} names it when it runs.
      */
     public static Map<String, String> declaredValues(JkBuild project, Path moduleDir, Path target) {
-        TestEnvValues.Mode launch = new TestEnvValues.Mode.Launch(BuildEnv.forModule(moduleDir)::apply);
+        Function<String, @Nullable String> env = BuildEnv.forModule(moduleDir);
         Map<String, String> out = new LinkedHashMap<>();
         for (EnvDecl decl : project.build().testEnv()) {
             if (!(decl instanceof EnvDecl.Set set)) continue;
             try {
-                out.putAll(TestEnvValues.resolve("[test].env", List.of(set), moduleDir, target, launch));
+                out.putAll(TestEnvValues.resolve("[test].env", List.of(set), moduleDir, target, env));
             } catch (JkBuildParseException unset) {
                 out.remove(set.name());
             }
@@ -332,15 +284,6 @@ public final class TestEnv {
      */
     static @Nullable String timeZoneEnv(TestJvm jvm) {
         return jvm.inheritsTimezone() ? BuildEnv.timeZone() : jvm.timezone();
-    }
-
-    /**
-     * The temp roots {@code moduleDir}'s test JVMs make their files in, outside the project: the
-     * module's own ({@link TestHomes#tmpFor}) and the short {@code @TempDir} root jk's own suites use
-     * ({@code ~/.jk-test-tmp}). What lies there a test made.
-     */
-    public static List<Path> tempRoots(Path moduleDir) {
-        return List.of(TestHomes.tmpFor(moduleDir), shortTempRoot());
     }
 
     private static Path shortTempRoot() {

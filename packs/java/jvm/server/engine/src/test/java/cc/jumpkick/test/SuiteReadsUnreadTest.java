@@ -16,10 +16,6 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SuiteReadsUnreadTest {
 
-    private static Path stateDir() {
-        return Objects.requireNonNull(SuiteReads.lastUnreadFile().getParent());
-    }
-
     @Test
     void an_unreadable_recording_says_why(@TempDir Path tmp) throws Exception {
         Path recordings = Files.createDirectories(tmp.resolve("rec"));

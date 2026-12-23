@@ -5,12 +5,7 @@ import cc.jumpkick.layout.InputTrees;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.ModuleLayout;
 import cc.jumpkick.layout.NodeShape;
-import cc.jumpkick.layout.SourceLayout;
-import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.Profile;
-import cc.jumpkick.model.Profiles;
-import cc.jumpkick.model.Project;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,11 +36,6 @@ public final class CompileSupport {
 
     private CompileSupport() {}
 
-    /** One shared language answer for engine lanes and the resolver inject. */
-    public static Languages resolveLanguages(Project project, Path projectDir) {
-        return Languages.resolve(project, projectDir);
-    }
-
     /** True if {@code projectDir} contains any Java, Kotlin, Groovy, or Scala source files. */
     public static boolean hasSources(Path projectDir) {
         return Files.isDirectory(projectDir.resolve("src/main/java"))
@@ -72,76 +62,9 @@ public final class CompileSupport {
                 || NodeShape.isNodeModule(project.project(), projectDir);
     }
 
-    /** Whether this project uses the flat ({@code src/}/{@code test/}) layout. */
-    public static boolean isSimpleLayout(Project project, Path projectDir) {
-        return SourceLayout.isSimpleLayout(project, projectDir);
-    }
-
-    /**
-     * Path-only layout probe: honors {@code layout =} in {@code jk.toml} when present, else the
-     * tree. Prefer {@link #isSimpleLayout(Project, Path)} when the project is already
-     * parsed (workspace inheritance).
-     */
-    public static boolean isSimpleLayout(Path projectDir) {
-        return ModuleLayout.isCompact(projectDir);
-    }
-
     /** All {@code .java} files under {@code root} (empty if it doesn't exist). */
     public static List<Path> collectJavaSources(Path root) throws IOException {
         return collectFilesWithExtension(root, ".java");
-    }
-
-    /**
-     * All main {@code .kt} files for a project.
-     *
-     * <ul>
-     * <li>Standard layout: {@code src/main/kotlin/} and {@code src/main/java/}
-     * <li>Compact layout: {@code src/} (all {@code .kt} files)
-     * </ul>
-     */
-    public static List<Path> collectKotlinSources(Path projectDir, boolean compact) throws IOException {
-        if (compact) {
-            return collectFilesWithExtension(projectDir.resolve("src"), ".kt");
-        }
-        List<Path> out = new ArrayList<>();
-        out.addAll(collectFilesWithExtension(projectDir.resolve("src/main/kotlin"), ".kt"));
-        out.addAll(collectFilesWithExtension(projectDir.resolve("src/main/java"), ".kt"));
-        return out;
-    }
-
-    /**
-     * All test {@code .kt} files for a project.
-     *
-     * <ul>
-     * <li>Standard layout: {@code src/test/kotlin/} and {@code src/test/java/}
-     * <li>Compact (Mill-like) layout: {@code test/src/} (all {@code .kt} files)
-     * </ul>
-     */
-    public static List<Path> collectKotlinTestSources(Path projectDir, boolean compact) throws IOException {
-        if (compact) {
-            return collectFilesWithExtension(projectDir.resolve("test").resolve("src"), ".kt");
-        }
-        List<Path> out = new ArrayList<>();
-        out.addAll(collectFilesWithExtension(projectDir.resolve("src/test/kotlin"), ".kt"));
-        out.addAll(collectFilesWithExtension(projectDir.resolve("src/test/java"), ".kt"));
-        return out;
-    }
-
-    /**
-     * All main {@code .groovy} files for a project — roots from {@link
-     * cc.jumpkick.layout.ModuleLayout#mainGroovyRoots} (SIMPLE shares {@code src/} by extension).
-     */
-    public static List<Path> collectGroovySources(Path projectDir, boolean compact) throws IOException {
-        var out = new LinkedHashSet<Path>();
-        for (Path root : ModuleLayout.mainGroovyRoots(projectDir, compact)) {
-            out.addAll(collectFilesWithExtension(root, ".groovy"));
-        }
-        return new ArrayList<>(out);
-    }
-
-    /** All default-suite test {@code .groovy} files (roots from {@link cc.jumpkick.layout.TestSuites}). */
-    public static List<Path> collectGroovyTestSources(Path projectDir, boolean compact) throws IOException {
-        return TestSuites.collectGroovySources(projectDir, compact, List.of(TestSuites.DEFAULT));
     }
 
     /**
@@ -165,11 +88,6 @@ public final class CompileSupport {
         if (compact) return List.of();
         return collectFilesWithExtension(
                 ModuleLayout.mainScalaRoots(projectDir, false).getFirst(), ".java");
-    }
-
-    /** All default-suite test {@code .scala} files (roots from {@link cc.jumpkick.layout.TestSuites}). */
-    public static List<Path> collectScalaTestSources(Path projectDir, boolean compact) throws IOException {
-        return TestSuites.collectScalaSources(projectDir, compact, List.of(TestSuites.DEFAULT));
     }
 
     /**
@@ -218,21 +136,10 @@ public final class CompileSupport {
         return release > 0 ? release : hostFeature;
     }
 
-    /** The profile a run applies: the one {@code explicitName} names ({@code -p}), else none. */
-    public static @Nullable Profile resolveProfile(Profiles profiles, @Nullable String explicitName) {
-        String named = Profiles.named(explicitName);
-        return named == null ? null : profiles.resolve(named);
-    }
-
-    /** The name of the profile a run applies: {@code explicitName} when given, else null. */
-    public static @Nullable String activeProfileName(@Nullable String explicitName) {
-        return Profiles.named(explicitName);
-    }
-
     private static List<Path> collectFilesWithExtension(Path root, String extension) throws IOException {
         // Once per (root, extension) per request. The Groovy and Scala root sets deliberately
         // include the Java root — a stray.groovy under src/main/java must still compile —
-        // and TaskForecaster runs the Java, Kotlin and Groovy collectors before it resolves which
+        // and a plan runs the Java, Kotlin and Groovy collectors before it resolves which
         // languages the module actually uses. So src/main/java was walked four times per forecast
         // pass and src/test/java five, and the pass itself repeats across forecast, pricing, plan
         // assembly and the test lane.

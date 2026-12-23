@@ -594,9 +594,7 @@ class LauncherPathTest {
     // --- the message cap -----------------------------------------------------
 
     /**
-     * The engine's {@code FailureClip.MESSAGE_TRUNCATION_MARKER}. Spelled out
-     * here because the engine is not on this worker's classpath — the two must stay identical or
-     * the engine stops recognising a worker-capped message and re-cuts it.
+     * The marker a capped message carries, spelled out here so that a changed one is seen.
      */
     private static final String MARKER = " ... message truncated (";
 

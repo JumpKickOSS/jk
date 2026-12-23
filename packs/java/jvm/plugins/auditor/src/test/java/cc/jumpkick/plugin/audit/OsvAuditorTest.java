@@ -93,37 +93,6 @@ class OsvAuditorTest {
         assertThat(report.isEmpty()).isTrue();
     }
 
-    @Test
-    void osv_findings_become_severity_classified_report() throws Exception {
-        Lockfile lock = lockOf(
-                artifact("com.fasterxml.jackson.core:jackson-databind:jar:", "2.18.0"),
-                artifact("com.example:safe:jar:", "1.0.0"));
-
-        post.put("/v1/querybatch", """
-                {"results":[
-                  {"vulns":[{"id":"GHSA-aaaa-bbbb-cccc"}]},
-                  {}
-                ]}
-                """.getBytes(StandardCharsets.UTF_8));
-        get.put("/v1/vulns/GHSA-aaaa-bbbb-cccc", """
-                {
-                  "id":"GHSA-aaaa-bbbb-cccc",
-                  "summary":"Deserialization gadget",
-                  "database_specific":{"severity":"HIGH"}
-                }
-                """.getBytes(StandardCharsets.UTF_8));
-
-        AuditReport report = new OsvAuditor(osvClient()).audit(lock);
-        assertThat(report.findings()).hasSize(1);
-        AuditReport.Finding f = report.findings().getFirst();
-        assertThat(f.module()).isEqualTo("com.fasterxml.jackson.core:jackson-databind");
-        assertThat(f.version()).isEqualTo("2.18.0");
-        assertThat(f.vulnId()).isEqualTo("GHSA-aaaa-bbbb-cccc");
-        assertThat(f.severity()).isEqualTo(AuditReport.Severity.HIGH);
-        assertThat(f.summary()).contains("Deserialization");
-        assertThat(report.renderMarkdown()).contains("**HIGH**").contains("GHSA-aaaa-bbbb-cccc");
-    }
-
     /** GitHub publishes MODERATE where OSV's own scale says MEDIUM. It must not fall through. */
     @Test
     void moderate_is_the_github_spelling_of_medium() throws Exception {

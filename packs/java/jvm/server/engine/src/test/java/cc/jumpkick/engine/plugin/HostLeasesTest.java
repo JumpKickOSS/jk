@@ -163,10 +163,9 @@ class HostLeasesTest {
         assertThat(new HostLeases.Owner(gonePid, 0).alive()).isFalse();
         Files.writeString(engineDir.resolve(HostLeases.FILE), gonePid + " 0 " + BUDGET + " 8 " + BUDGET + " 1 0\n");
 
-        WorkerLeases.Ledger next =
-                track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, OverbookSignals.off())
-                        .waitAtMost(Duration.ofSeconds(2))
-                        .shareHost(HostLeases.forThisProcess(engineDir)));
+        WorkerLeases.Ledger next = track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, OverbookSignals.off())
+                .waitAtMost(Duration.ofSeconds(2))
+                .shareHost(HostLeases.forThisProcess(engineDir)));
         try (WorkerLeases.Grant grant = next.acquireBytes(3 * GIB, true, 7L)) {
             assertThat(grant.bytes()).isEqualTo(3 * GIB);
             String file = Files.readString(engineDir.resolve(HostLeases.FILE));
@@ -175,42 +174,13 @@ class HostLeasesTest {
     }
 
     @Test
-    void status_counts_a_reclaimed_engine_and_a_read_that_waited_for_the_lock() throws Exception {
-        long gonePid = 2_000_000_000L;
-        Files.writeString(engineDir.resolve(HostLeases.FILE), gonePid + " 0 " + BUDGET + " 8 " + BUDGET + " 1 0\n");
-        HostLeases share = HostLeases.forThisProcess(engineDir);
-        WorkerLeases.Ledger ledger = track(
-                new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, OverbookSignals.off()).shareHost(share));
-        ledger.snapshot();
-        assertThat(share.counts().reclaims()).isEqualTo(1);
-        long waitsBefore = share.counts().lockWaits();
-
-        CountDownLatch holding = new CountDownLatch(1);
-        CountDownLatch letGo = new CountDownLatch(1);
-        Thread holder = holdTheFile(holding, letGo);
-        assertThat(holding.await(60, TimeUnit.SECONDS)).isTrue();
-        Thread status = Thread.ofPlatform().start(ledger::snapshot);
-        Thread.sleep(2 * HostLeases.CONTENDED_NANOS / 1_000_000);
-        letGo.countDown();
-        assertThat(status.join(Duration.ofSeconds(10))).isTrue();
-        holder.join(Duration.ofSeconds(10));
-        ledger.snapshot();
-        // A loaded host can stall any read past the threshold, so only the held lock's wait is sure.
-        assertThat(share.counts().lockWaits())
-                .as("the read behind the held lock waited for it")
-                .isGreaterThan(waitsBefore);
-        assertThat(share.counts().reclaims()).as("a line is reclaimed once").isEqualTo(1);
-    }
-
-    @Test
     void a_reused_pid_does_not_keep_the_dead_engines_leases() throws Exception {
         long parent = ProcessHandle.current().parent().orElseThrow().pid();
         Files.writeString(engineDir.resolve(HostLeases.FILE), parent + " 1 " + BUDGET + " 8 " + BUDGET + " 1 0\n");
 
-        WorkerLeases.Ledger next =
-                track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, OverbookSignals.off())
-                        .waitAtMost(Duration.ofSeconds(2))
-                        .shareHost(HostLeases.forThisProcess(engineDir)));
+        WorkerLeases.Ledger next = track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, OverbookSignals.off())
+                .waitAtMost(Duration.ofSeconds(2))
+                .shareHost(HostLeases.forThisProcess(engineDir)));
         try (WorkerLeases.Grant grant = next.acquireBytes(BUDGET, true, 7L)) {
             assertThat(grant.bytes()).isEqualTo(BUDGET);
         }
@@ -353,10 +323,9 @@ class HostLeasesTest {
     @Test
     void a_release_the_shared_file_could_not_take_is_recorded_once_it_can() throws Exception {
         HostLeases share = new HostLeases(engineDir, new HostLeases.Owner(1001, 0), owner -> true, workers -> 0);
-        WorkerLeases.Ledger ledger =
-                track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, OverbookSignals.off())
-                        .waitAtMost(Duration.ofSeconds(10))
-                        .shareHost(share));
+        WorkerLeases.Ledger ledger = track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, OverbookSignals.off())
+                .waitAtMost(Duration.ofSeconds(10))
+                .shareHost(share));
         Path file = engineDir.resolve(HostLeases.FILE);
         WorkerLeases.Grant held = ledger.acquireBytes(GIB, true, 3L);
         String holding = "1001 0 " + BUDGET + " 8 " + GIB + " 1 0\n";
@@ -388,9 +357,8 @@ class HostLeasesTest {
                     gonePid + " 0 " + BUDGET + " 8 " + 2 * GIB + " 2 0 " + orphan.pid() + ":" + started + " "
                             + stranger.pid() + ":" + (strangerStarted - 60_000) + "\n");
 
-            WorkerLeases.Ledger next =
-                    track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, OverbookSignals.off())
-                            .shareHost(HostLeases.forThisProcess(engineDir)));
+            WorkerLeases.Ledger next = track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, OverbookSignals.off())
+                    .shareHost(HostLeases.forThisProcess(engineDir)));
             assertThat(orphan.waitFor(10, TimeUnit.SECONDS)).isTrue();
             assertThat(stranger.isAlive()).isTrue();
             assertThat(next.snapshot().leasedBytes()).isZero();
@@ -560,13 +528,13 @@ class HostLeasesTest {
 
     /** One engine of {@link #engineDir} with a made-up pid; every engine of the test counts as alive. */
     private WorkerLeases.Ledger engine(long pid, OverbookSignals.Source signals) {
-        return track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, id -> false, signals)
+        return track(new WorkerLeases.Ledger(() -> BUDGET, () -> 8, signals)
                 .shareHost(new HostLeases(engineDir, new HostLeases.Owner(pid, 0), owner -> true, workers -> 0)));
     }
 
     /** As {@link #engine(long, OverbookSignals.Source)} with its own budget and slot cap, overbooking off. */
     private WorkerLeases.Ledger engine(long pid, long budget, int slots, Predicate<HostLeases.Owner> alive) {
-        return track(new WorkerLeases.Ledger(() -> budget, () -> slots, id -> false, OverbookSignals.off())
+        return track(new WorkerLeases.Ledger(() -> budget, () -> slots, OverbookSignals.off())
                 .waitAtMost(Duration.ofSeconds(10))
                 .shareHost(new HostLeases(engineDir, new HostLeases.Owner(pid, 0), alive, workers -> 0)));
     }

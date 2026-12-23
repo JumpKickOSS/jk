@@ -67,10 +67,6 @@ final class FileOps {
         return new FileOps(Path.of(path.trim()), Clock.SYSTEM);
     }
 
-    boolean enabled() {
-        return sink != null;
-    }
-
     /** The manager javac should use: instrumented when recording, otherwise the original. */
     JavaFileManager wrap(StandardJavaFileManager fm) {
         return sink == null ? fm : new CountingManager(fm);

@@ -23,9 +23,6 @@ import org.objectweb.asm.commons.Remapper;
  */
 final class Relocations {
 
-    /** No rules — every entry keeps its name and its bytes. */
-    static final Relocations NONE = new Relocations(Map.of());
-
     private static final String SERVICES = "META-INF/services/";
 
     /** Dotted source package to dotted shaded package, declaration order. */

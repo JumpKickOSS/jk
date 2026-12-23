@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import cc.jumpkick.engine.plugin.HostPressure;
 import cc.jumpkick.engine.plugin.WarmLinger;
-import cc.jumpkick.engine.plugin.WorkerScope;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.BuildPlanResult;
@@ -20,10 +18,6 @@ import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -41,7 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The guarantees that only hold because {@code .kts} scripts share one JVM and one compiled-script
  * cache. Tagged {@code integration}: each of these provisions Kotlin and compiles a script.
  *
- * <p>{@link BuildLogicScriptLanguageTest} covers a script running at all. This covers what the
+ * <p>{@code BuildLogicScriptLanguageTest} covers a script running at all. This covers what the
  * shared session buys and what it costs.
  */
 @Tag("integration")
@@ -183,27 +177,6 @@ class KtsSessionTest {
     }
 
     /**
-     * Two JVMs sharing a home can both find the host jar missing at once — two engines, a sharded
-     * test run. Each compiles from its own staging, so the first to finish cannot delete a source
-     * the second's compiler is still reading; both come out holding the jar and leave nothing else.
-     */
-    @Test
-    void two_compilations_of_the_host_at_once_both_produce_the_jar(@TempDir Path dir) throws Exception {
-        Path kotlinHome = CompileToolchain.resolveKotlinHome(JkDirs.cache());
-        Path jar = dir.resolve("kts-host").resolve("jk-kts-host.jar");
-        Callable<Path> compile = () -> KtsHostJar.ensure(kotlinHome, jar);
-        List<Future<Path>> results;
-        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-            results = pool.invokeAll(List.of(compile, compile));
-        }
-        for (Future<Path> r : results) assertEquals(jar, r.get());
-        assertThat(jar).isRegularFile();
-        try (var entries = Files.list(jar.getParent())) {
-            assertThat(entries).as("no staging left beside the jar").containsExactly(jar);
-        }
-    }
-
-    /**
      * {@code @file:Import} is how a large script splits across files without paying to compile
      * several: the imports become one compilation unit and one cached jar. It is also the reason
      * jk's Kotlin floor is 2.4.10 — 2.4.0's K2 frontend cannot compile it at all.
@@ -257,94 +230,6 @@ class KtsSessionTest {
         // The engine is still here, and the next script gets a working session.
         BuildLogicKtsHost.evaluate(survivor, project, out);
         assertEquals("yes", Files.readString(out.resolve("alive.txt")).trim());
-    }
-
-    /**
-     * The host is the engine's, not the build's. A build registers the workers it forks and kills
-     * them when it ends; the host must not be among them, or every build pays a fresh JVM and a
-     * cold compiler, and a build ending while another's script is mid-flight kills that script.
-     */
-    @Test
-    void a_finished_build_does_not_take_the_host_with_it(@TempDir Path dir) throws Exception {
-        Path script = dir.resolve("first.kts");
-        Files.writeString(script, "Files.writeString(outDir.resolve(\"a.txt\"), \"1\")\n");
-        Path project = Files.createDirectories(dir.resolve("p"));
-        Path out = Files.createDirectories(dir.resolve("o"));
-        KtsSession.shutdown(); // the host must be born inside the first build
-
-        WorkerScope first = new WorkerScope(9101L);
-        first.run(() -> {
-            try {
-                BuildLogicKtsHost.evaluate(script, project, out);
-            } finally {
-                // What JobEnvelope's teardown does when the build ends: kill the request's workers.
-                first.shutdown(0L);
-            }
-        });
-        long pid = KtsSession.hostPid();
-        assertThat(KtsSession.hostAlive())
-                .as("the host outlives the build that started it")
-                .isTrue();
-
-        WorkerScope second = new WorkerScope(9102L);
-        second.run(() -> {
-            try {
-                BuildLogicKtsHost.evaluate(script, project, out);
-            } finally {
-                second.shutdown(0L);
-            }
-        });
-        assertThat(KtsSession.hostPid())
-                .as("the next build reuses the same host")
-                .isEqualTo(pid);
-    }
-
-    /** Two builds overlap: the first finishing while the second's script runs does not fail the second. */
-    @Test
-    void the_first_build_finishing_does_not_kill_the_second_builds_running_script(@TempDir Path dir) throws Exception {
-        Path quick = dir.resolve("quick.kts");
-        Files.writeString(quick, "Files.writeString(outDir.resolve(\"quick.txt\"), \"1\")\n");
-        Path slow = dir.resolve("slow.kts");
-        Files.writeString(slow, """
-                Files.writeString(outDir.resolve("started"), "1")
-                while (!Files.exists(outDir.resolve("release"))) Thread.sleep(10)
-                Files.writeString(outDir.resolve("done"), "1")
-                """);
-        Path project = Files.createDirectories(dir.resolve("p"));
-        Path outA = Files.createDirectories(dir.resolve("a"));
-        Path outB = Files.createDirectories(dir.resolve("b"));
-        KtsSession.shutdown(); // the host must be born inside build A
-
-        // Build A runs its script and is about to end.
-        WorkerScope a = new WorkerScope(9201L);
-        a.run(() -> BuildLogicKtsHost.evaluate(quick, project, outA));
-
-        // Build B's script is in flight on another thread when A ends.
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        WorkerScope bScope = new WorkerScope(9202L);
-        Thread b = new Thread(() -> {
-            try {
-                bScope.run(() -> BuildLogicKtsHost.evaluate(slow, project, outB));
-            } catch (Throwable t) {
-                failure.set(t);
-            } finally {
-                bScope.shutdown(0L);
-            }
-        });
-        b.start();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (!Files.exists(outB.resolve("started")) && System.nanoTime() < deadline) Thread.sleep(20);
-        assertThat(outB.resolve("started")).as("B's script is running").exists();
-
-        a.shutdown(0L);
-        // B's script holds until A has ended.
-        Files.writeString(outB.resolve("release"), "1");
-
-        b.join(TimeUnit.SECONDS.toMillis(60));
-        assertThat(failure.get())
-                .as("B's run must not see 'the .kts host died'")
-                .isNull();
-        assertThat(outB.resolve("done")).exists();
     }
 
     /** With no script for the linger the host is shut down; the next script starts a fresh one. */

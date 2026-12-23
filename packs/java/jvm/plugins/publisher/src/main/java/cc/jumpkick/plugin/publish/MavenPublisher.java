@@ -62,18 +62,7 @@ public final class MavenPublisher {
                         : new RepoCredential.Basic(username, password == null ? "" : password));
     }
 
-    /**
-     * As {@link #MavenPublisher(URI, RepoCredential)} but with per-target object-store config
-     * (region/endpoint/keys) applied to {@code s3://} / {@code gs://} destinations; ignored for
-     * {@code http(s)}. A factory rather than a constructor so {@code (URI, null, null)} stays
-     * unambiguous against the Basic-auth constructor.
-     */
-    public static MavenPublisher withObjectStore(
-            URI repoBase, RepoCredential credential, ObjectStoreConfig objectStore) {
-        return withObjectStore(repoBase, credential, objectStore, new Http());
-    }
-
-    /** As {@link #withObjectStore(URI, RepoCredential, ObjectStoreConfig)}, over {@code http}. */
+    /** A publisher to an object store, over {@code http}. */
     static MavenPublisher withObjectStore(
             URI repoBase, RepoCredential credential, ObjectStoreConfig objectStore, Http http) {
         return new MavenPublisher(repoBase, credential, objectStore, http);

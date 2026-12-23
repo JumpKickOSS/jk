@@ -43,16 +43,6 @@ final class PluginShapes {
     }
 
     /**
-     * Ask a carried plugin for a closure it resolves for the lock ({@link LockClosures.Asker}): its
-     * worker forked on the spec, its {@code pin} replies returned.
-     */
-    static List<String> askClosure(
-            ActivePlugin active, Path spec, Consumer<String> onLabel, Consumer<String> onDiagnostic)
-            throws IOException, InterruptedException {
-        return askClosure(active, spec, onLabel, onDiagnostic, Map.of());
-    }
-
-    /**
      * {@link #askClosure} handing the plugin its routed repositories' logins, each looked up by
      * {@code login} as the closure's spec names it ({@link RepositoryLogins#ofSpec}).
      */

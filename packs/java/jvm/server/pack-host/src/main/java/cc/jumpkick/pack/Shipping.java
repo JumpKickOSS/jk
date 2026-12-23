@@ -360,7 +360,7 @@ final class Shipping {
     private static void libDirArchive(Context c, String prefix, String stem, List<Object> out) {
         Members.Member m = c.m();
         JkBuild.Application app = m.build().application();
-        // The lib-dir layout's archive (jk's PlannerArchive): the runnable jar and its lib/ under
+        // The lib-dir layout's archive: the runnable jar and its lib/ under
         // <artifact>-<version>/, a zip at jk's fixed time.
         if (app != null && app.libDir() != null) {
             out.add(J.obj(

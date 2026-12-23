@@ -2,7 +2,6 @@
 package cc.jumpkick.engine.plugin;
 
 import cc.jumpkick.config.BuildEnv;
-import cc.jumpkick.config.ResolvedSecrets;
 import cc.jumpkick.config.TestEnvValues;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
@@ -10,18 +9,15 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.model.EnvConfig;
-import cc.jumpkick.model.EnvDecl;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -143,30 +139,9 @@ public final class WorkerEnv {
      */
     public static Map<String, String> declared(EnvConfig config, Path moduleDir, @Nullable Path target) {
         if (config.decls().isEmpty()) return Map.of();
-        Function<String, @Nullable String> env = BuildEnv.forModule(moduleDir);
-        Map<String, String> resolved = TestEnvValues.resolve(
-                "[env]", config.decls(), moduleDir, target, new TestEnvValues.Mode.Launch(env::apply));
-        fileSecrets(moduleDir, config.decls(), resolved);
+        Map<String, String> resolved =
+                TestEnvValues.resolve("[env]", config.decls(), moduleDir, target, BuildEnv.forModule(moduleDir));
         return resolved;
-    }
-
-    /**
-     * Files the resolved value of every entry of {@code decls} that reads as a credential ({@link
-     * BuildEnv#looksSecret}) and came from the environment — a forwarded name, or a set value that
-     * expands a {@code ${…}} — with the workspace's redactor, so a test that prints it, an error that
-     * quotes it and the reports show {@code ***} instead. A literal set value is manifest text,
-     * which is no secret.
-     */
-    public static void fileSecrets(Path moduleDir, List<EnvDecl> decls, Map<String, String> resolved) {
-        for (EnvDecl d : decls) {
-            boolean fromEnv =
-                    switch (d) {
-                        case EnvDecl.Forward f -> true;
-                        case EnvDecl.Set set -> set.value().contains("${");
-                    };
-            String value = resolved.get(d.name());
-            if (fromEnv && value != null && BuildEnv.looksSecret(d.name())) ResolvedSecrets.recordFor(moduleDir, value);
-        }
     }
 
     /** This policy with {@code more} laid on top of what the fork already adds; later wins. */
@@ -248,11 +223,10 @@ public final class WorkerEnv {
     /**
      * {@code extras} with {@code JAVA_HOME} defaulted to the JVM this engine is running in.
      *
-     * <p>A worker always has one, and it always names the JDK the worker actually runs under. A
-     * fork that chose a JDK says so with {@link #withJavaHome} and wins here; the rest —
-     * the generic plugin forks, whose argv {@code PluginLaunch.javaCommand} heads with
-     * {@code JavaHomes.runningJavaHome()} — run in the engine's own JVM, so that is the honest
-     * answer for them and the default is not a guess.
+     * <p>A worker always has one, and it always names the JDK the worker actually runs under. A fork
+     * that chose a JDK says so with {@link #withJavaHome} and wins here; the rest — the generic
+     * plugin forks, whose argv {@code JavaHomes.runningJavaHome()} heads — run in the engine's own
+     * JVM, so that is the honest answer for them and the default is not a guess.
      *
      * <p>What it is deliberately not is the engine's inherited {@code JAVA_HOME} variable. That
      * one describes the shell that started the daemon and can name a different JDK entirely from

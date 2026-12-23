@@ -67,7 +67,7 @@ final class TestEnvRules {
             Http.DENY_HOSTS_ENV,
             EnginePaths.NO_SPAWN_ENV);
 
-    /** A module that pins Node.js runs its tests with that Node.js named ({@code SuiteEnvironment}). */
+    /** A module that pins Node.js runs its tests with that Node.js named. */
     private static final String NODE_HOME = "NODE_HOME";
 
     /**
@@ -75,8 +75,6 @@ final class TestEnvRules {
      * take; those names are judged like a literal. An entry no read uses is red.
      */
     private static final Map<String, Set<String>> COMPUTED = Map.of(
-            "server/engine/src/test/java/cc/jumpkick/runtime/TrainAotCacheE2eTest.java | env",
-            Set.of("GRAALVM_HOME", "JAVA_HOME", "USERPROFILE", "HOME"),
             // The store lookup masks JK_HOME and JK_STORE_DIR, the only names a store root asks for.
             "server/resolver/src/test/java/cc/jumpkick/resolver/QuarkusLockPerfTest.java | k",
             Set.of(),
@@ -102,9 +100,6 @@ final class TestEnvRules {
                     "jk forks a test JVM from an allow-list, not the shell: a variable a test reads that its module does not forward is always unset, so a capture mode never writes and a tool-home test always skips",
             instead =
                     "forward the bare name in the module's [test] env (the value enters the suite key only when set), or read it through a property the harness sets")
-    @Allow(
-            in = "server/engine/src/test/java/cc/jumpkick/engine/plugin/EchoPluginMain.java",
-            reason = "a plugin child process: it reads the environment its test hands the child")
     @Allow(
             in = "server/engine/src/test/java/cc/jumpkick/runtime/base/KtsReaderCarrierProbe.java",
             reason = "a child JVM: it reads the CLASSPATH its test hands the child")

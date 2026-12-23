@@ -21,7 +21,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -54,7 +53,7 @@ public final class WorkerAotCache {
     }
 
     /** Ceiling for one training run (fork, synthetic compile, assembly); typical is a few seconds. */
-    static volatile long trainingTimeoutMillis = TimeUnit.SECONDS.toMillis(120);
+    static final long TRAINING_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(120);
 
     /**
      * Each worker JDK's {@code release} reading, stamped by that file as a stat sees it through any
@@ -74,14 +73,6 @@ public final class WorkerAotCache {
 
     /** Keys whose trainer failed in this process; retried after the next engine start. */
     private static final Set<Path> FAILED = ConcurrentHashMap.newKeySet();
-
-    /** Trainer forks alive right now; a store wipe and the engine's shutdown stop them. */
-    private static final Set<Process> LIVE = ConcurrentHashMap.newKeySet();
-
-    /** Whether {@code arg} is one of the flags {@link #flags} adds to map a cache. */
-    public static boolean mappingFlag(String arg) {
-        return arg.startsWith("-XX:AOTCache=") || arg.equals("-Xlog:aot=off");
-    }
 
     /** Where worker caches live: {@code <state>/aot/}. */
     public static Path dir() {
@@ -235,9 +226,8 @@ public final class WorkerAotCache {
             p = JobWorkers.startDetached(new ProcessBuilder(trainer.command(tmp, scratch))
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .redirectError(ProcessBuilder.Redirect.DISCARD));
-            LIVE.add(p);
             Log.info("jk engine: recording a startup cache for the " + what + " (pid " + p.pid() + ")");
-            if (!p.waitFor(trainingTimeoutMillis, TimeUnit.MILLISECONDS)) {
+            if (!p.waitFor(TRAINING_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
                 p.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
                 FAILED.add(cache);
                 Log.warn("jk engine: the " + what + " startup cache recording overran; killed");
@@ -265,34 +255,12 @@ public final class WorkerAotCache {
             }
             Thread.currentThread().interrupt();
         } finally {
-            if (p != null) {
-                if (p.isAlive()) p.destroyForcibly();
-                LIVE.remove(p);
-            }
+            if (p != null && p.isAlive()) p.destroyForcibly();
             deleteQuietly(tmp);
             deleteQuietly(tmp.resolveSibling(tmp.getFileName() + ".config")); // an interrupted recording
             if (scratch != null) PathUtil.deleteRecursively(scratch);
             TRAINING.remove(cache);
         }
-    }
-
-    /**
-     * Kill and reap every trainer this process started, returning their pids. A trainer holds
-     * store jars open, and Windows refuses to delete a file another process has open, so the store
-     * wipe and the engine's shutdown both call this first.
-     */
-    public static List<Long> stopTrainers() {
-        List<Long> pids = new ArrayList<>();
-        for (Process p : LIVE) {
-            pids.add(p.pid());
-            try {
-                p.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        return pids;
     }
 
     /** The caches this process is recording now; {@link StartupCaches} never deletes them. */

@@ -305,20 +305,6 @@ class TestStoreSeedTest {
         assertThat(tmp.resolve("other")).doesNotExist();
     }
 
-    @Test
-    void a_local_repository_filled_from_a_lock_holds_jars_but_not_the_test_roots() throws Exception {
-        Path own = tmp.resolve("own");
-        m2File(own, "org/junit/platform/junit-platform-launcher", "6.1.3", ".jar", "central");
-        m2File(own, "org/junit/jupiter/junit-jupiter", "6.1.3", ".jar", "central");
-        assertThat(TestStoreSeed.holdsTestRoots()).isFalse();
-
-        m2File(own, "org/junit/platform/junit-platform-launcher", "6.1.3", ".pom", "central");
-        assertThat(TestStoreSeed.holdsTestRoots()).isFalse();
-
-        m2File(own, "org/junit/jupiter/junit-jupiter", "6.1.3", ".pom", "central");
-        assertThat(TestStoreSeed.holdsTestRoots()).isTrue();
-    }
-
     private static Path metadata(Path store, String artifactDir) {
         return store.resolve("metadata").resolve(TestStoreSeed.metadataKey(Path.of(artifactDir)));
     }

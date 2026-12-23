@@ -147,38 +147,4 @@ class FormatPlansCollectTest {
         Files.writeString(keep, "class Keep {}");
         assertThat(FormatSources.collectSources(project).javaFiles()).containsExactly(keep);
     }
-
-    /**
-     * The mtime/size freshness index is the outer filter — a recorded path is not sent to the
-     * worker at all next run — so errors must not be recorded.
-     */
-    @Test
-    void an_error_is_never_recorded_fresh() {
-        assertThat(FormatWorker.recordsFreshness("error", false)).isFalse();
-        assertThat(FormatWorker.recordsFreshness("error", true)).isFalse();
-    }
-
-    /**
-     * A file the worker is <em>still</em> formatting has no verdict yet, so recording it would claim
-     * a file was finished on the strength of a progress notice.
-     */
-    @Test
-    void a_file_still_in_flight_is_never_recorded_fresh() {
-        assertThat(FormatWorker.recordsFreshness(FormatWorker.SLOW, false)).isFalse();
-        assertThat(FormatWorker.recordsFreshness(FormatWorker.SLOW, true)).isFalse();
-    }
-
-    /** …and the statuses that were recorded before still are. */
-    @Test
-    void settled_files_are_still_recorded_fresh() {
-        assertThat(FormatWorker.recordsFreshness("clean", true)).isTrue();
-        assertThat(FormatWorker.recordsFreshness("clean", false)).isTrue();
-        assertThat(FormatWorker.recordsFreshness("skipped", false)).isTrue();
-        assertThat(FormatWorker.recordsFreshness("changed", false))
-                .as("apply mode wrote the formatted bytes, so the file on disk is now clean")
-                .isTrue();
-        assertThat(FormatWorker.recordsFreshness("changed", true))
-                .as("--check wrote nothing, so those bytes are still the unformatted ones")
-                .isFalse();
-    }
 }

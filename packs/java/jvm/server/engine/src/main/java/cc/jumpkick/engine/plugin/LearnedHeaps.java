@@ -23,13 +23,11 @@ import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Learned heaps of jk-planned workers, one file per project under {@code <state>/worker-heaps/}.
- * A key keeps its last {@value #WINDOW} peaks, newest first, and a known-good heap: the largest one
+ * Learned heaps of jk-planned workers, one file per project under {@code <state>/worker-heaps/}. A
+ * key keeps its last {@value #WINDOW} peaks, newest first, and a known-good heap: the largest one
  * it finished at after running out of a smaller one. The next {@code -Xmx} is {@link #size} of the
  * peaks' maximum, never below the known-good heap. A key with no record starts at {@link
- * #firstHeap}. A key may also keep a fingerprint of the inputs its peaks were measured on ({@link
- * #inputs}), so a caller can tell when they no longer apply. Deleting the project's file forgets
- * them. A user-pinned heap is never written.
+ * #firstHeap}. Deleting the project's file forgets them. A user-pinned heap is never written.
  *
  * <p>Each key also keeps its last {@value #WINDOW} resident-set peaks, and a host-wide row per
  * worker kind keeps the last peaks of every module, so {@link #price} can lease a worker at what it
@@ -235,13 +233,6 @@ public final class LearnedHeaps {
         return row == null ? 0L : max(row.peaks());
     }
 
-    /** The known-good heap for {@code key}, or {@code 0} when it has none. */
-    public long good(HeapScope.@Nullable Key key) {
-        if (key == null) return 0L;
-        Row row = stored(key.project(), key.module(), key.kind(), key.jdk());
-        return row == null ? 0L : row.good();
-    }
-
     private @Nullable Row stored(Path project, String module, String kind, int jdk) {
         if (project == null || module == null || module.isBlank()) return null;
         return stored(file(project), row(module, kind, jdk));
@@ -303,54 +294,6 @@ public final class LearnedHeaps {
         long scaled = (expected * percent + 99L) / 100L;
         long rounded = ((scaled + STEP_BYTES - 1) / STEP_BYTES) * STEP_BYTES;
         return Math.max(nativeImage ? NATIVE_PRICE_FLOOR_BYTES : PRICE_FLOOR_BYTES, rounded);
-    }
-
-    /**
-     * {@code key}'s worker finished at {@code heapBytes} after running out of a smaller heap. It is
-     * never sized below the largest such heap again.
-     */
-    public void good(HeapScope.@Nullable Key key, long heapBytes) {
-        if (key == null || heapBytes <= 0 || key.module().isBlank()) return;
-        long heap = capped(key.kind(), heapBytes);
-        update(
-                key.project(),
-                row(key.module(), key.kind(), key.jdk()),
-                stored -> new Row(stored.peaks(), Math.max(stored.good(), heap), stored.inputs(), stored.resident()));
-    }
-
-    /**
-     * {@code key}'s worker passed without running out: its known-good heap comes down to what its
-     * newest peaks call for ({@link #size}), so a heap it once needed, or was wrongly taught, ages out
-     * with the peaks that justified it instead of holding for good.
-     */
-    public void relax(HeapScope.@Nullable Key key) {
-        if (key == null || key.module().isBlank()) return;
-        long budget = budget();
-        Row now = stored(key.project(), key.module(), key.kind(), key.jdk());
-        if (now == null || now.good() <= 0 || now.peaks().length == 0) return;
-        if (size(max(now.peaks()), budget) >= now.good()) return;
-        update(key.project(), row(key.module(), key.kind(), key.jdk()), stored -> {
-            if (stored.good() <= 0 || stored.peaks().length == 0) return stored;
-            long sized = size(max(stored.peaks()), budget);
-            return sized >= stored.good() ? stored : new Row(stored.peaks(), sized, stored.inputs(), stored.resident());
-        });
-    }
-
-    /** The input fingerprint stored for {@code key}, or {@code ""} when it has none. */
-    public String inputs(HeapScope.@Nullable Key key) {
-        if (key == null) return "";
-        Row row = stored(key.project(), key.module(), key.kind(), key.jdk());
-        return row == null ? "" : row.inputs();
-    }
-
-    /** Store {@code fingerprint} as the inputs {@code key}'s next peaks are measured on. Tabs and newlines are dropped. */
-    public void inputs(HeapScope.@Nullable Key key, String fingerprint) {
-        if (key == null || key.module().isBlank() || fingerprint == null) return;
-        String clean = fingerprint.replace('\t', ' ').replace('\n', ' ');
-        update(
-                key.project(),
-                row(key.module(), key.kind(), key.jdk()),
-                stored -> new Row(stored.peaks(), stored.good(), clean, stored.resident()));
     }
 
     private void update(Path project, String row, UnaryOperator<Row> change) {

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.repo.CachedModules;
-import cc.jumpkick.repo.RepoArtifactStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,45 +41,6 @@ class NearMissesTest {
                 store.resolve("repos/central/com/ninja-squad/springmockk/4.0.2/springmockk-4.0.2.pom"), "<project/>");
         assertThat(NearMisses.of("com.ninjasquad", "springmockk", store, LibraryCatalog.of(Map.of())))
                 .containsExactly("com.ninja-squad:springmockk");
-    }
-
-    @Test
-    void the_store_answers_what_a_listing_of_every_module_answers(@TempDir Path store) throws Exception {
-        Path central = store.resolve("repos/central");
-        Path google = store.resolve("repos/google");
-        module(central, "com.ninja-squad", "springmockk", "springmockk-4.0.2.pom");
-        module(central, "com.ninjasquad", "spring-mockk", "spring-mockk-1.0.jar");
-        module(central, "com.ninjasquad", "springmockk-core", "springmockk-core-1.0.pom");
-        module(google, "com.ninja.squad", "springmockk", "springmockk-1.0.pom");
-        module(google, "com.ninja-squad", "springmockk", "springmockk-4.0.2.pom");
-        module(central, "io.mockk", "mockk", "mockk-1.0.pom");
-        module(central, "io.mockk.extra", "mockk", "mockk-1.0.pom");
-        module(central, "io.mock-k", "Mockk", "mockk-1.0.pom");
-        module(central, "org.other", "springmockk", "springmockk-1.0.pom");
-        module(central, "com.ninjasquadd", "spring_mockk", "x.sha256");
-        Files.createDirectories(central.resolve(".access/com/ninjasquad/springmockk/1.0"));
-        Files.writeString(central.resolve(".access/com/ninjasquad/springmockk/1.0/springmockk-1.0.pom"), "");
-        for (int i = 0; i < 40; i++) module(central, "org.filler" + i, "lib" + i, "lib-1.0.pom");
-
-        List<String> everyModule = CachedModules.allModules(store).stream()
-                .map(RepoArtifactStore.Module::moduleKey)
-                .toList();
-        LibraryCatalog none = LibraryCatalog.of(Map.of());
-        for (String[] ask : List.of(
-                new String[] {"com.ninjasquad", "springmockk"},
-                new String[] {"com.ninja-squad", "spring-mockk"},
-                new String[] {"io.mock", "mockk"},
-                new String[] {"io.mockk", "mockk"},
-                new String[] {"io", "mockk"},
-                new String[] {"org.filler7", "lib7"},
-                new String[] {"net.nothing", "nothing"})) {
-            assertThat(NearMisses.of(ask[0], ask[1], store, none))
-                    .as(ask[0] + ":" + ask[1])
-                    .isEqualTo(NearMisses.among(ask[0], ask[1], everyModule));
-        }
-        assertThat(NearMisses.of("com.ninjasquad", "springmockk", store, none))
-                .as("the fixture has near misses to agree on")
-                .containsExactly("com.ninja-squad:springmockk", "com.ninjasquad:spring-mockk");
     }
 
     /**

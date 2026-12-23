@@ -27,37 +27,6 @@ final class AnalysisOffCompile {
 
     private AnalysisOffCompile() {}
 
-    /**
-     * A full javac run with no incremental analysis: every source, a clean class output, and one
-     * warning naming the type the analysis could not load. The result is the compile's classes, as
-     * complete as Zinc's would be; only the next build's ability to compile less is given up. The
-     * in-process javac reports to the reporter it was built with, so the result carries what this
-     * run added to it — a compile the analysis ended after javac had already spoken does not say
-     * each javac warning twice.
-     */
-    static ZincJavaCompiler.Result run(
-            RecordingJavaCompiler javac,
-            VirtualFile[] sourceFiles,
-            String[] javacOpts,
-            List<Path> classpath,
-            Path classOutput,
-            CollectingReporter reporter,
-            String missingType)
-            throws IOException {
-        return run(
-                javac,
-                sourceFiles,
-                javacOpts,
-                classpath,
-                classOutput,
-                null,
-                null,
-                List.of(),
-                null,
-                reporter,
-                missingType);
-    }
-
     static ZincJavaCompiler.Result run(
             RecordingJavaCompiler javac,
             VirtualFile[] sourceFiles,

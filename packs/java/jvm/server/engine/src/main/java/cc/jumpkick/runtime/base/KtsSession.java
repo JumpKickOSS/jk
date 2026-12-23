@@ -10,7 +10,6 @@ import cc.jumpkick.engine.plugin.LeaseResident;
 import cc.jumpkick.engine.plugin.PluginProcess;
 import cc.jumpkick.engine.plugin.WarmLinger;
 import cc.jumpkick.engine.plugin.WorkerCommands;
-import cc.jumpkick.engine.plugin.WorkerContainment;
 import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
@@ -138,7 +137,7 @@ final class KtsSession {
     private static final Object LOCK = new Object();
     private static @Nullable KtsSession current;
     private static boolean hookRegistered;
-    private static volatile Clock clock = Clock.SYSTEM;
+    private static final Clock CLOCK = Clock.SYSTEM;
 
     private final Process process;
 
@@ -152,7 +151,7 @@ final class KtsSession {
     private final BlockingQueue<String> replies = new LinkedBlockingQueue<>();
 
     /** When the last script finished, on the monotonic clock; the reaper measures idleness from it. */
-    private long lastUsedNanos = clock.nanos();
+    private long lastUsedNanos = CLOCK.nanos();
 
     /** The idle reaper, woken to leave when the session ends before its timeout. */
     private @Nullable Thread reaper;
@@ -217,7 +216,7 @@ final class KtsSession {
                 // A host killed for ignoring a cancel — the probe's or an interrupt's — is dropped
                 // whichever way the request left, so the next script does not inherit a corpse.
                 if (!session.process.isAlive()) drop(session);
-                session.lastUsedNanos = clock.nanos();
+                session.lastUsedNanos = CLOCK.nanos();
             }
         }
     }
@@ -259,11 +258,6 @@ final class KtsSession {
         synchronized (LOCK) {
             return current != null && current.process.isAlive() ? current.process.pid() : -1;
         }
-    }
-
-    /** Test seam: the clock idleness is measured on. */
-    static void clockForTests(Clock c) {
-        clock = c;
     }
 
     /** Ask the child to exit and wait briefly; a child that does not go is killed and waited for. */
@@ -315,8 +309,7 @@ final class KtsSession {
                     reply = replies.poll(EXIT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
                     if (reply == null) {
                         int exit = process.exitValue();
-                        throw new SessionDied(
-                                WorkerContainment.failure(process.pid(), exit, "exited " + exit) + " without replying");
+                        throw new SessionDied("exited " + exit + " without replying");
                     }
                     break;
                 }
@@ -491,7 +484,7 @@ final class KtsSession {
                     current = null;
                     return;
                 }
-                long idle = clock.nanos() - session.lastUsedNanos;
+                long idle = CLOCK.nanos() - session.lastUsedNanos;
                 if (idle >= idleTimeoutNanos) {
                     current = null;
                     session.exit();
@@ -514,7 +507,7 @@ final class KtsSession {
     static int shedIdle(Duration minIdle) {
         synchronized (LOCK) {
             KtsSession session = current;
-            if (session == null || clock.nanos() - session.lastUsedNanos < minIdle.toNanos()) return 0;
+            if (session == null || CLOCK.nanos() - session.lastUsedNanos < minIdle.toNanos()) return 0;
             current = null;
             session.exit();
             return 1;

@@ -72,43 +72,6 @@ public final class TestStoreSeed {
 
     private TestStoreSeed() {}
 
-    /** The injected test roots a fixture lock floats to {@code latest}, as Maven-layout paths. */
-    static final List<String> TEST_ROOTS =
-            List.of("org/junit/platform/junit-platform-launcher", "org/junit/jupiter/junit-jupiter");
-
-    /**
-     * Whether the Maven local repository holds a POM for some version of every injected test root:
-     * what the seed needs to write their version lists. A repository filled from a lock alone holds
-     * the jars only.
-     */
-    public static boolean holdsTestRoots() {
-        Path central = M2Dirs.localRepository();
-        for (String root : TEST_ROOTS) {
-            Path artifact = central.resolve(root);
-            String name = artifact.getFileName().toString();
-            boolean[] found = {false};
-            try {
-                PathUtil.forEachChild(artifact, (v, attrs) -> {
-                    found[0] = Files.isRegularFile(v.resolve(name + "-" + v.getFileName() + ".pom"));
-                    return !found[0];
-                });
-            } catch (IOException e) {
-                return false;
-            }
-            if (!found[0]) return false;
-        }
-        return true;
-    }
-
-    /**
-     * Seed {@code sandboxStore} and this process's own Maven local repository
-     * ({@link M2Dirs#localRepository()}, the one a test JVM's {@code JK_M2_LOCAL} names). Returns
-     * how many files were materialised.
-     */
-    public static int seed(Path sandboxStore) throws IOException {
-        return seed(sandboxStore, M2Dirs.localRepository());
-    }
-
     /**
      * Seed {@code sandboxStore} and {@code sandboxM2} — the local repository the sandbox's JVMs will
      * run with — from every other local repository on this machine that holds Central's JUnit

@@ -91,7 +91,8 @@ class WorkerBudgetJobsTest {
     void killing_a_fork_returns_its_lease() throws Exception {
         WorkerLeases.Ledger ledger = ledger(WorkerLeases.TOOL_BYTES, 8);
         long before = ledger.snapshot().leasedBytes();
-        Process process = new WorkerScope(11L).call(() -> JobWorkers.start(Sleepers.sleeper(30), ledger));
+        Process process =
+                Request.currentOrDetached().withId(11L).call(() -> JobWorkers.start(Sleepers.sleeper(30), ledger));
         try {
             assertThat(ledger.snapshot().leasedBytes()).isGreaterThan(before);
             process.destroyForcibly();
@@ -120,7 +121,7 @@ class WorkerBudgetJobsTest {
                     ProcessBuilder pb = new ProcessBuilder(java, "-Xmx2g", "-version")
                             .redirectErrorStream(true)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD);
-                    Process process = new WorkerScope(12L).call(() -> JobWorkers.start(pb, ledger));
+                    Process process = Request.currentOrDetached().withId(12L).call(() -> JobWorkers.start(pb, ledger));
                     try {
                         assertThat(pb.command()).doesNotContain("-Xmx2g");
                         assertThat(WorkerLeases.jvmLease(HeapFlags.parseXmx(pb.command())))
@@ -135,14 +136,13 @@ class WorkerBudgetJobsTest {
                 }));
     }
 
-    /** Abandons no wait: these tests end no request. */
     private static WorkerLeases.Ledger ledger(long capacityBytes, int cpu) {
-        return new WorkerLeases.Ledger(() -> capacityBytes, () -> cpu, id -> false);
+        return new WorkerLeases.Ledger(() -> capacityBytes, () -> cpu);
     }
 
     private static int run(WorkerLeases.Ledger ledger, long requestId, List<String> command) {
         try {
-            return new WorkerScope(requestId).call(() -> {
+            return Request.currentOrDetached().withId(requestId).call(() -> {
                 Process process = JobWorkers.start(new ProcessBuilder(command), ledger);
                 return process.waitFor();
             });

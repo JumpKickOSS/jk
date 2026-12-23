@@ -106,11 +106,6 @@ final class LangSource {
         return t.index > 0 ? toks.get(t.index - 1) : null;
     }
 
-    @Nullable
-    Tok next(Tok t) {
-        return t.index + 1 < toks.size() ? toks.get(t.index + 1) : null;
-    }
-
     /** The first character after {@code offset} that is not white space, or 0. */
     char after(int offset) {
         for (int i = offset; i < code.length(); i++) {

@@ -12,9 +12,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -201,13 +199,6 @@ public final class JarClassReader implements Closeable {
                 n -> n.length >= wanted.length && Arrays.equals(n, 0, wanted.length, wanted, 0, wanted.length),
                 found::add);
         for (ClassEntry e : found) sink.accept(e.name(), read(e));
-    }
-
-    /** The names in {@code names} this jar has an entry for: one streamed pass over the central directory. */
-    Set<String> present(Set<String> names) throws IOException {
-        Set<String> found = new HashSet<>();
-        scan(n -> names.contains(new String(n, StandardCharsets.UTF_8)), e -> found.add(e.name()));
-        return found;
     }
 
     /** One pass over the central directory, handing every entry whose raw name {@code wanted} accepts to {@code sink}. */

@@ -20,16 +20,14 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
-import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Byte leases for every process {@link JobWorkers} forks. Capacity is {@link
- * WorkerContainment#budgetBytes()}, the same number written to the workers cgroup {@code
- * memory.max}. A JVM leases its {@code -Xmx} plus overhead {@code max(160 MiB, 12% of -Xmx)};
- * anything else leases {@value #TOOL_MIB} MiB.
+ * WorkerContainment#budgetBytes()}. A JVM leases its {@code -Xmx} plus overhead {@code max(160 MiB, 12% of -Xmx)};
+ * anything else leases a fixed size.
  *
  * <p>The overhead is resident memory above the Java heap. Filling a Temurin 25 heap (Parallel GC,
  * 256 MiB metaspace cap, 512 KiB stacks) measured RSS above the committed heap of 22 MiB at
@@ -62,22 +60,21 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The queue and the counters live on a {@link Ledger}. {@link #engine()} is the one this process
  * uses: its capacity supplier is {@link WorkerContainment#budgetBytes()}, so {@code
- * JK_WORKER_BUDGET_MB} applies to that instance, its CPU cap is the host's core count, a waiting
- * lease is abandoned once {@link JobWorkers#ended} says its request was shut down, and a lease past
+ * JK_WORKER_BUDGET_MB} applies to that instance, its CPU cap is the host's core count,
+ * and a lease past
  * the budget is granted only when {@link OverbookSignals#live()} says the host has room.
  *
  * <p>The budget, its cap and the JVM slot cap bound the host, not one process. An engine process
- * {@linkplain #shareHost joins} the {@link HostLeases} of its memory budget ({@link LeaseScope}),
- * and each grant counts the bytes and JVMs every other engine of that budget holds, whatever its
- * state directory, so a displaced engine still draining and its successor, or engines with
- * different homes side by side, together stay inside them. They lease against one budget and one
- * JVM cap, the ones the engine that was there first recorded. An engine started inside another
- * engine's worker, as a test's engine is inside a test JVM, shares the {@linkplain LeaseScope#NESTED
- * inner engines'} file instead: that worker is charged at its whole tree's resident set, and its
- * line may stand still only {@link LeaseScope#NESTED_WAIT_AT_MOST}: the test that drives it stops
- * at a deadline of its own, and a lease that gives up first puts who held the memory in that test's
- * failure instead of a silent hang. A ledger that joins nothing, as in a test JVM, counts only its
- * own leases against its own limits.
+ * joins the {@link HostLeases} of its memory budget, and each grant counts the bytes and JVMs every
+ * other engine of that budget holds, whatever its state directory, so a displaced engine still
+ * draining and its successor, or engines with different homes side by side, together stay inside
+ * them. They lease against one budget and one JVM cap, the ones the engine that was there first
+ * recorded. An engine started inside another engine's worker, as a test's engine is inside a test
+ * JVM, shares the inner engines' file instead: that worker is charged at its whole tree's resident
+ * set, and its line may stand still for less time: the test that drives it stops at a deadline of
+ * its own, and a lease that gives up first puts who held the memory in that test's failure instead
+ * of a silent hang. A ledger that joins nothing, as in a test JVM, counts only its own leases
+ * against its own limits.
  */
 public final class WorkerLeases {
 
@@ -107,9 +104,6 @@ public final class WorkerLeases {
     /** Fixed lease for a process that is not a JVM. */
     public static final long TOOL_BYTES = 64 * MIB;
 
-    /** {@link #TOOL_BYTES} in whole mebibytes, for the class note. */
-    public static final long TOOL_MIB = TOOL_BYTES / MIB;
-
     /** Smallest heap a clamped worker is given when the budget can hold it. */
     static final long MIN_XMX = 32 * MIB;
 
@@ -129,34 +123,15 @@ public final class WorkerLeases {
     private static final Ledger PROCESS = new Ledger(
                     new EngineLimits.Budget(),
                     EngineLimits::forkCpuCap,
-                    JobWorkers::ended,
                     OverbookSignals.live(),
                     new ProcessMemory.Trees())
             .sampleEvery(WorkerRss.SAMPLE_EVERY);
-
-    private static volatile @Nullable Ledger replaced;
 
     private WorkerLeases() {}
 
     /** The ledger {@link JobWorkers}, the compiler host, and {@code jk engine status} share. */
     public static Ledger engine() {
-        Ledger r = replaced;
-        return r != null ? r : PROCESS;
-    }
-
-    /**
-     * Count every engine of this memory budget against this process's ledger from now on, sharing in
-     * {@code engineDir} only when the budget's own directory cannot be used. Only the engine process
-     * calls this, before it forks a worker; a test JVM's ledger stays its own.
-     */
-    public static void shareHost(Path engineDir) {
-        LeaseScope.Shared shared = LeaseScope.of(engineDir);
-        PROCESS.waitAtMost(shared.waitAtMost()).shareHost(HostLeases.forThisProcess(shared.dir()));
-    }
-
-    /** Test seam: {@link #engine()} answers {@code ledger}, or this process's own when {@code null}. */
-    public static void engineForTests(@Nullable Ledger ledger) {
-        replaced = ledger;
+        return PROCESS;
     }
 
     /** Resident bytes above {@code xmxBytes} that the lease reserves. */
@@ -211,7 +186,6 @@ public final class WorkerLeases {
     public static final class Ledger {
         private final LongSupplier capacity;
         private final IntSupplier cpus;
-        private final LongPredicate ended;
         private final OverbookSignals.Source signals;
         private final WorkerRss.Source rss;
         private final Object lock = new Object();
@@ -244,43 +218,32 @@ public final class WorkerLeases {
         /** A thread is recording this ledger's line ({@link #publishPending}). */
         private boolean publishing;
 
-        /**
-         * {@code ended} is true once that request has been shut down. A lease waiting for it is
-         * abandoned instead of staying queued. The engine ledger passes {@link JobWorkers#ended}.
-         * Overbooking is off: a lease that does not fit the reservation waits.
-         */
-        public Ledger(LongSupplier capacityBytes, IntSupplier cpuCap, LongPredicate ended) {
-            this(capacityBytes, cpuCap, ended, OverbookSignals.off());
+        /** Overbooking is off: a lease that does not fit the reservation waits. */
+        public Ledger(LongSupplier capacityBytes, IntSupplier cpuCap) {
+            this(capacityBytes, cpuCap, OverbookSignals.off());
         }
 
         /**
-         * As {@link #Ledger(LongSupplier, IntSupplier, LongPredicate)} with {@code signals} consulted
+         * As {@link #Ledger(LongSupplier, IntSupplier)} with {@code signals} consulted
          * when a lease does not fit the reservation. The source is read under this ledger's lock, so
          * a cached source is what keeps that off the syscall path. No resident set is read.
          */
-        public Ledger(
-                LongSupplier capacityBytes, IntSupplier cpuCap, LongPredicate ended, OverbookSignals.Source signals) {
-            this(capacityBytes, cpuCap, ended, signals, pid -> -1);
+        public Ledger(LongSupplier capacityBytes, IntSupplier cpuCap, OverbookSignals.Source signals) {
+            this(capacityBytes, cpuCap, signals, pid -> -1);
         }
 
-        /** As the four-argument form, reading each watched worker's resident set from {@code rss}. */
+        /** As the three-argument form, reading each watched worker's resident set from {@code rss}. */
         public Ledger(
-                LongSupplier capacityBytes,
-                IntSupplier cpuCap,
-                LongPredicate ended,
-                OverbookSignals.Source signals,
-                WorkerRss.Source rss) {
+                LongSupplier capacityBytes, IntSupplier cpuCap, OverbookSignals.Source signals, WorkerRss.Source rss) {
             this.capacity = capacityBytes;
             this.cpus = cpuCap;
-            this.ended = ended;
             this.signals = Objects.requireNonNull(signals, "signals");
             this.rss = Objects.requireNonNull(rss, "rss");
         }
 
         /**
          * Run {@link #sample} every {@code every} on a daemon thread, started by the first {@link
-         * Grant#watch}. Each pass also lets {@link WorkerContainment#sweep} settle exited workers'
-         * cgroups.
+         * Grant#watch}.
          */
         Ledger sampleEvery(Duration every) {
             synchronized (lock) {
@@ -520,7 +483,7 @@ public final class WorkerLeases {
         /**
          * Block until {@code command}'s lease fits, classifying the heap with {@link
          * JvmOptions.HeapChoice#inspect}. A planned JVM lease larger than the budget is clamped
-         * first; a user pin is not. Interrupt, {@link JobWorkers#ended} for {@code requestId}, or a
+         * first; a user pin is not. Interrupt or a
          * cancel of the step that asked ({@link TaskContext#cancelled}) abandons the wait.
          */
         public Grant acquire(List<String> command, @Nullable Long requestId) throws InterruptedException {
@@ -630,7 +593,7 @@ public final class WorkerLeases {
                     refresh();
                     boolean stepCancelled = waiter.scope != null && waiter.scope.cancelled();
                     synchronized (lock) {
-                        if (waiter.cancelled || stepCancelled || requestEnded(requestId)) {
+                        if (waiter.cancelled || stepCancelled) {
                             queue.remove(waiter);
                             grantQueued();
                             changed();
@@ -1115,31 +1078,7 @@ public final class WorkerLeases {
         private void startSampler(Duration every) {
             WorkerRss.start(every, () -> {
                 sample();
-                WorkerContainment.sweep();
             });
-        }
-
-        /**
-         * Move a held lease to {@code bytes}, at least one byte and at most the budget. A lease that
-         * grows past what is free is not refused: the process already holds the memory, and charging
-         * it is what makes the next fork wait. A lease that shrinks lets queued forks in at once.
-         */
-        private void resize(LeaseWaiter waiter, long bytes) {
-            synchronized (lock) {
-                if (waiter.released || !waiter.granted) return;
-                long next = Math.max(1, Math.min(bytes, Math.max(1, capacityBytes())));
-                if (next == waiter.demand.bytes()) return;
-                excess = Math.max(0, excess - waiter.excess());
-                leased = Math.max(0, leased + next - waiter.demand.bytes());
-                waiter.demand = waiter.demand.withBytes(next);
-                excess += waiter.excess();
-                boolean over = WorkerRss.farOverLease(next, waiter.rss);
-                if (over != waiter.overLease) overLeaseCount = Math.max(0, overLeaseCount + (over ? 1 : -1));
-                waiter.overLease = over;
-                changed();
-                grantQueued();
-                lock.notifyAll();
-            }
         }
 
         private void close(LeaseWaiter waiter) {
@@ -1152,10 +1091,6 @@ public final class WorkerLeases {
                 lock.notifyAll();
             }
             if (counted) ForkWait.exited(waiter.requestId, waiter.scope);
-        }
-
-        private boolean requestEnded(@Nullable Long requestId) {
-            return requestId != null && ended.test(requestId);
         }
     }
 
@@ -1224,15 +1159,6 @@ public final class WorkerLeases {
          */
         public void maps(Set<Path> caches) {
             waiter.maps = Set.copyOf(caches);
-        }
-
-        /**
-         * Lease {@code bytes} from now on instead: for a worker whose use is reported while it runs,
-         * so the ledger charges what it holds rather than the most it could. A closed grant ignores
-         * this.
-         */
-        public void resize(long bytes) {
-            ledger.resize(waiter, bytes);
         }
 
         @Override

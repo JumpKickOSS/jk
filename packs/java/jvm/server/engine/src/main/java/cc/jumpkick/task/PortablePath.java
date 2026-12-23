@@ -6,7 +6,6 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.repo.M2Dirs;
-import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,22 +17,15 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The spelling of a path inside an action key. An action key depends on the content of its
- * inputs, not on where the workspace is checked out, so a path is rendered relative to the module
- * that owns it — the nearest ancestor that {@linkplain ManifestPaths#describesProject describes a
- * project}, by {@code jk.toml} or by {@code pom.xml} — with forward slashes. Two checkouts of the
- * same project at different paths then compute the same key for identical inputs, which is what a
- * shared cache needs and what an absolute path designs out.
+ * The spelling of a path inside an action key. An action key depends on the content of its inputs,
+ * not on where the workspace is checked out, so a path is rendered relative to the module that owns
+ * it — the nearest ancestor that describes a project, by its {@code jk.toml} — with forward slashes.
+ * Two checkouts of the same project at different paths then compute the same key for identical
+ * inputs, which is what a shared cache needs and what an absolute path designs out.
  *
- * <p>A path under no module (a JDK, a store blob, a jar declared by absolute path) has two
- * spellings. {@link #of} keeps its last two segments: key material that names nothing about the
- * machine, at the price that two distinct paths may spell the same. {@link #key} keeps the whole
- * path: the spelling for a record's map keys, where two distinct inputs must never fold onto one
- * entry. Under jk's own roots it is relative to the root ({@code store:repos/central/…}, {@code
- * cache:sha256/…}, {@code jk-home:jdks/…}), so a record names a dependency the same way on every
- * machine; so it is under jk's state ({@code state:}) and JDKs ({@code jdks:}) and the Maven local
- * repository ({@code m2:}). Anywhere else it is the absolute path, forward-slashed. Under a module
- * the two agree.
+ * <p>A path under no module (a JDK, a store blob, a jar declared by absolute path) keeps its last two
+ * segments: key material that names nothing about the machine, at the price that two distinct paths
+ * may spell the same.
  */
 public final class PortablePath {
 
@@ -68,32 +60,6 @@ public final class PortablePath {
         Path parent = abs.getParent();
         Path parentName = parent == null ? null : parent.getFileName();
         return (parentName == null ? "" : parentName + "/") + name;
-    }
-
-    /**
-     * Module-relative under a module, else the absolute path with forward slashes. The map key of
-     * a record entry: unique per path, and location-free wherever {@link #of} is.
-     */
-    public static String key(Path path) {
-        Path abs = path.toAbsolutePath().normalize();
-        return moduleRelative(abs).orElseGet(() -> underJkRoot(abs));
-    }
-
-    /**
-     * A classpath entry's name in key material: under jk's own roots and the Maven local repository
-     * as {@link #underJkRoot} spells it, else relative to the workspace that holds it, else as
-     * {@link #of}. Location-free, and two siblings' class trees stay apart where a module-relative
-     * name reads {@code target/classes} for both.
-     */
-    public static String entryName(Path path) {
-        Path abs = path.toAbsolutePath().normalize();
-        String spelled = underJkRoot(abs);
-        boolean underRoot = !spelled.equals(slashed(abs));
-        if (underRoot && !spelled.startsWith("jk-home:")) return spelled;
-        Optional<Path> root = projectRoot(abs);
-        if (root.isPresent() && abs.startsWith(root.get()) && !abs.equals(root.get()))
-            return slashed(root.get().relativize(abs));
-        return underRoot ? spelled : of(abs);
     }
 
     /**
@@ -169,29 +135,6 @@ public final class PortablePath {
         return Path.of(spelled);
     }
 
-    /**
-     * {@code text} (a JVM flag, a command line) with every absolute path under {@code workspace}
-     * spelled {@code ws:<relative>} and every one under a root of {@link #underJkRoot} by its word,
-     * so a flag that names a file jk unpacked into its state, or a checkout's own file, reads the
-     * same in another home and another checkout. Other text is left as it is.
-     */
-    public static String spelledText(String text, @Nullable Path workspace) {
-        List<Map.Entry<String, Path>> all = new ArrayList<>(roots());
-        if (workspace != null)
-            all.add(Map.entry("ws:", workspace.toAbsolutePath().normalize()));
-        // The deepest root first, so a path in the store is not spelled against the jk home.
-        all.sort((x, y) -> Integer.compare(
-                y.getValue().toString().length(), x.getValue().toString().length()));
-        String out = text;
-        for (Map.Entry<String, Path> root : all) {
-            String dir = root.getValue().toString();
-            for (String spelling : List.of(dir + File.separator, slashed(root.getValue()) + "/")) {
-                out = out.replace(spelling, root.getKey());
-            }
-        }
-        return out;
-    }
-
     private static Optional<String> moduleRelative(Path abs) {
         Path dir = abs.getParent();
         Optional<Path> root = dir == null ? Optional.empty() : moduleRoot(dir);
@@ -219,7 +162,7 @@ public final class PortablePath {
 
     /**
      * The project root that owns {@code path}: the nearest ancestor describing a project by {@code
-     * jk.toml} or {@code pom.xml} (the path itself when it does), lifted to the workspace root that
+     * jk.toml} (the path itself when it does), lifted to the workspace root that
      * lists it ({@link WorkspaceScan#owningRoot}). Empty for a path under no project. This is the
      * root {@link ActionKey#taskTag} spells an output dir against, so a module's outputs and its
      * own directory resolve to the same root whether they sit under the workspace's {@code

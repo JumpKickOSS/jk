@@ -36,7 +36,7 @@ final class FormatStampCache {
     /**
      * Keys one index keeps. The population is content-keyed, so it grows with every distinct version
      * of every file ever formatted rather than with the file count — it needs a cap in a way
-     * {@code FormatFreshnessIndex} (one entry per path) does not. At ~65 B per line this is ~4 MB.
+     * an index with one entry per path does not. At ~65 B per line this is ~4 MB.
      */
     private static final int MAX_ENTRIES = 65_536;
 

@@ -42,16 +42,6 @@ public final class RecordingDump {
 
     private RecordingDump() {}
 
-    /** As {@link #dump} then {@link #stream}: the JDK's parser's reading of {@code jfr}, given to {@code sink}. */
-    public static void read(Path jfr, Map<String, List<String>> wanted, RecordingReader.Sink sink) throws IOException {
-        Path out = dump(jfr, wanted);
-        try {
-            stream(out, wanted, sink);
-        } finally {
-            Files.deleteIfExists(out);
-        }
-    }
-
     /**
      * Run the JDK's parser over {@code jfr} in a child JVM; the file of its lines, which the caller
      * streams ({@link #stream}) and deletes. Throws with the reason when the child could not read it.

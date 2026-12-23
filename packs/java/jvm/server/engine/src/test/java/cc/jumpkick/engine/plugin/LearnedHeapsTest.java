@@ -2,7 +2,6 @@
 package cc.jumpkick.engine.plugin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,48 +41,6 @@ class LearnedHeapsTest {
         assertThat(LearnedHeaps.firstHeap(128L << 20, 0)).isEqualTo(128L << 20);
     }
 
-    /**
-     * A test row never stores a heap past the test ceiling: a run at the ceiling whose resident
-     * peak lands a little above its {@code -Xmx} (seen on Windows) cannot raise the next plan, and a
-     * row written before the cap is brought under it the next time it is read for a plan.
-     */
-    @Test
-    void a_test_row_never_stores_past_the_ceiling(@TempDir Path dir) throws Exception {
-        long ceiling = LearnedHeaps.testCeiling();
-        assumeTrue(ceiling > 0, "host memory known");
-        LearnedHeaps heaps = new LearnedHeaps(dir);
-        Path project = dir.resolve("p");
-        HeapScope.Key key = new HeapScope.Key(project, "g:app", HeapScope.TEST, 25);
-        heaps.note(key, ceiling + (1L << 30));
-        heaps.good(key, ceiling + (2L << 30));
-        assertThat(heaps.peak(key)).isEqualTo(ceiling);
-        assertThat(heaps.good(key)).isEqualTo(ceiling);
-        long first = heaps.choose(project, "g:app", HeapScope.TEST, 25, 128L << 20);
-        assertThat(first)
-                .as("the plan is the heap that runs: a peak at the ceiling, with headroom, plans the ceiling")
-                .isEqualTo(ceiling);
-        heaps.note(key, ceiling + (3L << 30));
-        assertThat(heaps.choose(project, "g:app", HeapScope.TEST, 25, 128L << 20))
-                .as("a second run at the ceiling asks for no more")
-                .isEqualTo(first);
-        HeapScope.Key compile = new HeapScope.Key(project, "g:app", HeapScope.KOTLIN_COMPILE, 25);
-        heaps.note(compile, ceiling + (1L << 30));
-        assertThat(heaps.peak(compile)).as("only a test row").isEqualTo(ceiling + (1L << 30));
-
-        Path old = dir.resolve("old");
-        Path file = heaps.file(old);
-        long over = ceiling * 2;
-        Files.writeString(
-                file,
-                "# module\tkind\tjdk\tpeaks\tgood\tinputs\tresident\n" + "g:app\ttest\t25\t" + over + ",1024\t" + over
-                        + "\t\t\n");
-        heaps.choose(old, "g:app", HeapScope.TEST, 25, 128L << 20);
-        assertThat(Files.readString(file))
-                .as("the stored row is brought under the ceiling")
-                .contains("g:app\ttest\t25\t" + ceiling + ",1024\t" + ceiling + "\t")
-                .doesNotContain(Long.toString(over));
-    }
-
     @Test
     void an_unseen_worker_starts_at_the_first_heap_however_large_the_plans_share(@TempDir Path dir) {
         LearnedHeaps heaps = new LearnedHeaps(dir);
@@ -111,45 +68,6 @@ class LearnedHeapsTest {
         assertThat(heaps.choose(dir, "g:app", HeapScope.PLUGIN, 25, 128L << 20)).isEqualTo(128L << 20);
         assertThat(heaps.choose(dir, "g:app", HeapScope.KTS_HOST, 25, 128L << 20))
                 .isEqualTo(128L << 20);
-    }
-
-    /**
-     * The floor holds while the suite keeps failing, and comes down once it passes without running
-     * out: a green run relaxes it to what the newest peaks call for, so a heap a suite was wrongly
-     * taught does not hold for good.
-     */
-    @Test
-    void a_green_run_relaxes_the_floor_to_what_the_peaks_call_for(@TempDir Path dir) throws Exception {
-        LearnedHeaps heaps = new LearnedHeaps(dir);
-        Path project = dir.resolve("app");
-        HeapScope.Key key = new HeapScope.Key(project, "g:app", HeapScope.TEST, 25);
-        heaps.note(key, 200L << 20);
-        heaps.good(key, 4096L << 20);
-        long budget = WorkerLeases.engine().capacityBytes();
-        heaps.relax(key);
-        assertThat(heaps.good(key)).isEqualTo(LearnedHeaps.size(200L << 20, budget));
-        assertThat(heaps.choose(project, "g:app", HeapScope.TEST, 25, 128L << 20))
-                .isEqualTo(LearnedHeaps.size(200L << 20, budget));
-        HeapScope.Key unseen = new HeapScope.Key(project, "g:other", HeapScope.TEST, 25);
-        heaps.relax(unseen);
-        assertThat(Files.readString(heaps.file(project))).doesNotContain("g:other");
-    }
-
-    @Test
-    void a_heap_that_succeeded_after_an_exhaustion_is_the_floor_from_then_on(@TempDir Path dir) throws Exception {
-        LearnedHeaps heaps = new LearnedHeaps(dir);
-        Path project = dir.resolve("app");
-        HeapScope.Key key = new HeapScope.Key(project, "g:app", HeapScope.TEST, 25);
-        heaps.note(key, 256L << 20);
-        heaps.good(key, 1024L << 20);
-        heaps.note(key, 300L << 20);
-        heaps.good(key, 512L << 20);
-        assertThat(heaps.good(key)).isEqualTo(1024L << 20);
-        long budget = WorkerLeases.engine().capacityBytes();
-        assertThat(heaps.choose(project, "g:app", HeapScope.TEST, 25, 128L << 20))
-                .isEqualTo(Math.max(LearnedHeaps.size(300L << 20, budget), LeaseDemand.clampXmx(1024L << 20, budget)));
-        assertThat(Files.readString(heaps.file(project)))
-                .contains("g:app\ttest\t25\t" + (300L << 20) + "," + (256L << 20) + "\t" + (1024L << 20));
     }
 
     @Test

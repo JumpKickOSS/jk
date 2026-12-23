@@ -105,10 +105,6 @@ public final class Giter8Apply {
         return count[0];
     }
 
-    public static Optional<String> defaultName(Path templateRoot) {
-        return defaultProperty(templateRoot, "name");
-    }
-
     /**
      * {@code key}'s non-blank value in the template's {@code default.properties} (beside the
      * template or under {@code src/main/g8}), uninterpolated; empty when unset or unreadable.

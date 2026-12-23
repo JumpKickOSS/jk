@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.orchestrator.ClassTags;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -107,16 +103,6 @@ public final class SuiteFilter {
                 null,
                 null,
                 name -> null);
-    }
-
-    /**
-     * This filter reading each class's tags from {@code lookup} (null for a class it cannot read),
-     * so the engine-side answers ({@link #acceptor}, {@link #suiteOf}, {@link #ownersLeftOut}) see
-     * tag claims; without it a tag claim is a possibility the runner settles.
-     */
-    public SuiteFilter withTags(Function<String, @Nullable ClassTags> lookup) {
-        if (!readsTags()) return this;
-        return new SuiteFilter(declared, selected, directoryClasses, groups, part, runs, lookup);
     }
 
     /**
@@ -244,26 +230,6 @@ public final class SuiteFilter {
     }
 
     /**
-     * Whether this run's suites may run a test of a class: by {@link #members} over the tags
-     * {@link #withTags} reads, a tag unread counting as present. Always true when the run keeps
-     * every class.
-     */
-    public Predicate<String> acceptor() {
-        List<Clause> clauses = clauses();
-        String body = body();
-        if (body == null && !readsTags()) return name -> true;
-        List<Pattern> patterns = new ArrayList<>();
-        for (Clause clause : clauses) patterns.add(Pattern.compile("^(?:" + regex(clause.classes()) + ")$"));
-        return name -> {
-            ClassTags known = tags.apply(outer(name));
-            for (int i = 0; i < clauses.size(); i++) {
-                if (patterns.get(i).matcher(name).matches() && clauses.get(i).admits(known)) return true;
-            }
-            return false;
-        };
-    }
-
-    /**
      * One line naming the suites this run's tests come from, or null when the module declares no
      * suite: what each selected declared suite runs, and the declared suites a run of the default
      * suite leaves out.
@@ -295,116 +261,6 @@ public final class SuiteFilter {
     }
 
     /**
-     * The suites {@code className} belongs to when this run leaves it out: the unselected declared
-     * suites that claim it, else the default suite. Empty when the run's suites own it, or when it
-     * is claimed and excluded and so runs nowhere.
-     */
-    public List<String> ownersLeftOut(String className) {
-        String directory = directoryOwner(className);
-        if (declared.isEmpty() || (directory != null && !declared.containsKey(directory))) return List.of();
-        ClassTags known = tags.apply(outer(className));
-        List<String> left = new ArrayList<>();
-        for (String name : declared.keySet()) {
-            if (!claims(name, className, directory, known)) continue;
-            if (excludes(name, className, known)) return List.of();
-            if (selected.contains(name)) return List.of();
-            left.add(name);
-        }
-        if (left.isEmpty()) return selected.contains(TestSuites.DEFAULT) ? List.of() : List.of(TestSuites.DEFAULT);
-        return left;
-    }
-
-    /**
-     * The sentence for {@code --class} patterns that name compiled classes this run's suites leave
-     * out, naming the suite each belongs to; null when the patterns name none. Reads the class files
-     * under {@code testClasses}, their tags included, types outside the tree from {@code classpath}.
-     */
-    public @Nullable String classHint(Path testClasses, List<Path> classpath, List<String> classPatterns) {
-        if (declared.isEmpty() || classPatterns.isEmpty() || !Files.isDirectory(testClasses)) return null;
-        SuiteFilter read = readsTags() ? withTags(classTagsIn(testClasses, classpath)) : this;
-        Pattern named = Pattern.compile(JUnitClassFilter.patternRegex(classPatterns));
-        Map<String, List<String>> bySuite = new LinkedHashMap<>();
-        for (String className : compiledClasses(testClasses)) {
-            if (!named.matcher(className).matches()) continue;
-            List<String> owners = read.ownersLeftOut(className);
-            if (owners.isEmpty()) continue;
-            bySuite.computeIfAbsent(owners.getFirst(), k -> new ArrayList<>()).add(simpleName(className));
-        }
-        if (bySuite.isEmpty()) return null;
-        List<String> parts = new ArrayList<>();
-        bySuite.forEach((suite, classes) ->
-                parts.add(String.join(", ", classes.stream().limit(3).toList())
-                        + (classes.size() > 3 ? " and " + (classes.size() - 3) + " more" : "")
-                        + (classes.size() == 1 ? " is" : " are") + " in the " + suite + " suite (jk test -s " + suite
-                        + " -S " + String.join(" -S ", classPatterns) + ")"));
-        return String.join("; ", parts);
-    }
-
-    /**
-     * True when a class compiled under {@code testClasses} passes the class filter the runner would
-     * apply: it matches {@code classPatterns}, this run's suites may own it and {@code
-     * excludeClasses} does not name it. The judgement a forked discovery would reach on class names,
-     * read from the class files instead, so a module the patterns name nothing in skips without a
-     * test JVM.
-     */
-    public boolean namesCompiledClass(Path testClasses, List<String> classPatterns, List<String> excludeClasses) {
-        if (classPatterns.isEmpty() || !Files.isDirectory(testClasses)) return false;
-        Pattern accepted = Pattern.compile(JUnitClassFilter.filter(
-                JUnitClassFilter.patternRegex(classPatterns), JUnitClassFilter.excludeBody(excludeClasses), body()));
-        return compiledClasses(testClasses, true).stream()
-                .anyMatch(name -> accepted.matcher(name).matches());
-    }
-
-    /**
-     * True when a class compiled under {@code testClasses} may hold a test this run's suites run: its
-     * name is one a selected suite claims, its tags (read from the class files, an unread tag
-     * counting as present) admit it, and {@code excludeClasses} does not name it. False settles the
-     * run as one with no tests before a test JVM starts: a tag suite that claims nothing in the
-     * module, or a directory suite the module has no class of. Types outside the tree are read from
-     * {@code classpath}.
-     */
-    public boolean selectsCompiledClass(Path testClasses, List<Path> classpath, List<String> excludeClasses) {
-        // No tree to read settles nothing: the runner decides.
-        if (!Files.isDirectory(testClasses)) return true;
-        Predicate<String> runnable =
-                (readsTags() ? withTags(classTagsIn(testClasses, classpath)) : this).runnable(excludeClasses);
-        return compiledClasses(testClasses, true).stream().anyMatch(runnable);
-    }
-
-    /**
-     * True when a class compiled under {@code testClasses} may hold a test this filter runs, by the
-     * tags it already reads ({@link #withTags}), an unread tag counting as present: false lets a
-     * launch of a tag suite that claims nothing in the module go unstarted.
-     */
-    public boolean runsCompiledClass(Path testClasses, List<String> excludeClasses) {
-        return runsCompiledClass(testClasses, excludeClasses, name -> true);
-    }
-
-    /**
-     * {@link #runsCompiledClass(Path, List)} counting only the classes {@code left} keeps, asked of
-     * a class this filter runs and of nothing else: false lets a launch whose every class passed
-     * earlier, or holds no test, go unstarted.
-     */
-    public boolean runsCompiledClass(Path testClasses, List<String> excludeClasses, Predicate<String> left) {
-        if (!Files.isDirectory(testClasses)) return true;
-        Predicate<String> runnable = runnable(excludeClasses);
-        return compiledClasses(testClasses, true).stream().anyMatch(name -> runnable.test(name) && left.test(name));
-    }
-
-    /**
-     * Whether this run may run a test of a class: its suites admit it ({@link #acceptor}) and
-     * {@code excludeClasses}, the {@code [java.test] exclude-classes} patterns, do not name it or the
-     * class it is nested in.
-     */
-    public Predicate<String> runnable(List<String> excludeClasses) {
-        Predicate<String> accepted = acceptor();
-        String excluded = JUnitClassFilter.excludeBody(excludeClasses);
-        if (excluded == null) return accepted;
-        Pattern out = Pattern.compile(excluded);
-        return name -> !out.matcher(name).matches() && accepted.test(name);
-    }
-
-    /**
      * Whether a test's tags decide which suite runs it: a declared suite claims a tag, or excludes
      * one, which class names alone cannot settle.
      */
@@ -422,76 +278,10 @@ public final class SuiteFilter {
         return out;
     }
 
-    /**
-     * The classes whose tags a run's {@link #withTags} reads: the tags of each top-level class
-     * compiled under {@code testClasses}, as {@link TestClassIndex} reads them over {@code
-     * classpath}, on first use.
-     */
-    public static Function<String, @Nullable ClassTags> classTagsIn(Path testClasses, List<Path> classpath) {
-        Map<String, ClassTags> byClass = new HashMap<>();
-        boolean[] read = {false};
-        return name -> {
-            synchronized (byClass) {
-                if (!read[0]) {
-                    read[0] = true;
-                    try {
-                        for (TestClassIndex.Entry entry : TestClassIndex.scan(testClasses, Set.of(), classpath)) {
-                            byClass.put(entry.className(), new ClassTags(entry.classTags(), entry.tags()));
-                        }
-                    } catch (IOException | UncheckedIOException unreadable) {
-                        // No tags known: every tag claim stays a possibility.
-                    }
-                }
-                return byClass.get(name);
-            }
-        };
-    }
-
-    /**
-     * Whether a top-level class compiled under {@code testClasses} may hold a test, as {@link
-     * TestClassIndex} judges it over {@code classpath} on first use: false for a helper or fixture
-     * JUnit would find no test in, true for every other class, or for any when the tree cannot be
-     * read.
-     */
-    public static Predicate<String> holdsTestsIn(Path testClasses, List<Path> classpath) {
-        Set<String> helpers = new HashSet<>();
-        boolean[] read = {false};
-        return name -> {
-            synchronized (helpers) {
-                if (!read[0]) {
-                    read[0] = true;
-                    try {
-                        for (TestClassIndex.Entry entry : TestClassIndex.scan(testClasses, Set.of(), classpath)) {
-                            if (!entry.runsTests()) helpers.add(entry.className());
-                        }
-                    } catch (IOException | UncheckedIOException unreadable) {
-                        // Nothing known: every class may hold a test.
-                        helpers.clear();
-                    }
-                }
-                return !helpers.contains(name);
-            }
-        };
-    }
-
     // ---- membership ----
 
     /** One way a test is the run's: its class matches, it carries one of {@code any} (when not empty) and none of {@code none}. */
-    private record Clause(Cls classes, List<String> any, List<String> none) {
-
-        /** Whether a class with {@code known} tags may hold a test this clause admits; unknown tags admit. */
-        boolean admits(@Nullable ClassTags known) {
-            if (known == null) return true;
-            for (String tag : none) {
-                if (known.classLevel().contains(tag)) return false;
-            }
-            if (any.isEmpty()) return true;
-            for (String tag : any) {
-                if (known.all().contains(tag)) return true;
-            }
-            return false;
-        }
-    }
+    private record Clause(Cls classes, List<String> any, List<String> none) {}
 
     /** The selected suites' clauses within this filter's {@link #part}, those that can match no class left out. */
     private List<Clause> clauses() {
@@ -619,10 +409,6 @@ public final class SuiteFilter {
         return "(?:" + String.join("|", out) + ")(?:\\$.*)?";
     }
 
-    private static String simpleName(String className) {
-        return className.substring(className.lastIndexOf('.') + 1);
-    }
-
     // ---- class-name sets as regexes ----
 
     /** A set of class names: everything, nothing, a regex body, or a combination. */
@@ -707,27 +493,6 @@ public final class SuiteFilter {
     }
 
     // ---- class files and sources ----
-
-    /** Top-level class names under {@code testClasses}, from their {@code .class} paths. */
-    private static Set<String> compiledClasses(Path testClasses) {
-        return compiledClasses(testClasses, false);
-    }
-
-    /** Binary class names under {@code testClasses}, nested classes included when {@code nested}. */
-    private static Set<String> compiledClasses(Path testClasses, boolean nested) {
-        Set<String> out = new TreeSet<>();
-        try {
-            PathUtil.forEachRegularFile(testClasses, (file, attrs) -> {
-                String rel = testClasses.relativize(file).toString().replace('\\', '/');
-                if (!rel.endsWith(".class") || rel.endsWith("module-info.class")) return;
-                if (!nested && rel.contains("$")) return;
-                out.add(rel.substring(0, rel.length() - ".class".length()).replace('/', '.'));
-            });
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return out;
-    }
 
     /** The classes a directory suite's sources declare ({@link SourceClassNames}). */
     private static List<String> sourceClasses(Path moduleDir, boolean compact, String suite) {

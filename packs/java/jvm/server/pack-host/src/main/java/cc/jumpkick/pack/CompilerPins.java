@@ -45,13 +45,7 @@ final class CompilerPins {
 
     private CompilerPins() {}
 
-    /** {@link #pin} then {@link #pinCompilers}: every jar {@code m}'s compiles load beside the JDK. */
-    static Lockfile pinAll(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
-            throws IOException, InterruptedException {
-        return pinAll(lock, previous, m, repos, CompilerWarm.OFF);
-    }
-
-    /** {@link #pinAll(Lockfile, Lockfile, Members.Member, RepoGroup)}, taking closures {@code warm} started. */
+    /** Every compiler pin of a member, taking closures {@code warm} started. */
     static Lockfile pinAll(
             Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos, CompilerWarm warm)
             throws IOException, InterruptedException {

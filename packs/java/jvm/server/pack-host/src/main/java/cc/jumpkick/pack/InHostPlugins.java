@@ -242,7 +242,7 @@ final class InHostPlugins {
     private static final ScopedValue<PluginFork.Lines> CURRENT = ScopedValue.newInstance();
 
     /**
-     * The logins handed to the run on this thread for its step's repositories ({@link StepLogins}),
+     * The logins handed to the run on this thread for its step's repositories ({@code StepLogins}),
      * by {@code id + "\n" + url}: what the plugin's copy of the SDK reads as it parses its spec, in
      * this JVM's memory alone.
      */

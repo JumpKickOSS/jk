@@ -10,7 +10,7 @@ import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Input to {@link WorkerCompileDriver}'s Kotlin arm (forks {@code jk-kotlin-compiler} / Build
+ * Input to a Kotlin compile in a {@code jk-kotlin-compiler} worker (Build
  * Tools API).
  * {@code workerClasspath} is the plugin jar + BTA closure; a null {@code workingDir} is a full
  * compile. Compiler plugins must use {@link Plugin}, not raw {@code -Xplugin} in
@@ -93,9 +93,5 @@ public record KotlincRequest(
         private List<Plugin> plugins = List.of();
         private List<Path> javaSourceRoots = List.of();
         private List<String> env = List.of();
-    }
-
-    public boolean incremental() {
-        return workingDir != null;
     }
 }

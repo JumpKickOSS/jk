@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The pieces of the shared {@code .kts} host that hold without starting a child JVM. Running a
- * script end to end is {@link BuildLogicScriptLanguageTest}, which is tagged {@code integration}
+ * script end to end is {@code BuildLogicScriptLanguageTest}, which is tagged {@code integration}
  * because it provisions Kotlin.
  *
  * <p>There is nothing here about injecting bindings into script text. That was the old host's

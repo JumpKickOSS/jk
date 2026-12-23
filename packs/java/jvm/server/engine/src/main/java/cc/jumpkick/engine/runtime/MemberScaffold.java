@@ -98,15 +98,9 @@ final class MemberScaffold {
     }
 
     /**
-     * {@code toml} without the inherited identity and the root-owned tables, each table taken with
-     * the comment block written just above its header. A {@code [java]} table left with no key goes
-     * too. Runs of blank lines left behind are collapsed to one.
+     * {@code toml} without the identity lines of the parameters in {@code dropped}, which the member
+     * takes from its workspace.
      */
-    static String memberManifest(String toml) {
-        return memberManifest(toml, INHERITED.keySet());
-    }
-
-    /** As {@link #memberManifest(String)}, dropping only the identity of the parameters in {@code dropped}. */
     static String memberManifest(String toml, Set<String> dropped) {
         Set<String> keys = new HashSet<>();
         for (String param : dropped) keys.add(INHERITED.get(param));

@@ -30,29 +30,20 @@ final class EngineLimits {
         return host;
     }
 
-    /**
-     * The engine ledger's capacity: {@link WorkerContainment#budgetBytes()}, cached for two seconds
-     * and read again at once when the containment {@link WorkerContainment#install} or a test armed
-     * is no longer the one the cached number came from.
-     */
+    /** The engine ledger's capacity: {@link WorkerContainment#budgetBytes()}, cached for two seconds. */
     static final class Budget implements LongSupplier {
         private volatile @Nullable Sample last;
 
         @Override
         public long getAsLong() {
             long now = Clock.SYSTEM.nanos();
-            Object containment = WorkerContainment.stateIdentity();
             Sample cached = last;
-            if (cached != null
-                    && cached.containment == containment
-                    && cached.bytes > 0
-                    && now - cached.atNanos < 2_000_000_000L) return cached.bytes;
+            if (cached != null && cached.bytes > 0 && now - cached.atNanos < 2_000_000_000L) return cached.bytes;
             long measured = WorkerContainment.budgetBytes();
-            last = new Sample(measured, now, containment);
+            last = new Sample(measured, now);
             return measured;
         }
 
-        private record Sample(
-                long bytes, long atNanos, @Nullable Object containment) {}
+        private record Sample(long bytes, long atNanos) {}
     }
 }

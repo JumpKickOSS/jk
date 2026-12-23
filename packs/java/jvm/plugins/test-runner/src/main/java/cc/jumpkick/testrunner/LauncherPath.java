@@ -384,7 +384,7 @@ final class LauncherPath {
         if (filter != null) b.filters(filter);
     }
 
-    /** {@link #warnTagExcluded(Supplier, TagFilters, TestPlan, Adapter)} writing to {@code writer}. */
+    /** Says on {@code writer} which classes the tag filter dropped. */
     static void warnTagExcluded(
             Supplier<@Nullable LauncherDiscoveryRequestBuilder> named,
             TagFilters tags,
@@ -776,7 +776,7 @@ final class LauncherPath {
     }
 
     /**
-     * Bound for a failure message on the wire: the engine's {@code FailureClip.MAX_MESSAGE_CHARS} and
+     * Bound for a failure message on the wire: the engine's own bound and
      * {@code MESSAGE_TRUNCATION_MARKER}. Capping here bounds the JSONL line itself; the engine keeps a
      * message cut in this form as is, remainder count included.
      */

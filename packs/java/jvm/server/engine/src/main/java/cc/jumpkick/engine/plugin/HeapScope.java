@@ -17,26 +17,14 @@ public final class HeapScope {
     /** Javac of main sources. */
     public static final String JAVA_COMPILE = "java-compile";
 
-    /** Javac of test sources. A different heap from {@link #JAVA_COMPILE}. */
-    public static final String JAVA_TEST_COMPILE = "java-test-compile";
-
     /** Kotlinc. */
     public static final String KOTLIN_COMPILE = "kotlin-compile";
-
-    /** Groovyc. */
-    public static final String GROOVY_COMPILE = "groovy-compile";
 
     /** A module's test suite, one-shot or pull. */
     public static final String TEST = "test";
 
-    /** The JVM that lists a module's test classes before a parallel run. Its own row: it holds far less than the suite. */
-    public static final String TEST_LIST = "test-list";
-
     /** A GraalVM native-image build; its heap is the builder's. */
     public static final String NATIVE_IMAGE = TaskNames.NATIVE_IMAGE;
-
-    /** The {@code jk format} worker. One key per project, not per module. */
-    public static final String FORMAT = "format";
 
     /** Any other plugin worker. */
     public static final String PLUGIN = "plugin";
@@ -60,12 +48,7 @@ public final class HeapScope {
         return ContextPropagator.get(CURRENT);
     }
 
-    /** Run {@code body} with {@code key} bound. */
-    public static void call(Key key, Runnable body) {
-        ScopedValue.where(CURRENT, key).run(body);
-    }
-
-    /** As {@link #call(Key, Runnable)} for a body that returns a value or throws. */
+    /** Runs {@code body} with its JVM's heap recorded under {@code key}. */
     public static <T extends @Nullable Object, X extends Throwable> T call(Key key, ScopedValue.CallableOp<T, X> body)
             throws X {
         return ScopedValue.where(CURRENT, key).call(body);
@@ -100,12 +83,6 @@ public final class HeapScope {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /** As {@link #fullLease(Fork)} for a body that throws what it likes. */
-    public static <T extends @Nullable Object, X extends Throwable> T fullLeaseCall(ScopedValue.CallableOp<T, X> body)
-            throws X {
-        return ScopedValue.where(FULL_LEASE, Boolean.TRUE).call(body);
     }
 
     /** True inside {@link #fullLease}. */

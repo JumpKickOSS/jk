@@ -28,7 +28,7 @@ class MemoryNotesTest {
         });
         assertThat(output).containsExactly("waited 6s for memory", "waited 12s for memory");
         String phrase = MemoryNotes.waitedPhrase(18_000_000_000L);
-        if (WorkerContainment.leaseBudget().source() == WorkerContainment.BudgetSource.OVERRIDE) {
+        if (WorkerContainment.envBudgetBytes() > 0) {
             phrase = phrase + " (" + WorkerContainment.BUDGET_ENV + ")";
         }
         assertThat(warnings).containsExactly("memory-wait " + phrase);

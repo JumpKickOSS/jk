@@ -60,10 +60,6 @@ final class JkdFetch implements RepoTransport {
     /** jk's Maven Central failover window ({@link CentralMirror#standard()}). */
     private final CentralMirror mirror;
 
-    JkdFetch(Caller jkd, String realm, RepoTransport own) {
-        this(jkd, realm, own, null);
-    }
-
     /**
      * Over {@code metadata}, jk's version-list cache: a repository's {@code maven-metadata.xml}
      * is answered from it for a day ({@link MavenMetadataCache#DEFAULT_TTL}) without a request,

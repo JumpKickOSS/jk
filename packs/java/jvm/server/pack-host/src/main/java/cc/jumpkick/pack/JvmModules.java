@@ -23,15 +23,15 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The JVM modules a carried plugin's manifest asks of the member's test JVMs and of {@code jk run}
- * ({@code [contribute.jvm-modules]}: JavaFX's OpenJFX modules), as jk's {@code JvmModulePath}
- * gives them: every runtime jar whose {@code module-info} names a module under the contributed
- * prefix joins the module path, and the named modules are added ({@code --add-modules}). The jars
- * stay on the classpath too, where the application loader defers their packages to the named
- * modules; automatic modules never join. Which jars those are is known only once they are fetched,
- * so the plan carries the contribution ({@link #spec}) and the worker reads the jars: the test run
- * from the classpath it launches ({@link #testArgs}), {@code jk run}'s launch layout by laying the
- * jars into a {@code modules/} directory beside {@code lib/} ({@link #layOut}), which the program's
- * arguments name ({@link #runArgs}), so a cached layout runs from wherever it is restored.
+ * ({@code [contribute.jvm-modules]}: JavaFX's OpenJFX modules): every runtime jar whose {@code
+ * module-info} names a module under the contributed prefix joins the module path, and the named
+ * modules are added ({@code --add-modules}). The jars stay on the classpath too, where the
+ * application loader defers their packages to the named modules; automatic modules never join. Which
+ * jars those are is known only once they are fetched, so the plan carries the contribution ({@link
+ * #spec}) and the worker reads the jars: the test run from the classpath it launches ({@link
+ * #testArgs}), {@code jk run}'s launch layout by laying the jars into a {@code modules/} directory
+ * beside {@code lib/} ({@link #layOut}), which the program's arguments name ({@link #runArgs}), so a
+ * cached layout runs from wherever it is restored.
  */
 final class JvmModules {
 

@@ -17,7 +17,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -120,35 +119,6 @@ class StepToolScopeTest {
                 .as("step-b's own slice is the one that needs the missing file")
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("tool-b");
-    }
-
-    @Test
-    void bumping_step_b_tool_does_not_move_step_a_key() throws Exception {
-        JkBuild build = twoStepBuild();
-        tool("tool-a", "a 1.0");
-        tool("tool-b", "b 1.0");
-        tool("shared", "s 1.0");
-        Cas cas = new Cas(tmp.resolve("cas"));
-
-        List<String> aBefore = stepTokens(build, cas, "step-a");
-        List<String> bBefore = stepTokens(build, cas, "step-b");
-        tool("tool-b", "b 2.0 — a different binary");
-
-        assertThat(stepTokens(build, cas, "step-a"))
-                .as("step-a never reads tool-b, so its key must not know about the bump")
-                .isEqualTo(aBefore)
-                .hasSize(2);
-        assertThat(stepTokens(build, cas, "step-b"))
-                .as("step-b does read it, so its key moves")
-                .isNotEqualTo(bBefore);
-    }
-
-    /** The action-key tool tokens one build renders for {@code step}: a fresh build's lane and fetch. */
-    private List<String> stepTokens(JkBuild build, Cas cas, String step) throws Exception {
-        PluginBuild.StepTools tools = new PluginBuild.StepTools();
-        List<PluginContributions.StepDep> declared = tools.forConsumer(build, tmp, tmp.resolve("jk-lock.toml"), step);
-        return PlannerPlugin.toolTokens(
-                declared, tools.fetch(declared, build, cas, tmp.resolve("jk-lock.toml")), Map.of());
     }
 
     @Test

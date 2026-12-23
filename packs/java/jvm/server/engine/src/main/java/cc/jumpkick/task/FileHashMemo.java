@@ -128,18 +128,6 @@ public final class FileHashMemo {
         return contentHash(file, identity, true);
     }
 
-    /**
-     * As {@link #contentHash(Path)}, but a seeded digest is trusted only once the file is {@link
-     * Settled}: a same-size rewrite inside one timestamp tick of the seed keeps the identity, and a
-     * caller deciding whether to overwrite the file must not take the seed for its bytes.
-     */
-    public static String settledContentHash(Path file) throws IOException {
-        Path abs = file.toAbsolutePath().normalize();
-        String projected = ProjectedFiles.contentHash(abs);
-        if (projected != null) return projected;
-        return contentHash(abs, StatIdentity.of(abs), false);
-    }
-
     private static String contentHash(Path file, StatIdentity identity, boolean trustSeeded) throws IOException {
         CONTENT_HASH_INVOCATIONS.incrementAndGet();
 
@@ -198,20 +186,6 @@ public final class FileHashMemo {
     /** Test seam: drop every loaded store, so the next lookup reloads from disk. */
     public static void reset() {
         STORES.clear();
-    }
-
-    /**
-     * Persist every loaded store, then drop it from memory, and return how many entries went. For
-     * the engine that has sat idle: the next build reloads the store from disk in one read.
-     */
-    public static int dropAll() {
-        int dropped = 0;
-        for (Store s : STORES.loaded()) {
-            s.flush();
-            dropped += s.entries.size();
-        }
-        STORES.clear();
-        return dropped;
     }
 
     /** Test seam: how many cache roots have a store in memory. */

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
-import cc.jumpkick.config.CallerEnv;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.AtomicWrites;
@@ -10,21 +9,17 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.orchestrator.DiscoveryRules;
 import cc.jumpkick.task.ActionKey;
-import cc.jumpkick.task.FileHashMemo;
 import cc.jumpkick.task.PortablePath;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,17 +50,11 @@ public final class SuiteReads {
 
     private SuiteReads() {}
 
-    /** One run's recordings, under the module's target dir; emptied before each run. */
-    public static Path recordingDir(Path moduleTargetDir) {
-        return moduleTargetDir.resolve(".jk").resolve("suite-reads");
-    }
-
     /**
      * Empty {@code dir} and write the recording settings into it; returns the flag every suite JVM
      * takes. Besides what keys the suite, the recording carries each test class's window ({@code
      * jk.TestClass}, from the test runner), the classes whose code ran in it when the probe marks them
-     * ({@code jk.ClassUse}) and the native libraries loaded, which {@link ClassReads}
-     * attributes to the classes.
+     * ({@code jk.ClassUse}) and the native libraries loaded, each attributed to the classes.
      */
     public static String prepare(Path dir) throws IOException {
         PathUtil.deleteRecursively(dir);
@@ -105,15 +94,6 @@ public final class SuiteReads {
 
     static boolean mayHaveDropped(long size) {
         return size >= MAX_RECORDING_BYTES - CHUNK_BYTES;
-    }
-
-    /**
-     * The run-tests stamp's spelling of the recording flag, the directory a stand-in. What the
-     * settings record is the orchestrator's ({@code DiscoveryRules}), which the stamp keys by its
-     * classes.
-     */
-    public static String recordingToken() {
-        return recordingFlag(Path.of("@recording")).replace('\\', '/');
     }
 
     /**
@@ -296,17 +276,9 @@ public final class SuiteReads {
                 .resolve("test-inputs-" + tier);
     }
 
-    /** What the module's suites under {@code selection} were found to read; none before a run found any. */
-    public static Discovered load(Path moduleDir, TestSelection selection) {
-        Discovered standIn = SuiteReadLists.standIn(moduleDir);
-        if (standIn != null) return standIn;
-        return load(discoveredFile(moduleDir, selection), workspaceOf(moduleDir));
-    }
-
     /**
-     * {@link #load(Path, TestSelection)} from the record at {@code file} of a module of {@code
-     * workspace}: for a process that cannot name it itself (jkd's Java pack's test worker reads no
-     * manifest; its planner names the file).
+     * The record at {@code file} of a module of {@code workspace}; the planner names the file,
+     * since a test worker reads no manifest.
      */
     public static Discovered load(Path file, Path workspace) {
         if (!Files.isRegularFile(file)) return Discovered.NONE;
@@ -331,73 +303,9 @@ public final class SuiteReads {
         return new Discovered(files, commands, hosts, new SuiteEnvReads.Record(env, envFlags[0], envFlags[1]));
     }
 
-    /** The warning code of a run that stores no marker because its tests reached another host. */
-    public static final String NETWORK_WARNING = "suite-network";
-
-    /** The warning code of a run whose recordings could not be read, so its suite will not replay. */
-    public static final String UNREAD_WARNING = "suite-unread";
-
     /** What a run whose recordings could not be read says, on its result line and in its forecast. */
     public static String unreadMessage(String why) {
         return "suite recording could not be read: " + why.replace('\n', ' ').strip() + "; this suite will not replay";
-    }
-
-    /** The module's note of its last unread run, beside what its suites were found to read. */
-    static Path unreadFile(Path moduleDir) {
-        return discoveredFile(moduleDir, TestSelection.DEFAULT).resolveSibling("unread");
-    }
-
-    /** The host's note of the last unread run of any module, for {@code jk doctor}. */
-    public static Path lastUnreadFile() {
-        return JkDirs.state().resolve("suite-reads-unread");
-    }
-
-    /** Note that {@code moduleDir}'s last run could not be read, for the forecast and for doctor. */
-    public static void noteUnread(Path moduleDir, String why) {
-        try {
-            Path file = unreadFile(moduleDir);
-            Files.createDirectories(file.getParent());
-            AtomicWrites.replaceIfChanged(file, why.replace('\n', ' ').strip() + "\n");
-            Path host = lastUnreadFile();
-            Files.createDirectories(host.getParent());
-            AtomicWrites.replaceIfChanged(
-                    host,
-                    Instant.ofEpochMilli(Clock.SYSTEM.millis()) + "\t"
-                            + moduleDir.toAbsolutePath().normalize() + "\t"
-                            + why.replace('\n', ' ').replace('\t', ' ').strip() + "\n");
-        } catch (IOException | RuntimeException unwritable) {
-            Log.debug("suite reads: unread note not kept", unwritable);
-        }
-    }
-
-    /** Forget {@code moduleDir}'s unread note: its last run's recordings were read. */
-    public static void clearUnread(Path moduleDir) {
-        try {
-            Files.deleteIfExists(unreadFile(moduleDir));
-            Path host = lastUnreadFile();
-            if (Files.isRegularFile(host)) {
-                String[] cells = Files.readString(host, StandardCharsets.UTF_8).split("\t", 3);
-                if (cells.length == 3
-                        && cells[1].equals(
-                                moduleDir.toAbsolutePath().normalize().toString())) {
-                    Files.deleteIfExists(host);
-                }
-            }
-        } catch (IOException | RuntimeException kept) {
-            Log.debug("suite reads: unread note not cleared", kept);
-        }
-    }
-
-    /** Why {@code moduleDir}'s last run could not be read, or null when it was. */
-    public static @Nullable String unread(Path moduleDir) {
-        try {
-            Path file = unreadFile(moduleDir);
-            if (!Files.isRegularFile(file)) return null;
-            String why = Files.readString(file, StandardCharsets.UTF_8).strip();
-            return why.isEmpty() ? null : why;
-        } catch (IOException | RuntimeException unreadable) {
-            return null;
-        }
     }
 
     /** The discovered file's line prefix for one host a suite reached. */
@@ -406,12 +314,7 @@ public final class SuiteReads {
     /** The host a suite is taken to reach when its discovered file cannot be read. */
     static final String UNKNOWN_HOST = "an unknown host";
 
-    /** Keep {@code d} for the module's suites under {@code selection}. Best-effort. */
-    public static void save(Path moduleDir, TestSelection selection, Discovered d) {
-        save(discoveredFile(moduleDir, selection), workspaceOf(moduleDir), d);
-    }
-
-    /** {@link #save(Path, TestSelection, Discovered)} to the record at {@code file} of a module of {@code workspace}. */
+    /** Writes {@code discovered} to the record at {@code file} of a module of {@code workspace}. */
     public static void save(Path file, Path workspace, Discovered d) {
         StringBuilder sb = new StringBuilder();
         // Each file as the key spells it, so the list means the same in every checkout that reads it.
@@ -428,128 +331,6 @@ public final class SuiteReads {
         } catch (IOException | RuntimeException unwritable) {
             Log.debug("suite reads: not kept", unwritable);
         }
-    }
-
-    /**
-     * The stamp tokens for what the module's suites were found to read: each file by content (or
-     * {@code absent}) and the listing of the directory it sits in, each started command by its
-     * executable's identity, and {@code network} for a suite that reached past the host. A path
-     * inside {@code workspaceRoot} is spelled relative to it, so checkouts share the key.
-     */
-    public static List<String> tokens(Path moduleDir, TestSelection selection, Path workspaceRoot) {
-        return tokens(moduleDir, selection, workspaceRoot, SuiteEnvReads.Policy.NONE);
-    }
-
-    /**
-     * {@link #tokens(Path, TestSelection, Path)} with what the suites read of the caller's
-     * environment, under the module's {@code policy}, after the files ({@link SuiteEnvReads#tokens}).
-     */
-    public static List<String> tokens(
-            Path moduleDir, TestSelection selection, Path workspaceRoot, SuiteEnvReads.Policy policy) {
-        return tokens(moduleDir, selection, workspaceRoot, policy, List.of());
-    }
-
-    /**
-     * {@link #tokens(Path, TestSelection, Path, SuiteEnvReads.Policy)} for a module that declares
-     * {@code declaredTools} in {@code [test] tools}: a started program of that name keys by the
-     * declaration ({@link SuitePrograms}).
-     */
-    public static List<String> tokens(
-            Path moduleDir,
-            TestSelection selection,
-            Path workspaceRoot,
-            SuiteEnvReads.Policy policy,
-            Collection<String> declaredTools) {
-        Discovered d = load(moduleDir, selection);
-        List<String> env = SuiteEnvReads.tokens(d.env(), policy, CallerEnv.current());
-        if (d.files().isEmpty() && d.commands().isEmpty() && !d.network()) return env;
-        Path root = workspaceRoot.toAbsolutePath().normalize();
-        List<String> out = new ArrayList<>();
-        Set<Path> dirs = new TreeSet<>();
-        Map<Path, Boolean> outputs = new HashMap<>();
-        for (Path f : d.files()) {
-            String content;
-            try {
-                // One stat for the file that is there, which is nearly every one.
-                content = FileHashMemo.contentHash(f);
-            } catch (IOException notHashed) {
-                content = Files.isRegularFile(f) ? "unreadable" : "absent";
-            }
-            out.add("read:" + spell(root, f) + "=" + content);
-            Path parent = f.getParent();
-            if (parent != null && keysListing(parent, root, outputs)) dirs.add(parent);
-        }
-        for (Path dir : dirs) out.add("list:" + spell(root, dir) + "=" + listing(dir));
-        // One line per tool: /bin/sh and sh, or one tool started twice, key once.
-        Set<String> programs = new TreeSet<>();
-        for (String c : d.commands()) programs.add(SuitePrograms.token(root, c, moduleDir, declaredTools));
-        out.addAll(programs);
-        if (d.network()) out.add("network");
-        out.addAll(env);
-        return out;
-    }
-
-    /** Whether {@code token} is one {@link #tokens} makes: a read file, a listing, a program or the network. */
-    public static boolean isReadsToken(String token) {
-        return token.startsWith("read:")
-                || token.startsWith("list:")
-                || token.startsWith("proc:")
-                || token.equals("network")
-                || SuiteEnvReads.isToken(token);
-    }
-
-    /** {@link #tokens} as {@link #memoDigest}. */
-    public static String digest(Path moduleDir, TestSelection selection, Path workspaceRoot) {
-        return digest(moduleDir, selection, workspaceRoot, SuiteEnvReads.Policy.NONE);
-    }
-
-    /** {@link #tokens(Path, TestSelection, Path, SuiteEnvReads.Policy)} as {@link #memoDigest}. */
-    public static String digest(
-            Path moduleDir, TestSelection selection, Path workspaceRoot, SuiteEnvReads.Policy policy) {
-        return memoDigest(tokens(moduleDir, selection, workspaceRoot, policy), workspaceRoot);
-    }
-
-    /**
-     * {@code tokens} as one digest for the preflight memo, leaving out what lies in a module's build
-     * output: the producing module's own inputs vouch for it, and the memo is taken before the build,
-     * when a clean tree has none. {@code none} for no tokens.
-     */
-    public static String memoDigest(List<String> tokens, Path workspaceRoot) {
-        Path root = workspaceRoot.toAbsolutePath().normalize();
-        List<String> kept = new ArrayList<>();
-        Map<Path, Boolean> outputs = new HashMap<>();
-        for (String t : tokens) {
-            int eq = t.lastIndexOf('=');
-            boolean pathToken = (t.startsWith("read:") || t.startsWith("list:")) && eq > 5;
-            if (pathToken && inBuildOutput(tokenPath(root, t.substring(5, eq)), root, outputs)) continue;
-            kept.add(t);
-        }
-        return kept.isEmpty() ? "none" : Hashing.sha256Hex(String.join("\n", kept));
-    }
-
-    /** The file a {@code read:} token names or the directory a {@code list:} token does; null for any other token. */
-    public static @Nullable Path tokenFile(Path workspaceRoot, String token) {
-        int eq = token.lastIndexOf('=');
-        if (!(token.startsWith("read:") || token.startsWith("list:")) || eq <= 5) return null;
-        return tokenPath(workspaceRoot.toAbsolutePath().normalize(), token.substring(5, eq));
-    }
-
-    /**
-     * The file or directory a {@code read:} or {@code list:} token names, as {@link #spell} wrote it:
-     * workspace-relative, under a jk root ({@code store:}, {@code cache:}, {@code jk-home:}), or
-     * absolute. A jk root's spelling is no path of its own: on Windows its colon is refused.
-     */
-    private static Path tokenPath(Path root, String spelled) {
-        return root.resolve(PortablePath.fromJkRoot(spelled)).normalize();
-    }
-
-    /** {@code p} as a token spells it: workspace-relative, else under a root by its word, else absolute. */
-    static String spellUnder(Path root, Path p) {
-        return spell(root, p);
-    }
-
-    private static String spell(Path root, Path p) {
-        return p.startsWith(root) ? root.relativize(p).toString().replace('\\', '/') : PortablePath.underJkRoot(p);
     }
 
     /** The line prefix of a kept file inside the workspace, which follows the checkout. */
@@ -603,22 +384,6 @@ public final class SuiteReads {
                 .normalize();
     }
 
-    private static String listing(Path dir) {
-        if (!Files.isDirectory(dir)) return "absent";
-        Set<String> names = new TreeSet<>();
-        try {
-            String output = outputEntry(dir);
-            PathUtil.forEachChild(dir, (child, attrs) -> {
-                String name = String.valueOf(child.getFileName());
-                if (!name.equals(output)) names.add(name);
-                return true;
-            });
-        } catch (IOException unreadable) {
-            return "unreadable";
-        }
-        return Hashing.sha256Hex(String.join("\n", names));
-    }
-
     /**
      * Whether a suite that reads a file in {@code dir} is keyed on the directory's listing too: only
      * in the workspace's own tree, outside every module's build output and outside git's database.
@@ -663,29 +428,5 @@ public final class SuiteReads {
         if (!output && parent != null) output = inBuildOutput(parent, root, memo);
         memo.put(path, output);
         return output;
-    }
-
-    /**
-     * The first entry of {@code dir}'s keyed listing that may have come into being once a run started
-     * at {@code startedMillis}, or null when none did. An entry made and removed since is gone, and
-     * the listing is as it was.
-     */
-    public static @Nullable Path bornSince(Path dir, long startedMillis) throws IOException {
-        String output = outputEntry(dir);
-        Path[] born = new Path[1];
-        PathUtil.forEachChild(dir, (child, attrs) -> {
-            if (String.valueOf(child.getFileName()).equals(output)) return true;
-            if (DiscoveryRules.bornDuringRun(attrs, startedMillis)) born[0] = child;
-            return born[0] == null;
-        });
-        return born[0];
-    }
-
-    /**
-     * The entry a module directory's listing leaves out: its build output, which the build itself
-     * makes and removes; empty for any other directory.
-     */
-    private static String outputEntry(Path dir) {
-        return Files.isRegularFile(ManifestPaths.manifestIn(dir)) ? BuildLayout.TARGET : "";
     }
 }

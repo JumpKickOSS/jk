@@ -8,13 +8,13 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * How long a warm worker stays up after its last use: the Java compiler's workers, the build-script
- * host and every {@link WarmWorkers served plugin}. {@link #DEFAULT}, or {@value #ENV} in whole
+ * host and every served plugin. {@link #DEFAULT}, or {@value #ENV} in whole
  * minutes, where {@code 0} keeps none up. A warm worker still exits at once when a fork is waiting
  * for its memory, or when the host is short of memory, whatever the linger.
  *
  * <p>The window slides: for the Java compiler, any request about a project a worker compiled for —
  * a build that compiled nothing, a test run, an MCP call — and any edit to its sources moves the
- * deadline ({@link ProjectActivity}). So the window can be short: a project being worked on keeps its
+ * deadline. So the window can be short: a project being worked on keeps its
  * worker, an abandoned one gives the memory back after ten minutes.
  *
  * <p>On CI ({@code CI} set to a true value) the window is {@link #CI_FACTOR} times as long: an agent

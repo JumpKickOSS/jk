@@ -11,7 +11,6 @@ import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.runtime.workspace.ImageBaseJava;
 import cc.jumpkick.runtime.workspace.ImagePlans;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -308,9 +307,5 @@ final class Images {
         int slash = r.indexOf('/');
         if (slash < 0) return false;
         return RepositorySpec.loopbackAuthority(r.substring(0, slash));
-    }
-
-    static @Nullable Path pathOrNull(@Nullable String s) {
-        return s == null || s.isBlank() ? null : Path.of(s);
     }
 }

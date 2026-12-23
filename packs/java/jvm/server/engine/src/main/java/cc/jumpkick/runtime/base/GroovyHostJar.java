@@ -15,9 +15,6 @@ public final class GroovyHostJar {
     /** The build-logic runner's main class, also the compiler a tool script's plan forks. */
     public static final String HOST = "JkGroovyHost";
 
-    /** The tool-script launcher's main class. */
-    public static final String MAIN = "JkGroovyMain";
-
     public static final ResourceToolJar JAR =
             new ResourceToolJar("groovy-host", "jk-groovy-host.jar", List.of("JkGroovyHost.java", "JkGroovyMain.java"));
 

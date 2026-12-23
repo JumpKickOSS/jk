@@ -31,7 +31,7 @@ class WorkerLeasesPriceTest {
 
     @Test
     void a_priced_fork_leases_its_price_and_keeps_its_heap() throws Exception {
-        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> 8 * GIB, () -> 8, id -> false);
+        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> 8 * GIB, () -> 8);
         try (WorkerLeases.Grant grant = ledger.acquire(COMMAND, null, priced(320 * MIB))) {
             assertThat(grant.bytes()).isEqualTo(320 * MIB);
             assertThat(grant.xmxBytes()).isEqualTo(2 * GIB);
@@ -49,7 +49,7 @@ class WorkerLeasesPriceTest {
     @Test
     void forks_whose_heaps_could_grow_past_twice_the_budget_wait_though_their_prices_fit() throws Exception {
         long budget = 4 * GIB;
-        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> budget, () -> 8, id -> false);
+        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> budget, () -> 8);
         long ceiling = WorkerLeases.jvmLease(2 * GIB);
         int fit = (int) (OverbookSignals.ceiling(budget) / ceiling);
         List<WorkerLeases.Grant> held = new ArrayList<>();
@@ -86,8 +86,7 @@ class WorkerLeasesPriceTest {
     @Test
     void idle_residents_whose_heaps_fill_the_ceiling_exit_for_a_fork_whose_price_fits() throws Exception {
         long budget = 4 * GIB;
-        WorkerLeases.Ledger ledger =
-                new WorkerLeases.Ledger(() -> budget, () -> 8, id -> false).waitAtMost(Duration.ofSeconds(3));
+        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> budget, () -> 8).waitAtMost(Duration.ofSeconds(3));
         int fit = (int) (OverbookSignals.ceiling(budget) / WorkerLeases.jvmLease(2 * GIB));
         AtomicInteger asked = new AtomicInteger();
         List<WorkerLeases.Grant> residents = new ArrayList<>();
@@ -129,8 +128,7 @@ class WorkerLeasesPriceTest {
     @Test
     void a_fork_short_of_heap_room_gives_up_naming_it_not_only_the_free_budget() throws Exception {
         long budget = 4 * GIB;
-        WorkerLeases.Ledger ledger =
-                new WorkerLeases.Ledger(() -> budget, () -> 8, id -> false).waitAtMost(Duration.ofMillis(400));
+        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> budget, () -> 8).waitAtMost(Duration.ofMillis(400));
         long heap = WorkerLeases.jvmLease(2 * GIB);
         int fit = (int) (OverbookSignals.ceiling(budget) / heap);
         List<WorkerLeases.Grant> held = new ArrayList<>();

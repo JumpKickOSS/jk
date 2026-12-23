@@ -3,7 +3,6 @@ package cc.jumpkick.test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -39,15 +38,12 @@ class JUnitClassFilterTest {
     }
 
     @Test
-    void the_launcher_hands_every_test_running_jvm_the_method_arguments() {
-        JUnitLauncher launcher = new JUnitLauncher().withFork(classes(List.of("com.acme.FooTest#adds"), List.of()));
-        assertThat(launcher.pullWorkerArgs(1, Path.of("classes")))
+    void the_runner_gets_the_method_arguments() {
+        assertThat(classes(List.of("com.acme.FooTest#adds"), List.of()).runnerArgs(SuiteFilter.NONE, List.of()))
                 .contains(
                         "--filter=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$",
                         "--method=^(\\Qcom.acme.FooTest\\E(?:\\.[^.$]+)?)$#adds");
-        assertThat(new JUnitLauncher()
-                        .withFork(classes(List.of("FooTest"), List.of()))
-                        .pullWorkerArgs(1, Path.of("classes")))
+        assertThat(classes(List.of("FooTest"), List.of()).runnerArgs(SuiteFilter.NONE, List.of()))
                 .noneMatch(a -> a.startsWith("--method="));
     }
 
@@ -108,9 +104,8 @@ class JUnitClassFilterTest {
     }
 
     @Test
-    void the_launcher_hands_discovery_and_pull_workers_the_exclusion() {
-        JUnitLauncher launcher = new JUnitLauncher().withFork(classes(List.of(), List.of("*PerformanceTest")));
-        assertThat(launcher.pullWorkerArgs(1, Path.of("classes")))
+    void the_runner_gets_the_exclusion() {
+        assertThat(classes(List.of(), List.of("*PerformanceTest")).runnerArgs(SuiteFilter.NONE, List.of()))
                 .anyMatch(a -> a.startsWith("--filter=^(?!(?:(.*\\.)?.*\\QPerformanceTest\\E(\\$.*)?)$).*$"));
     }
 
@@ -189,8 +184,6 @@ class JUnitClassFilterTest {
         assertThat(kept.runnerArgs(SuiteFilter.NONE, List.of())).contains(ForkSpec.NESTED_CLASSES_ARG);
         assertThat(dropped.runnerArgs(SuiteFilter.NONE, List.of())).doesNotContain(ForkSpec.NESTED_CLASSES_ARG);
         assertThat(kept.token()).isNotEqualTo(dropped.token());
-        assertThat(new JUnitLauncher().withFork(kept).pullWorkerArgs(1, Path.of("classes")))
-                .contains(ForkSpec.NESTED_CLASSES_ARG);
     }
 
     /** A launch of the classes {@code patterns} name, less those {@code excluded} names. */

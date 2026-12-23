@@ -3,12 +3,9 @@ package cc.jumpkick.engine.plugin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.DiskGuard;
-import cc.jumpkick.config.JkCacheConfig;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.testing.Sleepers;
 import java.io.IOException;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -38,9 +35,6 @@ class StartupCachesTest {
 
     /** No recording is being written anywhere. */
     private static final StartupCaches.Recorders NO_RECORDER = (pid, cache, mtime) -> false;
-
-    /** Windows: no other process's arguments can be read. */
-    private static final StartupCaches.CommandLines NO_ARGUMENTS = List::of;
 
     private int keys;
 
@@ -158,56 +152,6 @@ class StartupCachesTest {
     }
 
     /**
-     * A trainer temp ({@code <cache>.tmp-<engine pid>}) goes once no recording can write it: a dead
-     * engine's after a few minutes' grace, this engine's own at once when it records that cache no
-     * more, any after a day; a live engine's recording and this engine's own stay. On the base each
-     * waited 24 hours (Windows kept a failed recording's 48 MiB temp after its engine stopped).
-     */
-    @Test
-    void a_trainer_temp_goes_once_no_recording_can_write_it(@TempDir Path state) throws IOException {
-        Path dir = Files.createDirectories(state.resolve("aot"));
-        long own = ProcessHandle.current().pid();
-        long deadPid = 7;
-        long livePid = 8;
-        String recording = "graph-" + RELEASE + "-aaaaaaaa-0000000000000005.aot";
-        StartupCaches.Recorders recorders =
-                (pid, cache, mtime) -> pid == livePid || (pid == own && cache.equals(recording));
-        Path deadEngine = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000001.aot.tmp-" + deadPid, 60);
-        Path deadConfig =
-                temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000001.aot.tmp-" + deadPid + ".config", 60);
-        Path deadJustNow = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000002.aot.tmp-" + deadPid, 1);
-        Path liveEngine = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000003.aot.tmp-" + livePid, 60);
-        Path ownFailed = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000004.aot.tmp-" + own, 0);
-        Path ownRecording = temp(dir, recording + ".tmp-" + own, 0);
-        Path dayOld = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000006.aot.tmp-" + livePid, 25 * 60);
-
-        StartupCaches.sweep(state, RELEASE, Set.of(), NOW, DELETE, recorders);
-
-        assertThat(deadEngine).as("its engine is gone").doesNotExist();
-        assertThat(deadConfig).as("with its recording's config").doesNotExist();
-        assertThat(deadJustNow).as("an orphaned trainer may still be finishing").exists();
-        assertThat(liveEngine).as("a live engine may still be recording it").exists();
-        assertThat(ownFailed).as("this engine records it no more").doesNotExist();
-        assertThat(ownRecording).as("this engine is recording it").exists();
-        assertThat(dayOld).as("no recording runs a day").doesNotExist();
-
-        Path again = temp(dir, "graph-" + RELEASE + "-aaaaaaaa-0000000000000001.aot.tmp-" + deadPid, 60);
-        StartupCaches.Report cleaned =
-                StartupCaches.reclaim(state, Set.of(), Long.MAX_VALUE, false, DELETE, recorders, NOW);
-        assertThat(again).as("storage clean and the emergency pass take it too").doesNotExist();
-        assertThat(liveEngine).exists();
-        assertThat(ownRecording).exists();
-        assertThat(cleaned.deleted()).isEqualTo(1);
-    }
-
-    /** {@code name} under {@code dir}, last written {@code minutesAgo}. */
-    private static Path temp(Path dir, String name, long minutesAgo) throws IOException {
-        Path p = Files.writeString(dir.resolve(name), "x");
-        Files.setLastModifiedTime(p, FileTime.fromMillis(NOW - minutesAgo * 60_000));
-        return p;
-    }
-
-    /**
      * Whether a pid may still be recording is read so that a reused pid keeps a temp, never takes a
      * live one: a live process counts only if it started before the temp was last written.
      */
@@ -228,107 +172,6 @@ class StartupCachesTest {
                 .isFalse();
     }
 
-    /** Under the disk guard: oldest unmapped first, the mapped one spared, and no more than the goal. */
-    @Test
-    void the_threshold_pass_deletes_unmapped_caches_oldest_first_and_spares_mapped_ones(@TempDir Path state)
-            throws IOException {
-        Path oldestMapped = worker(state, "kotlinc", RELEASE, "aaaaaaaa", 100, 100);
-        Path oldest = worker(state, "kotlinc", RELEASE, "aaaaaaaa", 90, 100);
-        Path oldEngine = worker(state, "scalac", RELEASE, "aaaaaaaa", 80, 10);
-        Path middle = worker(state, "formatter", RELEASE, "aaaaaaaa", 50, 100);
-        Path newest = worker(state, "graph", RELEASE, "bbbbbbbb", 1, 100);
-
-        StartupCaches.Report r = StartupCaches.reclaim(state, held(oldestMapped), 150, false, DELETE, NO_RECORDER, NOW);
-
-        assertThat(oldestMapped).exists();
-        assertThat(oldest).doesNotExist();
-        assertThat(oldEngine).doesNotExist();
-        assertThat(middle).as("100 + 10 bytes were short of 150").doesNotExist();
-        assertThat(newest).as("the goal was met").exists();
-        assertThat(r.deleted()).isEqualTo(3);
-        assertThat(r.freedBytes()).isEqualTo(210);
-
-        StartupCaches.reclaim(state, held(oldestMapped), Long.MAX_VALUE, false, DELETE, NO_RECORDER, NOW);
-        assertThat(left(state)).containsExactly(oldestMapped);
-    }
-
-    @Test
-    void the_goal_is_what_the_volume_lacks_to_be_off_the_critical_line() {
-        long gib = 1L << 30;
-        assertThat(StartupCaches.shortfall(null)).isZero();
-        assertThat(StartupCaches.shortfall(new JkCacheConfig.DiskSpace(228 * gib, 30 * gib)))
-                .isZero();
-        assertThat(StartupCaches.shortfall(new JkCacheConfig.DiskSpace(228 * gib, (long) (228 * gib * 0.099))))
-                .as("under 10% but over 10 GiB free: not critical")
-                .isZero();
-        var justUnder = new JkCacheConfig.DiskSpace(60 * gib, (long) (60 * gib * 0.099));
-        assertThat(DiskGuard.critical(justUnder)).isTrue();
-        assertThat(StartupCaches.shortfall(justUnder))
-                .isEqualTo((long) Math.ceil(60 * gib * 0.10) - justUnder.freeBytes());
-        var large = new JkCacheConfig.DiskSpace(1000 * gib, 9 * gib);
-        assertThat(StartupCaches.shortfall(large))
-                .as("a large disk: the 10 GiB cap decides")
-                .isEqualTo(gib);
-        assertThat(StartupCaches.shortfall(new JkCacheConfig.DiskSpace(10 * gib, gib)))
-                .as("a small disk: the 2 GiB floor decides")
-                .isEqualTo(gib);
-    }
-
-    /** A delete the platform refuses (Windows, another process maps it) is counted and passed over. */
-    @Test
-    void a_file_that_cannot_be_deleted_is_skipped_without_failing_anything(@TempDir Path state) throws IOException {
-        Path stuck = worker(state, "graph", "0.53.0", "aaaaaaaa", 0, 10);
-        Path other = worker(state, "formatter", "0.53.0", "aaaaaaaa", 0, 10);
-        StartupCaches.Deleter refusing = p -> {
-            if (p.equals(stuck)) throw new AccessDeniedException(p.toString());
-            Files.deleteIfExists(p);
-        };
-
-        StartupCaches.Report swept = StartupCaches.sweep(state, RELEASE, Set.of(), NOW, refusing, NO_RECORDER);
-        assertThat(swept.skipped()).isEqualTo(1);
-        assertThat(swept.deleted()).isEqualTo(1);
-        assertThat(stuck).exists();
-        assertThat(other).doesNotExist();
-
-        StartupCaches.Report reclaimed =
-                StartupCaches.reclaim(state, Set.of(), Long.MAX_VALUE, false, refusing, NO_RECORDER, NOW);
-        assertThat(reclaimed.skipped()).isEqualTo(1);
-        assertThat(reclaimed.freedBytes()).isZero();
-    }
-
-    @Test
-    void a_dry_run_counts_and_deletes_nothing(@TempDir Path state) throws IOException {
-        Path a = worker(state, "graph", RELEASE, "aaaaaaaa", 5, 40);
-        Path b = worker(state, "scalac", RELEASE, "aaaaaaaa", 5, 10);
-
-        StartupCaches.Report r = StartupCaches.reclaim(state, Set.of(), Long.MAX_VALUE, true, DELETE, NO_RECORDER, NOW);
-
-        assertThat(r.deleted()).isEqualTo(2);
-        assertThat(r.freedBytes()).isEqualTo(50);
-        assertThat(a).exists();
-        assertThat(b).exists();
-        assertThat(StartupCaches.usage(state)).containsExactly(2L, 50L);
-    }
-
-    /** {@code jk storage clean}: every startup cache of this home the engine does not use, any version or age. */
-    @Test
-    void storage_clean_takes_every_cache_this_engine_does_not_use(@TempDir Path state) throws IOException {
-        Path fresh = worker(state, "graph", RELEASE, "aaaaaaaa", 0, 10);
-        Path engineCache = worker(state, "scalac", SNAPSHOT, "aaaaaaaa", 0, 10);
-        Path notACache = Files.writeString(state.resolve("aot").resolve("aot.toml"), "x");
-        System.setProperty("jk.env.JK_STATE_DIR", state.toString());
-        StartupCaches.Report r;
-        try {
-            r = StartupCaches.clear(false);
-        } finally {
-            System.clearProperty("jk.env.JK_STATE_DIR");
-        }
-        assertThat(r.deleted()).isEqualTo(2);
-        assertThat(fresh).doesNotExist();
-        assertThat(engineCache).doesNotExist();
-        assertThat(notACache).exists();
-    }
-
     /** In use is read off command lines: the flag a worker maps its cache with, nothing else. */
     @Test
     void a_command_line_names_the_caches_it_maps(@TempDir Path state) {
@@ -338,52 +181,6 @@ class StartupCachesTest {
         assertThat(StartupCaches.mappedBy(List.of("java", "-XX:AOTCacheOutput=" + cache, "-Dx=-XX:AOTCache=y")))
                 .as("a recording's output and a mention inside another flag map nothing")
                 .isEmpty();
-    }
-
-    /**
-     * A cache a worker this engine started maps is in use from the engine's own lease ledger, on a
-     * platform that shows no process's arguments (Windows, simulated): the 12 h sweep and {@code jk
-     * storage clean} spare it while the worker lives, and starting the worker touched it. On the base
-     * the in-use set was read off process arguments alone, so on Windows it was empty and {@code jk
-     * storage clean} deleted the cache a compiler worker mapped.
-     */
-    @Test
-    void a_cache_a_worker_of_this_engine_maps_is_in_use_where_no_process_shows_its_arguments(@TempDir Path dir)
-            throws Exception {
-        Path state = dir.resolve("state");
-        Path cache = Files.write(
-                Files.createDirectories(state.resolve("aot"))
-                        .resolve("java-compiler-" + SNAPSHOT + "-aaaaaaaa-00000000000000aa.aot"),
-                new byte[10]);
-        long now = System.currentTimeMillis();
-        FileTime longAgo = FileTime.fromMillis(now - 30 * HOUR);
-        Files.setLastModifiedTime(cache, longAgo);
-        Path normal = cache.toAbsolutePath().normalize();
-        System.setProperty("jk.env.JK_STATE_DIR", state.toString());
-        try {
-            Process worker = JobWorkers.start(javaSleeper(dir, cache));
-            try {
-                assertThat(Files.getLastModifiedTime(cache))
-                        .as("starting a worker with the cache touched it")
-                        .isGreaterThan(longAgo);
-                // As if a warm worker had mapped it 30 h ago and lived since.
-                Files.setLastModifiedTime(cache, longAgo);
-                Set<Path> inUse = StartupCaches.inUse(WorkerLeases.engine(), NO_ARGUMENTS);
-                assertThat(inUse).contains(normal);
-                assertThat(StartupCaches.sweep(state, SNAPSHOT, inUse, now, DELETE, NO_RECORDER)
-                                .deleted())
-                        .isZero();
-                assertThat(StartupCaches.clear(false, NO_ARGUMENTS).deleted()).isZero();
-                assertThat(cache).exists();
-            } finally {
-                worker.destroyForcibly().waitFor();
-            }
-            assertThat(StartupCaches.inUse(WorkerLeases.engine(), NO_ARGUMENTS)).doesNotContain(normal);
-            assertThat(StartupCaches.clear(false, NO_ARGUMENTS).deleted()).isEqualTo(1);
-            assertThat(cache).doesNotExist();
-        } finally {
-            System.clearProperty("jk.env.JK_STATE_DIR");
-        }
     }
 
     /** A JVM that maps {@code cache} and sleeps a minute: a worker as the engine starts one. */

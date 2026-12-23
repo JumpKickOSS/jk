@@ -9,8 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What one plugin declared over the describe protocol: its tasks, its packager when it registers
- * one, and its commands. {@link #decode} is the reader of a describe reply and of the file
- * {@link PluginBuild#declarations} caches it under.
+ * one, and its commands. {@link #decode} is the reader of a describe reply.
  */
 public record PluginDeclarations(
         List<TaskDecl> steps, @Nullable PackagerDecl packager, List<CommandDecl> commands) {

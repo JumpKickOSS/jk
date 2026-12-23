@@ -1,30 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.cache.Cas;
-import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.config.SearchCeiling;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.engine.plugin.WorkerEnv;
-import cc.jumpkick.host.Hashing;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.runtime.base.TestEnv;
-import cc.jumpkick.task.ActionCache;
-import cc.jumpkick.task.ClasspathFingerprint;
 import cc.jumpkick.util.KeychainSandbox;
 import cc.jumpkick.util.TestHomes;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -250,26 +242,6 @@ class TestEnvTest {
     }
 
     @Test
-    void machine_env_reaches_the_test_jvm_without_being_declared(@TempDir Path tmp) throws Exception {
-        // ClientEnvForward ships PATH on the request; TestEnv must seed it into the child or a
-        // suite that execs `node` searches the daemon's PATH — often without nvm — and fails.
-        String callerPath = "/caller/nvm/bin:/usr/bin";
-        JkBuild project = project(tmp, "");
-        SessionContext.where(Session.defaults().withVariant(null, Map.of("PATH", callerPath)), () -> {
-            var env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
-                    .extras();
-            assertThat(env.get("PATH")).isEqualTo(callerPath);
-            // Still not keyed, even while the session carrying PATH is bound — the stamp
-            // must be computed inside the scope or this guard proves nothing: machine env
-            // is the shape of the world, not a build input.
-            assertThat(TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                            .extras())
-                    .noneMatch(s -> s.contains("PATH="));
-            return null;
-        });
-    }
-
-    @Test
     void a_declared_path_overrides_the_machine_seed(@TempDir Path tmp) throws Exception {
         // Declared [test] env still wins — the machine seed is a default, like the sandbox.
         JkBuild project = project(tmp, "[test]\nenv = [{ PATH = \"/only/what/i/named\" }]\n");
@@ -368,167 +340,11 @@ class TestEnvTest {
     }
 
     @Test
-    void declared_test_env_takes_part_in_the_test_stamp_key(@TempDir Path tmp) throws Exception {
-        // A changed [test] env changes what the suite sees, so it must retest rather than be skipped.
-        JkBuild before = project(tmp, "[test]\nenv = [{ MODE = \"a\" }]\n");
-        JkBuild after = project(tmp, "[test]\nenv = [{ MODE = \"b\" }]\n");
-
-        assertThat(TestStampInputs.of(TestStampInputs.Facts.of(tmp, before), ClasspathFingerprint.ON_DISK)
-                        .extras())
-                .isNotEqualTo(TestStampInputs.of(TestStampInputs.Facts.of(tmp, after), ClasspathFingerprint.ON_DISK)
-                        .extras());
-        assertThat(TestStampInputs.of(TestStampInputs.Facts.of(tmp, before), ClasspathFingerprint.ON_DISK)
-                        .extras())
-                .contains("test-env:MODE=" + Hashing.sha256Hex("a"))
-                .noneMatch(s -> s.endsWith("=a"));
-    }
-
-    @Test
-    void real_env_references_are_hashed_too_never_literal(@TempDir Path tmp) throws Exception {
-        // a non-secret env reference (${HOME}, a CI id) still keys the stamp by VALUE
-        // a changed environment retests — but the literal (an absolute path) must not land in a
-        // potentially shared key.
-        JkBuild project = project(tmp, "[test]\nenv = [{ HOME_DIR = \"${HOME}\" }]\n");
-        String home = System.getenv("HOME");
-        org.junit.jupiter.api.Assumptions.assumeTrue(home != null && !home.isBlank());
-
-        List<String> extras = TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                .extras();
-
-        assertThat(extras).noneMatch(s -> s.contains(home));
-        assertThat(extras).anyMatch(s -> s.startsWith("test-env:HOME_DIR="));
-    }
-
-    @Test
-    void env_sourced_secret_is_hashed_into_the_test_stamp_not_written_verbatim(@TempDir Path tmp) throws Exception {
-        // a.env value that participates in the stamp key must be hashed, never literal.
-        String secret = "jk-1274-unique-secret-token-xyz";
-        Files.writeString(tmp.resolve(".env"), "TOKEN=" + secret + "\n");
-        JkBuild project = project(tmp, "[test]\nenv = [{ API_KEY = \"${TOKEN}\" }]\n");
-
-        List<String> extras = TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                .extras();
-        assertThat(extras).noneMatch(s -> s.contains(secret));
-        assertThat(extras).anyMatch(s -> s.startsWith("test-env:API_KEY="));
-
-        // A different secret must retest (different digest).
-        Files.writeString(tmp.resolve(".env"), "TOKEN=other-secret-value\n");
-        List<String> after = TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                .extras();
-        assertThat(after).isNotEqualTo(extras);
-        assertThat(after).noneMatch(s -> s.contains("other-secret-value"));
-    }
-
-    /**
-     * The launch path and the cache-key path must agree here: if launch throws, the key path must
-     * not swallow the same exception and key on the raw {@code ${VAR}} text. One manifest, one answer.
-     */
-    @Test
-    void an_unset_reference_fails_the_key_path_exactly_as_it_fails_at_launch(@TempDir Path tmp) throws Exception {
-        JkBuild project = project(tmp, "[test]\nenv = [{ API_KEY = \"${" + UNSET + "}\" }]\n");
-        BuildLayout layout = BuildLayout.of(tmp, project);
-
-        assertThatThrownBy(() -> TestEnv.forModuleUnseeded(project, tmp, layout))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].env.API_KEY")
-                .hasMessageContaining(UNSET);
-        assertThatThrownBy(
-                        () -> TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                                .extras())
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].env.API_KEY")
-                .hasMessageContaining(UNSET);
-    }
-
-    /**
-     * The reproducibility fence: a build's outcome must not be a function of cache state. The
-     * manifest is identical in both halves; only the action cache differs.
-     */
-    @Test
-    void a_bad_reference_fails_the_plan_cold_and_with_a_green_marker_present(@TempDir Path tmp) throws Exception {
-        JkBuild project = project(tmp, "[test]\nenv = [{ API_KEY = \"${" + UNSET + "}\" }]\n");
-        Path lock = tmp.resolve("jk-lock.toml");
-        Path classes = Files.createDirectories(tmp.resolve("target/classes"));
-        ActionCache cache = new ActionCache(new Cas(tmp.resolve("cas")), tmp.resolve("actions"));
-
-        // Cold: nothing cached for this module.
-        assertThatThrownBy(
-                        () -> TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                                .forecastKey(false, classes, null))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].env.API_KEY");
-
-        // Give the variable a value, take the key the build would use and store the green marker
-        // under it — "this module's tests are cached" is now true on disk.
-        Files.writeString(tmp.resolve(".env"), UNSET + "=a-value-long-enough-to-count\n");
-        String key =
-                requireNonNull(TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                        .forecastKey(false, classes, null));
-        cache.storeWithOutputs("run-tests", key, Map.of(), Map.of("tests.total", "1"));
-        assertThat(cache.lookup(key)).isPresent();
-
-        // Take the value away again. Same manifest, same marker: the plan must fail as it did cold,
-        // not key on the raw ${VAR} text and let the forecast report a skip.
-        Files.delete(tmp.resolve(".env"));
-        assertThatThrownBy(
-                        () -> TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                                .forecastKey(false, classes, null))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].env.API_KEY");
-    }
-
-    @Test
     void by_default_a_test_jvm_inherits_nothing_beyond_the_allow_list(@TempDir Path tmp) throws Exception {
         JkBuild project = project(tmp, "");
         assertThat(TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project))
                         .inherit())
                 .isFalse();
-    }
-
-    @Test
-    void env_vars_reach_the_test_jvm_beneath_test_env_and_the_policy_rides_along(@TempDir Path tmp) throws Exception {
-        JkBuild project = project(tmp, """
-                [env]
-                inherit = true
-                vars = [{ TZ = "UTC", LANG = "C" }]
-
-                [test]
-                env = [{ TZ = "PST8PDT" }]
-                """);
-        WorkerEnv env = TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project));
-
-        assertThat(env.inherit()).isTrue();
-        assertThat(env.extras()).containsEntry("TZ", "PST8PDT").containsEntry("LANG", "C");
-        // Both tables key the run: a changed [env] var must retest as a changed [test] env does.
-        assertThat(TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                        .extras())
-                .contains("test-env:TZ=" + Hashing.sha256Hex("PST8PDT"), "test-env:LANG=" + Hashing.sha256Hex("C"));
-    }
-
-    @Test
-    void declared_names_reach_the_test_jvm_from_the_request_and_key_the_suite_by_value(@TempDir Path tmp)
-            throws Exception {
-        JkBuild project = project(tmp, """
-                [env]
-                require = ["JK_DECLARED_PROBE"]
-                optional = ["%s"]
-                """.formatted(UNSET));
-        Map<String, String> shell = Map.of("PATH", "/bin", "JK_DECLARED_PROBE", "one");
-        WorkerEnv env =
-                RequestShell.where(shell, () -> TestEnv.forModuleUnseeded(project, tmp, BuildLayout.of(tmp, project)));
-
-        assertThat(env.extras()).containsEntry("JK_DECLARED_PROBE", "one").doesNotContainKey(UNSET);
-        List<String> one = RequestShell.where(
-                shell, () -> TestStampInputs.of(TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                        .extras());
-        List<String> two =
-                RequestShell.where(Map.of("PATH", "/bin", "JK_DECLARED_PROBE", "two"), () -> TestStampInputs.of(
-                                TestStampInputs.Facts.of(tmp, project), ClasspathFingerprint.ON_DISK)
-                        .extras());
-        assertThat(one)
-                .anyMatch(s -> s.startsWith("test-env:JK_DECLARED_PROBE="))
-                .noneMatch(s -> s.contains("=one"));
-        assertThat(one).isNotEqualTo(two);
     }
 
     private static JkBuild project(Path dir, String extra) throws Exception {

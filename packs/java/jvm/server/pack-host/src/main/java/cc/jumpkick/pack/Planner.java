@@ -761,16 +761,7 @@ final class Planner {
     /** A JDK: its toolchain id and its home on this machine. */
     record Jdk(String toolchain, String home) {}
 
-    /**
-     * How jk's launcher forks {@code b}'s default suite: {@code TestLaunch.forkSpec} for the
-     * default selection (assertions, failure snapshots, the idle timeout,
-     * serial tags, excluded classes, the fast tier's walls).
-     */
-    static ForkSpec forkSpec(JkBuild b) {
-        return forkSpec(b, TestSelection.DEFAULT, Set.of(DEFAULT_SUITE));
-    }
-
-    /** jk's {@code TestLaunch.forkSpec}: how a launch of {@code suites} under {@code selection} forks. */
+    /** How a launch of {@code suites} under {@code selection} forks. */
     static ForkSpec forkSpec(JkBuild b, TestSelection selection, Set<String> suites) {
         BuildBlock build = b.build();
         return new ForkSpec(
@@ -785,9 +776,6 @@ final class Planner {
                 SuiteChoice.fastTier(suites, selection, b),
                 build.testScan().nestedClasses());
     }
-
-    /** jk's default suite, the one {@code jk test} runs. */
-    static final String DEFAULT_SUITE = "test";
 
     /** A JDK's feature version, from its {@code release} file; 0 when unknown. */
     static int feature(Path home) {

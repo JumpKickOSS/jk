@@ -168,7 +168,7 @@ class WorkerLeasesRssTest {
         long budget = 4 * GIB;
         OverbookSignals.Source healthy = () -> new OverbookSignals.Reading(true, 64 * GIB, 0, 0);
         WorkerLeases.Ledger ledger =
-                new WorkerLeases.Ledger(() -> budget, () -> 8, id -> false, healthy, pid -> rss.getOrDefault(pid, -1L));
+                new WorkerLeases.Ledger(() -> budget, () -> 8, healthy, pid -> rss.getOrDefault(pid, -1L));
         try (WorkerLeases.Grant held = ledger.acquireBytes(GIB, true, null)) {
             held.watch(101, "test JVM", null);
             try (WorkerLeases.Grant over = ledger.acquireBytes(budget, true, null)) {
@@ -246,7 +246,7 @@ class WorkerLeasesRssTest {
 
     private static WorkerLeases.Ledger ledger(long capacity, Map<Long, Long> rss) {
         return new WorkerLeases.Ledger(
-                () -> capacity, () -> 8, id -> false, OverbookSignals.off(), pid -> rss.getOrDefault(pid, -1L));
+                () -> capacity, () -> 8, OverbookSignals.off(), pid -> rss.getOrDefault(pid, -1L));
     }
 
     private static void awaitQueued(WorkerLeases.Ledger ledger, int n) throws InterruptedException {

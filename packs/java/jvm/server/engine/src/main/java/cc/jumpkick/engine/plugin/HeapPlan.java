@@ -32,17 +32,6 @@ public final class HeapPlan {
             @Nullable String warning) {}
 
     /**
-     * Desired peak worker JVMs before the memory veto: {@code modules × workers} with parallel tests,
-     * else {@code max(modules, workers)}; clamped to {@code cap}.
-     */
-    public static int requestedJvms(int modules, int workers, boolean parallelTests, int cap) {
-        int m = Math.max(1, modules);
-        int w = Math.max(1, workers);
-        int peak = parallelTests ? m * w : Math.max(m, w);
-        return Math.max(1, Math.min(peak, Math.max(1, cap)));
-    }
-
-    /**
      * Compute the budget for {@code availableBytes} of free memory and {@code requestedJvms} desired
      * forks.
      */

@@ -23,8 +23,4 @@ public record SigningOptions(
     public static SigningOptions of(@Nullable GpgSigner gpg, @Nullable SigstoreSigner sigstore) {
         return new SigningOptions(gpg, sigstore);
     }
-
-    public boolean isNoop() {
-        return gpg == null && sigstore == null;
-    }
 }

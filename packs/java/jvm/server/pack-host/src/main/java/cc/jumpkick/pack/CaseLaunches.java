@@ -129,7 +129,7 @@ final class CaseLaunches {
 
     private static Jvms jvms(MemberActions a, TestPick.Launch launch, TestInputs.Plan reads) {
         JkBuild b = a.b;
-        // How jk's launcher forks the launch (TestLaunch.forkSpec: -ea, the fast tier's walls, a
+        // How jk's launcher forks the launch (-ea, the fast tier's walls, a
         // home per JVM for a suite that runs engines), and over how many JVMs.
         ForkSpec fork = launch.fork();
         List<String> jvmArgs = new ArrayList<>(fork.leading());
@@ -167,7 +167,7 @@ final class CaseLaunches {
                     jvms, jvmArgs, sources, Runtime.getRuntime().availableProcessors(), firstHeap);
         }
         Map<String, Object> fixedEnv = new LinkedHashMap<>(reads.fixedEnv());
-        // A suite's env over the module's, the profile's over both (jk's TestLaunch and Profile).
+        // A suite's env over the module's, the profile's over both.
         fixedEnv.putAll(launch.settings().env());
         if (a.profile != null) fixedEnv.putAll(a.profile.env());
         fork.env().forEach(fixedEnv::putIfAbsent);

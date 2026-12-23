@@ -7,8 +7,8 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * A worker's measured resident set against its lease: when it is far over, the cap its own cgroup
- * gets, and the words that name it. {@link WorkerLeases.Ledger#sample} charges the reading.
+ * A worker's measured resident set against its lease: when it is far over, the most one
+ * worker may hold, and the words that name it. {@link WorkerLeases.Ledger#sample} charges the reading.
  */
 public final class WorkerRss {
 
@@ -25,7 +25,7 @@ public final class WorkerRss {
     /** A worker is {@linkplain #farOverLease far over its lease} only past at least this much. */
     static final long OVER_LEASE_FLOOR_BYTES = 1L << 30;
 
-    /** The granularity a cgroup stores {@code memory.max} at. */
+    /** {@link #workerCapBytes} is a whole number of pages. */
     private static final long PAGE_BYTES = 4096;
 
     /** System property the test launcher passes its runner class in. */
@@ -65,9 +65,9 @@ public final class WorkerRss {
     }
 
     /**
-     * {@code memory.max} for one worker's own cgroup: three quarters of {@code budgetBytes}, so a
+     * The most one worker may hold: three quarters of {@code budgetBytes}, so a
      * runaway worker leaves the rest of the build and the host a quarter, never below the worker's
-     * lease and never above the budget, rounded down to a 4 KiB page as the kernel stores it. {@code
+     * lease and never above the budget, rounded down to a 4 KiB page. {@code
      * -1} when the budget is unknown.
      */
     public static long workerCapBytes(long leaseBytes, long budgetBytes) {

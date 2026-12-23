@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * JVMs get unless the module sets the name itself. The heap, the temp and work directories, the
  * ports, the worker count and the paths of the jars are each host's and stay out.
  *
- * <p>A run-tests stamp keys this value ({@link #token}), and {@link JUnitLauncher} launches from it,
+ * <p>A run-tests stamp keys this value ({@link #token}), and the launch is made from it,
  * so a change to what it spells moves the key of exactly the suites whose launch spells it, and a
  * change to the code that forks the JVMs moves none.
  *
@@ -130,11 +130,9 @@ public record ForkSpec(
     }
 
     /**
-     * The runner's selection arguments for one launch, as {@link JUnitLauncher} spells them for a
-     * one-shot or pull launch with no settled classes: the class filter (the {@code --class}
+     * The runner's selection arguments for one launch with no settled classes: the class filter (the {@code --class}
      * patterns, within {@code suites} and less the excluded classes), the method arguments, the
-     * tag arguments with {@code extraExcludes}, and the suites' membership rules. For a caller that
-     * launches the runner itself (the Java pack's test worker).
+     * tag arguments with {@code extraExcludes}, and the suites' membership rules.
      *
      * @param suites the launch's suites ({@link SuiteFilter#NONE} for a module's default suite alone)
      */

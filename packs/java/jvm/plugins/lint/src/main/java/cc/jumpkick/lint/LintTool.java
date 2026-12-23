@@ -28,11 +28,6 @@ public enum LintTool {
         return name().toLowerCase(Locale.ROOT);
     }
 
-    /** The step's name on the plan: {@code lint-<tool>}, the name the manifest's {@code for-step} uses. */
-    public String stepName() {
-        return stepName(null);
-    }
-
     /** The step of one {@code [java.lint.<run>]} Checkstyle run: {@code lint-checkstyle-<run>}; the table's own for null. */
     public String stepName(@Nullable String run) {
         return "lint-" + id() + (run == null ? "" : "-" + run);
@@ -46,11 +41,6 @@ public enum LintTool {
     /** The report file the tool writes under the step's output dir. */
     public String report() {
         return report;
-    }
-
-    /** The step's output dir under its scratch: {@code lint/<tool>}. */
-    public String out() {
-        return out(null);
     }
 
     /** The output dir of one {@code [java.lint.<run>]} run: {@code lint/checkstyle-<run>}; the table's own for null. */

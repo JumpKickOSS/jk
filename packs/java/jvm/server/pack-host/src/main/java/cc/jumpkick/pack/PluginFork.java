@@ -45,7 +45,7 @@ import java.util.jar.JarFile;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One fork of a jk plugin worker on a spec file, as jk's engine forks it ({@code PluginLaunch}):
+ * One fork of a jk plugin worker on a spec file, as jk's engine forks it:
  * {@code java -cp <the plugin's jars> <its Main-Class> <spec>}, the plugin named by its protocol
  * prefix. Its protocol lines (the prefix, then a JSON object) are its replies; every other line is
  * the plugin's own output, kept as a tail for a failure's message. And the {@code plugin-step}

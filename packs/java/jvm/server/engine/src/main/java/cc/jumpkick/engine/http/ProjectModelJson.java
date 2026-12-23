@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.engine.http;
 
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.ide.IdeModel;
 import cc.jumpkick.ide.JdtProjects;
-import cc.jumpkick.runtime.IdeModels;
 import cc.jumpkick.wire.protocol.IdeWireModel;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -14,19 +12,12 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The body of {@code GET /api/project/model}: the engine's IDE model (the one {@link IdeModels}
- * serves {@code jk ide}, the IntelliJ plugin and {@code jk bsp}) as one JDT project per module
- * ({@link JdtProjects}). Paths are absolute; entries keep JDT's raw-classpath order. Field
- * reference: {@code docs/contributors/http.md}.
+ * The IDE model as Eclipse's JDT reads it: one JDT project per module
+ * ({@link JdtProjects}). Paths are absolute; entries keep JDT's raw-classpath order.
  */
 public final class ProjectModelJson {
 
     private ProjectModelJson() {}
-
-    /** The rendered model of {@code dir}, or a map holding only {@code error}. */
-    static Map<String, Object> forDir(Path dir) {
-        return of(IdeModels.hosted(dir, JkDirs.cache(), null, true));
-    }
 
     /** {@code wire} rendered, or a map holding only its {@code error}. */
     public static Map<String, Object> of(IdeWireModel wire) {

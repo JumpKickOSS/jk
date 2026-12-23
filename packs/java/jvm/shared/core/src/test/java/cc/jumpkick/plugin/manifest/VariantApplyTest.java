@@ -6,14 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.Session;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.Variants;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -186,35 +184,6 @@ class VariantApplyTest {
     }
 
     @Test
-    void a_guard_run_takes_the_first_value_of_an_unselected_dimension(@TempDir Path dir) throws Exception {
-        JkBuild build = parse(dir, """
-                [java.variants.tier.paid.android]
-                application-id-suffix = ".paid"
-                [java.variants.tier.free.android]
-                application-id-suffix = ".free"
-                """);
-        Variants.Selection none = Variants.Selection.parse("");
-        assertThat(VariantApply.selectionError(build, none)).contains("--variant tier=<value>");
-        Variants.Selection guard = VariantApply.selection("", Session.defaults().withLanesOnly(true));
-        assertThat(VariantApply.selectionError(build, guard)).isNull();
-        assertThat(VariantApply.apply(build, dir, guard, Map.of())
-                        .pluginConfig("android")
-                        .orElseThrow()
-                        .string("variant.tier"))
-                .as("declaration order, not alphabetical")
-                .isEqualTo("paid");
-        Variants.Selection chosen =
-                VariantApply.selection("tier=free", Session.defaults().withLanesOnly(true));
-        assertThat(VariantApply.apply(build, dir, chosen, Map.of())
-                        .pluginConfig("android")
-                        .orElseThrow()
-                        .string("variant.tier"))
-                .isEqualTo("free");
-        assertThat(VariantApply.selectionError(build, Variants.Selection.parse("tier=gold")))
-                .contains("no value `gold`");
-    }
-
-    @Test
     void dimension_default_makes_selection_optional(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
                 [java.variants.tier]
@@ -285,62 +254,6 @@ class VariantApplyTest {
         PluginConfig config = effective.pluginConfig("android").orElseThrow();
         assertThat(config.values()).doesNotContainKey("variant.contentType");
         assertThat(config.string("build-type")).isEqualTo("debug");
-    }
-
-    @Test
-    void unknown_build_type_unknown_value_and_unset_env_fail_loudly(@TempDir Path dir) throws Exception {
-        JkBuild build = parse(dir, """
-                [java.variants.build-type.release.android]
-                signing = "release"
-
-                [java.variants.tier.free.android]
-                application-id-suffix = ".free"
-
-                [java.android.signing.release]
-                store-file = "env:DEFINITELY_NOT_SET_ANYWHERE"
-                key-alias  = "upload"
-                """);
-        assertThatThrownBy(
-                        () -> VariantApply.apply(build, dir, Variants.Selection.parse("staging|tier=free"), Map.of()))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("staging");
-        assertThatThrownBy(() -> VariantApply.apply(build, dir, Variants.Selection.parse("tier=premium"), Map.of()))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("premium");
-        assertThatThrownBy(
-                        () -> VariantApply.apply(build, dir, Variants.Selection.parse("release|tier=free"), Map.of()))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("DEFINITELY_NOT_SET_ANYWHERE");
-        assertThat(VariantApply.envRefs(build)).contains("DEFINITELY_NOT_SET_ANYWHERE");
-    }
-
-    @Test
-    void env_refs_name_what_env_declares_and_an_inheriting_module_asks_for_the_whole_shell() {
-        JkBuild declares = JkBuildParser.parse("""
-                name = "a"
-                version = "1.0.0"
-
-                [java]
-                group = "ex"
-
-                [env]
-                require = ["MY_TOKEN_VALUE"]
-                optional = ["FEATURE_X"]
-                vars = [{ URL = "https://api.example/v1" }]
-                """);
-        JkBuild inherits = JkBuildParser.parse("""
-                name = "b"
-                version = "1.0.0"
-
-                [java]
-                group = "ex"
-
-                [env]
-                inherit = true
-                """);
-
-        assertThat(VariantApply.envRefs(declares)).containsExactlyInAnyOrder("MY_TOKEN_VALUE", "FEATURE_X");
-        assertThat(VariantApply.envRefs(List.of(declares, inherits))).contains(VariantApply.WHOLE_SHELL);
     }
 
     @Test

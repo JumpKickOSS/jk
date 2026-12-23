@@ -9,13 +9,11 @@ import cc.jumpkick.config.AvailableCpus;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.PluginTuning;
-import cc.jumpkick.config.PluginTunings;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.HostProcessors;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PreferIpv4;
 import cc.jumpkick.host.Processes;
-import cc.jumpkick.jdk.JdkFingerprint;
 import com.sun.management.OperatingSystemMXBean;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -289,33 +287,6 @@ class JvmOptionsTest {
     }
 
     @Test
-    void launcher_flags_prefix_every_batch_flag_with_dash_j() {
-        assertThat(JvmOptions.launcherFlags(1))
-                .allMatch(f -> f.startsWith("-J-"))
-                .hasSameSizeAs(JvmOptions.batchFlags(1))
-                .contains("-J-XX:+UseParallelGC");
-        // JEP 498 allow is host-feature gated; pin ≥ 23 so this assertion is stable on any runner.
-        assertThat(JvmOptions.launcherFlags(1, 25)).contains("-J" + JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-    }
-
-    @Test
-    void host_feature_reads_release_file(@TempDir Path tmp) throws Exception {
-        Path home = tmp.resolve("jdk-17");
-        Files.createDirectories(home);
-        Files.writeString(home.resolve("release"), "JAVA_VERSION=\"17.0.13\"\n");
-        assertThat(JvmOptions.hostFeature(home)).isEqualTo(17);
-
-        Path j25 = tmp.resolve("jdk-25");
-        Files.createDirectories(j25);
-        Files.writeString(j25.resolve("release"), "JAVA_VERSION=\"25.0.1\"\n");
-        assertThat(JvmOptions.hostFeature(j25)).isEqualTo(25);
-        // A JDK is named by its home here: the feature major comes from that home's release file
-        // and the launcher from JdkFingerprint. No caller recovers a home from an executable.
-        assertThat(JvmOptions.javaCommand(j25, 1, List.of("-version")).getFirst())
-                .isEqualTo(JdkFingerprint.java(j25).toString());
-    }
-
-    @Test
     void batch_flags_default_to_parallel_gc_but_worker_flags_do_not() {
         // jk-owned batch forks (compilers, plugin tools) pin the throughput collector; test
         // workers ride the JVM's own default so user code sees the GC every other runner gives it.
@@ -336,31 +307,11 @@ class JvmOptionsTest {
     }
 
     @Test
-    void jep498_allow_is_gated_by_host_feature() {
-        assertThat(JvmOptions.batchFlags(1, 17)).doesNotContain(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.batchFlags(1, 21)).doesNotContain(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.batchFlags(1, 22)).doesNotContain(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.batchFlags(1, 23)).contains(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.batchFlags(1, 25)).contains(JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.launcherFlags(1, 17)).doesNotContain("-J" + JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-        assertThat(JvmOptions.launcherFlags(1, 25)).contains("-J" + JvmOptions.JEP498_UNSAFE_MEMORY_ACCESS_ALLOW);
-    }
-
-    @Test
     void gc_parallel_and_serial_are_recognized_names() {
         assertThat(JvmOptions.flags(new PluginTuning(null, "parallel", false, List.of()), 1))
                 .contains("-XX:+UseParallelGC");
         assertThat(JvmOptions.flags(new PluginTuning(null, "serial", false, List.of()), 1))
                 .contains("-XX:+UseSerialGC");
-    }
-
-    @Test
-    void explicit_gc_pin_overrides_the_batch_default() {
-        HeapPlan.Plan plan = new HeapPlan.Plan(1, 64L << 20, 256L << 20, 256L << 20, null);
-        PluginTuning g1 = new PluginTuning(null, "g1", false, List.of());
-        assertThat(JvmOptions.absoluteFlags(plan, g1, JvmOptions.BATCH_DEFAULT_GC))
-                .contains("-XX:+UseG1GC")
-                .doesNotContain("-XX:+UseParallelGC");
     }
 
     @Test
@@ -376,51 +327,6 @@ class JvmOptionsTest {
         } finally {
             SessionContext.reset(); // don't leak into other tests
         }
-    }
-
-    @Test
-    void absolute_flags_emit_xms_softmax_xmx_and_no_collector_by_default() {
-        HeapPlan.Plan plan = new HeapPlan.Plan(4, 64L << 20, 512L << 20, 800L << 20, null);
-        List<String> expected = new ArrayList<>(List.of("-Xms64m", "-Xmx800m", "-XX:SoftMaxHeapSize=512m"));
-        expected.addAll(hardening(4, false)); // plan.parallelism() == 4; no collector, so no CPU share
-        assertThat(JvmOptions.absoluteFlags(plan, PluginTuning.NONE)).containsExactlyElementsOf(expected);
-    }
-
-    @Test
-    void absolute_flags_pin_zgc_with_uncommit_when_asked() {
-        HeapPlan.Plan plan = new HeapPlan.Plan(4, 64L << 20, 512L << 20, 800L << 20, null);
-        PluginTuning zgc = new PluginTuning(null, "zgc", null, List.of());
-        List<String> expected = new ArrayList<>(List.of(
-                "-Xms64m",
-                "-Xmx800m",
-                "-XX:SoftMaxHeapSize=512m",
-                "-XX:+UseZGC",
-                "-XX:+ZUncommit",
-                "-XX:ZUncommitDelay=10",
-                "-XX:+UseStringDeduplication"));
-        expected.addAll(hardening(4, true)); // plan.parallelism() == 4
-        assertThat(JvmOptions.absoluteFlags(plan, zgc)).containsExactlyElementsOf(expected);
-    }
-
-    @Test
-    void absolute_flags_skip_softmax_for_serial_gc() {
-        HeapPlan.Plan plan = new HeapPlan.Plan(1, 64L << 20, 256L << 20, 256L << 20, null);
-        PluginTuning serial = new PluginTuning(null, "none", false, List.of());
-        List<String> expected = new ArrayList<>(List.of("-Xms64m", "-Xmx256m"));
-        expected.addAll(hardening(1, false)); // plan.parallelism() == 1; no SoftMaxHeapSize, no collector
-        assertThat(JvmOptions.absoluteFlags(plan, serial)).containsExactlyElementsOf(expected);
-    }
-
-    /**
-     * A command whose fork is its only worker must not get one of {@code jobs} parallel builds'
-     * cores: the process-wide plan divides them by the job cap, which leaves a lone formatter on
-     * one core of twenty. Its heap is learned, not part of these flags.
-     */
-    @Test
-    void sole_worker_cpu_flags_claim_every_core() {
-        assertThat(JvmOptions.soleWorkerCpuFlags())
-                .containsExactly("-XX:ActiveProcessorCount="
-                        + Math.max(1, Runtime.getRuntime().availableProcessors()));
     }
 
     @Test
@@ -483,57 +389,5 @@ class JvmOptionsTest {
         assertThatThrownBy(() -> JkBuildParser.jvmTuning(toml))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("jvm.gc");
-    }
-
-    @Test
-    void cli_overrides_toml(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), """
-                name="y"
-                version="1"
-
-                [java]
-                group="x"
-                [java.jvm]
-                max-ram-percent = 30
-                """);
-        // CLI maxRam is non-null → wins over the toml layer regardless of env.
-        PluginTuning cli = new PluginTuning(80.0, null, null, List.of());
-        PluginTuning eff = PluginTunings.resolve(cli, dir);
-        assertThat(eff.maxRamPercent()).isEqualTo(80.0);
-    }
-
-    @Test
-    void a_resident_worker_runs_a_collector_that_gives_its_heap_back_while_idle() {
-        List<String> batch = List.of("java", "-Xmx2g", "-XX:+UseParallelGC", "-XX:MaxMetaspaceSize=256m", "Main");
-        assertThat(JvmOptions.residentCollector(batch))
-                .containsExactly(
-                        "java",
-                        "-Xmx2g",
-                        "-XX:+UseG1GC",
-                        "-XX:G1PeriodicGCInterval=5000",
-                        "-XX:MaxMetaspaceSize=256m",
-                        "Main");
-        List<String> named = List.of("java", "-XX:+UseZGC", "Main");
-        assertThat(JvmOptions.residentCollector(named))
-                .as("a collector already chosen is kept")
-                .isSameAs(named);
-    }
-
-    /**
-     * jk's own forks keep their temporary files where the engine does (HostTemp: /var/tmp on Linux,
-     * where /tmp is often RAM); a test JVM keeps the per-run directory jk gives it.
-     */
-    @Test
-    void jk_forks_take_the_hosts_disk_temp_dir_and_test_jvms_do_not() {
-        String flag = HostTemp.jvmFlag();
-        List<String> suite = JvmOptions.suiteFlags(1, List.of());
-        assertThat(suite).noneMatch(f -> f.startsWith("-Djava.io.tmpdir="));
-        if (flag == null) {
-            assertThat(JvmOptions.batchFlags(1)).noneMatch(f -> f.startsWith("-Djava.io.tmpdir="));
-            return;
-        }
-        assertThat(JvmOptions.batchFlags(1)).contains(flag);
-        assertThat(JvmOptions.compilerWorkerFlags()).contains(flag);
-        assertThat(JvmOptions.launcherFlags(1)).contains("-J" + flag);
     }
 }

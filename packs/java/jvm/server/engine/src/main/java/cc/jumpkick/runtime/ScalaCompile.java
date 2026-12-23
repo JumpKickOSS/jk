@@ -22,12 +22,7 @@ import org.jspecify.annotations.Nullable;
 public final class ScalaCompile {
 
     public record Setup(
-            String version, List<Path> compilerClasspath, List<Path> libraryJars, Path compilerJar, Path bridgeJar) {
-        /** Preferred stdlib jar ({@code scala-library} on 3.8+, else {@code scala3-library_3}). */
-        public @Nullable Path libraryJar() {
-            return libraryJars == null || libraryJars.isEmpty() ? null : libraryJars.getFirst();
-        }
-    }
+            String version, List<Path> compilerClasspath, List<Path> libraryJars, Path compilerJar, Path bridgeJar) {}
 
     private ScalaCompile() {}
 
@@ -37,13 +32,9 @@ public final class ScalaCompile {
         return version == null || version.isBlank() ? ScalaResolver.DEFAULT_VERSION : version;
     }
 
-    public static Setup prepare(JkBuild project, Lockfile lock, Cas cas) throws IOException {
-        return prepare(project, lock, cas, null);
-    }
-
     /**
-     * {@link #prepare(JkBuild, Lockfile, Cas)} resolving the compiler from {@code repos} when given
-     * (a caller whose requests go through another fetcher), else from the project's repositories.
+     * Prepares the Scala compile, resolving the compiler from {@code repos} when given (a caller
+     * whose requests go through another fetcher), else from the project's repositories.
      */
     public static Setup prepare(JkBuild project, Lockfile lock, Cas cas, @Nullable RepoGroup repos) throws IOException {
         String pinned = CompileToolchain.scalaVersionFor(lock, project);

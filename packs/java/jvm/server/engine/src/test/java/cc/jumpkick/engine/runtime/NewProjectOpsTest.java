@@ -7,15 +7,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
-import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.InstalledJdk;
 import cc.jumpkick.jdk.JdkInventory;
 import cc.jumpkick.model.ImageTable;
-import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import cc.jumpkick.runtime.workspace.ImageBaseJava;
 import cc.jumpkick.templates.OfficialTemplatesFreshen;
 import cc.jumpkick.testing.RepoRoot;
@@ -23,11 +20,8 @@ import cc.jumpkick.testing.Symlinks;
 import cc.jumpkick.testing.SysProps;
 import cc.jumpkick.util.FileLocks;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -35,8 +29,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -381,43 +373,6 @@ class NewProjectOpsTest {
     }
 
     @Test
-    void a_relative_template_path_resolves_against_the_request_s_cwd_for_the_form_and_the_scaffold(@TempDir Path temp)
-            throws Exception {
-        Path work = Files.createDirectories(temp.resolve("work"));
-        javaTemplate(work.resolve("mine.g8"));
-        Path parent = Files.createDirectories(temp.resolve("apps"));
-
-        NewProjectOps.TemplateForm form = NewProjectOps.templateForm("./mine.g8", null, work);
-        assertThat(form.id()).isEqualTo(work.resolve("mine.g8").toString());
-
-        Path root = NewProjectOps.create(request(parent, "widget", "mine.g8", true, Map.of(), work.toString()))
-                .path();
-        assertThat(root.resolve("jk.toml")).content().contains("name = \"widget\"");
-
-        // The project's parent is not the base: there the same ref names nothing.
-        assertThatThrownBy(() -> NewProjectOps.create(request(parent, "other", "./mine.g8", true, Map.of(), null)))
-                .hasMessageContaining("unknown template ref: ./mine.g8");
-        // Without a cwd the base is parentDir.
-        javaTemplate(parent.resolve("theirs.g8"));
-        assertThat(NewProjectOps.create(request(parent, "third", "theirs.g8", true, Map.of(), null))
-                        .path()
-                        .resolve("jk.toml"))
-                .exists();
-    }
-
-    @Test
-    void a_template_directory_under_cwd_wins_over_the_catalogue_name_it_shares(@TempDir Path temp) throws Exception {
-        Path work = Files.createDirectories(temp.resolve("work"));
-        javaTemplate(work.resolve("app"));
-        Files.createDirectories(work.resolve("library/src"));
-
-        assertThat(NewProjectOps.templateForm("app", null, work).id())
-                .isEqualTo(work.resolve("app").toString());
-        // A directory without a template in it leaves the name to the catalogue.
-        assertThat(NewProjectOps.templateForm("library", null, work).id()).isEqualTo("java/library");
-    }
-
-    @Test
     void a_directory_counts_as_a_template_when_it_holds_a_descriptor_properties_or_a_giter8_tree(@TempDir Path cwd)
             throws IOException {
         Files.createDirectories(cwd.resolve("g8/src/main/g8"));
@@ -590,43 +545,6 @@ class NewProjectOpsTest {
         }
     }
 
-    @Test
-    void member_manifest_keeps_a_kept_tables_comment_and_drops_a_dropped_ones() {
-        String member = MemberScaffold.memberManifest("""
-                name = "a"
-                version = "1"
-
-                [java]
-                group = "x"
-                version = 25
-
-                # Formatting.
-                [format]
-                enforce = true
-
-                # The app.
-                [java.application]
-                main = "x.Main"
-
-                [java.image]
-                base = "docker.io/bellsoft/liberica-runtime-container:jre-25-slim-glibc"
-                aot-cache = true
-
-                [test.suites.slow]
-                tags = ["slow"]
-                """);
-        assertThat(member).isEqualTo("""
-                name = "a"
-
-                # The app.
-                [java.application]
-                main = "x.Main"
-
-                [java.image]
-                aot-cache = true
-                """);
-    }
-
     /**
      * A ref under a framework jk knows names one of its templates, never a GitHub owner: a miss
      * says so and lists that framework's templates rather than cloning {@code github.com/<framework>/<name>}.
@@ -645,64 +563,9 @@ class NewProjectOpsTest {
         assertThat(NewProjectOps.frameworkOf("app")).isNull();
     }
 
-    /**
-     * A framework's templates ship in its plugin, which a machine holds only once some project
-     * declared the plugin's table: a ref under a first-party framework this machine has no plugin
-     * for fetches the plugin, as a project declaring its table would, and resolves its template.
-     */
-    @Test
-    void a_template_of_a_first_party_plugin_this_machine_lacks_fetches_the_plugin(@TempDir Path temp) throws Exception {
-        // A machine without the plugin's jar: whatever this test JVM was handed is put back after.
-        var before = PluginTableRegistry.byIdOrTable("helidon");
-        Path beforeArchive = PluginTableRegistry.archive("helidon");
-        if (before != null) PluginTableRegistry.restoreBuiltIn(before, null);
-        Path root = RepoRoot.find(NewProjectOpsTest.class);
-        Path jar = temp.resolve("jk-helidon.jar");
-        try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
-            zip(out, "jk-plugin.toml", Files.readAllBytes(root.resolve("plugins/helidon/jk-plugin.toml")));
-            // The plugin's template, as its jar carries it: the plugin's sources stayed with the
-            // Java-only jk, so the shipped app tree, named as Helidon's quickstart, stands in for it.
-            Path tree = shipped("java/app");
-            List<Path> files = new ArrayList<>();
-            PathUtil.forEachRegularFile(tree, (f, a) -> files.add(f));
-            for (Path f : files) {
-                String name = tree.relativize(f).toString().replace('\\', '/');
-                byte[] bytes = Files.readAllBytes(f);
-                if (name.equals(".jk-template.toml")) {
-                    bytes = Files.readString(f)
-                            .replace("name = \"app\"", "framework = \"helidon\"\nname = \"quickstart\"")
-                            .getBytes(StandardCharsets.UTF_8);
-                }
-                zip(out, "templates/java/helidon/quickstart.g8/" + name, bytes);
-            }
-        }
-        List<String> asked = new ArrayList<>();
-        PluginTableRegistry.missingBuiltInFetcher(table -> {
-            asked.add(table);
-            PluginTableRegistry.installFromJar(jar);
-            return null;
-        });
-        Giter8TemplateIndex.invalidate();
-        try {
-            NewProjectOps.TemplateForm form = NewProjectOps.templateForm("helidon/quickstart", null, temp);
-            assertThat(asked).containsExactly("helidon");
-            assertThat(form.id()).isEqualTo("java/helidon/quickstart");
-        } finally {
-            PluginTableRegistry.missingBuiltInFetcher(null);
-            if (before != null) PluginTableRegistry.restoreBuiltIn(before, beforeArchive);
-            Giter8TemplateIndex.invalidate();
-        }
-    }
-
     /** A template tree the engine jar ships, in the checkout ({@code java/app}, {@code kotlin/library}, …). */
     private static Path shipped(String id) {
         return RepoRoot.dir(NewProjectOpsTest.class, ShippedTemplates.TREE + "/" + id + ".g8");
-    }
-
-    private static void zip(ZipOutputStream out, String name, byte[] bytes) throws IOException {
-        out.putNextEntry(new ZipEntry(name));
-        out.write(bytes);
-        out.closeEntry();
     }
 
     @Test

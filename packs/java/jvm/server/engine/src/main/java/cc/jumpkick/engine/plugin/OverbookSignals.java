@@ -24,13 +24,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Live memory signals a {@link WorkerLeases.Ledger} reads before granting a lease the reservation
- * budget cannot hold. The sample is host pressure, and free bytes that already count running forks
- * at their real usage. On Linux that is the host's {@code MemAvailable}, which sees the workers of
- * every engine, no more than any limited group the engine runs in has left ({@link OwnCgroup}), in
- * cgroup mode no more than this engine's workers group has left under its {@code memory.max}, and
- * PSI pressure, the worst of the host's and those groups'. On Windows and macOS it is the host's available physical memory
- * ({@link MemoryProbe#current}); macOS adds the kernel's memory pressure level, and Windows has no
- * pressure signal, so the free memory alone decides.
+ * budget cannot hold. The sample is host pressure, and free bytes that already count running forks at
+ * their real usage. On Linux that is the host's {@code MemAvailable}, which sees the workers of every
+ * engine, no more than any limited group the engine runs in has left ({@link OwnCgroup}), and PSI
+ * pressure, the worst of the host's and those groups'. On Windows and macOS it is the host's
+ * available physical memory ({@link MemoryProbe#current}); macOS adds the kernel's memory pressure
+ * level, and Windows has no pressure signal, so the free memory alone decides.
  *
  * <p>Readings are reused for {@link #CACHE_NANOS}. A grant checks the cached sample under the ledger
  * lock; the cache is what keeps that check from reading {@code /proc} on every fork. The ledger
@@ -129,36 +128,20 @@ public final class OverbookSignals {
 
     /**
      * True when this engine was started with {@code CI} set: overbooking keeps {@linkplain
-     * #headroom(long, boolean) more headroom}, stops at a {@linkplain #ceiling(long, boolean) lower
-     * cap}, and on Linux needs a pressure reading. A kill on an unattended runner costs a retry or
+     * #headroom(long, boolean) more headroom} and stops at a {@linkplain #ceiling(long, boolean) lower
+     * cap}. A kill on an unattended runner costs a retry or
      * the job.
      */
     public static final boolean CAUTIOUS = EnvValues.isCi(ProcessEnv::get);
-
-    /** True when this process was started with {@code JK_OVERBOOK} off. Read from the engine process. */
-    public static boolean policyOff() {
-        return policyOff(ProcessEnv.get(ENV));
-    }
 
     /** {@code knob} is the raw value of {@code JK_OVERBOOK}. */
     static boolean policyOff(@Nullable String knob) {
         return !EnvValues.parseBool(knob).orElse(true);
     }
 
-    /**
-     * Whether a Linux engine may overbook at all: not with the knob off; outside a cgroup only when
-     * pressure and the free memory are both readable; a {@code cautious} one needs pressure even
-     * inside its workers group.
-     */
-    static boolean allowed(
-            boolean cgroup,
-            boolean pressureReadable,
-            boolean availableReadable,
-            boolean cautious,
-            @Nullable String knob) {
-        if (policyOff(knob)) return false;
-        if (cgroup) return !cautious || pressureReadable;
-        return pressureReadable && availableReadable;
+    /** Whether a Linux engine may overbook at all: only when pressure and the free memory are both readable. */
+    static boolean allowed(boolean pressureReadable, boolean availableReadable, @Nullable String knob) {
+        return !policyOff(knob) && pressureReadable && availableReadable;
     }
 
     /** {@link #ceiling(long, boolean)} for this engine. */
@@ -204,10 +187,6 @@ public final class OverbookSignals {
     private static Reading sample() {
         String knob = ProcessEnv.get(ENV);
         if (!Os.isLinux()) return elsewhere(MemoryProbe.current().availableBytes(), MacPressure.level(), knob);
-        Path workers = WorkerContainment.report().mode() == WorkerContainment.Mode.CGROUP
-                ? WorkerContainment.workersGroup()
-                : null;
-        boolean cgroup = workers != null;
         long available = -1L;
         String meminfo = readText(MEMINFO);
         if (meminfo != null) available = MemoryProbe.meminfoValueBytes(meminfo, "MemAvailable");
@@ -215,30 +194,15 @@ public final class OverbookSignals {
         long own = ownFree(chain);
         if (own >= 0) available = available >= 0 ? Math.min(available, own) : own;
         boolean availableReadable = available >= 0;
-        long free = workers != null
-                ? hostFree(
-                        cgroupFree(
-                                readText(workers.resolve("memory.max")),
-                                readText(workers.resolve("memory.current")),
-                                readText(workers.resolve("memory.stat"))),
-                        available)
-                : available;
         Pressure host = parsePressure(readText(PRESSURE));
         Pressure ownPressure = ownPressure(chain);
         if (ownPressure != null) host = host == null ? ownPressure : worse(host, ownPressure);
-        if (workers != null) {
-            String groupText = readText(workers.resolve("memory.pressure"));
-            if (groupText != null) {
-                Pressure group = parsePressure(groupText);
-                host = group == null ? null : worse(host, group);
-            }
-        }
         boolean pressureReadable = host != null && Double.isFinite(host.some) && Double.isFinite(host.full);
-        boolean enabled = allowed(cgroup, pressureReadable, availableReadable, CAUTIOUS, knob);
+        boolean enabled = allowed(pressureReadable, availableReadable, knob);
         if (host == null || !pressureReadable) {
-            return new Reading(enabled, free, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY);
+            return new Reading(enabled, available, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY);
         }
-        return new Reading(enabled, free, host.some, host.full);
+        return new Reading(enabled, available, host.some, host.full);
     }
 
     /**
@@ -294,15 +258,6 @@ public final class OverbookSignals {
         return worst;
     }
 
-    /**
-     * Free bytes in cgroup mode: the workers group's {@code cgroupFree}, lowered to the host's
-     * {@code available} when that is readable. {@code -1} when the group has no room to report.
-     */
-    static long hostFree(long cgroupFree, long available) {
-        if (cgroupFree < 0) return -1L;
-        return available >= 0 ? Math.min(cgroupFree, available) : cgroupFree;
-    }
-
     /** The worse of the two, or {@code null} when the host sample is missing. */
     static @Nullable Pressure worse(@Nullable Pressure host, @Nullable Pressure group) {
         if (host == null) return null;
@@ -312,7 +267,7 @@ public final class OverbookSignals {
 
     /**
      * {@code some} and {@code full} {@code avg10} from a pressure file. Null when either line is
-     * missing. A workers-group file that is present but does not parse is not low.
+     * missing.
      */
     static @Nullable Pressure parsePressure(@Nullable String text) {
         if (text == null || text.isBlank()) return null;

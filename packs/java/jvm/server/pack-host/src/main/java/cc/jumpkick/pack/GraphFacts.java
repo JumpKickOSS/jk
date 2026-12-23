@@ -365,14 +365,6 @@ final class GraphFacts implements References.NamesFactory {
         return "[" + String.join(",", values) + "]";
     }
 
-    static String q(String s) {
-        return MiniJson.write(s);
-    }
-
-    static void str(StringBuilder b, String s) {
-        b.append(MiniJson.write(s));
-    }
-
     private static String unescape(String s) {
         return s.indexOf('\\') < 0 ? s : String.valueOf(MiniJson.parse("\"" + s + "\""));
     }

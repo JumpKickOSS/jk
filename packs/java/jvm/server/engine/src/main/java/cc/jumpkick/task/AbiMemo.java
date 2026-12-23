@@ -33,14 +33,12 @@ public final class AbiMemo {
     private static final CacheRootStores<Store> STORES =
             new CacheRootStores<>(root -> Store.load(CacheTree.ABI_MEMO.under(root)), Store::flush);
     private static final AtomicLong USE_TICK = new AtomicLong();
-    private static final AtomicLong LOOKUPS = new AtomicLong();
     private static final AtomicLong HITS = new AtomicLong();
 
     private AbiMemo() {}
 
     /** Previously stored ABI token for {@code contentIdentity}, or {@code null}. */
     public static @Nullable String get(@Nullable String contentIdentity) {
-        LOOKUPS.incrementAndGet();
         if (contentIdentity == null || contentIdentity.isBlank()) return null;
         Store store = store();
         if (store == null) return null;
@@ -58,30 +56,8 @@ public final class AbiMemo {
         store.put(contentIdentity, abiToken);
     }
 
-    public static void flush() {
-        for (Store s : STORES.loaded()) s.flush();
-    }
-
     public static void reset() {
         STORES.clear();
-    }
-
-    /**
-     * Persist every loaded store, then drop it from memory, and return how many entries went. For
-     * the engine that has sat idle: the next build reloads the store from disk in one read.
-     */
-    public static int dropAll() {
-        int dropped = 0;
-        for (Store s : STORES.loaded()) {
-            s.flush();
-            dropped += s.entries.size();
-        }
-        STORES.clear();
-        return dropped;
-    }
-
-    public static long lookups() {
-        return LOOKUPS.get();
     }
 
     public static long hits() {
@@ -89,7 +65,6 @@ public final class AbiMemo {
     }
 
     public static void resetStats() {
-        LOOKUPS.set(0);
         HITS.set(0);
     }
 

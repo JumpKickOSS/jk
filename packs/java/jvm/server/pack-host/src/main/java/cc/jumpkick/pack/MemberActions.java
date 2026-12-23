@@ -162,12 +162,12 @@ final class MemberActions {
     }
 
     private JavacArgs javacArgs(JavacConfig javac) {
-        // The active profile's javac arguments after jk's defaults (SetupSteps.effectiveJavacArgs).
+        // The active profile's javac arguments after jk's defaults.
         List<String> base = JavacDefaults.effectiveArgs(
                 b.build().lint(), b.build().debug(), List.of(), profile == null ? List.of() : profile.javacArgs());
         List<String> mainArgs = Planner.javacOptions(base, javac);
         // What the module's carried plugins add to javac ([[contribute.compiler-args]]: Spring
-        // Boot's -parameters), as jk's SetupSteps adds them.
+        // Boot's -parameters).
         boolean plugged = Plugins.anyActive(b, m.dir());
         if (plugged) {
             mainArgs = new ArrayList<>(mainArgs);

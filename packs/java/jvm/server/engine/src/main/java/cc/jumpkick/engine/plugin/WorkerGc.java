@@ -8,7 +8,6 @@ import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -25,8 +24,7 @@ import org.jspecify.annotations.Nullable;
  * Peak heap of a worker. The GC log's largest before-occupancy ({@code 128M->40M}) misses a spike
  * between collections, so the process high-water RSS minus {@link #NON_HEAP_RSS} is kept too, and
  * the larger one is the peak. The high-water resident set is recorded as well: it is what {@link
- * LearnedHeaps#price} leases the next run of the worker at. Where the worker ran in its own group,
- * that group's {@link WorkerContainment#residentPeak} counts the memory its children held too. A JVM
+ * LearnedHeaps#price} leases the next run of the worker at. A JVM
  * that drives engines of its own is read as its whole process tree, since those engines' forks are
  * leased by no engine of the host; its heap is still learned from its own process alone.
  */
@@ -259,9 +257,7 @@ public final class WorkerGc {
                 if (rss > NON_HEAP_RSS) fromRss = rss - NON_HEAP_RSS;
                 long seen = Math.max(peak(log), fromRss);
                 if (seen > 0 && heaps != null) heaps.note(key, seen);
-                long group = pid > 0 ? WorkerContainment.residentPeak(pid) : 0L;
-                long resident = Math.max(rss, group);
-                if (heaps != null) heaps.noteResident(key, resident);
+                if (heaps != null) heaps.noteResident(key, rss);
             } finally {
                 try {
                     Files.deleteIfExists(log);
@@ -270,10 +266,5 @@ public final class WorkerGc {
                 }
             }
         }
-    }
-
-    /** Read a whole log as UTF-8. Exposed for the parser tests via {@link #peak(String)}. */
-    static String read(Path log) throws IOException {
-        return Files.readString(log, StandardCharsets.UTF_8);
     }
 }

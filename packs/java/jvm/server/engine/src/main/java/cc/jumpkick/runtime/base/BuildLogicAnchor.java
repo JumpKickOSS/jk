@@ -60,9 +60,4 @@ public enum BuildLogicAnchor {
     public boolean workspaceScoped() {
         return this == AFTER_BUILD || this == GUARD;
     }
-
-    /** The stage the anchor's task carries, for UI fold, ETA and the plan's stage ordering. */
-    public BuildStage stage() {
-        return stage;
-    }
 }

@@ -28,8 +28,7 @@ public final class KotlinBtaResolver {
      * {@link PubGrubResolver}, CAS-cached under {@code tools/kotlin-bta/}), returning the local jar
      * paths for the plugin's classpath.
      *
-     * @param repos the repositories to resolve against (build via {@link RepoGroupBuilder#buildFor},
-     *     so project mirrors / credentials apply)
+     * @param repos the repositories to resolve against
      * @param cas the content-addressed store the jars land in
      * @param kotlinVersion the exact Kotlin version to match (e.g. {@code 2.4.10}); one below the
      *     floor resolves the floor's closure

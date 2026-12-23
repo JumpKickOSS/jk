@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.engine.plugin.JobWorkers;
-import cc.jumpkick.engine.plugin.WorkerContainment;
 import cc.jumpkick.host.DomXml;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.model.Coordinate;
-import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -41,11 +38,7 @@ public final class CoverageTools {
 
     private CoverageTools() {}
 
-    static Jacoco resolve(JkBuild project, Cas cas) throws IOException, InterruptedException {
-        return resolve(RepoGroupBuilder.buildFor(project, null, cas));
-    }
-
-    /** {@link #resolve(JkBuild, Cas)} through {@code repos} (the jkd pack's, which fetch through jkd). */
+    /** The coverage tools' jars through {@code repos}, whose requests go through jkd. */
     public static Jacoco resolve(RepoGroup repos) throws IOException, InterruptedException {
         Coordinate agent =
                 PluginBuild.resolveCoordinate(repos, GROUP + ":" + AGENT + ":latest:runtime", note -> Log.warn(note));
@@ -62,9 +55,7 @@ public final class CoverageTools {
     }
 
     /** Whole-report {@code LINE} and {@code BRANCH} counters read off a JaCoCo XML report. */
-    public record Counters(long linesCovered, long linesMissed, long branchesCovered, long branchesMissed) {
-        static final Counters NONE = new Counters(0, 0, 0, 0);
-    }
+    public record Counters(long linesCovered, long linesMissed, long branchesCovered, long branchesMissed) {}
 
     /**
      * {@code java -jar org.jacoco.cli report <exec> --classfiles … --sourcefiles … --xml <out> --html
@@ -135,12 +126,7 @@ public final class CoverageTools {
         int exit = c.exit();
         String output = c.timedOut() ? "timed out after " + REPORT_TIMEOUT.toMinutes() + " minutes" : c.output();
         if (exit != 0 || !Files.isRegularFile(xml)) {
-            throw new IOException("jacoco report "
-                    + WorkerContainment.failure(process.pid(), exit, "exited " + exit)
-                    + " for "
-                    + name
-                    + ":\n"
-                    + output.strip());
+            throw new IOException("jacoco report " + "exited " + exit + " for " + name + ":\n" + output.strip());
         }
     }
 

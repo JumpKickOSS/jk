@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.engine.runtime;
 
-import cc.jumpkick.builds.ProjectBuilds;
-import cc.jumpkick.builds.ProjectIdCache;
-import cc.jumpkick.builds.ProjectIdentity;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkTemplatesConfig;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.docs.AgentChoice;
-import cc.jumpkick.docs.AgentSetup;
 import cc.jumpkick.giter8.Giter8Apply;
 import cc.jumpkick.giter8.Giter8Maven;
 import cc.jumpkick.giter8.Giter8ShortNames;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.JkRelease;
 import cc.jumpkick.giter8.JkTemplateToml;
-import cc.jumpkick.giter8.MavenVersionLookup;
 import cc.jumpkick.giter8.PluginTemplates;
 import cc.jumpkick.giter8.ShippedTemplates;
 import cc.jumpkick.giter8.TemplateAnswers;
@@ -62,25 +57,6 @@ public final class NewProjectOps {
     static final Pattern GROUP = NewProjectStep.GROUP;
 
     private NewProjectOps() {}
-
-    /** What answers a template's {@code maven()} properties in place of the repositories; unset in production. */
-    private static volatile @Nullable MavenVersionLookup versionLookup;
-
-    /**
-     * Test seam: {@code lookup} answers every template's {@code maven()} properties, so a scaffold
-     * reaches no repository; {@code null} restores the repositories.
-     */
-    static void versionLookup(@Nullable MavenVersionLookup lookup) {
-        versionLookup = lookup;
-    }
-
-    /** What answers {@code $jk_release$} in place of the release site; unset in production. */
-    private static volatile JkRelease.@Nullable Lookup releaseLookup;
-
-    /** Test seam: {@code lookup} answers {@code $jk_release$}; {@code null} restores the release site. */
-    static void releaseLookup(JkRelease.@Nullable Lookup lookup) {
-        releaseLookup = lookup;
-    }
 
     /** The template parameter (and {@code default.properties} key) naming a template's layout. */
     static final String TEMPLATE_LAYOUT_PARAM = "jk_layout";
@@ -145,42 +121,12 @@ public final class NewProjectOps {
             this(name, parentDir, group, lang, layout, template, true, Map.of(), false, null, null);
         }
 
-        /** This request, wiring the project for {@code choice}. */
-        public Request withAgents(@Nullable AgentChoice choice) {
-            return new Request(
-                    name,
-                    parentDir,
-                    group,
-                    lang,
-                    layout,
-                    template,
-                    standalone,
-                    templateParams,
-                    relaxParent,
-                    targetDir,
-                    cwd,
-                    choice);
-        }
-
         private boolean wired() {
             return standalone && agents != null;
         }
     }
 
     public record Result(Path path) {}
-
-    /**
-     * Creation plus the durable project id (identity.toml materialized under the project home).
-     * {@code filesWritten} counts the template's files; {@code agents} is what the agent wiring
-     * wrote and left to the user, empty when the request wired nothing.
-     */
-    public record Created(Path path, @Nullable String projectId, int filesWritten, AgentSetup.Report agents) {
-        public Created(Path path, @Nullable String projectId) {
-            this(path, projectId, 0, NO_AGENTS);
-        }
-    }
-
-    private static final AgentSetup.Report NO_AGENTS = new AgentSetup.Report(List.of(), List.of());
 
     /**
      * What a create would write: the target path, the template, every file's path under the target,
@@ -226,36 +172,6 @@ public final class NewProjectOps {
         } catch (IOException ignored) {
             // cleanup is best-effort; don't mask the scaffold error
         }
-    }
-
-    /**
-     * As {@link #create}, then resolve and persist the durable project identity so id-routed
-     * surfaces ({@code GET /api/project?project=<id>}, MCP cards) can map the id back to the
-     * checkout immediately — the scaffolder writes no lock. Identity persistence is best-effort:
-     * creation already succeeded; a null id just means id-routing waits for the first build. Then
-     * the agent wiring the request asks for, so every surface's project gets the same files.
-     */
-    public static Created createWithIdentity(Request req) throws IOException {
-        Result result = create(req);
-        String projectId = null;
-        try {
-            var identity = ProjectIdentity.resolve(result.path());
-            ProjectIdentity.IdentityFile.write(ProjectBuilds.projectHome(identity.id()), identity);
-            ProjectIdCache.refresh(result.path().toString());
-            projectId = identity.id();
-        } catch (RuntimeException | IOException e) {
-            // best-effort — see javadoc
-            Log.debug("createWithIdentity: best-effort", e);
-        }
-        int[] files = {0};
-        try {
-            PathUtil.forEachRegularFile(result.path(), (f, attrs) -> files[0]++);
-        } catch (IOException ignored) {
-            // count is advisory
-        }
-        AgentSetup.Report agents =
-                req.wired() ? NewProjectAgents.wire(result.path(), Objects.requireNonNull(req.agents())) : NO_AGENTS;
-        return new Created(result.path(), projectId, files[0], agents);
     }
 
     /**
@@ -363,17 +279,12 @@ public final class NewProjectOps {
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("template " + prep.template() + ": " + e.getMessage(), e);
             }
-            MavenVersionLookup lookup = versionLookup;
-            JkRelease.Lookup release = releaseLookup;
             Giter8Apply.apply(
                     templateRoot,
                     target,
                     bound,
-                    lookup != null
-                            ? lookup
-                            : Giter8Maven.fromRepositories(
-                                    () -> RepoGroupBuilder.buildDefault(JkStores.storeCas()), offline),
-                    release != null ? release : JkRelease.live(offline));
+                    Giter8Maven.fromRepositories(() -> RepoGroupBuilder.buildDefault(JkStores.storeCas()), offline),
+                    JkRelease.live(offline));
         } catch (IOException e) {
             throw new IOException(
                     "applying template " + prep.template() + " lang=" + langName + ": " + e.getMessage(), e);
@@ -437,42 +348,6 @@ public final class NewProjectOps {
     }
 
     /**
-     * A template as the new-project form asks it: the id its ref resolved to (the ref itself for a
-     * path or URL), the layouts it renders, the one it renders by default, and its descriptor, or
-     * {@code null} for a template that has none.
-     */
-    public record TemplateForm(
-            String id, List<String> layouts, String defaultLayout, JkTemplateToml.@Nullable Meta meta) {
-        public TemplateForm {
-            layouts = List.copyOf(layouts);
-        }
-    }
-
-    /**
-     * Resolves {@code ref} as a create would, reads its descriptor (the catalogue lint included)
-     * and its default layout. Writes nothing; a template in a jar is extracted and removed again. A
-     * template directory's id is its absolute path, so a scaffold that sends the id back reaches the
-     * same directory whatever its own base.
-     */
-    public static TemplateForm templateForm(String ref, @Nullable String lang, Path cwd) throws IOException {
-        String langName = lang == null || lang.isBlank() ? null : parseLang(lang);
-        Located located = locate(ref, langName, cwd);
-        Path root = located.root();
-        Path extracted = located.extracted();
-        Optional<TemplateSpec> spec = located.spec();
-        try {
-            JkTemplateToml.Meta meta = JkTemplateToml.load(root).orElse(null);
-            List<String> layouts = spec.map(TemplateSpec::layouts)
-                    .orElse(meta == null ? List.of(Layout.TOKEN_TRADITIONAL, Layout.TOKEN_SIMPLE) : meta.layouts());
-            String preferred = templateLayout(null, Map.of(), root).token();
-            String defaultLayout = layouts.contains(preferred) ? preferred : layouts.getFirst();
-            return new TemplateForm(located.id(ref), layouts, defaultLayout, meta);
-        } finally {
-            if (extracted != null) PathUtil.deleteRecursivelyOrThrow(extracted);
-        }
-    }
-
-    /**
      * Where a template ref led: the tree to read, the catalogue entry when it is one, and the temp
      * copy to delete when it came out of a jar.
      */
@@ -480,13 +355,7 @@ public final class NewProjectOps {
             Path root,
             Optional<TemplateSpec> spec,
             @Nullable Path extracted,
-            boolean local) {
-        /** The id a form answers with: a directory's absolute path, a catalogue entry's id, else the ref. */
-        String id(String ref) {
-            if (local) return root.toString();
-            return spec.map(TemplateSpec::id).orElse(ref);
-        }
-    }
+            boolean local) {}
 
     /**
      * Resolves {@code ref} against {@code cwd}: a template directory there first (so a catalogue
@@ -858,9 +727,5 @@ public final class NewProjectOps {
     private static Layout parseLayout(@Nullable String layout) {
         if (layout == null || layout.isBlank()) return Layout.TRADITIONAL;
         return Layout.parse(layout);
-    }
-
-    private static String nullToEmpty(@Nullable String s) {
-        return s == null ? "" : s;
     }
 }

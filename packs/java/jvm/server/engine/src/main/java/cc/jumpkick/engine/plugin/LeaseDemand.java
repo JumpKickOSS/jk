@@ -65,11 +65,6 @@ record LeaseDemand(
         return new LeaseDemand(bytes, xmxBytes, jvm, clamped, userPinned, overBudget, false, worstBytes, pin);
     }
 
-    /** The same demand leasing {@code next} bytes. */
-    LeaseDemand withBytes(long next) {
-        return new LeaseDemand(next, xmxBytes, jvm, clamped, userPinned, overBudget, cpuSlot, next, pin);
-    }
-
     /**
      * Largest {@code -Xmx}, not above {@code requested}, whose {@linkplain WorkerLeases#jvmLease lease} fits in
      * {@code capacity}. When even the overhead floor does not fit, the result is whatever heap the

@@ -133,7 +133,7 @@ public final class OciImageBuilder implements Plugin, ImageExtension {
 
         // Every mode — tarball, daemon load, push — starts by pulling a base image through Jib,
         // which has no notion of jk's --offline and revalidates a mutable tag whatever the local
-        // cache holds. The engine's own digest pin already refuses offline (BaseImageDigest), so
+        // cache holds. The engine's own digest pin already refuses offline, so
         // refusing here keeps the two halves of an image build saying the same thing.
         if (ctx.offline()) {
             throw new IOException(Errors.offlineRefusal((base == null ? "the default base image" : base)

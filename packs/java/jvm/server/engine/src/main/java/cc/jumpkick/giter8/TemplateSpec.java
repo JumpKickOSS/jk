@@ -60,8 +60,4 @@ public record TemplateSpec(
         }
         return false;
     }
-
-    public TemplateSpec withRoot(Path newRoot) {
-        return new TemplateSpec(id, name, language, framework, description, layouts, source, pluginId, newRoot);
-    }
 }

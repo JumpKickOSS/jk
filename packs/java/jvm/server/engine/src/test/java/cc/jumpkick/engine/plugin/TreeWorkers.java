@@ -30,9 +30,9 @@ import org.junit.platform.launcher.TestPlan;
  *
  * <p>Both modules are on the suite's class path. A module's own jar is thin, so a worker is cut from
  * the class path once per test JVM: the module's classes and those of the SDK and the host module, in
- * one jar, laid under a store blob's name, which {@link WorkerLaunchClasspath} launches as the whole
- * class path it is. The compiler's libraries (Zinc) follow it through the manifest's {@code
- * Class-Path}; the runner has none, since the suite under test brings the JUnit it runs on.
+ * one jar, laid under a store blob's name, which is launched as the whole class path it is. The
+ * compiler's libraries (Zinc) follow it through the manifest's {@code Class-Path}; the runner has
+ * none, since the suite under test brings the JUnit it runs on.
  *
  * <p>Registered in {@code META-INF/services}, so it runs before the first test.
  */

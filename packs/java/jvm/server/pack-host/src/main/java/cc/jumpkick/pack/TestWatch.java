@@ -29,8 +29,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One test JVM's hang watch, as jk's launcher watches its forks ({@code PluginProcess}'s watchdog
- * over {@code TestWorkerEnv}'s windows): the runner prints a line when each test starts and
+ * One test JVM's hang watch: the runner prints a line when each test starts and
  * finishes, so a JVM that prints nothing for the window is taken for hung. HotSpot's own logging is
  * not counted ({@link JvmLogLine}): a JVM out of Metaspace whose tests stopped has JFR print a
  * warning every second, and was never taken for hung. What it was running is
@@ -45,10 +44,10 @@ import org.jspecify.annotations.Nullable;
  */
 final class TestWatch {
 
-    /** A JVM that pulls classes may print nothing this long on a quiet host ({@code TestWorkerEnv.DEFAULT_IDLE_MS}). */
+    /** A JVM that pulls classes may print nothing this long on a quiet host. */
     static final long DEFAULT_PULL_MS = 10 * 60_000L;
 
-    /** A suite run whole in one JVM, this long ({@code TestWorkerEnv.DEFAULT_SUITE_IDLE_MS}). */
+    /** A suite run whole in one JVM, this long. */
     static final long DEFAULT_SUITE_MS = 30 * 60_000L;
 
     /** How long a thread dump may take before the JVM is killed without one. */

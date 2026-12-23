@@ -26,7 +26,7 @@ class HeapPlanIsolationTest {
 
     @Test
     void two_concurrent_builds_keep_separate_heap_plans() throws Exception {
-        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> 64L << 30, () -> 16, id -> false);
+        WorkerLeases.Ledger ledger = new WorkerLeases.Ledger(() -> 64L << 30, () -> 16);
         CyclicBarrier bothPlanned = new CyclicBarrier(2);
         AtomicReference<HeapPlan.@Nullable Plan> narrowPlanned = new AtomicReference<>();
         AtomicReference<HeapPlan.@Nullable Plan> narrowSees = new AtomicReference<>();

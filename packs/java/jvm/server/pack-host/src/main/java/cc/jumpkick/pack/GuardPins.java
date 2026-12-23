@@ -189,11 +189,6 @@ final class GuardPins {
         RepoGroup get() throws IOException;
     }
 
-    /** {@link #pin(Path, String, Repos, Path, List, boolean, List)} with no prior rows. */
-    static List<Pin> pin(Path root, String rel, Repos repos, Path store, List<String> problems) throws IOException {
-        return pin(root, rel, repos, store, List.of(), false, problems);
-    }
-
     /**
      * The pins for every pack {@code root}'s rules file extends, as {@code rel} (the root relative to
      * jkd's workspace root) names the root. A starter pack this pack ships is pinned to its jar at

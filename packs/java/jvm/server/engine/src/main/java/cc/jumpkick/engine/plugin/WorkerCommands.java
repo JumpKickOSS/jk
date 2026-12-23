@@ -4,13 +4,10 @@ package cc.jumpkick.engine.plugin;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.host.time.Suspensions;
-import cc.jumpkick.jsonl.BoundedLineReader;
 import cc.jumpkick.plugin.process.CommandChannel;
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.net.Inet6Address;
@@ -48,7 +45,6 @@ public final class WorkerCommands implements PluginProcess.Conversation, AutoClo
     private final Object connecting = new Object();
     private volatile @Nullable Socket socket;
     private volatile @Nullable BufferedWriter out;
-    private @Nullable BufferedReader in;
 
     private WorkerCommands(ServerSocket listener, String token) {
         this.listener = listener;
@@ -74,11 +70,6 @@ public final class WorkerCommands implements PluginProcess.Conversation, AutoClo
         command.add(CommandChannel.COMMANDS + host + ":" + listener.getLocalPort());
         pb.command(command);
         pb.environment().put(CommandChannel.TOKEN_ENV, token);
-    }
-
-    /** Whether the worker has connected. */
-    public boolean connected() {
-        return out != null;
     }
 
     /**
@@ -143,26 +134,6 @@ public final class WorkerCommands implements PluginProcess.Conversation, AutoClo
     }
 
     /**
-     * The worker's own lines on this channel, for a worker that answers here rather than on its
-     * stdout. Waits up to {@link #CONNECT_WAIT} for the worker to connect.
-     *
-     * @throws IOException when the worker never connects or the channel is closed
-     */
-    public BufferedReader input() throws IOException {
-        if (out == null && !connect(CONNECT_WAIT)) throw new SocketTimeoutException("the worker never connected");
-        Socket s = socket;
-        if (s == null) throw new IOException("worker command channel closed");
-        synchronized (connecting) {
-            BufferedReader r = in;
-            if (r == null) {
-                r = new BoundedLineReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-                in = r;
-            }
-            return r;
-        }
-    }
-
-    /**
      * Send one line, waiting up to {@link #CONNECT_WAIT} for the worker to connect first. A worker
      * that never connects fails the send; one that has gone since does not: its output ends, and the
      * reader of that output reports it.
@@ -188,19 +159,6 @@ public final class WorkerCommands implements PluginProcess.Conversation, AutoClo
                 // The worker is gone; its output's end says so.
             }
         }
-    }
-
-    @Override
-    public boolean offer(String line) {
-        if (out == null) return false;
-        send(line);
-        return true;
-    }
-
-    /** Whether {@link #close} has not run yet. */
-    boolean isOpen() {
-        Socket s = socket;
-        return s != null ? !s.isClosed() : !listener.isClosed();
     }
 
     /** Close the channel: the worker reads end-of-input, as at {@code DONE}. */

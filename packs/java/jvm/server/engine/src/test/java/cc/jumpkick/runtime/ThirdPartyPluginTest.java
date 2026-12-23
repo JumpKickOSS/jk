@@ -144,11 +144,6 @@ class ThirdPartyPluginTest {
                 .isEqualToIgnoringCase(hex);
     }
 
-    /** Compile the fixture main, jar it with the manifest, publish to a Maven-layout dir. */
-    private static Path publishFixture(Path repo) throws Exception {
-        return publishFixture(repo, VERSION);
-    }
-
     private static Path publishFixture(Path repo, String version) throws Exception {
         return ThirdPartyPluginFixture.publish(repo, GROUP, ARTIFACT, version, "HelloPluginMain", MAIN, MANIFEST);
     }

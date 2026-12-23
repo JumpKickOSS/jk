@@ -92,18 +92,6 @@ public final class ProjectedFiles {
         return Files.isRegularFile(blob) ? blob : null;
     }
 
-    /** Whether {@code file} is projected under a root, or, under none, is a regular file on disk. */
-    public static boolean isRegularFile(Path file) {
-        if (contentHash(file) != null) return true;
-        return !underRoot(file) && Files.isRegularFile(file);
-    }
-
-    /** Whether {@code dir} is a projected root holding a file, or, if not projected, a directory on disk. */
-    public static boolean isDirectory(Path dir) {
-        Map<String, String> files = at(dir);
-        return files != null ? !files.isEmpty() : Files.isDirectory(dir);
-    }
-
     /** The projected files under root {@code dir} ending with {@code suffix}, as paths, sorted; null when not projected. */
     public static @Nullable List<Path> files(Path dir, String suffix) {
         Map<String, String> files = at(dir);
@@ -114,15 +102,5 @@ public final class ProjectedFiles {
         }
         out.sort(null);
         return out;
-    }
-
-    private static boolean underRoot(Path file) {
-        ProjectedFiles bound = ContextPropagator.get(CURRENT);
-        if (bound == null) return false;
-        Path abs = file.toAbsolutePath().normalize();
-        for (Path root : bound.roots.keySet()) {
-            if (abs.startsWith(root)) return true;
-        }
-        return false;
     }
 }

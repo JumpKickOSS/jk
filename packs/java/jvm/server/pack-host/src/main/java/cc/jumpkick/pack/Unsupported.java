@@ -148,14 +148,6 @@ final class Unsupported {
         return KEYS.get(m.group(1));
     }
 
-    /** Why {@code m} is not built, or null when this pack builds it (perhaps without some of it). */
-    static @Nullable String reason(Members.Member m) {
-        for (Finding f : findings(m)) {
-            if (f.effect() == Effect.NOT_BUILT) return f.message();
-        }
-        return null;
-    }
-
     /**
      * What becomes of a module's {@code node} key: null when its front end is a node member it
      * carries; "not built: …" when a package.json sits where jk's front-end shapes put one (the

@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
@@ -25,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * a displaced engine still draining and the successor that took over, or engines with different
  * homes in one container, lease from one total.
  *
- * <p>{@value #FILE} under the budget's directory ({@link LeaseScope}) has one line per live engine, {@code <pid>
+ * <p>{@value #FILE} under the budget's directory has one line per live engine, {@code <pid>
  * <start-epoch-millis> <budget> <cpu-cap> <bytes> <jvms> <waiting>} followed by {@code
  * <pid>:<start-epoch-millis>} for each worker it forked, and is replaced whole under {@code
  * worker-leases.lock}. {@code <waiting>} counts the leases the engine has queued. Each engine writes
@@ -51,9 +50,6 @@ final class HostLeases {
 
     /** A cached reading of the other engines is reused for this long to refuse a lease. */
     private static final long FRESH_NANOS = 250_000_000L;
-
-    /** Waiting this long or more for the file lock counts as contention in {@link SharedLeaseCounts#lockWaits}. */
-    static final long CONTENDED_NANOS = 10_000_000L;
 
     /** The pause before a line the file did not take is offered again the first time. */
     private static final long RETRY_FIRST_MILLIS = 50;
@@ -141,12 +137,6 @@ final class HostLeases {
     private boolean budgetNoted;
     private boolean cpuCapNoted;
 
-    /** Exchanges that waited {@link #CONTENDED_NANOS} or more for the file lock. */
-    private long lockWaits;
-
-    /** Lines of engines that were gone, whose leases or workers this engine reclaimed. */
-    private long reclaims;
-
     /** Lines {@link #publish} offered that the file did not take. */
     private long refused;
 
@@ -163,20 +153,9 @@ final class HostLeases {
         this.stop = Objects.requireNonNull(stop, "stop");
     }
 
-    /** The share {@link #forThisProcess} made last: in the engine, its own; null before. */
-    private static volatile @Nullable HostLeases thisProcess;
-
     /** This process's line in {@code dir}'s file, judging the others by {@link Owner#alive}. */
     static HostLeases forThisProcess(Path dir) {
-        HostLeases made = new HostLeases(dir, Owner.current(), Owner::alive, HostLeases::stopAll);
-        thisProcess = made;
-        return made;
-    }
-
-    /** What this process's share has met; {@link SharedLeaseCounts#NONE} before it shares the file. */
-    static SharedLeaseCounts thisProcessCounts() {
-        HostLeases h = thisProcess;
-        return h == null ? SharedLeaseCounts.NONE : h.counts();
+        return new HostLeases(dir, Owner.current(), Owner::alive, HostLeases::stopAll);
     }
 
     /**
@@ -189,11 +168,6 @@ final class HostLeases {
         long asked = Clock.SYSTEM.nanos();
         try {
             return FileLocks.withLock(lockFile, () -> {
-                if (Clock.SYSTEM.nanos() - asked >= CONTENDED_NANOS) {
-                    synchronized (state) {
-                        lockWaits++;
-                    }
-                }
                 return exchangeLocked(mine);
             });
         } catch (IOException e) {
@@ -269,29 +243,6 @@ final class HostLeases {
         }
     }
 
-    /**
-     * The live engine in {@code dir}'s file that forked one of {@code ancestors}, a process that still
-     * runs and started when the line says; null when none did or the file cannot be read. An engine
-     * started inside another engine's worker is already charged there, its resident set counted with
-     * that worker's.
-     */
-    static @Nullable Owner forkedOneOf(Path dir, Set<Long> ancestors) {
-        String text;
-        try {
-            text = AtomicWrites.readString(dir.resolve(FILE));
-        } catch (IOException e) {
-            return null;
-        }
-        for (String raw : text.split("\n")) {
-            Entry e = raw.isBlank() ? null : Entry.parse(raw);
-            if (e == null || !e.owner.alive()) continue;
-            for (Worker w : e.line.workers()) {
-                if (ancestors.contains(w.pid()) && w.running().isPresent()) return e.owner;
-            }
-        }
-        return null;
-    }
-
     /** The other engines' reading, read now. */
     Reading fresh() {
         return exchange(o -> null);
@@ -303,13 +254,6 @@ final class HostLeases {
             if (read && Clock.SYSTEM.nanos() - readAtNanos < FRESH_NANOS) return last;
         }
         return fresh();
-    }
-
-    /** What this engine's exchanges have met so far. */
-    SharedLeaseCounts counts() {
-        synchronized (state) {
-            return new SharedLeaseCounts(lockWaits, reclaims);
-        }
     }
 
     /** The other engines' reading as last read, without touching the file; {@link Reading#NONE} before any. */
@@ -444,9 +388,6 @@ final class HostLeases {
     private void reclaim(Entry e) {
         int stopped = e.line.workers().isEmpty() ? 0 : stop.applyAsInt(e.line.workers());
         if (e.line.bytes() <= 0 && stopped == 0) return;
-        synchronized (state) {
-            reclaims++;
-        }
         String line = "jk engine: reclaimed " + WorkerLeases.format(e.line.bytes())
                 + " of worker leases held by engine pid " + e.owner.pid() + ", which is gone";
         if (stopped > 0) line += "; stopped " + stopped + (stopped == 1 ? " worker" : " workers") + " it left running";

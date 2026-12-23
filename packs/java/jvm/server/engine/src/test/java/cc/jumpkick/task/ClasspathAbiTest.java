@@ -3,17 +3,12 @@ package cc.jumpkick.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.host.Hashing;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 import org.junit.jupiter.api.Test;
@@ -202,35 +197,6 @@ class ClasspathAbiTest {
         });
     }
 
-    /**
-     * A tree that is not on disk is projected from its compile record's outputs and reads as the
-     * live tree would: the forecast keys a consumer on this before the build restores the tree.
-     */
-    @Test
-    void a_tree_projected_from_its_compile_record_shares_the_live_trees_token(@TempDir Path dir) throws Exception {
-        byte[] cls = classWithReturn(1);
-        byte[] nested = classWithPrivate("x");
-        Path classes = dir.resolve("classes");
-        writeClass(classes, "p/C.class", cls);
-        writeClass(classes, "p/D.class", nested);
-        Files.writeString(Files.createDirectories(classes.resolve("META-INF")).resolve("x"), "resource");
-        Cas cas = new Cas(dir.resolve("cas"));
-        Map<String, String> outputs = new LinkedHashMap<>();
-        outputs.put("p/D.class", Hashing.sha256Hex(nested));
-        outputs.put("p/C.class", Hashing.sha256Hex(cls));
-        outputs.put("META-INF/x", Hashing.sha256Hex("resource".getBytes(StandardCharsets.UTF_8)));
-        cas.put(cls);
-        cas.put(nested);
-        withCache(dir.resolve("cache"), () -> {
-            try {
-                String projected = ClasspathAbi.tokenFromOutputs(outputs, List.of(), cas);
-                assertThat(projected).startsWith("abi:").isEqualTo(ClasspathAbi.token(classes));
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-        });
-    }
-
     @Test
     void a_jars_meta_inf_resources_are_keyed_by_content_and_its_classes_are_not(@TempDir Path dir) throws Exception {
         String ext = "META-INF/groovy/org.codehaus.groovy.runtime.ExtensionModule";
@@ -248,26 +214,6 @@ class ClasspathAbiTest {
                 assertThat(ClasspathAbi.resources(c)).as("the resource").isNotEqualTo(ClasspathAbi.resources(a));
                 assertThat(ClasspathAbi.resources(none)).isEqualTo("res:none");
                 assertThat(ClasspathAbi.resources(notAZip)).isEqualTo("res:none");
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-        });
-    }
-
-    @Test
-    void a_global_groovy_transform_is_found_by_its_service_file(@TempDir Path dir) throws Exception {
-        String services = "META-INF/services/org.codehaus.groovy.transform.ASTTransformation";
-        Path with = jarWithResource(dir.resolve("a/x.jar"), "C.class", classWithReturn(1), services, "com.example.T\n");
-        Path other = jarWithResource(
-                dir.resolve("b/x.jar"), "C.class", classWithReturn(1), "META-INF/services/other", "com.example.T\n");
-        Path notAZip = dir.resolve("c/x.jar");
-        Files.createDirectories(notAZip.getParent());
-        Files.writeString(notAZip, "not an archive");
-        withCache(dir.resolve("cache"), () -> {
-            try {
-                assertThat(ClasspathAbi.hasGlobalTransform(with)).isTrue();
-                assertThat(ClasspathAbi.hasGlobalTransform(other)).isFalse();
-                assertThat(ClasspathAbi.hasGlobalTransform(notAZip)).isFalse();
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }

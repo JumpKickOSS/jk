@@ -21,42 +21,27 @@ public final class SandboxJvmFlags {
     private SandboxJvmFlags() {}
 
     /**
-     * {@link #of} for a test JVM on {@code classpath}: the temp-dir factory and deletion strategy
-     * where their classes are on it. For a launcher other than {@link JUnitLauncher} (jkd's Java
-     * pack), so its test JVMs get what jk's do.
+     * {@link #of} for a test JVM on {@code classpath}: the temp-dir factory where its class is on
+     * it.
      */
     public static List<String> forClasspath(Map<String, String> extras, Collection<Path> classpath) {
-        return of(
-                extras,
-                CliTempDirSupport.onClasspath(classpath, CliTempDirSupport.FACTORY_RESOURCE),
-                CliTempDirSupport.onClasspath(classpath, CliTempDirSupport.STRATEGY_RESOURCE));
+        return of(extras, ShortTempDirClasspath.carries(classpath));
     }
 
     /**
      * The flags for a test JVM whose environment adds {@code extras}; none when it adds nothing.
-     * {@code shortTempDirFactory} and {@code cliTempDirSupport} say whether jk-cli's temp-dir
-     * factory and deletion strategy are on the test classpath.
+     * {@code shortTempDirFactory} says whether the temp-dir factory is on the test classpath.
      */
-    static List<String> of(Map<String, String> extras, boolean shortTempDirFactory, boolean cliTempDirSupport) {
+    static List<String> of(Map<String, String> extras, boolean shortTempDirFactory) {
         if (extras.isEmpty()) return List.of();
         List<String> flags = new ArrayList<>();
         flags.add("--enable-native-access=ALL-UNNAMED");
         flags.add("-Djunit.jupiter.extensions.autodetection.enabled=true");
-        // Short /tmp factory + soft-fail delete. Nested engines
-        // hardlink into @TempDir caches; macOS can fail Standard delete. The strategy
-        // reports success anyway. Cleanup stays ALWAYS: NEVER left tens of thousands of
-        // dirs on tmpfs /tmp until the next @TempDir could not allocate an inode.
-        //
-        // Only where the classes exist. These two live in jk-cli's TEST tree, and a
-        // non-empty [test] env is not a test for "this is jk-cli" — server/engine sets one
-        // too, and named a factory it cannot load JUnit logs a stack trace per @TempDir and
-        // silently falls back, which costs the soft-fail delete this exists to provide.
+        // The short-path factory, only where its class is: JUnit logs a stack trace per @TempDir for a
+        // factory it cannot load. Cleanup stays ALWAYS: NEVER left tens of thousands of dirs on tmpfs
+        // /tmp until the next @TempDir could not allocate an inode.
         if (shortTempDirFactory) {
             flags.add("-Djunit.jupiter.tempdir.factory.default=cc.jumpkick.testing.ShortTempDirFactory");
-        }
-        if (cliTempDirSupport) {
-            flags.add("-Djunit.jupiter.tempdir.deletion.strategy.default="
-                    + "cc.jumpkick.cli.engine.JkTempDirDeletionStrategy");
         }
         flags.add("-Djunit.jupiter.tempdir.cleanup.mode.default=always");
         String jkHome = extras.get("JK_HOME");

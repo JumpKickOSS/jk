@@ -46,7 +46,6 @@ final class Rpc {
     static final int METHOD_NOT_FOUND = -32601;
 
     static final int INVALID_PARAMS = -32602;
-    static final int INTERNAL = -32603;
     static final int CANCELLED = -32800;
     static final int REQUEST_FAILED = -32000;
 

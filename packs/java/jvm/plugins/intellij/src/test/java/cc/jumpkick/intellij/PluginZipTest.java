@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.plugin.testing.FakeBuildIo;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -99,10 +98,5 @@ class PluginZipTest {
         List<String> out = new ArrayList<>();
         for (ZipEntry e : Collections.list(zip.entries())) out.add(e.getName());
         return out;
-    }
-
-    @SuppressWarnings("unused")
-    private static String text(InputStream in) throws IOException {
-        return new String(in.readAllBytes(), StandardCharsets.UTF_8);
     }
 }

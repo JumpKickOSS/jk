@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * A native image's reachability metadata, as jk's {@code PlannerNative} feeds it: the GraalVM
+ * A native image's reachability metadata: the GraalVM
  * metadata repository release the lock pins ({@code [java.native] metadata-repository}), extracted
  * into the store on first use ({@link ReachabilityMetadata#configs}), matched against the
  * member's runtime packages, the matched directories handed to native-image by {@code

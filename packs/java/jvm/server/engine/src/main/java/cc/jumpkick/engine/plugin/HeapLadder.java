@@ -42,16 +42,6 @@ public final class HeapLadder {
         return bigger > last ? bigger : null;
     }
 
-    /** {@link #next(List, long, long)} with no heap ceiling. */
-    public static @Nullable Long next(List<Long> ranOut, long budgetBytes) {
-        return next(ranOut, budgetBytes, 0);
-    }
-
-    /** {@link #next(List, long)} against the engine's worker budget. */
-    public static @Nullable Long next(List<Long> ranOut) {
-        return next(ranOut, WorkerLeases.engine().capacityBytes());
-    }
-
     /**
      * {@code ran out of heap at 256 MiB, 512 MiB and 1.0 GiB}, naming the bound that ended the
      * ladder when one did before the retries were spent: {@code ceilingBytes}, a test JVM's quarter
@@ -68,10 +58,5 @@ public final class HeapLadder {
         boolean ceiling = ceilingBytes > 0 && doubled(last, 0, ceilingBytes) <= doubled(last, budgetBytes, 0);
         sb.append(ceiling ? ", a quarter of this host's RAM" : ", the most the worker budget can lease");
         return sb.toString();
-    }
-
-    /** {@link #ranOut(List, long, long)} against the engine's worker budget, with no heap ceiling. */
-    public static String ranOut(List<Long> ranOut) {
-        return ranOut(ranOut, WorkerLeases.engine().capacityBytes(), 0);
     }
 }

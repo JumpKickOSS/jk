@@ -19,7 +19,7 @@ class KspDiagnosticsTest {
                 w: [ksp] generated 3 tables
                 """;
         assertThat(PlannerKsp.kspDiagnostics(output))
-                .extracting(BuildPlanner.KspDiagnostic::severity, BuildPlanner.KspDiagnostic::message)
+                .extracting(PlannerKsp.KspDiagnostic::severity, PlannerKsp.KspDiagnostic::message)
                 .containsExactly(
                         tuple("warn", "[KNEST-W021] Task.title has no @Length; defaulting to varchar(255)"),
                         tuple("warn", "generated 3 tables"));
@@ -47,7 +47,7 @@ class KspDiagnosticsTest {
                 w: [ksp] a real diagnostic
                 """;
         assertThat(PlannerKsp.kspDiagnostics(output))
-                .extracting(BuildPlanner.KspDiagnostic::message)
+                .extracting(PlannerKsp.KspDiagnostic::message)
                 .containsExactly("a real diagnostic");
     }
 
@@ -55,7 +55,7 @@ class KspDiagnosticsTest {
     void kotlinc_warnings_without_the_ksp_tag_are_left_to_the_compile_step() {
         String output = "w: file:///p/Foo.kt:3:9 variable is never used\nw: [ksp] mine\n";
         assertThat(PlannerKsp.kspDiagnostics(output))
-                .extracting(BuildPlanner.KspDiagnostic::message)
+                .extracting(PlannerKsp.KspDiagnostic::message)
                 .containsExactly("mine");
     }
 
@@ -63,7 +63,7 @@ class KspDiagnosticsTest {
     void info_and_verbose_levels_are_carried_with_distinct_severities() {
         String output = "i: [ksp] loaded 2 providers\nv: [ksp] round 1\n";
         assertThat(PlannerKsp.kspDiagnostics(output))
-                .extracting(BuildPlanner.KspDiagnostic::severity, BuildPlanner.KspDiagnostic::message)
+                .extracting(PlannerKsp.KspDiagnostic::severity, PlannerKsp.KspDiagnostic::message)
                 .containsExactly(tuple("info", "loaded 2 providers"), tuple("verbose", "round 1"));
     }
 

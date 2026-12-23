@@ -150,12 +150,8 @@ final class TestInputs {
         return new ArrayList<>(out);
     }
 
-    static Plan of(Members.Member m) throws IOException {
-        return of(m, TestSelection.DEFAULT);
-    }
-
     /**
-     * {@link #of(Members.Member)} for a launch of {@code selection}: what it read is kept apart from
+     * What a launch of {@code selection} over {@code m} is keyed by: what it read is kept apart from
      * every other selection's ({@link SuiteReads#discoveredFile} is per selection, as in jk).
      */
     static Plan of(Members.Member m, TestSelection selection) throws IOException {

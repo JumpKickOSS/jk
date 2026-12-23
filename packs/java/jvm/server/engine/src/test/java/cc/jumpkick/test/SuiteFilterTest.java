@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.SuiteSettings;
-import cc.jumpkick.orchestrator.ClassTags;
 import cc.jumpkick.run.TestFailureInfo;
 import cc.jumpkick.run.TestSummary;
 import java.nio.file.Files;
@@ -17,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
-import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -71,20 +69,6 @@ class SuiteFilterTest {
     }
 
     @Test
-    void a_pattern_suite_runs_only_its_classes(@TempDir Path module) {
-        SuiteFilter suites = SuiteFilter.of(module, false, List.of("integration"), FAILSAFE);
-        Pattern runs = runs(suites);
-
-        assertThat(runs.matcher("com.acme.FooIT").matches()).isTrue();
-        assertThat(runs.matcher("com.acme.ITFoo$Nested").matches()).isTrue();
-        assertThat(runs.matcher("com.acme.FooTest").matches()).isFalse();
-        assertThat(suites.describe())
-                .isEqualTo("test suites: integration; integration runs test classes matching" + " IT*, *IT, *ITCase");
-        assertThat(suites.ownersLeftOut("com.acme.FooTest")).containsExactly("test");
-        assertThat(suites.ownersLeftOut("com.acme.FooIT")).isEmpty();
-    }
-
-    @Test
     void the_guard_and_all_keep_every_class() {
         Path module = Path.of("unused");
         assertThat(SuiteFilter.of(module, false, List.of("test", "integration"), FAILSAFE)
@@ -132,99 +116,6 @@ class SuiteFilterTest {
                 .isNull();
     }
 
-    @Test
-    void a_class_pattern_naming_a_left_out_class_names_its_suite(@TempDir Path classes) throws Exception {
-        Files.createDirectories(classes.resolve("com/acme"));
-        for (String name : List.of("FooTest", "FooIT", "FooIT$Inner", "BarIT")) {
-            Files.writeString(classes.resolve("com/acme/" + name + ".class"), "");
-        }
-        SuiteFilter suites = SuiteFilter.of(classes, false, List.of("test"), FAILSAFE);
-
-        assertThat(suites.classHint(classes, List.of(), List.of("FooIT")))
-                .isEqualTo("FooIT is in the integration suite (jk test -s integration -S FooIT)");
-        assertThat(suites.classHint(classes, List.of(), List.of("*IT")))
-                .isEqualTo("BarIT, FooIT are in the integration suite (jk test -s integration -S *IT)");
-        assertThat(suites.classHint(classes, List.of(), List.of("FooTest"))).isNull();
-        assertThat(SuiteFilter.of(classes, false, List.of("integration"), FAILSAFE)
-                        .classHint(classes, List.of(), List.of("FooTest")))
-                .isEqualTo("FooTest is in the test suite (jk test -s test -S FooTest)");
-    }
-
-    @Test
-    void the_class_files_say_whether_a_selected_suite_claims_any_class_of_the_module(
-            @TempDir Path src, @TempDir Path classes) throws Exception {
-        Path test = Files.createDirectories(src.resolve("com/acme")).resolve("FooTest.java");
-        Files.writeString(test, """
-                package com.acme;
-                class FooTest {
-                    @org.junit.jupiter.api.Test void adds() {}
-                    @org.junit.jupiter.api.Tag("slow") @org.junit.jupiter.api.Test void sorts() {}
-                }
-                """);
-        int rc = Objects.requireNonNull(ToolProvider.getSystemJavaCompiler())
-                .run(
-                        null,
-                        null,
-                        null,
-                        "-cp",
-                        System.getProperty("java.class.path"),
-                        "-d",
-                        classes.toString(),
-                        test.toString());
-        assertThat(rc).isZero();
-        Map<String, DeclaredSuite> suites = new LinkedHashMap<>(TIERS);
-        suites.put("network", DeclaredSuite.ofTags(List.of("network")));
-
-        assertThat(SuiteFilter.of(classes, false, List.of("network"), suites)
-                        .selectsCompiledClass(classes, List.of(), List.of()))
-                .as("no test carries the tag: nothing to run, no test JVM")
-                .isFalse();
-        assertThat(SuiteFilter.of(classes, false, List.of("slow"), suites)
-                        .selectsCompiledClass(classes, List.of(), List.of()))
-                .as("a method carries it")
-                .isTrue();
-        assertThat(SuiteFilter.of(classes, false, List.of("test"), suites)
-                        .selectsCompiledClass(classes, List.of(), List.of()))
-                .isTrue();
-        assertThat(SuiteFilter.of(classes, false, List.of("test"), suites)
-                        .selectsCompiledClass(classes, List.of(), List.of("*Foo*")))
-                .as("[java.test] exclude-classes")
-                .isFalse();
-        assertThat(SuiteFilter.of(classes, false, List.of("integration"), FAILSAFE)
-                        .selectsCompiledClass(classes, List.of(), List.of()))
-                .as("a class-pattern suite the module has no class of")
-                .isFalse();
-    }
-
-    @Test
-    void the_class_files_say_whether_the_patterns_name_a_class_this_run_would_keep(@TempDir Path classes)
-            throws Exception {
-        Files.createDirectories(classes.resolve("com/acme"));
-        for (String name : List.of("FooTest", "FooTest$Nested", "FooIT", "SlowTest")) {
-            Files.writeString(classes.resolve("com/acme/" + name + ".class"), "");
-        }
-        SuiteFilter suites = SuiteFilter.of(classes, false, List.of("test"), FAILSAFE);
-
-        assertThat(suites.namesCompiledClass(classes, List.of("FooTest"), List.of()))
-                .isTrue();
-        assertThat(suites.namesCompiledClass(classes, List.of("com.acme.FooTest#refunds"), List.of()))
-                .isTrue();
-        assertThat(suites.namesCompiledClass(classes, List.of("*Nested"), List.of()))
-                .as("a nested class is a class the runner can be asked for")
-                .isTrue();
-        assertThat(suites.namesCompiledClass(classes, List.of("OrdersTest"), List.of()))
-                .as("a module without the class skips without a test JVM")
-                .isFalse();
-        assertThat(suites.namesCompiledClass(classes, List.of("FooIT"), List.of()))
-                .as("the integration suite owns it; this run does not")
-                .isFalse();
-        assertThat(suites.namesCompiledClass(classes, List.of("SlowTest"), List.of("*Slow*")))
-                .as("[java.test] exclude-classes")
-                .isFalse();
-        assertThat(suites.namesCompiledClass(classes.resolve("absent"), List.of("FooTest"), List.of()))
-                .isFalse();
-    }
-
     /** A Failsafe exclude stays the suite's, so the default suite never takes it, and runs nowhere. */
     @Test
     void an_excluded_class_runs_in_no_suite(@TempDir Path module) {
@@ -242,31 +133,6 @@ class SuiteFilterTest {
         assertThat(both.matcher("com.acme.FooTest").matches()).isTrue();
         assertThat(both.matcher("com.acme.CartIT").matches()).isTrue();
         assertThat(both.matcher("com.acme.CartSlowIT").matches()).isFalse();
-    }
-
-    /** A run keeps what its suites admit by class and tag, less {@code [java.test] exclude-classes}. */
-    @Test
-    void runnable_is_the_suites_choice_less_the_excluded_classes(@TempDir Path module) {
-        Map<String, ClassTags> read = Map.of(
-                "com.acme.CartIT", new ClassTags(Set.of("integration"), Set.of("integration")),
-                "com.acme.FlakyIT", new ClassTags(Set.of("integration"), Set.of("integration")),
-                "com.acme.FooTest", new ClassTags(Set.of(), Set.of()));
-        SuiteFilter integration =
-                SuiteFilter.of(module, false, List.of("integration"), TIERS).withTags(read::get);
-        var runnable = integration.runnable(List.of("*Flaky*"));
-
-        assertThat(runnable.test("com.acme.CartIT")).isTrue();
-        assertThat(runnable.test("com.acme.FooTest"))
-                .as("untagged, so the default suite's")
-                .isFalse();
-        assertThat(runnable.test("com.acme.FlakyIT"))
-                .as("excluded from every run")
-                .isFalse();
-        assertThat(runnable.test("com.acme.FlakyIT$Nested")).isFalse();
-        assertThat(SuiteFilter.NONE.runnable(List.of()).test("com.acme.FlakyIT"))
-                .isTrue();
-        assertThat(SuiteFilter.NONE.runnable(List.of("*Flaky*")).test("com.acme.FlakyIT"))
-                .isFalse();
     }
 
     /** Each class runs in exactly one suite, and a failure names it. */
@@ -374,33 +240,6 @@ class SuiteFilterTest {
     }
 
     @Test
-    void read_tags_place_a_class_in_its_suite(@TempDir Path module) {
-        Map<String, ClassTags> read = Map.of(
-                "com.acme.CartIT", new ClassTags(Set.of("integration"), Set.of("integration")),
-                "com.acme.MixedTest", new ClassTags(Set.of(), Set.of("slow")),
-                "com.acme.HeavyIT", new ClassTags(Set.of("integration", "slow"), Set.of("integration", "slow")));
-        SuiteFilter gate = SuiteFilter.of(module, false, List.of("test", "integration"), TIERS)
-                .withTags(read::get);
-
-        assertThat(gate.suiteOf("com.acme.CartIT")).isEqualTo("integration");
-        assertThat(gate.suiteOf("com.acme.CartIT$Nested")).isEqualTo("integration");
-        assertThat(gate.suiteOf("com.acme.FooTest")).isEqualTo("test");
-        assertThat(gate.acceptor().test("com.acme.CartIT")).isTrue();
-        assertThat(gate.acceptor().test("com.acme.MixedTest"))
-                .as("a method-level tag leaves the class's other tests in the default suite")
-                .isTrue();
-        assertThat(gate.acceptor().test("com.acme.HeavyIT"))
-                .as("claimed by slow, excluded by integration")
-                .isFalse();
-        SuiteFilter unit = SuiteFilter.of(module, false, List.of("test"), TIERS).withTags(read::get);
-        assertThat(unit.ownersLeftOut("com.acme.CartIT")).containsExactly("integration");
-        assertThat(unit.ownersLeftOut("com.acme.FooTest")).isEmpty();
-        assertThat(unit.ownersLeftOut("com.acme.HeavyIT"))
-                .as("integration excludes it")
-                .isEmpty();
-    }
-
-    @Test
     void without_a_claimed_tag_the_runner_needs_no_members(@TempDir Path module) {
         assertThat(SuiteFilter.of(module, false, List.of("test"), FAILSAFE).members())
                 .isEmpty();
@@ -447,22 +286,6 @@ class SuiteFilterTest {
                 .as("no tag suite selected: one launch")
                 .extracting(SuiteFilter.Launch::suites)
                 .containsExactly(Set.of("test", "e2e"));
-    }
-
-    @Test
-    void a_launch_runs_a_compiled_class_only_when_its_suites_claim_one(@TempDir Path module) throws Exception {
-        Path classes = Files.createDirectories(module.resolve("target/test-classes/com/acme"));
-        Files.write(classes.resolve("FooTest.class"), new byte[0]);
-        Map<String, DeclaredSuite> suites = Map.of("tree", DeclaredSuite.ofTags(List.of("tree")));
-        SuiteFilter both = SuiteFilter.of(module, false, List.of("test", "tree"), suites)
-                .withTags(name -> new ClassTags(Set.of(), Set.of()));
-        Path testClasses = module.resolve("target/test-classes");
-
-        assertThat(Objects.requireNonNull(both.only(Set.of("test"))).runsCompiledClass(testClasses, List.of()))
-                .isTrue();
-        assertThat(Objects.requireNonNull(both.only(Set.of("tree"))).runsCompiledClass(testClasses, List.of()))
-                .as("no class carries the tree tag")
-                .isFalse();
     }
 
     @Test

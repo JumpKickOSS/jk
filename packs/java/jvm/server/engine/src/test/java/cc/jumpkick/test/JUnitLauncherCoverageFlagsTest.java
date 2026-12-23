@@ -17,26 +17,10 @@ class JUnitLauncherCoverageFlagsTest {
             new CoverageAgent(Path.of("/store/jacocoagent.jar"), Path.of("/w/target/reports/jacoco.exec"));
 
     @Test
-    void every_test_running_jvm_carries_the_agent_and_discovery_does_not() {
-        JUnitLauncher launcher = new JUnitLauncher().withCoverage(AGENT);
-        assertThat(launcher.jvmFlags(JvmRole.SUITE, 1, null)).contains(AGENT.agentArg());
-        assertThat(launcher.jvmFlags(JvmRole.PULL_WORKER, 4, null)).contains(AGENT.agentArg());
-        assertThat(launcher.jvmFlags(JvmRole.DISCOVERY, 1, null)).noneMatch(f -> f.contains("jacoco"));
-    }
-
-    @Test
     void the_agent_appends_to_the_module_s_one_execution_file() {
         assertThat(AGENT.agentArg())
                 .startsWith("-javaagent:" + Path.of("/store/jacocoagent.jar") + "=")
                 .contains("destfile=" + Path.of("/w/target/reports/jacoco.exec"))
                 .contains("append=true");
-    }
-
-    @Test
-    void no_coverage_request_means_no_agent_anywhere() {
-        JUnitLauncher launcher = new JUnitLauncher().withCoverage(null);
-        for (JvmRole role : JvmRole.values()) {
-            assertThat(launcher.jvmFlags(role, 2, null)).as(role.name()).noneMatch(f -> f.contains("jacoco"));
-        }
     }
 }

@@ -3,8 +3,6 @@ package cc.jumpkick.plugin.manifest;
 
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkBuildParseException;
-import cc.jumpkick.config.Session;
-import cc.jumpkick.config.UserConfigParseException;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
@@ -13,10 +11,8 @@ import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.Variants.Selection;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -35,31 +31,6 @@ public final class VariantApply {
 
     private VariantApply() {}
 
-    /**
-     * The selection a run builds: {@code raw}'s wire form, with unselected dimensions taking their
-     * first value on a guard run ({@link Session#lanesOnly()}).
-     */
-    public static Selection selection(@Nullable String raw, Session session) {
-        return Selection.parse(raw).withFirstUnselected(session.lanesOnly());
-    }
-
-    /**
-     * Why {@code selection} cannot build {@code build}: an unselected mandatory dimension or a value
-     * the module does not declare. Null when it applies. Reads the declaration alone, so a workspace
-     * checks every module before any work starts.
-     */
-    public static @Nullable String selectionError(JkBuild build, Selection selection) {
-        try {
-            for (Variants.Dimension dimension : build.variants().custom()) chooseCustom(dimension, selection, false);
-            chooseBuildType(build.variants(), selection);
-            return null;
-        } catch (UserConfigParseException unparsed) {
-            throw unparsed; // config.toml's own error, with its position — never this site's fallback
-        } catch (JkBuildParseException e) {
-            return e.getMessage();
-        }
-    }
-
     /** As {@link #apply(JkBuild, Path, Selection, Map)} with defaults — non-build consumers. */
     public static JkBuild applyDefaults(JkBuild build, Path moduleDir) {
         return apply(build, moduleDir, Selection.DEFAULTS, Map.of());
@@ -68,17 +39,6 @@ public final class VariantApply {
     public static JkBuild apply(
             JkBuild build, Path moduleDir, Selection selection, @Nullable Map<String, String> clientEnv) {
         return apply(build, moduleDir, selection, clientEnv, false);
-    }
-
-    /**
-     * As {@link #apply} but an unselected mandatory dimension is SKIPPED, not an error — for
-     * non-build consumers (exec plans, plugin commands) that must answer before/without a full
-     * selection ({@code jk android licenses} runs pre-selection by design). Builds never use
-     * this: silently building "no variant" is exactly what the mandatory check prevents.
-     */
-    public static JkBuild applyLenient(
-            JkBuild build, Path moduleDir, Selection selection, @Nullable Map<String, String> clientEnv) {
-        return apply(build, moduleDir, selection, clientEnv, true);
     }
 
     private static JkBuild apply(
@@ -317,34 +277,5 @@ public final class VariantApply {
             throw new JkBuildParseException("[" + where + "] references env:" + name + " but " + name + " is not set");
         }
         return v;
-    }
-
-    /**
-     * The entry {@link #envRefs} carries when a module says {@code [env] inherit = true}: the
-     * workspace needs the caller's whole environment, not a list of names.
-     */
-    public static final String WHOLE_SHELL = "*";
-
-    /**
-     * Every environment variable name this manifest depends on, for the client to resolve and ship
-     * with the request — the client sends the engine nothing else of the caller's shell beyond
-     * what the engine reads for itself ({@code RequestEnvNames}). The names of {@link EnvRead#of};
-     * {@link #WHOLE_SHELL} when the manifest inherits the caller's environment.
-     */
-    public static List<String> envRefs(JkBuild build) {
-        return envRefs(List.of(build));
-    }
-
-    /**
-     * The union over several manifests — what a workspace needs, not just its root. Over every
-     * loaded module rather than the {@code -m} selection, so that narrowing a build cannot narrow
-     * what the environment is allowed to say — an undeclared name resolves to nothing anyway.
-     */
-    public static List<String> envRefs(Collection<JkBuild> builds) {
-        LinkedHashSet<String> names = new LinkedHashSet<>();
-        for (JkBuild build : builds) {
-            for (EnvRead read : EnvRead.of(build)) names.addAll(read.names());
-        }
-        return List.copyOf(names);
     }
 }

@@ -333,7 +333,7 @@ final class TestJvms {
         int share = Math.max(1, cores);
         long total = 0;
         for (long w : walls.values()) total += Math.max(0, w);
-        return Math.max(1, total < SPLIT_FROM_MS ? 1 : TestWorkers.autoCount(share, walls, null, 0));
+        return Math.max(1, total < SPLIT_FROM_MS ? 1 : TestWorkers.autoCount(share, walls.values()));
     }
 
     /**
@@ -478,8 +478,7 @@ final class TestJvms {
     }
 
     /**
-     * Test JVM {@code worker}'s environment in a split suite, as jk's launcher gives each pooled JVM
-     * ({@code TestWorkerEnv.forWorker}): its own temp root; a state directory of its own under the
+     * Test JVM {@code worker}'s environment in a split suite: its own temp root; a state directory of its own under the
      * run's. The home, store, cache, JDKs and Maven repository stay shared.
      */
     static Map<String, String> workerEnv(Map<String, String> base, int worker, Path tmp) {

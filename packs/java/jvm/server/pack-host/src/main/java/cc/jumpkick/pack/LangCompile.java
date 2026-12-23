@@ -235,7 +235,7 @@ final class LangCompile {
 
     /**
      * The incremental directory for this configuration in {@code state}: valid only for the
-     * configuration that wrote it (jk's PlannerLang keys its working directory the same way), so
+     * configuration that wrote it, so
      * another configuration's directory goes, and with it the classes it compiled.
      */
     private static Path incrementalDir(Path state, Path work, int target, Map<String, Object> spec, List<String> args)

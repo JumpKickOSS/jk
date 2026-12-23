@@ -3,7 +3,6 @@ package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.lock.Lockfile;
@@ -11,13 +10,11 @@ import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
-import cc.jumpkick.plugin.manifest.Interpolation;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -36,36 +33,8 @@ public final class ToolPins {
     private ToolPins() {}
 
     /**
-     * Pin every plugin tool the root or a member fetches as one Maven artifact — the step, command
-     * and packager lanes — or as a file at a URL, by the sha256 of its bytes, and every tool it
-     * fetches as a runtime closure — an annotation processor it contributes among them — by a
-     * closure row naming each jar, each jar a row of its own. A
-     * tool whose coordinate follows the host is pinned for each {@link Interpolation.Host#LOCKED} platform that publishes it, so a machine on
-     * another OS verifies its own download against the lock; the running host's artifact must
-     * exist. A plain {@code jk lock} keeps a floating tool's locked version and reuses the digests
-     * the previous lock pins for the same artifact instead of downloading it again.
-     */
-    public static Lockfile pin(
-            Lockfile lock,
-            @Nullable Lockfile previous,
-            Path lockDir,
-            Map<Path, JkBuild> modules,
-            @Nullable URI repoUrl,
-            LockPipeline.Progress progress) {
-        Cas cas = JkStores.storeCas();
-        return pin(
-                lock,
-                previous,
-                lockDir,
-                modules,
-                (build, dir) -> RepoGroupBuilder.buildFor(build, repoUrl, cas, BuildEnv.forModule(dir)),
-                progress);
-    }
-
-    /**
-     * As {@link #pin(Lockfile, Lockfile, Path, Map, URI, LockPipeline.Progress)} over the
-     * repositories {@code repositories} gives a module (its build and directory): a caller that routes
-     * every request elsewhere (jkd's Java pack sends them through jkd) hands its own.
+     * Pins each module's tools over the repositories {@code repositories} gives it (its build and
+     * directory); their requests go through jkd.
      */
     public static Lockfile pin(
             Lockfile lock,
@@ -276,7 +245,7 @@ public final class ToolPins {
 
     /**
      * The {@link LockPipeline.Progress#warn} code of a floating tool version that passed over a
-     * listed release no repository serves yet ({@link PluginBuild#resolveToolVersion}).
+     * listed release no repository serves yet.
      */
     static final String UNSERVED = "version-unserved";
 

@@ -32,9 +32,7 @@ class WorkerLeasesSmallRunnerTest {
     }
 
     private static WorkerLeases.Ledger ledger() {
-        return new WorkerLeases.Ledger(() -> BUDGET, () -> 2, id -> false)
-                .underCi(true)
-                .waitAtMost(Duration.ofSeconds(3));
+        return new WorkerLeases.Ledger(() -> BUDGET, () -> 2).underCi(true).waitAtMost(Duration.ofSeconds(3));
     }
 
     @Test

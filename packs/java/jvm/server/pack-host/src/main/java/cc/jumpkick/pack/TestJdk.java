@@ -23,7 +23,7 @@ import java.util.TreeSet;
  * level compiles it and takes its cache hits, and its tests run on an installed JDK of their own
  * line when there is one, as jk's engine ran them ({@code JdkResolution}'s level tier: an installed
  * JDK of exactly the module's major, else the nearest above it). The pack asks jkd for it as a
- * second request of the member's, role {@value #ROLE}: the tests' {@link #level} as a soft request,
+ * second request of the member's, role {@value #ROLE}: the tests' {@link #testRelease level} as a soft request,
  * which jkd binds to the nearest installed JDK at or above it, downloading that line only when
  * nothing installed is at or above it, and only for a job that runs the member's tests (the
  * request's stage {@code test}: a build that skips them fetches nothing). A {@code jdk} table's
@@ -92,23 +92,13 @@ final class TestJdk {
         return TestJdkSpec.soft(need.feature());
     }
 
-    /** The Java line {@code m}'s tests ask for: {@link #spec}'s lowest. */
-    static int level(Members.Member m) {
-        return spec(m).low();
-    }
-
     /** The language level {@code m}'s tests are compiled for. */
     static int testRelease(Members.Member m) {
         return m.build().javac().testRelease(m.release());
     }
 
-    /** Whether {@code m}'s tests are held to {@link #spec}'s lines (a requirement, not a preference). */
-    static boolean required(Members.Member m) {
-        return spec(m).required();
-    }
-
     /**
-     * {@code m}'s request for its tests' JDK: the {@link #level} as a soft request (the nearest
+     * {@code m}'s request for its tests' JDK: the {@link #testRelease level} as a soft request (the nearest
      * installed JDK at or above it), or a range ({@code >=17 <22}, {@code >=24 <25} for one line)
      * when they are held to one: an installed JDK in it, else a download of one.
      */

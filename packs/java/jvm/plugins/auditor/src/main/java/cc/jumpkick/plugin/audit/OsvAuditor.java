@@ -38,10 +38,6 @@ public final class OsvAuditor {
 
     private final OsvClient client;
 
-    public OsvAuditor() {
-        this(new OsvClient());
-    }
-
     public OsvAuditor(OsvClient client) {
         this.client = Objects.requireNonNull(client, "client");
     }

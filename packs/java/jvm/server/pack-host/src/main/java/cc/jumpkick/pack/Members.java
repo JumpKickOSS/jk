@@ -131,13 +131,6 @@ final class Members {
         return frontEndDirs.stream().sorted().toList();
     }
 
-    /** Whether {@code p} lies in a front-end member's directory: jk's own model still sees it as a module. */
-    boolean frontEnd(Path p) {
-        Path n = p.toAbsolutePath().normalize();
-        for (Path d : frontEndDirs) if (n.startsWith(d)) return true;
-        return false;
-    }
-
     /**
      * A member/read answered while the manifests had the stamp {@code stamp}: asked again with the
      * same parameters under the same stamp, it is answered from here. Reading a member folds the

@@ -15,14 +15,13 @@ import org.jspecify.annotations.Nullable;
  * Everything that can change a formatted byte, in one digest — the sole owner of what {@code jk
  * format} is keyed by.
  *
- * <p>Both format stores are named by {@link #digest()}: the engine's mtime/size
- * {@link FormatFreshnessIndex} <em>is</em> the file {@code <digest>.idx}, and the worker's per-file
- * stamp folds the same digest in with the file's bytes ({@code FormatStampCache}). The host owns it
+ * <p>The worker's per-file stamp folds {@link #digest()} in with the file's bytes ({@code
+ * FormatStampCache}). The host owns it
  * because only the host knows the whole configuration — the ktfmt width, which google-java-format
  * backs {@code removeUnusedImports}, and the worker jar's own content. It travels to the worker as
  * one spec field, so a run cannot cache under one notion of "the config" and skip under another.
  *
- * <p>A new input is one component here and both stores inherit it — which is how
+ * <p>A new input is one component here and the stamps inherit it — which is how
  * {@link #indexIdentity} arrived: the set of names {@code optimize-imports} can shorten is part of
  * the configuration, exactly as the compile classpath was before it.
  */

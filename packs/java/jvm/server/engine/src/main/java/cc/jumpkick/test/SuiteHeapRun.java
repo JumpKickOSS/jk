@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
-import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,83 +12,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One suite run's heap-retry state: where its JVMs mark a heap exhaustion of their own, which only
- * the JVM itself can do ({@link #onOutOfMemory}), and whether the run climbed the heap ladder. A
- * launcher starts one per run ({@link #start}) and closes it when the run ends ({@link #close}).
+ * the JVM itself can do ({@link #onOutOfMemory}), and whether the run climbed the heap ladder.
  */
 public final class SuiteHeapRun {
-
-    /** The marks directory of the run, or null when there is no place for one. */
-    private @Nullable Path marks;
-
-    /** A marks directory this run made outside its temp root, removed when the run ends. */
-    private @Nullable Path owned;
-
-    private boolean climbed;
-
-    /**
-     * Start a run: a fresh marks directory under its temp root {@code tmpRoot}, or, without one, a
-     * directory of its own.
-     */
-    void start(@Nullable Path tmpRoot) {
-        close();
-        climbed = false;
-        try {
-            if (tmpRoot != null) {
-                marks = Files.createDirectories(tmpRoot.resolve(MARKERS));
-                forget(marks);
-            } else {
-                owned = Files.createTempDirectory(HostTemp.dir(), "jk-oom-");
-                marks = owned;
-            }
-        } catch (IOException | RuntimeException unwritable) {
-            Log.debug("suite retry: no place for heap marks", unwritable);
-            marks = null;
-        }
-    }
-
-    /** The flag that has the run's suite JVMs mark a heap exhaustion; null when the run has no marks. */
-    @Nullable
-    String flag() {
-        Path dir = marks;
-        return dir == null ? null : onOutOfMemory(dir, Os.isWindows());
-    }
-
-    /** Whether a JVM of the run marked its own heap exhaustion since the last {@link #forget()}. */
-    boolean ranOut() {
-        return ranOut(marks);
-    }
-
-    /** Forget the marks, so the next JVM's verdict is its own. */
-    void forget() {
-        forget(marks);
-    }
-
-    /** The run re-ran classes on another heap. */
-    void climbed() {
-        climbed = true;
-    }
-
-    /** Whether the run passed at the heap it planned, never running out: its learned heap may come down. */
-    boolean green(boolean failed) {
-        return !failed && !climbed && !ranOut();
-    }
-
-    /** The run is over: a marks directory it made outside its temp root goes. */
-    void close() {
-        Path dir = owned;
-        if (dir == null) return;
-        forget(dir);
-        try {
-            Files.deleteIfExists(dir);
-        } catch (IOException kept) {
-            Log.debug("suite retry: " + dir + " not removed", kept);
-        }
-        owned = null;
-        if (dir.equals(marks)) marks = null;
-    }
-
-    /** The directory name, under a run's temp root, the suite JVMs mark a heap exhaustion in. */
-    static final String MARKERS = ".jk-oom";
 
     /**
      * The flag that has a suite JVM mark its own heap exhaustion: HotSpot runs {@code

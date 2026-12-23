@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.test;
 
-import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.engine.plugin.PluginJar;
 import cc.jumpkick.host.AtomicWrites;
-import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.host.Log;
 import cc.jumpkick.host.time.Clock;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -14,11 +10,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.ArrayList;
 import java.util.Enumeration;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -49,31 +41,6 @@ public final class EnvProbeJar {
 
     private EnvProbeJar() {}
 
-    /**
-     * The probe's flag for a suite recording into {@code recordDir}, the jar cut from jk's own test
-     * runner under {@code cacheRoot}; {@code null} when that fails, and the suite then runs
-     * unprobed. Whoever reads the records empties the directory after.
-     *
-     * <p>A suite whose own {@code classesDir} defines the probe's package — the test runner's —
-     * runs unprobed too: the probe sits on the bootstrap class path, and would stand in for the
-     * very classes the suite tests.
-     *
-     * <p>With a {@code uses} workspace, the probe also marks every class loaded from a directory or
-     * from a jar inside that workspace, so the recording names the classes whose code ran in each
-     * test class's window ({@link ClassReads}).
-     */
-    public static @Nullable String prepare(Path cacheRoot, Path recordDir, Path classesDir, @Nullable Path uses) {
-        if (Files.isDirectory(classesDir.resolve(PACKAGE))) return null;
-        try {
-            Files.createDirectories(recordDir);
-            Path runnerJar = PluginJar.TEST_RUNNER.locate(JkStores.storeCas());
-            return flag(runnerJar, CacheTree.ENV_READS.under(cacheRoot), recordDir, uses);
-        } catch (IOException | RuntimeException e) {
-            Log.debug("EnvProbeJar: the suite runs without the environment probe", e);
-            return null;
-        }
-    }
-
     /** The {@code -javaagent} flag that records into {@code recordDir}, cutting the jar into {@code cacheDir} when needed. */
     public static String flag(Path runnerJar, Path cacheDir, Path recordDir) throws IOException {
         return flag(runnerJar, cacheDir, recordDir, null);
@@ -98,27 +65,6 @@ public final class EnvProbeJar {
     static String spell(String jar, @Nullable String uses, boolean props, String recordDir) {
         return "-javaagent:" + jar + "=" + (uses == null ? "" : USES + uses.length() + ":" + uses + " ")
                 + (props ? "" : NO_PROPS) + recordDir;
-    }
-
-    /**
-     * The run-tests stamp's spelling of the probe: its flag under each telemetry setting, with and
-     * without the workspace's classes marked, the jar, workspace and record directory as stand-ins,
-     * then the manifest the jar is cut under and the entries cut. The classes come from jk's test
-     * runner, which the stamp keys by content.
-     */
-    public static String token() {
-        List<String> parts = new ArrayList<>();
-        for (boolean props : new boolean[] {true, false}) {
-            parts.add(spell("@probe", null, props, "@record"));
-            parts.add(spell("@probe", "@workspace", props, "@record"));
-        }
-        Map<String, String> manifest = new TreeMap<>();
-        manifest("@probe")
-                .getMainAttributes()
-                .forEach((name, value) -> manifest.put(name.toString(), value.toString()));
-        manifest.forEach((name, value) -> parts.add(name + ": " + value));
-        parts.add("cut=" + PACKAGE + "*.class");
-        return String.join(" | ", parts);
     }
 
     /** The manifest of the probe's jar, the jar named {@code name} on its own boot class path. */

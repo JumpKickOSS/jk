@@ -74,10 +74,6 @@ final class DiscoveryFailures implements LauncherDiscoveryListener {
         return new DiscoveryFailures(root, null, shape);
     }
 
-    List<Failure> failures() {
-        return List.copyOf(failures);
-    }
-
     /**
      * The classes of {@code names} under {@code root} that {@code loader} cannot produce, or whose
      * declared members it cannot resolve, as a discovery that loads them would drop them: a run

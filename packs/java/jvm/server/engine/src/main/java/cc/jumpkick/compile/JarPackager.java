@@ -100,32 +100,6 @@ public final class JarPackager {
             extraEntries = extraEntries == null ? Map.of() : Map.copyOf(extraEntries);
         }
 
-        /** The files of one directory. */
-        public JarRequest(
-                Path inputDir,
-                Path outputJar,
-                @Nullable String mainClass,
-                long timestampEpochSeconds,
-                Map<String, String> attributes,
-                Map<String, byte[]> extraEntries) {
-            this(PackagedTree.of(inputDir), outputJar, mainClass, timestampEpochSeconds, attributes, extraEntries);
-        }
-
-        /** No generated (non-filesystem) entries. */
-        public JarRequest(
-                Path inputDir,
-                Path outputJar,
-                @Nullable String mainClass,
-                long timestampEpochSeconds,
-                Map<String, String> attributes) {
-            this(inputDir, outputJar, mainClass, timestampEpochSeconds, attributes, Map.of());
-        }
-
-        /** No custom manifest attributes and no generated entries. */
-        public JarRequest(Path inputDir, Path outputJar, String mainClass, long timestampEpochSeconds) {
-            this(inputDir, outputJar, mainClass, timestampEpochSeconds, Map.of(), Map.of());
-        }
-
         public static JarRequest of(Path inputDir, Path outputJar) {
             return of(PackagedTree.of(inputDir), outputJar);
         }
@@ -140,11 +114,6 @@ public final class JarPackager {
 
         /** Custom jar-manifest attributes from the project's {@code [java.manifest]} table. */
         public JarRequest withAttributes(Map<String, String> attributes) {
-            return new JarRequest(tree, outputJar, mainClass, timestampEpochSeconds, attributes, extraEntries);
-        }
-
-        /** Generated entries (path → bytes) written after the filesystem walk, e.g. the SBOM. */
-        public JarRequest withExtraEntries(Map<String, byte[]> extraEntries) {
             return new JarRequest(tree, outputJar, mainClass, timestampEpochSeconds, attributes, extraEntries);
         }
     }

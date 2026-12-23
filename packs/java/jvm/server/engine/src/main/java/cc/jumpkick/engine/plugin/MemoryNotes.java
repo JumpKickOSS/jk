@@ -87,7 +87,7 @@ public final class MemoryNotes {
         long nanos = held.getAndSet(0);
         if (nanos <= 0) return;
         String phrase = waitedPhrase(nanos);
-        if (WorkerContainment.leaseBudget().source() == WorkerContainment.BudgetSource.OVERRIDE) {
+        if (WorkerContainment.envBudgetBytes() > 0) {
             phrase = phrase + " (" + WorkerContainment.BUDGET_ENV + ")";
         }
         ctx.warn(CODE, phrase);

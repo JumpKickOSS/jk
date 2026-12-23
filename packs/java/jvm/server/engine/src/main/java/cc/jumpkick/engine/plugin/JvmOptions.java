@@ -7,8 +7,6 @@ import cc.jumpkick.config.Request;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PreferIpv4;
-import cc.jumpkick.jdk.JavaHomes;
-import cc.jumpkick.jdk.JdkFingerprint;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -151,22 +149,6 @@ public final class JvmOptions {
         if (dedup && (gc.equals("zgc") || gc.equals("g1"))) out.add("-XX:+UseStringDeduplication");
     }
 
-    /**
-     * The request-scoped worker tuning, read from the current {@link cc.jumpkick.config.Session}
-     * and nowhere else. The client folds {@code --jvm-arg}/{@code --ram-percent} and their
-     * {@code JK_JVM_*} spellings into the request, so a session that carries none means the caller
-     * asked for none — not that the daemon's own environment should answer. The engine outlives the
-     * shell that started it, and reading that shell's {@code JK_JVM_ARGS} here handed its flags to
-     * every later terminal until {@code jk engine stop}.
-     */
-    /**
-     * The JVM tuning the current request asks for: its flags and environment layers with the
-     * project's {@code [java.jvm]} table over them. A worker that outlives the request captures it here.
-     */
-    public static PluginTuning currentTuning() {
-        return tuning();
-    }
-
     private static PluginTuning tuning() {
         var session = SessionContext.current();
         PluginTuning t = session.jvm();
@@ -175,30 +157,6 @@ public final class JvmOptions {
         // the session carries only the client's flag/env layers, so a client of any age gets
         // current-engine [java.jvm] interpretation.
         return PluginTunings.overlayProject(base, session.workingDir());
-    }
-
-    /** How long a resident worker sits idle before G1 collects and gives the heap a run grew back. */
-    static final long RESIDENT_IDLE_GC_MS = 5_000;
-
-    /** The collector flags {@link #residentCollector} puts in place of the batch collector. */
-    public static final List<String> RESIDENT_GC =
-            List.of("-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=" + RESIDENT_IDLE_GC_MS);
-
-    /**
-     * {@code command} for a worker that stays up between requests: the {@linkplain
-     * #BATCH_DEFAULT_GC batch collector} keeps the heap a run grew committed for the worker's whole
-     * linger (it honours no {@code SoftMaxHeapSize}), so an idle graph worker held gigabytes it was
-     * not using. G1 with a periodic collection returns it seconds after the run ends. A collector
-     * the request or {@code [java.jvm] gc} names is kept.
-     */
-    public static List<String> residentCollector(List<String> command) {
-        if (tuning().gc() != null) return command;
-        int at = command.indexOf("-XX:+UseParallelGC");
-        if (at < 0) return command;
-        List<String> out = new ArrayList<>(command);
-        out.remove(at);
-        out.addAll(at, RESIDENT_GC);
-        return out;
     }
 
     /**
@@ -213,15 +171,6 @@ public final class JvmOptions {
      */
     public static List<String> workerFlags(int concurrency) {
         return workerFlags(concurrency, DEFAULT_GC, Role.BATCH, List.of());
-    }
-
-    /**
-     * The user's own flags every suite JVM gets from the request's tuning: {@code --jvm-arg}, {@code
-     * JK_JVM_ARGS} and {@code [java.jvm] args}. {@link #suiteFlags} appends exactly these, so the run-tests
-     * stamp keys them; the heap jk plans per host is not keyed.
-     */
-    public static List<String> suiteUserArgs() {
-        return List.copyOf(tuning().extraArgs());
     }
 
     /**
@@ -263,67 +212,6 @@ public final class JvmOptions {
     public static List<String> batchFlags(int concurrency, int hostFeature) {
         List<String> out = new ArrayList<>(workerFlags(concurrency, BATCH_DEFAULT_GC, Role.BATCH, List.of()));
         appendJep498AllowIfSupported(out, hostFeature);
-        return out;
-    }
-
-    /** The share of RAM the resident compiler worker may grow its heap to; the JVM reads the cgroup limit. */
-    public static final double COMPILER_MAX_RAM_PERCENT = 68.0;
-
-    /** The resident compiler worker's metaspace cap: processor class loaders of many modules share it. */
-    static final int COMPILER_MAX_METASPACE_MB = 1024;
-
-    /**
-     * The flags of the resident Java compiler worker, which runs every module's compile on threads
-     * of one JVM. Unlike {@link #batchFlags} it is not a share of the host: it starts at a 64 MiB
-     * heap, may grow to {@link #COMPILER_MAX_RAM_PERCENT} of RAM, and gives memory back. G1 runs a
-     * full, compacting collection after 30 idle seconds and keeps the heap within 10–30% free of
-     * what is live, so a worker between builds holds about its live set. It sees every core, since
-     * it runs one compile per core, and names no stack size, since its compile threads set their
-     * own. An out-of-memory error still exits the JVM: what is left after one compile ran out is
-     * not trusted with the others, and the engine runs them again. {@code [java.jvm] args} come last and
-     * win; a heap flag among them, or {@code --ram-percent}, replaces jk's heap sizing.
-     */
-    public static List<String> compilerWorkerFlags() {
-        return compilerWorkerFlags(tuning(), null);
-    }
-
-    /**
-     * As {@link #compilerWorkerFlags()} under {@code s}, the tuning of the request that made the
-     * worker's pool, with {@code xmxBytes} as an explicit heap ceiling in place of {@link
-     * #COMPILER_MAX_RAM_PERCENT} when it is not null — the worker's cgroup cap, or what other workers
-     * leave of the budget, is then lower than its share of RAM.
-     */
-    public static List<String> compilerWorkerFlags(PluginTuning s, @Nullable Long xmxBytes) {
-        List<String> extra = s.extraArgs();
-        List<String> out = new ArrayList<>();
-        if (!anyPinsHeap(extra)) {
-            out.add("-Xms64m");
-            if (xmxBytes != null && s.maxRamPercent() == null) {
-                out.add("-Xmx" + Math.max(64, xmxBytes >> 20) + "m");
-            } else {
-                double percent = s.maxRamPercent() != null ? ramPercent(s.maxRamPercent()) : COMPILER_MAX_RAM_PERCENT;
-                out.add("-XX:MaxRAMPercentage=" + fmt(percent));
-            }
-        }
-        if (!namesCollector("default", extra)) out.add("-XX:+UseG1GC");
-        out.add("-XX:G1PeriodicGCInterval=30000");
-        out.add("-XX:-G1PeriodicGCInvokesConcurrent");
-        out.add("-XX:MinHeapFreeRatio=10");
-        out.add("-XX:MaxHeapFreeRatio=30");
-        if (!hasArgPrefix(extra, "-XX:MaxMetaspaceSize", "-XX:MetaspaceSize")) {
-            out.add("-XX:MaxMetaspaceSize=" + COMPILER_MAX_METASPACE_MB + "m");
-        }
-        if (!hasArgPrefix(extra, "-D" + PreferIpv4.PROPERTY)) out.add(PreferIpv4.JVM_FLAG);
-        if (!HostTemp.named(extra)) {
-            String tmpdir = HostTemp.jvmFlag();
-            if (tmpdir != null) out.add(tmpdir);
-        }
-        if (!hasArgPrefix(
-                extra, "-XX:+ExitOnOutOfMemoryError", "-XX:-ExitOnOutOfMemoryError", "-XX:+CrashOnOutOfMemoryError")) {
-            out.add("-XX:+ExitOnOutOfMemoryError");
-        }
-        out.addAll(extra);
-        appendJep498AllowIfSupported(out, Runtime.version().feature());
         return out;
     }
 
@@ -393,18 +281,7 @@ public final class JvmOptions {
      */
     private static volatile HeapPlan.@Nullable Plan enginePlan;
 
-    /**
-     * Probe memory, compute the heap budget for {@code requestedJvms} desired forks, and keep it for
-     * {@link #workerFlags}: on the current request's {@link PlannedHeap}, or as the engine's plan off
-     * one. Each worker's {@code -Xmx} is then lowered, when it has to be, so that many leases fit in
-     * {@link WorkerLeases#engine()}. Plans {@code null} when the request supplied explicit heap
-     * tuning — those settings then drive sizing as before.
-     */
-    public static HeapPlan.@Nullable Plan planAndApply(int requestedJvms) {
-        return planAndApply(requestedJvms, WorkerLeases.engine());
-    }
-
-    /** As {@link #planAndApply(int)}, fitting the plan into {@code leases}. */
+    /** Plans the workers' heaps and applies the plan, fitted into {@code leases}. */
     public static HeapPlan.@Nullable Plan planAndApply(int requestedJvms, WorkerLeases.Ledger leases) {
         HeapPlan.Plan plan = autoHeapEnabled(tuning())
                 ? fitWorkerBudget(HeapPlan.compute(MemoryProbe.probe().availableBytes(), requestedJvms), leases)
@@ -419,16 +296,7 @@ public final class JvmOptions {
         return plan;
     }
 
-    /**
-     * {@code plan} with parallelism lowered until that many copies of its heap fit in {@link
-     * WorkerLeases#engine()}. The heap itself shrinks only when one copy is already bigger than the
-     * budget, so a tight budget queues forks instead of handing every worker a heap too small to run.
-     */
-    public static HeapPlan.Plan fitWorkerBudget(HeapPlan.Plan plan) {
-        return fitWorkerBudget(plan, WorkerLeases.engine());
-    }
-
-    /** As {@link #fitWorkerBudget(HeapPlan.Plan)}, measured against {@code leases}. */
+    /** {@code plan} narrowed to what {@code leases} can grant. */
     public static HeapPlan.Plan fitWorkerBudget(HeapPlan.Plan plan, WorkerLeases.Ledger leases) {
         long budget = leases.capacityBytes();
         if (budget <= 0) return plan;
@@ -457,16 +325,6 @@ public final class JvmOptions {
     private static @Nullable PlannedHeap plannedHeap() {
         Request request = Request.current();
         return request == null ? null : request.get(PLAN);
-    }
-
-    /**
-     * Every core for a fork that is the <em>only</em> worker its command runs: append after {@link
-     * #batchFlags}, whose CPU share this overrides (last flag wins on HotSpot). The process-wide plan
-     * divides cores by the job cap, which would leave a lone formatter on one core of twenty.
-     */
-    public static List<String> soleWorkerCpuFlags() {
-        return List.of(
-                "-XX:ActiveProcessorCount=" + Math.max(1, Runtime.getRuntime().availableProcessors()));
     }
 
     /**
@@ -533,12 +391,6 @@ public final class JvmOptions {
         String bare = bareJvmArg(flag);
         PlannedHeap held = plannedHeap();
         if (held != null && pinsHeap(bare)) held.heaps.add(bare);
-    }
-
-    /** {@link #notePlannedHeap} for every heap flag on a command jk just rewrote. */
-    public static void notePlannedCommand(List<String> command) {
-        if (command == null) return;
-        for (String arg : command) notePlannedHeap(arg);
     }
 
     /**
@@ -623,21 +475,6 @@ public final class JvmOptions {
     private static String bareJvmArg(String arg) {
         if (arg.startsWith("-J") && arg.length() > 2 && arg.charAt(2) == '-') return arg.substring(2);
         return arg;
-    }
-
-    /**
-     * Absolute-heap worker flags from {@code plan}: small {@code -Xms}, a {@code SoftMaxHeapSize}
-     * good-neighbour target, an {@code -Xmx} burst cap, and the collector (default: the JVM's own,
-     * i.e. G1 on server-class machines; an explicit {@code gc = "zgc"} adds {@code ZUncommit} so
-     * idle heap is returned to the OS). {@code SoftMaxHeapSize} is emitted except under an explicit
-     * {@code gc = "none"} — G1 and ZGC honour it, everything else recognizes and ignores it.
-     */
-    static List<String> absoluteFlags(HeapPlan.Plan plan, PluginTuning s) {
-        return absoluteFlags(plan, s, DEFAULT_GC, Role.BATCH, List.of());
-    }
-
-    static List<String> absoluteFlags(HeapPlan.Plan plan, PluginTuning s, String defaultGc) {
-        return absoluteFlags(plan, s, defaultGc, Role.BATCH, List.of());
     }
 
     /** {@link #suiteFlags} under {@code plan}, for {@code testJvmArgs}. */
@@ -730,44 +567,6 @@ public final class JvmOptions {
             }
         }
         return false;
-    }
-
-    /**
-     * {@link #batchFlags(int)}, each flag {@code -J}-prefixed for launcher tools that wrap their own
-     * JVM (javac, native-image) rather than being exec'd as {@code java} directly. Uses the running
-     * engine feature; prefer {@link #launcherFlags(int, int)} when the launcher host differs (project
-     * pin).
-     */
-    public static List<String> launcherFlags(int concurrency) {
-        return launcherFlags(concurrency, Runtime.version().feature());
-    }
-
-    /** As {@link #launcherFlags(int)} for a known host feature major. */
-    public static List<String> launcherFlags(int concurrency, int hostFeature) {
-        List<String> out = new ArrayList<>();
-        for (String f : batchFlags(concurrency, hostFeature)) out.add("-J" + f);
-        return out;
-    }
-
-    /**
-     * Assemble a worker JVM command line: {@code javaExe}, then the tuning flags ({@link
-     * #batchFlags}), then {@code rest} (e.g. {@code -cp <jar> Main <spec>}). For forks not driven by
-     * {@link cc.jumpkick.engine.plugin.PluginLoader} — the compiler/git plugins and the CLI's standalone
-     * plugin commands. The JDK is named by its HOME: the launcher comes from {@link
-     * JdkFingerprint#java} and the feature major from the home's own {@code release} file, so
-     * neither is recovered by walking up from an executable path.
-     */
-    public static List<String> javaCommand(@Nullable Path javaHome, int concurrency, List<String> rest) {
-        int feature =
-                javaHome != null ? hostFeature(javaHome) : Runtime.version().feature();
-        List<String> cmd = new ArrayList<>();
-        cmd.add(
-                javaHome != null
-                        ? JdkFingerprint.java(javaHome).toString()
-                        : JdkFingerprint.java(JavaHomes.runningJavaHome()).toString());
-        cmd.addAll(batchFlags(concurrency, feature));
-        cmd.addAll(rest);
-        return cmd;
     }
 
     // ---- helpers --------------------------------------------------------

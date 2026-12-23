@@ -20,10 +20,9 @@ final class LintVerb {
     /** The plugin whose checks this class places. */
     static final String PLUGIN = "lint";
 
-    /** The table key that names the verb: {@link #GUARD} (the default) or {@link #BUILD}. */
+    /** The table key that names the verb: {@code guard} (the default) or {@link #BUILD}. */
     static final String KEY = "run-on";
 
-    static final String GUARD = "guard";
     static final String BUILD = "build";
 
     private LintVerb() {}

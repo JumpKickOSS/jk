@@ -435,16 +435,6 @@ public final class QuarkusAugmentMain {
 
     private QuarkusAugmentMain() {}
 
-    /**
-     * The fork's resolver: a private local repository over the closure repository the engine built
-     * from the store, and the engine's routed remotes — their URLs, credentials and proxies — for
-     * whatever the closure lacks.
-     */
-    static MavenArtifactResolver resolver(
-            Path localRepo, @Nullable Path closureRepo, boolean offline, RepositoryRoutes routes) throws Exception {
-        return resolver(localRepo, tails(closureRepo), offline, routes);
-    }
-
     /** The resolver over {@code localRepo}, reading {@code tails} after it in order, then {@code routes}. */
     static MavenArtifactResolver resolver(Path localRepo, List<Path> tails, boolean offline, RepositoryRoutes routes)
             throws Exception {

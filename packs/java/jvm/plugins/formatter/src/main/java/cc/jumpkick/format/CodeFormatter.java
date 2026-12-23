@@ -110,8 +110,7 @@ public final class CodeFormatter implements Plugin {
                 Formatter fmt = formatters.borrow(ref.kind());
                 // The host listed a file but sent no jars for its language. Reported, not skipped in
                 // silence: a file the run was told to visit and said nothing about is
-                // indistinguishable from a dead worker, which is the shortfall
-                // FormatWorker.reconcile exists to catch.
+                // indistinguishable from a dead worker.
                 if (fmt == null) {
                     return new FileResult(ref.file(), "error", "no " + ref.kind() + " formatter jars were provided");
                 }

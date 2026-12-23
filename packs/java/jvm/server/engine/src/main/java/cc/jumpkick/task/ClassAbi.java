@@ -5,7 +5,6 @@ import cc.jumpkick.host.Hashing;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.SortedMap;
 import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
@@ -22,12 +21,11 @@ import org.objectweb.asm.TypePath;
  * (not Gradle's compiler), widened to what a class of the same package sees: public, protected and
  * package-private members (javac inlines a package-private constant into, and links a
  * package-private method from, any class of its package, a same-package test compile included),
- * generic {@code Signature}, {@code throws}, {@code ConstantValue} of {@code final} fields,
- * API annotations with values (type-use ones such as JSpecify's {@code @Nullable} included, array
- * values in declared order), {@code MethodParameters}, the class-file version, record components
- * in declared order, permitted subclasses, {@code module-info}. Method bodies, private and synthetic package-private
- * members, other debug attributes, and {@code kotlin.Metadata} stay out. Named nested classes fold into their owner's fingerprint
- * ({@link #of(byte[], SortedMap)}) for affected-test ranking.
+ * generic {@code Signature}, {@code throws}, {@code ConstantValue} of {@code final} fields, API
+ * annotations with values (type-use ones such as JSpecify's {@code @Nullable} included, array
+ * values in declared order), {@code MethodParameters}, the class-file version, record components in
+ * declared order, permitted subclasses, {@code module-info}. Method bodies, private and synthetic
+ * package-private members, other debug attributes, and {@code kotlin.Metadata} stay out.
  */
 public final class ClassAbi {
 
@@ -47,20 +45,6 @@ public final class ClassAbi {
         return new Fingerprint(Hashing.sha256Hex(String.join("\n", apiLines(classBytes))));
     }
 
-    /**
-     * Fingerprint of an owner class plus its named nested classes' API surfaces, keyed by nested
-     * class file name (sorted, so order is stable). Anonymous/local classes ({@code Foo$1}) are the
-     * caller's to exclude — a body edit that adds one must stay BODY.
-     */
-    public static Fingerprint of(byte[] ownerBytes, SortedMap<String, byte[]> nestedByName) {
-        List<String> lines = new ArrayList<>(apiLines(ownerBytes));
-        for (var e : nestedByName.entrySet()) {
-            lines.add("$ " + e.getKey());
-            lines.addAll(apiLines(e.getValue()));
-        }
-        return new Fingerprint(Hashing.sha256Hex(String.join("\n", lines)));
-    }
-
     static List<String> apiLines(byte[] classBytes) {
         try {
             ClassReader cr = new ClassReader(classBytes);
@@ -71,33 +55,6 @@ public final class ClassAbi {
         } catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
             return List.of("RAW " + Hashing.sha256Hex(classBytes));
         }
-    }
-
-    /**
-     * The class's {@code kotlin.Metadata} as one line with its values, or null when it has none.
-     * {@link #apiLines} leaves it out: javac reads none of it and kotlinc keys its classpath by its
-     * own snapshot. An annotation processor can read it, a Kotlin-aware one does, and it holds what
-     * the JVM signatures do not (a type argument's nullability, a property's declaration), so a
-     * compile that runs processors keys it beside the ABI.
-     */
-    static @Nullable String kotlinMetadata(byte[] classBytes) {
-        List<String> found = new ArrayList<>(1);
-        try {
-            new ClassReader(classBytes)
-                    .accept(
-                            new ClassVisitor(Opcodes.ASM9) {
-                                @Override
-                                public @Nullable AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
-                                    return KOTLIN_METADATA.equals(descriptor)
-                                            ? ClassAbiAnns.collect(descriptor, visible, found, null)
-                                            : null;
-                                }
-                            },
-                            ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
-        } catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
-            return null;
-        }
-        return found.isEmpty() ? null : found.getFirst();
     }
 
     public enum Kind {

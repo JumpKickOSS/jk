@@ -33,8 +33,7 @@ import org.jspecify.annotations.Nullable;
  * <p>The cache is only usable by a JVM whose identity matches the one that trained it, down to the
  * OS, architecture, build number and the compiler HotSpot was built with. Running the base image is
  * the only way to be certain of that on a host of any platform, which is what Paketo and Quarkus
- * both do. It costs a container runtime at build time; {@link #isAvailable} reports whether one is
- * there so the caller can say so rather than producing a layer that does nothing.
+ * both do. It costs a container runtime at build time.
  *
  * <p>What the JVM checks when it loads the cache is, per classpath entry, the path suffix after the
  * longest common prefix, the file size, and the modification time. It does <em>not</em> checksum
@@ -89,10 +88,6 @@ final class AotCacheTrainer {
                     + " host";
         }
         return null;
-    }
-
-    static boolean isAvailable(ImageBuilder.Plan plan) {
-        return unsupportedReason(plan) == null;
     }
 
     /** The one platform a cache is trained for: the image's, linux/amd64 when it declares none. */

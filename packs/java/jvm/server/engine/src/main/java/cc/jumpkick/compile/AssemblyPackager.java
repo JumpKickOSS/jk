@@ -478,26 +478,6 @@ public final class AssemblyPackager {
                     timestampEpochSeconds);
         }
 
-        /** No package relocation. */
-        public AssemblyRequest(
-                Path classesDir,
-                List<Path> dependencyJars,
-                Path outputJar,
-                @Nullable String mainClass,
-                Map<String, String> attributes,
-                Map<String, byte[]> extraEntries,
-                long timestampEpochSeconds) {
-            this(
-                    classesDir,
-                    dependencyJars,
-                    outputJar,
-                    mainClass,
-                    attributes,
-                    extraEntries,
-                    Map.of(),
-                    timestampEpochSeconds);
-        }
-
         /** No generated (non-filesystem) entries and no package relocation. */
         public AssemblyRequest(
                 Path classesDir,

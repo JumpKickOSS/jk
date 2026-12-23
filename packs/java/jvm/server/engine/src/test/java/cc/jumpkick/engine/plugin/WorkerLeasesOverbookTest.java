@@ -338,33 +338,23 @@ class WorkerLeasesOverbookTest {
     }
 
     @Test
-    void the_knob_turns_overbooking_off_and_outside_a_cgroup_the_host_files_must_read() {
-        assertThat(OverbookSignals.allowed(true, true, true, false, null)).isTrue();
-        assertThat(OverbookSignals.allowed(true, false, false, false, null))
-                .as("cgroup mode does not need host files")
-                .isTrue();
-        assertThat(OverbookSignals.allowed(false, true, true, false, null)).isTrue();
-        assertThat(OverbookSignals.allowed(false, false, true, false, null)).isFalse();
-        assertThat(OverbookSignals.allowed(false, true, false, false, null)).isFalse();
+    void the_knob_turns_overbooking_off_and_the_host_files_must_read() {
+        assertThat(OverbookSignals.allowed(true, true, null)).isTrue();
+        assertThat(OverbookSignals.allowed(false, true, null)).isFalse();
+        assertThat(OverbookSignals.allowed(true, false, null)).isFalse();
         for (String off : List.of("0", "false", "no", "off")) {
-            assertThat(OverbookSignals.allowed(true, true, true, false, off))
+            assertThat(OverbookSignals.allowed(true, true, off))
                     .as("JK_OVERBOOK=%s", off)
                     .isFalse();
         }
-        assertThat(OverbookSignals.allowed(true, true, true, false, "1")).isTrue();
-        assertThat(OverbookSignals.allowed(true, true, true, false, "maybe")).isTrue();
+        assertThat(OverbookSignals.allowed(true, true, "1")).isTrue();
+        assertThat(OverbookSignals.allowed(true, true, "maybe")).isTrue();
         assertThat(OverbookSignals.policyOff(null)).isFalse();
         assertThat(OverbookSignals.policyOff("0")).isTrue();
     }
 
     @Test
-    void a_ci_engine_overbooks_cautiously_with_more_headroom_a_lower_cap_and_a_pressure_reading() {
-        assertThat(OverbookSignals.allowed(true, false, true, true, null))
-                .as("CI in a cgroup still needs pressure")
-                .isFalse();
-        assertThat(OverbookSignals.allowed(true, true, true, true, null)).isTrue();
-        assertThat(OverbookSignals.allowed(false, true, true, true, null)).isTrue();
-        assertThat(OverbookSignals.allowed(true, true, true, true, "0")).isFalse();
+    void a_ci_engine_overbooks_cautiously_with_more_headroom_and_a_lower_cap() {
         assertThat(OverbookSignals.headroom(8 * GIB, false)).isEqualTo(GIB);
         assertThat(OverbookSignals.headroom(8 * GIB, true)).isEqualTo(2 * GIB);
         assertThat(OverbookSignals.headroom(30 * GIB, false)).isEqualTo(3 * GIB);
@@ -411,15 +401,6 @@ class WorkerLeasesOverbookTest {
     }
 
     @Test
-    void free_memory_in_a_workers_group_is_no_more_than_the_host_has_available() {
-        // Another engine's workers sit outside this group but inside the host's MemAvailable.
-        assertThat(OverbookSignals.hostFree(12 * GIB, 3 * GIB)).isEqualTo(3 * GIB);
-        assertThat(OverbookSignals.hostFree(2 * GIB, 30 * GIB)).isEqualTo(2 * GIB);
-        assertThat(OverbookSignals.hostFree(2 * GIB, -1)).isEqualTo(2 * GIB);
-        assertThat(OverbookSignals.hostFree(-1, 30 * GIB)).isEqualTo(-1);
-    }
-
-    @Test
     void the_engine_log_line_names_the_grant_and_the_sample() {
         String line = OverbookSignals.overbookedLine(
                 672L << 20,
@@ -463,7 +444,7 @@ class WorkerLeasesOverbookTest {
         JvmOptions.HeapChoice priced = new JvmOptions.HeapChoice(false, 4 * GIB, "", 4 * GIB + 400 * WorkerLeases.MIB);
         FakeSignals signals = healthy();
         WorkerLeases.Ledger overbooks = ledger(budget, 4, signals).underCi(false);
-        WorkerLeases.Ledger off = new WorkerLeases.Ledger(() -> budget, () -> 4, id -> false).underCi(false);
+        WorkerLeases.Ledger off = new WorkerLeases.Ledger(() -> budget, () -> 4).underCi(false);
         for (WorkerLeases.Ledger ledger : List.of(overbooks, off)) {
             try (WorkerLeases.Grant first = ledger.acquire(runner, null, priced);
                     WorkerLeases.Grant other = ledger.acquireBytes(2 * GIB, true, null)) {
@@ -525,7 +506,7 @@ class WorkerLeasesOverbookTest {
     }
 
     private static WorkerLeases.Ledger ledger(long capacityBytes, int cpu, OverbookSignals.Source signals) {
-        return new WorkerLeases.Ledger(() -> capacityBytes, () -> cpu, id -> false, signals);
+        return new WorkerLeases.Ledger(() -> capacityBytes, () -> cpu, signals);
     }
 
     private static FakeSignals healthy() {

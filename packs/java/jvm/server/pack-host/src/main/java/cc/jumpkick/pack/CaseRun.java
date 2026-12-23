@@ -183,7 +183,7 @@ final class CaseRun {
         x.event("label", J.obj("text", "testing " + scan.getFileName()));
 
         // The classes that passed under this action's key in an earlier, red run (jkd's ledger):
-        // they need not run again, and jkd replays what they reported (jk's TestClassLedger).
+        // they need not run again, and jkd replays what they reported.
         List<String> settled = RunnerArgs.leavable(tags) ? J.strs(x.params, "settled") : List.of();
         HostSettle.settleBeforeTestJvms();
         // A JVM per classes-per-jvm classes runs the suite as a pull queue, however many at once.
@@ -359,7 +359,7 @@ final class CaseRun {
             }
             w.write(quote("-Djava.io.tmpdir=" + tmpDir) + "\n");
             w.write(quote("-Djqwik.database=" + jqwikDatabase(tmpDir)) + "\n");
-            // What jk's launcher gives a sandboxed suite (JUnitLauncher): native access, JUnit's
+            // What jk's launcher gives a sandboxed suite: native access, JUnit's
             // extension autodetection, the short @TempDir factory where the suite has it, the
             // shared test caches and the host's store.
             Map<String, String> extras = new LinkedHashMap<>();
@@ -660,7 +660,7 @@ final class CaseRun {
 
     /**
      * The classes a suite in one JVM finished with no failed case, which a run on more heap need
-     * not repeat: jk's engine re-ran only what ran out (its RetryLoop), never a class that passed.
+     * not repeat: jk's engine re-ran only what ran out, never a class that passed.
      * None when the selection names methods (the class filter cannot leave classes out of it).
      */
     private Set<String> finishedClean(List<String> tags) {
@@ -671,11 +671,11 @@ final class CaseRun {
     }
 
     /**
-     * A suite split over {@code jvms} JVMs, as jk's launcher splits one ({@code PullWorkerPool}):
-     * each pulls the next class from {@code classes} when it is ready ({@code TestRunner --pull}),
-     * with a temp root of its own (and a jk home of its own when the suite runs engines:
-     * {@code TestWorkerEnv.forWorker}). A JVM that ends holding a class fails that class. The JVMs
-     * are workers {@code first} on: a group run beside another takes ids of its own.
+     * A suite split over {@code jvms} JVMs, as jk's launcher splits one: each pulls the next class
+     * from {@code classes} when it is ready ({@code TestRunner --pull}), with a temp root of its own
+     * (and a jk home of its own when the suite runs engines). A JVM that ends holding a class fails
+     * that class. The JVMs are workers {@code first} on: a group run beside another takes ids of its
+     * own.
      */
     private int runSplit(
             List<String> classes,
@@ -920,7 +920,7 @@ final class CaseRun {
     /**
      * What a test JVM may take of the caller's environment ({@code job}, the job's as jkd hands it,
      * else this worker's own when the job carried none), under the module's {@code [env]} policy as
-     * jk's launcher applies it ({@code SuiteEnvDelivery.unprobedEnvironment}): a strict module's
+     * jk's launcher applies it: a strict module's
      * JVMs get jk's allow-list and the declared names alone; a scope keeps of the rest only the
      * names it matches. The variables a JVM reads its options from ({@link TestInputs#JVM_OPTIONS})
      * pass whatever the policy, keyed: the JVM reads them before anything can see it read them.
@@ -1032,7 +1032,7 @@ final class CaseRun {
         String uid = J.str(e, "uniqueId", "");
         boolean test = type.contains("TEST");
         // A node that is a test and a container (a Spock data-driven feature) whose children were
-        // reported is their container, as jk's ResultAggregator counted it: not a case beside its
+        // reported is their container, as jk counts it: not a case beside its
         // iterations (spock-example: 45 cases against Gradle's 40, its 5 data-driven features).
         if (parentsOfCases.ended(type, kind, status, uid)) return;
         if (!test && !(kind.equals("finished") && !status.equals("SUCCESSFUL"))) return;

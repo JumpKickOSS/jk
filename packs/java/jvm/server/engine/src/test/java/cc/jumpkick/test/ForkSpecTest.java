@@ -3,8 +3,6 @@ package cc.jumpkick.test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -26,29 +24,6 @@ class ForkSpecTest {
             true);
 
     @Test
-    void every_jvm_starts_with_the_specs_flags_around_the_modules_own() {
-        JUnitLauncher launcher = new JUnitLauncher().withFork(SPEC).withJvmArgs(List.of("-Dmodule=1"));
-        List<String> expected = new ArrayList<>(SPEC.leading());
-        expected.add("-Dmodule=1");
-        expected.addAll(SPEC.trailing());
-
-        for (JvmRole role : JvmRole.values()) {
-            assertThat(launcher.jvmFlags(role, 2, null)).as(role.name()).containsSubsequence(expected);
-        }
-    }
-
-    @Test
-    void the_runner_gets_the_specs_selection_and_the_settled_classes_left_out() {
-        List<String> args = new JUnitLauncher()
-                .withFork(SPEC)
-                .withSettled(List.of("com.acme.DoneTest"))
-                .pullWorkerArgs(1, Path.of("classes"));
-
-        assertThat(args).containsAll(SPEC.tagArgs(List.of())).containsAll(SPEC.methodArgs());
-        assertThat(args).anyMatch(a -> a.startsWith("--filter=") && a.contains("DoneTest") && a.contains("PerfTest"));
-    }
-
-    @Test
     void the_token_spells_what_the_launch_adds() {
         String token = SPEC.token();
 
@@ -60,13 +35,6 @@ class ForkSpecTest {
         assertThat(token)
                 .as("settled classes are the ledger's, under the same stamp")
                 .doesNotContain("DoneTest");
-    }
-
-    /** Each start and widening of a pool logs one line naming its width, share and load. */
-    @Test
-    void a_pool_logs_its_width_share_and_load() {
-        assertThat(JUnitLauncher.poolLine("app", "starts at 6 runners", 12, 27.314, 24))
-                .isEqualTo("test pool app: starts at 6 runners; share 12, load1 27.31 on 24 processors");
     }
 
     @Test

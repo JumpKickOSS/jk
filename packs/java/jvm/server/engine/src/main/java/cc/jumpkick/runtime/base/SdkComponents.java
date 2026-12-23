@@ -16,21 +16,6 @@ public final class SdkComponents {
 
     private SdkComponents() {}
 
-    /** The installed revision of {@code component}, or null (root pseudo-component, not installed). */
-    public static @Nullable String installedRevision(String component) {
-        if ("root".equals(component)) return null;
-        try {
-            return AndroidSdk.resolve().installedRevision(component);
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    public static Path resolve(@Nullable String component, @Nullable String pathInside)
-            throws IOException, InterruptedException {
-        return resolve(component, pathInside, null);
-    }
-
     public static Path resolve(@Nullable String component, @Nullable String pathInside, @Nullable String pinnedRevision)
             throws IOException, InterruptedException {
         AndroidSdk sdk = AndroidSdk.resolve();

@@ -14,14 +14,6 @@ import org.junit.jupiter.api.Test;
 class JUnitLauncherStackFlagTest {
 
     @Test
-    void every_test_jvm_runs_on_the_platform_default_stack() {
-        JUnitLauncher launcher = new JUnitLauncher();
-        for (JvmRole role : JvmRole.values()) {
-            assertThat(launcher.jvmFlags(role, 2, null)).as(role.name()).noneMatch(f -> f.startsWith("-Xss"));
-        }
-    }
-
-    @Test
     void batch_workers_keep_the_smaller_reserve() {
         assertThat(JvmOptions.workerFlags(1)).contains("-Xss" + JvmOptions.DEFAULT_STACK_KB + "k");
         assertThat(JvmOptions.batchFlags(2)).contains("-Xss" + JvmOptions.DEFAULT_STACK_KB + "k");

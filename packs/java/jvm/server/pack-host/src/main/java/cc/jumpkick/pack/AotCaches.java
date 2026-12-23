@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.JlinkImage;
 import cc.jumpkick.compile.LibDirLayout;
-import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.host.AotTraining;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.ClassPathJar;
@@ -164,9 +163,7 @@ final class AotCaches {
 
             @Override
             public Process start(ProcessBuilder pb) throws IOException {
-                Process process = ChildEnv.start(pb);
-                JobWorkers.register(process);
-                return process;
+                return ChildEnv.start(pb);
             }
         };
         Path work = Files.createTempDirectory(out.getParent(), ".aot-train-");

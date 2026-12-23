@@ -34,23 +34,6 @@ class PluginDeclarationsTest {
         assertThat(requireNonNull(decls.step("gen")).oneTestJvm()).isFalse();
     }
 
-    /** A step that declares {@code oneTestJvm} makes the module's suite one JVM; steps that say nothing do not. */
-    @Test
-    void a_step_declaring_one_test_jvm_pins_the_modules_suite_to_one_jvm() {
-        var decls = PluginDeclarations.decode(List.of(
-                "{\"t\":\"step\",\"name\":\"quarkus-test-model\",\"inputs\":[\"classes\"],\"outputs\":[\"tm\"],"
-                        + "\"contributesTestJvmArgs\":[\"tm/jvm.args\"],\"oneTestJvm\":true}",
-                "{\"t\":\"step\",\"name\":\"gen\",\"inputs\":[\"classes\"],\"outputs\":[\"out\"]}"));
-        assertThat(requireNonNull(decls.step("quarkus-test-model")).oneTestJvm())
-                .isTrue();
-        assertThat(requireNonNull(decls.step("gen")).oneTestJvm()).isFalse();
-        assertThat(TestLaunch.oneTestJvm(decls)).isTrue();
-        assertThat(TestLaunch.oneTestJvm(
-                        new PluginDeclarations(List.of(requireNonNull(decls.step("gen"))), null, List.of())))
-                .isFalse();
-        assertThat(TestLaunch.oneTestJvm(null)).isFalse();
-    }
-
     /**
      * Every declared path of a step resolves against its scratch: a reply that declares one that is
      * absolute, names the scratch itself or climbs out of it is refused before anything resolves it.

@@ -108,32 +108,6 @@ public final class ImageBuilder {
             return named != null && !named.isBlank() ? named : jar.getFileName().toString();
         }
 
-        /** With coordinate names but no packager-produced tree. */
-        public Plan(
-                ImageConfig config,
-                String artifact,
-                String version,
-                String mainClass,
-                Path mainJar,
-                List<Path> dependencyJars,
-                List<Path> snapshotJars,
-                Path classesDir,
-                Map<Path, String> jarNames) {
-            this(
-                    config,
-                    artifact,
-                    version,
-                    mainClass,
-                    mainJar,
-                    dependencyJars,
-                    snapshotJars,
-                    classesDir,
-                    jarNames,
-                    null,
-                    null,
-                    null);
-        }
-
         /** True when the plan ships the lib-dir layout. */
         public boolean hasLibDir() {
             return libDir != null && !libDir.isBlank();
@@ -576,16 +550,9 @@ public final class ImageBuilder {
         return List.of(javaOpts.trim().split("\\s+"));
     }
 
-    /** Everything after the entrypoint: identity, ports, env, labels, platforms, and the build. */
-    static JibContainer finish(
-            JibContainerBuilder builder, ImageConfig cfg, Containerizer containerizer, RegistryAuth auth)
-            throws IOException, InterruptedException, InvalidImageReferenceException {
-        return finish(builder, cfg, containerizer, auth, List.of());
-    }
-
     /**
-     * {@link #finish(JibContainerBuilder, ImageConfig, Containerizer, RegistryAuth)}, with the
-     * {@code released} layers' kept blobs in the build's layer cache before it and kept after it.
+     * Containerizes the image, with the {@code released} layers' kept blobs in the build's layer
+     * cache before it and kept after it.
      */
     static JibContainer finish(
             JibContainerBuilder builder,
@@ -670,11 +637,6 @@ public final class ImageBuilder {
 
     private static RegistryImage registryTarget(Plan plan, RegistryAuth auth) throws InvalidImageReferenceException {
         return auth.target(plan.config().targetReference(plan.artifact(), plan.version()));
-    }
-
-    /** Convert parsed HOCON data into an {@link ImageConfig}. */
-    public static ImageConfig fromParsed(Map<String, Object> envMap, ImageConfig defaults) {
-        return defaults; // placeholder — the jk image verb (ImageVerb) is the bridge.
     }
 
     /**

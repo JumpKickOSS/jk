@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compile;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.ClassPathJar;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.MemberRows;
-import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.PackageId;
 import java.io.IOException;
@@ -47,30 +43,10 @@ public final class LibDirLayout {
     public record Lib(Path jar, String name, Kind kind) {}
 
     /**
-     * The module's runtime jars as the layout ships them, in classpath order, less the ones {@code
-     * config} excludes. A locked jar is named by its coordinate (see {@link #fileName}); a sibling
-     * keeps its own file name.
-     */
-    public static List<Lib> libs(Path moduleDir, JkBuild project, Path lockFile, Cas cas, LibDir config)
-            throws IOException {
-        ClasspathResolver resolver = new ClasspathResolver(cas);
-        List<Path> jars = ModuleRuntimeClasspath.jars(moduleDir, project, lockFile, resolver);
-        Map<Path, Lockfile.Artifact> rows = new HashMap<>();
-        if (Files.exists(lockFile)) {
-            Lockfile lock = MemberRows.view(LockfileReader.read(lockFile), lockFile, moduleDir);
-            for (ClasspathResolver.Entry entry :
-                    resolver.entriesFor(lock, ClasspathResolver.RUNTIME, false, project, moduleDir)) {
-                if (entry.jar() != null) rows.put(entry.jar(), entry.artifact());
-            }
-        }
-        return libs(jars, rows, config);
-    }
-
-    /**
-     * Pure half of {@link #libs(Path, JkBuild, Path, Cas, LibDir)}: {@code rows} names the
-     * lock row of each locked jar; a jar without one is a sibling. Two rows that would share a file
-     * name are both qualified with their group, and a collision past that fails rather than ship a
-     * directory that silently lost a jar.
+     * The jars of a lib directory under their file names: {@code rows} names the lock row of each
+     * locked jar; a jar without one is a sibling. Two rows that would share a file name are both
+     * qualified with their group, and a collision past that fails rather than ship a directory that
+     * silently lost a jar.
      */
     public static List<Lib> libs(List<Path> jars, Map<Path, Lockfile.Artifact> rows, LibDir config) throws IOException {
         List<Path> kept = new ArrayList<>();

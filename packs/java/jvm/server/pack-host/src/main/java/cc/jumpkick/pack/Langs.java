@@ -148,7 +148,7 @@ final class Langs {
     record KotlinPluginUse(String id, Coordinate coordinate, List<String> options) {}
 
     /**
-     * The Kotlin compiler plugins {@code m} compiles with, as jk's {@code PlannerLang} finds them:
+     * The Kotlin compiler plugins {@code m} compiles with:
      * the carried build plugins' contributions (Spring's all-open, no-arg) and its own {@code
      * [[java.kotlin-plugins]]}, a plugin without a version taking the compiler's ({@code version}).
      */
@@ -553,13 +553,13 @@ final class Langs {
     static final String ROLE_KSP_JAVA = "ksp-java";
 
     /**
-     * The KSP round ahead of a Kotlin compile ({@code id}), as jk's engine runs it ({@code KspArm},
-     * {@code PlannerKsp}): KSP2's {@code KSPJvmMain} forked on this JVM's runtime with the member's
-     * processor path, over its Kotlin and Java sources and its compile classpath. What the
-     * processors write joins the compiles after it: generated Kotlin the Kotlin compile, generated
-     * Java the javac compile, classes (Micronaut writes its bean definitions as classes) and
-     * resources the member's classes. A processor path with no KSP provider runs nothing: javac's
-     * processors see the Java sources only, as in jk (kapt is not run, and the round says so).
+     * The KSP round ahead of a Kotlin compile ({@code id}): KSP2's {@code KSPJvmMain} forked on this
+     * JVM's runtime with the member's processor path, over its Kotlin and Java sources and its
+     * compile classpath. What the processors write joins the compiles after it: generated Kotlin the
+     * Kotlin compile, generated Java the javac compile, classes (Micronaut writes its bean
+     * definitions as classes) and resources the member's classes. A processor path with no KSP
+     * provider runs nothing: javac's processors see the Java sources only, as in jk (kapt is not run,
+     * and the round says so).
      */
     static Map<String, Object> ksp(
             Members.Member m,

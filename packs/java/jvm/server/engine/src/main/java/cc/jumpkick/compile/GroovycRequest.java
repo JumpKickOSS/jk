@@ -10,7 +10,7 @@ import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Input to {@link WorkerCompileDriver}'s Groovy arm (forks {@code jk-groovy-compiler}). Unlike
+ * Input to a Groovy compile in a {@code jk-groovy-compiler} worker. Unlike
  * {@link KotlincRequest} there is no {@code javaHome}: groovyc takes no project JDK.
  * {@code workerClasspath} is
  * the plugin jar + Groovy runtime. {@code sources} may mix {@code .groovy} and {@code .java} —

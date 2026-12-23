@@ -3,7 +3,6 @@ package cc.jumpkick.runtime.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.engine.plugin.PluginJar;
 import cc.jumpkick.plugin.protocol.PluginSpec;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,92 +37,6 @@ class FormatKeyTest {
     void the_gjf_version_is_inert_while_remove_unused_imports_is_off() {
         assertThat(key(120, false, "1.29.0")).isEqualTo(key(120, false, "1.28.0"));
         assertThat(key(120, false, "1.28.0")).isNotEqualTo(key(120, true, "1.28.0"));
-    }
-
-    /**
-     * The wiring half: {@code jk format}'s own key must carry the pinned width and GJF version, not
-     * a zero or the style formatter's version. Compares the plan's digest against one built from
-     * the constants — and then against neighbours, so the constants are load-bearing rather than
-     * two fields nobody reads.
-     */
-    @Test
-    void the_format_plan_feeds_the_pinned_width_and_gjf_version_in(@TempDir Path tmp) throws Exception {
-        Path worker = tmp.resolve("jk-formatter.jar");
-        Files.writeString(worker, "thin worker");
-        Files.writeString(tmp.resolve("jk-formatter.pom"), "<project/>\n");
-        String previous = System.getProperty(PluginJar.FORMATTER.jarProperty());
-        System.setProperty(PluginJar.FORMATTER.jarProperty(), worker.toString());
-        try {
-            String planned =
-                    FormatPlans.configKey(tmp.resolve("cache"), "palantir", "kotlinlang", true, true, true, List.of());
-
-            assertThat(planned)
-                    .isEqualTo(new FormatKey(
-                                    "palantir",
-                                    FormatPlans.PALANTIR_VERSION,
-                                    "kotlinlang",
-                                    FormatPlans.KTFMT_VERSION,
-                                    FormatPlans.KOTLIN_MAX_WIDTH,
-                                    true,
-                                    true,
-                                    true,
-                                    FormatPlans.GOOGLE_VERSION,
-                                    FormatPlans.SCALAFMT_VERSION,
-                                    List.of(),
-                                    worker)
-                            .digest());
-            assertThat(planned)
-                    .as("a width the plan does not use would key the same — it must not")
-                    .isNotEqualTo(new FormatKey(
-                                    "palantir",
-                                    FormatPlans.PALANTIR_VERSION,
-                                    "kotlinlang",
-                                    FormatPlans.KTFMT_VERSION,
-                                    FormatPlans.KOTLIN_MAX_WIDTH + 1,
-                                    true,
-                                    true,
-                                    true,
-                                    FormatPlans.GOOGLE_VERSION,
-                                    FormatPlans.SCALAFMT_VERSION,
-                                    List.of(),
-                                    worker)
-                            .digest());
-            assertThat(planned)
-                    .as("the remove-unused GJF version is google-java-format's, not palantir's")
-                    .isNotEqualTo(new FormatKey(
-                                    "palantir",
-                                    FormatPlans.PALANTIR_VERSION,
-                                    "kotlinlang",
-                                    FormatPlans.KTFMT_VERSION,
-                                    FormatPlans.KOTLIN_MAX_WIDTH,
-                                    true,
-                                    true,
-                                    true,
-                                    FormatPlans.PALANTIR_VERSION,
-                                    FormatPlans.SCALAFMT_VERSION,
-                                    List.of(),
-                                    worker)
-                            .digest());
-            assertThat(planned)
-                    .as("bumping scalafmt must re-format, not restamp everything clean")
-                    .isNotEqualTo(new FormatKey(
-                                    "palantir",
-                                    FormatPlans.PALANTIR_VERSION,
-                                    "kotlinlang",
-                                    FormatPlans.KTFMT_VERSION,
-                                    FormatPlans.KOTLIN_MAX_WIDTH,
-                                    true,
-                                    true,
-                                    true,
-                                    FormatPlans.GOOGLE_VERSION,
-                                    "9.9.9",
-                                    List.of(),
-                                    worker)
-                            .digest());
-        } finally {
-            if (previous == null) System.clearProperty(PluginJar.FORMATTER.jarProperty());
-            else System.setProperty(PluginJar.FORMATTER.jarProperty(), previous);
-        }
     }
 
     /**

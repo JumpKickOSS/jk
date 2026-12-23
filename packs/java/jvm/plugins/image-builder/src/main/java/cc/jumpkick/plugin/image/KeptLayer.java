@@ -77,11 +77,6 @@ final class KeptLayer {
         return layer;
     }
 
-    /** Where this layer is kept: {@code image-layers/<key>} under the cache root. */
-    Path home() {
-        return home;
-    }
-
     /**
      * {@code layer}, a layer of jars, kept under {@code cacheRoot} by their bytes, the jars copied
      * there on first use. Returns null when a jar changed while it was copied: the build then

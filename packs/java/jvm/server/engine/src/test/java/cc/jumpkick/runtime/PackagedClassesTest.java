@@ -36,8 +36,6 @@ class PackagedClassesTest {
             group = "com.example"
             """;
 
-    private static final String AOT_STEP = "micronaut-aot";
-
     @Test
     void a_leftover_from_a_previous_build_does_not_reach_the_tree(@TempDir Path tmp) throws Exception {
         Fixture f = fixture(tmp);
@@ -194,10 +192,10 @@ class PackagedClassesTest {
     }
 
     private static List<Path> contributed(Fixture f) {
-        return PackagedClasses.existingContributedDirs(f.decls, f.layout);
+        return Files.isDirectory(f.contributed) ? List.of(f.contributed) : List.of();
     }
 
-    private record Fixture(BuildLayout layout, Path classes, Path contributed, PluginDeclarations decls) {}
+    private record Fixture(BuildLayout layout, Path classes, Path contributed) {}
 
     private static Fixture fixture(Path tmp) throws IOException {
         Path project = Files.createDirectories(tmp.resolve("svc"));
@@ -206,24 +204,8 @@ class PackagedClassesTest {
         BuildLayout layout = BuildLayout.of(project, parsed);
 
         Path classes = Files.createDirectories(layout.classesDir());
-        var step = new TaskDecl(
-                AOT_STEP,
-                List.of(),
-                List.of(),
-                List.of("generated"),
-                List.of("generated/classes"),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                null,
-                null,
-                false,
-                null);
-        var decls = new PluginDeclarations(List.of(step), null, List.of());
-        Path contributed = Files.createDirectories(
-                PluginBuild.taskScratch(layout, AOT_STEP).resolve("generated/classes"));
-        return new Fixture(layout, classes, contributed, decls);
+        Path contributed =
+                Files.createDirectories(layout.moduleTargetDir().resolve("plugin/micronaut-aot/generated/classes"));
+        return new Fixture(layout, classes, contributed);
     }
 }

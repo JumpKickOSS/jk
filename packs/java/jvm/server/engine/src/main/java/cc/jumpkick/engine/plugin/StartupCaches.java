@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.engine.plugin;
 
-import cc.jumpkick.config.DiskGuard;
-import cc.jumpkick.config.JkCacheConfig;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
@@ -17,7 +15,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,9 +34,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>Under a {@code -SNAPSHOT} jk (a contributor's checkout, CI, a gate host) every rebuilt worker
  *       jar is a new key under the same version, so every cache not mapped for {@link
  *       #SNAPSHOT_UNUSED} goes, whatever its key. No end user runs a snapshot.
- *   <li>Under a release nothing goes by age: only a volume {@link DiskGuard} calls critical takes
- *       caches, least recently mapped first, as many as get it back over the line ({@link
- *       #reclaimUnderPressure}). {@code jk storage clean} takes every one not in use ({@link #clear}).
+ *   <li>Under a release nothing goes by age.
  * </ul>
  *
  * <p>{@link #sweep} runs at engine start, when a worker cache lands and on the engine's 12 h
@@ -76,7 +71,7 @@ public final class StartupCaches {
     /**
      * A temp whose engine is gone goes once untouched this long: a trainer outlives a killed engine
      * by at most its own run, which the engine caps at two minutes ({@link
-     * WorkerAotCache#trainingTimeoutMillis}).
+     * WorkerAotCache#TRAINING_TIMEOUT_MILLIS}).
      */
     static final Duration ORPHAN_GRACE = Duration.ofMinutes(5);
 
@@ -108,9 +103,7 @@ public final class StartupCaches {
             .toList();
 
     /** What a pass removed (or, dry, would), and the deletes the platform refused. */
-    public record Report(int deleted, long freedBytes, int skipped) {
-        static final Report NONE = new Report(0, 0, 0);
-    }
+    public record Report(int deleted, long freedBytes, int skipped) {}
 
     /** Deletes one file; a test makes it refuse. */
     @FunctionalInterface
@@ -126,20 +119,6 @@ public final class StartupCaches {
     /** The directory the caches live in. */
     static Path dir(Path state) {
         return state.resolve("aot");
-    }
-
-    /** Files and bytes under it, for {@code jk storage usage}. */
-    public static long[] usage(Path state) {
-        long[] total = {0, 0};
-        try {
-            PathUtil.forEachRegularFile(dir(state), (file, attrs) -> {
-                total[0]++;
-                total[1] += attrs.size();
-            });
-        } catch (IOException unreadable) {
-            // a directory that cannot be listed counts nothing
-        }
-        return total;
     }
 
     /** The version and snapshot rules over this home's caches; best-effort, says what went. */
@@ -234,89 +213,6 @@ public final class StartupCaches {
                         .map(start -> start.toEpochMilli() <= mtimeMillis)
                         .orElse(true))
                 .orElse(false);
-    }
-
-    /**
-     * The volume holding the state directory is critical ({@link DiskGuard}): delete caches not in
-     * use, stale temps first and then least recently mapped, until the volume is back over the line
-     * or none are left. Called by the engine's disk guard after its store and cache passes.
-     */
-    public static Report reclaimUnderPressure(Consumer<String> log) {
-        try {
-            Path state = JkDirs.state();
-            long goal = shortfall(JkCacheConfig.DiskSpace.probe(state));
-            if (goal <= 0) return Report.NONE;
-            Report r = reclaim(
-                    state,
-                    inUse(WorkerLeases.engine(), OTHER_PROCESSES),
-                    goal,
-                    false,
-                    DELETE,
-                    RECORDERS,
-                    Clock.SYSTEM.millis());
-            if (r.deleted() > 0) {
-                log.accept("jk engine: emergency reclaim removed " + r.deleted() + " startup cache file(s) ("
-                        + (r.freedBytes() >> 20) + " MiB); they are recorded again when next used");
-            }
-            return r;
-        } catch (RuntimeException e) {
-            Log.debug("StartupCaches.reclaimUnderPressure: best-effort", e);
-            return Report.NONE;
-        }
-    }
-
-    /** {@code jk storage clean}: every cache not in use, whatever its age or version, and every stale temp. */
-    public static Report clear(boolean dryRun) {
-        return clear(dryRun, OTHER_PROCESSES);
-    }
-
-    static Report clear(boolean dryRun, CommandLines others) {
-        return reclaim(
-                JkDirs.state(),
-                inUse(WorkerLeases.engine(), others),
-                Long.MAX_VALUE,
-                dryRun,
-                DELETE,
-                RECORDERS,
-                Clock.SYSTEM.millis());
-    }
-
-    /** Bytes {@code space} lacks to be off {@link DiskGuard}'s critical line; 0 when it is not critical. */
-    static long shortfall(JkCacheConfig.@Nullable DiskSpace space) {
-        if (space == null || !DiskGuard.critical(space)) return 0;
-        return Math.max(1, DiskGuard.criticalLine(space.totalBytes()) - space.freeBytes());
-    }
-
-    /**
-     * Stale trainer temps, then caches under {@code state} not in {@code inUse}, oldest mtime first,
-     * until {@code goalBytes} are freed.
-     */
-    static Report reclaim(
-            Path state,
-            Set<Path> inUse,
-            long goalBytes,
-            boolean dryRun,
-            Deleter deleter,
-            Recorders recorders,
-            long nowMillis) {
-        List<Entry> candidates = new ArrayList<>();
-        try {
-            PathUtil.forEachChild(dir(state), (p, attrs) -> {
-                if (!attrs.isRegularFile()) return true;
-                String name = p.getFileName().toString();
-                long mtime = attrs.lastModifiedTime().toMillis();
-                if (name.endsWith(".aot") && !inUse.contains(normal(p))) {
-                    candidates.add(entry(p, attrs.lastModifiedTime(), attrs.size()));
-                } else if (staleTemp(name, mtime, nowMillis, recorders)) {
-                    candidates.add(new Entry(p, null, Long.MIN_VALUE, attrs.size()));
-                }
-                return true;
-            });
-        } catch (IOException unreadable) {
-            // nothing to take from a directory that cannot be listed
-        }
-        candidates.sort(Comparator.comparingLong(Entry::mtimeMillis));
-        return delete(candidates, goalBytes, dryRun, deleter);
     }
 
     private static Report delete(List<Entry> doomed, long goalBytes, boolean dryRun, Deleter deleter) {

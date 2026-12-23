@@ -242,7 +242,7 @@ class WorkerLeasesDeadlineTest {
     }
 
     private static WorkerLeases.Ledger ledger(LongSupplier budget, OverbookSignals.Source signals) {
-        return new WorkerLeases.Ledger(budget, () -> 8, id -> false, signals);
+        return new WorkerLeases.Ledger(budget, () -> 8, signals);
     }
 
     private static void awaitQueued(WorkerLeases.Ledger ledger, int n) throws InterruptedException {

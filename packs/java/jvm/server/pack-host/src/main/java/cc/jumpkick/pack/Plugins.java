@@ -1036,7 +1036,7 @@ final class Plugins {
         ins.add(J.obj("role", role, "glob", prefix.isEmpty() ? glob : prefix + "/" + glob, "base", "workspace"));
     }
 
-    /** Each dependency sibling's directory under {@code key} of its own table (jk's {@code SiblingFiles}). */
+    /** Each dependency sibling's directory under {@code key} of its own table. */
     static List<Path> siblingDirs(Members.Member m, Members members, PluginDescriptor plugin, String key) {
         PluginDescriptor.SchemaKey schemaKey = plugin.schema().get(key);
         @Nullable Object fallback = schemaKey == null ? null : schemaKey.normalizedDefault();

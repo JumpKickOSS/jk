@@ -7,7 +7,6 @@ import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.engine.plugin.PluginProcess;
 import cc.jumpkick.engine.plugin.WorkerAotCache;
-import cc.jumpkick.engine.plugin.WorkerContainment;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Classpaths;
@@ -136,12 +135,8 @@ public final class BuildLogicGroovyHost {
         int exit = p.exitValue();
         if (exit != 0) {
             // The compiler dump is the message, verbatim: its first error line already names file
-            // and line. A kernel memory kill is named even when the dump is empty.
+            // and line.
             String detail = log.strip();
-            if (WorkerContainment.killedForMemory(p.pid(), exit)) {
-                throw new IllegalStateException(
-                        detail.isEmpty() ? "groovy killed for memory" : "groovy killed for memory\n" + detail);
-            }
             throw new IllegalStateException(detail.isEmpty() ? "groovy exited " + exit + " with no output" : detail);
         }
         return log;

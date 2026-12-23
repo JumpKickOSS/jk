@@ -284,11 +284,6 @@ public final class Giter8TemplateIndex {
         return rel.getNameCount() > 0 && LANGS.contains(rel.getName(0).toString());
     }
 
-    public static boolean isTemplateRoot(Path p) {
-        if (p == null || !Files.isDirectory(p)) return false;
-        return Files.isRegularFile(p.resolve(JkTemplateToml.FILE_NAME));
-    }
-
     public static List<Path> searchRoots(Path... hints) {
         List<Path> extras = new ArrayList<>();
         if (hints != null) {

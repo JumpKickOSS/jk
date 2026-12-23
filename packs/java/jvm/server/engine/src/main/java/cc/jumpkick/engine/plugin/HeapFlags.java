@@ -61,13 +61,6 @@ public final class HeapFlags {
         return List.copyOf(out);
     }
 
-    /** Whether {@code arg} sizes the heap: {@code -Xmx}, {@code -Xms} or an {@code -XX:} heap size. */
-    public static boolean heapFlag(String arg) {
-        return XMX.matcher(arg).matches()
-                || XMS.matcher(arg).matches()
-                || XX_HEAP.matcher(arg).matches();
-    }
-
     /** The {@code -Xmx} the command asks for, or {@code -1} when it names none. The last flag wins. */
     public static long parseXmx(List<String> command) {
         long found = -1;

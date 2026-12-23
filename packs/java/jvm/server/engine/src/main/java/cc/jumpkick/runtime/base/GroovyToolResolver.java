@@ -29,8 +29,7 @@ public final class GroovyToolResolver {
      * local jar paths for the plugin's classpath. The same closure serves both the groovy-compiler
      * worker's classpath and runtime injection onto the app classpath.
      *
-     * @param repos the repositories to resolve against (build via {@link RepoGroupBuilder#buildFor},
-     *     so project mirrors / credentials apply)
+     * @param repos the repositories to resolve against
      * @param cas the content-addressed store the jars land in
      * @param groovyVersion the exact Groovy version to match (e.g. {@code 5.0.4}); one below the
      *     floor resolves {@link GroovyResolver#DEFAULT_VERSION}'s closure
@@ -39,15 +38,6 @@ public final class GroovyToolResolver {
             throws IOException, InterruptedException {
         String version = GroovyResolver.floored(groovyVersion);
         return ToolClosure.resolve(repos, cas, "groovy", "Groovy", GROOVY_MODULE, version);
-    }
-
-    /**
-     * The runtime-injection closure for {@code groovyVersion}: the seam that puts Groovy on the
-     * app's runtime classpath. Same resolution (and cache) as {@link #resolveClasspath}.
-     */
-    public static List<Path> resolveRuntime(RepoGroup repos, Cas cas, String groovyVersion)
-            throws IOException, InterruptedException {
-        return resolveClasspath(repos, cas, groovyVersion);
     }
 
     /**

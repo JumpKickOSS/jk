@@ -19,7 +19,6 @@ import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.KmpRedirects;
-import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.PlatformConstraints;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
@@ -80,15 +79,15 @@ final class ToolClosures {
      *
      * <p><b>A floating tool lands on a release whose whole closure is served.</b> Its floating
      * root, {@code with} and {@code managed-by} coordinates take the newest release a repository
-     * serves the POM of ({@link PluginBuild#resolveToolVersion}). A POM served is not the closure
-     * served: Maven Central may answer the root's POM and refuse this network before the rest,
-     * while its mirror lacks the release. So the closure of a floating tool is checked whole — its
-     * solve, and every jar it names, fetched now as the lock would fetch it next — and when some
-     * file of it no repository serves, the release its floating coordinates landed on is passed
-     * over by all of them and the closure is solved again on the one before: coordinates that float
-     * on one version property fall back together, never to a mix. At most {@value
-     * #MAX_FALLBACKS} times. {@code unserved} is told once, per family, what was passed over. A
-     * closure with no floating coordinate is solved once, as written, and fetches nothing here.
+     * serves the POM of. A POM served is not the closure served: Maven Central may answer the
+     * root's POM and refuse this network before the rest, while its mirror lacks the release. So
+     * the closure of a floating tool is checked whole — its solve, and every jar it names, fetched
+     * now as the lock would fetch it next — and when some file of it no repository serves, the
+     * release its floating coordinates landed on is passed over by all of them and the closure is
+     * solved again on the one before: coordinates that float on one version property fall back
+     * together, never to a mix. At most {@value #MAX_FALLBACKS} times. {@code unserved} is told
+     * once, per family, what was passed over. A closure with no floating coordinate is solved once,
+     * as written, and fetches nothing here.
      */
     static Resolved resolve(PluginContributions.StepDep dep, RepoGroup repos, Consumer<String> unserved)
             throws IOException, InterruptedException {
@@ -480,10 +479,10 @@ final class ToolClosures {
 
     /**
      * The {@code group:artifact → version} pins {@code bomPom} manages, with the maven-resolver
-     * family aligned by its owner — {@link LockOrchestrator#alignMavenResolverFamily},
-     * the same derivation the lock path applies (the {@code maven-resolver.version} property, else
-     * a managed api/impl pin), so a 2.x named-locks cannot land next to a 1.9 api on the tool
-     * classpath either. The provenance map is the lock path's concern; this path discards it.
+     * family aligned by its owner: the same derivation the lock path applies (the {@code
+     * maven-resolver.version} property, else a managed api/impl pin), so a 2.x named-locks cannot
+     * land next to a 1.9 api on the tool classpath either. The provenance map is the lock path's
+     * concern; this path discards it.
      */
     static Map<String, String> bomConstraintsOf(EffectivePom bomPom, String bomGav) throws IOException {
         Map<String, String> constraints = new LinkedHashMap<>();

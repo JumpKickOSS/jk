@@ -58,13 +58,6 @@ public record TaskDecl(
         return transformsClasses != null && !transformsClasses.isBlank();
     }
 
-    /** True when this task changes the main classes or resources every consumer of them loads. */
-    public boolean shapesMainOutput() {
-        return transforms()
-                || (contributesClasses != null && !contributesClasses.isEmpty())
-                || (contributesResources != null && !contributesResources.isEmpty());
-    }
-
     /** True when this task feeds a compiler source set, main or test. */
     public boolean sourceGenerating() {
         return (contributesSources != null && !contributesSources.isEmpty()) || testSourceGenerating();
@@ -88,20 +81,5 @@ public record TaskDecl(
                 && (contributesClasses == null || contributesClasses.isEmpty())
                 && (contributesResources == null || contributesResources.isEmpty())
                 && !transforms();
-    }
-
-    /**
-     * True when package/classes consumers must wait on this task (post-compile work, transforms,
-     * class/resource contributions — not pure source generation).
-     */
-    public boolean packageTime() {
-        if (sourceGenerating() && !transforms() && (contributesClasses == null || contributesClasses.isEmpty())) {
-            return false;
-        }
-        if (testOnly()) return false;
-        return transforms()
-                || (contributesClasses != null && !contributesClasses.isEmpty())
-                || (contributesResources != null && !contributesResources.isEmpty())
-                || (inputs != null && inputs.contains("classes"));
     }
 }

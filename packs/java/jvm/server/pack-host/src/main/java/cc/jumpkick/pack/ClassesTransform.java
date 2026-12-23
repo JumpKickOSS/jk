@@ -51,9 +51,6 @@ final class ClassesTransform {
         return "replaces the compiled classes and contributes more besides, which the Java pack does not run";
     }
 
-    /** The output name a transform's classes go under: the one every reader of a member's classes takes. */
-    static final String OUTPUT = "classes";
-
     /** The action of {@code step} of member {@code m}. */
     static String stepId(Members.Member m, TaskDecl step) {
         return Planner.prefix(m) + "java:plugin:" + step.name();

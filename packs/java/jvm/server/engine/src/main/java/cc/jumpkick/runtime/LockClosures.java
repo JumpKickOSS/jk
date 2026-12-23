@@ -6,7 +6,6 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkM2Config;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
@@ -30,7 +29,6 @@ import cc.jumpkick.repo.MavenLayout;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -63,8 +61,7 @@ public final class LockClosures {
     /**
      * How the plugin that answers a closure is asked: forked on {@code spec}, its labels and
      * diagnostics to their sinks as they come, its other protocol lines returned (each {@code pin}
-     * among them). jk's engine forks the worker jar it fetched ({@link PluginBuild#runWorker});
-     * jkd's Java pack forks the plugin laid down beside it.
+     * among them). The Java pack forks the plugin laid down beside it.
      */
     @FunctionalInterface
     public interface Asker {
@@ -73,41 +70,10 @@ public final class LockClosures {
     }
 
     /**
-     * {@code lock} with a resolved row for every closure a module's active plugins declare, each
-     * file pinned by digest in the row. {@code previous} is the lock being replaced when its pins
-     * are kept: a row it has for the same inputs is kept as it stands, and a file it (or {@code
-     * lock}) already pins keeps that digest without a download. {@code cache} is where worker jars
-     * live.
-     */
-    static Lockfile pin(
-            Lockfile lock,
-            @Nullable Lockfile previous,
-            Path lockDir,
-            Map<Path, JkBuild> modules,
-            @Nullable URI repoUrl,
-            Path cache,
-            LockPipeline.Progress progress) {
-        Cas cas = JkStores.storeCas();
-        return pin(
-                lock,
-                previous,
-                lockDir,
-                modules,
-                (build, dir) -> RepoGroupBuilder.buildFor(build, repoUrl, cas, BuildEnv.forModule(dir)),
-                (active, spec, onLabel, onDiagnostic) ->
-                        PluginBuild.runWorker(active, cache, spec, WorkerEnv.strict(), onLabel, onDiagnostic),
-                null,
-                true,
-                progress);
-    }
-
-    /**
-     * As {@link #pin(Lockfile, Lockfile, Path, Map, URI, Path, LockPipeline.Progress)} over the
-     * repositories {@code repositories} gives a module, asking each closure's plugin through {@code
-     * asker}, its forks on {@code javaHome} (null: the module's JDK), told whether they may reach
-     * the network ({@code offline}; jk's engine says nothing, which a plugin reads as offline, and
-     * resolves from what its store already holds): a caller that routes every request elsewhere and
-     * runs its plugins itself (jkd's Java pack, whose store lacks the POMs jkd fetched) hands its own.
+     * Pins the closures each module's plugins contribute, over the repositories {@code
+     * repositories} gives a module, asking each closure's plugin through {@code asker}, its forks
+     * on {@code javaHome} (null: the module's JDK), told whether they may reach the network ({@code
+     * offline}).
      */
     public static Lockfile pin(
             Lockfile lock,
@@ -166,22 +132,6 @@ public final class LockClosures {
         List<ToolEntry> rows = new ArrayList<>(lock.tools());
         rows.addAll(answered.values());
         return lock.withTools(rows);
-    }
-
-    /**
-     * Put every closure the module's plugins resolved for the lock on disk as the lock pins it —
-     * the {@linkplain Repo repository} its plugin's steps receive, every file against its digest:
-     * what {@code jk sync} stages. A repository already whole costs a listing check. A closure the
-     * lock answers nothing for is a stale lock. Answers the closures' names.
-     */
-    static List<String> stage(JkBuild build, Path lockDir, Path moduleDir, Cas cas, Lockfile lock, Lockfile view)
-            throws IOException, InterruptedException {
-        List<String> names = new ArrayList<>();
-        for (Repo repo : planned(build, lockDir, moduleDir, null, cas, lock, view)) {
-            repo.materialize();
-            names.add(repo.closure.resolvedBy());
-        }
-        return names;
     }
 
     /** The extra a plugin's steps find a closure's repository under: {@code lock-closure.<name>}. */

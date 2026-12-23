@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.task;
 
-import cc.jumpkick.cache.Cas;
 import cc.jumpkick.host.BuildStamps;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
@@ -16,7 +15,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipException;
@@ -146,76 +144,6 @@ public final class ClasspathAbi {
         return token;
     }
 
-    /** The service file a jar lists its global Groovy AST transforms in. */
-    private static final String GLOBAL_TRANSFORMS = "META-INF/services/org.codehaus.groovy.transform.ASTTransformation";
-
-    /** Whether the entry registers a global Groovy AST transform, which runs on every groovyc compile it is on. */
-    public static boolean hasGlobalTransform(Path entry) throws IOException {
-        Path abs = entry.toAbsolutePath().normalize();
-        if (Files.isDirectory(abs)) return Files.isRegularFile(abs.resolve(GLOBAL_TRANSFORMS));
-        if (!Files.isRegularFile(abs)) return false;
-        String identity = TRANSFORMS_NAMESPACE + ClasspathFingerprint.entry(abs);
-        String hit = AbiMemo.get(identity);
-        if (hit != null) return Boolean.parseBoolean(hit);
-        boolean found;
-        try (JarClassReader jar = JarClassReader.open(abs)) {
-            found = !jar.present(Set.of(GLOBAL_TRANSFORMS)).isEmpty();
-        } catch (ZipException notAZip) {
-            found = false;
-        }
-        AbiMemo.put(identity, Boolean.toString(found));
-        return found;
-    }
-
-    /** Memo namespace of {@link #hasGlobalTransform}, keyed on the jar's content. */
-    private static final String TRANSFORMS_NAMESPACE = "groovy-transforms.1:";
-
-    /**
-     * The token of a classes tree that is not on disk, from the compile record that produced it:
-     * {@code outputs} maps tree-relative paths to the content shas the CAS holds. The forecast
-     * uses it for a sibling whose tree a build will restore before the consumer's compile keys
-     * on it, so the two agree on the key instead of the forecast reading {@code missing:}.
-     *
-     * <p>Memoized under the identity the restored tree will have once its resources are copied
-     * beside the classes ({@link ClasspathFingerprint#entryFromCompileAndResources}): the build's
-     * later sighting of the live tree is then a lookup, as is the next forecast's projection.
-     * The token itself reads only the {@code .class} outputs, the same way a live tree is read.
-     */
-    public static String tokenFromOutputs(Map<String, String> outputs, List<Path> resourceRoots, Cas cas)
-            throws IOException {
-        return tokenFromOutputs(outputs, resourceRoots, Map.of(), cas);
-    }
-
-    /**
-     * As above for a tree that also carries {@code copiedFiles} (a module-root plugin manifest
-     * {@code copy-resources} places at its root): they shape the identity the token is memoized
-     * under, never the token itself, which reads {@code .class} outputs alone.
-     */
-    public static String tokenFromOutputs(
-            Map<String, String> outputs, List<Path> resourceRoots, Map<String, String> copiedFiles, Cas cas)
-            throws IOException {
-        String identity = ClasspathFingerprint.entryFromCompileAndResources(outputs, resourceRoots, copiedFiles);
-        String hit = AbiMemo.get(MEMO_NAMESPACE + identity);
-        if (hit != null) return hit;
-        EXTRACTS.incrementAndGet();
-        // Sorted by tree-relative path, as extractDir sorts a live tree.
-        Map<String, String> classes = new TreeMap<>();
-        for (Map.Entry<String, String> output : outputs.entrySet()) {
-            String slashed = output.getKey().replace('\\', '/');
-            if (!slashed.endsWith(".class")) continue;
-            if (!TreeContent.isContent(slashed)) continue;
-            classes.put(slashed, output.getValue());
-        }
-        Lines digest = new Lines();
-        for (Map.Entry<String, String> cls : classes.entrySet()) {
-            digest.accept(cls.getKey());
-            for (String line : ClassAbi.apiLines(cas.read(cls.getValue()))) digest.accept(line);
-        }
-        String abi = "abi:" + digest.hex();
-        AbiMemo.put(MEMO_NAMESPACE + identity, abi);
-        return abi;
-    }
-
     public static long extracts() {
         return EXTRACTS.get();
     }
@@ -270,43 +198,5 @@ public final class ClasspathAbi {
         } catch (ZipException notAZip) {
             sink.accept(abs.getFileName().toString(), Files.readAllBytes(abs));
         }
-    }
-
-    /** Memo namespace of {@link #kotlinMetadata}, keyed on the entry's content. */
-    private static final String KOTLIN_METADATA_NAMESPACE = "kotlin-metadata.1:";
-
-    /** What {@link #kotlinMetadata} memoizes for an entry with no Kotlin class. */
-    private static final String NO_KOTLIN_METADATA = "none";
-
-    /**
-     * The {@code kotlin.Metadata} of every class in the entry ({@link ClassAbi#kotlinMetadata}):
-     * {@code km:<sha256>}, or the empty string when the entry has no Kotlin class or is absent. A
-     * processor reads it and the ABI leaves it out, so a compile that runs processors keys it
-     * beside the ABI. Memoized on the entry's content.
-     */
-    public static String kotlinMetadata(Path entry) throws IOException {
-        Path abs = entry.toAbsolutePath().normalize();
-        BasicFileAttributes attrs;
-        try {
-            attrs = Files.readAttributes(abs, BasicFileAttributes.class);
-        } catch (IOException absent) {
-            return "";
-        }
-        if (!attrs.isRegularFile() && !attrs.isDirectory()) return "";
-        String identity = KOTLIN_METADATA_NAMESPACE + ClasspathFingerprint.entry(abs);
-        String hit = AbiMemo.get(identity);
-        if (hit != null) return hit.equals(NO_KOTLIN_METADATA) ? "" : hit;
-        Lines digest = new Lines();
-        boolean[] any = {false};
-        forEachClass(abs, attrs, (name, bytes) -> {
-            String metadata = ClassAbi.kotlinMetadata(bytes);
-            if (metadata == null) return;
-            any[0] = true;
-            digest.accept(name);
-            digest.accept(metadata);
-        });
-        String token = any[0] ? "km:" + digest.hex() : "";
-        AbiMemo.put(identity, token.isEmpty() ? NO_KOTLIN_METADATA : token);
-        return token;
     }
 }

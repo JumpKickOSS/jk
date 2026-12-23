@@ -40,32 +40,6 @@ class ClasspathFingerprintTest {
     }
 
     @Test
-    void the_ordered_fingerprint_follows_the_order_and_the_set_one_does_not(@TempDir Path dir) throws IOException {
-        Path a = write(dir.resolve("a.jar"), "A");
-        Path b = write(dir.resolve("b.jar"), "B");
-        assertThat(ClasspathFingerprint.ordered(List.of(b, a)))
-                .isNotEqualTo(ClasspathFingerprint.ordered(List.of(a, b)));
-        assertThat(ClasspathFingerprint.ordered(List.of(a, b))).isEqualTo(ClasspathFingerprint.ordered(List.of(a, b)));
-        assertThat(ClasspathFingerprint.of(List.of(b, a))).isEqualTo(ClasspathFingerprint.of(List.of(a, b)));
-    }
-
-    @Test
-    void the_ordered_lines_name_each_entry_and_the_order_apart(@TempDir Path dir) throws IOException {
-        Path a = write(dir.resolve("libs/a.jar"), "A");
-        Path b = write(dir.resolve("libs/b.jar"), "B");
-        var id = ClasspathFingerprint.ON_DISK;
-        Map<String, String> ab = KeyAudit.lines("", ClasspathFingerprint.orderedLines("cp", List.of(a, b), id));
-        assertThat(ab).containsOnlyKeys("cp:libs/a.jar", "cp:libs/b.jar", "cp-order");
-
-        Map<String, String> ba = KeyAudit.lines("", ClasspathFingerprint.orderedLines("cp", List.of(b, a), id));
-        assertThat(KeyAudit.diff(ab, ba)).extracting(KeyAudit.Token::name).containsExactly("cp-order");
-
-        write(b, "B2");
-        Map<String, String> moved = KeyAudit.lines("", ClasspathFingerprint.orderedLines("cp", List.of(a, b), id));
-        assertThat(KeyAudit.diff(ab, moved)).extracting(KeyAudit.Token::name).containsExactly("cp:libs/b.jar");
-    }
-
-    @Test
     void jar_entry_is_keyed_by_file_content(@TempDir Path dir) throws IOException {
         Path jar = write(dir.resolve("repos/central/g/a/1/a-1.jar"), "anything");
         String fp = ClasspathFingerprint.entry(jar);
@@ -92,58 +66,6 @@ class ClasspathFingerprintTest {
         String before = ClasspathFingerprint.entry(classes);
         write(classes.resolve("a/B.class"), "BBBB"); // a new class file
         assertThat(ClasspathFingerprint.entry(classes)).isNotEqualTo(before);
-    }
-
-    @Test
-    void compile_outputs_plus_resources_match_live_classes_tree(@TempDir Path dir) throws Exception {
-        // Live tree after compile + copy-resources.
-        Path classes = Files.createDirectories(dir.resolve("classes"));
-        write(classes.resolve("a/A.class"), "AAAA");
-        write(classes.resolve("app.properties"), "x=1\n");
-        String live = ClasspathFingerprint.entry(classes);
-
-        // Same tree reconstructed after clean (action record + resource roots).
-        Path res = Files.createDirectories(dir.resolve("resources"));
-        write(res.resolve("app.properties"), "x=1\n");
-        Map<String, String> compileOut = Map.of("a/A.class", Hashing.sha256Hex(classes.resolve("a/A.class")));
-        String reconstructed = ClasspathFingerprint.entryFromCompileAndResources(compileOut, List.of(res));
-        assertThat(reconstructed).isEqualTo(live);
-    }
-
-    /**
-     * A dot-file resource ({@code .jk-template.toml}) is part of a tree's token in every form the
-     * package key reads it — live, from a compile record plus resource roots, and projected over a
-     * live tree — and the three agree. Only a {@code .jk-*} directory is left out.
-     */
-    @Test
-    void dot_files_are_tree_content_and_only_a_jk_scratch_dir_is_not(@TempDir Path dir) throws Exception {
-        Path classes = Files.createDirectories(dir.resolve("classes"));
-        write(classes.resolve("a/A.class"), "AAAA");
-        Path res = Files.createDirectories(dir.resolve("resources"));
-        write(res.resolve("t/.jk-template.toml"), "title = 1\n");
-        write(res.resolve(".DS_Store"), "finder");
-        write(classes.resolve("t/.jk-template.toml"), "title = 1\n");
-        write(classes.resolve(".DS_Store"), "finder");
-        String live = ClasspathFingerprint.entry(classes);
-        Map<String, String> compileOut = Map.of("a/A.class", Hashing.sha256Hex(classes.resolve("a/A.class")));
-        assertThat(ClasspathFingerprint.entryFromCompileAndResources(compileOut, List.of(res)))
-                .isEqualTo(live);
-        assertThat(ClasspathFingerprint.entryProjectedAfterResourceCopy(classes, List.of(res)))
-                .isEqualTo(live);
-
-        write(classes.resolve(".jk-scratch/repo/x.jar"), "scratch");
-        assertThat(ClasspathFingerprint.entry(classes))
-                .as("a .jk-* directory is scratch")
-                .isEqualTo(live);
-
-        write(classes.resolve("t/.jk-template.toml"), "title = 2, edited\n");
-        assertThat(ClasspathFingerprint.entry(classes))
-                .as("an edit to the dot-file alone moves the token")
-                .isNotEqualTo(live);
-        write(classes.resolve("t/.jk-template.toml"), "title = 1\n");
-        assertThat(ClasspathFingerprint.entry(classes))
-                .as("and its revert moves it back")
-                .isEqualTo(live);
     }
 
     @Test

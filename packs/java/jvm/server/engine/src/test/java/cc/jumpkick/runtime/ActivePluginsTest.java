@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -9,7 +8,6 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -95,69 +93,5 @@ class ActivePluginsTest {
         List<ActivePlugin> active = ActivePlugins.of(build, dir);
         assertThat(active).extracting(a -> a.manifest().id()).containsExactly("openapi");
         assertThat(ActivePlugins.packager(active)).isEmpty();
-    }
-
-    @Test
-    void merged_declarations_keep_every_step_with_its_owner_and_the_main_artifact_packager(@TempDir Path dir)
-            throws Exception {
-        JkBuild build = JkBuildParser.parse(HEADER + """
-                [java.spring-boot]
-                version = "4.1.1"
-
-                [java.openapi]
-                generator = "spring"
-                """);
-        List<ActivePlugin> active = ActivePlugins.of(build, dir);
-        Map<String, PluginDeclarations> byId = Map.of(
-                "spring-boot",
-                        new PluginDeclarations(
-                                List.of(step("spring-aot")),
-                                new PluginDeclarations.PackagerDecl("boot-jar", List.of("classes")),
-                                List.of()),
-                "openapi",
-                        new PluginDeclarations(
-                                List.of(step("generate-openapi")),
-                                null,
-                                List.of(new PluginDeclarations.CommandDecl("openapi-validate", "validate"))));
-
-        ActivePlugins.Declared merged = ActivePlugins.merge(
-                active, a -> requireNonNull(byId.get(a.manifest().id())));
-
-        assertThat(merged.decls().steps())
-                .extracting(TaskDecl::name)
-                .containsExactlyInAnyOrder("spring-aot", "generate-openapi");
-        assertThat(merged.ownerOf(step("generate-openapi")).manifest().id()).isEqualTo("openapi");
-        assertThat(merged.ownerOf(step("spring-aot")).manifest().id()).isEqualTo("spring-boot");
-        assertThat(requireNonNull(merged.decls().packager()).name()).isEqualTo("boot-jar");
-        assertThat(requireNonNull(merged.packager()).manifest().id()).isEqualTo("spring-boot");
-        assertThat(requireNonNull(merged.commandOwners().get("openapi-validate"))
-                        .manifest()
-                        .id())
-                .isEqualTo("openapi");
-    }
-
-    @Test
-    void a_step_name_two_plugins_register_is_refused(@TempDir Path dir) {
-        JkBuild build = JkBuildParser.parse(HEADER + """
-                [java.spring-boot]
-                version = "4.1.1"
-
-                [java.openapi]
-                generator = "spring"
-                """);
-        List<ActivePlugin> active = ActivePlugins.of(build, dir);
-
-        assertThatThrownBy(() -> ActivePlugins.merge(
-                        active, a -> new PluginDeclarations(List.of(step("generate")), null, List.of())))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("both register a step named `generate`")
-                .hasMessageContaining("[java.openapi]")
-                .hasMessageContaining("[java.spring-boot]");
-    }
-
-    private static TaskDecl step(String name) {
-        return new TaskDecl(
-                name, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, false, null);
     }
 }

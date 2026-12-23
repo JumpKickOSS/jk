@@ -20,7 +20,7 @@ import java.util.TreeSet;
 
 /**
  * A module's build-logic stem scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [java.build]
- * logic}), run as jk's engine runs them ({@code BuildLogicSupport}): each script one action, the
+ * logic}), run as jk's engine runs them: each script one action, the
  * Groovy one in a JVM of its own ({@link BuildLogicGroovyHost}), the Kotlin one in jk's shared
  * script host ({@link BuildLogicKtsHost}), with the bindings {@code projectDir} and {@code outDir}.
  * A script declares no inputs, so it is keyed, as under jk, on everything it could read: the

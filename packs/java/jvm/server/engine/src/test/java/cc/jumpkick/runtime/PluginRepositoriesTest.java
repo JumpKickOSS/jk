@@ -5,25 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.config.IoLedger;
-import cc.jumpkick.config.Request;
-import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.Project;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.build.In;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -125,137 +117,6 @@ class PluginRepositoriesTest {
         assertThat(rotated).isEqualTo(direct);
         assertThat(added).isNotEqualTo(direct);
         assertThat(PluginRepositories.NONE.routes()).isEmpty();
-    }
-
-    @Test
-    void a_packager_is_read_by_the_same_rule_as_a_step(@TempDir Path tmp) {
-        JkBuild project = JkBuild.of(new Project("com.example", "app", "1.0", 25));
-        Cas cas = new Cas(tmp.resolve("cache"));
-
-        PluginRepositories declared = PackagingKeys.packagerRepositories(
-                new PluginDeclarations.PackagerDecl(
-                        "oci-image",
-                        List.of(In.classes().wireName(), In.repositories().wireName())),
-                project,
-                cas,
-                name -> null);
-        PluginRepositories undeclared = PackagingKeys.packagerRepositories(
-                new PluginDeclarations.PackagerDecl(
-                        "boot-jar", List.of(In.classes().wireName())),
-                project,
-                cas,
-                name -> null);
-
-        assertThat(declared.routes()).extracting(RepositoryRoute::id).contains("central");
-        assertThat(declared.token()).isNotEqualTo(PluginRepositories.NONE.token());
-        assertThat(undeclared).isSameAs(PluginRepositories.NONE);
-    }
-
-    @Test
-    void a_step_that_did_not_declare_the_input_gets_no_routes(@TempDir Path tmp) {
-        PluginRepositories none = PluginRepositories.forInputs(
-                List.of(In.classes().wireName(), In.config().wireName()),
-                JkBuild.of(new Project("com.example", "app", "1.0", 25)),
-                new Cas(tmp.resolve("cache")),
-                name -> null);
-
-        assertThat(none).isSameAs(PluginRepositories.NONE);
-    }
-
-    /** A {@code mirror-of} table of the user's config reaches the fork as it reaches jk's own requests. */
-    @Test
-    void a_config_toml_mirror_is_the_url_and_credential_every_route_carries(@TempDir Path tmp) throws Exception {
-        Files.writeString(tmp.resolve("config.toml"), """
-                [repositories.corp]
-                url = "https://artifactory.acme.test/maven-virtual/"
-                mirror-of = ["*"]
-                token = "${JK_REPO_CORP_TOKEN}"
-                """);
-        System.setProperty("jk.env.JK_HOME", tmp.toString());
-        PluginRepositories routed;
-        try {
-            routed = PluginRepositories.forInputs(
-                    List.of(In.repositories().wireName()),
-                    JkBuild.of(new Project("com.example", "app", "1.0", 25)),
-                    new Cas(tmp.resolve("cache")),
-                    name -> "JK_REPO_CORP_TOKEN".equals(name) ? "corp-secret" : null);
-        } finally {
-            System.clearProperty("jk.env.JK_HOME");
-        }
-
-        URI corp = URI.create("https://artifactory.acme.test/maven-virtual/");
-        assertThat(routed.routes()).extracting(RepositoryRoute::id).containsExactly("jumpkick", "central", "google");
-        assertThat(routed.routes()).allSatisfy(route -> {
-            assertThat(route.url()).isEqualTo(corp);
-            assertThat(route.secret()).isEqualTo("corp-secret");
-        });
-    }
-
-    /**
-     * The worker hands its routes to a forked resolver that cannot ask for a credential again. A
-     * {@code ${cmd:}} value cached by an earlier command could be most of its time to live old when
-     * the fork starts; the fork is handed one this command's run printed instead.
-     */
-    @Test
-    @DisabledOnOs(OS.WINDOWS)
-    void a_fork_is_handed_a_helper_value_printed_during_this_command(@TempDir Path tmp) throws Exception {
-        Path count = tmp.resolve("count");
-        Path helper = tmp.resolve("helper.sh");
-        Files.writeString(helper, """
-                #!/bin/sh
-                n=0
-                [ -f '%1$s' ] && read n < '%1$s'
-                n=$((n + 1))
-                echo "$n" > '%1$s'
-                echo "token-$n"
-                """.formatted(count));
-        assertThat(helper.toFile().setExecutable(true)).isTrue();
-        Files.writeString(tmp.resolve("config.toml"), """
-                [repositories.corp]
-                url = "https://artifactory.acme.test/maven-virtual/"
-                mirror-of = ["*"]
-                token = "${cmd:%s}"
-                """.formatted(helper));
-        System.setProperty("jk.env.JK_HOME", tmp.toString());
-        // An earlier command resolved the credential; the value is cached for its time to live.
-        inRequest(() -> assertThat(secrets(routes(tmp).forHandOff())).containsOnly("token-1"));
-
-        inRequest(() -> {
-            PluginRepositories routed = routes(tmp);
-            assertThat(secrets(routed.routes()))
-                    .as("the step's own plan reads the cached value")
-                    .containsOnly("token-1");
-            assertThat(secrets(routed.forHandOff()))
-                    .as("the fork is handed a fresh one")
-                    .containsOnly("token-2");
-            assertThat(secrets(routes(tmp).forHandOff()))
-                    .as("a second fork in the same command shares that run")
-                    .containsOnly("token-2");
-        });
-        assertThat(Files.readString(count).strip()).isEqualTo("2");
-    }
-
-    private static PluginRepositories routes(Path tmp) {
-        return PluginRepositories.forInputs(
-                List.of(In.repositories().wireName()),
-                JkBuild.of(new Project("com.example", "app", "1.0", 25)),
-                new Cas(tmp.resolve("cache")),
-                name -> null);
-    }
-
-    private static List<String> secrets(List<RepositoryRoute> routes) {
-        return routes.stream().map(route -> String.valueOf(route.secret())).toList();
-    }
-
-    /** {@code body} as one command: its own request scope, released after. */
-    private static void inRequest(Runnable body) {
-        Request.of(1, new IoLedger()).run(() -> {
-            try {
-                body.run();
-            } finally {
-                RequestScope.release();
-            }
-        });
     }
 
     @Test

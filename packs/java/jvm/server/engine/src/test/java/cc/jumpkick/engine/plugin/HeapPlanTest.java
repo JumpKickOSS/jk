@@ -65,13 +65,4 @@ class HeapPlanTest {
         HeapPlan.Plan p = HeapPlan.compute(mb(22528), 4);
         assertThat(HeapPlan.mib(p.xmsBytes())).isEqualTo(64); // XMS_FLOOR, not the 5 GiB burst
     }
-
-    @Test
-    void requested_jvms_folds_workers_and_parallel_tests() {
-        assertThat(HeapPlan.requestedJvms(4, 1, false, 16)).isEqualTo(4); // modules only
-        assertThat(HeapPlan.requestedJvms(1, 8, false, 16)).isEqualTo(8); // workers in one module
-        assertThat(HeapPlan.requestedJvms(4, 2, true, 16)).isEqualTo(8); // overlap multiplies
-        assertThat(HeapPlan.requestedJvms(4, 2, true, 4)).isEqualTo(4); // clamped to cap
-        assertThat(HeapPlan.requestedJvms(0, 0, false, 16)).isEqualTo(1); // never below 1
-    }
 }

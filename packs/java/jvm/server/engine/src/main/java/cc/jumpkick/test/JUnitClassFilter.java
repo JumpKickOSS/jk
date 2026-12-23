@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Class-name filters for {@link JUnitLauncher}: exact names ({@code --affected}), {@code --class}
+ * Class-name filters for a test launch: exact names ({@code --affected}), {@code --class}
  * patterns, each a class pattern or {@code <class pattern>#<method>}, and {@code [test]
  * exclude-classes} and the run's suites, which narrow every selection. A pattern written {@code
  * regex:<regex>} is a Java regex over the whole binary class name ({@code com.acme.Outer$Inner}),
@@ -80,16 +80,6 @@ public final class JUnitClassFilter {
         }
         for (String name : classNames) parts.add(Pattern.quote(name) + "(\\$.*)?");
         return parts.isEmpty() ? null : String.join("|", parts);
-    }
-
-    /** One anchored regex over exactly {@code classNames}. */
-    static String exactRegex(List<String> classNames) {
-        StringBuilder re = new StringBuilder("^(");
-        for (int i = 0; i < classNames.size(); i++) {
-            if (i > 0) re.append('|');
-            re.append(Pattern.quote(classNames.get(i)));
-        }
-        return re.append(")$").toString();
     }
 
     /**

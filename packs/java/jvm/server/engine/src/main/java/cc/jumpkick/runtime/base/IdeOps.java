@@ -3,11 +3,6 @@ package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
-import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.JkM2Config;
-import cc.jumpkick.config.WorkspaceClasspath;
-import cc.jumpkick.config.WorkspaceLoader;
-import cc.jumpkick.config.WorkspaceLocator;
 import cc.jumpkick.discovery.ToolHealth;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Log;
@@ -24,16 +19,12 @@ import cc.jumpkick.layout.Languages;
 import cc.jumpkick.lock.LockPaths;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
-import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.DeclaredSuite;
-import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
-import cc.jumpkick.repo.ArtifactLocator;
-import cc.jumpkick.resolver.CacheSync;
 import cc.jumpkick.scala.ScalaResolver;
 import cc.jumpkick.wire.protocol.IdeWireModel;
 import java.io.IOException;
@@ -58,10 +49,7 @@ import org.jspecify.annotations.Nullable;
  * The IDE-specific file generators are {@code cc.jumpkick.ide}, which the CLI and the engine both
  * run over this model.
  *
- * <p>The dependency <em>sync</em> is not here: {@code jk ide} runs one hosted {@code jk sync}
- * (client-rendered) before requesting the model; a caller with no hosted sync in front of it (a
- * test, the MCP tool, the HTTP model) passes a {@link DependencySync} for the in-line fetch of jars and
- * their sources, so both paths build the same model.
+ * <p>The dependency <em>sync</em> is not here: {@code jk ide} syncs before it requests the model.
  *
  * <p>{@link StableJdkPointer#ensure} writes under the jk home — the engine and client share it, so
  * pointer maintenance is equally correct here at model-build time.
@@ -70,17 +58,9 @@ public final class IdeOps {
 
     private IdeOps() {}
 
-    @FunctionalInterface
-    public interface DependencySync {
-        CacheSync forProject(Path root, JkBuild project, Cas cas) throws IOException;
-    }
-
     /**
-     * Where the model's facts come from. jk's engine reads each module's lock beside it, finds
-     * jars in its store and {@code ~/.m2}, resolves the JDK the build compiles with and walks the
-     * workspace's classpaths for sibling edges ({@link #jkSources}); a host that reads the modules
-     * itself (jkd's Java pack) hands them in through {@link #ideModel(Path, JkBuild, boolean, Map,
-     * Sources, Path, ProvidedJars)}.
+     * Where the model's facts come from: the host that reads the modules hands them in through
+     * {@link #ideModel(Path, JkBuild, boolean, Map, Sources, Path, ProvidedJars)}.
      */
     public interface Sources {
         /** The module's own lock rows, or null when it has none. */
@@ -100,89 +80,6 @@ public final class IdeOps {
 
         /** The siblings the module depends on directly, as {@code {name, scope}} rows (main first). */
         List<String[]> siblings(Path moduleDir, JkBuild module, Map<Path, JkBuild> modules) throws IOException;
-    }
-
-    /** jk's own sources: locks beside the modules, the store and {@code ~/.m2}, the JDK registry. */
-    static Sources jkSources(Cas cas, JdkRegistry registry) {
-        ArtifactLocator locator =
-                new ArtifactLocator(cas.root(), JkM2Config.resolve().integration());
-        return new Sources() {
-            @Override
-            public @Nullable Lockfile lock(Path moduleDir, JkBuild module) throws IOException {
-                Path lockFile = LockPaths.lockFile(moduleDir);
-                if (!Files.exists(lockFile)) return null;
-                return MemberRows.view(LockfileReader.read(lockFile), lockFile, moduleDir);
-            }
-
-            @Override
-            public @Nullable Path jar(Lockfile.Artifact pkg) {
-                return locator.locate(pkg).orElse(null);
-            }
-
-            @Override
-            public @Nullable Path sources(Lockfile.Artifact pkg) {
-                return locator.locateSources(pkg).orElse(null);
-            }
-
-            @Override
-            public Path javaHome(Path moduleDir, JkBuild module) throws IOException {
-                return JavaHomes.resolveJavaHome(moduleDir, registry);
-            }
-
-            @Override
-            public List<String[]> siblings(Path moduleDir, JkBuild module, Map<Path, JkBuild> modules)
-                    throws IOException {
-                return siblingEdges(moduleDir, module, modules);
-            }
-        };
-    }
-
-    public static IdeWireModel ideModel(
-            Path startDir,
-            Path cache,
-            @Nullable Path jdksDir,
-            @Nullable DependencySync dependencySync,
-            ProvidedJars provided) {
-        try {
-            return build(startDir, cache, jdksDir, dependencySync, provided);
-        } catch (IOException | RuntimeException e) {
-            return IdeWireModel.error(Errors.text(e));
-        }
-    }
-
-    private static IdeWireModel build(
-            Path startDir,
-            Path cache,
-            @Nullable Path jdksDir,
-            @Nullable DependencySync dependencySync,
-            ProvidedJars provided)
-            throws IOException {
-        Cas cas = JkStores.storeCas();
-
-        Path buildFile = ManifestPaths.manifestIn(startDir);
-        if (!Files.exists(buildFile)) {
-            return IdeWireModel.error("no jk.toml in " + startDir);
-        }
-        Workspace ws = workspace(startDir, JkBuildParser.parse(buildFile));
-        Path wsRoot = ws.root();
-        JkBuild rootBuild = ws.rootBuild();
-
-        Map<Path, JkBuild> modules =
-                rootBuild.isWorkspaceRoot() ? WorkspaceLoader.loadModules(wsRoot, rootBuild) : Map.of();
-        Map<Path, JkBuild> allModules = new LinkedHashMap<>();
-        if (modules.isEmpty()) allModules.put(wsRoot, rootBuild);
-        else allModules.putAll(modules);
-
-        CacheSync sync = dependencySync == null ? null : dependencySync.forProject(wsRoot, rootBuild, cas);
-        JdkRegistry jdkRegistry = JdkEnsure.sharedRegistry(jdksDir, null);
-        Sources sources = jkSources(cas, jdkRegistry);
-        if (sync != null) {
-            for (Path dir : allModules.keySet()) {
-                Lockfile lock = sources.lock(dir, Objects.requireNonNull(allModules.get(dir), "module"));
-                if (lock != null) sync(sync, lock);
-            }
-        }
-        return assemble(wsRoot, rootBuild, !modules.isEmpty(), modules, allModules, sources, jdksDir, provided, cas);
     }
 
     /**
@@ -211,19 +108,6 @@ public final class IdeOps {
                     JkStores.storeCas());
         } catch (IOException | RuntimeException e) {
             return IdeWireModel.error(Errors.text(e));
-        }
-    }
-
-    private static void sync(CacheSync sync, Lockfile lock) {
-        try {
-            sync.sync(lock, CacheSync.ProgressObserver.NOOP);
-            // Source attachments too, as jk ide's pre-model sync -s fetches them.
-            sync.syncSources(lock, CacheSync.ProgressObserver.NOOP);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            // best-effort; missing JARs are skipped below
-            Log.debug("collectLibDefs: best-effort", e);
         }
     }
 
@@ -427,28 +311,6 @@ public final class IdeOps {
         }
         String version = CompileToolchain.scalaVersionFor(lock, module);
         return version == null || version.isBlank() ? ScalaResolver.DEFAULT_VERSION : version;
-    }
-
-    /** The workspace root and its parsed manifest, whichever module the IDE opened. */
-    private record Workspace(Path root, JkBuild rootBuild) {}
-
-    private static Workspace workspace(Path startDir, JkBuild rootBuild) throws IOException {
-        Path wsRoot;
-        if (rootBuild.isWorkspaceRoot()) {
-            wsRoot = startDir;
-        } else {
-            var rootOpt = WorkspaceLocator.findRoot(startDir);
-            wsRoot = rootOpt.orElse(startDir);
-            rootBuild = JkBuildParser.parse(ManifestPaths.manifestIn(wsRoot));
-        }
-        // Canonicalize wsRoot so paths from BuildGraph (which calls toRealPath) and workspace-loader
-        // paths are consistent — critical for correct relativize() on systems where the temp/project
-        // dir is reached via a symlink (e.g. macOS /var/folders → /private/var/folders).
-        try {
-            wsRoot = wsRoot.toRealPath();
-        } catch (IOException ignored) {
-        }
-        return new Workspace(wsRoot, rootBuild);
     }
 
     /** Per-module dependency edges, external-library refs, processor jars — each row prefixed by the module index. */
@@ -670,102 +532,6 @@ public final class IdeOps {
     // =========================================================================
     // Per-module dependency lists
     // =========================================================================
-
-    /**
-     * Workspace siblings this module directly depends on. Tests-kind scopes are Mill
-     * testModuleDeps / Maven test-jar ({@code kind = "tests"}) — IDE generators must also put the
-     * sibling's test classes on the test classpath. At most one row per sibling.
-     */
-    private static List<String[]> siblingEdges(Path moduleDir, JkBuild module, Map<Path, JkBuild> modules)
-            throws IOException {
-        List<String[]> result = new ArrayList<>();
-        WorkspaceClasspath.Result mainCp =
-                WorkspaceClasspath.resolve(moduleDir, module, WorkspaceClasspath.COMPILE_SCOPES);
-        WorkspaceClasspath.Result testCp =
-                WorkspaceClasspath.resolve(moduleDir, module, EnumSet.of(Scope.TEST, Scope.TEST_DEV));
-
-        Map<Path, String> jarToModule = new LinkedHashMap<>();
-        Map<String, Path> nameToDir = new LinkedHashMap<>();
-        for (Map.Entry<Path, JkBuild> me : modules.entrySet()) {
-            BuildLayout layout = BuildLayout.of(me.getKey(), me.getValue());
-            String name = me.getValue().project().name();
-            jarToModule.put(layout.mainJar(), name);
-            nameToDir.put(name, me.getKey());
-        }
-
-        // Use the full declared closure, not jars() — the latter is filtered to jars that already
-        // exist on disk, so before a first build every sibling dependency would be dropped and the
-        // IDE couldn't resolve any cross-module classes. The IDE compiles the modules itself; the
-        // edge is what matters, not the artifact.
-        Set<String> added = new LinkedHashSet<>();
-        for (Path sj : mainCp.siblingClosureJars()) {
-            String name = jarToModule.get(sj);
-            if (name != null && added.add(name)) result.add(new String[] {name, IdeWireModel.SCOPE_COMPILE});
-        }
-        for (Path sj : testCp.siblingClosureJars()) {
-            String name = jarToModule.get(sj);
-            if (name != null && added.add(name)) result.add(new String[] {name, IdeWireModel.SCOPE_TEST});
-        }
-        upgradeTestsKinds(module, nameToDir, modules, result, added);
-        return result;
-    }
-
-    /**
-     * kind=tests edges: upgrade the existing row in place so generators expose sibling test output
-     * without ever emitting a second module entry for the same sibling — Eclipse JDT rejects
-     * duplicate classpath entries.
-     */
-    private static void upgradeTestsKinds(
-            JkBuild module,
-            Map<String, Path> nameToDir,
-            Map<Path, JkBuild> modules,
-            List<String[]> result,
-            Set<String> added) {
-        Set<String> testsKinds = new LinkedHashSet<>();
-        for (Scope scope : EnumSet.of(Scope.TEST, Scope.TEST_DEV)) {
-            for (Dependency d : module.dependencies().of(scope)) {
-                if (!d.isTestsKind()) continue;
-                String name = siblingNameForDep(d, nameToDir, modules);
-                if (name != null) testsKinds.add(name);
-            }
-        }
-        for (String name : testsKinds) {
-            boolean upgraded = false;
-            for (int i = 0; i < result.size(); i++) {
-                String[] row = result.get(i);
-                if (!name.equals(row[0])) continue;
-                if (IdeWireModel.SCOPE_TEST.equals(row[1])) {
-                    result.set(i, new String[] {name, IdeWireModel.SCOPE_TEST_KIND});
-                } else if (IdeWireModel.SCOPE_COMPILE.equals(row[1])) {
-                    result.set(i, new String[] {name, IdeWireModel.SCOPE_COMPILE_TEST_KIND});
-                }
-                upgraded = true;
-                break;
-            }
-            if (!upgraded && added.add(name)) {
-                result.add(new String[] {name, IdeWireModel.SCOPE_TEST_KIND});
-            }
-        }
-    }
-
-    /** Resolve a workspace/tests-kind edge to the sibling project name. */
-    private static @Nullable String siblingNameForDep(
-            Dependency d, Map<String, Path> nameToDir, Map<Path, JkBuild> modules) {
-        if (d.isWorkspace()) {
-            String n = d.workspaceName();
-            return nameToDir.containsKey(n) ? n : null;
-        }
-        // After resolveSiblingCoordinates, module is group:artifact.
-        String mod = d.module();
-        for (Map.Entry<Path, JkBuild> e : modules.entrySet()) {
-            String coord = e.getValue().project().group() + ":"
-                    + e.getValue().project().name();
-            if (coord.equals(mod) || e.getValue().project().name().equals(mod)) {
-                return e.getValue().project().name();
-            }
-        }
-        return null;
-    }
 
     /** External library references for one module as {@code {libName, "MAIN,TEST"}} — processor-only deps excluded. */
     private static List<String[]> moduleLibEntries(

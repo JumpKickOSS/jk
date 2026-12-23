@@ -11,7 +11,6 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.layout.BuildLayout;
-import cc.jumpkick.lock.RepoStoreDirs;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.MavenMetadataCache;
@@ -318,23 +317,6 @@ class TestStorePoolTest {
 
         assertThat(home).doesNotExist();
         assertThat(pool.resolve("repos/central").resolve(JAR)).hasContent("kept");
-    }
-
-    @Test
-    void store_listings_see_a_linked_tree(@TempDir Path tmp) throws Exception {
-        Path pool = tmp.resolve("test-store");
-        Path store = tmp.resolve("home/store");
-        TestStorePool.link(pool, store);
-        materialize(store, "lib");
-
-        assertThat(RepoArtifactStore.storeIds(store)).contains(RepositorySpec.CENTRAL);
-        assertThat(RepoStoreDirs.known(store)).contains(store.resolve("repos/central"));
-        assertThat(RepoArtifactStore.forStoreId(store, RepositorySpec.CENTRAL).modules())
-                .singleElement()
-                .satisfies(m -> {
-                    assertThat(m.moduleKey()).isEqualTo("org.example:lib");
-                    assertThat(m.versions()).containsExactly("1.0");
-                });
     }
 
     @Test

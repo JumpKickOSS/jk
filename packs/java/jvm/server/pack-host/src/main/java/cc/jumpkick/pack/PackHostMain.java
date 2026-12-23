@@ -8,7 +8,6 @@ import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.command.Exit;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
@@ -186,8 +185,6 @@ public final class PackHostMain {
         Rpc.homeFromEnvironment();
         // The pack's own plugin folder, by real path, as it is now: what may run in this JVM.
         InHostPlugins.origin();
-        // jkd's workspace is its jk.toml files: a pom.xml with none beside it is no module here.
-        ManifestPaths.manifestsOnly();
         PrintStream protocolOut =
                 new PrintStream(new FileOutputStream(FileDescriptor.out), false, StandardCharsets.UTF_8);
         PrintStream err = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);

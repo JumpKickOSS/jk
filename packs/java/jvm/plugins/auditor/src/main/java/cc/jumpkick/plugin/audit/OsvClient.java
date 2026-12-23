@@ -49,10 +49,6 @@ public final class OsvClient {
     private final URI vulnsUrl;
     private final @Nullable Path cacheDir;
 
-    public OsvClient() {
-        this(DEFAULT_BATCH, DEFAULT_VULNS);
-    }
-
     public OsvClient(URI batchUrl, URI vulnsUrl) {
         this(batchUrl, vulnsUrl, new Http());
     }

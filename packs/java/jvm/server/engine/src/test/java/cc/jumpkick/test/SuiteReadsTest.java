@@ -3,12 +3,9 @@ package cc.jumpkick.test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.orchestrator.DiscoveryRules;
-import cc.jumpkick.task.FileHashMemo;
-import cc.jumpkick.task.PortablePath;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -20,7 +17,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
@@ -307,169 +303,6 @@ class SuiteReadsTest {
     }
 
     @Test
-    void a_program_whose_path_holds_a_space_is_kept_and_keyed_whole(@TempDir Path tmp) throws Exception {
-        Path tool = Files.writeString(
-                Files.createDirectories(tmp.resolve("Program Files").resolve("bin"))
-                        .resolve("tool"),
-                "#!/bin/sh\n");
-        assertThat(DiscoveryRules.executable(tool + " --flag " + tmp.resolve("an arg")))
-                .isEqualTo(tool.toString());
-        assertThat(DiscoveryRules.executable("git status --short")).isEqualTo("git");
-
-        Path module = Files.createDirectories(tmp.resolve("module"));
-        SuiteReads.Discovered d = SuiteReads.Discovered.NONE.with(Set.of(), Set.of(tool.toString()), Set.of());
-        SuiteReads.save(module, TestSelection.DEFAULT, d);
-        String slashed = tool.toString().replace('\\', '/');
-        assertThat(Files.readString(SuiteReads.discoveredFile(module, TestSelection.DEFAULT)))
-                .as("kept with forward slashes on every host")
-                .contains("command " + slashed + "\n");
-        assertThat(SuiteReads.load(module, TestSelection.DEFAULT).commands())
-                .as("read back as a run observes it, with this host's separators")
-                .containsExactly(tool.toString());
-        assertThat(DiscoveryRules.executable(slashed + " --flag")).isEqualTo(tool.toString());
-        assertThat(SuiteReads.tokens(module, TestSelection.DEFAULT, tmp))
-                .as("a program in the workspace, by its workspace path")
-                .containsExactly("proc:Program Files/bin/tool=" + FileHashMemo.contentHash(tool));
-    }
-
-    /**
-     * What a suite was found to read is kept under the module's portable tag with checkout-relative
-     * names: another checkout of the project finds it and reads it as its own files.
-     */
-    @Test
-    void another_checkout_of_the_project_finds_the_reads_as_its_own_files(@TempDir Path tmp) throws Exception {
-        Path one = checkout(tmp.resolve("one/app"));
-        Path two = checkout(tmp.resolve("elsewhere/deeper/two"));
-        assertThat(SuiteReads.discoveredFile(one, TestSelection.DEFAULT))
-                .isEqualTo(SuiteReads.discoveredFile(two, TestSelection.DEFAULT));
-        Path fixture =
-                Files.writeString(Files.createDirectories(one.resolve("data")).resolve("in.txt"), "x");
-        SuiteReads.save(
-                one, TestSelection.DEFAULT, SuiteReads.Discovered.NONE.with(Set.of(fixture), Set.of(), Set.of()));
-        assertThat(Files.readString(SuiteReads.discoveredFile(one, TestSelection.DEFAULT)))
-                .as("no checkout path is kept")
-                .contains("file ws:data/in.txt")
-                .doesNotContain(tmp.toString());
-        assertThat(SuiteReads.load(two, TestSelection.DEFAULT).files())
-                .containsExactly(two.resolve("data/in.txt").toAbsolutePath().normalize());
-        Files.writeString(Files.createDirectories(two.resolve("data")).resolve("in.txt"), "x");
-        assertThat(SuiteReads.tokens(two, TestSelection.DEFAULT, two))
-                .isEqualTo(SuiteReads.tokens(one, TestSelection.DEFAULT, one));
-    }
-
-    /**
-     * Two jk homes on one machine, each with its own store, state and Maven local repository holding
-     * the same content: a suite that read a POM in the repository and a library jk unpacked into its
-     * state, and started the store's node, keys alike in both, every path named by its root's word
-     * and none by a home's absolute path (the dojo-4 study's jk-engine, jumpkick-intellij
-     * and jk-web).
-     */
-    @Test
-    void two_homes_key_reads_and_programs_under_their_roots_alike(@TempDir Path tmp) throws Exception {
-        Path module = checkout(tmp.resolve("ws/app"));
-        List<String> one = keyedIn(tmp.resolve("home-1"), tmp.resolve("m2-1"), module);
-        List<String> two = keyedIn(tmp.resolve("home-2"), tmp.resolve("m2-2"), module);
-
-        assertThat(one)
-                .anyMatch(t -> t.startsWith("read:m2:org/acme/a/1.0/a-1.0.pom="))
-                .anyMatch(t -> t.startsWith("read:state:tmp/unpacked/4d25/lib/nio-fs.jar="))
-                .anyMatch(t -> t.startsWith("proc:store:tools/node/24.22.0/bin/node="))
-                .noneMatch(t -> t.contains(tmp.toString()));
-        assertThat(two).as("the second home's stamp tokens").isEqualTo(one);
-    }
-
-    /**
-     * How a started program keys, as the dojo-4 study's records named them: {@code
-     * /bin/sh} and {@code sh} are one POSIX utility keyed by OS family, as are {@code sleep} and
-     * {@code ps} (whose {@code --version} a Mac answers "illegal option"); a declared tool defers to
-     * its declaration; a program named relative to the test's directory keys as such; a tool an
-     * administrator installed keys by what it says to {@code --version}, never its bytes, and one
-     * in a place this user may write by its bytes.
-     */
-    @Test
-    void a_started_program_keys_by_what_it_is_not_by_its_hosts_bytes(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeFalse(Os.isWindows(), "POSIX utilities and file modes");
-        Path module = checkout(tmp.resolve("ws/app"));
-        Path tools = Files.createDirectories(tmp.resolve("opt/tools/bin"));
-        Path admin = Files.writeString(tools.resolve("faketool"), "#!/bin/sh\necho 'faketool version 2.54.0'\n");
-        Path mine = Files.writeString(tmp.resolve("faketool2"), "#!/bin/sh\necho 'faketool2 version 1'\n");
-        Files.setPosixFilePermissions(admin, PosixFilePermissions.fromString("r-xr-xr-x"));
-        Files.setPosixFilePermissions(mine, PosixFilePermissions.fromString("rwxr-xr-x"));
-        Files.setPosixFilePermissions(tools, PosixFilePermissions.fromString("r-xr-xr-x"));
-        try {
-            Assumptions.assumeFalse(Files.isWritable(admin), "a user who may write anything (root)");
-            SuiteReads.save(
-                    module,
-                    TestSelection.DEFAULT,
-                    SuiteReads.Discovered.NONE.with(
-                            Set.of(),
-                            Set.of("/bin/sh", "sh", "sleep", "ps", "protoc", "./jk", admin.toString(), mine.toString()),
-                            Set.of()));
-            List<String> tokens = SuiteReads.tokens(
-                    module, TestSelection.DEFAULT, tmp.resolve("ws"), SuiteEnvReads.Policy.NONE, List.of("protoc"));
-
-            assertThat(tokens)
-                    .containsExactlyInAnyOrder(
-                            "proc:sh=posix",
-                            "proc:sleep=posix",
-                            "proc:ps=posix",
-                            "proc:protoc=declared",
-                            "proc:./jk=relative",
-                            "proc:faketool=faketool version 2.54.0",
-                            "proc:faketool2=" + FileHashMemo.contentHash(mine));
-            assertThat(String.join("\n", tokens)).doesNotContain(tmp.toString());
-        } finally {
-            Files.setPosixFilePermissions(tools, PosixFilePermissions.fromString("rwxr-xr-x"));
-        }
-    }
-
-    /** The stamp tokens of a suite that read and started the same files under {@code home}'s roots and {@code m2}. */
-    private static List<String> keyedIn(Path home, Path m2, Path module) throws Exception {
-        String[] keys = {
-            "jk.env.JK_HOME", "jk.env.JK_STORE_DIR", "jk.env.JK_CACHE_DIR", "jk.env.JK_STATE_DIR", "jk.m2.local"
-        };
-        String[] was = new String[keys.length];
-        String[] now = {
-            home.toString(),
-            home.resolve("store").toString(),
-            home.resolve("cache").toString(),
-            home.resolve("state").toString(),
-            m2.toString()
-        };
-        for (int i = 0; i < keys.length; i++) {
-            was[i] = System.getProperty(keys[i]);
-            System.setProperty(keys[i], now[i]);
-        }
-        try {
-            Path pom = write(m2.resolve("org/acme/a/1.0/a-1.0.pom"), "<project/>");
-            Path lib = write(home.resolve("state/tmp/unpacked/4d25/lib/nio-fs.jar"), "jar");
-            Path node = write(home.resolve("store/tools/node/24.22.0/bin/node"), "node");
-            SuiteReads.save(
-                    module,
-                    TestSelection.DEFAULT,
-                    SuiteReads.Discovered.NONE.with(Set.of(pom, lib), Set.of(node.toString()), Set.of()));
-            return SuiteReads.tokens(module, TestSelection.DEFAULT, Objects.requireNonNull(module.getParent()));
-        } finally {
-            for (int i = 0; i < keys.length; i++) restore(keys[i], was[i]);
-        }
-    }
-
-    private static Path write(Path file, String text) throws Exception {
-        Files.createDirectories(Objects.requireNonNull(file.getParent()));
-        return Files.writeString(file, text);
-    }
-
-    private static Path checkout(Path dir) throws Exception {
-        Files.createDirectories(dir);
-        // Two clones of one commit carry one project id, as the lock's project-id does.
-        Files.writeString(
-                dir.resolve("jk.toml"),
-                "id = \"portable-reads-1\"\nname = \"portable-reads\"\nversion = \"1.0.0\"\n\n[java]\n"
-                        + "group = \"com.example\"\n");
-        return dir;
-    }
-
-    @Test
     void a_discovered_set_covers_a_run_that_read_nothing_new() {
         Path a = Path.of("/w/a.txt");
         Path b = Path.of("/w/b.txt");
@@ -608,41 +441,6 @@ class SuiteReadsTest {
                 return born;
             }
         };
-    }
-
-    /**
-     * A file outside the workspace is spelled under its jk root ({@code store:repos/…}), and the memo
-     * reads that spelling back as the file it names: on Windows the bare spelling is no path at all
-     * (its colon threw and failed the module's test step), and anywhere it named a file inside the
-     * workspace that does not exist. Here the store lies in a module's build output, which the memo
-     * leaves out, so only the store's own file, found through the spelling, is left out.
-     */
-    @Test
-    void a_token_spelled_under_the_store_names_the_stores_file(@TempDir Path tmp) throws Exception {
-        Path ws = Files.createDirectories(tmp.resolve("ws"));
-        Path module = Files.createDirectories(ws.resolve("mod"));
-        Files.writeString(module.resolve("jk.toml"), "");
-        Path store = Files.createDirectories(module.resolve("target/store"));
-        String home = System.getProperty("jk.env.JK_HOME");
-        String storeDir = System.getProperty("jk.env.JK_STORE_DIR");
-        System.setProperty("jk.env.JK_HOME", tmp.resolve("home").toString());
-        System.setProperty("jk.env.JK_STORE_DIR", store.toString());
-        try {
-            String token = "read:" + PortablePath.underJkRoot(store.resolve("repos/a.jar")) + "=abc";
-            assertThat(token).startsWith("read:store:");
-
-            assertThat(SuiteReads.memoDigest(List.of(token), ws))
-                    .as("the store's file lies in mod's build output")
-                    .isEqualTo("none");
-        } finally {
-            restore("jk.env.JK_HOME", home);
-            restore("jk.env.JK_STORE_DIR", storeDir);
-        }
-    }
-
-    private static void restore(String key, @Nullable String value) {
-        if (value == null) System.clearProperty(key);
-        else System.setProperty(key, value);
     }
 
     /**

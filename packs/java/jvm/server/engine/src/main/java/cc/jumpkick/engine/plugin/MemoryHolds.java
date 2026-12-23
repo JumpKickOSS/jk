@@ -119,11 +119,6 @@ public final class MemoryHolds {
         if (listener == l) listener = NONE;
     }
 
-    /** Test seam: the listener set now. */
-    public static Listener listener() {
-        return listener;
-    }
-
     /** Test seam: the clock holds are timed on. */
     static synchronized void useClock(Clock c) {
         clock = Objects.requireNonNull(c, "clock");
@@ -197,11 +192,6 @@ public final class MemoryHolds {
     /** End every hold whose last stall ended {@link #MERGE_NANOS} or more ago. */
     static void settle() {
         endHolds(false, null);
-    }
-
-    /** Test seam: end {@code requestId}'s hold now, without waiting out the merge window. */
-    static void endNow(long requestId) {
-        endHolds(true, requestId);
     }
 
     private static void endHolds(boolean now, @Nullable Long only) {
