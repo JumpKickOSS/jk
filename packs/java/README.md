@@ -58,7 +58,10 @@ lock that the pinned release cannot read ships as two steps, reader first: a rel
 new form is published and the pin moves to it (`JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome
 packs/java/move-pin.sh <version>`); only then does the tree write the new form. `prove-bootstrap.sh`
 proves the other direction, that this tree's pack can build itself, so the next pin will: CI's daily
-self-host job runs it.
+self-host job runs it. The committed lock's Java section may be in the layout the pinned release
+writes and this tree's pack does not read; the proof then locks its own copy of the tree with this
+pack, offline, and goes on only when that lock pins the same files. Every other use of this tree's
+jk over `jvm/` (the self-host and performance tests) locks a private copy the same way.
 
 `TestSelfHostJavaTree` copies the Java tree (`JK_E2E_SELFHOST=1`: `jvm/`, or a
 path), locks it with this tree's jk, seeds private stores with every package the tree's `jk-lock.toml` names
