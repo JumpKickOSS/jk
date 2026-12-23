@@ -42,7 +42,7 @@ func resolveTransport(explicit string) string {
 
 // ListenOptions configure Listen.
 type ListenOptions struct {
-	Home string // the jk home; "" means DefaultHome
+	Home string // the jk home, required
 	// Transport is "unix" or "tcp"; "" reads $JK_DAEMON_TRANSPORT, else the platform default.
 	Transport string
 	// AuthTimeout bounds a TCP client's handshake; zero means AuthTimeout.
@@ -67,6 +67,9 @@ type Listener interface {
 // Listen wins the home's election and binds the daemon's endpoint. It returns ErrAlreadyRunning
 // when another daemon serves the home.
 func Listen(o ListenOptions) (Listener, error) {
+	if o.Home == "" {
+		return nil, errors.New("transport: no jk home named")
+	}
 	p := Paths(o.Home)
 	kind := resolveTransport(o.Transport)
 	if err := elevatedTransport(kind); err != nil {

@@ -43,7 +43,6 @@ func TestPaths(t *testing.T) {
 		err = osfile.MakeJunction(filepath.Join(short, "real"), link) // a symbolic link takes a privilege there
 	}
 	linked := err == nil
-	t.Setenv(EnvHome, short)
 	tests := []struct {
 		name        string
 		home        string
@@ -52,7 +51,6 @@ func TestPaths(t *testing.T) {
 		checkLength bool
 	}{
 		{"explicit", short, short, true, false},
-		{"from JK_HOME", "", short, true, false},
 		{"long home moves the socket", long, long, false, true},
 	}
 	if linked {
@@ -190,17 +188,6 @@ func TestSocketTooLong(t *testing.T) {
 	}
 	if _, cerr := rawConnect(context.Background(), p, transportUnix); cerr == nil || cerr.Error() != err.Error() {
 		t.Errorf("connect: %v", cerr)
-	}
-}
-
-func TestDefaultHome(t *testing.T) {
-	t.Setenv(EnvHome, "/some/where")
-	if got := DefaultHome(); got != "/some/where" {
-		t.Fatalf("got %q", got)
-	}
-	t.Setenv(EnvHome, "")
-	if got := DefaultHome(); !strings.HasSuffix(got, ".jk") {
-		t.Fatalf("got %q", got)
 	}
 }
 

@@ -20,7 +20,7 @@ var ErrNoDaemon = errors.New("transport: no jkd is running for this home")
 
 // DialOptions configure Dial.
 type DialOptions struct {
-	Home    string // the jk home; "" means DefaultHome
+	Home    string // the jk home, required
 	Purpose string // protocol.PurposeConnect (default) or protocol.PurposeProbe
 	// Spawn starts a daemon when none answers, and on version skew (connect only) drains the old
 	// one and starts a successor.
@@ -75,6 +75,9 @@ func Dial(ctx context.Context, o DialOptions) (*rpc.Conn, *protocol.HelloResult,
 	}
 	if o.HelloTimeout <= 0 {
 		o.HelloTimeout = defaultHelloTimeout
+	}
+	if o.Home == "" {
+		return nil, nil, errors.New("transport: no jk home named")
 	}
 	p := Paths(o.Home)
 	kind := resolveTransport(o.Transport)

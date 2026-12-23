@@ -121,6 +121,10 @@ worker runs on the toolchain the action names (workers are keyed by that identit
 install of the kind satisfying the request, found as a pack host's is, so a JVM worker built for 25
 compiles a member at 17 with `--release` while the action stays keyed by the member's JDK.
 
+A host and a worker keep what they keep outside a workspace under the homes jkd starts them with:
+`JK_HOME`, the jk home the daemon serves, and the user's home, `HOME` (`USERPROFILE` on Windows).
+Both are always set, to absolute paths; a process that lacks one ends rather than work out its own.
+
 Workers are the daemon's: one process per pool, toolchain identity and launch serves every
 workspace. A pool with `scope: "workspace"` is keyed by the workspace too, and what jkd learns of
 its memory is the workspace's: for a runtime whose warm state is one workspace's program (a

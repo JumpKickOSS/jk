@@ -21,7 +21,7 @@ import (
 
 // Options configure Main, the jkd process.
 type Options struct {
-	Home          string              // the jk home; "" means transport.DefaultHome
+	Home          string              // the jk home, required
 	Version       string              // this jkd's version
 	BuildID       string              // optional build identity
 	IdleTimeout   time.Duration       // see Config.IdleTimeout

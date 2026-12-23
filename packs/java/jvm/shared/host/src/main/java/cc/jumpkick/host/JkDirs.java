@@ -107,13 +107,13 @@ public final class JkDirs {
 
     /**
      * The user home {@code ~/.jk} hangs off: {@code $HOME}, as the documentation and every shell
-     * say, on every OS but Windows (there {@code user.home}, the profile directory). A JVM does not
-     * take {@code user.home} from {@code $HOME} but from the password database, so {@code HOME=/x
-     * jk …} once resolved the client to one home and the engine and workers it spawned to the real
-     * one; reading {@code $HOME} itself makes the client, the engine and every worker,
-     * native or JVM, agree with each other and with the shell. A {@code user.home} this process set
-     * on purpose after it started wins, as does a {@code jk.env.HOME} override; with no {@code
-     * HOME} at all, {@code user.home}.
+     * say, {@code %USERPROFILE%} on Windows. A JVM does not take {@code user.home} from them but
+     * from the password database (the account's profile on Windows), so {@code HOME=/x jk …} once
+     * resolved the client to one home and the engine and workers it spawned to the real one;
+     * reading the variable itself makes the client, the engine and every worker, native or JVM,
+     * agree with each other and with the shell. A {@code user.home} this process set on purpose
+     * after it started wins, as does a {@code jk.env.HOME} override. With none of them it throws:
+     * {@code user.home} as the JVM found it is the account's real home, which nobody named.
      */
     public static String userHome() {
         return userHome(
@@ -130,12 +130,12 @@ public final class JkDirs {
         String fromOverlay = nonBlank(overlay.apply("HOME"));
         if (fromOverlay != null) return fromOverlay;
         if (property != null && !property.equals(startupProperty)) return property;
-        if (!Os.isWindows(osName)) {
-            String fromEnv = nonBlank(env.apply("HOME"));
-            // Absolute as osName reads a path, not as this JVM's file system does.
-            if (fromEnv != null && fromEnv.startsWith("/")) return fromEnv;
-        }
-        return Objects.requireNonNull(property, "user.home");
+        boolean windows = Os.isWindows(osName);
+        String name = windows ? "USERPROFILE" : "HOME";
+        String fromEnv = nonBlank(env.apply(name));
+        // Absolute as osName reads a path, not as this JVM's file system does.
+        if (fromEnv != null && (windows || fromEnv.startsWith("/"))) return fromEnv;
+        throw new IllegalStateException("no home directory: " + name + " is not set to an absolute path");
     }
 
     private static @Nullable String overlay(String name) {

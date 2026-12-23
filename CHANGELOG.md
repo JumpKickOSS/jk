@@ -39,6 +39,15 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
   `~/.jk` with the same installer as `install.sh` and runs it, on CI too. With Scoop, `scoop install`
   does. jk updates itself there as before.
 - **Two `install.sh` runs at once on one home no longer spoil each other's files.**
+- **jk without a home directory stops instead of guessing one.** With neither `HOME` (`USERPROFILE`
+  on Windows) nor `JK_HOME` set it kept its files in a `.jk` of the working directory, while the
+  Java harness wrote the `~/.jk` of your account. It now says what to set; `jk --version` and
+  `--help` still answer. With `JK_HOME` alone, everything stays under it: the user's home of that
+  run, for jk and all it starts, is `$JK_HOME/user`.
+- **Gradle and Maven keep to your `HOME`.** Under a `HOME` that is not your account's, as a sandbox
+  or a test has, their JVM still took the account's: `mavenLocal()` in a build jk ran through Gradle
+  (`jk gradle`, `jk import`, a Gradle project built with Gradle), and all of Maven's `~/.m2` in a
+  project built with Maven.
 
 ## 0.74.0
 

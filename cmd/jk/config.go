@@ -1,27 +1,57 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/transport"
+	"jumpkick.build/jk/internal/tui"
 )
 
-// jkHome is the jk home: the client's override (tests), else $JK_HOME, else ~/.jk.
+// jkHome is the jk home: the client's override (tests), else the environment's (transport.HomeOf);
+// "" when it names none, where only what needs no home runs (homeCheck).
 func (c *client) jkHome() string {
 	if c.homeDir != "" {
 		return c.homeDir
 	}
-	if v, ok := c.env("JK_HOME"); ok && v != "" {
-		return v
+	h, _ := transport.HomeOf(c.env)
+	return h
+}
+
+// homePacks is the packs directory of the jk home, as a list: empty without a home.
+func (c *client) homePacks() []string {
+	if h := c.jkHome(); h != "" {
+		return []string{filepath.Join(h, "packs")}
 	}
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
-		return filepath.Join(h, ".jk")
+	return nil
+}
+
+// homeless are the verbs that run with no jk home: they read and write nothing in one.
+var homeless = []string{"version", "help", "agent-hook"}
+
+// homeCheck refuses a verb of a jk with no home (transport.ErrNoHome), before it reads a
+// configuration or starts a daemon. Help and the version need none.
+func (c *client) homeCheck(a *args.App, argv []string, globals *args.Invocation) (code int, done bool) {
+	if c.jkHome() != "" {
+		return 0, false
 	}
-	return ".jk"
+	own := argv[:a.OwnArgsEnd(argv)]
+	at := a.CommandIndex(own)
+	if at < 0 || a.AsksForHelpOrVersion(argv) {
+		return 0, false
+	}
+	if cmd := a.ResolveCommand(own[at]).Value; cmd != nil && slices.Contains(homeless, cmd.Name) {
+		return 0, false
+	}
+	flag, _ := globals.Value(args.OutputOption)
+	con := c.console(c.decideWith(globals, output.MachineRequested(flag, c.env), clientcfg.Files{}, false))
+	defer con.Close()
+	c.fail(con, "Home", transport.ErrNoHome.Error())
+	return tui.ExitConfig, true
 }
 
 // configFor reads the file layers for inv, once per distinct (start, --config-file, --no-config):

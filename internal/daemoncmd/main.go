@@ -81,15 +81,16 @@ func Main(role string, args []string, version string) int {
 	return run(args, version, os.Stderr)
 }
 
-// graphParse is `jk daemon graph-parse [HOME]`, the graph service's parse helper
+// graphParse is `jk daemon graph-parse HOME`, the graph service's parse helper
 // (graphsvc.Config.ParseCommand): a first index's parsing in a process of its own, whose memory
 // goes back when it exits. Its argument is the daemon's home, where the harnesses keep their
 // caches.
 func graphParse(args []string, stdout, stderr io.Writer) int {
-	h := transport.DefaultHome()
-	if len(args) > 0 {
-		h = args[0]
+	if len(args) != 1 || args[0] == "" {
+		fmt.Fprintln(stderr, "jk daemon graph-parse: want one argument, the daemon's home")
+		return 2
 	}
+	h := args[0]
 	if err := graphsvc.ServeParse(os.Stdin, stdout, graphExtractors(h)); err != nil {
 		fmt.Fprintln(stderr, "jk daemon graph-parse:", err)
 		return 1
@@ -143,7 +144,11 @@ func run(args []string, version string, stderr io.Writer) int {
 	}
 	// The home by its real path, as its clients name it (transport.Paths): every path jkd
 	// reports under it (a run's transcript, an output tree) is real, as a workspace's are.
-	h := transport.Paths(*home).Home
+	h, err := settleHome(*home)
+	if err != nil {
+		fmt.Fprintf(stderr, "jkd: %v\n", err)
+		return 2
+	}
 
 	if limit > 0 {
 		debug.SetMemoryLimit(limit)
@@ -265,6 +270,32 @@ func run(args []string, version string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// settleHome is the daemon's home by its real path: named (--home), else its environment's. It
+// leaves both homes in this process's environment, which every pack host and worker starts in
+// (minenv): JK_HOME, the home this daemon serves whatever named it, and the user's home. None of
+// them then works out a home of its own.
+func settleHome(named string) (string, error) {
+	if named == "" {
+		var err error
+		if named, err = transport.DefaultHome(); err != nil {
+			return "", err
+		}
+	}
+	h := transport.Paths(named).Home
+	if err := os.Setenv(transport.EnvHome, h); err != nil {
+		return "", err
+	}
+	if err := transport.SettleUserHome(h); err != nil {
+		return "", err
+	}
+	if u, err := os.UserHomeDir(); err == nil && u == filepath.Join(h, transport.StandInUserHome) {
+		if err := os.MkdirAll(u, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return h, nil
 }
 
 // buildID is the VCS revision the binary was built from, when recorded.

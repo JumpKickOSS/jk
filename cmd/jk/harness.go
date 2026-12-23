@@ -39,7 +39,7 @@ func (c *client) packManifests() []packManifest {
 			dirs = append(dirs, d)
 		}
 	}
-	dirs = append(dirs, filepath.Join(c.jkHome(), "packs"))
+	dirs = append(dirs, c.homePacks()...)
 	var out []packManifest
 	for _, dir := range dirs {
 		ents, err := os.ReadDir(dir)

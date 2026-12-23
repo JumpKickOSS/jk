@@ -58,6 +58,11 @@ func main() {
 	term.Bootstrap()
 	defer term.RestoreOnPanic()
 	argv := args.RewriteForProgramName(os.Args[1:], prog)
+	// With JK_HOME alone, the user's home is under it for all that jk starts too. With neither,
+	// the client refuses (homeCheck).
+	if home, err := transport.DefaultHome(); err == nil {
+		_ = transport.SettleUserHome(home)
+	}
 	c := newClient(exe, exeErr)
 	code := c.run(context.Background(), argv)
 	term.Shutdown()
@@ -134,7 +139,9 @@ func newClient(exe string, exeErr error) *client {
 	// another home acts on nothing of that home's versions, and runs as the binary it is.
 	if exeErr != nil {
 		c.ownWhy = exeErr.Error()
-	} else if own, err := release.Own(c.jkHome(), exe); err != nil {
+	} else if home, err := transport.HomeOf(c.env); err != nil {
+		c.ownWhy = err.Error()
+	} else if own, err := release.Own(home, exe); err != nil {
 		c.ownWhy = err.Error()
 	} else {
 		c.own = own

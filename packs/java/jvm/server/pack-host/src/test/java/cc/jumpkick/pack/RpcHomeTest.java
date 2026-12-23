@@ -17,18 +17,18 @@ class RpcHomeTest {
     }
 
     @Test
-    void windowsTakesUserProfileFirst() {
+    void windowsTakesUserProfile() {
         assertThat(Rpc.homeOf(Map.of("HOME", OTHER, "USERPROFILE", PRIVATE)::get, true))
                 .isEqualTo(PRIVATE);
     }
 
     @Test
-    void windowsFallsBackToHome() {
-        assertThat(Rpc.homeOf(Map.of("HOME", PRIVATE)::get, true)).isEqualTo(PRIVATE);
+    void windowsWithHomeAloneHasNone() {
+        assertThat(Rpc.homeOf(Map.of("HOME", PRIVATE)::get, true)).isNull();
     }
 
     @Test
-    void blankOrRelativeKeepsTheJvmsHome() {
+    void blankOrRelativeIsNoHome() {
         assertThat(Rpc.homeOf(Map.of("HOME", "  ")::get, false)).isNull();
         assertThat(Rpc.homeOf(Map.of("HOME", "relative/home")::get, false)).isNull();
         assertThat(Rpc.homeOf(Map.<String, String>of()::get, true)).isNull();

@@ -1,7 +1,7 @@
 #!/bin/sh
 # jk wrapper, written by `jk wrapper`: runs the jk installed for this user, and installs one first
 # when there is none (the installer checks the release's signatures). Commit it beside jk.toml.
-jk_bin="${JK_HOME:-$HOME/.jk}/bin/jk"
+jk_bin="${JK_HOME:-${HOME:?is not set: set it, or JK_HOME}/.jk}/bin/jk"
 if [ ! -x "$jk_bin" ]; then
   if found="$(command -v jk 2>/dev/null)" && [ "$found" != "$0" ] && [ -x "$found" ]; then
     exec "$found" "$@"

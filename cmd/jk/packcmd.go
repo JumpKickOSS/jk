@@ -49,7 +49,7 @@ func (c *client) packDirs() []string {
 			dirs = append(dirs, p)
 		}
 	}
-	return append(dirs, filepath.Join(c.jkHome(), "packs"))
+	return append(dirs, c.homePacks()...)
 }
 
 // packOnDisk is one pack jkd would load, the first of its id.

@@ -24,7 +24,7 @@ one executable, the client and the daemon it starts (`jk daemon run`). They read
 
 | Variable | Meaning |
 |---|---|
-| `JK_HOME` | Where jk lives (default `~/.jk`) |
+| `JK_HOME` | Where jk lives (default `~/.jk`); needed where `HOME` (`USERPROFILE` on Windows) is not set |
 | `JK_VERSION` | A version to install (default: the latest) |
 | `JK_RELEASES_URL` | The release site (default `https://jumpkick.build/releases`) |
 | `JK_RELEASE_KEYS` | Trusted ed25519 public keys, base64, comma separated |

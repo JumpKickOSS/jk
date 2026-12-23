@@ -14,6 +14,10 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
 - `jk daemon stop` waits for jobs; `--now` cancels them. `jk daemon restart`.
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
+- The user's home is what `HOME` names (`USERPROFILE` on Windows), for jk, the daemon and every
+  harness, never the home the system records for the account. Where it is not set, `JK_HOME` alone
+  is enough: the user's home (`~/.m2`, `~/.gradle`, caches) is then `$JK_HOME/user` for jk and all
+  it starts, your tests included. With neither set, jk says so and does nothing.
 - Besides its socket, jkd serves HTTP on loopback: a dashboard (`jk web`), a REST API and MCP at
   `/mcp`. `[daemon] http = false` in `<home>/config.toml`, `jk daemon run --no-http` or `JK_HTTP=0` turn it
   off.

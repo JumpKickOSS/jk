@@ -9,9 +9,12 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.run.ContextPropagator;
 import cc.jumpkick.run.JkThreads;
 import java.io.BufferedReader;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -99,17 +102,26 @@ final class Rpc {
     }
 
     /**
-     * {@code user.home} as jkd's processes take it: {@code HOME} when it is set, and on Windows
-     * {@code USERPROFILE} (else {@code HOME}). The JVM reads the password database on Unix and the
-     * account's profile on Windows instead, so a jkd run with a private home, as every test is,
-     * would still have its host read the account's {@code ~/.m2/settings.xml} and git config.
+     * The homes jkd gave this process: {@code JK_HOME}, and as {@code user.home} the user's,
+     * {@code HOME} ({@code USERPROFILE} on Windows). The JVM reads the password database on Unix
+     * and the account's profile on Windows instead, so a jkd run with a private home, as every test
+     * is, would still have its host read the account's {@code ~/.m2/settings.xml} and git config.
+     * jkd always names both; without one this process ends rather than write the account's.
      * The account's home is kept in {@link GitConfigFiles#ACCOUNT_HOME_PROPERTY}, so what walks up
      * from a project can pass it by. Called first in each main; the plugin forks and KSP take the
      * result on their command line.
      */
     static void homeFromEnvironment() {
-        String home = homeOf(ProcessEnv::get, Os.isWindows());
-        if (home == null) return;
+        boolean windows = Os.isWindows();
+        String home = homeOf(ProcessEnv::get, windows);
+        if (home == null || absolute(ProcessEnv.get("JK_HOME")) == null) {
+            // The process's own stderr, which jkd keeps: no main has made its streams yet.
+            new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8)
+                    .println("jk-java: started without its home directories: JK_HOME and " + homeVariable(windows)
+                            + " must both name an absolute path");
+            System.exit(Exit.CONFIG);
+            return;
+        }
         String account = System.getProperty("user.home");
         if (account != null && !account.isBlank() && System.getProperty(GitConfigFiles.ACCOUNT_HOME_PROPERTY) == null) {
             System.setProperty(GitConfigFiles.ACCOUNT_HOME_PROPERTY, account);
@@ -117,13 +129,17 @@ final class Rpc {
         System.setProperty("user.home", home);
     }
 
-    /** The home {@link #homeFromEnvironment} sets from {@code env}, or null to keep the JVM's. */
+    /** The user's home {@code env} names, or null when it names none. */
     static @Nullable String homeOf(Function<String, @Nullable String> env, boolean windows) {
-        for (String key : windows ? new String[] {"USERPROFILE", "HOME"} : new String[] {"HOME"}) {
-            String home = env.apply(key);
-            if (home != null && !home.isBlank() && Path.of(home).isAbsolute()) return home;
-        }
-        return null;
+        return absolute(env.apply(homeVariable(windows)));
+    }
+
+    private static String homeVariable(boolean windows) {
+        return windows ? "USERPROFILE" : "HOME";
+    }
+
+    private static @Nullable String absolute(@Nullable String path) {
+        return path != null && !path.isBlank() && Path.of(path).isAbsolute() ? path : null;
     }
 
     void on(String method, Handler h) {

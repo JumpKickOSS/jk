@@ -218,6 +218,7 @@ var storageWhat = map[string]string{
 	"versions":       "installed versions of jk",
 	"packs":          "language packs",
 	"out":            "outputs of projects with no jk.toml",
+	"user":           "the user's home of a jk run with none",
 }
 
 // storageParts names the parts of home: each directory under cache/, then each other top-level

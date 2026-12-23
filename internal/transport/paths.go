@@ -3,11 +3,13 @@ package transport
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -44,24 +46,63 @@ type DaemonPaths struct {
 
 // Environment variables the transport reads.
 const (
-	EnvHome      = "JK_HOME"             // the jk home; default ~/.jk
+	EnvHome      = "JK_HOME"             // the jk home; default ~/.jk (HomeOf)
 	EnvTransport = "JK_DAEMON_TRANSPORT" // "tcp" or "unix"; default unix except on Windows
 )
 
-// DefaultHome is $JK_HOME, else ~/.jk (else .jk in the working directory when there is no home).
-func DefaultHome() string {
-	if h := os.Getenv(EnvHome); h != "" {
-		return h
+// UserHomeVar is the variable that names the user's home: USERPROFILE on Windows, HOME elsewhere.
+func UserHomeVar() string {
+	if runtime.GOOS == "windows" {
+		return "USERPROFILE"
 	}
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
-		return filepath.Join(h, ".jk")
-	}
-	return ".jk"
+	return "HOME"
 }
 
-// Paths returns the files under home ("" means DefaultHome) of the daemon this process starts and
-// uses: on Windows, the elevated daemon's when this process runs elevated, else the unelevated
-// one's. It writes nothing: it reads the links on the way to home.
+// ErrNoHome is a process that was told neither its jk home nor its user's. There is no other place
+// to keep jk's files: not the working directory, and not the account's home as the password
+// database has it, which is the real one of a run whose HOME was taken away on purpose.
+var ErrNoHome = errors.New("jk has no home directory: " + UserHomeVar() + " is not set to an absolute path. " +
+	"Set it, or set " + EnvHome + " to the directory jk is to keep its files in")
+
+// userHome is the user's home lookup names, "" when it names none: unset, empty or relative.
+func userHome(lookup func(string) (string, bool)) string {
+	if h, _ := lookup(UserHomeVar()); filepath.IsAbs(h) {
+		return h
+	}
+	return ""
+}
+
+// HomeOf is the jk home of an environment: JK_HOME, else .jk in the user's home, else ErrNoHome.
+func HomeOf(lookup func(string) (string, bool)) (string, error) {
+	if h, _ := lookup(EnvHome); strings.TrimSpace(h) != "" {
+		return h, nil
+	}
+	if h := userHome(lookup); h != "" {
+		return filepath.Join(h, ".jk"), nil
+	}
+	return "", ErrNoHome
+}
+
+// DefaultHome is HomeOf this process's environment.
+func DefaultHome() (string, error) { return HomeOf(os.LookupEnv) }
+
+// StandInUserHome is the directory under a jk home that is the user's home of a run with none.
+const StandInUserHome = "user"
+
+// SettleUserHome gives this process a user's home when its environment names none: <home>/user,
+// set in UserHomeVar, so this process and everything it starts agree on one. A program left
+// without it picks its own: a JVM reads the password database, and writes the account's real home.
+func SettleUserHome(home string) error {
+	if userHome(os.LookupEnv) != "" {
+		return nil
+	}
+	return os.Setenv(UserHomeVar(), filepath.Join(Paths(home).Home, StandInUserHome))
+}
+
+// Paths returns the files under home of the daemon this process starts and uses: on Windows, the
+// elevated daemon's when this process runs elevated, else the unelevated one's. It writes nothing:
+// it reads the links on the way to home. An empty home has no files: the zero DaemonPaths, which
+// Dial and Listen refuse.
 func Paths(home string) DaemonPaths { return pathsFor(home, osfile.IsElevated()) }
 
 // OtherPaths are the files under home of the daemon of the other elevation, which this process
@@ -76,7 +117,7 @@ func OtherPaths(home string) (p DaemonPaths, ok bool) {
 
 func pathsFor(home string, elevated bool) DaemonPaths {
 	if home == "" {
-		home = DefaultHome()
+		return DaemonPaths{}
 	}
 	if abs, err := filepath.Abs(home); err == nil {
 		home = abs

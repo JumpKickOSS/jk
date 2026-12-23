@@ -267,7 +267,7 @@ func (c *client) packDescribes() []packDescribe {
 			dirs = append(dirs, p)
 		}
 	}
-	dirs = append(dirs, filepath.Join(c.jkHome(), "packs"))
+	dirs = append(dirs, c.homePacks()...)
 	var out []packDescribe
 	for _, dir := range dirs {
 		ents, err := os.ReadDir(dir)

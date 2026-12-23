@@ -48,7 +48,7 @@ main() {
       *) printf 'jk install: unknown argument %s (want --with-java)\n' "$a" >&2; exit 2 ;;
     esac
   done
-  home="${JK_HOME:-$HOME/.jk}"
+  home="${JK_HOME:-${HOME:?is not set: set it, or set JK_HOME to where jk is to live}/.jk}"
   base="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
   base="${base%/}"
   keys="$(printf '%s' "${JK_RELEASE_KEYS:-} $BUILTIN_KEYS" | tr ',' ' ')"

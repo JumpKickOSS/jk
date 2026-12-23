@@ -18,7 +18,12 @@ import (
 // unless this jk runs elevated on Windows: the unit's daemon runs unelevated, and an elevated jk
 // uses the home's elevated daemon (transport.Paths).
 func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResult, error) {
-	home := transport.Paths(transport.DefaultHome()).Home
+	home, err := transport.DefaultHome()
+	if err != nil {
+		return nil, nil, err
+	}
+	paths := transport.Paths(home)
+	home = paths.Home
 	var units *service.Manager
 	if r.Spawn && !osfile.IsElevated() {
 		units, _ = service.ForHost()
@@ -48,7 +53,7 @@ func dialDaemon(ctx context.Context, r DialRequest) (Daemon, *protocol.HelloResu
 		}
 		return nil, nil, err
 	}
-	return lostDaemon{conn, transport.Paths(transport.DefaultHome()).Log}, hello, nil
+	return lostDaemon{conn, paths.Log}, hello, nil
 }
 
 // progressDial is dial with the daemon's progress (protocol.MethodProgress: a pack's files

@@ -80,7 +80,7 @@ type client struct {
 	stopSelf func() bool
 	// detectNerd answers nerd-font auto; nil means the real detection.
 	detectNerd func() output.NerdCaps
-	// homeDir overrides the jk home (tests); "" means $JK_HOME, else ~/.jk.
+	// homeDir overrides the jk home (tests); "" means the environment's (transport.HomeOf).
 	homeDir string
 	// services stands in for the host's service manager (tests); nil is the host's.
 	services func() (*service.Manager, error)
@@ -255,6 +255,9 @@ func (c *client) run(ctx context.Context, argv []string) int {
 	defer c.closeProgress()
 	a := c.app()
 	globals := a.ScanGlobals(argv)
+	if code, done := c.homeCheck(a, argv, globals); done {
+		return code
+	}
 	if code, done := c.formCheck(ctx, a, argv, globals); done {
 		return code
 	}
