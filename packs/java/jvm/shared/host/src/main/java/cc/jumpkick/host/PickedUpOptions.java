@@ -16,9 +16,16 @@ public final class PickedUpOptions {
     private static final Pattern LINE = Pattern.compile(
             "^(?:NOTE: )?Picked up (?:JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS):", Pattern.MULTILINE);
 
-    /** What a JVM that did not start says; the options it picked up may then be the reason. */
-    private static final List<String> NOT_STARTED =
-            List.of("Could not create the Java Virtual Machine", "Error occurred during initialization of ");
+    /**
+     * What a JVM that did not start says; the options it picked up may then be the reason. The
+     * last three are an agent's refusal: the debug agent's options or port, and one written in Java.
+     */
+    private static final List<String> NOT_STARTED = List.of(
+            "Could not create the Java Virtual Machine",
+            "Error occurred during initialization of ",
+            "ERROR: JDWP ",
+            "JDWP exit error ",
+            "processing of -javaagent failed");
 
     private PickedUpOptions() {}
 

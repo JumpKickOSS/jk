@@ -5,10 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.testing.ChildJvm;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -46,6 +53,38 @@ class PickedUpOptionsTest {
         assertThat(PickedUpOptions.drop(refused)).isEqualTo(refused);
         assertThat(PickedUpOptions.drop(refused.lines().toList()))
                 .containsExactlyElementsOf(refused.lines().toList());
+    }
+
+    /** An agent refuses before the program runs, each in words of its own. */
+    @Test
+    void a_jvm_its_agent_refused_keeps_the_options_it_was_given(@TempDir Path dir) throws Exception {
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Premain-Class", "no.Such");
+        Path agent = dir.resolve("agent.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(agent), manifest)) {
+            jar.finish();
+        }
+        try (ServerSocket taken = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            for (String options : List.of(
+                    "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:" + taken.getLocalPort(),
+                    "-agentlib:jdwp=bogus",
+                    "-javaagent:" + agent.toString().replace('\\', '/'),
+                    "-javaagent:" + dir.resolve("none.jar").toString().replace('\\', '/'))) {
+                ProcessBuilder java = ChildJvm.plain(new ProcessBuilder(
+                                JdkFingerprint.java(Path.of(System.getProperty("java.home")))
+                                        .toString(),
+                                "-version"))
+                        .directory(dir.toFile())
+                        .redirectErrorStream(true);
+                java.environment().put("JAVA_TOOL_OPTIONS", options);
+                Processes.Captured refused = Processes.capture(java, Duration.ofMinutes(1));
+                assertThat(refused.exit()).as(options).isNotZero();
+                assertThat(PickedUpOptions.drop(refused.output()))
+                        .isEqualTo(refused.output())
+                        .contains("Picked up JAVA_TOOL_OPTIONS: " + options);
+            }
+        }
     }
 
     /** The spelling is the running JDK's, so it is asked for it. */
