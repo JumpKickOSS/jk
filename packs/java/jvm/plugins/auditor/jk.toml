@@ -3,7 +3,6 @@ description = "JumpKick's OSV audit plugin"
 
 [java.dependencies]
 jk-core.workspace = true
-jk-plugin-sdk.workspace = true
 jk-client-io.workspace = true
 
 [java.processor-dependencies]

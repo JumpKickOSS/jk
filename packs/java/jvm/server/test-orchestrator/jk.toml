@@ -1,13 +1,10 @@
 name = "jk-test-orchestrator"
 description = "Test orchestration: reads a suite's runner events and decides its verdict"
 
-# The engine bundles this module, and a run-tests stamp keys it by its compiled classes
-# (OrchestratorCode), so everything here sits in the one package cc.jumpkick.orchestrator.
 [java.dependencies]
 jk-core.workspace = true
 jk-model.workspace = true
 jk-host.workspace = true
-jk-plugin-sdk.workspace = true
 
 [java.processor-dependencies]
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }

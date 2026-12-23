@@ -7,14 +7,8 @@ jk-model.workspace = true
 jk-core.workspace = true
 jk-guards-junit.workspace = true
 asm = "9.11.1"
-asm-tree = "9.11.1"
-asm-commons = "9.11.1"
-
-[java.provided-dependencies]
-lombok = "1.18.48"
 
 [java.processor-dependencies]
-lombok = "1.18.48"
 error_prone_core = { group = "com.google.errorprone", version = "2.50.0" }
 nullaway = { group = "com.uber.nullaway", version = "0.14.2" }
 

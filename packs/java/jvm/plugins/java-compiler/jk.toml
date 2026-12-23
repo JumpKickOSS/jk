@@ -2,7 +2,7 @@ name = "jk-java-compiler"
 description = "JumpKick's Java compiler plugin"
 
 [java]
-# Built for JDK 17, jk's floor: a module that pins JDK 17 or later compiles in a worker on that JDK (CompilerJdk.WORKER_FLOOR).
+# Built for JDK 17, jk's floor: a module that pins JDK 17 or later compiles in a worker on that JDK.
 version = 17
 
 [java.dependencies]
@@ -35,8 +35,6 @@ options = [
 [java.test]
 # They compile at the tree's own level, 25, in the test's JVM: a machine's JDK 17 cannot.
 jdk = 25
-# IndexedJavac: other modules' tests compile with the reference index the compile writes.
-fixtures = true
 # A test plugin drives javac's own Log through reflection to fail a compile without a diagnostic.
 jvm-args = [
   "--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",

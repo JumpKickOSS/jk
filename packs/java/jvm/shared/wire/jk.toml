@@ -3,7 +3,6 @@ description = "Client–engine wire protocol and build DTOs"
 
 [java.dependencies]
 jk-model.workspace = true
-jk-core.workspace = true
 jk-host.workspace = true
 
 [java.processor-dependencies]
@@ -25,13 +24,7 @@ options = [
   "-XepOpt:NullAway:JSpecifyMode=true",
 ]
 
-[java.test]
-# The wire contract both sides run (src/fixtures/java): the engine's suite against its real
-# connection code, each client's against the stub that serves the same cases.
-fixtures = true
-
 [java.test-dependencies]
 jk-host = { workspace = true, fixtures = true }
-jk-plugin-sdk.workspace = true
 assertj-core = "3.27.7"
 junit-jupiter = "6.1.3"

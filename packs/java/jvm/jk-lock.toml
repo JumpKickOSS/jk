@@ -2,7 +2,7 @@
 form = 1
 
 [inputs]
-java = "sha256:fcf4268a97a23bd2043d23203f0b4c1f8b2d771f2b76aea2b49415ede1bbf73c"
+java = "sha256:92e281f94fe111821292fb6b987fcf99133d3cf1e057efffa78ae589d8626cef"
 
 [pack.java]
 
@@ -14836,14 +14836,6 @@ scopes   = ["processor"]
 licenses = ["BSD-3-Clause"]
 
 [[artifact]]
-name     = "com.googlecode.javaewah:JavaEWAH:jar:"
-version  = "1.2.3"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:d65226949713c4c61a784f41c51167e7b0316f93764398ebba9e4336b3d954c2"
-scopes   = ["main"]
-licenses = ["Apache-2.0"]
-
-[[artifact]]
 name     = "com.lmax:disruptor:jar:"
 version  = "3.4.2"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -14871,14 +14863,6 @@ deps = [
   "org.checkerframework:dataflow-nullaway:jar:@4.2.3",
   "org.jspecify:jspecify:jar:@1.0.1",
 ]
-
-[[artifact]]
-name     = "commons-codec:commons-codec:jar:"
-version  = "1.22.1"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:78a5d732fbd715e2d10bd7150d2f8030bae57267f8aacc5c88f642cb6c2e5d3f"
-scopes   = ["main"]
-licenses = ["Apache-2.0"]
 
 [[artifact]]
 name     = "io.github.eisop:dataflow-errorprone:jar:"
@@ -15085,19 +15069,6 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:7c805f36129ea9fa42b696093b7ae1eb20bb6ccec65c8280d6f33db5609ca5e1"
 scopes   = ["main"]
 licenses = ["The BSD 2-Clause License"]
-
-[[artifact]]
-name     = "org.eclipse.jgit:org.eclipse.jgit:jar:"
-version  = "7.8.0.202609011348-r"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:cc63976f92e8058d05a543f320a6237accf2f17b745ab20946f246ac0b54dfd6"
-scopes   = ["main"]
-licenses = ["BSD-3-Clause"]
-deps = [
-  "com.googlecode.javaewah:JavaEWAH:jar:@1.2.3",
-  "commons-codec:commons-codec:jar:@1.22.1",
-  "org.slf4j:slf4j-api:jar:@2.0.19",
-]
 
 [[artifact]]
 name     = "org.eclipse.sisu:org.eclipse.sisu.inject:jar:"
@@ -15598,14 +15569,6 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:e1fc98734f3b4285b4f87d1f1f473300c83791f2fb406feb86bca67e371896e7"
 scopes   = ["main"]
 licenses = ["Apache-2.0"]
-
-[[artifact]]
-name     = "org.tukaani:xz:jar:"
-version  = "1.12"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:3e158a87bd73d8afb4b6e8239c013b7d049c48563f45860ce99cd2e448cf4a6b"
-scopes   = ["main"]
-licenses = ["0BSD"]
 '''
 "server/guard" = '''
 version = 1
@@ -15973,29 +15936,6 @@ scopes   = ["main", "test"]
 licenses = ["Apache-2.0"]
 
 [[artifact]]
-name     = "org.ow2.asm:asm-commons:jar:"
-version  = "9.11.1"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:6a5095ec53726156a78b2cd2efd45bc4e877754eca7c234f61224a53d6bfa661"
-scopes   = ["main"]
-licenses = ["BSD-3-Clause"]
-deps = [
-  "org.ow2.asm:asm-tree:jar:@9.11.1",
-  "org.ow2.asm:asm:jar:@9.11.1",
-]
-
-[[artifact]]
-name     = "org.ow2.asm:asm-tree:jar:"
-version  = "9.11.1"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:2b15c3c1b288a9fad3bb2cd6d988ba9521554914ed1f2a2029141fa3f483154a"
-scopes   = ["main"]
-licenses = ["BSD-3-Clause"]
-deps = [
-  "org.ow2.asm:asm:jar:@9.11.1",
-]
-
-[[artifact]]
 name     = "org.ow2.asm:asm:jar:"
 version  = "9.11.1"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -16009,14 +15949,6 @@ version  = "4.0.1"
 source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:1f82766d7c3221930854033bebff5073ea46b43f27326074bbe15d148c18bfb3"
 scopes   = ["processor"]
-licenses = ["MIT"]
-
-[[artifact]]
-name     = "org.projectlombok:lombok:jar:"
-version  = "1.18.48"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:85477a4655ebb2c074a9099cfb749be454449fee564d4282610df1b85f7c508b"
-scopes   = ["provided", "processor"]
 licenses = ["MIT"]
 
 [[artifact]]
@@ -16671,14 +16603,6 @@ scopes   = ["main"]
 licenses = ["BSD-3-Clause"]
 
 [[artifact]]
-name     = "com.googlecode.javaewah:JavaEWAH:jar:"
-version  = "1.2.3"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:d65226949713c4c61a784f41c51167e7b0316f93764398ebba9e4336b3d954c2"
-scopes   = ["main"]
-licenses = ["Apache-2.0"]
-
-[[artifact]]
 name     = "com.lmax:disruptor:jar:"
 version  = "3.4.2"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -17163,19 +17087,6 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:7c805f36129ea9fa42b696093b7ae1eb20bb6ccec65c8280d6f33db5609ca5e1"
 scopes   = ["main"]
 licenses = ["The BSD 2-Clause License"]
-
-[[artifact]]
-name     = "org.eclipse.jgit:org.eclipse.jgit:jar:"
-version  = "7.8.0.202609011348-r"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:cc63976f92e8058d05a543f320a6237accf2f17b745ab20946f246ac0b54dfd6"
-scopes   = ["main"]
-licenses = ["BSD-3-Clause"]
-deps = [
-  "com.googlecode.javaewah:JavaEWAH:jar:@1.2.3",
-  "commons-codec:commons-codec:jar:@1.22.1",
-  "org.slf4j:slf4j-api:jar:@2.0.20",
-]
 
 [[artifact]]
 name     = "org.eclipse.sisu:org.eclipse.sisu.inject:jar:"
@@ -17671,14 +17582,6 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:e1fc98734f3b4285b4f87d1f1f473300c83791f2fb406feb86bca67e371896e7"
 scopes   = ["main"]
 licenses = ["Apache-2.0"]
-
-[[artifact]]
-name     = "org.tukaani:xz:jar:"
-version  = "1.12"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:3e158a87bd73d8afb4b6e8239c013b7d049c48563f45860ce99cd2e448cf4a6b"
-scopes   = ["main"]
-licenses = ["0BSD"]
 '''
 "server/resolver" = '''
 version = 1
@@ -23493,14 +23396,6 @@ scopes   = ["processor"]
 licenses = ["MIT"]
 
 [[artifact]]
-name     = "org.projectlombok:lombok:jar:"
-version  = "1.18.48"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:85477a4655ebb2c074a9099cfb749be454449fee564d4282610df1b85f7c508b"
-scopes   = ["provided", "processor"]
-licenses = ["MIT"]
-
-[[artifact]]
 name     = "org.tomlj:tomlj:jar:"
 version  = "2.2.0"
 source   = "central+https://repo.maven.apache.org/maven2/"
@@ -23880,12 +23775,4 @@ source   = "central+https://repo.maven.apache.org/maven2/"
 checksum = "sha256:1f82766d7c3221930854033bebff5073ea46b43f27326074bbe15d148c18bfb3"
 scopes   = ["processor"]
 licenses = ["MIT"]
-
-[[artifact]]
-name     = "org.tomlj:tomlj:jar:"
-version  = "2.2.0"
-source   = "central+https://repo.maven.apache.org/maven2/"
-checksum = "sha256:e1fc98734f3b4285b4f87d1f1f473300c83791f2fb406feb86bca67e371896e7"
-scopes   = ["main"]
-licenses = ["Apache-2.0"]
 '''

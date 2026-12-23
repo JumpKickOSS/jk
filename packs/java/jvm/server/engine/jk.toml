@@ -8,16 +8,11 @@ jk-io.workspace = true
 jk-plugin-sdk.workspace = true
 jk-resolver.workspace = true
 jk-toolchain.workspace = true
-jk-guard.workspace = true
 jk-test-orchestrator.workspace = true
 jk-guards-junit.workspace = true
-jk-dynamic-surface.workspace = true
 jk-ide.workspace = true
 asm = "9.11.1"
-asm-tree = "9.11.1"
 asm-commons = "9.11.1"
-jgit = "7.8.0.202609011348-r"
-xz = "1.12"
 ST4 = { group = "org.antlr", name = "ST4", version = "4.3.4" }
 
 [java.provided-dependencies]
@@ -50,6 +45,7 @@ options = [
 dirs = ["templates"]
 
 [java.test-dependencies]
+jk-guard.workspace = true
 jk-engine-api = { workspace = true, fixtures = true }
 jk-host = { workspace = true, fixtures = true }
 jk-core = { workspace = true, fixtures = true }
@@ -78,16 +74,11 @@ env = [
   # The JDK probe chain is the machine's unless narrowed. A jdk verb under test would otherwise
   # list, default to, write pointers at or uninstall the developer's own sdkman/mise/OS installs.
   { JK_JDK_PROBES = "java-home,jk" },
-  # The GraalVM the AOT-cache end-to-end test may link with (TrainAotCacheE2eTest, slow tier), when
-  # the shell running jk names one.
-  "GRAALVM_HOME",
   # Asserted unset by TestEnvTest: forwarded so that a stray export fails it rather than hiding.
   "JK_UNSET_ON_PURPOSE",
 ]
 
 [java.test]
-# TestInputs and ToolLockFixtures (src/fixtures).
-fixtures = true
 # Four CPUs per test JVM: its in-process engines size their carrier and worker pools from this,
 # and at the host's full count the liveness tests that pin every carrier starve the rest of the
 # tier. Four keeps the JVM's default collector. The engine's own file-attribute access rides

@@ -2,9 +2,7 @@ name = "jk-publisher"
 description = "JumpKick's Maven publish plugin"
 
 [java.dependencies]
-jk-core.workspace = true
 jk-client-io.workspace = true
-jk-plugin-sdk.workspace = true
 jk-sigstore.workspace = true
 bcpg-jdk18on = "1.86"
 
