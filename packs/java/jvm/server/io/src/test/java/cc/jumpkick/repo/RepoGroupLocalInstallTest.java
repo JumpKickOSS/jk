@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkConfig;
@@ -11,6 +12,7 @@ import cc.jumpkick.http.Http;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -144,6 +146,42 @@ class RepoGroupLocalInstallTest {
         RepoGroup.RepoFetched jar = group.tryFetchArtifact(lib(SNAPSHOT)).orElseThrow();
         assertThat(group.isLocalInstall(jar.repo())).isTrue();
         assertThat(Files.readString(jar.fetched().cachePath())).isEqualTo("installed here");
+    }
+
+    /**
+     * Maven leaves the POM of a version it mediated away in its local repository, without the jar:
+     * that says nothing of the jar while the repository that would serve it cannot be asked.
+     */
+    @Test
+    void a_pom_without_its_jar_in_an_install_is_no_answer_for_a_repository_not_asked(@TempDir Path dir)
+            throws Exception {
+        Fixture f = fixture(dir);
+        install(f.m2(), "1.0.0", "x");
+        Files.delete(f.m2().resolve(MavenLayout.artifactPath(lib("1.0.0"))));
+        install(f.m2(), "2.0.0", "x");
+        Files.delete(f.m2().resolve(MavenLayout.artifactPath(lib("2.0.0"))));
+        Path bom = f.m2().resolve(MavenLayout.pomPath(lib("2.0.0")));
+        Files.writeString(bom, Files.readString(bom).replace("</version>", "</version><packaging>pom</packaging>"));
+        MavenRepo corp = new MavenRepo("corp", URI.create("https://repo.example.invalid/maven2/"), new Http(), f.cas());
+        RepoGroup group = RepoGroup.of(corp).withLocalInstalls(f.installs());
+
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        RepoGroup.RepoFetched pom = group.tryFetchPom(lib("1.0.0")).orElseThrow();
+        assertThat(group.isLocalInstall(pom.repo())).isTrue();
+        assertThatThrownBy(() -> group.tryFetchArtifact(lib("1.0.0")))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("zz.local:liba:1.0.0")
+                .hasMessageContaining("offline");
+        assertThat(group.tryFetchArtifact(lib("2.0.0")))
+                .as("the POM says there is no jar")
+                .isEmpty();
+        // A declared file: repository that serves the POM answers for its jar, as it did.
+        Path disk = dir.resolve("disk");
+        install(disk, "1.0.0", "x");
+        Files.delete(disk.resolve(MavenLayout.artifactPath(lib("1.0.0"))));
+        RepoGroup declared =
+                new RepoGroup(List.of(corp, f.repo("disk", disk, true, true))).withLocalInstalls(f.installs());
+        assertThat(declared.tryFetchArtifact(lib("1.0.0"))).isEmpty();
     }
 
     /** Offline, a {@code file:} repository lists its store copy too; a removed install's copy is not an install. */

@@ -561,7 +561,7 @@ public final class RepoGroup {
                 MavenRepo.notePinnedMismatch(coord, repo.name());
                 continue;
             } catch (MavenRepo.ArtifactNotFoundException missing) {
-                failures.missed(repo, missing);
+                failures.missed(repo, missing, isLocalInstall(repo));
                 continue;
             } catch (MavenRepo.FetchAbortedException | HeldOpen.Held stopped) {
                 throw stopped;
@@ -981,7 +981,13 @@ public final class RepoGroup {
         // Full miss on the fast path: consult non-claiming specialists before giving up.
         found = tryFetchFrom(serving(lastResort, coord), coord, localProbe, fetcher, abort, fanOut, resolve);
         if (found.isPresent()) return found;
-        fanOut.settle();
+        try {
+            fanOut.settle();
+        } catch (IOException failed) {
+            // The POM of an install settles a failed remote's miss only where it says there is no jar.
+            if (resolve || holder == null || !isLocalInstall(holder) || !publishesNone(coord, fanOut)) throw failed;
+            return Optional.empty();
+        }
         if (!resolve) {
             IOException unanswered = fanOut.unanswered();
             if (unanswered != null && !publishesNone(coord, fanOut)) throw unanswered;
@@ -1118,7 +1124,7 @@ public final class RepoGroup {
                     return Optional.of(new RepoFetched(
                             wave.get(i), RepoLegs.await(legs.get(i).future())));
                 } catch (MavenRepo.ArtifactNotFoundException notFound) {
-                    fanOut.missed(wave.get(i), notFound); // the next candidate in order
+                    fanOut.missed(wave.get(i), notFound, isLocalInstall(wave.get(i))); // the next candidate in order
                 } catch (MavenRepo.FetchAbortedException aborted) {
                     throw aborted;
                 } catch (MavenRepo.RepositoryUnreachableException dead) {

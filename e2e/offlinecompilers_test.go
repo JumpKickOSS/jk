@@ -62,6 +62,16 @@ func TestJavaOfflineCompilersAskNothing(t *testing.T) {
 	}
 }
 
+// lookup is the value a child of e has for the variable name.
+func (e *env) lookup(name string) string {
+	for _, kv := range slices.Backward(e.vars) {
+		if k, v, _ := strings.Cut(kv, "="); k == name {
+			return v
+		}
+	}
+	return ""
+}
+
 // removeFromStores deletes every copy of the file jar from e's stores: each by name, and the content
 // store's blob of each by its digest. It returns how many there were by name.
 func removeFromStores(e *env, jar string) int {
@@ -161,6 +171,31 @@ func TestJavaOfflineLockPinsNoShortCompiler(t *testing.T) {
 		t.Errorf("the failed jk lock wrote the lock:\n%s", got)
 	}
 	f.stopDaemon()
+
+	// The POM in the Maven local repository alone, as Maven leaves one of a version it mediated away:
+	// that directory's having no jar says nothing of the repository that serves it.
+	script := "org/jetbrains/kotlin/kotlin-script-runtime"
+	rel := filepath.Join(filepath.FromSlash(script), v, "kotlin-script-runtime-"+v+".pom")
+	pom := ""
+	for _, from := range []string{filepath.Join(e.lookup("JK_STORE_DIR"), "repos", "central"), e.lookup("JK_M2_LOCAL")} {
+		if b, err := os.ReadFile(filepath.Join(from, rel)); err == nil {
+			pom = string(b)
+		}
+	}
+	if pom == "" {
+		t.Fatalf("no store holds %s", rel)
+	}
+	h := langEnv(t, script)
+	offlineProxy(t, h)
+	writeAll(t, filepath.Join(h.lookup("JK_M2_LOCAL"), rel), pom)
+	r = h.jk(dir, "lock")
+	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "org.jetbrains.kotlin:kotlin-script-runtime:"+v) {
+		t.Errorf("jk lock offline over a Maven repository with the POM alone: want a failure naming the jar, got %s", r)
+	}
+	if got := read(t, lock); got != without {
+		t.Errorf("the failed jk lock wrote the lock:\n%s", got)
+	}
+	h.stopDaemon()
 
 	g := langEnv(t, "org/jetbrains/kotlin/kotlin-compiler-embeddable")
 	offlineProxy(t, g)

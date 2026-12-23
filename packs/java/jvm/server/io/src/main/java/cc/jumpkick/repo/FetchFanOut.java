@@ -48,15 +48,20 @@ final class FetchFanOut {
         return holder;
     }
 
-    /** {@code repo}'s leg missed: its own not-found answer, or offline no answer at all. */
-    void missed(MavenRepo repo, MavenRepo.ArtifactNotFoundException miss) {
+    /**
+     * {@code repo}'s leg missed: its own not-found answer, or offline no answer at all. An {@code
+     * install} of this machine ({@link RepoGroup#isLocalInstall}) says only what is here: Maven
+     * leaves the POM of a version it mediated away without its jar, so its miss settles nothing.
+     */
+    void missed(MavenRepo repo, MavenRepo.ArtifactNotFoundException miss, boolean install) {
         if (miss instanceof MavenRepo.NotAskedException unasked) {
             if (notAsked == null) notAsked = unasked;
             return;
         }
+        said.add(answer(repo, null));
+        if (install) return;
         answered.add(repo);
         if (repo == holder) holderAnswered = true;
-        said.add(answer(repo, null));
     }
 
     /** Whether {@code repo} itself answered that it has no such file. */
