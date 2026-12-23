@@ -290,6 +290,17 @@ func TestLockNotesHaveTheirOwnSectionApartFromTheWarningsCap(t *testing.T) {
 	}
 }
 
+// A warning whose message names a few of its members and counts the rest lists them all.
+func TestAWarningListsEveryMemberOfItsData(t *testing.T) {
+	t.Parallel()
+	counts := diag(protocol.SeverityWarning, "", "", "core:lock", "each version of aa, bb, cc and 1 more was chosen anew")
+	counts.Diagnostic.Data = []byte(`{"members":["aa","bb","cc","dd"]}`)
+	names := diag(protocol.SeverityWarning, "", "", "core:lock", "each version of ee was chosen anew")
+	names.Diagnostic.Data = []byte(`{"members":["ee"]}`)
+	md := render(record(protocol.JobSucceeded, nil, []DiagRecord{counts, names}), nil)
+	mustContain(t, md, "- each version of aa, bb, cc and 1 more was chosen anew (members: aa, bb, cc, dd)\n", "- each version of ee was chosen anew\n")
+}
+
 func TestLongWarningIsCappedOnOneLine(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder

@@ -370,9 +370,13 @@ type BuildRequest struct {
 	FreshenLock bool     `json:"freshenLock,omitempty"`
 	// Update names the packages a freshened lock moves (each pack's spelling, or a name it
 	// matches); empty moves every package. It implies FreshenLock.
-	Update           []string `json:"update,omitempty"`
-	EphemeralActions bool     `json:"ephemeralActions,omitempty"`
-	Profile          string   `json:"profile,omitempty"`
+	Update []string `json:"update,omitempty"`
+	// Relock is that the lock job is jk lock itself, asked for by a person or an agent, and not the
+	// relock after an edit or a release: with no Members it resolves every member of the workspace,
+	// wherever it runs, and it alone writes over a lock that cannot be used.
+	Relock           bool   `json:"relock,omitempty"`
+	EphemeralActions bool   `json:"ephemeralActions,omitempty"`
+	Profile          string `json:"profile,omitempty"`
 	// Variants selects the members' build variants: each "<dimension>=<value>", or a bare value
 	// where a member has one dimension, in the pack's spelling; empty builds each dimension's
 	// default.

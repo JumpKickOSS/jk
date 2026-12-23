@@ -314,6 +314,8 @@ the lock and lets the tool fetch: jkd then hands it no credential.
 Your lock section comes back as you answered it, unless a merge or a hand changed it in
 `jk-lock.toml`. Make a changed one detectable (the Java pack records a digest per member) and refuse
 it with an error naming `jk lock`; resolve in its place only when the request says `repair`, and warn.
+Then keep what still reads as preferences, and resolve a list that may have lost a line (a closure)
+again. `deps/edit` carries the section too (`lock`): refuse a changed one before you write a manifest.
 
 ## 6. One pack per member
 

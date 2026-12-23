@@ -288,6 +288,39 @@ func TestFormSelect(t *testing.T) {
 	}
 }
 
+// A lock older than this jk reads, frozen: the verbs whose purpose is to write it run on this jk with
+// updates off, whichever releases are installed; every other verb, and a CI (the off switch set too
+// or not), goes to the release the form chose.
+func TestFormOlderWriters(t *testing.T) {
+	old := release.ReadsSince - 1
+	off := map[string]string{"JK_AUTO_UPDATE": "0"}
+	onCI := map[string]string{"CI": "true"}
+	both := map[string]string{"CI": "true", "JK_AUTO_UPDATE": "0"}
+	for _, tc := range []struct {
+		argv   []string
+		env    map[string]string
+		choose bool
+	}{
+		{[]string{"lock"}, off, false}, {[]string{"update"}, off, false}, {[]string{"agents"}, off, false},
+		{[]string{"config"}, off, true}, {[]string{"build"}, off, true}, {[]string{"add", "x"}, off, true},
+		{[]string{"lock"}, onCI, true}, {[]string{"update"}, onCI, true}, {[]string{"agents"}, onCI, true},
+		{[]string{"lock"}, both, true}, {[]string{"update"}, both, true}, {[]string{"build"}, both, true},
+	} {
+		_, wd := formProject(t, old, -1, true)
+		h := newHarness(t, tc.env)
+		h.c.getwd = func() (string, error) { return wd, nil }
+		chose := false
+		h.c.formChoose = func(_ context.Context, form int, _ bool, _ string) (release.Selection, error) {
+			chose = true
+			return release.Selection{}, &release.FetchOffError{Form: form, Would: "9.8.7", Why: "off"}
+		}
+		code := h.run(tc.argv...)
+		if chose != tc.choose || chose && code != tui.ExitConfig {
+			t.Errorf("jk %v with %v: chose %v (exit %d), want %v: %s", tc.argv, tc.env, chose, code, tc.choose, h.err.String())
+		}
+	}
+}
+
 // Where the record is read: the root of the nearest jk.toml, or the next jk.toml up when that one
 // holds no lock (a member's), bounded by the ceilings; with no jk.toml, the start directory alone.
 // The marker is read only past a lock of another form than this jk's.

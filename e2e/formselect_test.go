@@ -273,6 +273,56 @@ func TestCIRunsTheReleaseOfAnOlderForm(t *testing.T) {
 	h.e.run(dir, nil, h.jk, "daemon", "stop")
 }
 
+// TestLockVerbsWriteWithUpdatesOff: with updates off, an installed jk (2.2.0, the next form, reading
+// only it) runs jk lock and jk update itself in a project of an older form and brings the lock to its
+// own, whether a release that reads the old one is installed beside it or not; a build goes to that
+// release, or refuses naming it. On a CI jk lock is that release's, the off switch set too or not.
+func TestLockVerbsWriteWithUpdatesOff(t *testing.T) {
+	git := gitOrSkip(t)
+	h, asked := selectHome(t, selectVersion, selectOptions{})
+	off := []string{"JK_AUTO_UPDATE=0"}
+	ran := "jk 2.0.2 runs this project"
+	formOf := func(dir string) int {
+		form, _, _ := workspace.ReadForm(filepath.Join(dir, workspace.LockName))
+		return form
+	}
+	writes := func(when string) {
+		for _, verb := range []string{"lock", "update"} {
+			dir := selectProject(t, git, release.Form)
+			n := asked.Load()
+			r := h.e.run(dir, off, h.jk, verb)
+			if r.code != 0 || strings.Contains(r.stderr, ran) || formOf(dir) != release.Form+1 {
+				t.Errorf("%s, jk %s with updates off: the lock is at form %d, want %d: %s", when, verb, formOf(dir), release.Form+1, r)
+			}
+			if asked.Load() != n {
+				t.Errorf("%s, jk %s with updates off asked the site", when, verb)
+			}
+		}
+	}
+
+	writes("no other release installed")
+	dir := selectProject(t, git, release.Form)
+	if r := h.e.run(dir, off, h.jk, "build"); r.code == 0 || formOf(dir) != release.Form {
+		t.Errorf("a build with updates off and no release that reads the form: %s", r)
+	}
+
+	if r := h.ci(dir, nil, "lock"); r.code != 0 || strings.Count(r.stderr, ran) != 1 || formOf(dir) != release.Form {
+		t.Errorf("jk lock on a CI is the chosen release's: form %d: %s", formOf(dir), r)
+	}
+	if !fileExists(filepath.Join(h.e.home, "versions", "2.0.2", "bin", exe("jk"))) {
+		t.Fatal("2.0.2 is not installed beside " + selectVersion)
+	}
+	if r := h.ci(dir, off, "lock"); r.code != 0 || strings.Count(r.stderr, ran) != 1 || formOf(dir) != release.Form {
+		t.Errorf("jk lock on a CI with updates off is the chosen release's: form %d: %s", formOf(dir), r)
+	}
+
+	writes("2.0.2 installed")
+	if r := h.e.run(dir, off, h.jk, "build"); r.code != 0 || strings.Count(r.stderr, ran) != 1 || formOf(dir) != release.Form {
+		t.Errorf("a build with updates off is the installed release's that reads the form: %s", r)
+	}
+	h.e.run(dir, nil, h.jk, "daemon", "stop")
+}
+
 // TestCIRunsTheReleaseOfANewerForm: 2.0.2 (this form) in a CI job of a project of the next form
 // runs 2.2.0 beside it; the home stays on 2.0.2 and nothing tracked is written.
 func TestCIRunsTheReleaseOfANewerForm(t *testing.T) {

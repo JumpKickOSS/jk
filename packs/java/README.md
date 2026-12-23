@@ -60,7 +60,7 @@ packs/java/move-pin.sh <version>`); only then does the tree write the new form. 
 proves the other direction, that this tree's pack can build itself, so the next pin will: CI's daily
 self-host job runs it. The committed lock's Java section may be in the layout the pinned release
 writes and this tree's pack does not read; the proof then locks its own copy of the tree with this
-pack, offline, and goes on only when that lock pins the same files. Every other use of this tree's
+pack, online, and goes on only when that lock pins the same files. Every other use of this tree's
 jk over `jvm/` (the self-host and performance tests) locks a private copy the same way.
 
 `TestSelfHostJavaTree` copies the Java tree (`JK_E2E_SELFHOST=1`: `jvm/`, or a

@@ -172,7 +172,7 @@ func decodeJob(c *mcp.Call, pinnedKind string) (JobSpec, error) {
 	spec := JobSpec{Kind: kind, Dir: dir, Members: c.List("members"), Tests: c.List("tests"),
 		Suites: c.List("suites"), IncludeTags: c.List("include_tags"), ExcludeTags: c.List("exclude_tags"),
 		SkipTests: c.Flag("skip_tests"), Check: c.Flag("check"), Session: c.Label(), Goal: c.Str(goalArg),
-		Env: c.Env()}
+		Env: c.Env(), Relock: kind == "lock"}
 	return spec, nil
 }
 

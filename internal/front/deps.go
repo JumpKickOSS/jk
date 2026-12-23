@@ -132,7 +132,7 @@ func (m mcpDeps) Outdated(ctx context.Context, dir string, all bool) (map[string
 // manifest (to the newest on its major; with Major, the newest); a range or latest floats on the
 // relock alone.
 func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpdatePlan, error) {
-	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: u.Dir})
+	r, err := m.p.Deps(ctx, "deps/outdated", protocol.DepsParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Update: true})
 	if err != nil {
 		return tools.DepsUpdatePlan{}, err
 	}
@@ -153,7 +153,7 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 		return false
 	}
 	for _, mem := range r.Members {
-		p := protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Member: mem.Member, DryRun: u.Preview}
+		p := protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Member: mem.Member, DryRun: u.Preview, Update: true}
 		for _, d := range mem.Updates {
 			to := d.Compatible
 			if u.Major {

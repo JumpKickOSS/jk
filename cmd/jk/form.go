@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/cmd/jk/internal/clientcfg"
 	"jumpkick.build/jk/internal/agents"
+	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/release"
@@ -35,6 +36,11 @@ import (
 // it runs in a project of a newer form answers its tool with the one error (NewerRefusal), and the
 // agent's client starts it again, as the jk now current.
 var formExempt = []string{"self", "version", "help", "completion", "daemon", "doctor", "agent-hook", "mcp"}
+
+// formWriters are the verbs that write the project's record because a person or an agent asked for
+// it: with updates off this jk runs them itself over a record older than it reads. On a CI the
+// release the project's form chose does.
+var formWriters = []string{"lock", "update", "agents"}
 
 // formRerunVar is set, to the form it met, on the jk an older jk updated to and ran again, and on
 // the release a frozen jk chose for the project's form and ran in its place: a child that still
@@ -149,8 +155,11 @@ func (c *client) formCheck(ctx context.Context, a *args.App, argv []string, glob
 	}
 	// Where jk may not write the project's files (CI, the off switch) the project chooses the jk:
 	// the release that reads its form runs the command, the home's current version stays.
-	if why, ci := release.UpdatesOff(c.jkHome(), c.env); why != "" {
-		return c.formSelect(ctx, globals, file, form, why, ci)
+	if why, onCI := release.UpdatesOff(c.jkHome(), c.env); why != "" {
+		if form < release.Form && slices.Contains(formWriters, verb) && !c.onCI() {
+			return 0, false // what the refusal of every other verb says to run, and with which jk
+		}
+		return c.formSelect(ctx, globals, file, form, why, onCI)
 	}
 	if form > release.Form {
 		return c.formNewer(ctx, globals, file, form), true
@@ -158,15 +167,21 @@ func (c *client) formCheck(ctx context.Context, a *args.App, argv []string, glob
 	return 0, false // an older lock: the next job resolves it anew and writes it at this form
 }
 
+// onCI is whether the run is a CI's (ci.Detect), with the off switch set too.
+func (c *client) onCI() bool {
+	_, on := ci.Detect(func(k string) string { v, _ := c.env(k); return v })
+	return on
+}
+
 // formSelect answers a project of a form this jk does not read as it is, where jk may not write
-// the project's files (why: release.UpdatesOff's answer; ci: CI is the cause): the release that
+// the project's files (why: release.UpdatesOff's answer; onCI: CI is the cause): the release that
 // reads it (release.SelectForForm, from this jk's home, its site and keys alone) runs the command
 // in its place, side by side, with one notice line saying which; the home's current version never
 // moves. Only in CI, online, is a release fetched; elsewhere an installed one runs, or the refusal
 // names the release that would. done false: a lock older than this jk reads, from a jk that may not
 // choose (not installed in its home: a development build), is the job's to
 // refuse.
-func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file string, form int, why string, ci bool) (int, bool) {
+func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file string, form int, why string, onCI bool) (int, bool) {
 	fail := func(msg string) (int, bool) { return c.formFail(inv, msg), true }
 	choose := c.formChoose
 	if choose == nil {
@@ -180,9 +195,9 @@ func (c *client) formSelect(ctx context.Context, inv *args.Invocation, file stri
 			return c.chooseForForm(ctx, inv, file, form, fetch, noFetch)
 		}
 	}
-	fetch, noFetch := ci, ""
+	fetch, noFetch := onCI, ""
 	switch {
-	case !ci:
+	case !onCI:
 		noFetch = why // the off switch
 	case c.boolSetting(inv, "offline"):
 		fetch, noFetch = false, "offline (JK_OFFLINE, or [config] offline)"

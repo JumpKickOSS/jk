@@ -171,7 +171,7 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 		}
 		diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg, Code: LockCode})
 	}
-	if d := ls.replacedWarning(); d != nil && wrote && err == nil {
+	if d := ls.replacedWarning(plan); d != nil && wrote && err == nil {
 		diag(*d)
 	}
 	files := wiring

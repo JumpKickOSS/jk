@@ -58,10 +58,24 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 		// are of formatted code.
 		freq := req
 		freq.Check, freq.Guard, freq.Members = check, nil, nil
+		emit = saidOnce(emit)
 		out, err := p.runVerb(ctx, job, "format", freq, emit)
 		return afterFormat(check, out, err, func() (protocol.JobOutcome, error) { return p.runVerb(ctx, job, job.Verb, req, emit) })
 	}
 	return p.runVerb(ctx, job, job.Verb, req, emit)
+}
+
+// saidOnce is emit, a diagnostic about the lock said once however many passes of the job meet it.
+func saidOnce(emit func(protocol.JobEvent)) func(protocol.JobEvent) {
+	var said sync.Map
+	return func(e protocol.JobEvent) {
+		if d, ok := e.(*protocol.DiagnosticEvent); ok && d.Diagnostic.Code == LockCode {
+			if _, again := said.LoadOrStore(d.Diagnostic.Message, true); again {
+				return
+			}
+		}
+		emit(e)
+	}
 }
 
 // afterFormat runs verb after the format-first pass, which ended in out (or err), and settles the
@@ -220,8 +234,10 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	freshen := req.FreshenLock || len(req.Update) > 0
 	// jk lock with no -m is about the workspace's one lock, wherever it is run: every member's rows
-	// are in it, and one written over a lock that cannot be used must hold them all.
-	wholeLock := verb == "lock" && !freshen && len(req.Members) == 0
+	// are in it, and one written over a lock that cannot be used must hold them all. A lock job after
+	// an edit or a release's (no Relock) keeps the scope of where it runs.
+	relocks := verb == "lock" && req.Relock
+	wholeLock := relocks && !freshen && len(req.Members) == 0
 	if wholeLock {
 		picked = w.IDs()
 	}
@@ -294,7 +310,12 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	} else if n != "" {
 		emit(&protocol.Note{Text: n})
 	}
-	ls.replace = verb == "lock" // jk lock and jk update write over another version's lock
+	ls.replace = verb == "lock"
+	if verb == "lock" && !relocks {
+		if err := ls.unusable(); err != nil {
+			return configFailure(emit, err), nil
+		}
+	}
 	if d := ls.brokenWarning(); d != nil {
 		r.diagnostic("", "", *d)
 	}

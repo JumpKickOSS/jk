@@ -299,7 +299,9 @@ final class Deps {
         return new Named(s, hit.get().group(), hit.get().artifact(), version);
     }
 
+    /** The manifest's new text; refused over a lock the relock after it would refuse. */
     Map<String, Object> edit(Map<String, Object> p) throws Exception {
+        Resolutions.locks(p);
         Members.Member m = member(J.str(p, "member", "."));
         Path toml = m.dir().resolve(ManifestNames.MANIFEST);
         String content = Files.readString(toml, StandardCharsets.UTF_8);

@@ -143,7 +143,11 @@ func TestEveryFactOfAPinIsPrinted(t *testing.T) {
 	}
 	for name, bad := range map[string]string{
 		"a row of no member": "[[pack.java.plugin]]\nname = \"g:p\"\n", "an unknown kind": "[[pack.java.other]]\nname = \"x\"\n",
-		"no TOML": "<<<<<<<\n", "a member that is a number": "[pack.java.members]\na = 1\n",
+		"an artifact of no member": strings.Replace(rows, "a = [\"main\", \"test\"]\nb = [\"runtime\"]\n", "", 1),
+		"a tool of no member":      strings.Replace(rows, `members = ["b"]`, `members = []`, 1),
+		"members and no artifact":  "[pack.java.members.a]\nkotlin = \"2.4.21\"\n",
+		"texts and no artifact":    "[pack.java.members]\na = \"kotlin = '2.4.21'\"\n",
+		"no TOML":                  "<<<<<<<\n", "a member that is a number": "[pack.java.members]\na = 1\n",
 	} {
 		if got, err := pins([]byte(bad)); err == nil {
 			t.Errorf("%s: %q", name, got)

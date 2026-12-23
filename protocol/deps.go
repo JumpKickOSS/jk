@@ -31,8 +31,11 @@ type DepsParams struct {
 	Features          []string `json:"features,omitempty"`
 	NoDefaultFeatures bool     `json:"noDefaultFeatures,omitempty"`
 	// Offline: deps/outdated answers from what is on this machine.
-	Offline bool   `json:"offline,omitempty"`
-	Token   string `json:"token,omitempty"`
+	Offline bool `json:"offline,omitempty"`
+	// Update (client → jkd) is that deps/outdated is jk update's question, whose lock job comes next:
+	// a lock of an older form, which that job writes anew, refuses nothing.
+	Update bool   `json:"update,omitempty"`
+	Token  string `json:"token,omitempty"`
 	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
 }
@@ -105,6 +108,11 @@ type DepsEditParams struct {
 	Remove []string    `json:"remove,omitempty"`
 	// DryRun answers the edits without writing them (client → jkd).
 	DryRun bool `json:"dryRun,omitempty"`
+	// Update (client → jkd) is that the edit is jk update's (DepsParams.Update).
+	Update bool `json:"update,omitempty"`
+	// Lock is the pack's lock section (jkd → pack): one it cannot use fails the edit, before a
+	// manifest is written that no lock would follow.
+	Lock json.RawMessage `json:"lock,omitempty"`
 	// Offline: a version the pack must look up (an Add without one) comes from this machine.
 	Offline bool   `json:"offline,omitempty"`
 	Token   string `json:"token,omitempty"`

@@ -107,7 +107,7 @@ func (s *Set) afterEdit(ctx context.Context, c *mcp.Call, refusal string, notes 
 	if err != nil {
 		return mcp.Result{}, err
 	}
-	spec.Update, spec.Freshen = lock.Update, lock.Freshen
+	spec.Update, spec.Freshen, spec.Relock = lock.Update, lock.Freshen, false
 	res, err := s.runSpec(ctx, lc, spec)
 	if err != nil {
 		return res, err

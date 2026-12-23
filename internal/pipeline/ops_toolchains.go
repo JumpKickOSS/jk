@@ -391,10 +391,10 @@ func (p *Pipeline) toolchainVerify(ctx context.Context, in protocol.ToolchainsPa
 				continue
 			}
 			row := pinRow(pin)
-			res.Pins = append(res.Pins, row)
 			if _, err := p.tools.VerifyPin(ctx, toolchain.Pin(pin.Protocol())); err != nil {
-				res.Notes = append(res.Notes, "pin "+pin.Toolchain+": "+err.Error())
+				row.Problem = err.Error()
 			}
+			res.Pins = append(res.Pins, row)
 		}
 	}
 	return res, nil
@@ -411,11 +411,16 @@ func (p *Pipeline) projectPins(dir string) ([]workspace.ToolchainPin, []string) 
 	switch {
 	case form > 0:
 		return nil, []string{unreadPinsNote(form)}
-	case err != nil || l == nil:
+	case err != nil:
+		return nil, []string{brokenPinsNote}
+	case l == nil:
 		return nil, nil
 	}
 	return l.Toolchains, nil
 }
+
+// brokenPinsNote is the note of a lock that does not parse where its pins were asked for.
+const brokenPinsNote = workspace.LockName + " does not parse, nor are its pins read: run jk lock"
 
 // unreadPinsNote is the note of a lock at form, which this jk does not read, where its pins were
 // asked for.

@@ -74,7 +74,7 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 	// Only an exact direct pin moves in the manifest; with major, to the latest.
 	plan, _ := d.Update(ctx, tools.DepsUpdate{Dir: "/w", Preview: true})
 	last := p.edits[len(p.edits)-1]
-	if !slices.Equal(plan.Moved, []string{"maven:g:pinned"}) || !last.DryRun || last.Add[0].Version != "1.2" || len(last.Add) != 1 {
+	if !slices.Equal(plan.Moved, []string{"maven:g:pinned"}) || !last.DryRun || !last.Update || last.Add[0].Version != "1.2" || len(last.Add) != 1 {
 		t.Errorf("update %+v, edit %+v", plan, last)
 	}
 	if _, _ = d.Update(ctx, tools.DepsUpdate{Dir: "/w", Major: true, Packages: []string{"g:pinned"}}); p.edits[len(p.edits)-1].Add[0].Version != "2.0" {

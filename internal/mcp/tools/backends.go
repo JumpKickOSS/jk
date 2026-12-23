@@ -75,6 +75,8 @@ type JobSpec struct {
 	// none moves every package.
 	Update  []string `json:"update,omitempty"`
 	Freshen bool     `json:"freshen,omitempty"`
+	// Relock is a lock job that is jk lock itself (BuildRequest.Relock), not one after an edit.
+	Relock bool `json:"-"`
 	// Workers caps how many of the job's actions run at once (0: the daemon's slots); set by jkd's
 	// own background jobs, never by a tool's arguments.
 	Workers int `json:"-"`

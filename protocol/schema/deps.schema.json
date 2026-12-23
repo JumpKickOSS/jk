@@ -47,6 +47,10 @@
           "type": "boolean",
           "description": "deps/tree, deps/why: the manifests' default capabilities left off."
         },
+        "update": {
+          "type": "boolean",
+          "description": "Client → jkd: deps/outdated is jk update's question, whose lock job comes next; a lock of an older form refuses nothing."
+        },
         "offline": {
           "type": "boolean"
         },
@@ -228,6 +232,13 @@
         },
         "dryRun": {
           "type": "boolean"
+        },
+        "update": {
+          "type": "boolean",
+          "description": "Client → jkd: the edit is jk update's."
+        },
+        "lock": {
+          "description": "The pack's lock section (jkd → pack): one it cannot use fails the edit."
         },
         "offline": {
           "type": "boolean"

@@ -100,19 +100,26 @@ func pins(data []byte) ([]string, error) {
 		for _, row := range rows {
 			holders := row["members"]
 			delete(row, "members")
+			none := fmt.Errorf("the %s row %v names no members", kind, row["name"])
 			switch h := holders.(type) {
 			case table: // an artifact's: member to scopes
+				if len(h) == 0 {
+					return nil, none
+				}
 				for id, scopes := range h {
 					of := clone(row)
 					of["scopes"] = scopes
 					p.add(id, kind, of)
 				}
 			case []any:
+				if len(h) == 0 {
+					return nil, none
+				}
 				for _, id := range h {
 					p.add(fmt.Sprint(id), kind, row)
 				}
 			default:
-				return nil, fmt.Errorf("the %s row %v names no members", kind, row["name"])
+				return nil, none
 			}
 		}
 	}
@@ -127,6 +134,9 @@ func pins(data []byte) ([]string, error) {
 		if k != "members" && k != "guards" && !slices.Contains(kinds, k) {
 			return nil, fmt.Errorf("[pack.java] has the unknown key %s", k)
 		}
+	}
+	if len(members) > 0 && !slices.ContainsFunc(p.lines, func(l string) bool { return strings.Split(l, "\t")[1] == "artifact" }) {
+		return nil, fmt.Errorf("[pack.java] locks %d members and no artifact", len(members))
 	}
 	slices.Sort(p.lines)
 	return slices.Compact(p.lines), nil

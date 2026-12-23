@@ -139,11 +139,14 @@ Each artifact is one `[[pack.java.artifact]]` table, its `members` naming the wo
 use it and in which scopes. Two branches that each change dependencies always conflict in the lock:
 each rewrote the digest line under `[inputs]`, and only rows that lie apart merge by themselves. Merge
 the `jk.toml` files first, keep either side of the lock's conflicts, and run `jk lock`: it resolves
-the merged manifests, keeps the versions the file holds and writes the line anew.
+the merged manifests, keeps the versions the file holds and writes the line anew. A side you dropped
+may have held a new member's table: `jk lock` names that member, and keeps the versions the rows
+still hold for it.
 
 Each member's table (`[pack.java.members.<id>]`) holds a digest over the member's rows and scopes. When a merge
 without a conflict or an edit by hand leaves a member rows that jk did not resolve for it, every verb
-fails and names the member. `jk lock` (without `-m`) resolves it again and says so.
+fails and names the member. `jk lock` (without `-m`) resolves it again and says so. Only `jk lock`
+does: `jk add`, `jk remove` and `jk update` refuse such a lock before they change `jk.toml`.
 
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
   already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a

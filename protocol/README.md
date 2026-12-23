@@ -257,7 +257,9 @@ keep what the lock holds where it still satisfies the manifests, resolve the res
 section. `update`: resolve again, moving `update` (or everything) to the newest admitted versions.
 A section the pack cannot use (a merge or an edit broke it) is an error in every mode, naming what is
 wrong and `jk lock`: resolving in its place would move versions nobody asked to move. Only a request
-with `repair` (`jk lock` itself) resolves and writes the section again, and says so in a warning.
+with `repair` (`jk lock` itself, `relock` in the job's request) resolves and writes the section again,
+keeping what of it still reads, and says so in a warning. `deps/edit` carries the section (`lock`), so
+that one the pack cannot use fails the edit before a manifest is written.
 jkd keeps each pack's section in the workspace's `jk-lock.toml` with the digest of the manifest
 inputs it came from; it asks `frozen` while that digest still matches and `lock` otherwise, and
 writes a section back only when it changed.

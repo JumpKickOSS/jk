@@ -95,8 +95,12 @@ does not parse, or one of a form this jk does not read, which refuses where a bu
 
 **A lock replaced unread.** A lock of a form before `ReadsSince` is resolved anew, and nothing it held
 is kept: not its versions, not a git dependency's commit, not a `jk toolchain pin`. The verb that
-writes the new one over it says so in one warning (code `core:lock`, `lockState.replacedWarning`), and
-so does `jk lock` over a file that does not parse. Until then its pins bind nothing, in a build, in a
+writes the new one over it says so in one warning a job (code `core:lock`, `lockState.replacedWarning`),
+and so does `jk lock` over a file that does not parse; the warning names a few members where not all
+were resolved, its `data` every one, and it is not given where the old file held no pack's rows, no
+git dependency and no toolchain pin. No other verb writes over a file that does not parse: `jk add`,
+`jk remove`, `jk update` and the relocks of `jk release` refuse it, naming `jk lock`, the first three
+before they edit `jk.toml` (`lockState.editable`). Until then its pins bind nothing, in a build, in a
 shell's activation or in `jk toolchain list`, which notes it (`readLockAsJob`). A job that may not
 write the new lock, as its wiring did not move or as it is the IDE sync, warns and names `jk lock`;
 `jk lock` itself then fails, naming the file in the way, since that lock is what it was run for.
@@ -564,7 +568,11 @@ project file by itself. A record this jk reads as it is (none, or a form from `R
 runs unchanged with an info fact (`-v`, `-O jsonl`, the details) naming the cause. A record it
 does not read as it is (a newer form, or a lock older than `ReadsSince`) runs the release that
 reads it, next section. `jk lock`, `jk update` and `jk agents` write all the same: that is what
-they are for (in CI, as the release the project's form chose).
+they are for. With updates off this jk runs them itself over a record older than it reads
+(`formWriters`, `cmd/jk/form.go`) and writes at its own form, whichever releases are installed; in
+CI, the off switch set too or not, the release the project's form chose runs them. `jk update` asks
+`deps/outdated` and `deps/edit` first, which an older form refuses to anyone else (`update` in their
+params). `jk add` and `jk remove` are not of these: they refuse before `jk.toml` is written.
 
 ## In CI the project chooses the jk
 
@@ -603,7 +611,8 @@ failed runs the release that reads `L` instead:
 1. **Who.** The client's check (`cmd/jk/form.go`, `formSelect`), before every command it checks,
    when the record is one this jk does not read as it is and jk is frozen. A jk not installed in
    its home (`release.Own`: a checkout's, `JK_HOME` naming another) cannot
-   choose: a newer form is error 4 as before, an older lock the job's error 3.
+   choose: a newer form is error 4 as before, an older lock the job's error 3. With the off switch and no CI, `jk lock`, `jk update` and `jk agents` over a
+   lock older than this jk reads choose nothing: this jk runs them.
 2. **The index.** The home's kept copy (`<home>/versions/INDEX`, one file holding the index and the
    signature it was served with, written whole, verified against the home's keys at every read:
    an unverifiable copy is ignored and fetched again) while the home's last check is under `release.FormCheckEvery` (10 min) old;

@@ -709,6 +709,9 @@
           },
           "type": "array"
         },
+        "problem": {
+          "type": "string"
+        },
         "request": {
           "type": "string"
         },

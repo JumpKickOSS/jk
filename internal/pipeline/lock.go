@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -51,8 +52,9 @@ type lockState struct {
 	// merge's first conflict marker), 0 and "" when none.
 	badLine int
 	badText string
-	// replace is a job that asked for the lock itself (jk lock, jk update): it writes a new lock
-	// over a foreign one, as the foreign one's error tells the user to do.
+	// replace is a job that asked for the lock itself (jk lock, jk update, a relock): it writes the
+	// lock whatever the file holds. Of these only jk lock gets as far over a foreign one (unusable),
+	// as the foreign one's error tells the user to do.
 	replace bool
 	// packMembers is each pack's members in the workspace: a section a plan of only some of them
 	// answered is not recorded as produced from the inputs as they are (write).
@@ -70,8 +72,12 @@ type lockState struct {
 	// (docs/design/project-form.md).
 	form                 int
 	exists, owned, stale bool
-	frozen               string
-	explicit             bool
+	// lostRows and lostPins are what a file that was not read (unread) held beside its form and
+	// inputs, as its table headers say: rows of a pack or a git dependency's commit, and toolchain
+	// pins. A lock that held neither loses nothing when it is replaced.
+	lostRows, lostPins bool
+	frozen             string
+	explicit           bool
 	// wrote is every file of the project the job wrote by itself, for its outcome.
 	wrote []protocol.FileWrite
 	// ci is the variable that says the job's environment is a CI's (ci.Name), "" for none, whatever frozen names. There a job writes no lock by
@@ -181,6 +187,25 @@ type formRefusal string
 
 func (e formRefusal) Error() string { return string(e) }
 
+// unusable is the error of a job that writes the lock and is not jk lock (jk update, the relock
+// after an edit or a release) over one that does not parse, or nil: only jk lock writes over that.
+func (ls *lockState) unusable() error {
+	if ls.foreign == nil {
+		return nil
+	}
+	return errors.New(ls.brokenText() + ": resolve it, or run jk lock to write it again")
+}
+
+// editable is why no manifest may be edited over this lock, which the relock after the edit would
+// not write over, or nil. update is jk update, which writes over a lock of an older form everywhere.
+func (ls *lockState) editable(version string, update bool) error {
+	ls.explicit = ls.explicit || update
+	if err := ls.refusal(version); err != nil {
+		return err
+	}
+	return ls.unusable()
+}
+
 // readLockState reads the workspace's lock for a job; frozen is why it may not write the project's
 // files by itself (Pipeline.FormFrozen; "" when it may).
 func readLockState(home string, w *workspace.Workspace, freshen bool, frozen string) (*lockState, map[string]json.RawMessage, map[string]string) {
@@ -270,6 +295,23 @@ func relock(modes map[string]string) {
 // build never writes it, and every job warns of it (brokenWarning) until it is resolved or jk lock
 // replaces it.
 func (ls *lockState) readFile() {
+	ls.read()
+	if !ls.unread() {
+		return
+	}
+	if data, err := os.ReadFile(ls.file); err == nil {
+		ls.lostRows, ls.lostPins = rowTable.Match(data), pinTable.Match(data)
+	}
+}
+
+// The headers of the tables a lock holds rows and pins in, wherever they are in a file that may not
+// parse.
+var (
+	rowTable = regexp.MustCompile(`(?m)^\s*\[+(pack\.|\[source)`)
+	pinTable = regexp.MustCompile(`(?m)^\s*\[\[toolchain\]`)
+)
+
+func (ls *lockState) read() {
 	l, err := readLockCached(ls.file)
 	ls.exists = l != nil || err != nil
 	if err == nil {
@@ -299,12 +341,8 @@ func (ls *lockState) readFile() {
 // LockCode is the code of a diagnostic about the lock.
 const LockCode = "core:lock"
 
-// brokenWarning is the warning of a job over a lock that does not parse (foreign), or nil: a
-// person must act on it, so every job says so until it is fixed.
-func (ls *lockState) brokenWarning() *protocol.Diagnostic {
-	if ls.foreign == nil || ls.replace {
-		return nil
-	}
+// brokenText says that the lock (foreign) does not parse, and where.
+func (ls *lockState) brokenText() string {
 	at := ""
 	if ls.badLine > 0 {
 		at = fmt.Sprintf(" at line %d", ls.badLine)
@@ -312,8 +350,17 @@ func (ls *lockState) brokenWarning() *protocol.Diagnostic {
 			at += " (" + ls.badText + ")"
 		}
 	}
+	return workspace.LockName + " does not parse" + at
+}
+
+// brokenWarning is the warning of a job over a lock that does not parse (foreign), or nil: a
+// person must act on it, so every job says so until it is fixed.
+func (ls *lockState) brokenWarning() *protocol.Diagnostic {
+	if ls.foreign == nil || ls.replace {
+		return nil
+	}
 	d := &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: LockCode,
-		Message: fmt.Sprintf("%s does not parse%s, so jk resolved without it and wrote nothing: resolve it or run jk lock", workspace.LockName, at)}
+		Message: ls.brokenText() + ", so jk resolved without it and wrote nothing: resolve it or run jk lock"}
 	if ls.badLine > 0 {
 		d.Location = &protocol.Location{File: ls.file, Line: ls.badLine}
 	}
@@ -336,18 +383,44 @@ func (ls *lockState) unreadWarning() *protocol.Diagnostic {
 }
 
 // replacedWarning is the warning of a job that wrote its lock over one it did not read (stale, or
-// one that does not parse), or nil: nothing the old one held was kept, and a person must read the
-// difference and pin again what a verb had pinned there.
-func (ls *lockState) replacedWarning() *protocol.Diagnostic {
-	was := "did not parse"
-	switch {
-	case ls.stale:
-		was = fmt.Sprintf("was at form %d, which this jk does not read", ls.form)
-	case ls.foreign == nil:
+// one that does not parse), or nil: the rows and pins the old one held are gone, and a person must
+// read the difference and pin again what a verb had pinned there. One that held neither lost
+// nothing. The message names a few of the members resolved where they were not all of them; its
+// data has every one.
+func (ls *lockState) replacedWarning(plan *pack.Plan) *protocol.Diagnostic {
+	if !ls.unread() || !ls.lostRows && !ls.lostPins {
 		return nil
 	}
-	return &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: LockCode,
-		Message: fmt.Sprintf("%s %s: everything was resolved anew, so versions may have moved; pin again what jk toolchain pin had pinned", workspace.LockName, was)}
+	var said []string
+	ids := slices.Sorted(maps.Keys(plan.Members))
+	if ls.lostRows {
+		what := "every version"
+		if !ls.coversAll(plan) {
+			what = "each version of " + some(ids, 3)
+		}
+		said = append(said, what+" was chosen anew")
+	}
+	if ls.lostPins {
+		said = append(said, "run jk toolchain pin again for what it pinned")
+	}
+	was := "did not parse"
+	if ls.stale {
+		was = fmt.Sprintf("was at form %d, which this jk does not read", ls.form)
+	}
+	d := &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: LockCode,
+		Message: workspace.LockName + " " + was + ": " + strings.Join(said, "; ")}
+	if ls.lostRows {
+		d.Data, _ = json.Marshal(map[string][]string{"members": ids})
+	}
+	return d
+}
+
+// some is the first most of all, and how many more there are.
+func some(all []string, most int) string {
+	if len(all) <= most {
+		return strings.Join(all, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(all[:most], ", "), len(all)-most)
 }
 
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
@@ -717,14 +790,17 @@ func readLockCached(file string) (*workspace.Lock, error) {
 
 // readLockAsJob is the lock in file as a job takes it: nil for none, and for one of a form this jk
 // does not read, whose pins bind nothing (lockState.readFile). form is the form that one names, 0
-// where the lock was read.
+// where the lock was read; err says that and where the file does not parse.
 func readLockAsJob(file string) (l *workspace.Lock, form int, err error) {
 	ls := &lockState{file: file}
 	ls.readFile()
 	if ls.newer() || ls.stale {
 		return nil, ls.form, nil
 	}
-	return ls.lock, 0, ls.foreign
+	if ls.foreign != nil {
+		return nil, 0, errors.New(ls.brokenText())
+	}
+	return ls.lock, 0, nil
 }
 
 func cloneLock(l *workspace.Lock) *workspace.Lock {

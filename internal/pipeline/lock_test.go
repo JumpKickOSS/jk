@@ -630,7 +630,7 @@ func TestALockNotReadIsSaid(t *testing.T) {
 	stale := staleLock()
 	older := "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"
 	strict := errors.New(".mcp.json: not strict JSON (a // comment); edit it by hand")
-	was := fmt.Sprintf("jk-lock.toml was at form %d, which this jk does not read: everything was resolved anew, so versions may have moved; pin again what jk toolchain pin had pinned", release.ReadsSince-1)
+	was := fmt.Sprintf("jk-lock.toml was at form %d, which this jk does not read: every version was chosen anew; run jk toolchain pin again for what it pinned", release.ReadsSince-1)
 	unread := fmt.Sprintf("the lock was not written: jk-lock.toml is at form %d, older than any this jk reads, so jk resolved without it: run jk lock", release.ReadsSince-1)
 	for _, c := range []struct {
 		name     string
@@ -646,8 +646,9 @@ func TestALockNotReadIsSaid(t *testing.T) {
 	}{
 		{name: "a build", content: stale, wrote: true, warnings: []string{was}},
 		{name: "jk lock", content: stale, explicit: true, wrote: true, warnings: []string{was}},
-		{name: "jk lock over a lock that does not parse", content: "<<<<<<< HEAD\n", explicit: true, wrote: true,
+		{name: "jk lock over a lock that does not parse", content: "<<<<<<< HEAD\n" + stale, explicit: true, wrote: true,
 			warnings: []string{strings.Replace(was, was[len("jk-lock.toml "):strings.Index(was, ":")], "did not parse", 1)}},
+		{name: "a build, the old lock holding a form line and inputs", content: "form = " + strconv.Itoa(release.ReadsSince-1) + "\n\n[inputs]\nx = \"sha256:0\"\n", wrote: true},
 		{name: "a lock of this form", content: "form = " + strconv.Itoa(release.Form) + "\n", wrote: true},
 		{name: "no lock", wrote: true},
 		{name: "the IDE sync", content: stale, noMove: true, warnings: []string{unread}},
@@ -741,6 +742,94 @@ func TestReadLockAsJob(t *testing.T) {
 		}
 		if form > 0 && !tui.HintFits(unreadPinsNote(form)) {
 			t.Errorf("%q does not fit a hint", unreadPinsNote(form))
+		}
+	}
+	if !tui.HintFits(brokenPinsNote) {
+		t.Errorf("%q does not fit a hint", brokenPinsNote)
+	}
+}
+
+// The warning of a replaced lock says what is lost and no more: every version only where every
+// member was resolved, a few of the others by name, all of them in its data.
+func TestReplacedWarning(t *testing.T) {
+	members := func(ids ...string) map[string]pack.PlannedMember {
+		out := map[string]pack.PlannedMember{}
+		for _, id := range ids {
+			out[id] = pack.PlannedMember{}
+		}
+		return out
+	}
+	five := []string{"a", "b", "c", "d", "e"}
+	for _, c := range []struct {
+		name       string
+		rows, pins bool
+		planned    []string
+		want       string
+	}{
+		{"nothing held", false, false, five, ""},
+		{"rows, every member", true, false, five, "every version was chosen anew"},
+		{"rows, some members", true, false, five[:4], "each version of a, b, c and 1 more was chosen anew"},
+		{"rows, one member", true, true, five[:1], "each version of a was chosen anew; run jk toolchain pin again for what it pinned"},
+		{"pins alone", false, true, five, "run jk toolchain pin again for what it pinned"},
+	} {
+		ls := &lockState{stale: true, form: 1, lostRows: c.rows, lostPins: c.pins, packMembers: map[string][]string{"x": five}}
+		d := ls.replacedWarning(&pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{}`)}, Members: members(c.planned...)})
+		if c.want == "" {
+			if d != nil {
+				t.Errorf("%s: %+v", c.name, d)
+			}
+			continue
+		}
+		if d == nil || d.Message != "jk-lock.toml was at form 1, which this jk does not read: "+c.want {
+			t.Errorf("%s: %+v, want %q", c.name, d, c.want)
+			continue
+		}
+		if c.rows && !slices.Equal(d.Members(), c.planned) {
+			t.Errorf("%s: its data has %v", c.name, d.Members())
+		}
+	}
+}
+
+// A job of two passes (jk guard formats first) says each thing about the lock once.
+func TestSaidOnce(t *testing.T) {
+	var got []string
+	emit := saidOnce(func(e protocol.JobEvent) { got = append(got, e.(*protocol.DiagnosticEvent).Diagnostic.Message) })
+	for _, d := range []protocol.Diagnostic{{Code: LockCode, Message: "broken"}, {Code: "x", Message: "twice"}, {Code: LockCode, Message: "broken"},
+		{Code: "x", Message: "twice"}, {Code: LockCode, Message: "moved"}} {
+		emit(&protocol.DiagnosticEvent{Diagnostic: d})
+	}
+	if want := []string{"broken", "twice", "twice", "moved"}; !slices.Equal(got, want) {
+		t.Errorf("said %q, want %q", got, want)
+	}
+}
+
+// What stops a manifest's edit, and jk update: a lock the job after it would not write over.
+func TestEditableLock(t *testing.T) {
+	broken := "jk-lock.toml does not parse at line 1 (<<<<<<< HEAD): resolve it, or run jk lock to write it again"
+	for _, c := range []struct {
+		name, text, frozen string
+		update             bool
+		want               string
+	}{
+		{name: "none"},
+		{name: "this form", text: "form = " + strconv.Itoa(release.Form) + "\n"},
+		{name: "older", text: staleLock()},
+		{name: "older, updates off", text: staleLock(), frozen: "auto-update is off (JK_AUTO_UPDATE)", want: "Run jk lock with jk test"},
+		{name: "older, updates off, jk update", text: staleLock(), frozen: "auto-update is off (JK_AUTO_UPDATE)", update: true},
+		{name: "older, on a CI", text: staleLock(), frozen: "CI=true", want: "Run jk lock with jk test"},
+		{name: "older, on a CI, jk update", text: staleLock(), frozen: "CI=true", update: true},
+		{name: "newer, jk update", text: "form = " + strconv.Itoa(release.Form+1) + "\n", update: true, want: "reads form"},
+		{name: "a merge's", text: "<<<<<<< HEAD\n", want: broken},
+		{name: "a merge's, jk update", text: "<<<<<<< HEAD\n", update: true, want: broken},
+	} {
+		ls := &lockState{file: filepath.Join(t.TempDir(), workspace.LockName), frozen: c.frozen}
+		if c.text != "" {
+			writeFiles(t, filepath.Dir(ls.file), map[string]string{workspace.LockName: c.text})
+		}
+		ls.readFile()
+		err := ls.editable("test", c.update)
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
 	}
 }

@@ -207,6 +207,8 @@ type ToolchainPinRow struct {
 	Request   string   `json:"request,omitempty"`
 	Exact     bool     `json:"exact,omitempty"`
 	Members   []string `json:"members,omitempty"`
+	// Problem is what verify found wrong with it.
+	Problem string `json:"problem,omitempty"`
 }
 
 // ExplainParams: build/explain says why each step of a run ran or was a cache hit.

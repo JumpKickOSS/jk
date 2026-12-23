@@ -30,7 +30,7 @@ func TestJavaLockNotReadIsSaid(t *testing.T) {
 		"[pack.java.members]\n\".\" = '''\nversion = 1\n'''\n"
 	write(t, lock, stale)
 	unread := workspace.LockName + " is at form " + old + ", older than any this jk reads, so jk resolved without it: run jk lock"
-	replaced := workspace.LockName + " was at form " + old + ", which this jk does not read: everything was resolved anew, so versions may have moved; pin again what jk toolchain pin had pinned"
+	replaced := workspace.LockName + " was at form " + old + ", which this jk does not read: every version was chosen anew; run jk toolchain pin again for what it pinned"
 	noPins := workspace.LockName + " (form " + old + ") is not read, nor its pins: run jk lock"
 
 	// Answers that write no lock.
@@ -100,7 +100,7 @@ func TestJavaLockNotReadIsSaid(t *testing.T) {
 		if err != nil || l.Form != release.Form || len(l.Toolchains)+len(l.Sources) != 0 || len(l.Packs["java"]) == 0 {
 			t.Errorf("jk %v: the lock (%v):\n%s", args, err, read(t, lock))
 		}
-		if r := e.jk(dir, args...); r.code != 0 || strings.Contains(r.stdout+r.stderr, "resolved anew") {
+		if r := e.jk(dir, args...); r.code != 0 || strings.Contains(r.stdout+r.stderr, "chosen anew") {
 			t.Errorf("jk %v again: %s", args, r)
 		}
 	}

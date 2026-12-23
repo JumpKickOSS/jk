@@ -38,7 +38,14 @@ Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once; `~/.jk` is kept.
 - **A Java lock that a merge or an edit changed is refused.** Git can merge two branches' locks
   without a conflict and give a member a version it never resolved. Each member's table now holds a
   digest over its rows: when they do not fit, or a row does not parse, every verb fails naming it and
-  `jk lock`, which warns and writes it again. Before, a build resolved everything anew in its place.
+  `jk lock`, which warns and writes it again, keeping the versions of every row that reads. Before, a
+  build resolved everything anew in its place. `jk add`, `jk remove` and `jk update` refuse a lock
+  that is broken or does not parse before they change `jk.toml`, and `jk release`'s relock refuses it.
+- **`jk lock` normally needs the network**, as it resolves; a build over a lock that is up to
+  date fetches only what this machine lacks.
+- **`jk lock`, `jk update` and `jk agents` work with updates off** (`JK_AUTO_UPDATE=0`,
+  `auto-update = false`) in a project of an older form: they bring it to the installed jk's form. On
+  a CI the release that reads the project's form runs them.
 - **A lock jk cannot read is never passed over in silence.** `jk deps`, `jk why`, `jk outdated`,
   `jk export` and `jk sync` warn that they resolved without it and name `jk lock`, and `jk toolchain
   list` that its pins do not bind. `jk lock` that cannot write the lock fails, naming the file in the

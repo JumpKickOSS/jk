@@ -178,16 +178,17 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 	return tui.ExitOK
 }
 
-func (c *client) outdated(ctx context.Context, inv *args.Invocation, title string) (protocol.DepsResult, output.Decision, *tui.Console, int, bool) {
+// outdated asks deps/outdated; update says that jk update asks, whose lock job comes next.
+func (c *client) outdated(ctx context.Context, inv *args.Invocation, title string, update bool) (protocol.DepsResult, output.Decision, *tui.Console, int, bool) {
 	var r protocol.DepsResult
 	d, con, code, ok := c.depsCall(ctx, inv, title, "deps/outdated", func(dir string) any {
-		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline")}
+		return protocol.DepsParams{Dir: dir, Env: envMap(c.environ()), Members: inv.Values("members"), Offline: c.boolSetting(inv, "offline"), Update: update}
 	}, &r)
 	return r, d, con, code, ok
 }
 
 func (c *client) cmdDepsOutdated(ctx context.Context, inv *args.Invocation) int {
-	r, d, con, code, ok := c.outdated(ctx, inv, "Outdated")
+	r, d, con, code, ok := c.outdated(ctx, inv, "Outdated", false)
 	defer con.Close()
 	if !ok {
 		return code
@@ -276,7 +277,7 @@ func (c *client) cmdDepsRemove(ctx context.Context, inv *args.Invocation) int {
 // cmdDepsUpdate moves each exact pin to its newest version on its major (--major: the newest),
 // member by member, then relocks moving those packages (or every one when none is named).
 func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
-	r, _, con, code, ok := c.outdated(ctx, inv, "Update")
+	r, _, con, code, ok := c.outdated(ctx, inv, "Update", true)
 	if !ok {
 		con.Close()
 		return code
@@ -300,7 +301,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 	}
 	var moved []string
 	for _, m := range r.Members {
-		p := protocol.DepsEditParams{Member: m.Member, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
+		p := protocol.DepsEditParams{Update: true, Member: m.Member, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
 		for _, u := range m.Updates {
 			to := u.Compatible
 			if inv.IsSet("major") {

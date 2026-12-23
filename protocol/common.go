@@ -80,6 +80,18 @@ type Diagnostic struct {
 	Data         json.RawMessage `json:"data,omitempty"`
 }
 
+// Members are every member the message is about, from the data's members: a message names a few
+// and counts the rest, which the agents' channels list.
+func (d Diagnostic) Members() []string {
+	var data struct {
+		Members []string `json:"members"`
+	}
+	if len(d.Data) == 0 || json.Unmarshal(d.Data, &data) != nil {
+		return nil
+	}
+	return data.Members
+}
+
 // Finding is the structured result a quality lane (audit, deny, guard, coverage) puts in a
 // Diagnostic's Data: what was judged and how. Kind is "advisory" (a package's known
 // vulnerability), "policy" (a package against the workspace's source and licence policy), "rule" (a

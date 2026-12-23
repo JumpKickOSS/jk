@@ -978,7 +978,7 @@ func TestDepsTools(t *testing.T) {
 		c, _ := r.client(t, tr, nil)
 		// An edit names what it declared, then relocks through a lock job and answers its verdict.
 		res := c.Tool("deps", map[string]any{"goal": "g", "packages": []any{"maven:g:a"}, "dir": r.dir})
-		if res.IsError || !strings.HasPrefix(res.Text, "added maven:g:a 1.0\nOK lock ") || r.jobs.last().Kind != "lock" {
+		if res.IsError || !strings.HasPrefix(res.Text, "added maven:g:a 1.0\nOK lock ") || r.jobs.last().Kind != "lock" || r.jobs.last().Relock {
 			t.Fatalf("deps add: %+v", res)
 		}
 		// The name goes to the pack as the agent spelled it: no ecosystem is required.
@@ -1007,7 +1007,7 @@ func TestDepsTools(t *testing.T) {
 			t.Errorf("refusal: %+v", res)
 		}
 		// action=lock runs the lock job and waits as build does.
-		if res := c.Tool("deps", map[string]any{"action": "lock", "goal": "relock"}); !strings.HasPrefix(res.Text, "OK lock ") || r.jobs.last().Kind != "lock" {
+		if res := c.Tool("deps", map[string]any{"action": "lock", "goal": "relock"}); !strings.HasPrefix(res.Text, "OK lock ") || r.jobs.last().Kind != "lock" || !r.jobs.last().Relock {
 			t.Errorf("lock: %+v", res)
 		}
 		if res := c.Tool("deps", map[string]any{"action": "lock", "packages": []any{"x"}}); !res.IsError || !strings.Contains(res.Text, "does not take packages") {
@@ -1033,7 +1033,7 @@ func TestDepsTools(t *testing.T) {
 		if u := r.deps.updates[1]; u.Preview || !u.Major || !slices.Equal(u.Packages, []string{"g:b"}) {
 			t.Errorf("update apply: %+v", u)
 		}
-		if j := r.jobs.last(); j.Kind != "lock" || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !strings.Contains(res.Text, "OK lock ") {
+		if j := r.jobs.last(); j.Kind != "lock" || j.Relock || !j.Freshen || !slices.Equal(j.Update, []string{"g:b", "maven:g:a"}) || !strings.Contains(res.Text, "OK lock ") {
 			t.Errorf("update relock %+v: %+v", j, res)
 		}
 		if res := c.Tool("graph", nil); res.Text != "app:\n  g:a 1.0 [main]\n" {

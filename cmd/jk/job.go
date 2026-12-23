@@ -141,6 +141,7 @@ func (c *client) buildRequest(inv *args.Invocation) *protocol.BuildRequest {
 		r.Force = true
 	}
 	r.FreshenLock = inv.IsSet("update-lock")
+	r.Relock = inv.Command != nil && inv.Command.Name == "lock"
 	if v, ok := inv.Value("profile"); ok {
 		r.Profile = strings.TrimSpace(v)
 	}

@@ -135,6 +135,10 @@
           "type": "boolean",
           "description": "Re-resolve floating selectors before building."
         },
+        "relock": {
+          "type": "boolean",
+          "description": "The lock job is jk lock itself, not the relock after an edit or a release: with no members it resolves the whole workspace, and it alone writes over a lock that cannot be used."
+        },
         "ephemeralActions": {
           "type": "boolean",
           "description": "Do not record this run's actions in the shared cache."

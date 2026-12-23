@@ -917,7 +917,8 @@ type ResolveParams struct {
 	// Lock is the pack's own section of the lock, handed back unread.
 	Lock json.RawMessage `json:"lock,omitempty"`
 	// Repair is that the request writes the lock itself (jk lock): a section the pack cannot use, a
-	// merge or an edit having broken it, is resolved and written again with a warning. Without it
+	// merge or an edit having broken it, is resolved and written again with a warning, what of it
+	// still reads kept as preferences. Without it
 	// such a section is an error diagnostic in every mode, and nothing is resolved in its place.
 	Repair  bool `json:"repair,omitempty"`
 	Offline bool `json:"offline"`

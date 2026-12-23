@@ -559,6 +559,11 @@ func TestFlagsReachTheRequest(t *testing.T) {
 				t.Error("--update-lock does not freshen the lock")
 			}
 		}},
+		{[]string{"lock"}, func(t *testing.T, b *protocol.BuildRequest) {
+			if !b.Relock || b.FreshenLock {
+				t.Errorf("jk lock: relock %v, freshen %v", b.Relock, b.FreshenLock)
+			}
+		}},
 		{[]string{"-r", "build"}, func(t *testing.T, b *protocol.BuildRequest) {
 			if !b.Force {
 				t.Error("-r does not redo")

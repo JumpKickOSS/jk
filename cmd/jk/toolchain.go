@@ -118,6 +118,9 @@ func (c *client) emitToolchains(d output.Decision, con *tui.Console, r protocol.
 			if ms == "" {
 				ms = "every member"
 			}
+			if p.Problem != "" {
+				ms += " " + t.Bright("! "+p.Problem)
+			}
 			tb.Row(p.Kind, strings.TrimPrefix(p.Toolchain, "toolchain:"+p.Kind+":"), p.Request, ex, ms)
 		}
 		con.Out(tb.Lines(t)...)
@@ -209,7 +212,11 @@ func (c *client) cmdToolchainVerify(ctx context.Context, inv *args.Invocation) i
 			bad++
 		}
 	}
-	bad += len(r.Notes)
+	for _, p := range r.Pins {
+		if p.Problem != "" {
+			bad++
+		}
+	}
 	if !d.Machine && len(r.Installs) == 0 && len(r.Pins) == 0 && len(r.Notes) == 0 {
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Toolchain", "jk's store holds no toolchain to verify"))
 		return tui.ExitOK
@@ -222,7 +229,11 @@ func (c *client) cmdToolchainVerify(ctx context.Context, inv *args.Invocation) i
 		return tui.ExitFailure
 	}
 	if !d.Machine {
-		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Toolchain", "Every install and pin checks out"))
+		what := "Every install and pin checks out"
+		if len(r.Notes) > 0 { // the lock was not read, nor its pins
+			what = "Every install checks out"
+		}
+		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Toolchain", what))
 	}
 	return tui.ExitOK
 }

@@ -1104,6 +1104,10 @@ func (v *view) warningLine(d DiagRecord) string {
 	if msg {
 		sb.WriteString(clipOneLine(firstLine(d.Diagnostic.Message), maxWarningLine))
 	}
+	// Members the message only counts.
+	if ms := d.Diagnostic.Members(); slices.ContainsFunc(ms, func(m string) bool { return !strings.Contains(d.Diagnostic.Message, m) }) {
+		sb.WriteString(" (members: " + strings.Join(ms, ", ") + ")")
+	}
 	sb.WriteByte('\n')
 	return sb.String()
 }

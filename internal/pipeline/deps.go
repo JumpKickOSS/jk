@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -34,10 +35,10 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 		return out, err
 	}
 	ls, locks, modes := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
-	if err := ls.refusal(p.cfg.Version); err != nil {
+	if err := ls.editable(p.cfg.Version, in.Update); err != nil && (in.Update || ls.foreign == nil) {
 		return out, err
 	}
-	if d := ls.unreadWarning(); d != nil {
+	if d := ls.unreadWarning(); d != nil && !in.Update { // jk update's lock job says what it replaced
 		out.Diagnostics = append(out.Diagnostics, *d)
 	}
 	req := pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
@@ -123,8 +124,9 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 
 // DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
 // the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
-// mode, unless the request is a dry run. Only a member's own manifest may be written.
+// mode, unless the request is a dry run. A lock that cannot be used refuses it, naming jk lock. Only a member's own manifest may be written.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
+	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.DepsEditResult
 	e, loc, err := p.workspace(in.Dir)
@@ -152,6 +154,15 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if m.Primary == "" {
 		return out, fmt.Errorf("deps/edit: member %s belongs to no pack", id)
 	}
+	// The relock after the edit does not write over a lock that cannot be used: nothing is edited.
+	var lock json.RawMessage
+	if !in.DryRun {
+		ls, locks, _ := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
+		if err := ls.editable(p.cfg.Version, in.Update); err != nil {
+			return out, err
+		}
+		lock = locks[m.Primary]
+	}
 	_, members, err := depsMembers(w, loc, []string{id})
 	if err != nil {
 		return out, err
@@ -178,7 +189,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		return out, fmt.Errorf("the %s pack does not edit dependencies", m.Primary)
 	}
 	params := in
-	params.Dir, params.Member, params.DryRun = "", id, false
+	params.Dir, params.Member, params.DryRun, params.Update, params.Lock = "", id, false, false, lock
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
 		return out, err
 	}
