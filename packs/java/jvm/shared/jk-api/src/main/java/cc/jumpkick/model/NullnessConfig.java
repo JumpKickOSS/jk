@@ -9,9 +9,9 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code [nullness]}: null checking by NullAway, which runs as an Error Prone check, over JSpecify
+ * {@code [java.nullness]}: null checking by NullAway, which runs as an Error Prone check, over JSpecify
  * annotations. The table brings the three jars itself; {@link #fold} lowers it into the
- * {@code [javac]} the compiles run.
+ * {@code [java.javac]} the compiles run.
  *
  * <p>{@code include} are the packages NullAway checks: {@code null} means the module's group, and
  * empty means only code under {@code @NullMarked}. {@code exclude} are packages left unchecked.
@@ -57,7 +57,7 @@ public record NullnessConfig(
 
     public static final List<String> COMPANION_ARGS = List.of("-XDcompilePolicy=simple", "--should-stop=ifError=FLOW");
 
-    /** The table as {@code [nullness]} alone writes it: the group's packages, at error severity. */
+    /** The table as {@code [java.nullness]} alone writes it: the group's packages, at error severity. */
     public static final NullnessConfig DEFAULT =
             new NullnessConfig(null, List.of(), false, Severity.ERROR, List.of(), false);
 
@@ -98,7 +98,7 @@ public record NullnessConfig(
         if (annotated == null) {
             if (group == null || group.isBlank()) {
                 throw new IllegalArgumentException(
-                        "[nullness] needs a group or include = [\"com.example\"]; use include = [] for @NullMarked only");
+                        "[java.nullness] needs a group or include = [\"com.example\"]; use include = [] for @NullMarked only");
             }
             annotated = List.of(group);
         }

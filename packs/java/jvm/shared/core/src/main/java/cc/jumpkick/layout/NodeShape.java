@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.jsonl.MiniJson;
@@ -9,6 +10,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.NodeTable;
 import cc.jumpkick.model.Project;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,10 +24,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Whether a module has a node build, and where. A dedicated node module holds {@code package.json}
  * in its own directory and no JVM sources; a JVM module holds one beside its sources in {@code
- * src/main/node} (or {@code [node] dir}). A {@code package.json} at a JVM module's root that no
- * {@code [node]} table asks for is the repository's tooling and is ignored. Workspace roots and
+ * src/main/node} (or {@code [java.node] dir}). A {@code package.json} at a JVM module's root that no
+ * {@code [java.node]} table asks for is the repository's tooling and is ignored. Workspace roots and
  * modules built from a {@code pom.xml} have no node build, and neither does a module that declares no
- * {@code node} version and writes no {@code [node]} table.
+ * {@code node} version and writes no {@code [java.node]} table.
  */
 public final class NodeShape {
 
@@ -77,15 +79,16 @@ public final class NodeShape {
 
     /**
      * As {@link #nodeDir} from a line scan of {@code moduleDir}'s manifest, for the native client,
-     * which parses no TOML: a {@code package.json} at {@code [node] dir}, else the module root, else
+     * which parses no TOML: a {@code package.json} at {@code [java.node] dir}, else the module root, else
      * {@code src/main/node}, beside a manifest that names {@code node}.
      */
     public static @Nullable Path scannedNodeDir(Path moduleDir) {
         TomlScan scan = scan(moduleDir);
         if (scan == null) return null;
-        boolean declared =
-                scan.get("node") != null || scan.get("node.version") != null || scan.get("node.workspace") != null;
-        String dir = scan.get("node.dir");
+        boolean declared = scan.get("java.node") != null
+                || scan.get("java.node.version") != null
+                || scan.get("java.node.workspace") != null;
+        String dir = scan.get("java.node.dir");
         if (!declared && dir == null) return null;
         Path nodeDir = dir != null
                 ? moduleDir.resolve(dir)
@@ -100,9 +103,9 @@ public final class NodeShape {
         Path nodeDir = scannedNodeDir(moduleDir);
         TomlScan scan = scan(moduleDir);
         if (nodeDir == null || scan == null) return null;
-        String out = scan.get("node.out");
+        String out = scan.get("java.node.out");
         if (out == null) {
-            String framework = scan.get("node.framework");
+            String framework = scan.get("java.node.framework");
             NodeTable table = framework == null
                     ? NodeTable.EMPTY
                     : new NodeTable(
@@ -117,7 +120,13 @@ public final class NodeShape {
         Path manifest = ManifestPaths.manifestIn(moduleDir);
         if (!Files.isRegularFile(manifest)) return null;
         return TomlScan.scan(
-                manifest, "node", "node.version", "node.workspace", "node.dir", "node.out", "node.framework");
+                manifest,
+                "java.node",
+                "java.node.version",
+                "java.node.workspace",
+                "java.node.dir",
+                "java.node.out",
+                "java.node.framework");
     }
 
     /** The node build's output directory in {@code moduleDir}, or {@code null} when it has no node build. */
@@ -138,10 +147,10 @@ public final class NodeShape {
     }
 
     /**
-     * Refuse a node build jk cannot run, each with its one-line fix: {@code [node]} without a {@code
-     * package.json}, a {@code [node]} table that would build at a JVM module's root, a module whose only
-     * sources are a {@code package.json} with no {@code node} declared, and whatever {@link
-     * NodeProject#infer} refuses (Yarn 1).
+     * Refuse a node build jk cannot run, each with its one-line fix: {@code [java.node]} without a {@code
+     * package.json}, a {@code [java.node]} table that would build at a JVM module's root, a module whose only
+     * sources are a {@code package.json} with no {@code node} declared (unless its manifest has no
+     * {@code [java]}: another pack builds it), and whatever {@link NodeProject#infer} refuses (Yarn 1).
      */
     public static void check(JkBuild build, Path moduleDir) {
         if (exempt(build, moduleDir)) return;
@@ -153,11 +162,15 @@ public final class NodeShape {
                 && hasPackageJson(moduleDir)
                 && !hasPackageJson(moduleDir.resolve(NodeTable.SIDE_BY_SIDE_DIR))) {
             throw new JkBuildParseException("package.json is beside the JVM sources; move it to "
-                    + NodeTable.SIDE_BY_SIDE_DIR + " or set [node] dir");
+                    + NodeTable.SIDE_BY_SIDE_DIR + " or set [java.node] dir");
         }
-        if (!jvm && hasPackageJson(moduleDir) && build.project().nodeSpec().isEmpty() && !build.declaresNodeTable()) {
+        if (!jvm
+                && hasPackageJson(moduleDir)
+                && build.project().nodeSpec().isEmpty()
+                && !build.declaresNodeTable()
+                && !ofAnotherPack(moduleDir)) {
             Proposal p = propose(moduleDir);
-            throw new JkBuildParseException("package.json found but no node version; add node = " + p.spec()
+            throw new JkBuildParseException("package.json found but no node version; add [java] node = " + p.spec()
                     + (p.source() == null ? "" : " (from " + p.source() + ")"));
         }
         Kind kind = kind(build, moduleDir);
@@ -165,7 +178,7 @@ public final class NodeShape {
             if (build.declaresNodeTable()) {
                 String dir = jvm ? sideBySideDir(table) : table.dir() == null ? "." : table.dir();
                 throw new JkBuildParseException(
-                        "[node] is set but " + dir + "/package.json is missing; add it or remove [node]");
+                        "[java.node] is set but " + dir + "/package.json is missing; add it or remove [java.node]");
             }
             return;
         }
@@ -174,18 +187,18 @@ public final class NodeShape {
         Path module = moduleDir.toAbsolutePath().normalize();
         if (!nodeDir.startsWith(module) && !(module.startsWith(nodeDir) && ManifestPaths.describesProject(nodeDir))) {
             throw new JkBuildParseException(
-                    "[node] dir " + table.dir() + " must be inside the module or the workspace root");
+                    "[java.node] dir " + table.dir() + " must be inside the module or the workspace root");
         }
         if (table.out() != null) {
             Path out = nodeDir.resolve(table.out()).normalize();
             if (!out.startsWith(nodeDir) && !out.startsWith(module)) {
                 throw new JkBuildParseException(
-                        "[node] out " + table.out() + " lands outside both the node build and the module");
+                        "[java.node] out " + table.out() + " lands outside both the node build and the module");
             }
         }
         if (build.project().nodeSpec().isEmpty()) {
             Proposal p = propose(nodeDir);
-            throw new JkBuildParseException("package.json found but no node version; add node = " + p.spec()
+            throw new JkBuildParseException("package.json found but no node version; add [java] node = " + p.spec()
                     + (p.source() == null ? "" : " (from " + p.source() + ")"));
         }
         NodeProject.infer(nodeDir, table);
@@ -237,6 +250,16 @@ public final class NodeShape {
 
     private static boolean exempt(JkBuild build, Path moduleDir) {
         return build.isWorkspaceRoot() || ManifestPaths.isShadowed(moduleDir);
+    }
+
+    /** Whether the manifest in {@code moduleDir} says nothing under {@code [java]}. */
+    private static boolean ofAnotherPack(Path moduleDir) {
+        Path manifest = ManifestPaths.manifestIn(moduleDir);
+        try {
+            return Files.isRegularFile(manifest) && JavaTable.read(manifest).isEmpty();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static String sideBySideDir(NodeTable table) {

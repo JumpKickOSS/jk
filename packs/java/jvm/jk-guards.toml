@@ -2126,8 +2126,12 @@ in     = "shared/core/src/main/java/cc/jumpkick/config/SessionContext.java"
 reason = "the bound session and request, pinned from the invocation's fallback on the submitting thread"
 
 [[guards.carried-value-owners.allow]]
-in     = "shared/core/src/main/java/cc/jumpkick/config/ManifestOverlay.java"
-reason = "the manifest texts an IDE or agent overlays on the files for one request"
+in     = "shared/core/src/main/java/cc/jumpkick/config/ProjectAlone.java"
+reason = "whether a request reads each manifest as the one project it declares, seen by the threads it hands parsing to"
+
+[[guards.carried-value-owners.allow]]
+in     = "shared/core/src/main/java/cc/jumpkick/lock/HeldLock.java"
+reason = "the lock a guard run was handed, read by the rules it judges on pool threads"
 
 [[guards.carried-value-owners.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/task/RemoteCaches.java"

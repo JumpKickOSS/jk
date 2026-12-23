@@ -72,9 +72,11 @@ class SuiteEnvKeysTest {
 
     private JkBuild project(String extra) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + extra);
         return JkBuildParser.parse(tmp.resolve("jk.toml"));
     }

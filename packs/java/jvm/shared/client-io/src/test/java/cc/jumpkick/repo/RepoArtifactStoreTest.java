@@ -565,7 +565,7 @@ class RepoArtifactStoreTest {
         assertThat(m2.resolve(JAR)).doesNotExist();
     }
 
-    // ---- a store whose downloads go to the Maven local repository ([m2] integration = "share") ----
+    // ---- a store whose downloads go to the Maven local repository ([java.m2] integration = "share") ----
 
     private static RepoArtifactStore centralOver(Path cache, Path m2) {
         System.setProperty("jk.m2.local", m2.toString());

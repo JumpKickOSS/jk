@@ -55,7 +55,7 @@ public final class TestRunner implements Plugin {
             return Exit.CONFIG;
         }
 
-        // [test] nested-classes: the build runs the nested classes an engine reports as classes of
+        // [java.test] nested-classes: the build runs the nested classes an engine reports as classes of
         // their own (Surefire with <excludes> of its own); one setting for every discovery of this JVM.
         MemberClasses.keep(parsed.nestedClasses);
         // What the heap held at its fullest, said with the peak as the JVM ends (the next run's heap).
@@ -94,7 +94,7 @@ public final class TestRunner implements Plugin {
             String header = "jk-test-runner: " + t.getClass().getName() + ": " + t.getMessage();
             System.err.println(header);
             if (String.valueOf(t.getMessage()).contains("without at least one TestEngine")) {
-                System.err.println("  no test engine; add junit-jupiter or junit:junit to [test-dependencies]");
+                System.err.println("  no test engine; add junit-jupiter or junit:junit to [java.test-dependencies]");
             }
             t.printStackTrace(System.err);
             // The engine keeps a bounded head and tail of this stream: the header goes out again

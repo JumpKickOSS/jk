@@ -133,7 +133,7 @@ class GeneratorsPlanTest {
     @Test
     void an_entry_with_neither_inputs_nor_unpack_is_refused() {
         assertThatThrownBy(() -> GeneratorEntry.fromConfig("api", Map.of("tool", "g:a:1")))
-                .hasMessageContaining("[generate.api] declares no inputs")
+                .hasMessageContaining("[java.generate.api] declares no inputs")
                 .hasMessageContaining("unpack");
     }
 

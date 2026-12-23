@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.config.WorkspaceLocator;
 import cc.jumpkick.host.PathUtil;
@@ -20,8 +21,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class NativePreflight {
 
-    public static final String NO_MAIN = "no main class — set [application] main or pass --main.";
-    public static final String MANY_MAINS = "multiple main classes — set [application] main or pass --main.";
+    public static final String NO_MAIN = "no main class — set [java.application] main or pass --main.";
+    public static final String MANY_MAINS = "multiple main classes — set [java.application] main or pass --main.";
 
     private static final Pattern JAVA_MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(");
     private static final Pattern KOTLIN_MAIN = Pattern.compile("\\bfun\\s+main\\s*\\(");
@@ -38,7 +39,7 @@ public final class NativePreflight {
     }
 
     /**
-     * {@code --main} / {@code [native].main} / {@code [image].main} / {@code [application]
+     * {@code --main} / {@code [java.native].main} / {@code [java.image].main} / {@code [java.application]
      * main}, else a classfile or source scan.
      */
     public static Main resolveMain(Path moduleDir, @Nullable String cliOverride) {
@@ -57,19 +58,20 @@ public final class NativePreflight {
 
     /**
      * Declared entry point only — no scan. Order matches {@code NativePlans.resolveMain} then
-     * {@code [application] main}.
+     * {@code [java.application] main}.
      */
     public static @Nullable String specifiedMain(Path moduleDir, @Nullable String cliOverride) {
         if (notBlank(cliOverride)) return cliOverride;
         Path toml = ManifestPaths.manifestIn(moduleDir);
         if (!Files.isRegularFile(toml)) return null;
-        var scan = TomlScan.scan(toml, "native.main", "image.main", "application.main");
-        String fromNative = scan.get("native.main");
-        if (notBlank(fromNative)) return fromNative;
-        String fromImage = scan.get("image.main");
-        if (notBlank(fromImage)) return fromImage;
-        String fromApp = scan.get("application.main");
-        return notBlank(fromApp) ? fromApp : null;
+        List<String> keys =
+                List.of(JavaTable.key("native.main"), JavaTable.key("image.main"), JavaTable.key("application.main"));
+        TomlScan scan = TomlScan.scan(toml, keys.toArray(String[]::new));
+        for (String key : keys) {
+            String main = scan.get(key);
+            if (notBlank(main)) return main;
+        }
+        return null;
     }
 
     private static Main discoverMain(Path moduleDir) {

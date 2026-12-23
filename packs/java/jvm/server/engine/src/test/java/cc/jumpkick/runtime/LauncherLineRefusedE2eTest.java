@@ -30,15 +30,17 @@ class LauncherLineRefusedE2eTest {
         Path cache = TestCaches.dir("android-spike-cache");
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "pinned"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "=1.13.4" }  # off the train: Platform 1 beside Jupiter 6
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
 

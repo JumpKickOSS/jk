@@ -27,8 +27,8 @@ fixture    = "guard-fixtures/no-legacy-date"
 kind    = "depend"
 ban     = ["org.junit.jupiter:*", "junit:junit", "org.assertj:*", "org.mockito:*", "androidx.test:*"]
 scopes  = ["dependencies"]
-instead = "[test-dependencies]"
-why     = "a test library in [dependencies] rides into the APK"
+instead = "[java.test-dependencies]"
+why     = "a test library in [java.dependencies] rides into the APK"
 
 [guards.file-size]
 kind     = "metric"

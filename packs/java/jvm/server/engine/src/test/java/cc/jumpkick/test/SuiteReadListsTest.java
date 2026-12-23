@@ -187,15 +187,19 @@ class SuiteReadListsTest {
         Files.createDirectories(ws.resolve("data"));
         Files.writeString(ws.resolve("data/fixture.txt"), "one");
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["m", "n"]
+                members = ["m", "n"]
                 """);
-        Files.writeString(ws.resolve("m/jk.toml"), "group = \"com.example\"\nname = \"m\"\nversion = \"1.0.0\"\n");
-        Files.writeString(ws.resolve("n/jk.toml"), "group = \"com.example\"\nname = \"n\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                ws.resolve("m/jk.toml"), "name = \"m\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
+        Files.writeString(
+                ws.resolve("n/jk.toml"), "name = \"n\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         return ws.toRealPath();
     }
 }

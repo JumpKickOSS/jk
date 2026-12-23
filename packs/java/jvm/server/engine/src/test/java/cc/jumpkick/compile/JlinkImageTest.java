@@ -17,7 +17,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The pure parts of the {@code [jlink]} image: the module set, the cache choice and the launcher. */
+/** The pure parts of the {@code [java.jlink]} image: the module set, the cache choice and the launcher. */
 class JlinkImageTest {
 
     @TempDir
@@ -87,7 +87,7 @@ class JlinkImageTest {
         Path jdk = fakeJdk("echo 'Error: bad.jar is a broken jar'; exit 1", "echo unused; exit 0");
         assertThatThrownBy(() -> JlinkImage.build(plan(jdk, ""), m -> {}))
                 .hasMessageContaining("needs a main class")
-                .hasMessageContaining("[application] main");
+                .hasMessageContaining("[java.application] main");
         assertThatThrownBy(() -> JlinkImage.build(plan(jdk, "a.Main"), m -> {}))
                 .hasMessageContaining("jdeps could not work out")
                 .hasMessageContaining("bad.jar is a broken jar");

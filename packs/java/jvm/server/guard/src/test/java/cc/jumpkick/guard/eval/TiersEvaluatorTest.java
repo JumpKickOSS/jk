@@ -32,9 +32,11 @@ import org.objectweb.asm.Opcodes;
 class TiersEvaluatorTest {
 
     private static final String MANIFEST = """
-            group = "t"
             name = "ws"
             version = "0.0.1"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
             [test.suites.slow]
             tags = ["slow"]

@@ -107,9 +107,11 @@ class TestStampToolsTest {
 
     private static JkBuild project(Path dir, String extra) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + extra);
         return JkBuildParser.parse(dir.resolve("jk.toml"));
     }

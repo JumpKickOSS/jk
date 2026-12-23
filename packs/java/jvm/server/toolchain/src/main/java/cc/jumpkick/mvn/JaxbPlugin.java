@@ -16,7 +16,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The two JAXB schema-compiler plugins are the {@code [jaxb]} preset. MojoHaus's {@code
+ * The two JAXB schema-compiler plugins are the {@code [java.jaxb]} preset. MojoHaus's {@code
  * jaxb2-maven-plugin}: the first {@code <sources>} directory is {@code src}, {@code <packageName>}
  * is {@code package}, {@code <xjbSources>} are {@code bindings}, {@code <encoding>},
  * {@code <extension>} and {@code <arguments>} are their keys, {@code <noPackageLevelAnnotations>}

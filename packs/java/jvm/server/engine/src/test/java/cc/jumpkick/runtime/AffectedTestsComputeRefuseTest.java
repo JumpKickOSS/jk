@@ -58,9 +58,11 @@ class AffectedTestsComputeRefuseTest {
         git(ws, "config", "user.email", "t@t");
         git(ws, "config", "user.name", "t");
         Files.writeString(ws.resolve(ManifestPaths.MANIFEST), """
-                group = "com.acme"
                 name = "solo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.acme"
                 """);
         Path src = ws.resolve("src/main/java/com/acme/Foo.java");
         Files.createDirectories(src.getParent());
@@ -94,12 +96,13 @@ class AffectedTestsComputeRefuseTest {
         }
         Files.writeString(
                 ws.resolve(ManifestPaths.MANIFEST),
-                "group = \"com.acme\"\nname = \"ws\"\nversion = \"0.1.0\"\n\n[workspace]\nmodules = [" + mods + "]\n");
+                "name = \"ws\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.acme\"\n\n[workspace]\n" + "members = ["
+                        + mods + "]\n");
         for (int i = 1; i <= 13; i++) {
             Path mod = Files.createDirectories(ws.resolve("m" + i));
             Files.writeString(
                     mod.resolve(ManifestPaths.MANIFEST),
-                    "group = \"com.acme\"\nname = \"m" + i + "\"\nversion = \"0.1.0\"\n");
+                    "name = \"m" + i + "\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.acme\"\n");
         }
         git(ws, "add", ".");
         git(ws, "commit", "-q", "-m", "base");

@@ -55,10 +55,10 @@ final class GradleModuleSettings {
     }
 
     /**
-     * {@code compileJava}'s javac arguments as {@code [javac] args}, with a {@code [javac.test]}
+     * {@code compileJava}'s javac arguments as {@code [java.javac] args}, with a {@code [java.javac.test]}
      * table when {@code compileTestJava}'s differ; arguments jk sets itself are left out. An Error
      * Prone plugin argument brings the {@code errorprone} configuration onto the processor path, and
-     * NullAway run alone through it becomes {@code [nullness]}, as a POM's does.
+     * NullAway run alone through it becomes {@code [java.nullness]}, as a POM's does.
      */
     static JkBuild compilerArgs(GradleModel.Project p, JkBuild build, ImportReport.Builder local) {
         List<String> main = p.mainCompilerArgs() == null ? List.of() : ownedByJk(p.mainCompilerArgs());
@@ -132,7 +132,7 @@ final class GradleModuleSettings {
 
     /**
      * The {@code test} task's JVM arguments, system properties and {@code forkEvery} as {@code
-     * [test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
+     * [java.test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
      * reuseForks = false} maps).
      */
     static JkBuild testJvm(GradleModel.Project p, JkBuild build) {
@@ -146,7 +146,7 @@ final class GradleModuleSettings {
 
     /**
      * The {@code test} task's class selection and classpath: its {@code include} patterns as {@code
-     * [test] include-classes}, its {@code exclude} patterns as {@code exclude-classes} (beside what
+     * [java.test] include-classes}, its {@code exclude} patterns as {@code exclude-classes} (beside what
      * the build already excludes), and a classpath holding the project's jar in place of its classes
      * ({@code java-test-fixtures}) as {@code on-jar}. A pattern jk's class syntax cannot spell is a
      * row; an include it cannot spell leaves every class runnable. Gradle hands the Platform
@@ -188,7 +188,7 @@ final class GradleModuleSettings {
 
     /**
      * The {@code main} and {@code test} source sets' Java {@code include}/{@code exclude} patterns as
-     * {@code [build] include-src}/{@code exclude-src} and {@code [test] include-src}/{@code
+     * {@code [java.build] include-src}/{@code exclude-src} and {@code [java.test] include-src}/{@code
      * exclude-src}: which sources compile, over a file's path under its root, as Gradle filters them.
      */
     static JkBuild sourceGlobs(GradleModel.Project p, JkBuild build) {
@@ -211,7 +211,7 @@ final class GradleModuleSettings {
         return build.withBuild(block);
     }
 
-    /** The {@code jar} task's excludes as {@code [jar] exclude}. */
+    /** The {@code jar} task's excludes as {@code [java.jar] exclude}. */
     static JkBuild jarExcludes(GradleModel.Project p, JkBuild build) {
         if (p.jarExcludes().isEmpty()) return build;
         return build.withBuild(build.build().withJarExclude(p.jarExcludes()));
@@ -245,7 +245,7 @@ final class GradleModuleSettings {
 
     /**
      * A row when the module declares JSpecify and marks a package {@code @NullMarked} but runs no
-     * null checker: {@code [nullness] include = []} checks exactly the marked code.
+     * null checker: {@code [java.nullness] include = []} checks exactly the marked code.
      */
     static void suggestNullness(GradleModel.Project p, Path dir, JkBuild build, ImportReport.Builder local) {
         if (build.build().nullness() != null) return;

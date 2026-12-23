@@ -467,7 +467,7 @@ func scoreJK(t *testing.T, src, logs string, p realProject, limit time.Duration,
 	if b, err := os.ReadFile(filepath.Join(dir, "jk-lock.toml")); err == nil {
 		_ = os.WriteFile(filepath.Join(logs, "jk-lock.toml"), b, 0o644)
 	}
-	if !st.OK && strings.Contains(r.stdout+r.stderr, "[lint]: no installed plugin reads this table") {
+	if !st.OK && strings.Contains(r.stdout+r.stderr, "[java.lint]: no installed plugin reads this table") {
 		// jk import wrote [java.lint] (the POM's Checkstyle, SpotBugs or PMD), which the pack does
 		// not build: recorded, then built without it, so the rest of the row says something.
 		n := dropTable(t, dir, "java.lint")
@@ -1579,7 +1579,7 @@ func TestScoreboardParsers(t *testing.T) {
 		lintFailed(`{"type":"step-finished","step":"a:java:compile","status":"failed"}`+"\n") {
 		t.Errorf("lintFailed: a failed lint step, and only that, is a lint failure")
 	}
-	if got := importNote("jk: ! Import > maven-enforcer-plugin not imported\njk: ! Import > lint plugins: became [lint]\njk: ! Import > x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
+	if got := importNote("jk: ! Import > maven-enforcer-plugin not imported\njk: ! Import > lint plugins: became [java.lint]\njk: ! Import > x: skipped; y\n"); got != "report: 3 items, 2 not mapped" {
 		t.Errorf("importNote: %q", got)
 	}
 	net := jobNetwork(`{"type":"note","text":"x"}` + "\n" +

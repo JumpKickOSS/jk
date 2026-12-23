@@ -23,7 +23,7 @@ class JkBuildParserJdkTest {
 
     private static JkBuild parse(String jdkLine) {
         return JkBuildParser.parse(
-                "group = \"com.example\"\nname = \"widget\"\nversion = \"1.0.0\"\n" + jdkLine + "\n");
+                "name = \"widget\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n" + jdkLine + "\n");
     }
 
     @Test
@@ -76,14 +76,16 @@ class JkBuildParserJdkTest {
     void a_jdk_that_is_not_a_table_is_refused_at_its_line(@TempDir Path dir) throws Exception {
         Path manifest = dir.resolve("jk.toml");
         Files.writeString(
-                manifest, "group = \"com.example\"\nname = \"widget\"\nversion = \"1.0.0\"\njdk = \"=corretto-21\"\n");
+                manifest,
+                "name = \"widget\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n"
+                        + "jdk = \"=corretto-21\"\n");
         assertThatThrownBy(() -> JkBuildParser.parse(manifest))
                 .isInstanceOfSatisfying(JkBuildParseException.class, e -> {
                     assertThat(e.getMessage())
                             .contains("jdk must be a table: jdk = { vendor = \"…\", version = \"…\" }");
                     var at = Objects.requireNonNull(e.location());
                     assertThat(at.file()).endsWith("jk.toml");
-                    assertThat(at.line()).isEqualTo(4);
+                    assertThat(at.line()).isEqualTo(6);
                 });
         assertThatThrownBy(() -> parse("jdk = 25"))
                 .isInstanceOf(JkBuildParseException.class)
@@ -106,7 +108,7 @@ class JkBuildParserJdkTest {
                     .as(v)
                     .isInstanceOf(JkBuildParseException.class)
                     .hasMessageContaining("spans Java majors")
-                    .hasMessageContaining("java = N");
+                    .hasMessageContaining("[java] version = N");
         }
         assertThatThrownBy(() -> parse("jdk = { version = \"lts\" }"))
                 .isInstanceOf(JkBuildParseException.class)
@@ -122,16 +124,16 @@ class JkBuildParserJdkTest {
 
     @Test
     void a_jdk_below_the_java_level_is_refused_and_above_is_allowed() {
-        assertThatThrownBy(() -> parse("java = 25\njdk = { version = \"21\" }"))
+        assertThatThrownBy(() -> parse("version = 25\njdk = { version = \"21\" }"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("below java = 25");
-        assertThat(parse("java = 21\njdk = { version = \"25\" }").project().javaRelease())
+                .hasMessageContaining("below [java] version = 25");
+        assertThat(parse("version = 21\njdk = { version = \"25\" }").project().javaRelease())
                 .isEqualTo(21);
     }
 
     @Test
-    void java_as_a_table_is_refused_and_points_at_jdk() {
-        assertThatThrownBy(() -> parse("java = { version = 25 }"))
+    void a_java_level_that_is_a_table_is_refused_and_points_at_jdk() {
+        assertThatThrownBy(() -> parse("version = { vendor = 25 }"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("plain integer")
                 .hasMessageContaining("jdk = {");
@@ -142,9 +144,9 @@ class JkBuildParserJdkTest {
         assertThat(JkBuildParser.parse(graal("\"graalvm-25\"")).graal()).isEqualTo("graalvm-25");
         assertThat(JkBuildParser.parse(graal("25")).graal()).isEqualTo("25");
         assertThat(JkBuildParser.parse(graal("\"native\"")).graal()).isEqualTo("native");
-        // [native] declared, graal key omitted → defaults to the "graalvm" spec.
-        assertThat(JkBuildParser.parse(PROJECT + "\n[native]\n").graal()).isEqualTo("graalvm");
-        // No [native] table at all → null.
+        // [java.native] declared, graal key omitted → defaults to the "graalvm" spec.
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.native]\n").graal()).isEqualTo("graalvm");
+        // No [java.native] table at all → null.
         assertThat(JkBuildParser.parse(PROJECT).graal()).isNull();
     }
 

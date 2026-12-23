@@ -47,7 +47,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The steps of one plan's node build: {@code node-install} (the frozen install, vouched for by a
- * stamp), the {@code [[node.steps]]}, {@code node-build} (the build command, its output directory
+ * stamp), the {@code [[java.node.steps]]}, {@code node-build} (the build command, its output directory
  * cached like a classes tree), {@code node-test} (the test script, the module's fast tier) and the
  * packaging. A dedicated node module plans them as its whole build; a JVM module with a node build
  * beside its sources plans them ahead of its own. Built once per plan; each step's predictor sits
@@ -342,7 +342,7 @@ final class NodeArm {
     }
 
     /**
-     * Check {@code [node] exports} against what the build writes and publish them with {@code out}:
+     * Check {@code [java.node] exports} against what the build writes and publish them with {@code out}:
      * every export names {@code out/}, a step's output, or a path under one of them.
      */
     private void publish(TaskContext ctx, @Nullable Path out) throws IOException {
@@ -354,7 +354,7 @@ final class NodeArm {
                 if (path.startsWith(nodeDir.resolve(output).normalize())) written = true;
             }
             if (!written) {
-                throw new IOException("[node] exports." + e.getKey() + " = \"" + e.getValue()
+                throw new IOException("[java.node] exports." + e.getKey() + " = \"" + e.getValue()
                         + "\" is not out/ or a step's output — export what the build writes");
             }
             published.put(e.getKey(), path);
@@ -363,8 +363,8 @@ final class NodeArm {
     }
 
     /**
-     * Hand a JVM module's own node output to its packaging: staged under {@code [node]
-     * classpath-root} for the jar, or left where it is for a {@code [war]} module, whose war reads it.
+     * Hand a JVM module's own node output to its packaging: staged under {@code [java.node]
+     * classpath-root} for the jar, or left where it is for a {@code [java.war]} module, whose war reads it.
      */
     private Task stageStep(String after) {
         return Task.builder(TaskNames.NODE_STAGE)
@@ -416,7 +416,7 @@ final class NodeArm {
                         ctx.label(
                                 start != null
                                         ? "server · start: " + start
-                                        : "not packaged · no module depends on it and [node] classpath-root is unset");
+                                        : "not packaged · no module depends on it and [java.node] classpath-root is unset");
                         // Nothing packaged is nothing done.
                         ctx.cached();
                         ctx.progress(1);
@@ -595,7 +595,7 @@ final class NodeArm {
                     }
                     if (!Files.isDirectory(out)) {
                         throw new IOException(NodeCommands.describe(command) + " wrote no " + node.out()
-                                + "/; set [node] out to the directory it writes");
+                                + "/; set [java.node] out to the directory it writes");
                     }
                     if (settled(ctx, TaskNames.NODE_BUILD, keyed, buildKey(ctx, command))) {
                         actionCache.store(keyed.taskId(), keyed.key(), keyed.inputs(), out);
@@ -724,7 +724,7 @@ final class NodeArm {
         if (command.kind() != NodeTable.Command.Kind.RUN) return;
         if (NodeProject.script(nodeDir, command.value()) == null) {
             throw new IOException(project.project().name() + ": package.json has no `" + command.value()
-                    + "` script; add it or set [node] build");
+                    + "` script; add it or set [java.node] build");
         }
     }
 

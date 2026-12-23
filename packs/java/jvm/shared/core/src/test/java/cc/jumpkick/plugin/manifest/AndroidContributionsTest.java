@@ -49,11 +49,13 @@ class AndroidContributionsTest {
     private static JkBuild android(String extraKeys) {
         return JkBuildParser.parse("""
                 name    = "demo"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 17
 
-                [android]
+                [java]
+                group   = "com.example"
+                version = 17
+
+                [java.android]
                 namespace    = "com.example.demo"
                 compile-sdk  = 34
                 min-sdk      = 24

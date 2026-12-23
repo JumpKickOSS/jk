@@ -24,7 +24,7 @@ public record PluginConfig(String id, Map<String, Object> values) {
     public String string(String key) {
         Object v = values.get(key);
         if (v instanceof String s) return s;
-        throw new IllegalStateException("[" + id + "]." + key + " missing — schema should have required it");
+        throw new IllegalStateException("[java." + id + "]." + key + " missing — schema should have required it");
     }
 
     /** An optional string, empty when the key is absent. */
@@ -49,7 +49,7 @@ public record PluginConfig(String id, Map<String, Object> values) {
     }
 
     /**
-     * A nested-table group ({@code [android.signing.<name>]} entries): entry name → its
+     * A nested-table group ({@code [java.android.signing.<name>]} entries): entry name → its
      * validated key/value map. Empty when the group is absent. Values inside follow the same
      * vocabulary as top-level config values.
      */

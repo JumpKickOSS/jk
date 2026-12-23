@@ -578,7 +578,7 @@ final class DownloadLeg {
         if (!allowUnverified) {
             throw new MavenRepo.MissingChecksumException("no checksum for " + coord + " from " + name + " ("
                     + relativePath + "): the repository publishes no .sha256, .sha1 or .md5; set"
-                    + " allow-unverified = true on [repositories." + name + "] to lock it anyway");
+                    + " allow-unverified = true on repository `" + name + "` to lock it anyway");
         }
         if (leg == MavenRepo.Leg.ARTIFACT) unverifiedAllowed.incrementAndGet();
     }

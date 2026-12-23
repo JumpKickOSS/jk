@@ -27,10 +27,12 @@ class GitUpdateWorkspaceTest {
     private static String library(Path repo, String name) throws Exception {
         Files.createDirectories(repo.resolve("src/main/java/acme"));
         Files.writeString(repo.resolve("jk.toml"), """
-                group   = "com.acme"
                 name    = "%s"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.acme"
+                version = 25
                 """.formatted(name));
         Files.writeString(
                 repo.resolve(
@@ -54,7 +56,7 @@ class GitUpdateWorkspaceTest {
                 name = "%s"
                 version = "0.1.0"
 
-                [dependencies]
+                [java.dependencies]
                 %s = { git = "%s", tag = "v1.0.0" }
                 """.formatted(name, dep, url));
     }
@@ -65,13 +67,15 @@ class GitUpdateWorkspaceTest {
         String gadgets = library(tmp.resolve("gadgets"), "gadgets");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         member(ws.resolve("a"), "a", "widgets", widgets);
         member(ws.resolve("b"), "b", "gadgets", gadgets);

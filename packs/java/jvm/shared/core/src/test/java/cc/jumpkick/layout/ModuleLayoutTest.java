@@ -102,13 +102,15 @@ class ModuleLayoutTest {
     @Test
     void a_workspace_roots_fingerprint_dirs_stop_at_its_own_roots_not_its_members(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
 
                 [workspace]
-                modules = ["core", "libs/*"]
+                members = ["core", "libs/*"]
                 """);
         Files.createDirectories(tmp.resolve("src"));
         Files.writeString(tmp.resolve("src/Root.java"), "class Root {}");
@@ -165,12 +167,14 @@ class ModuleLayoutTest {
         // : a workspace member that omits `layout` inherits the root's — isCompact must honor
         // that, or raw-scan call sites disagree with compile on an ambiguous tree.
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 layout = "simple"
                 [workspace]
-                modules = ["mod"]
+                members = ["mod"]
                 """);
         Path mod = Files.createDirectories(tmp.resolve("mod"));
         Files.writeString(mod.resolve("jk.toml"), """
@@ -187,6 +191,8 @@ class ModuleLayoutTest {
         // A member with its own explicit layout wins over the root.
         Files.writeString(mod.resolve("jk.toml"), """
                 name = "mod"
+
+                [java]
                 layout = "traditional"
                 """);
         assertThat(ModuleLayout.isCompact(mod)).isFalse();
@@ -194,11 +200,13 @@ class ModuleLayoutTest {
 
     private static void writeToml(Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
     }
 }

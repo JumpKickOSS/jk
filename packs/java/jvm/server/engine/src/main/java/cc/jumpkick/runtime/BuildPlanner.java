@@ -64,7 +64,7 @@ public final class BuildPlanner {
     /** The locked Node.js home with its package manager; published by {@code ensure-node}. */
     public static final BuildPlanKey<NodeHome> NODE_HOME = BuildPlanKey.scalar("node-home", NodeHome.class);
 
-    /** What {@code node-build} wrote or restored: its output directory and {@code [node] exports}. */
+    /** What {@code node-build} wrote or restored: its output directory and {@code [java.node] exports}. */
     public static final BuildPlanKey<NodeOutput> NODE_OUTPUT = BuildPlanKey.scalar("node-output", NodeOutput.class);
 
     /** The {@code node-install} key {@code node_modules} answers to; later node steps hash it. */
@@ -282,7 +282,7 @@ public final class BuildPlanner {
          *
          * <p>The build's authoritative parse runs inside a long-lived daemon, so reading
          * {@code System.getenv} directly meant {@code FOO=x jk build} had no effect on
-         * {@code ${FOO}} in {@code [repositories]} — while variant selection, handed this same
+         * {@code ${FOO}} in {@code [java.repositories]} — while variant selection, handed this same
          * client env, did see it. Same precedence the plugin-config {@code env:} indirection
          * already documents.
          */

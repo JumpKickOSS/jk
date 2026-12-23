@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,7 +60,7 @@ class PomModuleServicesImportTest {
         assertThat(messages).noneMatch(m -> m.contains("helidon-services-plugin"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("\n[java.build]\nmodule-services = true\n");
-        assertThat(ManifestTranslation.parse(rendered).build().moduleServices()).isTrue();
+        assertThat(JkBuildParser.parse(rendered).build().moduleServices()).isTrue();
     }
 
     @Test

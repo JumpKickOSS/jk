@@ -127,7 +127,7 @@ final class MemberActions {
         int release = m.release();
         int testRelease = javac.testRelease(release);
         JavacArgs args = javacArgs(javac);
-        // [javac] source-target: -source/-target against the build JDK, as Maven's <source>/<target>.
+        // [java.javac] source-target: -source/-target against the build JDK, as Maven's <source>/<target>.
         if (javac.sourceTarget()) {
             args = new JavacArgs(
                     JavacLevel.againstJdk(release, args.main()),
@@ -180,15 +180,15 @@ final class MemberActions {
 
     static final String MODULE_INFO = "module-info.java";
 
-    /** The input role of a {@code [multi-release]} entry's sources: {@code versions-<release>}. */
+    /** The input role of a {@code [java.multi-release]} entry's sources: {@code versions-<release>}. */
     static String versionsRole(int release) {
         return "versions-" + release;
     }
 
     /**
-     * The main root's sources as inputs ({@link JavaSources}: the declared {@code [build]
+     * The main root's sources as inputs ({@link JavaSources}: the declared {@code [java.build]
      * include-src} and {@code exclude-src} applied), less the main root's {@code module-info.java}
-     * when a {@code [multi-release]} entry compiles it (its root is the main one, and its includes,
+     * when a {@code [java.multi-release]} entry compiles it (its root is the main one, and its includes,
      * if any, take the descriptor). The descriptor is then that entry's, in {@code
      * META-INF/versions/}, as guava's POM excludes it from its default compile; the main compile
      * and the javadoc leave it out.
@@ -203,7 +203,7 @@ final class MemberActions {
                 descriptor == null ? List.of() : List.of(descriptor));
     }
 
-    /** The main root's {@code module-info.java}, member-relative, when a [multi-release] entry takes it ({@link #mainSourceInputs}); else null. */
+    /** The main root's {@code module-info.java}, member-relative, when a [java.multi-release] entry takes it ({@link #mainSourceInputs}); else null. */
     static @Nullable String versionedDescriptor(Members.Member m) {
         String root = mainRoot(Planner.Layout.of(m).mainSources());
         for (ReleaseSources e : m.build().build().multiRelease()) {
@@ -226,7 +226,7 @@ final class MemberActions {
     }
 
     /**
-     * The member's {@code [multi-release]} entries, as the main compile's spec carries them (each
+     * The member's {@code [java.multi-release]} entries, as the main compile's spec carries them (each
      * release, the {@code --release} it compiles at: its own raised to the module's, as jk's
      * PlannerVersions does), their sources added to {@code ins} under {@link #versionsRole}. The
      * compile writes each into {@code META-INF/versions/<release>/} of its classes, so the jar,
@@ -242,7 +242,7 @@ final class MemberActions {
                 if (r.isEmpty() || r.equals(".") || r.startsWith("/") || r.startsWith("../") || r.contains("/../")) {
                     throw new Rpc.Failure(
                             Rpc.REQUEST_FAILED,
-                            m.name() + ": [multi-release] " + e.release() + " names " + root
+                            m.name() + ": [java.multi-release] " + e.release() + " names " + root
                                     + ", which is not a directory inside the module");
                 }
                 for (String g : globs) ins.add(J.obj("role", versionsRole(e.release()), "glob", r + "/" + g));
@@ -479,7 +479,7 @@ final class MemberActions {
     }
 
     /**
-     * compile-test-fixtures: main classes and the test compile classpath; the main [javac] plugins
+     * compile-test-fixtures: main classes and the test compile classpath; the main [java.javac] plugins
      * (fixtures are production code for the suites that take them).
      */
     private Map<String, Object> compileFixtures(
@@ -635,7 +635,7 @@ final class MemberActions {
         for (String root : suiteRoots) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
-        // guava-tests' tests are all in [test] extra-src (its <testSourceDirectory>)
+        // guava-tests' tests are all in [java.test] extra-src (its <testSourceDirectory>)
         for (String root : s.build().build().testExtraSrc()) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
@@ -676,7 +676,7 @@ final class MemberActions {
     }
 
     /**
-     * {@code [build] extra-src} or {@code [test] extra-src} entries as source inputs: a glob for
+     * {@code [java.build] extra-src} or {@code [java.test] extra-src} entries as source inputs: a glob for
      * one under the member; for one outside it (jkd takes inputs under the member only), each Java
      * file by digest, its path returned for the spec, which the worker compiles with the rest.
      */

@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [jaxb]} table as the generator entry it expands to. */
+/** The {@code [java.jaxb]} table as the generator entry it expands to. */
 class JaxbPresetPlanTest {
 
     @Test

@@ -68,10 +68,12 @@ class GuardOutputLaneE2eTest {
         Path project = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "proj"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         Path src = Files.createDirectories(project.resolve("src/main/java/demo"));
         Files.writeString(

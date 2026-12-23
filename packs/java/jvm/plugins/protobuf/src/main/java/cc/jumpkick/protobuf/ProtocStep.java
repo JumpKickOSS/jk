@@ -18,12 +18,12 @@ import java.util.Optional;
 
 /**
  * The {@code protoc} step: fork the fetched protoc binary over every {@code .proto} under the
- * configured source dir ({@code [protobuf] src}, default {@code proto/}) that no {@code exclude}
+ * configured source dir ({@code [java.protobuf] src}, default {@code proto/}) that no {@code exclude}
  * glob names, generating Java into the {@code gen} output (contributed to the compiler's source
  * set). {@code lite = true} emits the lite-runtime variant (the Android/datastore posture — pairs
  * with protobuf-javalite).
  *
- * <p>Each {@code [protobuf.<id>]} entry is one protoc plugin: its fetched executable is named to
+ * <p>Each {@code [java.protobuf.<id>]} entry is one protoc plugin: its fetched executable is named to
  * protoc as {@code protoc-gen-<id>} and its {@code --<id>_out} lands in the same {@code gen}, the
  * entry's {@code options} comma-joined ahead of the dir the way protoc reads a plugin parameter.
  * The include path is the module's own proto root, then the proto root of every workspace sibling
@@ -40,7 +40,7 @@ final class ProtocStep {
     private ProtocStep() {}
 
     /**
-     * The module-relative proto roots {@code [protobuf] src} names — one string or a list, {@code
+     * The module-relative proto roots {@code [java.protobuf] src} names — one string or a list, {@code
      * proto} when absent — in declared order.
      */
     static List<String> roots(PluginConfig config) {
@@ -52,7 +52,7 @@ final class ProtocStep {
         return list.isEmpty() ? List.of("proto") : list;
     }
 
-    /** The module-relative roots of the test protos {@code [protobuf] test-src} names, none when absent. */
+    /** The module-relative roots of the test protos {@code [java.protobuf] test-src} names, none when absent. */
     static List<String> testRoots(PluginConfig config) {
         Object value = config.values().get("test-src");
         if (value instanceof String one) return one.isBlank() ? List.of() : List.of(one);
@@ -60,7 +60,7 @@ final class ProtocStep {
     }
 
     /**
-     * The {@code [protobuf] exclude} globs as matchers over a proto's path relative to its root.
+     * The {@code [java.protobuf] exclude} globs as matchers over a proto's path relative to its root.
      * {@code *legacy.proto} names files of the root itself, {@code **&#47;*legacy.proto} those of
      * every directory, the root included, as Maven's {@code <excludes>} read them.
      */
@@ -74,7 +74,7 @@ final class ProtocStep {
         return matchers;
     }
 
-    /** The extra holding the Protobuf schemas the module's {@code [schema-registry]} table pins. */
+    /** The extra holding the Protobuf schemas the module's {@code [java.schema-registry]} table pins. */
     static final String REGISTRY_SCHEMAS = "schema-registry";
 
     /** The main protos into {@code gen}, the compile's sources. */
@@ -87,7 +87,7 @@ final class ProtocStep {
             protoDirs.add(protoDir);
             protos.addAll(protoFiles(protoDir, excluded));
         }
-        // The subjects a [schema-registry] table pins, each at its import path, are one more root.
+        // The subjects a [java.schema-registry] table pins, each at its import path, are one more root.
         Optional<Path> registry = exec.extra(REGISTRY_SCHEMAS);
         if (registry.isPresent()) {
             protoDirs.add(registry.get());
@@ -120,7 +120,7 @@ final class ProtocStep {
      */
     static final String TEST_GEN = "generated-test-sources/protobuf";
 
-    /** protoc, and every [protobuf.<id>] plugin, over {@code protos} into {@code gen}, {@code protoDirs} first on the include path. */
+    /** protoc, and every [java.protobuf.<id>] plugin, over {@code protos} into {@code gen}, {@code protoDirs} first on the include path. */
     private static void protoc(TaskExec exec, List<Path> protoDirs, List<Path> protos, Path gen) throws Exception {
         if (protos.isEmpty()) {
             return; // empty/missing proto dirs are a no-op, not an error — gen stays empty

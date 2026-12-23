@@ -108,11 +108,10 @@ those, a member with a `jk.toml` takes the workspace root's pack. The core holds
 pack's top-level names, and names no language: `java` reaches it only as a pack id from a
 descriptor.
 
-A root's tables are inherited by its members as the flat ones were (or, for a workspace jk's
-engine reads as its own, by jk's own inheritance). From `rootTables` the Java pack writes the
-root's `[java]` `group`, `version` and `kotlin`/`groovy`/`scala` versions in front of a member that
-sets none, and folds the root's catalog, BOMs and managed pins into its solve; from the root's
-`jk.toml` it merges, by the Java jk's rules (`WorkspaceLoader`, `packs/java/.../RootInheritance`),
+A root's tables are inherited by its members. From `rootTables` the Java pack gives a
+member that sets none the root's `[java]` `group`, `version` and `kotlin`/`groovy`/`scala` versions,
+and folds the root's catalog, BOMs and managed pins into its solve; from the root's
+`jk.toml` it merges, by `WorkspaceLoader`'s rules (`packs/java/.../RootInheritance`),
 the root's profiles (`[profiles.<n>]` with `[profiles.<n>.java]`; same-named ones merge), its
 `[test.suites.<n>]` (a member adds settings, never claims), its `[publish]` with `[java.publish]`
 (for a member that writes none; `skip` excepted), its `[java.image]` registry facts and its `[env]
@@ -369,14 +368,17 @@ alone), and so does any root where a pack locked something. A newer jk regenerat
 older form at its next job (a lock that parses is written back as it is, with the form line); an older jk meeting a newer form updates itself first; on CI neither
 writes, and no job there writes any other part of the lock by itself (it warns, naming `jk lock`). The record, the check and the errors: `docs/design/project-form.md`.
 
-## The Java pack's edge
+## The Java pack's reader
 
-The pack host reuses the Java engine's model (`JkBuildParser`, `TomlScan` and everything above
-them), which reads a flat form of its own. The host reads this format at its edge:
-`ManifestTranslation` (`shared/core`, `cc.jumpkick.config`) turns a `jk.toml` into the model's text
-(`[java] version` → `java`, `java.<key>` → `<key>` so `[java.test]` merges into `[test]`,
-`[workspace.java]` → `[workspace]`, `[profiles.<n>.java]` → `[profiles.<n>]`, and `members` →
-`modules` for a workspace jk's engine reads as its own), and `Manifests` binds jk's
-`ManifestOverlay` around every request with that text for each manifest of the workspace. A key
-written in both halves of a split table is an error there. Positions in a message from jk's model
-refer to the read text, not the file.
+The pack's model reads a `jk.toml` as it is written: `JkBuildParser` and the `Manifest*` readers
+beside it (`packs/java/jvm/shared/core`, `cc.jumpkick.config`). `JavaTable` is the one place that
+knows where the pack's keys are: `[java]`, `[workspace.java]` and `[profiles.<name>.java]`, the keys
+of each, and the path a message names them by. A table with a neutral half (`[test]`, `[publish]`,
+`[format]`, `[profiles.<name>]`) is read half by half, each with its own keys: a key in the wrong
+half is refused naming the right one (``[test] unknown key `jvm-args`; write it under
+[java.test]``), so no key can be in both. A message names a key as the user wrote it, at the file's
+own line and column.
+
+The host reads each member on its own, as the project its `jk.toml` declares, with the root's tables
+folded in from the `rootTables` jkd sends and the root's file (`ProjectAlone`, `Members`,
+`RootInheritance`); which members a workspace has is jkd's answer, not the pack's.

@@ -26,9 +26,11 @@ class PluginSourceRootsTest {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
                 name    = "app"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 """ + tail);
         return JkBuildParser.parse(toml);
     }
@@ -41,10 +43,10 @@ class PluginSourceRootsTest {
         Path test = Files.createDirectories(dir.resolve("src/test/java"));
         Path testExtra = Files.createDirectories(dir.resolve("src/it/java"));
         JkBuild project = module(dir, """
-                [build]
+                [java.build]
                 extra-src = ["src/gen/java", "src/absent/java"]
 
-                [test]
+                [java.test]
                 extra-src = ["src/it/java"]
                 """);
 

@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlTable;
 
 /**
- * The {@code [application]} keys of the lib-dir distribution: {@code lib-dir} declares it ({@code
+ * The {@code [java.application]} keys of the lib-dir distribution: {@code lib-dir} declares it ({@code
  * true} for {@code libs/}, or the directory's name), and {@code lib-versions} and {@code
  * lib-exclude} shape it.
  */
@@ -29,7 +29,7 @@ final class ManifestLibDir {
         boolean declared = application.contains(LIB_DIR) ? !Boolean.FALSE.equals(boolOrNull(application)) : implied;
         if (!declared) {
             if (application.contains(LIB_VERSIONS) || application.contains(LIB_EXCLUDE)) {
-                throw new JkBuildParseException("[application] `lib-versions` and `lib-exclude` shape the lib-dir"
+                throw new JkBuildParseException("[java.application] `lib-versions` and `lib-exclude` shape the lib-dir"
                         + " layout; add `lib-dir = true` (or the directory's name)");
             }
             return null;
@@ -40,11 +40,12 @@ final class ManifestLibDir {
         boolean versions = true;
         if (application.contains(LIB_VERSIONS)) {
             if (!application.isBoolean(LIB_VERSIONS)) {
-                throw new JkBuildParseException("[application].lib-versions must be true or false");
+                throw new JkBuildParseException("[java.application].lib-versions must be true or false");
             }
             versions = Boolean.TRUE.equals(application.getBoolean(LIB_VERSIONS));
         }
-        List<String> exclude = JkBuildParser.optionalStringList(application, LIB_EXCLUDE, "application." + LIB_EXCLUDE);
+        List<String> exclude =
+                JkBuildParser.optionalStringList(application, LIB_EXCLUDE, "java.application." + LIB_EXCLUDE);
         for (String rule : exclude) checkRule(rule);
         return new LibDir(dir, versions, exclude);
     }
@@ -67,8 +68,9 @@ final class ManifestLibDir {
                 || dir.contains(":")
                 || List.of(dir.split("/")).stream().anyMatch(s -> s.isEmpty() || s.equals(".") || s.equals(".."));
         if (bad) {
-            throw new JkBuildParseException("[application].lib-dir must be a relative directory under target/, such as"
-                    + " \"libs\"; got " + (raw == null ? "a non-string" : "\"" + raw + "\""));
+            throw new JkBuildParseException(
+                    "[java.application].lib-dir must be a relative directory under target/, such as" + " \"libs\"; got "
+                            + (raw == null ? "a non-string" : "\"" + raw + "\""));
         }
         return dir;
     }
@@ -77,7 +79,7 @@ final class ManifestLibDir {
         String[] parts = rule.split(":", -1);
         boolean ok = parts.length <= 2 && List.of(parts).stream().noneMatch(String::isBlank);
         if (!ok) {
-            throw new JkBuildParseException("[application].lib-exclude entries are `artifact`, `group:artifact` or"
+            throw new JkBuildParseException("[java.application].lib-exclude entries are `artifact`, `group:artifact` or"
                     + " `group:*`; got \"" + rule + "\"");
         }
     }

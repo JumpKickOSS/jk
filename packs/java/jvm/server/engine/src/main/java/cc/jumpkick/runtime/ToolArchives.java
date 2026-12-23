@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.cache.ToolsGc;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
@@ -39,6 +38,9 @@ final class ToolArchives {
         return unpack(archive, include, JkDirs.tmp());
     }
 
+    /** The family of the store's tools unpacked archives live in: {@code <store>/tools/unpacked}. */
+    static final String UNPACKED = "unpacked";
+
     /**
      * The unpacked directory of {@code archive} under {@code scratch}, extracted on first use. A
      * non-empty {@code include} extracts only the entries its globs match, and names the directory by
@@ -46,7 +48,7 @@ final class ToolArchives {
      */
     static Path unpack(Path archive, List<String> include, Path scratch) throws IOException {
         Path dir = unpackInto(archive, include, scratch);
-        ToolUse.record(scratch, ToolsGc.UNPACKED, dir);
+        ToolUse.record(scratch, UNPACKED, dir);
         return dir;
     }
 
@@ -57,7 +59,7 @@ final class ToolArchives {
                     + Hashing.sha256Hex(String.join("\n", include).getBytes(StandardCharsets.UTF_8))
                             .substring(0, 12);
         }
-        Path dir = toolsRoot.resolve(ToolsGc.UNPACKED).resolve(sha);
+        Path dir = toolsRoot.resolve(UNPACKED).resolve(sha);
         if (Files.isRegularFile(dir.resolve(COMPLETE))) return dir;
         Path staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".unpack-");
         try {

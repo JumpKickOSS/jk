@@ -13,7 +13,7 @@ import cc.jumpkick.plugin.build.TestExtension;
 import java.util.List;
 
 /**
- * {@code [intellij]}: an IntelliJ Platform plugin module. The manifest puts the distribution's jars
+ * {@code [java.intellij]}: an IntelliJ Platform plugin module. The manifest puts the distribution's jars
  * on the classpaths; this code layer adds the step that configures the test JVM as the IDE's own
  * launcher would ({@link TestEnvironment}) and the packager that writes the installable zip
  * ({@link PluginZip}).

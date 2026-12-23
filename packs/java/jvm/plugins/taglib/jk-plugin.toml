@@ -1,4 +1,4 @@
-# The built-in taglib preset's declarative manifest. Owns [taglib]; the code layer turns the table
+# The built-in taglib preset's declarative manifest. Owns [java.taglib]; the code layer turns the table
 # into one generator entry — jk's own main over the module's resource directories, a typed
 # interface per Jelly tag library (a directory holding a `taglib` marker), into the generate stage,
 # contributed as sources — and runs it through the generator plugin's step. `jk explain` shows that

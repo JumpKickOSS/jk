@@ -18,7 +18,6 @@ import cc.jumpkick.model.Profile;
 import cc.jumpkick.orchestrator.SuiteChoice;
 import cc.jumpkick.orchestrator.TestClassMatch;
 import cc.jumpkick.repo.RepoGroup;
-import cc.jumpkick.runtime.SelfHostEngine;
 import cc.jumpkick.test.ForkSpec;
 import cc.jumpkick.test.JUnitClassFilter;
 import java.io.IOException;
@@ -437,7 +436,7 @@ final class Planner {
             return;
         }
         // What the tests run on: the JDK of their own line jkd bound (TestJdk), as jk's engine
-        // forks them on the JDK it ensured for [java] version, so a java = 17 suite sees JDK 17's
+        // forks them on the JDK it ensured for [java] version, so a [java] version = 17 suite sees JDK 17's
         // locales and zones, unless a jar on their class path is built for a newer line; else the
         // member's or the pack's, the first that meets their line (never an older JDK:
         // TestJdk.Runs says, as an error, when neither does).
@@ -764,8 +763,8 @@ final class Planner {
 
     /**
      * How jk's launcher forks {@code b}'s default suite: {@code TestLaunch.forkSpec} for the
-     * default selection (assertions, failure snapshots, the idle timeout, a home per JVM for a
-     * suite that runs engines, serial tags, excluded classes, the fast tier's walls).
+     * default selection (assertions, failure snapshots, the idle timeout,
+     * serial tags, excluded classes, the fast tier's walls).
      */
     static ForkSpec forkSpec(JkBuild b) {
         return forkSpec(b, TestSelection.DEFAULT, Set.of(DEFAULT_SUITE));
@@ -778,7 +777,6 @@ final class Planner {
                 build.testAssertions(),
                 build.testFailureSnapshot(),
                 build.testIdleTimeoutMs(),
-                SelfHostEngine.needsNestedEngineIsolation(b),
                 build.testSerialTags(),
                 selection.includeTags(),
                 selection.excludeTags(),
@@ -804,7 +802,7 @@ final class Planner {
 
     /**
      * The javac argv of a compile: {@code base} (debug info, lint), then one {@code -Xplugin:}
-     * element per {@code [javac.plugins]} entry, then {@code [javac] args} verbatim, as jk's engine
+     * element per {@code [java.javac.plugins]} entry, then {@code [java.javac] args} verbatim, as jk's engine
      * writes it ({@code PlannerCompile.javacOptions}).
      */
     static List<String> javacOptions(List<String> base, JavacConfig javac) {

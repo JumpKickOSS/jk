@@ -41,7 +41,7 @@ class StarterPacksTest {
         Path root = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"consumer\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                "name = \"consumer\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n" + "jdk = { version = \"25\" }\n");
         Files.copy(resources.resolve(GuardsPresence.RULES_FILE), root.resolve(GuardsPresence.RULES_FILE));
         copyTree(resources.resolve("guard-fixtures"), root.resolve("guard-fixtures"));
 

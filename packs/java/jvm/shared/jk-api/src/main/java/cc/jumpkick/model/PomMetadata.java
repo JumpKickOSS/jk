@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * and dependencies — the human name, the home page, the licenses, the people, the source
  * repository. Maven Central refuses a release missing any of them; a private repository reads
  * them if it cares. The same table names where a release goes: {@code repository} (a
- * {@code [repositories.<name>]} entry, or {@code central}) and the {@code keyFile} that signs it,
+ * {@code [java.repositories.<name>]} entry, or {@code central}) and the {@code keyFile} that signs it,
  * never a secret. {@code sign}, {@code sbom} and {@code provenance} are on unless the table turns
  * them off; {@code hold} stops a Central upload at {@code VALIDATED} for a human to release. A
  * workspace root's table applies to every member that declares none. {@code skip} keeps the module out of {@code jk publish} and {@code jk install}

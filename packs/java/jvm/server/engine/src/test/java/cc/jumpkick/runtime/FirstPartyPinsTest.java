@@ -55,7 +55,7 @@ class FirstPartyPinsTest {
         assertThat(springBoot.version()).isEqualTo(JkVersion.VERSION);
         if (Versions.isPreRelease(JkVersion.VERSION))
             assertThat(springBoot.isVersionOnly()).isTrue();
-        // Declared by a [plugins] table: the declaration pins it, not jk.
+        // Declared by a [java.plugins] table: the declaration pins it, not jk.
         assertThat(row(after, MICRONAUT)).isEqualTo(new Lockfile.PluginEntry(MICRONAUT, "0.0.1", DIGEST));
         assertThat(row(after, VENDORED)).isEqualTo(new Lockfile.PluginEntry(VENDORED, "2.0.0", DIGEST));
         assertThat(row(after, "cc.jumpkick:jk-guards-junit").isWorkspace()).isTrue();

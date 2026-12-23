@@ -299,7 +299,7 @@ public final class PluginTableRegistry {
     }
 
     /**
-     * The manifests a build of {@code moduleDir} sees: built-ins plus every {@code [plugins]}
+     * The manifests a build of {@code moduleDir} sees: built-ins plus every {@code [java.plugins]}
      * declaration whose manifest is locked + materialized ({@link PluginDescriptorStore}). An
      * unresolved declaration is silently absent — its table validates on the next parse after the
      * engine materializes (sync/lock/build pre-flight). An explicit declaration may <em>replace</em>
@@ -322,11 +322,11 @@ public final class PluginTableRegistry {
             if (m == null) continue;
             if (!declaredIds.add(m.id())) {
                 throw new JkBuildParseException("plugin " + decl.coordinateWithVersion() + " declares id `" + m.id()
-                        + "`, which is already provided by another [plugins] entry");
+                        + "`, which is already provided by another [java.plugins] entry");
             }
             if (!declaredTables.add(m.table())) {
-                throw new JkBuildParseException("plugin " + decl.coordinateWithVersion() + " claims table [" + m.table()
-                        + "], which is already owned by another [plugins] entry");
+                throw new JkBuildParseException("plugin " + decl.coordinateWithVersion() + " claims table [" + m.path()
+                        + "], which is already owned by another [java.plugins] entry");
             }
             out.removeIf(existing -> {
                 boolean hit = existing.id().equals(m.id()) || existing.table().equals(m.table());
@@ -346,7 +346,7 @@ public final class PluginTableRegistry {
     /** The manifest owning jk.toml table {@code table}, when a plugin declares it. */
     /**
      * The packaging of the module's active packager, its config-conditional variant resolved
-     * ({@code [[packaging.variant]]}: an {@code [android]} library packages an AAR, an app an APK),
+     * ({@code [[packaging.variant]]}: an {@code [java.android]} library packages an AAR, an app an APK),
      * or empty when no plugin it configures packages it. Manifest data only, no fork.
      */
     public static Optional<PluginDescriptor.Packaging> packaging(JkBuild project, Path moduleDir) {
@@ -380,10 +380,10 @@ public final class PluginTableRegistry {
             // spelling this module used — a nested table is the group (handled below), a string
             // is the reference read here.
             if (manifest.subTables().containsKey(key.name()) && readTable(table, key.name()) != null) continue;
-            Object value = read(manifest.table(), key, table);
+            Object value = read(manifest.path(), key, table);
             if (value == null) value = key.normalizedDefault();
             if (value == null || (key.required() && isEmptyList(value))) {
-                if (key.required()) throw new JkBuildParseException(requiredMessage(manifest.table(), key), at);
+                if (key.required()) throw new JkBuildParseException(requiredMessage(manifest.path(), key), at);
                 continue; // tri-state: absent stays absent
             }
             values.put(key.name(), value);
@@ -396,7 +396,7 @@ public final class PluginTableRegistry {
             if (groupTable == null) continue;
             Map<String, PluginDescriptor.SchemaKey> subSchema =
                     manifest.subSchemas().getOrDefault(group.schema(), Map.of());
-            String whereBase = manifest.table() + "." + group.table();
+            String whereBase = manifest.path() + "." + group.table();
             Map<String, Map<String, Object>> entries = new LinkedHashMap<>();
             for (String entry : groupTable.keySet()) {
                 TomlTable entryTable = readTable(groupTable, entry);
@@ -429,13 +429,13 @@ public final class PluginTableRegistry {
                     throw JkBuildParseException.at(
                             table,
                             key,
-                            "[" + manifest.table() + "." + key + "] is a [" + manifest.table()
+                            "[" + manifest.path() + "." + key + "] is a [" + manifest.path()
                                     + "] key, not an entry name");
                 }
                 entries.put(
                         key,
                         validateSub(
-                                manifest.table() + "." + key,
+                                manifest.path() + "." + key,
                                 entrySchema,
                                 entryTable,
                                 JkBuildParseException.positionOf(table, key)));
@@ -446,7 +446,7 @@ public final class PluginTableRegistry {
     }
 
     /**
-     * Schema-validate a variant overlay ({@code [variants.<dim>.<value>.<plugin-table>]}) — the
+     * Schema-validate a variant overlay ({@code [java.variants.<dim>.<value>.<plugin-table>]}) — the
      * partial-table cousin of {@link #validate}: keys coerce against the plugin's top-level
      * schema, but nothing is required and no defaults apply (an overlay only carries what it
      * sets). Nested groups (signing definitions) don't belong in overlays — reference them by
@@ -460,7 +460,7 @@ public final class PluginTableRegistry {
                 throw JkBuildParseException.at(
                         table,
                         raw,
-                        "[" + where + "." + raw + "]: define [" + manifest.table() + "." + raw + ".<name>] and write "
+                        "[" + where + "." + raw + "]: define [" + manifest.path() + "." + raw + ".<name>] and write "
                                 + raw + " = \"<name>\" here");
             }
             PluginDescriptor.SchemaKey key = manifest.schema().get(raw);
@@ -468,7 +468,7 @@ public final class PluginTableRegistry {
                 throw JkBuildParseException.at(
                         table,
                         raw,
-                        "[" + where + "]." + raw + " is not a [" + manifest.table() + "] key"
+                        "[" + where + "]." + raw + " is not a [" + manifest.path() + "] key"
                                 + closestKey(raw, manifest.schema().keySet()));
             }
             Object value = read(where, key, table);
@@ -489,7 +489,7 @@ public final class PluginTableRegistry {
             throw JkBuildParseException.at(
                     table,
                     raw,
-                    "[" + manifest.table() + "]." + raw + " is not a [" + manifest.table() + "] key"
+                    "[" + manifest.path() + "]." + raw + " is not a [" + manifest.path() + "] key"
                             + closestKey(raw, manifest.schema().keySet()));
         }
     }
@@ -811,7 +811,7 @@ public final class PluginTableRegistry {
     }
 
     /**
-     * Manifests from {@code -Djk.<id>.plugin.jar} (the same props {@code [build] test-plugin-jars}
+     * Manifests from {@code -Djk.<id>.plugin.jar} (the same props {@code [java.build] test-plugin-jars}
      * hands the test JVM). Missing properties are skipped so a module can name only the workers
      * its tests fork.
      */

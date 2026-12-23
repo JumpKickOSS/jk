@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [build].logic} had two implementations — one in the engine that decides what runs, one in
+ * {@code [java.build].logic} had two implementations — one in the engine that decides what runs, one in
  * the CLI that decides what {@code jk tasks} lists — and nothing kept them the same. These cases
  * pin the single owner's whole vocabulary: the key names, the off spellings, the default directory
  * and the containment rule.
@@ -41,7 +41,7 @@ class BuildLogicTomlTest {
     @Test
     void declared_directory() throws IOException {
         manifest("""
-                [build]
+                [java.build]
                 logic = "buildsrc"
                 """);
         Files.createDirectory(dir.resolve("buildsrc"));
@@ -57,7 +57,7 @@ class BuildLogicTomlTest {
     void every_off_spelling_disables_even_when_the_directory_exists() throws IOException {
         Files.createDirectories(dir.resolve(BuildLogicToml.DEFAULT_DIR));
         for (String off : new String[] {"false", "no", "0", "off", "none", "disable", "OFF", " None "}) {
-            manifest("[build]\nlogic = \"" + off.strip() + "\"\n");
+            manifest("[java.build]\nlogic = \"" + off.strip() + "\"\n");
             assertThat(BuildLogicToml.resolve(dir))
                     .as("logic = %s disables build logic", off)
                     .isEmpty();
@@ -67,7 +67,7 @@ class BuildLogicTomlTest {
     @Test
     void a_directory_outside_the_project_root_is_refused() throws IOException {
         manifest("""
-                [build]
+                [java.build]
                 logic = "../elsewhere"
                 """);
         assertThatThrownBy(() -> BuildLogicToml.resolve(dir))
@@ -76,16 +76,16 @@ class BuildLogicTomlTest {
     }
 
     /**
-     * A flat one-line inline table reads as {@code [build] logic} does; a nested one is exotic and
+     * A flat one-line inline table reads as {@code [java.build] logic} does; a nested one is exotic and
      * reads as absent, so the default applies. Both sides share the one reader, so they agree.
      */
     @Test
     void an_inline_build_table_reads_its_logic_and_a_nested_one_defaults() throws IOException {
-        manifest("build = { logic = \"buildsrc\" }\n");
+        manifest("[java]\nbuild = { logic = \"buildsrc\" }\n");
         Files.createDirectory(dir.resolve("buildsrc"));
         Files.createDirectories(dir.resolve(BuildLogicToml.DEFAULT_DIR));
         assertThat(BuildLogicToml.resolve(dir).orElseThrow().dir()).isEqualTo(dir.resolve("buildsrc"));
-        manifest("build = { logic = \"buildsrc\", x = { y = 1 } }\n");
+        manifest("[java]\nbuild = { logic = \"buildsrc\", x = { y = 1 } }\n");
         assertThat(BuildLogicToml.resolve(dir).orElseThrow().dir()).isEqualTo(dir.resolve(BuildLogicToml.DEFAULT_DIR));
     }
 

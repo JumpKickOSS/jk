@@ -56,8 +56,8 @@ final class CaseLaunches {
         if (launches.isEmpty()) return;
         List<Object> common = new ArrayList<>();
         common.add(J.obj("role", "test-classes", "action", a.compileTest, "output", "test-classes"));
-        // [test] on-jar: the tests read the module's jar, as the build's own test classpath holds it
-        // (Gradle's java-test-fixtures): what the jar leaves out ([jar] exclude) is not there.
+        // [java.test] on-jar: the tests read the module's jar, as the build's own test classpath holds it
+        // (Gradle's java-test-fixtures): what the jar leaves out ([java.jar] exclude) is not there.
         if (a.b.build().testScan().onJar() && a.want.jar())
             common.add(J.obj("role", "classpath", "action", a.prefix + "java:jar", "output", "jar"));
         else common.add(J.obj("role", "classpath", "action", a.classes, "output", "classes"));
@@ -133,7 +133,7 @@ final class CaseLaunches {
         // home per JVM for a suite that runs engines), and over how many JVMs.
         ForkSpec fork = launch.fork();
         List<String> jvmArgs = new ArrayList<>(fork.leading());
-        // [test] jvm-args and system properties, the profile's jvm-args, the suite's own flags.
+        // [java.test] jvm-args and system properties, the profile's jvm-args, the suite's own flags.
         List<String> moduleJvm = new ArrayList<>(testJvmArgs(b));
         // Tests written for a JDK that let them reflect into its packages, on one that does not.
         Path testHome = Path.of(a.testJdk.home());
@@ -156,7 +156,7 @@ final class CaseLaunches {
                 a.seams.testWidth(),
                 firstHeap);
         // A plugin's test application held for the JVM's life (Quarkus's): one JVM, as Surefire's
-        // one fork runs it, unless the member's own [test] classes-per-jvm says otherwise.
+        // one fork runs it, unless the member's own [java.test] classes-per-jvm says otherwise.
         if (a.oneTestJvm && b.build().testJvm().classesPerJvm() <= 0) jvms = TestJvms.one(jvmArgs, firstHeap);
         // [test] workers pins the suite's JVMs (1: one JVM, as Surefire's one fork, never split), and
         // how many of a suite run a fresh JVM per class run at once.
@@ -353,11 +353,9 @@ final class CaseLaunches {
                 a.b.build().testIdleTimeoutMs() > 0 ? a.b.build().testIdleTimeoutMs() : null,
                 "heapBytes",
                 jvms.plan().heapBytes() > 0 ? jvms.plan().heapBytes() : null,
-                "workerHomes",
-                jvms.fork().workerHomes(),
                 "wallsFile",
                 jvms.wallsFile().toString(),
-                // [test] rerun-apart = false: a split suite's failed classes are not run again apart.
+                // [java.test] rerun-apart = false: a split suite's failed classes are not run again apart.
                 "rerunApart",
                 a.b.build().testJvm().rerunApart() ? null : false,
                 "envPolicy",
@@ -367,7 +365,7 @@ final class CaseLaunches {
                         "scope",
                         new ArrayList<Object>(policy.scope()),
                         "declared",
-                        new ArrayList<Object>(policy.declared())),
+                        new ArrayList<Object>(new TreeSet<>(policy.declared()))),
                 "env",
                 jvms.fixedEnv(),
                 "callerEnv",
@@ -416,8 +414,8 @@ final class CaseLaunches {
 
     /**
      * {@code [test] locale} and {@code timezone} as {@code -Duser.*} flags (en-US and UTC unless the
-     * module says otherwise, none under {@code inherit}), then {@code [test] jvm-args}, then {@code
-     * [test] system-properties} as {@code -D} flags: jk's {@link TestJvm#flags}, so a suite walks the
+     * module says otherwise, none under {@code inherit}), then {@code [java.test] jvm-args}, then {@code
+     * [java.test] system-properties} as {@code -D} flags: jk's {@link TestJvm#flags}, so a suite walks the
      * same default locale and zone on every host, as under jk's engine.
      */
     static List<String> testJvmArgs(JkBuild b) {
@@ -429,7 +427,7 @@ final class CaseLaunches {
 
     /**
      * The Java test source files of {@code m}: under each language's test root and each {@code
-     * [test] extra-src} entry, a directory counted once. What a suite that recorded no split is
+     * [java.test] extra-src} entry, a directory counted once. What a suite that recorded no split is
      * split by ({@link TestJvms#COLD_CLASSES_PER_JVM}): guava-tests' 600 test classes are all in its
      * extra-src {@code test}, and a count of {@code src/test/java} alone ran them in one JVM.
      */

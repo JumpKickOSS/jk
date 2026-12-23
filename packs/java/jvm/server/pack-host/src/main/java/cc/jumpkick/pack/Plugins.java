@@ -55,7 +55,7 @@ import org.jspecify.annotations.Nullable;
  *       assemble.sh} ({@link PluginBundles}: {@code plugins/<id>/} holds the jar and its runtime
  *       closure). Their {@code jk-plugin.toml} manifests are installed into jk's {@link
  *       PluginTableRegistry} before any manifest is read, so {@code [java.protobuf]} parses and
- *       validates as {@code [protobuf]} does under jk.
+ *       validates as {@code [java.protobuf]} does under jk.
  *   <li>Planning asks the plugin what it declares (jk's {@code describe} op, a fork of the plugin
  *       worker answered once per plugin, config and project facts, then memoized here and on disk)
  *       and turns each source-generating step into one action, {@code java:plugin-step}: its
@@ -103,7 +103,7 @@ final class Plugins {
             // Its boot-jar packager (and -parameters, its BOM); its AOT step for jk native ({@link
             // #nativeStep}), never for the jar, and that is said.
             "spring-boot",
-            // Its BOM and -parameters (javac and Kotlin); the AOT step (aot, on with [native]) is
+            // Its BOM and -parameters (javac and Kotlin); the AOT step (aot, on with [java.native]) is
             // not run, and says so.
             "micronaut",
             // Checkstyle, PMD, SpotBugs and detekt: checks after the compile ({@link #check}).
@@ -406,7 +406,7 @@ final class Plugins {
                 if (!code.declared() && step.name().equals(nativeImageStep(a))) {
                     if (!b.nativeImage()
                             || describe(a, b.withNative(null), code).step(step.name()) != null)
-                        nativeOnly.add("[" + a.manifest().table() + "] step " + step.name()
+                        nativeOnly.add("[" + a.manifest().path() + "] step " + step.name()
                                 + ", which runs for jk native only");
                     continue;
                 }
@@ -414,14 +414,14 @@ final class Plugins {
                         code.declared() ? ThirdPartyPlugins.unsupported(step, decls) : unsupported(step, decls);
                 if (unsupported != null) {
                     (code.declared() ? errors : problems)
-                            .add("[" + a.manifest().table() + "] step " + step.name() + " " + unsupported);
+                            .add("[" + a.manifest().path() + "] step " + step.name() + " " + unsupported);
                     continue;
                 }
                 if (!tests && testsOnly(step)) continue;
                 boolean transform = ClassesTransform.runs(step);
                 if (transform && !jar) continue;
                 if (transform && classesAction != null) {
-                    errors.add("[" + a.manifest().table() + "] step " + step.name()
+                    errors.add("[" + a.manifest().path() + "] step " + step.name()
                             + " replaces the compiled classes, and so does " + classesAction
                             + "; only one step may");
                     continue;
@@ -457,7 +457,7 @@ final class Plugins {
                     Path lf = lockFile.computeIfAbsent("lock", k -> materializedLock(r));
                     extras = stepTools(tools, m, b, id, step, lf, repos, keyed);
                 } catch (IOException | RuntimeException e) {
-                    errors.add("[" + a.manifest().table() + "] step " + step.name() + ": " + e.getMessage());
+                    errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
                 }
                 String forkHome = HOST_JDK_FORKS.contains(id) ? hostJavaHome(javaHome) : javaHome;

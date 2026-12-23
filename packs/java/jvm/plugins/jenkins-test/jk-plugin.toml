@@ -1,4 +1,4 @@
-# The Jenkins test-plugins step's declarative manifest. Owns [jenkins-test]; the code layer adds one
+# The Jenkins test-plugins step's declarative manifest. Owns [java.jenkins-test]; the code layer adds one
 # step that finds the Jenkins plugins in the module's test runtime closure, fetches each one's .hpi
 # and writes test-dependencies/<artifactId>.jpi plus an index onto the test classpath, which is
 # where JenkinsRule's plugin manager installs plugins from. `jk explain` shows it as

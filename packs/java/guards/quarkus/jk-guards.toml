@@ -20,14 +20,14 @@ fixture    = "guard-fixtures/jakarta-not-javax"
 kind       = "forbid"
 signatures = ["io.quarkus.test.**"]
 instead    = "keep test support under src/test; production code never mocks itself"
-why        = "io.quarkus.test.* rides quarkus-junit5, which belongs in [test-dependencies] alone"
+why        = "io.quarkus.test.* rides quarkus-junit5, which belongs in [java.test-dependencies] alone"
 fixture    = "guard-fixtures/quarkus-test-types-stay-in-test"
 
 [guards.quarkus-junit5-in-test]
 kind       = "depend"
 coordinate = "io.quarkus:quarkus-junit5"
 only-in    = ["test-dependencies"]
-why        = "quarkus-junit5 in [dependencies] pulls the Maven embedder into MAIN"
+why        = "quarkus-junit5 in [java.dependencies] pulls the Maven embedder into MAIN"
 
 [guards.no-legacy-date]
 kind       = "forbid"
@@ -46,8 +46,8 @@ why     = "a second SLF4J binding fights the runtime's JBoss LogManager for the 
 kind    = "depend"
 ban     = ["org.junit.jupiter:*", "org.junit.platform:*", "org.assertj:*", "org.mockito:*", "io.rest-assured:*"]
 scopes  = ["dependencies"]
-instead = "[test-dependencies]"
-why     = "a test library in [dependencies] rides into the production jar and the native image"
+instead = "[java.test-dependencies]"
+why     = "a test library in [java.dependencies] rides into the production jar and the native image"
 
 [guards.file-size]
 kind     = "metric"

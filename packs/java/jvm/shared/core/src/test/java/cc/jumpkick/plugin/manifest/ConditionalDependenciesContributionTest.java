@@ -61,15 +61,17 @@ class ConditionalDependenciesContributionTest {
                 .hasMessage("hello.toml.plugin.table is required");
     }
 
-    /** The built-in [quarkus] plugin names Quarkus's extension descriptor; a module without its table names none. */
+    /** The built-in [java.quarkus] plugin names Quarkus's extension descriptor; a module without its table names none. */
     @Test
     void only_an_active_plugin_contributes(@TempDir Path dir) {
         var quarkus = JkBuildParser.parse("""
-                group = "g"
                 name = "n"
                 version = "1"
 
-                [quarkus]
+                [java]
+                group = "g"
+
+                [java.quarkus]
                 version = "3.40.1"
                 """);
         assertThat(PluginContributions.conditionalDependencies(quarkus, dir))
@@ -77,9 +79,11 @@ class ConditionalDependenciesContributionTest {
                         "META-INF/quarkus-extension.properties", "conditional-dependencies", "dependency-condition"));
 
         var plain = JkBuildParser.parse("""
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         assertThat(PluginContributions.conditionalDependencies(plain, dir)).isEmpty();
     }

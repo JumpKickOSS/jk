@@ -169,16 +169,18 @@ class PackagerDependencyVersionTest {
     private JkBuild project(Path tmp, String selector) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [repositories.boot]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.repositories.boot]
                 url = "%s"
                 groups = ["org.springframework.boot"]
                 allow-insecure = true
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "%s"
                 """.formatted(http.base(), selector));
         return JkBuildParser.parse(tmp.resolve("jk.toml"));

@@ -231,7 +231,7 @@ public final class PluginContributions {
      * without this a framework application fails one class at a time and the user reassembles a
      * list their framework's own build plugin already knows.
      *
-     * <p>The caller places these before {@code [native] args} so a user can override.
+     * <p>The caller places these before {@code [java.native] args} so a user can override.
      */
     public static List<String> nativeArgs(JkBuild build, Path moduleDir) {
         List<String> out = new ArrayList<>();
@@ -272,7 +272,7 @@ public final class PluginContributions {
      * coordinates interpolated, each a transitive tool closure. A {@code ${config.<key>}} the
      * plugin's platform reads is the version the lock pinned ({@link #toolConfig}). An entry whose
      * {@code group:artifact} the module declares itself is left to the module's declaration: in
-     * {@code [processor-dependencies]} for both compiles, in {@code [test-processor-dependencies]}
+     * {@code [java.processor-dependencies]} for both compiles, in {@code [java.test-processor-dependencies]}
      * for compile-test.
      */
     public static List<ProcessorDep> processorDependencies(
@@ -674,7 +674,7 @@ public final class PluginContributions {
         for (String root : roots) {
             String[] parts = root.split(":");
             if (parts.length < 3 || parts.length > 4) {
-                throw new JkBuildParseException("[" + pluginId + "] " + kind + " coordinate must be"
+                throw new JkBuildParseException("[java." + pluginId + "] " + kind + " coordinate must be"
                         + " \"group:artifact:version[:classifier]\" — got: " + root);
             }
         }
@@ -686,7 +686,7 @@ public final class PluginContributions {
             String resolved = Interpolation.resolve(w, config, project, null, entry);
             String[] wp = resolved.split(":");
             if (wp.length < 3 || wp.length > 4) {
-                throw new JkBuildParseException("[" + pluginId + "] " + kind + " with entry must be"
+                throw new JkBuildParseException("[java." + pluginId + "] " + kind + " with entry must be"
                         + " \"group:artifact:version[:classifier]\" — got: " + resolved);
             }
             with.add(resolved);
@@ -784,7 +784,7 @@ public final class PluginContributions {
      * <p>For a single module: the active plugin that declares one wins; two conflicting
      * declarations are a config error. Default {@code standard-jvm}.
      *
-     * <p>For a <strong>workspace root</strong> (often no {@code [android]} on the aggregator
+     * <p>For a <strong>workspace root</strong> (often no {@code [java.android]} on the aggregator
      * itself): if <em>any</em> member module selects {@code android}, the unified workspace graph
      * uses {@code android}. Otherwise AndroidX multiplatform roots resolve to {@code -jvmstubs}
      * and PubGrub cannot align suites that expect the android line (Now in Android).
@@ -844,7 +844,7 @@ public final class PluginContributions {
             String env = plugin.manifest().contributions().jvmEnvironment();
             if (env == null) continue;
             if (selected != null && !selected.equals(env)) {
-                throw new IllegalStateException("[" + selectedBy + "] and ["
+                throw new IllegalStateException("[java." + selectedBy + "] and [java."
                         + plugin.manifest().id() + "] declare conflicting resolution jvm-environments (" + selected
                         + " vs " + env + ")");
             }
@@ -1015,7 +1015,7 @@ public final class PluginContributions {
             return switch (when) {
                 case PluginDescriptor.Condition.ClasspathHas c -> {
                     if (classpathModules == null) {
-                        throw new JkBuildParseException("[" + pluginId + "] contribution uses classpath-has on a"
+                        throw new JkBuildParseException("[java." + pluginId + "] contribution uses classpath-has on a"
                                 + " path evaluated before resolution");
                     }
                     yield classpathModules.contains(c.module());
@@ -1038,7 +1038,7 @@ public final class PluginContributions {
     private static PlatformDep splitCoordinate(String coordinate, String pluginId) {
         String[] parts = coordinate.split(":");
         if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank() || parts[2].isBlank()) {
-            throw new JkBuildParseException("[" + pluginId + "] contribution coordinate must be"
+            throw new JkBuildParseException("[java." + pluginId + "] contribution coordinate must be"
                     + " \"group:artifact:version\" — got: " + coordinate);
         }
         return new PlatformDep(parts[0] + ":" + parts[1], parts[2]);

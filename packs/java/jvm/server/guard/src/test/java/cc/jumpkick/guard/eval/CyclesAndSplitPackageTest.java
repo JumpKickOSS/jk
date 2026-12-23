@@ -112,14 +112,16 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n\n[workspace]\nmodules = [\"a\", \"b\", \"c\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\njdk = { version = \"25\" }\n\n"
+                        + "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\n");
         for (String[] m : new String[][] {{"a", "b"}, {"b", "a"}, {"c", "a"}}) {
             Files.createDirectories(root.resolve(m[0]));
             Files.writeString(
                     root.resolve(m[0]).resolve("jk.toml"),
-                    "group = \"t\"\nname = \"" + m[0]
-                            + "\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n\n[dependencies]\n" + m[1]
-                            + " = { group = \"t\", name = \"" + m[1] + "\", version = \"0.0.1\" }\n");
+                    "name = \"" + m[0] + "\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n"
+                            + "jdk = { version = \"25\" }\n\n"
+                            + "[java.dependencies]\n" + m[1] + " = { group = \"t\", name = \"" + m[1]
+                            + "\", version = \"0.0.1\" }\n");
         }
         List<Path> modules = List.of(root.resolve("a"), root.resolve("b"), root.resolve("c"));
         Rule over = rule(root, "cycles", "over = \"modules\"\n");
@@ -170,13 +172,15 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\n\n[workspace]\nmodules = [\"a\", \"b\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n\n[workspace]\n"
+                        + "members = [\"a\", \"b\"]\n");
         // each module compiles its own hilt_aggregated_deps class, generated into KSP's and javac's trees
         String[][] gen = {{"a", "ksp/java"}, {"b", "generated-sources/annotations"}};
         for (String[] m : gen) {
             Path module = Files.createDirectories(root.resolve(m[0]));
             Files.writeString(
-                    module.resolve("jk.toml"), "group = \"t\"\nname = \"" + m[0] + "\"\nversion = \"0.0.1\"\n");
+                    module.resolve("jk.toml"),
+                    "name = \"" + m[0] + "\"\nversion = \"0.0.1\"\n\n[java]\n" + "group = \"t\"\n");
             Path target = BuildLayout.moduleTargetDir(module);
             Files.createDirectories(target.resolve(m[1]).resolve("hilt_aggregated_deps"));
             Files.createDirectories(module.resolve("src/main/java/p/" + m[0]));
@@ -213,10 +217,13 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\n\n[workspace]\nmodules = [\"a\", \"b\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n\n[workspace]\n"
+                        + "members = [\"a\", \"b\"]\n");
         for (String m : List.of("a", "b")) {
             Path module = Files.createDirectories(root.resolve(m));
-            Files.writeString(module.resolve("jk.toml"), "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\n");
+            Files.writeString(
+                    module.resolve("jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n" + "[java]\ngroup = \"t\"\n");
             Files.writeString(
                     Files.createDirectories(module.resolve("src/main/java/p/shared"))
                             .resolve(m.toUpperCase() + ".java"),
@@ -250,10 +257,13 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\n\n[workspace]\nmodules = [\"a\", \"b\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n\n[workspace]\n"
+                        + "members = [\"a\", \"b\"]\n");
         for (String m : List.of("a", "b")) {
             Path module = Files.createDirectories(root.resolve(m));
-            Files.writeString(module.resolve("jk.toml"), "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\n");
+            Files.writeString(
+                    module.resolve("jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n" + "[java]\ngroup = \"t\"\n");
         }
         Files.writeString(
                 Files.createDirectories(root.resolve("a/src/main/java/p/shared"))
@@ -285,10 +295,13 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\n\n[workspace]\nmodules = [\"a\", \"b\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n\n[workspace]\n"
+                        + "members = [\"a\", \"b\"]\n");
         for (String m : List.of("a", "b")) {
             Path module = Files.createDirectories(root.resolve(m));
-            Files.writeString(module.resolve("jk.toml"), "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\n");
+            Files.writeString(
+                    module.resolve("jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n" + "[java]\ngroup = \"t\"\n");
         }
         Path a = root.resolve("a");
         Path b = root.resolve("b");
@@ -336,10 +349,13 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\n\n[workspace]\nmodules = [\"a\", \"b\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n\n[workspace]\n"
+                        + "members = [\"a\", \"b\"]\n");
         for (String m : List.of("a", "b")) {
             Path module = Files.createDirectories(root.resolve(m));
-            Files.writeString(module.resolve("jk.toml"), "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\n");
+            Files.writeString(
+                    module.resolve("jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n" + "[java]\ngroup = \"t\"\n");
         }
         Path a = root.resolve("a");
         Path b = root.resolve("b");
@@ -387,10 +403,13 @@ class CyclesAndSplitPackageTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\n\n[workspace]\nmodules = [\"a\", \"b\"]\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n\n[workspace]\n"
+                        + "members = [\"a\", \"b\"]\n");
         for (String m : List.of("a", "b")) {
             Path module = Files.createDirectories(root.resolve(m));
-            Files.writeString(module.resolve("jk.toml"), "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\n");
+            Files.writeString(
+                    module.resolve("jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n" + "[java]\ngroup = \"t\"\n");
         }
         Path a = root.resolve("a");
         Path b = root.resolve("b");

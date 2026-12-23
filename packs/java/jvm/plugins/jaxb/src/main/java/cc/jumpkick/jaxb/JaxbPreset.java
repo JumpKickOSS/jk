@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The JAXB preset's code layer: {@code [jaxb]} becomes one {@link GeneratorEntry} — xjc's {@code
+ * The JAXB preset's code layer: {@code [java.jaxb]} becomes one {@link GeneratorEntry} — xjc's {@code
  * Driver} over the module's schema directory, into the generate stage, contributed as sources —
  * run by the generator plugin's step. The generated classes read {@code jakarta.xml.bind-api} at
  * compile time and a JAXB runtime at run time, dependencies the module declares itself.

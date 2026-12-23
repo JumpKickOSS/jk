@@ -41,18 +41,20 @@ class PartialViewScopeTest {
     /** A workspace of {@code core} (depending on {@code api}) and {@code api}; nothing packaged yet. */
     private static List<OutputArtifacts.Module> workspace(Path root) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.acme"
+                version = 25
                 [workspace]
-                modules = ["core", "api"]
+                members = ["core", "api"]
                 """);
         for (String m : List.of("core", "api")) {
             Files.createDirectories(root.resolve(m));
             Files.writeString(
                     root.resolve(m + "/jk.toml"),
-                    "group = \"com.acme\"\nname = \"" + m + "\"\nversion = \"1.0.0\"\njava = 25\n");
+                    "name = \"" + m + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\n" + "version = 25\n");
         }
         List<OutputArtifacts.Module> mods = OutputArtifacts.of(root, modules(root), null);
         assertThat(mods).hasSize(2);

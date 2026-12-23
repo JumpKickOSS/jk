@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -27,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The versions a project's {@code [managed-dependencies]} entries and platform BOMs manage, with
+ * The versions a project's {@code [java.managed-dependencies]} entries and platform BOMs manage, with
  * the entry or BOM each one came from, and the two ways they touch declared roots: an exact user
  * pin on a managed module wins over the table, and a version-less {@code platform-managed} root
  * takes the managed version. {@link #versions()} is the constraint map the solvers and the row
@@ -54,7 +55,7 @@ public final class PlatformConstraints {
     /** Module → the exclusions the first BOM managing it writes; see {@link #bomExclusionsByModule}. */
     private final Map<String, List<String>> bomExclusions = new LinkedHashMap<>();
 
-    /** The modules a {@code [managed-dependencies]} entry pins; their provenance is {@code jk.toml:<handle>}. */
+    /** The modules a {@code [java.managed-dependencies]} entry pins; their provenance is {@code jk.toml:<handle>}. */
     private final Set<String> managedByManifest = new HashSet<>();
 
     /** Per managed module, the patterns its entries exclude, each with the {@code jk.toml:<handle>} that wrote it. */
@@ -92,7 +93,7 @@ public final class PlatformConstraints {
         void add(ManagementOverride o) {
             for (OtherSay say : o.overridden()) {
                 Pair pair = new Pair(
-                        o.keptByManifest() ? "[managed-dependencies]" : o.keptBy(), o.keptByManifest(), say.bom());
+                        o.keptByManifest() ? "[java.managed-dependencies]" : o.keptBy(), o.keptByManifest(), say.bom());
                 byPair.computeIfAbsent(pair, k -> new ArrayList<>())
                         .add(new Meeting(o.module(), o.kept(), o.keptBy(), say.asked()));
             }
@@ -108,14 +109,15 @@ public final class PlatformConstraints {
             String rule = pair.byManifest() ? "" : "; the highest version wins";
             if (meetings.size() == 1) {
                 Meeting m = meetings.getFirst();
-                String keeper =
-                        pair.byManifest() ? " from [managed-dependencies] (" + m.keptBy() + ")" : " from " + m.keptBy();
+                String keeper = pair.byManifest()
+                        ? " from [java.managed-dependencies] (" + m.keptBy() + ")"
+                        : " from " + m.keptBy();
                 return m.module() + " " + m.kept() + keeper + " wins over " + m.asked() + " from " + pair.later()
                         + rule;
             }
             StringBuilder out = new StringBuilder();
             if (pair.byManifest()) {
-                out.append("the project's [managed-dependencies] entries win over ")
+                out.append("the project's [java.managed-dependencies] entries win over ")
                         .append(pair.later())
                         .append(" on ")
                         .append(meetings.size())
@@ -177,7 +179,7 @@ public final class PlatformConstraints {
     }
 
     /**
-     * Fold every {@code [managed-dependencies]} entry, then load every {@code [platform-dependencies]}
+     * Fold every {@code [java.managed-dependencies]} entry, then load every {@code [java.platform-dependencies]}
      * BOM in declaration order and fold its managed versions in; a module an earlier entry manages
      * at another version keeps the project's own entry, else the highest. {@code tables} is the
      * lock's memo of what each BOM says; a caller that collects once may hand a fresh one.
@@ -197,7 +199,7 @@ public final class PlatformConstraints {
     }
 
     /**
-     * What {@code project}'s {@code [managed-dependencies]} entries and {@code [platform-dependencies]}
+     * What {@code project}'s {@code [java.managed-dependencies]} entries and {@code [java.platform-dependencies]}
      * BOMs manage, {@code group:artifact -> version}, read for an edit that asks whether a platform
      * already owns a coordinate.
      */
@@ -208,7 +210,7 @@ public final class PlatformConstraints {
     }
 
     /**
-     * The {@code exclude} lists of the {@code [managed-dependencies]} entries, per {@code
+     * The {@code exclude} lists of the {@code [java.managed-dependencies]} entries, per {@code
      * group:artifact}: each pattern with the {@code jk.toml:<handle>} that declared it. They apply
      * to every edge onto the module, as Maven's dependencyManagement exclusions do.
      */
@@ -226,7 +228,7 @@ public final class PlatformConstraints {
 
     /**
      * What pinned {@code ga} at exactly {@code version}: a BOM as {@code group:artifact:version}, a
-     * {@code [managed-dependencies]} entry as {@code jk.toml:<handle>}, or {@code null} when nothing did.
+     * {@code [java.managed-dependencies]} entry as {@code jk.toml:<handle>}, or {@code null} when nothing did.
      */
     @Nullable
     String pinnedBy(String ga, String version) {
@@ -236,7 +238,7 @@ public final class PlatformConstraints {
 
     /**
      * Per module the table still pins at the version it collected, {@code group:artifact →} the BOM
-     * ({@code group:artifact:version}) or {@code [managed-dependencies]} entry ({@code
+     * ({@code group:artifact:version}) or {@code [java.managed-dependencies]} entry ({@code
      * jk.toml:<handle>}) the pin came from. A module an exact root stripped, or whose version a
      * later edit replaced, is left out: no entry or BOM speaks for it.
      */
@@ -353,13 +355,13 @@ public final class PlatformConstraints {
             if (table == null) throw e;
             throw new IllegalStateException(
                     "platform BOM " + bomCoord.toGav() + " is in no declared repository (" + e.getMessage()
-                            + "); set `[" + table + "] version` to a published release",
+                            + "); set `[" + JavaTable.key(table) + "] version` to a published release",
                     e);
         }
     }
 
     /**
-     * Every {@code [managed-dependencies]} entry becomes the module's version, provenance {@code
+     * Every {@code [java.managed-dependencies]} entry becomes the module's version, provenance {@code
      * jk.toml:<handle>}, and its {@code exclude} list joins the module's managed exclusions. A
      * floating selector is resolved against the repositories' metadata as a BOM's is; the first
      * entry on a module wins the version.

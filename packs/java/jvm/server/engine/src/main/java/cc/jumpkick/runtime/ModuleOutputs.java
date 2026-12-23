@@ -92,7 +92,7 @@ public final class ModuleOutputs {
         return build.nativeMode() == JkBuild.NativeMode.ALWAYS && !nativePresent(layout, build);
     }
 
-    /** A declared {@code [jlink]} image whose launcher or application jar is gone. */
+    /** A declared {@code [java.jlink]} image whose launcher or application jar is gone. */
     static boolean jlinkImageMissing(JkBuild build, BuildLayout layout) {
         if (build.build().jlink() == null) return false;
         Path image = layout.jlinkImage();
@@ -323,7 +323,7 @@ public final class ModuleOutputs {
     }
 
     private static boolean nativePresent(BuildLayout layout, JkBuild build) {
-        // nativeBinary() already applies [native].name and the Windows .exe suffix.
+        // nativeBinary() already applies [java.native].name and the Windows .exe suffix.
         if (Files.isRegularFile(layout.nativeBinary())) return true;
         String named = build.nativeConfigOpt()
                 .map(JkBuild.NativeConfig::name)

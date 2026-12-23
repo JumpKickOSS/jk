@@ -208,8 +208,10 @@ class JkConfigLoaderTest {
         Path toml = tempDir.resolve("jk.toml");
         Files.writeString(toml, """
             name = "m"
-            group = "g"
             version = "1.0"
+
+            [java]
+            group = "g"
 
             [config]
             directory = "app"

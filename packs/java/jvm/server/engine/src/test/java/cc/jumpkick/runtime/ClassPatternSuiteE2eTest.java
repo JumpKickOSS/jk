@@ -38,19 +38,21 @@ class ClassPatternSuiteE2eTest {
     static void project() throws Exception {
         project = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(project.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
-                java    = 25
 
-                [test.suites.integration]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test.suites.integration]
                 classes = ["IT*", "*IT", "*ITCase"]
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(project.resolve("src/com/example"));

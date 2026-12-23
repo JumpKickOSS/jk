@@ -22,13 +22,15 @@ class JavaHomesTest {
     void member_inherits_root_jdk_and_java_pins(@TempDir Path ws) throws IOException {
         writeRoot(ws, """
                 name = "ws"
-                group = "g"
                 version = "1"
+
+                [java]
+                group = "g"
                 jdk = { vendor = "temurin", version = "21" }
-                java = 21
+                version = 21
 
                 [workspace]
-                modules = ["libs/a"]
+                members = ["libs/a"]
                 """);
         Path member = Files.createDirectories(ws.resolve("libs/a"));
         Files.writeString(member.resolve("jk.toml"), """
@@ -44,18 +46,22 @@ class JavaHomesTest {
     void local_pin_wins_and_missing_key_still_inherits(@TempDir Path ws) throws IOException {
         writeRoot(ws, """
                 name = "ws"
-                group = "g"
                 version = "1"
+
+                [java]
+                group = "g"
                 jdk = { vendor = "temurin", version = "21" }
-                java = 21
+                version = 21
 
                 [workspace]
-                modules = ["libs/a"]
+                members = ["libs/a"]
                 """);
         Path member = Files.createDirectories(ws.resolve("libs/a"));
         Files.writeString(member.resolve("jk.toml"), """
                 name = "a"
-                java = 17
+
+                [java]
+                version = 17
                 """);
 
         var build = requireNonNull(JavaHomes.readBuildSoft(member));
@@ -84,7 +90,9 @@ class JavaHomesTest {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "app"
-                java = 21
+
+                [java]
+                version = 21
                 jdk = { version = ">=99.0.5", required = true }
                 """);
         Path jdks = Files.createDirectories(tmp.resolve("jdks"));

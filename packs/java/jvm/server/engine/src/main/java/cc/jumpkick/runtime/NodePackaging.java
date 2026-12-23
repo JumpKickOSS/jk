@@ -36,7 +36,7 @@ final class NodePackaging {
     record WebContent(Path out, String root) {}
 
     /**
-     * The root {@code project}'s node output sits under in its jar: {@code [node] classpath-root}, else
+     * The root {@code project}'s node output sits under in its jar: {@code [java.node] classpath-root}, else
      * {@value #DEFAULT_CLASSPATH_ROOT} when a workspace member depends on the module, else {@code null}
      * (nothing is packaged). An empty root is the jar's own root.
      */
@@ -66,7 +66,7 @@ final class NodePackaging {
 
     /**
      * The node modules among {@code moduleDir}'s runtime siblings, with each one's output and the
-     * path under the war root it lands at ({@code [node] webapp-root}, the root itself by default).
+     * path under the war root it lands at ({@code [java.node] webapp-root}, the root itself by default).
      */
     static List<WebContent> webContent(Path moduleDir, JkBuild project) throws IOException {
         List<WebContent> out = new ArrayList<>();
@@ -106,7 +106,7 @@ final class NodePackaging {
     /**
      * Where a JVM module's own node build ({@code src/main/node}) is staged for its packaging: the
      * output under the classpath root, merged into the module's jar like its classes. {@code null}
-     * for a module without one, and for a {@code [war]} module, whose war takes the output instead.
+     * for a module without one, and for a {@code [java.war]} module, whose war takes the output instead.
      */
     static @Nullable Path sideBySideStage(@Nullable JkBuild project, BuildLayout layout) {
         if (project == null || project.build().war() != null) return null;
@@ -120,7 +120,7 @@ final class NodePackaging {
         return stage != null && Files.isDirectory(stage) ? List.of(stage) : List.of();
     }
 
-    /** The root a JVM module's own node output sits under in its jar: {@code [node] classpath-root}, else {@value #DEFAULT_CLASSPATH_ROOT}. */
+    /** The root a JVM module's own node output sits under in its jar: {@code [java.node] classpath-root}, else {@value #DEFAULT_CLASSPATH_ROOT}. */
     static String sideBySideRoot(JkBuild project) {
         String declared = project.node().classpathRoot();
         return declared == null ? DEFAULT_CLASSPATH_ROOT : trim(declared);

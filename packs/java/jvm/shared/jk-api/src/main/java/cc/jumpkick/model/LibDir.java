@@ -4,7 +4,7 @@ package cc.jumpkick.model;
 import java.util.List;
 
 /**
- * The {@code [application] lib-dir} distribution: {@code target/<name>.jar}, a copy of the thin
+ * The {@code [java.application] lib-dir} distribution: {@code target/<name>.jar}, a copy of the thin
  * jar whose manifest {@code Class-Path} names every runtime jar under {@code dir}, and {@code
  * target/<dir>/} holding those jars, so {@code java -jar target/<name>.jar} runs.
  *

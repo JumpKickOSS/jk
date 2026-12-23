@@ -42,11 +42,13 @@ class CommandDependencyLaneTest {
 
     private static final String ANDROID_PROJECT = """
             name = "hello"
-            group = "com.example"
             version = "0.1.0"
-            java = 25
 
-            [android]
+            [java]
+            group = "com.example"
+            version = 25
+
+            [java.android]
             namespace = "com.example.hello"
             compile-sdk = 36
             min-sdk = 24
@@ -137,11 +139,13 @@ class CommandDependencyLaneTest {
                         """, "cmdlane-pin-fixture.toml"), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [cmdlane-pin-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.cmdlane-pin-fixture]
                 """);
         Path sdkRoot = Files.createDirectories(tmp.resolve("sdk/platform-tools"));
         Files.writeString(sdkRoot.resolve("source.properties"), "Pkg.Revision=35.0.2\n");
@@ -191,11 +195,13 @@ class CommandDependencyLaneTest {
                         """, "cmdlane-engine-fixture.toml"), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [cmdlane-engine-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.cmdlane-engine-fixture]
                 """);
         Cas cas = new Cas(tmp.resolve("cas"));
         String oldRoot = System.getProperty(AndroidSdk.ROOT_PROPERTY);

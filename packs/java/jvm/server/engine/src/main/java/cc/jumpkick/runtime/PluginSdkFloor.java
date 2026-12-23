@@ -35,7 +35,7 @@ public final class PluginSdkFloor {
     /** The SDK floor's artifacts, in classpath order. */
     public static final List<String> ARTIFACTS = List.of("jk-plugin-sdk", "jk-host");
 
-    /** True for a {@code [plugins]} declaration that forks third-party code: any pin that is not first-party. */
+    /** True for a {@code [java.plugins]} declaration that forks third-party code: any pin that is not first-party. */
     public static boolean needsFloor(PluginDeclaration decl) {
         return !PluginJar.GROUP.equals(decl.group());
     }
@@ -105,7 +105,7 @@ public final class PluginSdkFloor {
     /** The one sentence for a plugin whose SDK floor no declared repository serves. */
     public static String missing(String coordinate, String version) {
         return coordinate + " needs " + PluginJar.GROUP + ":jk-plugin-sdk:" + version
-                + ", which no repository serves; add one to [repositories] and run jk lock";
+                + ", which no repository serves; add one to [java.repositories] and run jk lock";
     }
 
     /** {@code rows} merged over {@code lock}'s artifacts: a row with the same name and version is replaced. */

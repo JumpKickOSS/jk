@@ -84,27 +84,31 @@ class WorkspaceTestsKindE2eTest {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
 
         Files.writeString(ws.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
 
         Path lib = Files.createDirectories(ws.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(lib.resolve("src/com/example"));
@@ -133,20 +137,22 @@ class WorkspaceTestsKindE2eTest {
 
         Path app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
-                java    = 25
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.dependencies]
                 lib = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, kind = "tests" }
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(app.resolve("src/com/example"));

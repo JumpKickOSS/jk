@@ -38,19 +38,21 @@ class QuarkusLockPhaseTimingTest {
         assumeTrue(Files.isDirectory(store));
         Files.writeString(tmp.resolve("jk.toml"), """
                 name = "q-phase"
-                group = "demo"
                 version = "0.1.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [quarkus]
+                [java]
+                group = "demo"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.quarkus]
                 version = "3.38.0"
 
-                [dependencies]
+                [java.dependencies]
                 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
                 quarkus-arc  = { group = "io.quarkus", name = "quarkus-arc" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 quarkus-junit5 = { group = "io.quarkus", name = "quarkus-junit5" }
                 rest-assured   = { group = "io.rest-assured", name = "rest-assured" }
                 """);

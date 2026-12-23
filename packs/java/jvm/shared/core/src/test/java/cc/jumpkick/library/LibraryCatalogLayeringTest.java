@@ -78,12 +78,14 @@ class LibraryCatalogLayeringTest {
         Path mod = root.resolve("app");
         Files.createDirectories(mod);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Files.writeString(mod.resolve("jk.toml"), """
                 name = "app"
@@ -105,7 +107,7 @@ class LibraryCatalogLayeringTest {
     }
 
     /**
-     * Membership follows the one reading of {@code [workspace] modules}: a member selected by a glob
+     * Membership follows the one reading of {@code [workspace] members}: a member selected by a glob
      * entry ({@code libs/*}) is as much a member as one listed literally, so its catalog root is the
      * workspace root and the root {@code jk-libs.toml} reaches it.
      */
@@ -115,12 +117,14 @@ class LibraryCatalogLayeringTest {
         Path mod = root.resolve("libs").resolve("foo");
         Files.createDirectories(mod);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["libs/*"]
+                members = ["libs/*"]
                 """);
         Files.writeString(mod.resolve("jk.toml"), """
                 name = "foo"
@@ -138,20 +142,20 @@ class LibraryCatalogLayeringTest {
                 .isEqualTo("com.acme:internal");
     }
 
-    /** The remembered {@code [workspace] modules} scan is read again once the manifest changes. */
+    /** The remembered {@code [workspace] members} scan is read again once the manifest changes. */
     @Test
     void a_module_added_to_the_workspace_manifest_moves_its_catalog_root(@TempDir Path root) throws Exception {
         Path ws = root.toAbsolutePath().normalize();
         Path mod = Files.createDirectories(ws.resolve("b"));
         Files.writeString(mod.resolve("jk.toml"), "[package]\nname = \"b\"\n");
         Path manifest = ws.resolve("jk.toml");
-        Files.writeString(manifest, "[workspace]\nmodules = [\"a\"]\n");
+        Files.writeString(manifest, "[workspace]\nmembers = [\"a\"]\n");
         assertThat(LibraryCatalog.catalogRoot(mod))
                 .as("not a member: its own root")
                 .isEqualTo(mod);
         assertThat(LibraryCatalog.catalogRoot(mod)).isEqualTo(mod);
 
-        Files.writeString(manifest, "[workspace]\nmodules = [\"a\", \"b\"]\n");
+        Files.writeString(manifest, "[workspace]\nmembers = [\"a\", \"b\"]\n");
 
         assertThat(LibraryCatalog.catalogRoot(mod))
                 .as("a member now: the workspace's")
@@ -171,10 +175,12 @@ class LibraryCatalogLayeringTest {
         Path mod = root.resolve("app");
         Files.createDirectories(mod);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
-                workspace.modules = ["app"]
+                workspace.members = ["app"]
+
+                [java]
+                group = "com.example"
                 """);
         Files.writeString(mod.resolve("jk.toml"), """
                 name = "app"
@@ -196,12 +202,14 @@ class LibraryCatalogLayeringTest {
         Path mod = root.resolve("app");
         Files.createDirectories(mod);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Files.writeString(mod.resolve("jk.toml"), "name = \"app\"\n");
         Files.writeString(mod.resolve("jk-libs.toml"), """
@@ -220,21 +228,25 @@ class LibraryCatalogLayeringTest {
         Path nested = root.resolve("scratch").resolve("solo");
         Files.createDirectories(nested);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Files.writeString(root.resolve("jk-libs.toml"), """
                 [libraries]
                 internal = "com.acme:from-workspace"
                 """);
         Files.writeString(nested.resolve("jk.toml"), """
-                group = "com.solo"
                 name = "solo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.solo"
                 """);
         Files.writeString(nested.resolve("jk-libs.toml"), """
                 [libraries]
@@ -255,7 +267,7 @@ class LibraryCatalogLayeringTest {
         Files.createDirectories(mod);
         Files.writeString(root.resolve("jk.toml"), """
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Files.writeString(mod.resolve("jk.toml"), "name = \"app\"\n");
 
@@ -287,9 +299,11 @@ class LibraryCatalogLayeringTest {
     void an_edited_catalog_is_read_again_and_a_malformed_one_warns_every_time(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("solo"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "solo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         Path libs = root.resolve("jk-libs.toml");
         Files.writeString(libs, "[libraries]\ninternal = \"com.acme:internal\"\n");

@@ -22,39 +22,39 @@ class WorkspaceMergeRootTablesTest {
     @Test
     void every_root_table_but_dependencies_and_repositories_survives_a_merge() throws Exception {
         JkBuild root = JkBuildParser.parse("""
-                group = "com.example"
                 name = "root"
                 version = "1.0.0"
 
-                [workspace]
-                modules = ["a"]
+                [java]
+                group = "com.example"
 
-                [publish]
+                [workspace]
+                members = ["a"]
+
+                [java.publish]
                 url = "https://example.com/root"
 
-                [image]
+                [java.image]
                 registry = "ghcr.io/acme"
                 ports = [8080]
 
-                [format]
+                [java.format]
                 java = "palantir"
 
-                [install]
-                product-lib = "jk-engine"
-
-                [manifest]
+                [java.manifest]
                 Built-By = "jk"
                 """);
         JkBuild member = JkBuildParser.parse("""
-                group = "com.example"
                 name = "a"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.4.8-jre" }
                 """);
         assertThat(root.publish()).isNotNull();
-        assertThat(root.installOpt()).isPresent();
         assertThat(root.manifest()).containsKey("Built-By");
 
         JkBuild merged = WorkspaceMerge.merge(root, List.of(member));

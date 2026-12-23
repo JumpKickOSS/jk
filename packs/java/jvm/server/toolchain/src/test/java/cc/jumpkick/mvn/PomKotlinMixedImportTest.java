@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
@@ -79,8 +79,8 @@ class PomKotlinMixedImportTest {
                 .extracting(VersionSelector::raw)
                 .isEqualTo("2.4.20");
         String rendered = JkBuildRenderer.render(build);
-        assertThat(rendered).contains("kotlin   = \"2.4.20\"\n").contains("version  = 17\n");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        assertThat(rendered).contains("\nkotlin   = \"2.4.20\"\n").contains("version  = 17\n");
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.project().java()).isEqualTo(17);
         assertThat(reparsed.project().isKotlin()).isTrue();
         assertThat(TestImporters.messages(result))
@@ -100,7 +100,7 @@ class PomKotlinMixedImportTest {
         assertThat(result.jkBuild().project().java()).isEqualTo(0);
         assertThat(result.jkBuild().project().kotlin()).isNotNull();
         assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("kotlin   = \"2.4.20\"\n")
+                .contains("\nkotlin   = \"2.4.20\"\n")
                 .doesNotContain("java     = ");
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("mixed"));
     }
@@ -118,7 +118,7 @@ class PomKotlinMixedImportTest {
         assertThat(Objects.requireNonNull(result.jkBuild().project().kotlin()).raw())
                 .isEqualTo(KotlinResolver.FLOOR_VERSION);
         assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("kotlin   = \"" + KotlinResolver.FLOOR_VERSION + "\"\n");
+                .contains("\nkotlin   = \"" + KotlinResolver.FLOOR_VERSION + "\"\n");
         assertThat(TestImporters.messages(result))
                 .anySatisfy(m -> assertThat(m).contains("Kotlin 2.2.21 is below JumpKick's minimum"));
     }

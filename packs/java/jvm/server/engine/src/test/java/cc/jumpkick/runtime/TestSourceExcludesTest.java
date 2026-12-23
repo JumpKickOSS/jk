@@ -10,15 +10,17 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
-/** {@code [test] exclude-src} globs match a source's path under its root. */
+/** {@code [java.test] exclude-src} globs match a source's path under its root. */
 class TestSourceExcludesTest {
 
     private static final String PROJECT = """
-            group = "com.ex"
             name = "csv"
             version = "1.0.0"
 
-            [test]
+            [java]
+            group = "com.ex"
+
+            [java.test]
             extra-src = ["src/test/java11"]
             exclude-src = ["**/*Benchmark*", "org/acme/perf/**"]
             """;
@@ -45,9 +47,11 @@ class TestSourceExcludesTest {
     @Test
     void no_globs_is_no_filter() {
         JkBuild project = JkBuildParser.parse("""
-                group = "com.ex"
                 name = "csv"
                 version = "1.0.0"
+
+                [java]
+                group = "com.ex"
                 """);
         assertThat(TestSourceExcludes.of(project, Path.of("/work/csv"), false, List.of()))
                 .isNull();

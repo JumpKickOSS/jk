@@ -139,7 +139,7 @@ final class LockRoots {
             if (opt == null) {
                 throw new IllegalArgumentException("feature dependency '"
                         + depName
-                        + "' is not optional; add `optional = true` to it in [dependencies]");
+                        + "' is not optional; add `optional = true` to it in [java.dependencies]");
             }
             Scope optScope = optionalScopeByLib.getOrDefault(depName, Scope.MAIN);
             switch (graphGroup(optScope)) {

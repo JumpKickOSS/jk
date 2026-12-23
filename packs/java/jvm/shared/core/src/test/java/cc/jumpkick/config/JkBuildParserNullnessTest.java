@@ -12,15 +12,15 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** {@code [nullness]}: the three jars it brings and the {@code [javac]} it folds into. */
+/** {@code [java.nullness]}: the three jars it brings and the {@code [java.javac]} it folds into. */
 class JkBuildParserNullnessTest {
 
     @Test
     void a_bare_table_checks_the_group_with_nullaway_alone_and_brings_its_jars() {
-        JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[nullness]\n");
+        JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[java.nullness]\n");
 
         assertThat(b.build().nullness()).isEqualTo(NullnessConfig.DEFAULT);
-        assertThat(b.build().javac()).as("[javac] as written stays empty").isEqualTo(JavacConfig.EMPTY);
+        assertThat(b.build().javac()).as("[java.javac] as written stays empty").isEqualTo(JavacConfig.EMPTY);
         JavacConfig javac = b.javac();
         assertThat(javac.plugins())
                 .containsExactly(Map.entry(
@@ -49,13 +49,13 @@ class JkBuildParserNullnessTest {
     void a_declared_jar_keeps_its_own_version() {
         JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
-                [provided-dependencies]
+                [java.provided-dependencies]
                 jspecify = "org.jspecify:jspecify:1.0.0"
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 nullaway = "com.uber.nullaway:nullaway:0.14.0"
 
-                [nullness]
+                [java.nullness]
                 """);
 
         assertThat(b.dependencies().of(Scope.MAIN))
@@ -69,10 +69,10 @@ class JkBuildParserNullnessTest {
     void a_test_path_of_its_own_gets_the_tools_when_the_tests_are_checked() {
         String own = JkBuildParserFixtures.PROJECT + """
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 inherit = false
 
-                [nullness]
+                [java.nullness]
                 """;
         assertThat(JkBuildParser.parse(own).dependencies().of(Scope.TEST_PROCESSOR))
                 .as("unchecked tests need no plugin")
@@ -86,7 +86,7 @@ class JkBuildParserNullnessTest {
     void the_keys_name_the_packages_severity_extra_options_and_the_tests() {
         JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
-                [nullness]
+                [java.nullness]
                 include  = []
                 severity = "warn"
                 options  = ["-XepOpt:NullAway:KnownInitializers=com.example.Cli.run"]
@@ -108,7 +108,7 @@ class JkBuildParserNullnessTest {
 
         JkBuild named = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
-                [nullness]
+                [java.nullness]
                 include = ["com.example.core", "org.acme"]
                 """);
         assertThat(named.javac().plugins().get("ErrorProne"))
@@ -119,7 +119,7 @@ class JkBuildParserNullnessTest {
     void exclude_leaves_packages_unchecked_and_explicit_requires_every_class_to_choose() {
         JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
-                [nullness]
+                [java.nullness]
                 exclude  = ["com.example.generated", "com.example.legacy"]
                 explicit = true
                 severity = "warn"
@@ -141,15 +141,15 @@ class JkBuildParserNullnessTest {
     void a_declared_error_prone_keeps_its_checks_and_the_test_table_its_override() {
         JkBuild b = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
-                [javac]
+                [java.javac]
                 plugins = { ErrorProne = { options = ["-Xep:MissingOverride:ERROR"] } }
                 args    = ["-Xlint:all", "-XDcompilePolicy=simple"]
 
-                [javac.test]
+                [java.javac.test]
                 release = 25
                 args    = ["-Xlint:none"]
 
-                [nullness]
+                [java.nullness]
                 tests = true
                 """);
 
@@ -165,10 +165,10 @@ class JkBuildParserNullnessTest {
 
         JkBuild unchecked = JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
-                [javac.test]
+                [java.javac.test]
                 args = ["-Xlint:none"]
 
-                [nullness]
+                [java.nullness]
                 """);
         assertThat(unchecked.javac().forTests().args())
                 .as("the test table as written")
@@ -179,25 +179,28 @@ class JkBuildParserNullnessTest {
     @Test
     void a_module_with_no_group_names_what_to_check() {
         assertThatThrownBy(() -> NullnessConfig.DEFAULT.fold(JavacConfig.EMPTY, ""))
-                .hasMessageContaining("[nullness] needs a group or include = [\"com.example\"]")
+                .hasMessageContaining("[java.nullness] needs a group or include = [\"com.example\"]")
                 .hasMessageContaining("include = []");
     }
 
     @Test
     void unknown_keys_and_bad_values_fail_the_parse() {
-        assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[nullness]\npackages = []\n"))
-                .hasMessageContaining("[nullness] unknown key `packages`")
-                .hasMessageContaining("include, exclude, explicit, severity, options, tests");
         assertThatThrownBy(
-                        () -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[nullness]\nseverity = \"off\"\n"))
+                        () -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[java.nullness]\npackages = []\n"))
+                .hasMessageContaining("[java.nullness] unknown key `packages`")
+                .hasMessageContaining("include, exclude, explicit, severity, options, tests");
+        assertThatThrownBy(() ->
+                        JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[java.nullness]\nseverity = \"off\"\n"))
                 .hasMessageContaining("\"error\" or \"warn\"");
         assertThatThrownBy(() ->
-                        JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[nullness]\nexclude = [\"a,b\"]\n"))
-                .hasMessageContaining("[nullness].exclude lists one package per entry");
-        assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[nullness]\nexplicit = 1\n"))
-                .hasMessageContaining("[nullness].explicit must be true or false");
-        assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[nullness]\ntests = \"yes\"\n"))
-                .hasMessageContaining("[nullness].tests must be true or false");
+                        JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[java.nullness]\nexclude = [\"a,b\"]\n"))
+                .hasMessageContaining("[java.nullness].exclude lists one package per entry");
+        assertThatThrownBy(
+                        () -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[java.nullness]\nexplicit = 1\n"))
+                .hasMessageContaining("[java.nullness].explicit must be true or false");
+        assertThatThrownBy(() ->
+                        JkBuildParser.parse(JkBuildParserFixtures.PROJECT + "\n[java.nullness]\ntests = \"yes\"\n"))
+                .hasMessageContaining("[java.nullness].tests must be true or false");
     }
 
     private static List<String> coordinates(JkBuild b, Scope scope) {

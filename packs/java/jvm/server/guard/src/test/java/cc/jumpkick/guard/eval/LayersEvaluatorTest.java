@@ -32,12 +32,14 @@ class LayersEvaluatorTest {
     private static Path workspace(Path dir) throws IOException {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["web", "service", "repo"]
+                members = ["web", "service", "repo"]
                 """);
         module(root, "repo", "");
         module(root, "service", "repo = { group = \"t\", name = \"repo\", version = \"0.0.1\" }\n");
@@ -53,8 +55,8 @@ class LayersEvaluatorTest {
         Path m = Files.createDirectories(root.resolve(name).resolve("src/main/java/demo/" + name));
         Files.writeString(
                 root.resolve(name).resolve("jk.toml"),
-                "group = \"t\"\nname = \"" + name + "\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n"
-                        + (deps.isEmpty() ? "" : "\n[dependencies]\n" + deps));
+                "name = \"" + name + "\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n"
+                        + "jdk = { version = \"25\" }\n" + (deps.isEmpty() ? "" : "\n[java.dependencies]\n" + deps));
         Files.writeString(m.resolve("A.java"), "package demo." + name + "; public class A {}\n");
     }
 
@@ -243,8 +245,8 @@ class LayersEvaluatorTest {
         Path sib = Files.createDirectories(dir.resolve("sib"));
         Files.writeString(
                 sib.resolve("jk.toml"),
-                "group = \"t\"\nname = \"sib\"\nversion = \"0.0.1\"\njava = 25\n\n[dependencies]\n"
-                        + "repo = { group = \"t\", name = \"repo\", version = \"0.0.1\" }\n");
+                "name = \"sib\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n\n"
+                        + "[java.dependencies]\nrepo = { group = \"t\", name = \"repo\", version = \"0.0.1\" }\n");
         List<Path> modules = List.of(root.resolve("web"), root.resolve("service"), root.resolve("repo"), sib);
         String rule = "layers = { sib = \"../sib\", repo = \"repo\" }\naccess = { sib = [] }\nscope = [\"../sib\"]\n";
 

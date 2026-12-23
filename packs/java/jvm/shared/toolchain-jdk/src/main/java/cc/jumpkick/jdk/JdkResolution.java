@@ -146,12 +146,12 @@ public final class JdkResolution {
         // the lock (a workspace's, for a member), so it neither outranks nor floors that choice.
         if ((r = named(req.projectJdkSpec(), Tier.PROJECT_TOML, reg, canInstall, null)) != null) return r;
         // A suggestion only records what built the lock, so it never picks a JDK too old to compile
-        // the manifest's java level: a lock written on 25 must not hold a java = 26 build to 25.
+        // the manifest's java level: a lock written on 25 must not hold a [java] version = 26 build to 25.
         if ((r = lockfile(lockJdk, reg, canInstall, req.projectJavaRelease())) != null) return r;
 
         // project.java floor: only when nothing is explicitly pinned and the
         // requested language level is newer than the latest LTS — then we need a
-        // JDK at least that new (e.g. java = 26 when the latest LTS is 25).
+        // JDK at least that new (e.g. [java] version = 26 when the latest LTS is 25).
         if ((req.projectJdkSpec() == null || req.projectJdkSpec().isBlank())
                 && latestLtsMajor > 0
                 && req.projectJavaRelease() > latestLtsMajor) {

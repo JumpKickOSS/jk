@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.gradle.GradleImporter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
@@ -57,7 +57,7 @@ class PomDokkaImportTest {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[java.dokka]\nversion = \"2.1.0\"\n");
         assertThat(rendered).doesNotContain("format = ");
-        assertThat(ManifestTranslation.parse(rendered).build().dokka()).isEqualTo(dokka);
+        assertThat(JkBuildParser.parse(rendered).build().dokka()).isEqualTo(dokka);
     }
 
     @Test

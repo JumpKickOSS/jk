@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * The node toolchain, the node table and {@code [env]} as {@link JkBuildRenderer} writes them. In a
  * JVM module the node build is the JVM pack's: {@code [java] node = "…"} when there are no other
  * settings, else {@code [java.node]}, which then carries the version itself. A front end's is the
- * node pack's {@code [node]}, with the toolchain as its {@code version}.
+ * node pack's {@code [java.node]}, with the toolchain as its {@code version}.
  */
 final class NodeTomlRenderer {
 

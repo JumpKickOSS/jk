@@ -7,7 +7,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Resolved {@code [image]} config for {@code jk image}. {@code base} is non-null by the time this
+ * Resolved {@code [java.image]} config for {@code jk image}. {@code base} is non-null by the time this
  * reaches the image worker (CLI supplies a default when undeclared).
  */
 public record ImageConfig(
@@ -37,11 +37,11 @@ public record ImageConfig(
          * time and tens of MiB of image, and it only pays off for start-up-sensitive workloads.
          */
         boolean aotCache,
-        /** Attach the SBOM and provenance to a registry push as OCI referrers; {@code [image] referrers}. */
+        /** Attach the SBOM and provenance to a registry push as OCI referrers; {@code [java.image] referrers}. */
         boolean referrers,
         /**
          * Sign a registry push's provenance with Sigstore keyless and attach it in a DSSE envelope;
-         * {@code [image] sigstore} or {@code jk image --sigstore}.
+         * {@code [java.image] sigstore} or {@code jk image --sigstore}.
          */
         boolean sigstore) {
 

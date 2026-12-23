@@ -27,9 +27,11 @@ class IntegrationSuiteStampTest {
 
     private static final String MANIFEST = """
             name = "demo"
-            group = "t"
             version = "0.0.1"
-            java = 25
+
+            [java]
+            group = "t"
+            version = 25
             %s
             """;
 

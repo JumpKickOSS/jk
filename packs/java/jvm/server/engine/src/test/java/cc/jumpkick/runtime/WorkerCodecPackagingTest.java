@@ -138,11 +138,13 @@ class WorkerCodecPackagingTest {
     private static void writeWorkspace(Path root) throws Exception {
         Files.createDirectories(root);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "cc.jumpkick"
                 name = "jk"
                 version = "0.12.0"
+
+                [java]
+                group = "cc.jumpkick"
                 [workspace]
-                modules = ["shared/plugin-sdk", "shared/host", "plugins/worker"]
+                members = ["shared/plugin-sdk", "shared/host", "plugins/worker"]
                 """);
 
         Path hostLeaf = root.resolve("shared/host");
@@ -151,7 +153,7 @@ class WorkerCodecPackagingTest {
         // which is the only thing that declares tomlj. Nothing but hoisting can surface it.
         Files.writeString(hostLeaf.resolve("jk.toml"), """
                 name = "jk-host"
-                [dependencies]
+                [java.dependencies]
                 tomlj = { group = "org.tomlj", name = "tomlj", version = "1.1.1" }
                 """);
 
@@ -159,7 +161,7 @@ class WorkerCodecPackagingTest {
         Files.createDirectories(sdk);
         Files.writeString(sdk.resolve("jk.toml"), """
                 name = "jk-plugin-sdk"
-                [dependencies]
+                [java.dependencies]
                 jk-host.workspace = true
                 """);
 
@@ -167,7 +169,7 @@ class WorkerCodecPackagingTest {
         Files.createDirectories(worker.resolve("src/main/resources/META-INF/services"));
         Files.writeString(worker.resolve("jk.toml"), """
                 name = "jk-demo-worker"
-                [dependencies]
+                [java.dependencies]
                 jk-plugin-sdk.workspace = true
                 zinc = { group = "org.scala-sbt", name = "zinc_3", version = "2.0.4" }
                 """);

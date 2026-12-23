@@ -294,7 +294,7 @@ public final class Interpolation {
                 String key = var.substring("config.".length());
                 Object raw = config.values().get(key);
                 if (raw == null) {
-                    throw new JkBuildParseException("[" + config.id() + "] contribution needs ${" + var
+                    throw new JkBuildParseException("[java." + config.id() + "] contribution needs ${" + var
                             + "} but the table leaves `" + key + "` unset");
                 }
                 value = String.valueOf(raw);
@@ -304,10 +304,10 @@ public final class Interpolation {
                         ? null
                         : key.equals(ENTRY_NAME) ? entry.name() : entry.values().get(key);
                 if (raw == null) {
-                    throw new JkBuildParseException("[" + config.id() + "] contribution needs ${" + var + "} but "
+                    throw new JkBuildParseException("[java." + config.id() + "] contribution needs ${" + var + "} but "
                             + (entry == null
                                     ? "no entry is in scope"
-                                    : "[" + config.id() + "." + entry.name() + "] leaves `" + key + "` unset"));
+                                    : "[java." + config.id() + "." + entry.name() + "] leaves `" + key + "` unset"));
                 }
                 value = String.valueOf(raw);
             } else {
@@ -321,7 +321,7 @@ public final class Interpolation {
                     default -> null; // unreachable: validate() ran at manifest load
                 };
                 if (value == null) {
-                    throw new JkBuildParseException("[" + config.id() + "] contribution needs ${" + var
+                    throw new JkBuildParseException("[java." + config.id() + "] contribution needs ${" + var
                             + "} but this build has no value for it");
                 }
             }

@@ -1,5 +1,5 @@
 # The built-in spring-boot build plugin's declarative manifest (build-plugins plan §3.1).
-# The declarative layer: [plugin] identity, the [schema] for the [spring-boot] table, and
+# The declarative layer: [plugin] identity, the [schema] for the [java.spring-boot] table, and
 # the [[contribute.*]] build contributions. Worker code hooks arrive in P3. This file is the
 # single source of truth — kernel/core bakes it in as a classpath resource at build time.
 #
@@ -46,7 +46,7 @@ aot-jvm-args  = { type = "string-list", default = [] }     # flags for the AOT p
 
 # ---- Declarative contributions (P2) — pure data, evaluated engine-side with zero plugin code.
 
-# Auto-import the Boot BOM so [dependencies] entries need no versions. A user-declared
+# Auto-import the Boot BOM so [java.dependencies] entries need no versions. A user-declared
 # spring-boot-dependencies platform entry wins (no duplicate is injected). `platform = false`
 # leaves it out, as a Maven build that packages with the Boot plugin but imports no Boot BOM does.
 [[contribute.platform-dependency]]
@@ -95,7 +95,7 @@ when       = { config = "include-tools", equals = "true" }
 [[import.gradle-plugin]]
 id                      = "org.springframework.boot"
 version-to              = "version"
-missing-version-warning = "Spring Boot plugin has no inline version; add [spring-boot] version = \"...\" to jk.toml"
+missing-version-warning = "Spring Boot plugin has no inline version; add [java.spring-boot] version = \"...\" to jk.toml"
 
 [[import.gradle-plugin]]
 id = "io.spring.dependency-management"

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 /** Where a {@code ${VAR}} may stand in the environment tables, and what the error says where it may not. */
 class EnvInterpolationShapeTest {
 
-    private static final String HEAD = "group = \"t\"\nname = \"m\"\nversion = \"1\"\n";
+    private static final String HEAD = "name = \"m\"\nversion = \"1\"\n\n[java]\ngroup = \"t\"\n";
 
     @Test
     void a_test_env_value_may_reference_the_environment() {

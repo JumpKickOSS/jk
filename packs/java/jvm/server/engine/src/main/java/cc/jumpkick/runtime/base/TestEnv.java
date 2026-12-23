@@ -4,7 +4,6 @@ package cc.jumpkick.runtime.base;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.SearchCeiling;
-import cc.jumpkick.config.SelfUpdatePolicy;
 import cc.jumpkick.config.TestEnvValues;
 import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.host.JkDirs;
@@ -243,7 +242,7 @@ public final class TestEnv {
         out.put("JK_HTTP_ENABLED", "false");
         out.put("JK_HTTP_PORT", "0");
         // A nested engine never fetches a release into the sandbox and installs it.
-        out.put(SelfUpdatePolicy.ENV, SelfUpdatePolicy.Mode.NEVER.spelling());
+        out.put("JK_SELF_UPDATE", "never");
         // git's configuration is the sandbox's: no system file, and a global file under the sandbox
         // home that starts absent. A commit, a URL rewrite or a signing rule in a fixture repository
         // then depends on the suite, not on whoever runs it, and a `git config --global` a test

@@ -423,7 +423,7 @@ final class TestCompileSteps {
     }
 
     /**
-     * Warn when a module declares {@code [test-dependencies]} but has no test source files.
+     * Warn when a module declares {@code [java.test-dependencies]} but has no test source files.
      * Raised via {@link TaskContext#warn} so it is attributed to this module/step in results.
      */
     private static void warnDeclaredTestDepsButNoSources(TaskContext ctx, JkBuild project, Path dir) {
@@ -432,7 +432,7 @@ final class TestCompileSteps {
                 && project.dependencies().of(Scope.TEST_DEV).isEmpty()) {
             return;
         }
-        ctx.warn("no-test-sources", dir + " declares [test-dependencies] but has no test source files");
+        ctx.warn("no-test-sources", dir + " declares [java.test-dependencies] but has no test source files");
     }
 
     /**

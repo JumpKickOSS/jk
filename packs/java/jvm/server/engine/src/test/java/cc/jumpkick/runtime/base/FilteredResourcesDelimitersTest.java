@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A filtered root copies with the module's {@code [resources] delimiters}: with {@code @} alone, a
+ * A filtered root copies with the module's {@code [java.resources] delimiters}: with {@code @} alone, a
  * {@code ${name}} reaches the classes as written, for the application to resolve at run time.
  */
 class FilteredResourcesDelimitersTest {
@@ -19,16 +19,18 @@ class FilteredResourcesDelimitersTest {
     @Test
     void the_copy_expands_only_the_delimiters_the_table_names(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
-                java    = 25
 
-                [resources]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.resources]
                 filtered   = ["src/filter"]
                 delimiters = ["@"]
 
-                [resources.properties]
+                [java.resources.properties]
                 port = "8080"
                 """);
         Files.createDirectories(dir.resolve("src/filter"));

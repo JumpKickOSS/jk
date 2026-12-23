@@ -40,7 +40,7 @@ final class UnresolvedPins {
 
     /** {@code path:line [table] key} when the key sits under its table in the file, else the path, table and key. */
     static String where(Path manifest, Scope scope, String library) {
-        String table = "[" + scope.tomlSection() + "]";
+        String table = "[" + scope.tomlTable() + "]";
         try {
             List<String> lines = Files.readAllLines(manifest);
             boolean inTable = false;

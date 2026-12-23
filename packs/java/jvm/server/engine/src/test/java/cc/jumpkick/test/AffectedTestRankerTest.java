@@ -208,7 +208,7 @@ class AffectedTestRankerTest {
         assertThat(r.ranked().getFirst().score()).isEqualTo(110);
     }
 
-    /** The callers leave out what tags and {@code [test] exclude-classes} keep from the run. */
+    /** The callers leave out what tags and {@code [java.test] exclude-classes} keep from the run. */
     @Test
     void dirty_test_source_without_an_entry_is_not_ranked() {
         AffectedTests r = rankDirtyTest(TestSelection.DEFAULT, List.of());
@@ -369,7 +369,7 @@ class AffectedTestRankerTest {
         Path module = ws.resolve("api");
         Files.writeString(
                 Files.createDirectories(module).resolve("jk.toml"),
-                "group = \"com.acme\"\nname = \"api\"\nversion = \"0.1.0\"\nlayout = \"simple\"\n");
+                "name = \"api\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.acme\"\nlayout = \"simple\"\n");
         Files.createDirectories(module.resolve("src/com/acme"));
         Files.createDirectories(module.resolve("test/src/com/acme"));
 
@@ -400,7 +400,7 @@ class AffectedTestRankerTest {
         Path module = ws.resolve("api");
         Files.writeString(
                 Files.createDirectories(module).resolve("jk.toml"),
-                "group = \"com.acme\"\nname = \"api\"\nversion = \"0.1.0\"\nlayout = \"simple\"\n");
+                "name = \"api\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.acme\"\nlayout = \"simple\"\n");
         Files.createDirectories(module.resolve("integration/src/com/acme"));
 
         AffectedTests r = AffectedTestRanker.rank(new AffectedTestRanker.Inputs(

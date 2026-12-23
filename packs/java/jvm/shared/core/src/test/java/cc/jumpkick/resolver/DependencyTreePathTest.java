@@ -19,27 +19,33 @@ class DependencyTreePathTest {
     void a_members_path_dependency_is_the_coordinate_its_target_publishes(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "9.9.9"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Path app = Files.createDirectories(root.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "app"
                 version = "9.9.9"
 
-                [dependencies]
+                [java]
+                group = "com.acme"
+
+                [java.dependencies]
                 outside = { path = "../../outside" }
                 """);
         Path outside = Files.createDirectories(tmp.resolve("outside"));
         Files.writeString(outside.resolve("jk.toml"), """
-                group = "com.out"
                 name = "outside"
                 version = "1.0"
+
+                [java]
+                group = "com.out"
                 """);
         Lockfile lock = lockOf(pkg("com.out:outside", "1.0", List.of()));
         LockfileWriter.write(lock, root.resolve("jk-lock.toml"));

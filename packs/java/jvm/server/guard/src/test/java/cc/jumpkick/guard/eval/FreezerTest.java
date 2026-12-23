@@ -40,7 +40,8 @@ class FreezerTest {
 
     private static Path project(Path dir) throws IOException {
         Path p = Files.createDirectories(dir.resolve("p"));
-        Files.writeString(p.resolve(ManifestPaths.MANIFEST), "name = \"p\"\ngroup = \"g\"\nversion = \"1\"\n");
+        Files.writeString(
+                p.resolve(ManifestPaths.MANIFEST), "name = \"p\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
         Files.writeString(p.resolve(GuardsPresence.RULES_FILE), RULES);
         // The last build's output: the fixture class in the module's classes dir.
         BuildLayout layout = BuildLayout.of(p, JkBuildParser.parse(p.resolve(ManifestPaths.MANIFEST)));

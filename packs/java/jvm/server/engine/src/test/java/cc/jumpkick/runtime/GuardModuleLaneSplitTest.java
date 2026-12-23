@@ -254,7 +254,8 @@ class GuardModuleLaneSplitTest {
     /** A module with one main class and a rule over it. */
     private static Path tree(Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Files.writeString(root.resolve("jk-guards.toml"), RULES);
         BuildLayout layout = BuildLayout.of(root, JkBuildParser.parse(root.resolve("jk.toml")));
         Path src = Files.createDirectories(tmp.resolve("main-src/app")).resolve("Main.java");

@@ -115,8 +115,8 @@ class PublishablePomTest {
     }
 
     /**
-     * {@code [export-dependencies]} are compile dependencies a consumer compiles against: the POM
-     * declares them at compile scope, ahead of {@code [dependencies]}, as Maven's first
+     * {@code [java.export-dependencies]} are compile dependencies a consumer compiles against: the POM
+     * declares them at compile scope, ahead of {@code [java.dependencies]}, as Maven's first
      * declaration of a coordinate wins.
      */
     @Test

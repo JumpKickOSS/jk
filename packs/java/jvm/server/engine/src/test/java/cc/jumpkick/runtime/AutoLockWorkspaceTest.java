@@ -72,34 +72,40 @@ class AutoLockWorkspaceTest {
         Path ws = tmp.resolve("ws");
         Files.createDirectories(ws);
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         Files.createDirectories(ws.resolve("core"));
         // util is declared ONLY by core: it must survive a relock triggered from app.
         Files.writeString(ws.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 util = { group = "com.acme", name = "util", version = "1.0.0" }
                 """);
         Files.createDirectories(ws.resolve("app"));
         Files.writeString(ws.resolve("app/jk.toml"), """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
 
         // An existing root lock; contents only feed conservative preferences. write() stamps a
@@ -109,13 +115,15 @@ class AutoLockWorkspaceTest {
         LockfileWriter.write(new Lockfile(Lockfile.CURRENT_VERSION, "test", "jk-test", List.of()), rootLock);
         // Now app grows a dep: the workspace digest no longer matches the stamp → stale.
         Files.writeString(ws.resolve("app/jk.toml"), """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 extra = { group = "com.acme", name = "extra", version = "1.0.0" }
                 """);
 
@@ -152,11 +160,13 @@ class AutoLockWorkspaceTest {
         Path proj = tmp.resolve("proj");
         Files.createDirectories(proj);
         Files.writeString(proj.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "solo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
 
         // The on-disk lock pins 1.0.0 identity (digest stamped against the 1.0.0 manifest).
@@ -169,11 +179,13 @@ class AutoLockWorkspaceTest {
         // Then the project bumps its version: content digest diverges (mtimes are irrelevant
         // under the LockFreshness digest regime) and auto-relock must restamp identity.
         Files.writeString(proj.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "solo"
                 version = "2.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
 
         Lockfile updated = requireNonNull(AutoLock.maybeReLock(

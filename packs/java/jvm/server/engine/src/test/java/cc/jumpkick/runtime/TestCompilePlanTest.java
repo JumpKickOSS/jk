@@ -3,8 +3,6 @@ package cc.jumpkick.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.ManifestOverlay;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.engine.runtime.NewProjectOps;
@@ -30,7 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * --target test-compile}) compiles the tests with the steps the build compiles them with: the
  * compile-test step and every step it waits for, with the same edges. The goal's plan once lacked
  * the {@code build-info} step that compile-test waits for, so on any project with
- * {@code [build-info]} (the library template writes it) it failed to plan ("step 'compile-test'
+ * {@code [java.build-info]} (the library template writes it) it failed to plan ("step 'compile-test'
  * requires unknown 'build-info'") and every graph answer left src/test out.
  *
  * <p>Checked over every template the engine ships ({@code app} and {@code library} of each
@@ -66,28 +64,23 @@ class TestCompilePlanTest {
                         null,
                         tmp.toString()))
                 .path();
-        // The template writes the manifest format; the engine's model reads it as the pack does.
-        Path manifest = dest.resolve("jk.toml");
-        Map<Path, String> flat = Map.of(manifest, ManifestTranslation.toFlat(Files.readString(manifest), true));
-        ManifestOverlay.reading(flat, () -> {
-            assertSameTestCompile(dest);
-            return dest;
-        });
+        assertSameTestCompile(dest);
     }
 
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "[build-info]\n",
-                "[build-info]\n[test]\nfixtures = \"src/testFixtures/java\"\n",
-                "[build]\nmodule-services = true\n[build-info]\n",
-                "[nullness]\n[build-info]\n[build]\nmodule-services = true\n"
-                        + "[test]\nfixtures = \"src/testFixtures/java\"\n",
+                "[java.build-info]\n",
+                "[java.build-info]\n[java.test]\nfixtures = \"src/testFixtures/java\"\n",
+                "[java.build]\nmodule-services = true\n[java.build-info]\n",
+                "[java.nullness]\n[java.build-info]\n[java.build]\nmodule-services = true\n[java.test]\n"
+                        + "fixtures = \"src/testFixtures/java\"\n",
                 ""
             })
     void with_each_table_that_adds_a_step_it_waits_for(String tables, @TempDir Path dir) throws Exception {
         Files.writeString(
-                dir.resolve("jk.toml"), "group=\"com.example\"\nname=\"g\"\nversion=\"0.1.0\"\njava=25\n" + tables);
+                dir.resolve("jk.toml"),
+                "name=\"g\"\nversion=\"0.1.0\"\n\n[java]\ngroup=\"com.example\"\nversion=25\n" + tables);
         write(dir, "src/main/java/com/example/Hello.java", "package com.example;\nclass Hello {}\n");
         write(dir, "src/test/java/com/example/HelloTest.java", "package com.example;\nclass HelloTest {}\n");
         write(dir, "src/testFixtures/java/com/example/Fixture.java", "package com.example;\nclass Fixture {}\n");

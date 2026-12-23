@@ -5,7 +5,7 @@ import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Where the lint plugins land: one {@code [lint]} table with each tool's configuration, the test
+ * Where the lint plugins land: one {@code [java.lint]} table with each tool's configuration, the test
  * root added when a plugin lints the tests, and a row for what the table has no key for.
  */
 class PomLintImportTest {
@@ -275,7 +275,7 @@ class PomLintImportTest {
                 .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.lint]").contains("spotbugs = true");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("lint")).isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("lint")).isPresent();
     }
 
     /**
@@ -283,7 +283,7 @@ class PomLintImportTest {
      * header and the checks it names as classpath resources, one execution reads {@code
      * checkstyle.xml} from them with {@code <headerLocation>} and {@code <propertyExpansion>}, and
      * a second execution runs the nohttp rule set from a URL over every file. Each execution is one
-     * Checkstyle run: the first the table's own keys, the second a {@code [lint.<execution-id>]}
+     * Checkstyle run: the first the table's own keys, the second a {@code [java.lint.<execution-id>]}
      * entry; the plugin's dependencies are {@code checkstyle-classpath}; {@code
      * checkstyle.suppressions.file} in the expansion is {@code checkstyle-suppressions}, the header
      * {@code checkstyle-header}, and the rest of the expansion {@code checkstyle-properties}.
@@ -336,7 +336,7 @@ class PomLintImportTest {
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.lint.no-http-checkstyle-validation]");
         PluginConfig reparsed =
-                ManifestTranslation.parse(rendered).pluginConfig("lint").orElseThrow();
+                JkBuildParser.parse(rendered).pluginConfig("lint").orElseThrow();
         assertThat(reparsed.entries()).containsOnlyKeys("no-http-checkstyle-validation");
         assertThat(reparsed.stringMap("checkstyle-properties")).containsEntry("checkstyle.build.directory", "target");
     }

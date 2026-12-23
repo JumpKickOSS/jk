@@ -106,7 +106,7 @@ public record Session(
         @With boolean rerunTests,
         /** {@code --test-failures} / {@code JK_TEST_FAILURES}: overrides every module's {@code [test] failures}; null for none. */
         @With @Nullable TestFailureMode testFailures,
-        /** {@code --skip-node} / {@code JK_SKIP_NODE}: no module's node steps run, as if each said {@code [node] skip}. */
+        /** {@code --skip-node} / {@code JK_SKIP_NODE}: no module's node steps run, as if each said {@code [java.node] skip}. */
         @With boolean skipNode,
         /**
          * {@code --verify-cache} / {@code JK_VERIFY_CACHE}: every step runs for real, its outputs are

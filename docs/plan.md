@@ -1193,15 +1193,13 @@ user's home: the e2e harness gives every child a private `HOME`, `USERPROFILE`, 
 `APPDATA`/`LOCALAPPDATA` and `-Duser.home` (through `JAVA_TOOL_OPTIONS`; the JVM ignores `HOME`
 here), and refuses an environment naming `~/.m2`. Whether the pack host reads a settings file is
 not observed directly: on this host none exists, and its `user.home` is now the private one.
-The tree's manifests are in this jk's own format, and the pack host reads that format through a translation back to jk's flat text at its
-edge (`ManifestTranslation`; `Manifests` binds jk's `ManifestOverlay` around every request, and
-jk's `TomlScan` now honours the overlay too, the one change outside `server/pack-host`). Since
-the overlay turns off jk's parse memo, the host answers member/read from memory while every
+The tree's manifests are in this jk's own format, which the pack's model reads as it is written
+(`docs/manifest.md`, "The Java pack's reader"). The host answers member/read from memory while every
 manifest and the lock keep their stamps. What remains of the accommodations: the Java tree itself
 stays flat (the installed Java jk must build it), so jkd builds only a rewritten copy, locked by
 this jk's `jk lock` (the Java jk's `jk-lock.toml` is removed from the copy); outputs go to
 `<root>/target/<member>/` beside the Java jk's own `target/` (and share `target/jk-results.md` with
-it); a message from jk's model locates its problem in the translated text, not the file. Not done: the CLI's
+it). Not done: the CLI's
 native image in a build (`[java.native] enabled = "always"`: only `jk native` links one, branch
 `ship`), the `[java.intellij]` battery and the batteries the plugin bridge does not carry (branch
 `plugins`, below) (git and path dependencies are built since branch `tk-source-deps`). The pack host's JDK download runs end to end on Linux,
@@ -4612,7 +4610,7 @@ managed pins, a member of a workspace in jkd's format takes, by the Java jk's ru
 (`WorkspaceLoader`), the root's profiles (so `jk test -p ci`, which jkd checks against the root,
 reaches a member that declares none), `[test.suites.<n>]`, `[publish]` with `[java.publish]`
 (`skip` excepted), the `[java.image]` registry facts and `[env] scope` (`RootInheritance`, read from
-the root's `jk.toml` through the manifest overlay). jkd refuses the Java jk's `[env] strict`.
+the root's `jk.toml`). jkd refuses the Java jk's `[env] strict`.
 Tests: `MembersTest` (one per key), `TestJavaMembersTakeTheRootsProfilesAndSuites`, `TestRewrite`.
 
 **No backwards compatibility before 1.0** (branch `compat-purge`, JK-8X21J, 2026-12-06;
@@ -4655,9 +4653,7 @@ what the rewriter decided after it: a module whose node build is all it has is t
 (`pack = "node"`, `[node]`), a JVM root's side-by-side front end becomes a member of its own
 (`FrontEndManifests`); its report rows name the tables as written (`became [java.lint]`). A
 template made as a workspace member drops its inherited identity from the format directly
-(`MemberScaffold`, reading the root without the flat overlay). The pack's reader of the format
-moved to `shared/core` (`cc.jumpkick.config.ManifestTranslation`) so the renderer's tests and the
-engine's POM shadow read what it renders.
+(`MemberScaffold`).
 `TestJavaNewEveryTemplate` reads every manifest `jk new` wrote with the core's loader. Measured in
 `e2e/BENCH.md` ("jk new and jk import without the rewriter").
 

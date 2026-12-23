@@ -11,7 +11,7 @@ import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Where {@code spotbugs-maven-plugin}'s filter files land: one {@code [lint] spotbugs-exclude} list. */
+/** Where {@code spotbugs-maven-plugin}'s filter files land: one {@code [java.lint] spotbugs-exclude} list. */
 class PomSpotbugsExcludeImportTest {
 
     /**

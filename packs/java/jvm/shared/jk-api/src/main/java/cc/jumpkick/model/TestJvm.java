@@ -11,7 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code [test] jvm-args}, {@code [test] system-properties} and {@code [test] locale}: what every
+ * {@code [java.test] jvm-args}, {@code [java.test] system-properties} and {@code [test] locale}: what every
  * forked test JVM's command line carries beyond jk's own tuning, in manifest order. All are run-tests
  * inputs; a profile's {@code jvm-args} follow them, so the profile wins where the two disagree.
  *
@@ -23,11 +23,11 @@ import java.util.Map;
  * @param timezone the zone id the test JVM's default time zone is ({@value #DEFAULT_TIMEZONE} unless
  *     the module says otherwise), or {@value #INHERIT_TIMEZONE}: the zone of the shell that ran {@code
  *     jk}, which the suite is then keyed on
- * @param classesPerJvm {@code [test] classes-per-jvm}: how many test classes one test JVM runs
+ * @param classesPerJvm {@code [java.test] classes-per-jvm}: how many test classes one test JVM runs
  *     before a fresh one takes the next ({@code 1}: a JVM per class, as Surefire's {@code
  *     reuseForks = false} and Gradle's {@code forkEvery = 1}); {@code 0}, the default, for no limit.
  *     A suite whose {@code jvm-args} size the heap for one class at a time needs it
- * @param rerunApart {@code [test] rerun-apart}: whether a suite split over several test JVMs runs
+ * @param rerunApart {@code [java.test] rerun-apart}: whether a suite split over several test JVMs runs
  *     the classes that failed again in one JVM, apart from the others, and keeps those that then
  *     pass apart in later runs ({@code true}, the default); {@code false} reports them failed as
  *     they ran

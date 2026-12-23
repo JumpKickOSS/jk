@@ -513,7 +513,7 @@ func sessionJK(t *testing.T, a *sessArm, root, warm, sess, logs string, p realPr
 		out, _ := os.ReadFile(log)
 		// The scoreboard's known refusals of an import as written (TestRealProjects): the same fix
 		// in the session's copy, said in the notes.
-		if !st.OK && (strings.Contains(string(out), "[lint]: no installed plugin reads this table") || lintFailed(string(out))) {
+		if !st.OK && (strings.Contains(string(out), "[java.lint]: no installed plugin reads this table") || lintFailed(string(out))) {
 			fix := func(dir string) string {
 				return fmt.Sprintf("[java.lint] dropped from %d manifests (the build failed as imported)", dropTable(t, dir, "java.lint"))
 			}

@@ -92,7 +92,7 @@ class PortablePathTest {
     void two_siblings_class_trees_are_named_apart_relative_to_their_workspace(@TempDir Path tmp) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(
-                ws.resolve(ManifestPaths.MANIFEST), "name = \"ws\"\n[workspace]\nmodules = [\"lib\", \"app\"]\n");
+                ws.resolve(ManifestPaths.MANIFEST), "name = \"ws\"\n[workspace]\nmembers = [\"lib\", \"app\"]\n");
         for (String m : new String[] {"lib", "app"}) {
             Files.writeString(
                     Files.createDirectories(ws.resolve(m)).resolve(ManifestPaths.MANIFEST),

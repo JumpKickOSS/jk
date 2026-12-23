@@ -240,7 +240,7 @@ public final class BootJarPackager {
     }
 
     /**
-     * Boot's launcher attributes in the order its plugins write them, then {@code [manifest]}
+     * Boot's launcher attributes in the order its plugins write them, then {@code [java.manifest]}
      * entries by name: the request holds them in a per-JVM iteration order, and the order is part
      * of the jar's bytes.
      */

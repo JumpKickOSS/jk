@@ -210,11 +210,13 @@ class ImageCredentialsTest {
     private static Path module(Path tmp, @Nullable String dotEnv) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-            group = "t"
             name = "app"
             version = "0.1.0"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
-            java = 25
+            version = 25
             """);
         if (dotEnv != null) Files.writeString(module.resolve(".env"), dotEnv);
         return module;

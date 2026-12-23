@@ -594,7 +594,7 @@ final class MetricEvaluator implements BatchEvaluator {
 
     /**
      * {@code lint.findings} sums every tool's report the module has; {@code lint.<tool>} reads that
-     * tool's alone — every Checkstyle run's, the table's own and each {@code [lint.<name>]}
+     * tool's alone — every Checkstyle run's, the table's own and each {@code [java.lint.<name>]}
      * entry's. A module with no report is skipped, naming the first report looked for.
      */
     private static LintCount lintFindings(OutputArtifacts.Module m, String which) throws IOException {

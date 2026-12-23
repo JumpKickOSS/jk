@@ -50,7 +50,7 @@ class AppendDeclaredTailsTerminalTest {
 
     @Test
     void the_runtime_image_is_archived_after_it_is_linked() throws Exception {
-        assertThat(plannedSteps("\n[jlink]\n"))
+        assertThat(plannedSteps("\n[java.jlink]\n"))
                 .contains(TaskNames.PACKAGE_JLINK, TaskNames.PACKAGE_JLINK_ARCHIVE)
                 .doesNotContain(TaskNames.PACKAGE_LIB_DIR_ARCHIVE);
         assertThat(PlannerArchive.jlinkArchiveStep(tmp, true).requires()).containsExactly(TaskNames.PACKAGE_JLINK);
@@ -60,7 +60,7 @@ class AppendDeclaredTailsTerminalTest {
     void a_module_with_neither_layout_plans_no_archive() throws Exception {
         assertThat(plannedSteps()).doesNotContain(TaskNames.PACKAGE_LIB_DIR_ARCHIVE, TaskNames.PACKAGE_JLINK_ARCHIVE);
         Set<String> guard = SessionContext.where(
-                SessionContext.current().withLanesOnly(true), () -> plannedSteps("lib-dir = true\n\n[jlink]\n"));
+                SessionContext.current().withLanesOnly(true), () -> plannedSteps("lib-dir = true\n\n[java.jlink]\n"));
         assertThat(guard).doesNotContain(TaskNames.PACKAGE_LIB_DIR_ARCHIVE, TaskNames.PACKAGE_JLINK_ARCHIVE);
     }
 
@@ -75,12 +75,14 @@ class AppendDeclaredTailsTerminalTest {
                 dir.resolve("src/main/java/ex/Main.java"),
                 "package ex; class Main { public static void main(String[] a) {} }\n");
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "app"
                 version = "1.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "ex"
+                version = 25
+
+                [java.application]
                 main = "ex.Main"
                 """ + applicationKeys);
         Path cache = Files.createDirectories(tmp.resolve("cache"));

@@ -341,9 +341,11 @@ class TestStorePoolTest {
     void a_launched_sandbox_links_the_pool_beside_its_test_homes(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
 
@@ -367,9 +369,11 @@ class TestStorePoolTest {
     void a_launch_after_a_green_runs_discard_asks_for_no_version_list_it_had(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
         String path = "/org/example/lib/maven-metadata.xml";

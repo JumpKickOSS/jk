@@ -10,7 +10,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [node]} table: how a node build runs. Every key is optional; an unset one is inferred
+ * The {@code [java.node]} table: how a node build runs. Every key is optional; an unset one is inferred
  * from {@code package.json} and the lockfile ({@code NodeProject.infer}).
  *
  * @param packageManager {@code npm}, {@code pnpm}, {@code yarn} or {@code bun}
@@ -112,7 +112,7 @@ public record NodeTable(
     }
 
     /**
-     * One {@code [[node.steps]]} entry.
+     * One {@code [[java.node.steps]]} entry.
      *
      * @param inputs module-relative globs beyond the node build tree that the step reads
      * @param outputs paths relative to {@link #dir} the step writes, cached and restored

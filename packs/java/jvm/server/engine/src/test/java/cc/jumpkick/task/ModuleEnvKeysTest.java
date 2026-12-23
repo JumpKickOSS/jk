@@ -31,12 +31,12 @@ class ModuleEnvKeysTest {
     @Test
     void a_plugin_env_value_keys_the_plugin_steps_and_not_the_compilers() throws Exception {
         JkBuild project = project("""
-                [android]
+                [java.android]
                 namespace   = "t.app"
                 compile-sdk = 34
                 min-sdk     = 24
 
-                [android.signing.release]
+                [java.android.signing.release]
                 store-file = "env:KEYSTORE_FILE"
                 key-alias  = "upload"
                 """);
@@ -132,17 +132,18 @@ class ModuleEnvKeysTest {
         places.put(
                 "[test]\nenv = [{ SEED = \"x-${JK_CACHE_KEY_SEED}\" }]\n", "test.env[0].SEED (${JK_CACHE_KEY_SEED})");
         places.put(
-                "[repositories.corp]\nurl = \"https://repo.example.com\"\npassword = \"${env:JK_CACHE_KEY_SEED}\"\n",
+                "[java.repositories.corp]\nurl = \"https://repo.example.com\"\n"
+                        + "password = \"${env:JK_CACHE_KEY_SEED}\"\n",
                 "repositories.corp.password (${env:JK_CACHE_KEY_SEED})");
         places.put("[test]\nenv = [\"JK_CACHE_KEY_SEED\"]\n", "[test].env[0]");
         places.put("[test]\nenv = [{ JK_CACHE_KEY_SEED = \"x\" }]\n", "[test].env[0].JK_CACHE_KEY_SEED");
         places.put("""
-                [android]
+                [java.android]
                 namespace   = "t.app"
                 compile-sdk = 34
                 min-sdk     = 24
 
-                [android.signing.release]
+                [java.android.signing.release]
                 store-file = "env:JK_CACHE_KEY_SEED"
                 key-alias  = "upload"
                 """, "a plugin table's env:JK_CACHE_KEY_SEED");
@@ -171,12 +172,12 @@ class ModuleEnvKeysTest {
                 require = ["SIGNING_PASSWORD"]
                 vars    = [{ TZ = "UTC" }]
 
-                [android]
+                [java.android]
                 namespace   = "t.app"
                 compile-sdk = 34
                 min-sdk     = 24
 
-                [android.signing.release]
+                [java.android.signing.release]
                 store-file = "env:KEYSTORE_FILE"
                 key-alias  = "upload"
                 """);
@@ -233,9 +234,11 @@ class ModuleEnvKeysTest {
     private static JkBuild projectIn(Path dir, String extra) throws Exception {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
 
                 """ + extra);
         return JkBuildParser.parse(dir.resolve("jk.toml"));

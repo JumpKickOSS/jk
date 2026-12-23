@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@link SiblingJars#siblingMainJars} — the lookup the {@code embed-sha} step uses to find a
- * {@code [build.embed-sha]} module's output jar. Keyed by both project name and {@code
+ * {@code [java.build.embed-sha]} module's output jar. Keyed by both project name and {@code
  * group:artifact} coord.
  */
 class EmbedShaResolutionTest {
@@ -27,22 +27,28 @@ class EmbedShaResolutionTest {
     @Test
     void resolves_sibling_jars_by_name_and_coord(@TempDir Path root) throws IOException {
         writeManifest(root, """
-                group   = "cc.jumpkick"
                 name    = "jk"
                 version = "1.0.0"
 
+                [java]
+                group   = "cc.jumpkick"
+
                 [workspace]
-                modules = ["lib", "host"]
+                members = ["lib", "host"]
                 """);
         writeManifest(root.resolve("lib"), """
-                group   = "cc.jumpkick"
                 name    = "lib"
                 version = "1.0.0"
+
+                [java]
+                group   = "cc.jumpkick"
                 """);
         writeManifest(root.resolve("host"), """
-                group   = "cc.jumpkick"
                 name    = "host"
                 version = "1.0.0"
+
+                [java]
+                group   = "cc.jumpkick"
                 """);
 
         Map<String, Path> jars = SiblingJars.siblingMainJars(root.resolve("host"));
@@ -59,9 +65,11 @@ class EmbedShaResolutionTest {
     @Test
     void empty_when_not_in_a_workspace(@TempDir Path dir) throws IOException {
         writeManifest(dir, """
-                group   = "cc.jumpkick"
                 name    = "solo"
                 version = "1.0.0"
+
+                [java]
+                group   = "cc.jumpkick"
                 """);
         assertThat(SiblingJars.siblingMainJars(dir)).isEmpty();
     }

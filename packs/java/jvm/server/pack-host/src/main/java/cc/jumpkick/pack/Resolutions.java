@@ -6,7 +6,6 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.EnvValues;
-import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.UserConfigParseException;
@@ -14,7 +13,6 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
@@ -338,22 +336,15 @@ final class Resolutions {
      * kotlinx-coroutines pin).
      */
     WorkspaceMerge.Applied applied(Members.Member m) {
-        // The root's BOMs and managed pins.
-        String folded = members.rootFoldedToml(m.id());
-        if (!WorkspaceMerge.hasWorkspaceDeps(m.build()) && folded.isEmpty())
+        // The root's BOMs and managed pins, and its catalog: a workspace reference no sibling answers
+        // is its pin (what jk import writes for a parent POM's dependencyManagement).
+        JkBuild root = members.root(m);
+        if (!WorkspaceMerge.hasWorkspaceDeps(m.build()) && !Members.folds(root))
             return new WorkspaceMerge.Applied(m.build(), Set.of());
         List<JkBuild> siblings = new ArrayList<>();
         for (Members.Member s : members.all().values()) {
             if (!s.id().equals(m.id())) siblings.add(s.build());
         }
-        String group = m.rootGroup() != null ? m.rootGroup() : m.group();
-        // The root's catalog too: a workspace reference no sibling answers is its pin (what jk
-        // import writes for a parent POM's dependencyManagement).
-        JkBuild root = JkBuildParser.parseLocal(
-                "group = " + Members.tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n"
-                        + members.catalogToml(m.id())
-                        + folded,
-                m.dir().resolve(ManifestNames.MANIFEST));
         return WorkspaceMerge.applyToModuleCarrying(root, m.build(), siblings);
     }
 
@@ -516,7 +507,7 @@ final class Resolutions {
             started = PhaseTrace.start();
             lock = CompilerPins.pinAll(lock, lockText == null ? null : LockfileReader.parse(lockText), m, repos, warm);
             PhaseTrace.mark("pack/resolve-compilers", started, "member", m.id());
-            // The [native] metadata-repository pin (GraalVM's reachability metadata release), as
+            // The [java.native] metadata-repository pin (GraalVM's reachability metadata release), as
             // jk lock pins it for a member that builds a native image; none when it builds none.
             // A pin that cannot be resolved now (offline) is left out: the native image's plan says so.
             try {
@@ -526,7 +517,7 @@ final class Resolutions {
                     lock = lock.withNativeMetadata(pins.nativeMetadata());
                 }
             } catch (RuntimeException e) {
-                Log.debug("no [native] metadata-repository pin for " + m.name(), e);
+                Log.debug("no [java.native] metadata-repository pin for " + m.name(), e);
             }
         }
         List<List<SourceDeps.Provider>> reached = reached(m, lock);
@@ -846,7 +837,7 @@ final class Resolutions {
 
     /**
      * The repositories a member resolves against, as jk's engine merges them ({@link
-     * RepoGroupBuilder}): the manifest's {@code [repositories]} over the user's config
+     * RepoGroupBuilder}): the manifest's {@code [java.repositories]} over the user's config
      * ({@code <jk home>/config.toml}) over jk's public baseline, each routed through the mirror
      * that stands in for it ({@code mirror-of} tables, {@code settings.xml} mirrors), with their
      * group bindings, policies and blocked entries, then this machine's installs. Nothing here holds

@@ -30,7 +30,7 @@ public final class ExtractorVocabulary {
 
     private static Map<String, String> extractors() {
         Map<String, String> m = new LinkedHashMap<>();
-        m.put("workspace-modules", "(file = the root manifest) the [workspace] modules");
+        m.put("workspace-modules", "(file = the root manifest) the [workspace] members");
         m.put("manifest-deps", "{ module, scope = main | … | all } a module's declared dependencies as coordinates");
         m.put("lock-artifacts", "(file = the lockfile) every locked artifact as name → version");
         m.put("catalog-aliases", "(file) the aliases of a version catalog ([libraries] or [catalog])");

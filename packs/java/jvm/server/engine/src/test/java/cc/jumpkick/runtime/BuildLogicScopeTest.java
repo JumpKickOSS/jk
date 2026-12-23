@@ -29,7 +29,7 @@ class BuildLogicScopeTest {
 
     @Test
     void a_sourceless_workspace_root_takes_root_stems_only(@TempDir Path dir) throws Exception {
-        Path root = manifest(dir.resolve("ws"), "[workspace]\nmodules = [\"core\"]\n");
+        Path root = manifest(dir.resolve("ws"), "[workspace]\nmembers = [\"core\"]\n");
 
         BuildLogicScope scope = BuildLogicScope.of(root);
         assertThat(scope).isEqualTo(BuildLogicScope.WORKSPACE_ROOT);
@@ -40,20 +40,20 @@ class BuildLogicScopeTest {
 
     @Test
     void an_empty_workspace_table_still_makes_a_root(@TempDir Path dir) throws Exception {
-        Path root = manifest(dir.resolve("ws"), "[workspace]\nmodules = []\n");
+        Path root = manifest(dir.resolve("ws"), "[workspace]\nmembers = []\n");
         assertThat(BuildLogicScope.of(root)).isEqualTo(BuildLogicScope.WORKSPACE_ROOT);
     }
 
     @Test
     void a_root_with_its_own_sources_is_a_module_as_well(@TempDir Path dir) throws Exception {
-        Path root = manifest(dir.resolve("ws"), "[workspace]\nmodules = [\"core\"]\n");
+        Path root = manifest(dir.resolve("ws"), "[workspace]\nmembers = [\"core\"]\n");
         Files.createDirectories(root.resolve("src/main/java"));
         assertThat(BuildLogicScope.of(root)).isEqualTo(BuildLogicScope.STANDALONE);
     }
 
     @Test
     void a_listed_module_is_a_member_and_takes_module_stems_only(@TempDir Path dir) throws Exception {
-        Path root = manifest(dir.resolve("ws"), "[workspace]\nmodules = [\"core\"]\n");
+        Path root = manifest(dir.resolve("ws"), "[workspace]\nmembers = [\"core\"]\n");
         Path core = manifest(root.resolve("core"), "");
 
         BuildLogicScope scope = BuildLogicScope.of(core);
@@ -66,9 +66,11 @@ class BuildLogicScopeTest {
     private static Path manifest(Path dir, String tail) throws Exception {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "t"
                 name = "%s"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """.formatted(dir.getFileName()) + tail);
         return dir;

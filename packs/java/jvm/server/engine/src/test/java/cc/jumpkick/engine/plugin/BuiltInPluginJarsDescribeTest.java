@@ -47,7 +47,7 @@ class BuiltInPluginJarsDescribeTest {
     /**
      * A shelved worker that carries no descriptor for the table a project configures is a shelf
      * behind the plugin the project was written for: the detail names the jar, the checkout
-     * install and the jar override — never the generic "add it under [plugins]" alone.
+     * install and the jar override — never the generic "add it under [java.plugins]" alone.
      */
     @Test
     void a_shelved_worker_that_does_not_own_the_table_names_the_jar_and_both_remedies() {
@@ -56,7 +56,7 @@ class BuiltInPluginJarsDescribeTest {
         String detail = BuiltInPluginJars.doesNotOwn(PluginJar.OPENAPI, jar, "openapi");
 
         assertThat(detail)
-                .contains("jk-openapi (" + jar + ") does not own [openapi]")
+                .contains("jk-openapi (" + jar + ") does not own [java.openapi]")
                 .contains("newer jk-openapi")
                 .contains("run jk install")
                 .contains("-Djk.openapi.plugin.jar=");

@@ -11,21 +11,23 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * What a framework's own build plugin passes native-image, its plugin here declares; the user's {@code [native] args} still wins because the engine appends it after.
+ * What a framework's own build plugin passes native-image, its plugin here declares; the user's {@code [java.native] args} still wins because the engine appends it after.
  */
 class NativeArgsContributionTest {
 
     @Test
     void a_micronaut_project_with_native_gets_the_plugins_args(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                group = "com.example"
                 name = "svc"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [micronaut]
+                [java.micronaut]
                 version = "5"
 
-                [native]
+                [java.native]
                 enabled = "always"
                 """);
 
@@ -37,11 +39,13 @@ class NativeArgsContributionTest {
     @Test
     void without_native_declared_the_args_do_not_apply(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                group = "com.example"
                 name = "svc"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [micronaut]
+                [java.micronaut]
                 version = "5"
                 """);
 
@@ -52,11 +56,13 @@ class NativeArgsContributionTest {
     @Test
     void a_project_with_no_plugin_table_contributes_nothing(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                group = "com.example"
                 name = "svc"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [native]
+                [java.native]
                 enabled = "always"
                 """);
 

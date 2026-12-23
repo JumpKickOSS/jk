@@ -29,8 +29,8 @@ import org.tomlj.TomlTable;
  * <h2>Allowed</h2>
  *
  * <ul>
- * <li>{@code [repositories.<name>]} credentials — {@code username}, {@code password}, {@code token}
- * <li>{@code [repositories.<name>]} object-store keys — {@code region}, {@code endpoint},
+ * <li>{@code [java.repositories.<name>]} credentials — {@code username}, {@code password}, {@code token}
+ * <li>{@code [java.repositories.<name>]} object-store keys — {@code region}, {@code endpoint},
  * {@code access-key}, {@code secret-key}, {@code session-token}
  * <li>{@code [test] env} values — what a forked test JVM sees
  * </ul>
@@ -65,14 +65,14 @@ public final class Interpolation {
      * never does — an array index is not a slot anyone whitelisted by name.
      */
     private static final List<String> ALLOWED = List.of(
-            "repositories.*.username",
-            "repositories.*.password",
-            "repositories.*.token",
-            "repositories.*.region",
-            "repositories.*.endpoint",
-            "repositories.*.access-key",
-            "repositories.*.secret-key",
-            "repositories.*.session-token",
+            "java.repositories.*.username",
+            "java.repositories.*.password",
+            "java.repositories.*.token",
+            "java.repositories.*.region",
+            "java.repositories.*.endpoint",
+            "java.repositories.*.access-key",
+            "java.repositories.*.secret-key",
+            "java.repositories.*.session-token",
             // [test] env is an array: a value lives in a table inside it, at test.env[i].NAME.
             // Note what is NOT here — test.env[*], the bare-name position. A forwarded name is a
             // name, so `env = ["${FOO}"]` stays an error, and the split between "names are
@@ -82,7 +82,7 @@ public final class Interpolation {
             // A generator entry's arguments carry the generator worker's own vocabulary — ${in},
             // ${inputs}, ${unpacked}, ${out}, ${module.dir} — and a tool's own placeholders, none
             // of them an environment variable; the worker expands them, the manifest never does.
-            "generate.*.args[*]");
+            "java.generate.*.args[*]");
 
     /**
      * The positions where a {@code ${file:...}} reference may stand in a project manifest — a
@@ -91,7 +91,7 @@ public final class Interpolation {
      * error at parse time.
      */
     private static final List<String> MACHINE_REFERENCE_POSITIONS =
-            ALLOWED.stream().filter(p -> p.startsWith("repositories.")).toList();
+            ALLOWED.stream().filter(p -> p.startsWith("java.repositories.")).toList();
 
     private Interpolation() {}
 
@@ -124,7 +124,7 @@ public final class Interpolation {
             throw new JkBuildParseException("[test] env must be an array, e.g. env = [\"CI\", { TZ = \"UTC\" }]");
         }
         throw new JkBuildParseException("${VAR} is not allowed here: " + String.join(", ", offenders)
-                + "; use it only in credentials, [generate] args or [test] env");
+                + "; use it only in credentials, [java.generate] args or [test] env");
     }
 
     /** Positions holding a reference they may not: environment ones, file ones, and every command. */
@@ -209,8 +209,8 @@ public final class Interpolation {
     /**
      * {@code path} as the manifest spells it. A segment TOML lets stand bare stands bare; any
      * other is a quoted key, so a repository named {@code nexus.internal} reads back as
-     * {@code repositories."nexus.internal".url} — one table, exactly as written — and not as the
-     * three-level {@code repositories.nexus.internal.url} the same dots would mean unquoted. An
+     * {@code java.repositories."nexus.internal".url} — one table, exactly as written — and not as the
+     * four-level {@code java.repositories.nexus.internal.url} the same dots would mean unquoted. An
      * array subscript is jk's own notation, not a key, so it stays outside the quotes.
      */
     static String spell(List<String> path) {

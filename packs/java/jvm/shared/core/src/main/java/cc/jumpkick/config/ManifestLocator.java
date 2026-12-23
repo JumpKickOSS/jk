@@ -68,8 +68,8 @@ public final class ManifestLocator {
                     build.dependencies().byScope().entrySet()) {
                 for (Dependency d : scope.getValue()) {
                     if (!coordinate.equals(d.module())) continue;
-                    TomlPosition at =
-                            document.inputPositionOf(List.of(scope.getKey().tomlSection(), d.library()));
+                    TomlPosition at = document.inputPositionOf(
+                            List.of(JavaTable.NAME, scope.getKey().tomlSection(), d.library()));
                     if (at != null) {
                         return new SourceLocation(
                                 manifest.toAbsolutePath().normalize().toString(), at.line(), at.column());

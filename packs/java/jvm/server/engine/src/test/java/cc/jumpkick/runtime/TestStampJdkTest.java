@@ -29,7 +29,7 @@ class TestStampJdkTest {
     @Test
     void a_patch_a_vendor_and_a_platform_keep_the_stamp(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
-        JkBuild project = project(module, "java = 25\n");
+        JkBuild project = project(module, "version = 25\n");
         List<String> base = extras(project, module, fakeJdk(tmp.resolve("t25"), "25.0.1"));
         assertThat(base).contains("java:25").noneMatch(t -> t.startsWith("test-jdk:"));
         assertThat(extras(project, module, fakeJdk(tmp.resolve("t25b"), "25.0.10")))
@@ -48,8 +48,8 @@ class TestStampJdkTest {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Path jdk25 = fakeJdk(tmp.resolve("t25"), "25.0.1");
         Path jdk27 = fakeJdk(tmp.resolve("t27"), "27.0.1");
-        List<String> at21 = extras(project(module, "java = 21\n"), module, jdk25);
-        List<String> at25 = extras(project(module, "java = 25\n"), module, jdk25);
+        List<String> at21 = extras(project(module, "version = 21\n"), module, jdk25);
+        List<String> at25 = extras(project(module, "version = 25\n"), module, jdk25);
         assertThat(at21).contains("java:21").isNotEqualTo(at25);
 
         JkBuild levelless = project(module, "");
@@ -60,7 +60,7 @@ class TestStampJdkTest {
     @Test
     void the_module_on_its_own_stamps_its_level(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
-        JkBuild project = project(module, "java = 25\n");
+        JkBuild project = project(module, "version = 25\n");
         TestStampInputs.Facts facts = TestStampInputs.Facts.of(module, project);
         assertThat(facts.javaHome()).isEqualTo(JavaHomes.resolveJavaHome(module));
         assertThat(TestStampInputs.of(facts, ClasspathFingerprint.ON_DISK).extras())
@@ -122,9 +122,11 @@ class TestStampJdkTest {
 
     private static JkBuild project(Path dir, String level) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + level);
         return JkBuildParser.parse(dir.resolve("jk.toml"));
     }

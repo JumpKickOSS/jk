@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [build-info]}'s files key a suite or a test compile by their stable entries: the commit,
+ * {@code [java.build-info]}'s files key a suite or a test compile by their stable entries: the commit,
  * branch, dirty state and times move without the project moving, the name and version do
  * not.
  */
@@ -31,6 +31,7 @@ class BuildInfoKeysTest {
 
     static String boot(String version, String time) {
         return """
+                [java]
                 build.artifact=app
                 build.group=com.example
                 build.name=app

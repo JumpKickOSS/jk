@@ -9,7 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** A node build at a workspace root reads its {@code [node] inputs}, not the whole workspace. */
+/** A node build at a workspace root reads its {@code [java.node] inputs}, not the whole workspace. */
 class NodeKeysScopeTest {
 
     @Test

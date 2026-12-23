@@ -152,7 +152,7 @@ class WorkspaceLoaderMemoTest {
         for (int i = 0; i < members; i++) {
             Path dir = root.resolve("mods").resolve(name(i));
             Files.createDirectories(dir);
-            String deps = i == 0 ? "" : "\n[dependencies]\n" + name(i - 1) + ".workspace = true\n";
+            String deps = i == 0 ? "" : "\n[java.dependencies]\n" + name(i - 1) + ".workspace = true\n";
             Files.writeString(dir.resolve("jk.toml"), "name = \"" + name(i) + "\"\n" + deps);
         }
         return root;
@@ -160,13 +160,15 @@ class WorkspaceLoaderMemoTest {
 
     private static String rootManifest(int members) {
         return """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["mods/*"]
+                members = ["mods/*"]
                 """;
     }
 

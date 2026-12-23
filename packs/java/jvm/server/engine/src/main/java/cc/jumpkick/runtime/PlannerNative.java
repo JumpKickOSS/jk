@@ -227,7 +227,7 @@ public final class PlannerNative {
     }
 
     /**
-     * Resolution order: --main CLI flag > [native].main > [application].main. A resolvable main →
+     * Resolution order: --main CLI flag > [java.native].main > [java.application].main. A resolvable main →
      * executable; none → shared library (--shared) on jk build, returned as null. jk native requires
      * a unique main (allowShared=false).
      */
@@ -272,7 +272,7 @@ public final class PlannerNative {
     }
 
     /**
-     * Output path: [native].name overrides the artifact-derived name. Executable →
+     * Output path: [java.native].name overrides the artifact-derived name. Executable →
      * target/<name>[.exe]; library → target/lib<name> (native-image appends the platform
      * extension.so/.dylib/.dll and emits C headers).
      */
@@ -284,7 +284,7 @@ public final class PlannerNative {
             }
             return layout.nativeLibrary();
         }
-        // Includes [native].name and the Windows .exe suffix — the file
+        // Includes [java.native].name and the Windows .exe suffix — the file
         // native-image writes, which the action cache stores.
         return layout.nativeBinary();
     }
@@ -294,7 +294,7 @@ public final class PlannerNative {
      * the image from the classpath. A framework that computed its own invocation gets none of jk's
      * automatic additions. Its list is complete by construction — Quarkus even passes
      * --exclude-config to suppress library metadata it does not want, and layering the community
-     * metadata repository on top of that reintroduces exactly what it excluded. `[native] args` and
+     * metadata repository on top of that reintroduces exactly what it excluded. `[java.native] args` and
      * CLI extras still apply: those are the user speaking, not jk guessing.
      */
     private static @Nullable Path frameworkSources(
@@ -302,12 +302,12 @@ public final class PlannerNative {
         Path frameworkSources = nativeImageSourcesDir(project, dir, cache, layout);
         if (frameworkSources == null && packagerDeclaresNativeSources(project, dir)) {
             // The packager owns the native invocation but its augment ran in
-            // JVM mode — without a [native] table the build never asked for native
+            // JVM mode — without a [java.native] table the build never asked for native
             // sources. Falling through to the generic classpath build is exactly the
             // "main entry point not found" failure  fixed; fail with the cure
             // instead.
-            String msg =
-                    "no native-image sources produced; add an empty [native] table to jk.toml and" + " rerun jk native";
+            String msg = "no native-image sources produced; add an empty [java.native] table to jk.toml and"
+                    + " rerun jk native";
             ctx.error("native-sources-missing", msg);
             throw new RuntimeException(msg);
         }
@@ -317,7 +317,7 @@ public final class PlannerNative {
     /**
      * Args, least specific first so the more specific wins on conflict: what the active plugins'
      * frameworks require (class-initialization policy, which no amount of reachability metadata
-     * expresses), then [native].args, then the CLI's trailing args.
+     * expresses), then [java.native].args, then the CLI's trailing args.
      */
     private static List<String> imageArgs(
             KeyEnv ctx,
@@ -335,7 +335,6 @@ public final class PlannerNative {
                     + " from plugins");
         }
         List<String> allArgs = new ArrayList<>(pluginNativeArgs);
-        allArgs.addAll(PackagingKeys.nativeCommitArgs(project, dir));
         allArgs.addAll(nativeCfg.args());
         allArgs.addAll(extra);
         return allArgs;
@@ -429,7 +428,7 @@ public final class PlannerNative {
             if (dirsArg.length() > 0) dirsArg.append(',');
             dirsArg.append(d.toAbsolutePath());
         }
-        // Prepended (before [native].args + CLI extras) so user flags win;
+        // Prepended (before [java.native].args + CLI extras) so user flags win;
         // the unlock pair scopes the experimental option to just this flag.
         List<String> withMeta = new ArrayList<>();
         withMeta.add("-H:+UnlockExperimentalVMOptions");
@@ -715,7 +714,7 @@ public final class PlannerNative {
         Path launcher = NativeImageDriver.resolve(javaHome, BuildEnv.forModule(dir))
                 .orElseThrow(() -> NativeImageDriver.notFoundError(
                         List.of(new NativeImageDriver.Candidate("the home this build chose", javaHome))));
-        // Run the framework's list; jk's classpath and [application] main describe a
+        // Run the framework's list; jk's classpath and [java.application] main describe a
         // different image entirely (Quarkus enters through a generated --features
         // class, not a main method).
         var request = frameworkSources != null
@@ -824,7 +823,7 @@ public final class PlannerNative {
     }
 
     /**
-     * The framework's argument list, plus jk's own extras last so {@code [native] args} and CLI
+     * The framework's argument list, plus jk's own extras last so {@code [java.native] args} and CLI
      * trailing args still win. The file is one whitespace-separated line as native-image's
      * {@code @argfile} format expects.
      */
@@ -897,7 +896,7 @@ public final class PlannerNative {
             }
         }
         // No client answer (HTTP / MCP): the installed Graal the CLI's resolver would have named,
-        // short of installing one — the request's --graal spec, the module's [native].graal, the
+        // short of installing one — the request's --graal spec, the module's [java.native].graal, the
         // lock's [graal] pin, the jk jdk graal pointer, then policy.
         Optional<Path> installed = GraalHomeLookup.installed(
                 projectDir, jdksDir, SessionContext.current().graalSpec(), moduleGraalSpec);
@@ -1080,7 +1079,7 @@ public final class PlannerNative {
 
     /**
      * Resolve the image's key inputs: the GraalVM home, the main class, the output, a packager's
-     * framework sources, the args (plugins', {@code [native]}'s, the CLI's, then the metadata
+     * framework sources, the args (plugins', {@code [java.native]}'s, the CLI's, then the metadata
      * repository's), the classpath and the trained reachability tree. The step and the forecast
      * both call this; only {@code env} differs.
      */

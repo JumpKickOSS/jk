@@ -348,7 +348,7 @@ final class ThirdPartyPlugins {
             if (manifest != null
                     && builtIns.contains(lower(manifest.table()))
                     && !lower(manifest.table()).equals(lower(manifest.id())))
-                claims.add("the table [" + manifest.table() + "]");
+                claims.add("the table [" + manifest.path() + "]");
             if (claims.isEmpty()) continue;
             out.add("plugin " + d.alias() + ": [java.plugins] " + d.alias() + " takes " + String.join(" and ", claims)
                     + ", a name of one of jk's own plugins; a third-party plugin may not take a built-in plugin's"
@@ -398,7 +398,7 @@ final class ThirdPartyPlugins {
                         || PluginTableRegistry.builtInTables().containsValue(manifest.table())) {
                     // jk's own plugins run as the pack lays them down; a declared jar does not stand in.
                     refusals.add("plugin " + d.alias() + " declares id `" + manifest.id() + "` and table ["
-                            + manifest.table() + "], which jk's own " + manifest.id()
+                            + manifest.path() + "], which jk's own " + manifest.id()
                             + " plugin owns; a declared plugin may not replace one of jk's in the Java pack");
                 }
             }
@@ -426,14 +426,14 @@ final class ThirdPartyPlugins {
     /** What of a declared plugin's declarations beyond its steps the bridge does not run: errors and warnings. */
     static void shapeProblems(ActivePlugin a, PluginDeclarations decls, List<String> errors, List<String> problems) {
         if (decls.packager() != null && ActivePlugins.packagesMainArtifact(a)) {
-            errors.add("[" + a.manifest().table() + "] packages the main artifact, which " + NOT_YET);
+            errors.add("[" + a.manifest().path() + "] packages the main artifact, which " + NOT_YET);
         }
         if (!a.manifest().contributions().providedClasspath().isEmpty()) {
             errors.add(
-                    "[" + a.manifest().table() + "] provides jars to the compiles and the test JVMs, which " + NOT_YET);
+                    "[" + a.manifest().path() + "] provides jars to the compiles and the test JVMs, which " + NOT_YET);
         }
         if (!decls.commands().isEmpty()) {
-            problems.add("[" + a.manifest().table() + "] commands ("
+            problems.add("[" + a.manifest().path() + "] commands ("
                     + decls.commands().size() + "): a declared plugin's commands are not run by the Java pack yet");
         }
     }

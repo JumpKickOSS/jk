@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A third-party hello-world table plugin, published to a {@code file://} repository, declared under
- * {@code [plugins]} — resolved, SHA-pinned, manifest-extracted, schema-validated,
+ * {@code [java.plugins]} — resolved, SHA-pinned, manifest-extracted, schema-validated,
  * contribution-applied, and its worker code trust-gated end to end.
  *
  * <p>The plugin forks with the SDK floor its consumer's lock carries, so the fixture repository
@@ -105,16 +105,18 @@ class ThirdPartyPluginTest {
 
         Files.writeString(tmp.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
 
-                [m2]
+                [java]
+                group = "com.demo"
+
+                [java.m2]
                 integration = false
 
-                [install]
+                [java.install]
                 destination = "jk"
 
-                [repositories]
+                [java.repositories]
                 fixture = "%s"
                 """.formatted(repo.toUri()));
         JkBuild build = JkBuildParser.parse(tmp.resolve("jk.toml"));

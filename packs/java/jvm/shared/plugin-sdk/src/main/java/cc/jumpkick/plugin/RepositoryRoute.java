@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * mirror while Central is refusing this host. A step whose own resolver fetches outside the lock
  * (a framework's build-time closure) asks these, in this order, and never Central directly.
  *
- * @param id the repository's name in {@code [repositories]} (or a built-in: {@code central},
+ * @param id the repository's name in {@code [java.repositories]} (or a built-in: {@code central},
  *     {@code google}, {@code jumpkick})
  * @param url the URL requests open, no trailing slash required
  * @param username the basic-auth user, or null when the credential is a bearer token or none

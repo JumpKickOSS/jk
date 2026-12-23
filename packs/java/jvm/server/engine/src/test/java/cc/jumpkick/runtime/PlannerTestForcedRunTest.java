@@ -18,10 +18,12 @@ import org.junit.jupiter.api.Test;
 class PlannerTestForcedRunTest {
 
     private static final String TOML = """
-            group = "g"
             name = "app"
             version = "1.0"
-            java = 25
+
+            [java]
+            group = "g"
+            version = 25
             """;
 
     @Test

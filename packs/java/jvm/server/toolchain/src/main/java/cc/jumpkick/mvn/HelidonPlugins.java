@@ -20,12 +20,12 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A Helidon 27+ application is the {@code [helidon]} table, which brings what Helidon's application
+ * A Helidon 27+ application is the {@code [java.helidon]} table, which brings what Helidon's application
  * parent and the archetype's POM spell out: the {@code helidon-dependencies} BOM, the annotation
  * processors, the test JVM's config profile and the {@code <name>.jar} + {@code libs/} deployable.
  * The version is the {@code io.helidon.applications:helidon-se} parent's (or {@code
  * helidon-applications}'), else the {@code io.helidon:helidon-dependencies} BOM the POM imports;
- * neither is a {@code [platform-dependencies]} row, since the table contributes that BOM.
+ * neither is a {@code [java.platform-dependencies]} row, since the table contributes that BOM.
  *
  * <ul>
  *   <li>{@code helidon-service-maven-plugin}'s {@code create-application} and its test variant are
@@ -35,9 +35,9 @@ import org.jspecify.annotations.Nullable;
  *       are dropped, since the table contributes them; {@code helidon-bundles-apt} or one of the
  *       code generators it bundles (Declarative, builder, data, JSON) is {@code declarative = true}.
  *   <li>The parent's {@code copy-libs} execution is the table's default {@code layout = "libs"},
- *       so no {@code [application] lib-dir}; a module that copies nothing is {@code layout = "jar"},
+ *       so no {@code [java.application] lib-dir}; a module that copies nothing is {@code layout = "jar"},
  *       and a copy shaped otherwise keeps its {@code lib-dir}, which wins over the table's.
- *   <li>{@code helidon-maven-plugin}'s {@code jlink-image} goal is {@code [jlink]}.
+ *   <li>{@code helidon-maven-plugin}'s {@code jlink-image} goal is {@code [java.jlink]}.
  *   <li>Surefire's {@code helidon.config.profile=test}, the parent's own, is dropped: the table
  *       sets it.
  * </ul>
@@ -50,7 +50,7 @@ final class HelidonPlugins {
     static final String SERVICE_PLUGIN = "helidon-service-maven-plugin";
     static final String MAVEN_PLUGIN = "helidon-maven-plugin";
 
-    /** The lowest Helidon release the {@code [helidon]} table accepts. */
+    /** The lowest Helidon release the {@code [java.helidon]} table accepts. */
     static final int MIN_MAJOR = 27;
 
     /** Parents whose management is exactly {@code helidon-dependencies}', so the table replaces them. */
@@ -101,7 +101,7 @@ final class HelidonPlugins {
 
     /**
      * The import's Helidon decisions: the table, the platform rows it replaces, the plugins it
-     * accounts for and the {@code [jlink]} table the {@code jlink-image} goal is.
+     * accounts for and the {@code [java.jlink]} table the {@code jlink-image} goal is.
      */
     record Helidon(
             PluginConfig table,
@@ -110,7 +110,7 @@ final class HelidonPlugins {
             boolean libDirCovered,
             @Nullable Jlink jlink) {
 
-        /** Whether the {@code [platform-dependencies]} entry for {@code module} ({@code group:artifact}) is the table's. */
+        /** Whether the {@code [java.platform-dependencies]} entry for {@code module} ({@code group:artifact}) is the table's. */
         boolean replacesPlatform(String module) {
             return platforms.contains(module);
         }
@@ -266,7 +266,7 @@ final class HelidonPlugins {
     }
 
     /**
-     * {@code helidon-maven-plugin:jlink-image} → {@code [jlink]}: {@code <additionalModules>} →
+     * {@code helidon-maven-plugin:jlink-image} → {@code [java.jlink]}: {@code <additionalModules>} →
      * {@code modules}, {@code <stripDebug>} → {@code strip-debug} (Helidon's default keeps debug
      * attributes), {@code <aotCache>} and {@code <addClassDataSharingArchive>} → {@code aot-cache},
      * {@code <defaultJvmOptions>} → {@code jvm-args}, {@code <defaultArgs>} → {@code args},

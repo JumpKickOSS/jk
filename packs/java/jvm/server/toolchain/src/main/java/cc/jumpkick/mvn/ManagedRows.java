@@ -10,7 +10,7 @@ import java.util.Map;
 
 /**
  * The report rows for a POM's inline {@code dependencyManagement}: per owning POM, the pins written
- * to {@code [managed-dependencies]}, the entries written with {@code exclude}, the ones with
+ * to {@code [java.managed-dependencies]}, the entries written with {@code exclude}, the ones with
  * exclusions and no version, and the ones whose version is still a property.
  */
 final class ManagedRows {

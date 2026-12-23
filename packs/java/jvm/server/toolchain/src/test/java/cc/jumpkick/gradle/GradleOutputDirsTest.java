@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 /**
  * mockito-core's build registers two output directories: main's, filled by a Copy of one compiled
  * class renamed to {@code inject-MockMethodDispatcher.raw} (the inline mock maker loads it), and
- * test's, filled by a task whose own code writes it. The first imports as {@code [resources]
+ * test's, filled by a task whose own code writes it. The first imports as {@code [java.resources]
  * from-classes} and leaves the task list; the second is named, with the directory, as not in jk's
  * build.
  */
@@ -65,7 +65,7 @@ class GradleOutputDirsTest {
                 .anyMatch(m -> m.contains("test's output build/generated/resources/ext-config/test is filled by task"
                         + " createTestResources (DefaultTask), whose code jk does not run"));
 
-        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(core));
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(core));
         assertThat(reparsed.build().resources().fromClasses())
                 .isEqualTo(core.build().resources().fromClasses());
     }

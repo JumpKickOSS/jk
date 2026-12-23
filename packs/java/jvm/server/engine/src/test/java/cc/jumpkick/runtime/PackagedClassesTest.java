@@ -29,9 +29,11 @@ import org.junit.jupiter.api.io.TempDir;
 class PackagedClassesTest {
 
     private static final String MANIFEST = """
-            group = "com.example"
             name = "svc"
             version = "0.1.0"
+
+            [java]
+            group = "com.example"
             """;
 
     private static final String AOT_STEP = "micronaut-aot";

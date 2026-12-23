@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The localizer preset's code layer: {@code [localizer]} becomes one {@link GeneratorEntry} —
+ * The localizer preset's code layer: {@code [java.localizer]} becomes one {@link GeneratorEntry} —
  * {@link LocalizerMain}, shipped in this worker's own jar, over the localizer plugin's closure and
  * the module's {@code Messages.properties} bundles, into the generate stage, contributed as sources
  * — run by the generator plugin's step. The generated classes read

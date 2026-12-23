@@ -19,7 +19,7 @@ class PlannerGuardSuiteTest {
     void a_src_guard_directory_declares_the_suite_with_no_manifest_edit(@TempDir Path module) throws Exception {
         Files.writeString(
                 module.resolve("jk.toml"),
-                "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\njdk = { version = \"25\" }\n");
         assertThat(PlannerGuardSuite.declared(module, false)).isFalse();
         Path src = Files.createDirectories(module.resolve("src/guard/java/rules"));
         Files.writeString(src.resolve("HouseRules.java"), "package rules; class HouseRules {}\n");
@@ -33,11 +33,13 @@ class PlannerGuardSuiteTest {
     void the_classpath_is_main_then_test_deps_then_own_fixtures_then_the_library(@TempDir Path module)
             throws Exception {
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [test]
+                [java.test]
                 fixtures = true
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));

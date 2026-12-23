@@ -15,7 +15,7 @@ import java.nio.file.Files;
 import java.util.List;
 
 /**
- * Hibernate build plugin: {@code [hibernate] enhance = true} rewrites the compiled entity classes
+ * Hibernate build plugin: {@code [java.hibernate] enhance = true} rewrites the compiled entity classes
  * with the project's own Hibernate enhancer. The step replaces the module's classes dir, so tests,
  * the jar and {@code jk run} all see the enhanced classes; it is keyed by the classes, the runtime
  * classpath (Hibernate's version among it) and the switches.

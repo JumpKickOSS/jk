@@ -2,6 +2,7 @@
 package cc.jumpkick.engine.plugin;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
@@ -86,7 +87,7 @@ public final class BuiltInPluginJars {
      * one build at another jar.
      */
     static String doesNotOwn(PluginJar plugin, Path jar, String table) {
-        return "the installed " + plugin.artifactId() + " (" + jar + ") does not own [" + table
+        return "the installed " + plugin.artifactId() + " (" + jar + ") does not own [" + JavaTable.key(table)
                 + "]; the project needs a newer " + plugin.artifactId() + "; run jk install from a JumpKick checkout"
                 + " that has it, or set -D" + plugin.jarProperty() + "=<path to its jar>";
     }
@@ -110,7 +111,7 @@ public final class BuiltInPluginJars {
         if (!owner.equals(artifact)) {
             throw new IllegalStateException("not registered: " + located.path() + " is the " + artifact
                     + " worker but its " + ManifestPaths.PLUGIN_MANIFEST + " describes plugin `" + descriptor.id()
-                    + "` (table [" + descriptor.table() + "], worker " + owner + "); reinstall it with jk install"
+                    + "` (table [" + descriptor.path() + "], worker " + owner + "); reinstall it with jk install"
                     + " from the JumpKick checkout, or jk storage clean -w to fetch the published jar");
         }
         return descriptor;

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [dokka]} — the Dokka release and output format a Kotlin module's javadoc jar is built
+ * {@code [java.dokka]} — the Dokka release and output format a Kotlin module's javadoc jar is built
  * with. Absent, the defaults apply; a key off its default is read; the rest is a parse error.
  */
 class ManifestDokkaTest {
@@ -23,7 +23,7 @@ class ManifestDokkaTest {
 
     private JkBuild parse(String toml) throws Exception {
         Path f = tmp.resolve("jk.toml");
-        Files.writeString(f, "name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\n" + toml);
+        Files.writeString(f, "name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + toml);
         return JkBuildParser.parse(f);
     }
 
@@ -39,8 +39,9 @@ class ManifestDokkaTest {
 
     @Test
     void version_and_format_are_read() throws Exception {
-        BuildBlock.Dokka dokka =
-                parse("[dokka]\nversion = \"^2\"\nformat = \"html\"\n").build().dokka();
+        BuildBlock.Dokka dokka = parse("[java.dokka]\nversion = \"^2\"\nformat = \"html\"\n")
+                .build()
+                .dokka();
         assertThat(dokka.version()).isInstanceOf(VersionSelector.Caret.class);
         assertThat(dokka.version().raw()).isEqualTo("^2");
         assertThat(dokka.format()).isEqualTo(BuildBlock.Dokka.Format.HTML);
@@ -49,13 +50,13 @@ class ManifestDokkaTest {
 
     @Test
     void an_unknown_key_or_format_is_a_parse_error() {
-        assertThatThrownBy(() -> parse("[dokka]\nrelease = \"2.2.0\"\n"))
+        assertThatThrownBy(() -> parse("[java.dokka]\nrelease = \"2.2.0\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[dokka] unknown key `release`")
+                .hasMessageContaining("[java.dokka] unknown key `release`")
                 .hasMessageContaining("version, format");
-        assertThatThrownBy(() -> parse("[dokka]\nformat = \"pdf\"\n"))
+        assertThatThrownBy(() -> parse("[java.dokka]\nformat = \"pdf\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[dokka] format")
+                .hasMessageContaining("[java.dokka] format")
                 .hasMessageContaining("javadoc or html");
         assertThatThrownBy(() -> parse("dokka = \"2.2.0\"\n"))
                 .isInstanceOf(JkBuildParseException.class)

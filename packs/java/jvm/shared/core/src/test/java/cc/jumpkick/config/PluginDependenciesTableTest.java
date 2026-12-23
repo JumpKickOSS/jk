@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The {@code plugin} scope is the lock's own: {@code jk lock} writes a pinned plugin's SDK floor
- * under it, so a {@code [plugin-dependencies]} table in {@code jk.toml} is refused by the parser
+ * under it, so a {@code [java.plugin-dependencies]} table in {@code jk.toml} is refused by the parser
  * and never written by the editor, both naming the mechanism that owns the scope.
  */
 class PluginDependenciesTableTest {
@@ -18,19 +18,19 @@ class PluginDependenciesTableTest {
     @Test
     void a_hand_written_plugin_dependencies_table_is_refused_naming_the_floor() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [plugin-dependencies]
+                        [java.plugin-dependencies]
                         extra = "com.acme:extra:1.0.0"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[plugin-dependencies] is written by jk lock, not by hand")
-                .hasMessageContaining("[plugins]");
+                .hasMessageContaining("[java.plugin-dependencies] is written by jk lock, not by hand")
+                .hasMessageContaining("[java.plugins]");
     }
 
     @Test
     void an_empty_table_is_refused_too() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[plugin-dependencies]\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[java.plugin-dependencies]\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[plugin-dependencies] is written by jk lock, not by hand");
+                .hasMessageContaining("[java.plugin-dependencies] is written by jk lock, not by hand");
     }
 
     @Test
@@ -38,10 +38,10 @@ class PluginDependenciesTableTest {
         assertThatThrownBy(
                         () -> JkBuildEditor.addDependency(PROJECT, Scope.PLUGIN, "extra", "com.acme", "extra", "1.0.0"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("[plugin-dependencies] is written by jk lock, not by hand");
+                .hasMessageContaining("[java.plugin-dependencies] is written by jk lock, not by hand");
         assertThatThrownBy(() -> JkBuildEditor.removeDependency(PROJECT, Scope.PLUGIN, "extra"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("[plugin-dependencies] is written by jk lock, not by hand");
+                .hasMessageContaining("[java.plugin-dependencies] is written by jk lock, not by hand");
         assertThat(JkBuildParser.parse(PROJECT).dependencies().of(Scope.PLUGIN)).isEmpty();
     }
 }

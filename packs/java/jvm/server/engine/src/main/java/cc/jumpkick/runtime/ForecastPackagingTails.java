@@ -95,7 +95,7 @@ final class ForecastPackagingTails {
         try {
             PackagingKeys.Keyed keyed =
                     PackagingKeys.minified(s.project, s.dir, s.cache, s.lockFile, s.cas, layout, p.javaHome());
-            if (keyed == null) return minify("minify · no [minified] packager");
+            if (keyed == null) return minify("minify · no [java.minified] packager");
             if (ForecastSteps.present(s.actionCache, keyed.key())) {
                 return new TaskForecast.Task(
                         TaskNames.PACKAGE_MINIFIED, TaskForecast.Status.CACHED, "", ForecastSteps.key8(keyed.key()));
@@ -139,7 +139,7 @@ final class ForecastPackagingTails {
                 project.project().javadocMode(),
                 prepared.parsed().release(),
                 PlannerCompile.javacOptions(prepared.parsed().javacArgs(), project.javac()));
-        // Kotlin sources make it a Dokka run; an exact [dokka] version (the default) needs no catalog.
+        // Kotlin sources make it a Dokka run; an exact [java.dokka] version (the default) needs no catalog.
         String dokkaVersion = prepared.parsed().ktSrc().isEmpty()
                 ? null
                 : DokkaResolver.version(project, RepoGroupBuilder.buildFor(project, null, cas));

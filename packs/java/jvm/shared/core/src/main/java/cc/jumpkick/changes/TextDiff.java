@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.changes;
 
+import cc.jumpkick.config.JavaTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -50,8 +51,8 @@ public final class TextDiff {
     }
 
     /**
-     * {@code lines} with each credential value of a {@code [repositories.*]} table replaced by
-     * {@link #MASK}. Masking is by the schema's declaration of which keys hold credentials, not by
+     * {@code lines} with each credential value of a {@code [repositories.*]} table ({@code
+     * [java.repositories.*]} in a {@code jk.toml}) replaced by {@link #MASK}. Masking is by the schema's declaration of which keys hold credentials, not by
      * guessing from a value.
      */
     static List<String> maskToml(List<String> lines) {
@@ -60,7 +61,7 @@ public final class TextDiff {
         for (String line : lines) {
             Matcher t = TABLE.matcher(line);
             if (t.find()) {
-                String table = t.group(1);
+                String table = inPack(t.group(1));
                 repositories = table.equals("repositories") || table.startsWith("repositories.");
                 out.add(line);
                 continue;
@@ -69,7 +70,7 @@ public final class TextDiff {
             if (kv.matches()) {
                 String key = kv.group(2);
                 String leaf = key.substring(key.lastIndexOf('.') + 1);
-                boolean dotted = key.startsWith("repositories.");
+                boolean dotted = inPack(key).startsWith("repositories.");
                 if ((repositories || dotted) && CREDENTIAL_KEYS.contains(leaf)) {
                     out.add(kv.group(1) + key + kv.group(3) + "\"" + MASK + "\"");
                     continue;
@@ -82,6 +83,13 @@ public final class TextDiff {
             out.add(line);
         }
         return out;
+    }
+
+    /** {@code path} without the pack's table in front of it. */
+    private static String inPack(String path) {
+        return path.startsWith(JavaTable.key(""))
+                ? path.substring(JavaTable.key("").length())
+                : path;
     }
 
     /** An inline table's credential members masked: {@code { username = "u", password = "***" }}. */

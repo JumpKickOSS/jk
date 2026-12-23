@@ -67,7 +67,7 @@ class RepositoryMirrorTomlTest {
         assertThatThrownBy(() -> JkBuildParser.parse("""
                         name = "demo"
 
-                        [repositories.corp]
+                        [java.repositories.corp]
                         url = "https://artifactory.acme.test/maven-virtual/"
                         mirror-of = ["*"]
                         """))

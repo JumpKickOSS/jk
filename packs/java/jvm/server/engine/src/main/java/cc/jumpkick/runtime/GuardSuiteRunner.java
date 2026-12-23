@@ -204,7 +204,7 @@ final class GuardSuiteRunner {
         if (!hasJUnitEngine(in.runtimeClasspath())) {
             return List.of(
                     "the guard suite needs the JUnit Jupiter engine on the test runtime classpath: add junit-jupiter to"
-                            + " [test-dependencies]");
+                            + " [java.test-dependencies]");
         }
         List<Path> cp = new ArrayList<>();
         cp.add(in.layout().guardClassesDir());

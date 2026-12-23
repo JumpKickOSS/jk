@@ -18,34 +18,39 @@ class GuardModelSnapshotTest {
     @SuppressWarnings("unchecked")
     void the_snapshot_carries_modules_deps_tiers_and_toolchain(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 21
+                version = 21
 
                 [workspace]
-                modules = ["app", "lib"]
+                members = ["app", "lib"]
 
                 [test.suites.slow]
                 tags = ["slow"]
 
-                [repositories]
+                [java.repositories]
                 corp = { url = "https://corp.example/m2/" }
                 """);
         Files.createDirectories(root.resolve("app"));
         Files.writeString(root.resolve("app/jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.0.1"
 
-                [dependencies]
+                [java]
+                group = "t"
+
+                [java.dependencies]
                 lib.workspace = true
                 guava = { group = "com.google.guava", version = "^33" }
                 """);
         Files.createDirectories(root.resolve("lib"));
         Files.writeString(
-                root.resolve("lib/jk.toml"), "group = \"t\"\nname = \"lib\"\nversion = \"0.0.1\"\njava = 17\n");
+                root.resolve("lib/jk.toml"),
+                "name = \"lib\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 17\n");
         Path out = root.resolve("target/app/guard/model.json");
         GuardModelSnapshot.write(root, List.of(root.resolve("app"), root.resolve("lib")), out);
         Object doc = MiniJson.parse(Files.readString(out));

@@ -45,7 +45,7 @@ class GuardSuiteModelKeyTest {
     void a_manifest_edit_turns_a_cached_model_suite_lane_into_a_run(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
         Path manifest = root.resolve("jk.toml");
-        Files.writeString(manifest, "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(manifest, "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Files.createDirectories(root.resolve("src/main/java/app"));
         Files.writeString(root.resolve("src/main/java/app/Main.java"), "package app; public class Main {}\n");
         Files.createDirectories(root.resolve("src/guard/java/fx"));
@@ -71,7 +71,7 @@ class GuardSuiteModelKeyTest {
 
         // A dependency added to the manifest leaves every class file as it was.
         Files.writeString(
-                manifest, Files.readString(manifest) + "\n[dependencies]\nbanned = \"org.example:banned:1.0\"\n");
+                manifest, Files.readString(manifest) + "\n[java.dependencies]\nbanned = \"org.example:banned:1.0\"\n");
 
         GuardKeys.LaneProbe after = GuardKeys.probeModuleLane(root, root, layout, load, true);
         assertThat(after.key()).as("the declared rules' verdict").isEqualTo(before.key());

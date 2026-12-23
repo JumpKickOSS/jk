@@ -13,7 +13,7 @@ import org.tomlj.TomlTable;
 
 /**
  * Resolves {@link PluginTuning} layers: client ({@link #resolveClient}: CLI &gt; {@code JK_JVM_*}),
- * then project {@code [jvm]} ({@link #overlayProject}) at worker-fork time.
+ * then project {@code [java.jvm]} ({@link #overlayProject}) at worker-fork time.
  *
  * <p>The {@code JK_JVM_*} variables are the shell's spelling of {@code --jvm-arg} and
  * {@code --ram-percent}: read once, client-side, where the process really is the caller's shell,
@@ -44,7 +44,7 @@ public final class PluginTunings {
                 args);
     }
 
-    /** Full resolution: CLI &gt; env &gt; project {@code [jvm]}. */
+    /** Full resolution: CLI &gt; env &gt; project {@code [java.jvm]}. */
     public static PluginTuning resolve(PluginTuning cli, Path projectDir) {
         return overlayProject(resolveClient(cli), projectDir);
     }
@@ -58,7 +58,7 @@ public final class PluginTunings {
     }
 
     /**
-     * Overlay {@code base} (the client's flag/env layers) onto {@code projectDir/jk.toml [jvm]}:
+     * Overlay {@code base} (the client's flag/env layers) onto {@code projectDir/jk.toml [java.jvm]}:
      * base's scalars win; the table's args run first. Engine-side only (tomlj).
      */
     public static PluginTuning overlayProject(PluginTuning base, Path projectDir) {
@@ -75,35 +75,35 @@ public final class PluginTunings {
                 splitArgs(env.apply(ENV_ARGS)));
     }
 
-    /** The keys {@code [jvm]} reads; any other is refused. */
+    /** The keys {@code [java.jvm]} reads; any other is refused. */
     static final List<String> KEYS = List.of("max-ram-percent", "gc", "string-dedup", "args");
 
     /**
-     * The collectors {@code [jvm] gc} names, in any case: {@code default} and {@code none} leave the
+     * The collectors {@code [java.jvm] gc} names, in any case: {@code default} and {@code none} leave the
      * choice to the JVM.
      */
     static final List<String> GC_NAMES = List.of("default", "none", "g1", "zgc", "parallel", "serial");
 
     /**
-     * The {@code [jvm]} table of a parsed {@code jk.toml}, or {@link PluginTuning#NONE} when it is
+     * The {@code [java.jvm]} table of a parsed {@code jk.toml}, or {@link PluginTuning#NONE} when it is
      * absent. Reached through {@link JkBuildParser#jvmTuning(Path)}, which owns the read, and run by
      * every full parse for its checks. An unknown key, a value of the wrong type, a {@code
      * max-ram-percent} outside {@code --ram-percent}'s range or a collector no fork knows fails the
      * parse at the key; {@code max-ram-percent} takes a TOML integer or float.
      */
-    static PluginTuning fromToml(TomlTable root) {
-        TomlTable jvm = TomlTableReader.optionalTable(root, "jvm", "`jvm`");
+    static PluginTuning fromToml(TomlTable java) {
+        TomlTable jvm = TomlTableReader.optionalTable(java, "jvm", "`java.jvm`");
         if (jvm == null) return PluginTuning.NONE;
-        TomlTableReader.rejectUnknownKeys(jvm, KEYS, "[jvm]");
-        String gc = TomlTableReader.optionalString(jvm, "gc", "jvm.gc");
+        TomlTableReader.rejectUnknownKeys(jvm, KEYS, "[java.jvm]");
+        String gc = TomlTableReader.optionalString(jvm, "gc", "java.jvm.gc");
         if (gc != null && !GC_NAMES.contains(gc.toLowerCase(Locale.ROOT))) {
-            throw JkBuildParseException.at(jvm, "gc", "jvm.gc must be one of " + String.join(", ", GC_NAMES));
+            throw JkBuildParseException.at(jvm, "gc", "java.jvm.gc must be one of " + String.join(", ", GC_NAMES));
         }
         return new PluginTuning(
                 maxRamPercent(jvm),
                 gc,
-                TomlTableReader.optionalBool(jvm, "string-dedup", "jvm.string-dedup"),
-                JkBuildParser.optionalStringList(jvm, "args", "jvm.args"));
+                TomlTableReader.optionalBool(jvm, "string-dedup", "java.jvm.string-dedup"),
+                JkBuildParser.optionalStringList(jvm, "args", "java.jvm.args"));
     }
 
     /** {@code max-ram-percent}, a number above 0 and at most 100 as {@code --ram-percent} takes; null when absent. */
@@ -113,7 +113,7 @@ public final class PluginTunings {
         double pct = value instanceof Long n ? n : value instanceof Double d ? d : Double.NaN;
         if (pct > 0 && pct <= 100) return pct;
         throw JkBuildParseException.at(
-                jvm, "max-ram-percent", "jvm.max-ram-percent must be a number above 0 and at most 100");
+                jvm, "max-ram-percent", "java.jvm.max-ram-percent must be a number above 0 and at most 100");
     }
 
     private static List<String> splitArgs(@Nullable String s) {

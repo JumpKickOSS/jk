@@ -32,10 +32,12 @@ class ModuleJarTest {
         Files.createDirectories(dir.resolve("src/main/java/ex"));
         Files.writeString(dir.resolve("src/main/java/ex/A.java"), "package ex; class A {}\n");
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "lib"
                 version = "1.0"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
                 """);
         assertThat(ModuleJar.packagingStep(JkBuildParser.parse(dir.resolve("jk.toml")), dir))
                 .isEqualTo(TaskNames.PACKAGE_JAR);
@@ -44,11 +46,13 @@ class ModuleJarTest {
     private static Path node(Path dir, String extra) throws Exception {
         Path web = Files.createDirectories(dir.resolve("web"));
         Files.writeString(web.resolve("jk.toml"), """
-                group = "com.example"
                 name = "web"
                 version = "1.0.0"
 
-                [node]
+                [java]
+                group = "com.example"
+
+                [java.node]
                 version = 24
                 """ + extra);
         Files.writeString(web.resolve("package.json"), "{\"name\":\"web\",\"scripts\":{\"build\":\"node build.js\"}}");

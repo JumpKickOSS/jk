@@ -46,18 +46,21 @@ class GuardLayersTest {
             throws IOException {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         for (String m : List.of("core", "app")) {
             Files.createDirectories(root.resolve(m));
             Files.writeString(
                     root.resolve(m + "/jk.toml"),
-                    "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n"
+                            + "jdk = { version = \"25\" }\n");
         }
         if (coreRules != null) Files.writeString(root.resolve("core/jk-guards.toml"), coreRules);
         if (appRules != null) Files.writeString(root.resolve("app/jk-guards.toml"), appRules);
@@ -204,7 +207,7 @@ class GuardLayersTest {
         Files.writeString(
                 root.resolve("jk.toml"),
                 Files.readString(root.resolve("jk.toml"))
-                        .replace("modules = [\"core\", \"app\"]", "modules = [\"app\", \"core\"]"));
+                        .replace("members = [\"core\", \"app\"]", "members = [\"app\", \"core\"]"));
         LoadResult shuffled = GuardRules.load(root, GuardsConfig.ABSENT);
         assertThat(shuffled.hasErrors()).as(messages(shuffled).toString()).isFalse();
         assertThat(shuffled.rules().ids()).isEqualTo(first.rules().ids());
@@ -220,7 +223,7 @@ class GuardLayersTest {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"ws\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                "name = \"ws\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\njdk = { version = \"25\" }\n");
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), """
                 [guards]
                 extends = ["com.acme:house-rules:2.0.0", "floating:pack:2"]

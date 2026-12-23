@@ -96,7 +96,7 @@ class CacheSyncLocalInstallTest {
                 .asString()
                 .startsWith("zz.local:liba:0.1.0-SNAPSHOT: the lock took it from a jk install")
                 .contains("run jk install in its project on this machine")
-                .contains("add a repository that serves it to [repositories]");
+                .contains("add a repository that serves it to [java.repositories]");
         assertThat(LocalInstall.moved(lock, dir.resolve("store"))).isNotNull();
     }
 
@@ -164,6 +164,6 @@ class CacheSyncLocalInstallTest {
                         "0.1.0-SNAPSHOT", "zz.local:liba", List.of(), List.of("corp (releases only)"), List.of()))
                 .as("a group a repository claims never reached the installs, and the note says nothing of them")
                 .isEqualTo("0.1.0-SNAPSHOT is a snapshot and no repository for zz.local:liba serves snapshots:"
-                        + " corp (releases only); add one to [repositories]");
+                        + " corp (releases only); add one to [java.repositories]");
     }
 }

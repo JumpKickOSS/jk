@@ -103,9 +103,11 @@ class BuildLogicGuardPlanTest {
         Path project = dir.resolve("proj");
         Files.createDirectories(project.resolve("src/main/java/demo"));
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "t"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         Files.writeString(project.resolve("src/main/java/demo/App.java"), "package demo; public class App {}\n");

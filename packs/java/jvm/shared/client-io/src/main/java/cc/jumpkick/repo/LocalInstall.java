@@ -140,7 +140,7 @@ public final class LocalInstall {
     /**
      * As {@link #lockStaleReason}, the same decision, but naming what a lock whose manifests did not
      * move lacks ({@link LockFreshness#staleReason}: the {@code [[tool]]} row a plugin fetches, the
-     * {@code [node]} pin, ...) rather than calling it outrun by jk.toml: what {@code jk doctor} says.
+     * {@code [java.node]} pin, ...) rather than calling it outrun by jk.toml: what {@code jk doctor} says.
      */
     public static @Nullable String lockStaleWhy(Path dir, Path lockFile, Path storeRoot) {
         String why = LockFreshness.staleReason(dir, lockFile);

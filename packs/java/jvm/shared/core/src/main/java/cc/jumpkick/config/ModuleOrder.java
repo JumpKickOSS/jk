@@ -100,7 +100,7 @@ public final class ModuleOrder {
      * Prereq dirs for the members {@code m} reaches only through a published POM edge. The
      * resolver serves that edge from the member, so the member's output is on this module's
      * classpath and has to be built first — nothing in {@code m}'s own dependencies says so. The
-     * walk starts from every dependency {@link #declared} names, a {@code [variants]} value's
+     * walk starts from every dependency {@link #declared} names, a {@code [java.variants]} value's
      * included, whichever value a build selects.
      */
     public static Set<Path> substitutedPrereqs(
@@ -119,14 +119,14 @@ public final class ModuleOrder {
     /**
      * Scopes that contribute to a packaged / native-image classpath (not test or dev-only).
      * Used by {@code jk native} to expand the dependency cone without pulling
-     * {@code [test-dependencies]} siblings (e.g. a CLI's test harness engine).
+     * {@code [java.test-dependencies]} siblings (e.g. a CLI's test harness engine).
      */
     public static final List<Scope> PRODUCTION_SCOPES =
             List.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED, Scope.RUNTIME, Scope.PROCESSOR, Scope.PLATFORM);
 
     /**
-     * Sibling-dep + {@code [build].order-after} prereqs (self-refs dropped) in every scope: each
-     * sibling the module reads at any point, test edges included. A {@code [variants]} value's
+     * Sibling-dep + {@code [java.build].order-after} prereqs (self-refs dropped) in every scope: each
+     * sibling the module reads at any point, test edges included. A {@code [java.variants]} value's
      * dependencies count whichever value a build selects.
      */
     public static Set<Path> modulePrereqs(
@@ -145,14 +145,14 @@ public final class ModuleOrder {
             Map<String, Path> dirByName,
             Collection<Scope> scopes) {
         Set<Path> prereqs = siblingsIn(moduleDir, m, dirByCoord, dirByName, scopes);
-        // [build].order-after: build-order-only edges (no classpath/lock), each naming a sibling by
+        // [java.build].order-after: build-order-only edges (no classpath/lock), each naming a sibling by
         // project name or group:artifact coord.
         for (String ref : m.build().orderAfter()) {
             Path depDir = dirByCoord.get(ref);
             if (depDir == null) depDir = dirByName.get(ref);
             if (depDir != null && !depDir.equals(moduleDir)) prereqs.add(depDir);
         }
-        // [build].test-plugin-jars: the worker (or rule pack) whose jar the tests load builds first.
+        // [java.build].test-plugin-jars: the worker (or rule pack) whose jar the tests load builds first.
         for (String ref : m.build().testPluginJars()) {
             Path depDir = testPluginJarSibling(ref, dirByCoord, dirByName);
             if (depDir != null && !depDir.equals(moduleDir)) prereqs.add(depDir);
@@ -161,7 +161,7 @@ public final class ModuleOrder {
     }
 
     /**
-     * The sibling a {@code [build] test-plugin-jars} entry names, read the way the test JVM's jar
+     * The sibling a {@code [java.build] test-plugin-jars} entry names, read the way the test JVM's jar
      * property is: a coordinate names exactly that module, and a short name is the first-party
      * worker {@code jk-<short>} before any sibling that merely carries the short name. A rule pack
      * is often named for the framework its worker serves ({@code cc.jumpkick.guards:helidon} beside
@@ -176,7 +176,7 @@ public final class ModuleOrder {
 
     /**
      * The siblings {@code m} names in {@link #TEST_ONLY_SCOPES} and in no {@link
-     * #BUILD_ORDER_SCOPES} table: what only its tests read. {@code [build].order-after} is never a
+     * #BUILD_ORDER_SCOPES} table: what only its tests read. {@code [java.build].order-after} is never a
      * test edge.
      */
     public static Set<Path> testOnlyPrereqs(

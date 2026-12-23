@@ -15,7 +15,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code jooq-codegen-maven} is the {@code [jooq]} preset: {@code <generator><target><packageName>}
+ * {@code jooq-codegen-maven} is the {@code [java.jooq]} preset: {@code <generator><target><packageName>}
  * is {@code package}, {@code <database><inputSchema>} / {@code <includes>} / {@code <excludes>} are
  * their keys, the {@code <generate>} switches {@code records}, {@code pojos}, {@code daos} and
  * {@code fluentSetters} are theirs, a {@code <jdbc>} block with a resolvable URL is the {@code

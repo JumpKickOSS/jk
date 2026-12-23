@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
@@ -28,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What one member's solve is handed besides its manifest and repositories, as jk's {@code
- * LockPipeline} hands it to the solver: the {@code [resolve]} policies (platform pins exact or
+ * LockPipeline} hands it to the solver: the {@code [java.resolve]} policies (platform pins exact or
  * floors, unmapped fills mediated or exact, the repositories a dependency's POM names used or
  * ignored, the platforms the lock covers), the conditional dependencies of the plugins active in the member, and the compiler
  * versions the lock pins, which the injected stdlibs follow exactly (a floating {@code kotlin =
@@ -61,15 +59,14 @@ final class MemberSolve {
 
     /**
      * Member {@code m}'s settings in its workspace: a {@code [java.resolve]} key the member does not
-     * write is the root's, as the Java jk's workspace lock read the root's {@code [resolve]} for
+     * write is the root's, as the Java jk's workspace lock read the root's {@code [java.resolve]} for
      * every member.
      */
     static Settings settings(Members members, Members.Member m, JkBuild eff) {
         Settings own = settings(eff, m.dir());
-        Map<String, Object> rootResolve = J.map(members.packTable(m.id(), true), "resolve");
-        if (rootResolve.isEmpty()) return own;
-        Map<String, Object> mine = J.map(members.packTable(m.id(), false), "resolve");
-        JkBuild root = rootModel(Members.tomlTable("resolve", rootResolve), m.dir());
+        if (SourceDeps.ownId(m.id()).equals(".")) return own;
+        Map<String, Object> mine = J.map(members.packTable(m.id()), "resolve");
+        JkBuild root = members.root(m);
         return new Settings(
                 mine.containsKey("platform") ? own.platform() : root.build().platformPolicy(),
                 mine.containsKey("unmapped") ? own.unmapped() : root.build().unmappedPolicy(),
@@ -88,20 +85,15 @@ final class MemberSolve {
      * member's (by id), one per id ({@link WorkspaceMerge#joinRepositories}).
      */
     static JkBuild repositories(Members members, Members.Member m, JkBuild eff) {
-        Map<String, Object> rootRepos = J.map(members.packTable(m.id(), true), "repositories");
+        JkBuild root = members.root(m);
         List<JkBuild> modules = new ArrayList<>(List.of(eff));
         new TreeMap<>(members.all()).forEach((id, o) -> {
             if (!id.equals(m.id())) modules.add(o.build());
         });
         boolean others =
                 modules.stream().skip(1).anyMatch(b -> !b.repositories().isEmpty());
-        if (rootRepos.isEmpty() && !others) return eff;
-        JkBuild root = rootModel(Members.tomlTable("repositories", rootRepos), m.dir());
+        if (root.repositories().isEmpty() && !others) return eff;
         return eff.withRepositories(WorkspaceMerge.joinRepositories(root, modules));
-    }
-
-    private static JkBuild rootModel(String tables, Path dir) {
-        return JkBuildParser.parseLocal("name = \"workspace-root\"\n" + tables, dir.resolve(ManifestNames.MANIFEST));
     }
 
     /**

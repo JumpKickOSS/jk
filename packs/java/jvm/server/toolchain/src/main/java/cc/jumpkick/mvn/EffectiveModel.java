@@ -435,7 +435,7 @@ final class EffectiveModel {
     }
 
     /**
-     * An inline {@code dependencyManagement} entry {@code [managed-dependencies]} carries: a pin no
+     * An inline {@code dependencyManagement} entry {@code [java.managed-dependencies]} carries: a pin no
      * declared dependency uses, or one with {@code <exclusions>}, which govern every edge onto the
      * module and not only a declared one's. {@code owner} labels the POM that wrote it ({@code this
      * POM}, or an ancestor's label); {@code reactorParent} is true when that ancestor is a sibling
@@ -449,7 +449,7 @@ final class EffectiveModel {
      * published parent when its chain manages versions of its own, so one {@code [platform]} entry
      * carries the whole inherited table; {@code inline} are the bare pins no declared dependency
      * uses and no platform entry carries, plus every entry with exclusions, which {@code
-     * [managed-dependencies]} carries so they govern transitive versions and prune transitive edges
+     * [java.managed-dependencies]} carries so they govern transitive versions and prune transitive edges
      * as they do under Maven. A pin of a parent read off the disk is inline too: no repository
      * serves that parent, so no platform entry can carry it.
      */
@@ -479,7 +479,7 @@ final class EffectiveModel {
     }
 
     /**
-     * True when a {@code [platform-dependencies]} entry {@code mgmt} writes, and a lock can read,
+     * True when a {@code [java.platform-dependencies]} entry {@code mgmt} writes, and a lock can read,
      * supplies the version of the dependency {@code key}, which this POM declares without one: a BOM
      * this POM or an ancestor imports at a version the import could resolve, or a published parent
      * chain carried as a platform entry. A version an inline {@code dependencyManagement} entry of

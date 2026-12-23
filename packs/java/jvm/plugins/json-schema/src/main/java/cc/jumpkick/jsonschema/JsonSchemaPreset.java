@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The JSON Schema preset's code layer: {@code [json-schema]} becomes one {@link GeneratorEntry},
+ * The JSON Schema preset's code layer: {@code [java.json-schema]} becomes one {@link GeneratorEntry},
  * {@link JsonSchemaMain} over jsonschema2pojo's closure and the module's schema files, into the
  * generate stage, contributed as sources, run by the generator plugin's step. The generated
  * classes carry the annotations of {@code annotation-style}, whose library the module declares.

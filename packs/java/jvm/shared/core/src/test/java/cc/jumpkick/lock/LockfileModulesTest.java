@@ -15,15 +15,17 @@ class LockfileModulesTest {
     @Test
     void capture_workspace_resolves_inherited_project_fields(@TempDir Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group       = "com.acme"
                 name        = "root"
                 version     = "9.9.9"
-                java        = 25
-                jdk         = { vendor = "temurin", version = "25" }
                 description = "workspace root"
 
+                [java]
+                group       = "com.acme"
+                version     = 25
+                jdk         = { vendor = "temurin", version = "25" }
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """);
         Path lib = tmp.resolve("lib");
         Files.createDirectories(lib);
@@ -52,10 +54,12 @@ class LockfileModulesTest {
     @Test
     void stamp_attaches_modules_to_lock(@TempDir Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "solo"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 """);
 
         Lockfile stamped = LockfileModules.stamp(Lockfile.empty("0.1.0"), tmp);

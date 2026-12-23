@@ -44,7 +44,7 @@ public final class ModuleJar {
     /** A replacement packager owns the main artifact, so this module has no Maven jar. */
     public static @Nullable String mavenRefusal(JkBuild project, Path moduleDir) {
         return ActivePlugins.packager(project, moduleDir)
-                .map(plugin -> plugin.manifest().table() + ": use the release lane for packaged apps")
+                .map(plugin -> "[" + plugin.manifest().path() + "]: use the release lane for packaged apps")
                 .orElse(null);
     }
 

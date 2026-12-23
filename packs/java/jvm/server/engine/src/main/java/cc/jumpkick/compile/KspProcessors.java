@@ -10,7 +10,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Splits {@code [processor-dependencies]} by registered SPI: KSP
+ * Splits {@code [java.processor-dependencies]} by registered SPI: KSP
  * {@code SymbolProcessorProvider} vs javac {@code Processor}. Dual-registered jars count as KSP only.
  */
 public final class KspProcessors {

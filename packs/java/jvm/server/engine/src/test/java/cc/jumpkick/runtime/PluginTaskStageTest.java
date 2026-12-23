@@ -103,7 +103,7 @@ class PluginTaskStageTest {
 
     @Test
     void a_step_that_reads_the_classes_waits_for_every_writer_of_the_tree() {
-        // [build-info] and module-services write into the classes tree after the compile; a step
+        // [java.build-info] and module-services write into the classes tree after the compile; a step
         // keyed on the tree before they land is keyed on a tree the next build no longer sees, and
         // runs again there (Spring AOT beside build-info's git.properties).
         List<String> writers = PlannerResources.lastClassesWriters(true, true);

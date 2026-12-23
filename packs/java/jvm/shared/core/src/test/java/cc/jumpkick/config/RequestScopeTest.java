@@ -4,12 +4,8 @@ package cc.jumpkick.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.run.JkThreads;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -250,29 +246,6 @@ class RequestScopeTest {
      * live for the process. A job's request is bound in exactly one place, {@code JobEnvelope}, which
      * is what makes "a request exists" answerable at all.
      */
-    @Test
-    void under_an_overlay_a_request_remembers_apart_from_its_disk_reads_and_other_overlays() throws Exception {
-        Path toml = Path.of("/ws/app/jk.toml").toAbsolutePath();
-        AtomicInteger computed = new AtomicInteger();
-        Function<String, String> count = k -> "v" + computed.incrementAndGet();
-        IoLedger ledger = new IoLedger();
-        Request request = Request.of(1, ledger);
-        String a1 = request.call(() -> ManifestOverlay.reading(
-                Map.of(toml, "a"), () -> RequestScope.current().get("k", count)));
-        String a2 = request.call(() -> ManifestOverlay.reading(
-                Map.of(toml, "a"), () -> RequestScope.current().get("k", count)));
-        String b = request.call(() -> ManifestOverlay.reading(
-                Map.of(toml, "b"), () -> RequestScope.current().get("k", count)));
-        String disk = request.call(() -> RequestScope.current().get("k", count));
-        String otherRequest = Request.of(2, new IoLedger())
-                .call(() -> ManifestOverlay.reading(
-                        Map.of(toml, "a"), () -> RequestScope.current().get("k", count)));
-
-        assertThat(a2).isEqualTo(a1);
-        assertThat(List.of(a1, b, disk, otherRequest)).doesNotHaveDuplicates();
-        assertThat(computed.get()).isEqualTo(4);
-    }
-
     private static void inRequest(Runnable body) {
         IoLedger ledger = new IoLedger();
         Request.of(1, ledger)

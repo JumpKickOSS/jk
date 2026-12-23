@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The protobuf manifest's tool lane over a module that runs a protoc plugin: the table's own
- * protoc, and one {@code protoc-gen-<id>} per {@code [protobuf.<id>]} entry, each resolved as a
+ * protoc, and one {@code protoc-gen-<id>} per {@code [java.protobuf.<id>]} entry, each resolved as a
  * bare native binary for the host ({@code :<os-arch>!exe}) the way protoc itself is.
  */
 class ProtobufToolLaneTest {
@@ -38,14 +38,16 @@ class ProtobufToolLaneTest {
     void each_protoc_plugin_entry_is_one_host_native_tool_beside_protoc() throws Exception {
         JkBuild build = build("""
                 name = "svc"
-                group = "com.example"
                 version = "0.1.0"
-                java = 25
 
-                [protobuf]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.protobuf]
                 version = "3.25.5"
 
-                [protobuf.grpc-java]
+                [java.protobuf.grpc-java]
                 plugin = "io.grpc:protoc-gen-grpc-java:1.81.0"
                 options = ["@generated=omit"]
                 """);
@@ -75,11 +77,13 @@ class ProtobufToolLaneTest {
     void a_table_without_entries_fetches_protoc_alone() throws Exception {
         JkBuild build = build("""
                 name = "msgs"
-                group = "com.example"
                 version = "0.1.0"
-                java = 25
 
-                [protobuf]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.protobuf]
                 version = "4.33.1"
                 """);
 

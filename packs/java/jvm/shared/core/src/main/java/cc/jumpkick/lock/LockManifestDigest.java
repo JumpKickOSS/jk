@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Content digest of every {@code jk.toml} that feeds a workspace (or standalone) lock — the owner
- * manifest, each {@code workspace.modules} member's manifest, and first-level path-source
+ * manifest, each {@code [workspace] members} member's manifest, and first-level path-source
  * dependency manifests. Bytes are CRLF-normalized so mixed-OS checkouts hash identically.
  *
  * <p>Survives fresh git clones where mtimes are equalized and would hide a lock that no longer

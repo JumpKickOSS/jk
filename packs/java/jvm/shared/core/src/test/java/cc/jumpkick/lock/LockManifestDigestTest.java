@@ -37,9 +37,11 @@ class LockManifestDigestTest {
     @Test
     void compute_stable_for_standalone_project(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         String d1 = LockManifestDigest.compute(dir);
         String d2 = LockManifestDigest.compute(dir);
@@ -50,9 +52,11 @@ class LockManifestDigestTest {
     void crlf_manifest_hashes_like_lf(@TempDir Path dir) throws Exception {
         // autocrlf checkouts must not read as permanently stale.
         String lf = """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """;
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, lf);
@@ -69,23 +73,29 @@ class LockManifestDigestTest {
         Files.createDirectories(app);
         Files.createDirectories(lib);
         Files.writeString(app.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 lib = { path = "../lib" }
                 """);
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "com.example"
                 name = "lib"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         String before = LockManifestDigest.compute(app);
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "com.example"
                 name = "lib"
                 version = "2.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         assertThat(LockManifestDigest.compute(app)).isNotEqualTo(before);
     }
@@ -99,9 +109,11 @@ class LockManifestDigestTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(!"root".equals(System.getProperty("user.name")));
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         var none = PosixFilePermissions.fromString("---------");
         Files.setPosixFilePermissions(toml, none);
@@ -120,17 +132,21 @@ class LockManifestDigestTest {
     void manifest_edited_mid_lock_reads_stale(@TempDir Path dir) throws Exception {
         //  TOCTOU: the stamp reflects the bytes that fed resolution, not the live files.
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         String capturedAtParse = LockManifestDigest.compute(dir);
 
         // Manifest edited while the (slow) resolution is still running…
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "9.9.9"
+
+                [java]
+                group = "com.example"
                 """);
 
         Path lockFile = dir.resolve("jk-lock.toml");
@@ -142,15 +158,19 @@ class LockManifestDigestTest {
     void compute_changes_when_manifest_edited(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         String before = LockManifestDigest.compute(dir);
         Files.writeString(toml, """
-                group = "com.example"
                 name = "app"
                 version = "1.0.1"
+
+                [java]
+                group = "com.example"
                 """);
         assertThat(LockManifestDigest.compute(dir)).isNotEqualTo(before);
     }
@@ -158,16 +178,19 @@ class LockManifestDigestTest {
     @Test
     void a_member_added_under_a_module_glob_moves_the_digest(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["libs/*"]
+                members = ["libs/*"]
                 """);
         Files.createDirectories(dir.resolve("libs/one"));
         Files.writeString(
-                dir.resolve("libs/one/jk.toml"), "group = \"com.example\"\nname = \"one\"\nversion = \"1.0.0\"\n");
+                dir.resolve("libs/one/jk.toml"),
+                "name = \"one\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         // Judged as settled, so the memo answers from its stamps rather than re-reading fresh writes.
         Settled.aheadForTests(Duration.ofMinutes(1));
         try {
@@ -178,7 +201,8 @@ class LockManifestDigestTest {
 
             Files.createDirectories(dir.resolve("libs/two"));
             Files.writeString(
-                    dir.resolve("libs/two/jk.toml"), "group = \"com.example\"\nname = \"two\"\nversion = \"1.0.0\"\n");
+                    dir.resolve("libs/two/jk.toml"),
+                    "name = \"two\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
             assertThat(LockManifestDigest.compute(dir)).isNotEqualTo(before);
         } finally {
             Settled.aheadForTests(null);
@@ -194,12 +218,14 @@ class LockManifestDigestTest {
     @Test
     void a_member_the_loader_refuses_still_feeds_the_digest_and_its_fix_is_seen(@TempDir Path dir) throws Exception {
         String root = """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
                 [test.suites.network]
                 tags = ["network"]
@@ -225,7 +251,7 @@ class LockManifestDigestTest {
                     .isEqualTo(LockManifestDigest.hashParts(
                             Map.of("jk.toml", root.getBytes(), "a/jk.toml", "name = \"a\"\n".getBytes())));
 
-            Files.writeString(member, "name = \"a\"\n\n[dependencies]\nslf4j = \"org.slf4j:slf4j-api:2.0.17\"\n");
+            Files.writeString(member, "name = \"a\"\n\n[java.dependencies]\nslf4j = \"org.slf4j:slf4j-api:2.0.17\"\n");
             assertThat(LockFreshness.isStale(dir, lockFile))
                     .as("a dependency edit in the member stales the lock")
                     .isTrue();

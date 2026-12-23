@@ -696,7 +696,7 @@ class ActionKeyTest {
         Path ws = tempDir.resolve("ws");
         Files.createDirectories(ws.resolve("lib"));
         Files.createDirectories(ws.resolve("app"));
-        Files.writeString(ws.resolve("jk.toml"), "name = \"ws\"\n[workspace]\nmodules = [\"lib\", \"app\"]\n");
+        Files.writeString(ws.resolve("jk.toml"), "name = \"ws\"\n[workspace]\nmembers = [\"lib\", \"app\"]\n");
         Files.writeString(
                 ws.resolve("jk-lock.toml"), "version = 1\nproject-id = \"0123456789abcdef0123456789abcdef\"\n");
         Files.writeString(ws.resolve("lib/jk.toml"), "name = \"lib\"\n");

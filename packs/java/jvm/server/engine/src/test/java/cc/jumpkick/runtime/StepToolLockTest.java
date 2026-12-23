@@ -182,14 +182,16 @@ class StepToolLockTest {
     private JkBuild project(Path tmp) throws IOException {
         String toml = """
                 name    = "msgs"
-                group   = "com.example"
                 version = "0.1.0"
-                java    = 25
 
-                [protobuf]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.protobuf]
                 version = "%s"
 
-                [repositories.mirror]
+                [java.repositories.mirror]
                 url = "%s"
                 groups = ["com.google.protobuf"]
                 """.formatted(VERSION, http.baseUrl());

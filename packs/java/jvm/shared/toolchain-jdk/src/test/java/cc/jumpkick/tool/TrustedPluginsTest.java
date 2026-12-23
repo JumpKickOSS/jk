@@ -38,7 +38,7 @@ class TrustedPluginsTest {
     void onlyADigestTrusts(@TempDir Path state) throws Exception {
         Files.writeString(
                 state.resolve(TrustedPlugins.FILE_NAME),
-                "plugins = [\"sha256:\", \"\", \"com.example:\", \"com.example:hello\"]\n");
+                "[java]\nplugins = [\"sha256:\", \"\", \"com.example:\", \"com.example:hello\"]\n");
         TrustedPlugins t = TrustedPlugins.load(state);
         assertThat(t.isTrusted(SHA)).isFalse();
         assertThat(t.isTrusted("com.example:hello")).isFalse();
@@ -64,7 +64,7 @@ class TrustedPluginsTest {
     @DisabledOnOs(OS.WINDOWS)
     void aListOthersMayWriteIsRefused(@TempDir Path state) throws Exception {
         Path file = state.resolve(TrustedPlugins.FILE_NAME);
-        Files.writeString(file, "plugins = [\"" + SHA + "\"]\n");
+        Files.writeString(file, "[java]\nplugins = [\"" + SHA + "\"]\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-rw-rw-"));
         assertThatThrownBy(() -> TrustedPlugins.load(state))
                 .isInstanceOf(IOException.class)

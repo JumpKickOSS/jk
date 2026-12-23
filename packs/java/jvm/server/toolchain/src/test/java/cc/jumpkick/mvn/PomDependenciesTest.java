@@ -45,6 +45,6 @@ class PomDependenciesTest {
         assertThat(byScope.get(Scope.TEST)).extracting(Dependency::library).containsExactly("util");
         assertThat(report.build().issues())
                 .extracting(ImportReport.Issue::message)
-                .contains("handle util collides in [dependencies]; b:util written as util-2");
+                .contains("handle util collides in [java.dependencies]; b:util written as util-2");
     }
 }

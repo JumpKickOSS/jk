@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * version} are each optional; {@code version} is a major ({@code "21"}), an exact build ({@code
  * "25.0.4.1"}) or a floor within one major ({@code ">=25.0.5"}); {@code required} (default false)
  * binds them for the build and the cache, where by default they are a suggestion. "Any JDK at or
- * above a level" is what {@code java = N} means, so a range across majors is refused here.
+ * above a level" is what {@code [java] version = N} means, so a range across majors is refused here.
  */
 public final class JdkTable {
 
@@ -31,12 +31,13 @@ public final class JdkTable {
         String v = version == null ? "" : version.strip().replace(" ", "");
         String ven = vendor == null ? "" : vendor.strip().toLowerCase(Locale.ROOT);
         if (!ven.isEmpty() && Character.isDigit(ven.charAt(0))) {
-            throw new IllegalArgumentException("jdk.vendor = \"" + vendor + "\" must name a vendor, not a version");
+            throw new IllegalArgumentException(
+                    "java.jdk.vendor = \"" + vendor + "\" must name a vendor, not a version");
         }
         if (!v.isEmpty() && major(v) <= 0) throw badVersion(v);
         boolean floor = v.startsWith(">=");
         if (floor && !required) {
-            throw new IllegalArgumentException("jdk.version = \"" + v + "\" is a patch floor, which only binds:"
+            throw new IllegalArgumentException("java.jdk.version = \"" + v + "\" is a patch floor, which only binds:"
                     + " add required = true, or write version = \"" + major(v) + "\" for a suggestion");
         }
         if (required) return new ToolchainSpec("", "", ven, v);
@@ -106,19 +107,20 @@ public final class JdkTable {
         boolean floor = v.startsWith(">=");
         if (floor) v = v.substring(2).strip();
         if (!v.matches("\\d+(\\.\\d+)*")) return -1;
-        // A floor on a bare major (">=21") is every JDK from 21 up: what java = 21 already says.
+        // A floor on a bare major (">=21") is every JDK from 21 up: what [java] version = 21 already says.
         if (floor && v.indexOf('.') < 0) return -1;
         return Integer.parseInt(v.contains(".") ? v.substring(0, v.indexOf('.')) : v);
     }
 
     private static IllegalArgumentException badVersion(String v) {
         if (v.contains(",") || v.contains("<") || v.contains("[") || v.contains("(") || v.matches(">=\\s*\\d+")) {
-            return new IllegalArgumentException("jdk.version = \"" + v + "\" spans Java majors: \"any JDK at or above a"
-                    + " level\" is what java = N means, and cache hits across majors are [cache] jdk-match = \"level\";"
-                    + " jdk.version is a major (\"21\"), an exact build (\"25.0.4.1\") or a floor within one major"
-                    + " (\">=25.0.5\")");
+            return new IllegalArgumentException(
+                    "java.jdk.version = \"" + v + "\" spans Java majors: \"any JDK at or above a"
+                            + " level\" is what [java] version = N means, and cache hits across majors are [cache] jdk-match = \"level\";"
+                            + " jdk.version is a major (\"21\"), an exact build (\"25.0.4.1\") or a floor within one major"
+                            + " (\">=25.0.5\")");
         }
-        return new IllegalArgumentException("jdk.version = \"" + v + "\" must be a major (\"21\"), an exact build"
+        return new IllegalArgumentException("java.jdk.version = \"" + v + "\" must be a major (\"21\"), an exact build"
                 + " (\"25.0.4.1\") or a floor within one major (\">=25.0.5\")");
     }
 

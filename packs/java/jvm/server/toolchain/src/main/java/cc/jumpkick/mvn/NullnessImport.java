@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A POM that runs NullAway through Error Prone, and nothing else through it, becomes a
- * {@code [nullness]} table: the plugin argument, its two companion flags and the two processor jars
+ * {@code [java.nullness]} table: the plugin argument, its two companion flags and the two processor jars
  * are what the table brings. A POM that runs other Error Prone checks keeps its wiring as written.
  */
 public final class NullnessImport {
@@ -34,7 +34,7 @@ public final class NullnessImport {
     private static final List<String> TOOLS =
             List.of("com.google.errorprone:error_prone_core", "com.uber.nullaway:nullaway");
 
-    /** {@code build} with its NullAway wiring as {@code [nullness]}, or {@code build} when it has none to map. */
+    /** {@code build} with its NullAway wiring as {@code [java.nullness]}, or {@code build} when it has none to map. */
     public static JkBuild map(JkBuild build, ImportReport.Builder report) {
         List<Dependency> processor = build.dependencies().of(Scope.PROCESSOR);
         if (processor.stream().noneMatch(d -> "com.uber.nullaway:nullaway".equals(d.module()))) return build;
@@ -65,7 +65,7 @@ public final class NullnessImport {
                 processor.stream().filter(d -> !TOOLS.contains(d.module())).toList();
         if (kept.isEmpty()) byScope.remove(Scope.PROCESSOR);
         else byScope.put(Scope.PROCESSOR, kept);
-        // A test path of its own names the tools too; [nullness] supplies them there as well.
+        // A test path of its own names the tools too; [java.nullness] supplies them there as well.
         List<Dependency> testKept = build.dependencies().of(Scope.TEST_PROCESSOR).stream()
                 .filter(d -> !TOOLS.contains(d.module()))
                 .toList();

@@ -634,7 +634,7 @@ class ConeForecastTest {
 
     private static BuildLayout module(Path ws) throws Exception {
         Path dir = Files.createDirectories(ws.resolve("m"));
-        Files.writeString(dir.resolve("jk.toml"), "name = \"m\"\ngroup = \"demo\"\nversion = \"1.0\"\n");
+        Files.writeString(dir.resolve("jk.toml"), "name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"demo\"\n");
         return BuildLayout.of(ws, dir, JkBuildParser.parse(dir.resolve("jk.toml")));
     }
 

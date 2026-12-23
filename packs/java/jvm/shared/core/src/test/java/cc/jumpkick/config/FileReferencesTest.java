@@ -169,7 +169,7 @@ class FileReferencesTest {
     @Test
     void a_file_reference_in_a_manifest_repository_credential_passes_the_parse() {
         Interpolation.guard(Toml.parse("""
-                [repositories.corp]
+                [java.repositories.corp]
                 url = "https://corp.example/maven/"
                 token = "${file:~/.secrets/corp}"
                 """));

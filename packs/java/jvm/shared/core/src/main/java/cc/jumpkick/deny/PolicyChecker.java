@@ -54,12 +54,12 @@ public final class PolicyChecker {
         String offered = licences.isEmpty() ? "no licence" : String.join(" / ", licences);
         if (!policy.allowedLicenses().isEmpty()
                 && licences.stream().noneMatch(l -> matchesAny(policy.allowedLicenses(), l))) {
-            return "licensed " + offered + ", none of which [deny.licenses] allow";
+            return "licensed " + offered + ", none of which [java.deny.licenses] allow";
         }
         if (!policy.deniedLicenses().isEmpty()
                 && !licences.isEmpty()
                 && licences.stream().allMatch(l -> matchesAny(policy.deniedLicenses(), l))) {
-            return "licensed " + offered + ", which [deny.licenses] deny";
+            return "licensed " + offered + ", which [java.deny.licenses] deny";
         }
         return null;
     }

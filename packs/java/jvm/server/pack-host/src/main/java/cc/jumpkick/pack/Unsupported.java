@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
@@ -19,14 +20,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.tomlj.Toml;
 import org.tomlj.TomlArray;
-import org.tomlj.TomlParseResult;
 import org.tomlj.TomlTable;
 
 /**
- * What this pack does not build yet, by the manifest key or table that asks for it (in jk's flat
- * spelling; under {@code [java]} in jkd's), and by the sources a module holds. Nothing is built
+ * What this pack does not build yet, by the key or table of {@code [java]} that asks for it, and by the sources a module holds. Nothing is built
  * as plain Java in silence:
  *
  * <ul>
@@ -65,7 +63,7 @@ final class Unsupported {
     /** The languages beside Java jk compiles, by their source extension. */
     static final Map<String, String> LANGUAGES = Map.of(".kt", "kotlin", ".scala", "scala", ".groovy", "groovy");
 
-    /** Keys and tables of jk's model the pack does not build, in jk's flat spelling. */
+    /** Keys and tables of {@code [java]} the pack does not build. */
     static final Map<String, Finding> KEYS = keys();
 
     private static Map<String, Finding> keys() {
@@ -74,7 +72,7 @@ final class Unsupported {
         notBuilt(t, "kotlin-plugins", "Kotlin compiler plugins are not run by the Java pack yet");
         notBuilt(t, "scala", "Scala is not compiled by the Java pack yet");
         notBuilt(t, "groovy", "Groovy is not compiled by the Java pack yet");
-        // [plugins]: third-party build plugins run once trusted (ThirdPartyPlugins, Planner's gate).
+        // [java.plugins]: third-party build plugins run once trusted (ThirdPartyPlugins, Planner's gate).
         ownVerb(t, "native", "the native image is built by `jk native`");
         ownVerb(t, "image", "the OCI image is built by `jk image`");
         built(t, "dokka", "the dokka documentation is not built by the Java pack yet");
@@ -87,10 +85,10 @@ final class Unsupported {
                 t,
                 "build.test-plugin-jars",
                 "the module's tests are not handed first-party worker jars (-Djk.<worker>.plugin.jar)");
-        // [deny] is not here: its licence and source policy is checked by `jk deny`, never by a
+        // [java.deny] is not here: its licence and source policy is checked by `jk deny`, never by a
         // build, a guard or a publish, as under jk; a build that warned of it said what is not so.
         // Android: refused for 0.70.0 by the owner's decision (Android), with what to do meanwhile.
-        notBuilt(t, "android", Android.NOT_BUILT + " (its [android] table): " + Android.MEANWHILE);
+        notBuilt(t, "android", Android.NOT_BUILT + " (its [java.android] table): " + Android.MEANWHILE);
         // Every battery jk ships a table for: generators and frameworks change what the module
         // is; lint and minified only add a check or an artifact.
         for (Map.Entry<String, String> p : PluginTableRegistry.builtInTables().entrySet()) {
@@ -100,7 +98,7 @@ final class Unsupported {
                 built(
                         t,
                         table,
-                        "the [lint] checks (Checkstyle, PMD, SpotBugs, detekt) need jk's lint plugin, which is not laid down beside the Java pack");
+                        "the [java.lint] checks (Checkstyle, PMD, SpotBugs, detekt) need jk's lint plugin, which is not laid down beside the Java pack");
             } else if (table.equals("minified")) {
                 // Built (Bundles) when jk's minified plugin lies beside the pack; else said.
                 built(
@@ -111,7 +109,7 @@ final class Unsupported {
                 notBuilt(
                         t,
                         table,
-                        "the [" + table + "] battery (jk's " + p.getKey()
+                        "the [" + JavaTable.key(table) + "] battery (jk's " + p.getKey()
                                 + " plugin) is not supported by the Java pack yet");
             }
         }
@@ -136,12 +134,12 @@ final class Unsupported {
 
     /**
      * The entry a parse error names when jk's model refused its table for want of an installed
-     * plugin ({@code [protobuf]: no installed plugin reads this table}), so that the member is said
+     * plugin ({@code [java.protobuf]: no installed plugin reads this table}), so that the member is said
      * to be not built for what this pack lacks, never told to add a plugin jkd has no place for;
      * null for any other error.
      */
     private static final Pattern REFUSED =
-            Pattern.compile("\\[([A-Za-z0-9-]+)\\]: no installed plugin reads this table");
+            Pattern.compile("\\[" + JavaTable.NAME + "\\.([A-Za-z0-9-]+)\\]: no installed plugin reads this table");
 
     static @Nullable Finding refusedTable(String message) {
         Matcher m = REFUSED.matcher(message);
@@ -170,7 +168,7 @@ final class Unsupported {
             if (Files.isRegularFile(m.dir().resolve(rel).resolve("package.json"))) {
                 String where = rel.equals(".") ? "the module's package.json" : rel + "/package.json";
                 return "not built: the front end (" + where + ") is the node pack's: give it a member of its own"
-                        + " (pack = \"node\" and [node] version in its jk.toml)"
+                        + " (pack = \"node\" and [java.node] version in its jk.toml)"
                         + " and depend on it, and its static files ride in the jar under static/";
             }
         }
@@ -205,7 +203,7 @@ final class Unsupported {
     static final String BUILD_LOGIC = "build logic";
 
     /**
-     * jk's build-logic scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build] logic})
+     * jk's build-logic scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [java.build] logic})
      * that could not be read: a module's stems run ({@link BuildLogic}), the root's after-build and
      * guard too ({@link RootLogic}), so only an unreadable directory is a finding.
      */
@@ -224,38 +222,33 @@ final class Unsupported {
         return List.of();
     }
 
-    /** A manifest's findings for the text they were read from. */
-    private record Read(String text, List<Finding> findings) {}
+    /** A manifest's findings for the {@code [java]} table they were read from. */
+    private record Read(TomlTable java, List<Finding> findings) {}
 
     /** The last manifest findings per jk.toml: a plan asks for every member each time. */
     private static final Map<Path, Read> READS = new ConcurrentHashMap<>();
 
-    /** The findings {@code toml}'s own keys give, as its flat text is now (memoized on that text). */
+    /** The findings the keys of {@code toml}'s {@code [java]} give, memoized on that table. */
     private static List<Finding> manifestFindings(Path toml) {
-        String text;
+        TomlTable java;
         try {
-            text = Manifests.flatText(toml);
+            java = JavaTable.read(toml);
         } catch (IOException | RuntimeException e) {
             return List.of(); // unreadable here: the model's own read reports it
         }
         Read known = READS.get(toml);
-        if (known != null && known.text().equals(text)) return known.findings();
+        if (known != null && known.java() == java) return known.findings();
         List<Finding> out = new ArrayList<>();
-        try {
-            TomlParseResult doc = Toml.parse(text);
-            for (String key : doc.keySet()) {
-                Finding f = KEYS.get(key);
-                if (f != null && on(doc.get(key))) out.add(f);
-            }
-            // A key below a table ([build] test-plugin-jars), by its dotted path.
-            for (Map.Entry<String, Finding> k : KEYS.entrySet()) {
-                if (k.getKey().contains(".") && on(doc.get(List.of(k.getKey().split("\\."))))) out.add(k.getValue());
-            }
-        } catch (RuntimeException e) {
-            // unparsable here: the model's own read reports it
+        for (String key : java.keySet()) {
+            Finding f = KEYS.get(key);
+            if (f != null && on(java.get(List.of(key)))) out.add(f);
+        }
+        // A key below a table ([java.build] test-plugin-jars), by its dotted path.
+        for (Map.Entry<String, Finding> k : KEYS.entrySet()) {
+            if (k.getKey().contains(".") && on(java.get(List.of(k.getKey().split("\\."))))) out.add(k.getValue());
         }
         List<Finding> findings = List.copyOf(out);
-        READS.put(toml, new Read(text, findings));
+        READS.put(toml, new Read(java, findings));
         return findings;
     }
 
@@ -264,7 +257,7 @@ final class Unsupported {
         if (value == null) return false;
         if (value instanceof Boolean b) return b;
         if (value instanceof String s) {
-            // jk's spellings of "no" ("never" is [native] enabled's), else a value that asks for it.
+            // jk's spellings of "no" ("never" is [java.native] enabled's), else a value that asks for it.
             return !"never".equals(s.trim().toLowerCase(Locale.ROOT))
                     && EnvValues.parseBool(s).orElse(true);
         }

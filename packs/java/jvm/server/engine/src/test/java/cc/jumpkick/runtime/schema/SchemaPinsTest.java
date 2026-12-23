@@ -257,7 +257,7 @@ class SchemaPinsTest {
                 name = "orders"
                 version = "1.0.0"
 
-                [schema-registry]
+                [java.schema-registry]
                 url = "%s"
                 subjects = { "orders-value" = "latest" }
                 repository = "confluent"

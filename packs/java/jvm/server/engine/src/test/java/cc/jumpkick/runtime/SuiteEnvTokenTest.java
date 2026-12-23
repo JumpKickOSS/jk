@@ -64,7 +64,6 @@ class SuiteEnvTokenTest {
                 .contains("GIT_CONFIG_NOSYSTEM=1")
                 .contains("GIT_CONFIG_GLOBAL=@home/gitconfig")
                 .contains("TZ=UTC")
-                .contains("worker:JK_HOME=@home/w1")
                 .contains("worker:JK_STATE_DIR=@home/state/w1")
                 .contains("worker:TMPDIR=@worker-tmp")
                 .contains("seed:pool=repos/central")
@@ -118,9 +117,11 @@ class SuiteEnvTokenTest {
     private static JkBuild module(Path dir, String test) throws Exception {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + test);
         return JkBuildParser.parse(dir.resolve("jk.toml"));
     }

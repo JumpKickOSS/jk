@@ -100,8 +100,8 @@ class JkBuildParserReadBudgetTest {
         // root and every member, so resolving all N modules used to read O(N^2) manifests. With the
         // stamp cheap, each distinct file is read once no matter how many times it is visited.
         int members = 10;
-        StringBuilder rootToml =
-                new StringBuilder("group = \"g\"\nversion = \"1.0\"\nname = \"root\"\n[workspace]\nmodules = [");
+        StringBuilder rootToml = new StringBuilder(
+                "version = \"1.0\"\nname = \"root\"\n\n[java]\ngroup = \"g\"\n[workspace]\nmembers = [");
         for (int i = 0; i < members; i++) {
             rootToml.append(i > 0 ? ", " : "").append('"').append("m").append(i).append('"');
         }
@@ -111,7 +111,8 @@ class JkBuildParserReadBudgetTest {
             Path md = dir.resolve("m" + i);
             Files.createDirectories(md);
             settledFile(
-                    md.resolve("jk.toml"), "name = \"m" + i + "\"\ngroup.workspace = true\nversion.workspace = true\n");
+                    md.resolve("jk.toml"),
+                    "name = \"m" + i + "\"\nversion.workspace = true\n\n[java]\n" + "group.workspace = true\n");
         }
 
         JkBuildParser.resetStats();
@@ -142,8 +143,8 @@ class JkBuildParserReadBudgetTest {
         // workspace once. The read budget was fixed in; this pins the *request* count, which
         // is the metadata half.
         int members = 12;
-        StringBuilder rootToml =
-                new StringBuilder("group = \"g\"\nversion = \"1.0\"\nname = \"root\"\n[workspace]\nmodules = [");
+        StringBuilder rootToml = new StringBuilder(
+                "version = \"1.0\"\nname = \"root\"\n\n[java]\ngroup = \"g\"\n[workspace]\nmembers = [");
         for (int i = 0; i < members; i++) {
             rootToml.append(i > 0 ? ", " : "").append('"').append("m").append(i).append('"');
         }
@@ -153,7 +154,8 @@ class JkBuildParserReadBudgetTest {
             Path md = dir.resolve("m" + i);
             Files.createDirectories(md);
             settledFile(
-                    md.resolve("jk.toml"), "name = \"m" + i + "\"\ngroup.workspace = true\nversion.workspace = true\n");
+                    md.resolve("jk.toml"),
+                    "name = \"m" + i + "\"\nversion.workspace = true\n\n[java]\n" + "group.workspace = true\n");
         }
 
         JkBuildParser.resetStats();

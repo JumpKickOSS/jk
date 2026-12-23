@@ -11,7 +11,7 @@ import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code [jar] exclude}: the globs a jar task declares, over entry names. */
+/** {@code [java.jar] exclude}: the globs a jar task declares, over entry names. */
 class JarExcludesTest {
 
     @Test

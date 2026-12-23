@@ -159,7 +159,7 @@ class JdkRegistryTest {
 
     @Test
     void find_by_spec_bare_graalvm_hint_matches_installed_oracle_graalvm(@TempDir Path tempDir) throws IOException {
-        // [native].graal defaults to "graalvm" — verifies a bare vendor hint finds an
+        // [java.native].graal defaults to "graalvm" — verifies a bare vendor hint finds an
         // already-installed Oracle GraalVM (e.g. via SDKMAN) instead of missing it, the
         // way the old "native" keyword did against JdkSelector's hint matcher.
         makeJdkInstall(tempDir.resolve("temurin-25.0.1"), "25.0.1", "Eclipse Adoptium");

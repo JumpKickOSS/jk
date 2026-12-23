@@ -34,8 +34,6 @@ public final class RulePackDeclarations {
     /** The {@code [guards] extends} coordinates of {@code root}'s rules file, as written (unparsed). */
     public static List<String> of(Path root) throws IOException {
         Path file = root.resolve(RULES_FILE);
-        String overlaid = ManifestOverlay.text(file);
-        if (overlaid != null) return of(overlaid);
         if (!Files.isRegularFile(file)) return List.of();
         String hash = FileContentStamp.of(file);
         if (hash == null) return List.of();

@@ -513,7 +513,7 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 
 	write(t, toml, declared+"aot = true\n")
 	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "build")
-	if r.code != 0 || !strings.Contains(r.stdout, "built without [spring-boot] step spring-aot, which runs for jk native only") {
+	if r.code != 0 || !strings.Contains(r.stdout, "built without [java.spring-boot] step spring-aot, which runs for jk native only") {
 		t.Fatalf("jk build of a table that asks for the step: %s", r)
 	}
 	if _, ran := stepStatuses(t, r.stdout)[aot]; ran {
@@ -636,7 +636,7 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 		t.Fatalf("jk native after an edit: %s", r)
 	}
 	if g, err := os.ReadFile(filepath.Join(dir, "target", "plugin", "spring-aot", "sources", "sb", "Extra__BeanDefinitions.java")); err != nil || !strings.Contains(string(g), "getEdgeBeanDefinition") {
-		t.Errorf("[spring-boot] aot-args did not turn the profile on (%v):\n%s", err, g)
+		t.Errorf("[java.spring-boot] aot-args did not turn the profile on (%v):\n%s", err, g)
 	}
 
 	write(t, filepath.Join(dir, "src", "main", "java", "sb", "Extra.java"),
@@ -648,7 +648,7 @@ func TestJavaNativeSpringBoot(t *testing.T) {
 	}
 
 	write(t, toml, declared+"aot = false\n")
-	if r = native(); r.code == 0 || !strings.Contains(r.stdout, "it cannot start without the output of the spring-aot step, which [spring-boot] aot = false turns off") {
+	if r = native(); r.code == 0 || !strings.Contains(r.stdout, "it cannot start without the output of the spring-aot step, which [java.spring-boot] aot = false turns off") {
 		t.Errorf("a table that turns the step off: %s", r)
 	}
 }

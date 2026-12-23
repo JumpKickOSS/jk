@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
+import cc.jumpkick.util.Suggest;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlArray;
@@ -22,15 +24,46 @@ final class TomlTableReader {
 
     private TomlTableReader() {}
 
-    /** Fail on the first key of {@code table} not in {@code known}. */
+    /** Fail on the first key of {@code table} not in {@code known}, naming the nearest one it takes and all of them. */
     static void rejectUnknownKeys(TomlTable table, Collection<String> known, String where) {
         for (String key : table.keySet()) {
             if (!known.contains(key)) {
-                throw JkBuildParseException.at(
-                        table,
-                        key,
-                        where + " unknown key `" + key + "` — expected one of: " + String.join(", ", known));
+                throw unknownKey(table, key, where, known);
             }
+        }
+    }
+
+    static JkBuildParseException unknownKey(TomlTable table, String key, String where, Collection<String> known) {
+        String near = Suggest.closest(key, known)
+                .map(k -> " (did you mean `" + k + "`?)")
+                .orElse("");
+        return JkBuildParseException.at(
+                table,
+                key,
+                where + " unknown key `" + key + "`" + near + " — expected one of: " + String.join(", ", known));
+    }
+
+    /**
+     * {@link #rejectUnknownKeys} for one half of a split table: a key that is the other half's, or
+     * nearly one of its keys, is refused with the place it goes.
+     */
+    static void rejectUnknownKeys(
+            TomlTable half, Collection<String> known, String where, Collection<String> others, String other) {
+        for (String key : half.keySet()) {
+            if (known.contains(key)) continue;
+            if (others.contains(key)) {
+                throw JkBuildParseException.at(
+                        half, key, where + " unknown key `" + key + "`; write it under " + other);
+            }
+            Optional<String> near =
+                    Suggest.closest(key, known).isPresent() ? Optional.empty() : Suggest.closest(key, others);
+            if (near.isPresent()) {
+                throw JkBuildParseException.at(
+                        half,
+                        key,
+                        where + " unknown key `" + key + "` (did you mean `" + near.get() + "` under " + other + "?)");
+            }
+            throw unknownKey(half, key, where, known);
         }
     }
 

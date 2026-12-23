@@ -70,7 +70,7 @@ public final class RepositoryToml {
                 // every resolve already asks, are not a user's to redeclare.
                 if (onBad == OnBad.REJECT) {
                     throw new JkBuildParseException(
-                            "repositories." + name + ": name reserved for JumpKick; pick another name");
+                            path(name, onBad) + ": name reserved for JumpKick; pick another name");
                 }
                 continue;
             }
@@ -78,14 +78,16 @@ public final class RepositoryToml {
             Object value = repos.get(List.of(name));
             if (isMirror(value)) {
                 // A mirror is this machine's network, read by mirrors() from the user's config alone.
-                if (onBad == OnBad.REJECT) throw new JkBuildParseException(mirrorInProject(name));
+                if (onBad == OnBad.REJECT)
+                    throw new JkBuildParseException(
+                            path(name, onBad) + "." + MIRROR_OF + ": mirrors go in ~/.jk/config.toml, not jk.toml");
                 continue;
             }
             if (isCredentialOnly(value)) {
                 // A credential this machine lends a project's own repository, read by credentialOnly().
                 if (onBad == OnBad.REJECT) {
                     throw new JkBuildParseException(
-                            "repositories." + name + "." + CREDENTIAL_ONLY + ": only in ~/.jk/config.toml");
+                            path(name, onBad) + "." + CREDENTIAL_ONLY + ": only in ~/.jk/config.toml");
                 }
                 continue;
             }
@@ -142,9 +144,10 @@ public final class RepositoryToml {
         return value instanceof TomlTable t && t.contains(List.of(MIRROR_OF));
     }
 
-    /** Why a project manifest may not declare a mirror, naming the table and where it belongs. */
-    static String mirrorInProject(String name) {
-        return "repositories." + name + "." + MIRROR_OF + ": mirrors go in ~/.jk/config.toml, not jk.toml";
+    /** The table that declares {@code name}, as the layer {@code onBad} is the policy of writes it. */
+    private static String path(String name, OnBad onBad) {
+        String table = "repositories." + name;
+        return onBad == OnBad.REJECT ? JavaTable.key(table) : table;
     }
 
     /**
@@ -241,7 +244,7 @@ public final class RepositoryToml {
 
     /** One entry; {@code null} when it is malformed and the layer skips rather than rejects. */
     private static @Nullable RepositorySpec entry(String name, @Nullable Object value, VarPolicy vars, OnBad onBad) {
-        String where = "repositories." + name;
+        String where = path(name, onBad);
         String url;
         String publishUrl = null;
         Optional<RepoCredential> credential = Optional.empty();

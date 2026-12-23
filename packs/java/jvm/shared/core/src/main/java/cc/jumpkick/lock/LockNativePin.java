@@ -13,12 +13,12 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The one {@code [native] metadata-repository} selector a {@code jk-lock.toml} locks.
+ * The one {@code [java.native] metadata-repository} selector a {@code jk-lock.toml} locks.
  *
  * <p>A lock has one reachability-metadata pin because it has one extracted tree, and a workspace
- * has one lock. Members may each declare {@code [native]} — jk's own workspace has it on the CLI
+ * has one lock. Members may each declare {@code [java.native]} — jk's own workspace has it on the CLI
  * module and nowhere else — so the selector is gathered across every manifest the lock owns rather
- * than read off the root, which for jk declares no {@code [native]} at all and would have pinned
+ * than read off the root, which for jk declares no {@code [java.native]} at all and would have pinned
  * nothing.
  *
  * <p>Disagreement is an error, not a silent winner. Two members asking for different repository
@@ -54,7 +54,7 @@ public final class LockNativePin {
         }
         if (byRaw.isEmpty()) return Optional.empty();
         if (byRaw.size() > 1) {
-            StringBuilder sb = new StringBuilder("[native] metadata-repository disagrees across the workspace:");
+            StringBuilder sb = new StringBuilder("[java.native] metadata-repository disagrees across the workspace:");
             byRaw.forEach((raw, where) -> sb.append("\n  ")
                     .append(where)
                     .append("/jk.toml wants `")
@@ -68,9 +68,9 @@ public final class LockNativePin {
 
     /**
      * A module contributes iff it can actually build a native image, which is not the same as
-     * declaring {@code [native]}: {@code [application] native = true} enables one with no table at
+     * declaring {@code [java.native]}: {@code [java.application] native = true} enables one with no table at
      * all (and would otherwise silently lose every third-party config it has today), while
-     * {@code [native] enabled = false} declares a table and builds nothing (and would otherwise pay
+     * {@code [java.native] enabled = false} declares a table and builds nothing (and would otherwise pay
      * a lock-time download for an image it never produces). {@link JkBuild#nativeImage()} is the one
      * predicate that answers the question both ways.
      */

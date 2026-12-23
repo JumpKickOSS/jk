@@ -153,7 +153,7 @@ class LockTestEnginesTest {
 
         assertThatThrownBy(() -> new LockOrchestrator(repoGroup(tempDir)).lock(managedJunit4Project(), "test"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("[test-dependencies] junit:junit 3.8.2 from the BOM is too old for"
+                .hasMessage("[java.test-dependencies] junit:junit 3.8.2 from the BOM is too old for"
                         + " org.junit.vintage:junit-vintage-engine; declare junit:junit 4.13.2");
     }
 

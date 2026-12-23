@@ -22,10 +22,10 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The lint plugin's code layer: one step per tool the {@code [lint]} table enables, each after
+ * The lint plugin's code layer: one step per tool the {@code [java.lint]} table enables, each after
  * compile — the sources, the tool's configuration, the compiled classes and the table are its
  * cache key — forking the tool over the module and reporting its findings as the step's own
- * diagnostics, plus one Checkstyle step per {@code [lint.<name>]} entry, a run over a rule set of
+ * diagnostics, plus one Checkstyle step per {@code [java.lint.<name>]} entry, a run over a rule set of
  * its own. A clean module is a cache hit on the next build; a finding at or above {@code fail-on}
  * fails the step, a finding below it is a warning on the report.
  */
@@ -49,7 +49,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
     }
 
     /**
-     * The {@code [lint.<name>]} entries: each names a rule set and is a Checkstyle run of its own.
+     * The {@code [java.lint.<name>]} entries: each names a rule set and is a Checkstyle run of its own.
      * A name is letters, digits, {@code .}, {@code _} and {@code -}: it names the run's step and
      * output directory.
      */
@@ -57,7 +57,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
         for (String run : config.entries().keySet()) {
             if (!PathUtil.isPlainName(run)) {
                 throw new IllegalArgumentException(
-                        "[lint." + run + "] is not a plain name; use letters, digits, '.', '_' or '-'");
+                        "[java.lint." + run + "] is not a plain name; use letters, digits, '.', '_' or '-'");
             }
         }
         return List.copyOf(config.entries().keySet());
@@ -77,7 +77,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
             "checkstyle-fail-on");
 
     /**
-     * The configuration one {@code [lint.<run>]} run reads: the entry's own values over the table's
+     * The configuration one {@code [java.lint.<run>]} run reads: the entry's own values over the table's
      * shared ones ({@code checkstyle-version}), with the table's own run and thresholds left out —
      * a run's {@code fail-on} is its own, {@code error} unless the entry writes it.
      */
@@ -108,7 +108,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
         return task(tool, config, null);
     }
 
-    /** {@link #task(LintTool, PluginConfig)} for one {@code [lint.<run>]} Checkstyle run, over its scoped configuration. */
+    /** {@link #task(LintTool, PluginConfig)} for one {@code [java.lint.<run>]} Checkstyle run, over its scoped configuration. */
     static TaskSpec task(LintTool tool, PluginConfig config, @Nullable String run) {
         List<In> ins = new ArrayList<>();
         for (String root : sourceRoots(tool, config)) ins.add(In.projectFiles(root));

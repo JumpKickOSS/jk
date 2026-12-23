@@ -174,16 +174,19 @@ class PlannerGuardsTest {
             throws Exception {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "p"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "p"
+
                 [workspace]
-                modules = ["services/*"]
+                members = ["services/*"]
                 """);
         for (String m : List.of("a", "b")) {
             Path d = Files.createDirectories(root.resolve("services").resolve(m));
-            Files.writeString(d.resolve("jk.toml"), "group = \"p\"\nname = \"" + m + "\"\nversion = \"1\"\n");
+            Files.writeString(
+                    d.resolve("jk.toml"), "name = \"" + m + "\"\nversion = \"1\"\n\n[java]\n" + "group = \"p\"\n");
         }
         assertThat(PlannerGuards.workspaceModuleDirs(root, null))
                 .hasSize(2)
@@ -197,16 +200,18 @@ class PlannerGuardsTest {
             throws Exception {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "p"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "p"
+
                 [workspace]
-                modules = ["services/*"]
+                members = ["services/*"]
                 """);
         Files.createDirectories(root.resolve("services/notes"));
         String message = root.resolve("jk.toml").toAbsolutePath().normalize()
-                + ": [workspace] modules entry `services/*` matches no directory with a jk.toml";
+                + ": [workspace] members entry `services/*` matches no directory with a jk.toml";
 
         assertThatThrownBy(() -> WorkspaceLoader.loadModules(root, JkBuildParser.parseLocal(root.resolve("jk.toml"))))
                 .hasMessage(message);

@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -32,8 +31,8 @@ final class ImportedLint {
             Pattern.compile("^\\s*\\[\\s*\"?java\"?\\s*\\.\\s*\"?lint\"?\\s*(\\.[^\\]]*)?\\]\\s*(#.*)?$");
     private static final Pattern ANY_HEADER = Pattern.compile("^\\s*\\[\\[?[^\\[\\]]+\\]\\]?\\s*(#.*)?$");
 
-    /** How jk's model refuses the table it reads as {@code [lint]} (ManifestBuild's unowned-table check). */
-    static final String REFUSAL = "[lint]: no installed plugin reads this table";
+    /** How jk's model refuses the table it reads as {@code [java.lint]} (ManifestBuild's unowned-table check). */
+    static final String REFUSAL = "[java.lint]: no installed plugin reads this table";
 
     /** The report's one line on where a kept table runs ({@link LintVerb}). */
     static final String RUNS_UNDER_GUARD = "lint ([java.lint]): runs under `jk guard` and `jk test -g`, not"
@@ -42,7 +41,7 @@ final class ImportedLint {
     /** Whether reading {@code text} (manifest {@code toml}) refuses its [java.lint] table. */
     static boolean refuses(Path toml, String text) {
         try {
-            JkBuildParser.parseLocal(ManifestTranslation.toFlat(text, false), toml);
+            JkBuildParser.parseLocal(text, toml);
             return false;
         } catch (JkBuildParseException e) {
             return String.valueOf(e.getMessage()).contains(REFUSAL);

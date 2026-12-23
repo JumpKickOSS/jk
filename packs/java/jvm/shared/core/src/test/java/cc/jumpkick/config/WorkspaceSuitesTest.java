@@ -20,16 +20,20 @@ import org.junit.jupiter.api.io.TempDir;
 class WorkspaceSuitesTest {
 
     private static final String ROOT = """
-            group    = "com.example"
             name     = "root"
             version  = "0.1.0"
 
+            [java]
+            group    = "com.example"
+
             [workspace]
-            modules = ["libs/a"]
+            members = ["libs/a"]
 
             [test.suites.integration]
             tags = ["integration"]
             env = { DB = "root", SHARED = "root" }
+
+            [java.test.suites.integration]
             jvm-args = ["-Xmx1g"]
             system-properties = { mode = "root" }
             """;
@@ -52,7 +56,7 @@ class WorkspaceSuitesTest {
         write(ws, ROOT, """
                 name = "a"
 
-                [test.suites.smoke]
+                [java.test.suites.smoke]
                 classes = ["*Smoke"]
                 """);
 
@@ -68,9 +72,11 @@ class WorkspaceSuitesTest {
 
                 [test.suites.integration]
                 env = { SHARED = "member", OWN = "member" }
+                timeout = "30s"
+
+                [java.test.suites.integration]
                 jvm-args = ["-Xmx4g", "-Dextra=1"]
                 system-properties = { mode = "member", own = "x" }
-                timeout = "30s"
                 """);
 
         DeclaredSuite integration =
@@ -93,7 +99,8 @@ class WorkspaceSuitesTest {
                 "exclude-tags = [\"flaky\"]",
                 "exclude-classes = [\"*IT\"]",
                 "explicit = true")) {
-            write(ws, ROOT, "name = \"a\"\n\n[test.suites.integration]\n" + claim + "\n");
+            String table = claim.contains("classes") ? "[java.test.suites.integration]" : "[test.suites.integration]";
+            write(ws, ROOT, "name = \"a\"\n\n" + table + "\n" + claim + "\n");
             String key = claim.substring(0, claim.indexOf(' '));
             assertThatThrownBy(() -> member(ws))
                     .isInstanceOf(JkBuildParseException.class)
@@ -107,7 +114,7 @@ class WorkspaceSuitesTest {
 
     @Test
     void a_root_timeout_wins_over_a_members(@TempDir Path ws) throws IOException {
-        write(ws, ROOT + "timeout = \"10s\"\n", """
+        write(ws, ROOT.replace("tags = ", "timeout = \"10s\"\ntags = "), """
                 name = "a"
 
                 [test.suites.integration]

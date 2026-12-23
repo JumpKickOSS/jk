@@ -158,7 +158,7 @@ public final class PlannerResources {
         for (String name : unresolved) {
             ctx.warn(
                     "resources",
-                    "${" + name + "} has no value and is copied as written; set it under [resources.properties]");
+                    "${" + name + "} has no value and is copied as written; set it under [java.resources.properties]");
         }
     }
 
@@ -395,7 +395,7 @@ public final class PlannerResources {
     /**
      * BEFORE_PACKAGE waits on the classes tree only — never on tests. Packaging needs a complete
      * classes tree, which tests do not contribute to. A failing suite still fails the build;
-     * the artifact is built concurrently. {@code [build-info]} and {@code [build] module-services}
+     * the artifact is built concurrently. {@code [java.build-info]} and {@code [java.build] module-services}
      * write that tree after the compile, each its own files, so either one present is a last writer
      * to wait for; without them {@link #CLASSES_WHOLE} is.
      */
@@ -430,7 +430,7 @@ public final class PlannerResources {
     // ---- forecast ---------------------------------------------------------------------------
 
     /**
-     * copy-resources' price: runs when the main resources (or the {@code [build-info]} files) drifted
+     * copy-resources' price: runs when the main resources (or the {@code [java.build-info]} files) drifted
      * from the classes tree. Detected once, before package-jar keys on the post-copy tree; a compile
      * that runs makes drift moot. A copy a processor rewrote is not drift while its resource is
      * unchanged ({@link ProcessedResources}).

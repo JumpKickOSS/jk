@@ -21,7 +21,7 @@ class PluginRulesTest {
 
     /**
      * A company's private Gradle plugin downloads registry subjects its module lists in a YAML file
-     * and reads the registry URL off its task; a jk plugin's rule maps both into [schema-registry].
+     * and reads the registry URL off its task; a jk plugin's rule maps both into [java.schema-registry].
      */
     private static final PluginRules.Rule KAFKA_HELPER_RULE = new PluginRules.Rule(
             "acme-kafka",

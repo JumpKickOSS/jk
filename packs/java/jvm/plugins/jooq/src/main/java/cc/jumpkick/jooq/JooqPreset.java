@@ -20,7 +20,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The jOOQ preset's code layer: {@code [jooq]} becomes one {@link GeneratorEntry} — {@link
+ * The jOOQ preset's code layer: {@code [java.jooq]} becomes one {@link GeneratorEntry} — {@link
  * JooqMain}, shipped in this worker's own jar, over jOOQ's code generator and the module's DDL
  * scripts (or a live schema over JDBC), into the generate stage, contributed as sources — run by
  * the generator plugin's step. The generated classes read {@code org.jooq:jooq} at run time, a

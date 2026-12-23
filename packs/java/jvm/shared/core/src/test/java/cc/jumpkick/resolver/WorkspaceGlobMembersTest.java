@@ -21,22 +21,24 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Every reader of {@code [workspace] modules} takes the build's one expansion: a glob member list
+ * Every reader of {@code [workspace] members} takes the build's one expansion: a glob member list
  * gives the tree, the flattened view and the declared-dependency scan the members the build loads,
  * and a glob that matches nothing fails each of them with the build's error.
  */
 class WorkspaceGlobMembersTest {
 
-    private static final String UNMATCHED = "[workspace] modules entry `libs/*` matches no directory with a jk.toml";
+    private static final String UNMATCHED = "[workspace] members entry `libs/*` matches no directory with a jk.toml";
 
     private static Path workspace(Path root, String modules) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = %s
+                members = %s
                 """.formatted(modules));
         return root;
     }
@@ -47,7 +49,7 @@ class WorkspaceGlobMembersTest {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "%s"
 
-                [dependencies]
+                [java.dependencies]
                 %s = { group = "com.foo", name = "%s", version = "1.0" }
                 """.formatted(name, dep, dep));
     }

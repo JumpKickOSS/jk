@@ -123,10 +123,10 @@ record AotFailure(Kind kind, String headline, String rootCause) {
         return switch (kind) {
             case APPLICATION ->
                 "fix: give startup the JVM flags it needs, for example\n"
-                        + "  [spring-boot] aot-jvm-args = [\"--add-opens=java.base/java.lang=ALL-UNNAMED\"]\n"
-                        + "  app arguments (--spring.profiles.active=...) go in [spring-boot] aot-args";
+                        + "  [java.spring-boot] aot-jvm-args = [\"--add-opens=java.base/java.lang=ALL-UNNAMED\"]\n"
+                        + "  app arguments (--spring.profiles.active=...) go in [java.spring-boot] aot-args";
             case PROCESSOR -> "a native image cannot be made without it; jk image ships the application on a JVM";
-            case UNKNOWN -> "fix: add JVM flags (a heap, an --add-opens) with [spring-boot] aot-jvm-args";
+            case UNKNOWN -> "fix: add JVM flags (a heap, an --add-opens) with [java.spring-boot] aot-jvm-args";
         };
     }
 

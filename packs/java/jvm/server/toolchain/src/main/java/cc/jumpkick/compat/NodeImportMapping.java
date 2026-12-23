@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The node build an imported module carries: its Node.js and, for a front end beside JVM sources,
- * the {@code [node]} table that places it. Shared by the Gradle node plugin and Quarkus Quinoa
+ * the {@code [java.node]} table that places it. Shared by the Gradle node plugin and Quarkus Quinoa
  * mappings, for Maven and Gradle builds alike.
  */
 public final class NodeImportMapping {
@@ -55,7 +55,7 @@ public final class NodeImportMapping {
         return ToolchainSpec.parse("node", v.matches("\\d+\\.\\d+\\.\\d+") ? "=" + v : v);
     }
 
-    /** A side-by-side {@code [node]} table: the build in {@code dir}, its output under {@code classpathRoot}. */
+    /** A side-by-side {@code [java.node]} table: the build in {@code dir}, its output under {@code classpathRoot}. */
     public static NodeTable sideBySide(String dir, @Nullable String classpathRoot, @Nullable String out) {
         return new NodeTable(
                 null,

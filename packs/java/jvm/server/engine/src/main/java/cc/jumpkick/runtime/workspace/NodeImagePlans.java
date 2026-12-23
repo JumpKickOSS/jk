@@ -42,12 +42,12 @@ import org.jspecify.annotations.Nullable;
 /**
  * {@code jk image} of a node module. A module with a {@code start} gets a Node.js server image on
  * a distroless base matching the locked major; a module whose output is static files gets an nginx
- * image only when {@code [image] kind = "static"}, and otherwise no image: its bundle already rides
+ * image only when {@code [java.image] kind = "static"}, and otherwise no image: its bundle already rides
  * in the image of the JVM module that serves it.
  */
 final class NodeImagePlans {
 
-    /** The static output's nginx image, chosen by {@code [image] kind}. */
+    /** The static output's nginx image, chosen by {@code [java.image] kind}. */
     static final BuildPlanKey<Boolean> STATIC = BuildPlanKey.scalar("image-node-static", Boolean.class);
 
     private NodeImagePlans() {}
@@ -100,7 +100,7 @@ final class NodeImagePlans {
                     BuildLayout layout = ctx.require(BuildPlanner.MODULE).layout();
                     ImageTable data = ManifestImage.merge(project.image(), GlobalConfig.image());
                     if (Boolean.TRUE.equals(data.aotCache())) {
-                        String refusal = "[image] aot-cache: "
+                        String refusal = "[java.image] aot-cache: "
                                 + project.project().name() + " is a node module, not a JVM one; remove aot-cache";
                         ctx.error("image", refusal);
                         throw new IllegalStateException(refusal);
@@ -108,7 +108,7 @@ final class NodeImagePlans {
                     boolean staticSite = ImageTable.KIND_STATIC.equals(data.kind());
                     if (!staticSite && NodeImageContent.start(project, projectDir) == null) {
                         ctx.label("no image · " + project.project().name()
-                                + " builds static files; set [image] kind = \"static\" for an nginx image");
+                                + " builds static files; set [java.image] kind = \"static\" for an nginx image");
                         ctx.progress(1);
                         return;
                     }
@@ -129,7 +129,7 @@ final class NodeImagePlans {
     }
 
     /**
-     * The node module's image config: {@code [image]} over the user-global table, with a node
+     * The node module's image config: {@code [java.image]} over the user-global table, with a node
      * server's defaults — the distroless base of the locked major, port 3000, the non-root user
      * and {@code PORT} / {@code HOSTNAME} / {@code NODE_ENV} — or a static image's nginx base and
      * port 80, each under whatever the table sets.

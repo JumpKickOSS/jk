@@ -38,8 +38,8 @@ import java.util.Set;
  * always a workspace module, and a git dependency (any ref type) is always a lock-pinned
  * coordinate resolved by {@link GitSourceResolution} — neither needs its own build unit here.
  * Edges point from a unit to the units that must build before it (prereqs): sibling deps in every
- * scope but the test scopes (every {@code [variants]} value's included) plus {@code
- * [build].order-after}. A sibling named only in a test scope is a test edge: it orders the unit's
+ * scope but the test scopes (every {@code [java.variants]} value's included) plus {@code
+ * [java.build].order-after}. A sibling named only in a test scope is a test edge: it orders the unit's
  * test steps after the sibling ({@link cc.jumpkick.runtime.base.SiblingArtifacts}), never the unit,
  * so two members whose tests read each other build as Gradle builds them.
  *
@@ -309,7 +309,7 @@ public final class BuildGraph {
         private static void noteStrayScripts(Path dir) {
             RunNotices.warnOnce("build-logic-stray:" + dir, () -> {
                 String note = BuildLogicToml.strayScriptsNote(dir);
-                return note == null ? null : "[build] " + note;
+                return note == null ? null : "[java.build] " + note;
             });
         }
 
@@ -392,7 +392,7 @@ public final class BuildGraph {
 
         /**
          * Build-order prereq edges (sibling deps outside the test scopes + {@code
-         * [build].order-after}) and test edges. Delegates edge resolution to the shared {@link
+         * [java.build].order-after}) and test edges. Delegates edge resolution to the shared {@link
          * ModuleOrder} so the graph and {@link BuildGraph#orderModules} stay in lock-step.
          */
         private void addModuleEdges(Path rootDir, Path moduleDir, JkBuild m) {

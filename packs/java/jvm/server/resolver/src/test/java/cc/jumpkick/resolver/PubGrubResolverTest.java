@@ -77,7 +77,7 @@ class PubGrubResolverTest {
     void platform_active_unmapped_bare_transitive_mediates_by_default(@TempDir Path tempDir) throws Exception {
         // platform map has an unrelated pin (project still "has a BOM"). middle → leaf@1.0 and
         // other → leaf@1.5, both bare; metadata also offers 2.0. Default mediates to the highest
-        // declared version → leaf=1.5 (Maven/Gradle parity, no float to 2.0); [resolve] unmapped =
+        // declared version → leaf=1.5 (Maven/Gradle parity, no float to 2.0); [java.resolve] unmapped =
         // "strict" restores the exact fill.
         upstream.metadata("com.foo", "middle", "1.0");
         upstream.metadata("com.foo", "other", "1.0");

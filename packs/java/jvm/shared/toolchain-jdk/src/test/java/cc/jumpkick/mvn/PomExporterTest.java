@@ -21,12 +21,14 @@ class PomExporterTest {
     @Test
     void tests_kind_exports_maven_test_jar() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 helpers = { group = "com.acme", name = "helpers", version = "1.2.3", kind = "tests" }
                 """);
 
@@ -42,12 +44,14 @@ class PomExporterTest {
     @Test
     void managed_dependencies_export_as_plain_dependency_management_entries() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [managed-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.managed-dependencies]
                 commons-io = "commons-io:commons-io:2.16.1"
                 """);
 
@@ -66,12 +70,14 @@ class PomExporterTest {
     @Test
     void fixtures_are_not_a_published_artifact() {
         JkBuild producer = parse("""
-                group = "com.example"
                 name  = "helpers"
                 version = "1.0.0"
-                java = 25
 
-                [test]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.test]
                 fixtures = true
                 """);
         String producerXml = PomExporter.export(producer).xml();
@@ -81,12 +87,14 @@ class PomExporterTest {
                 .doesNotContain("<classifier>fixtures</classifier>");
 
         JkBuild consumer = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 helpers = { group = "com.acme", name = "helpers", version = "1.2.3" }
                 """);
         String consumerXml = PomExporter.export(consumer).xml();
@@ -100,12 +108,14 @@ class PomExporterTest {
     @Test
     void coords_release_and_dependency() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.2.3"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.0.0-jre" }
                 """);
 
@@ -123,10 +133,12 @@ class PomExporterTest {
         // Compat: defaults are newest stable, but java=17 / java=21 remain valid floors.
         for (int release : new int[] {17, 21}) {
             JkBuild b = parse("""
-                    group = "com.example"
                     name  = "app"
                     version = "1.0.0"
-                    java = %d
+
+                    [java]
+                    group = "com.example"
+                    version = %d
                     """.formatted(release));
             assertThat(PomExporter.export(b).xml())
                     .contains("<maven.compiler.release>" + release + "</maven.compiler.release>");
@@ -136,12 +148,14 @@ class PomExporterTest {
     @Test
     void locked_version_wins_over_selector() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "^33.0.0-jre" }
                 """);
 
@@ -157,15 +171,17 @@ class PomExporterTest {
         // The engine's lock map keys on the full package id (g:a:type:classifier) — the
         // exporter must hit it for the plain jar AND the tests-kind test-jar edge.
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "^33.0.0-jre" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 helpers = { group = "com.acme", name = "helpers", version = "^1.0.0", kind = "tests" }
                 """);
 
@@ -185,13 +201,15 @@ class PomExporterTest {
     @Test
     void jdk_emits_toolchains_plugin_and_main_emits_jar_plugin() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                jdk  = { version = "25" }
-                java = 25
 
-                [application]
+                [java]
+                group = "com.example"
+                jdk  = { version = "25" }
+                version = 25
+
+                [java.application]
                 main = "com.example.Main"
                 """);
 
@@ -205,17 +223,19 @@ class PomExporterTest {
     @Test
     void kotlin_shadow_and_native_emit_plugins() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 kotlin = "2.3.21"
 
-                [application]
+                [java.application]
                 main       = "com.example.Main"
                 assembly = true
 
-                [native]
+                [java.native]
                 enabled = "always"
                 """);
 
@@ -235,14 +255,16 @@ class PomExporterTest {
     @Test
     void executions_use_maven_element_vocabulary_and_parse_as_xml() throws Exception {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 kotlin = "2.3.21"
 
-                [application]
+                [java.application]
                 main       = "com.example.Main"
                 assembly = true
                 """);
@@ -264,12 +286,14 @@ class PomExporterTest {
     @Test
     void processor_scope_becomes_annotation_processor_path() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [processor-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
                 mapstruct-ap = { group = "org.mapstruct", name = "mapstruct-processor", version = "1.6.3" }
                 """);
 
@@ -282,15 +306,17 @@ class PomExporterTest {
     @Test
     void test_processors_become_a_testCompile_execution_beside_the_shared_paths() throws Exception {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [processor-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
                 lombok = { group = "org.projectlombok", name = "lombok", version = "1.18.42" }
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 mapstruct-ap = { group = "org.mapstruct", name = "mapstruct-processor", version = "1.6.3" }
                 """);
 
@@ -315,15 +341,17 @@ class PomExporterTest {
     @Test
     void a_non_inheriting_test_table_is_the_testCompile_executions_whole_list() {
         String head = """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [processor-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
                 lombok = { group = "org.projectlombok", name = "lombok", version = "1.18.42" }
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 inherit = false
                 """;
         String own = PomExporter.export(
@@ -345,15 +373,17 @@ class PomExporterTest {
     @Test
     void exclusions_are_written_on_dependencies_and_managed_entries() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 kafka = { group = "org.apache.kafka", name = "kafka-clients", version = "4.1.0", exclude = ["org.slf4j:slf4j-api", "com.github.luben:*"] }
 
-                [managed-dependencies]
+                [java.managed-dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.5.0-jre", exclude = ["*:listenablefuture"] }
                 """);
 
@@ -375,13 +405,15 @@ class PomExporterTest {
     @Test
     void workspace_root_is_pom_packaging_with_modules() {
         JkBuild root = parse("""
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["mod-a", "mod-b"]
+                members = ["mod-a", "mod-b"]
                 """);
 
         String xml = PomExporter.export(root).xml();
@@ -394,12 +426,14 @@ class PomExporterTest {
     @Test
     void export_dependencies_are_compile_scope_dependencies() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "lib"
                 version = "1.0.0"
-                java = 25
 
-                [export-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.export-dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.5.0-jre" }
                 """);
 
@@ -414,12 +448,14 @@ class PomExporterTest {
     @Test
     void the_compiler_plugin_carries_a_version() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [processor-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
                 lombok = { group = "org.projectlombok", name = "lombok", version = "1.18.42" }
                 """);
 
@@ -435,10 +471,12 @@ class PomExporterTest {
         // A Maven older than 3.9 binds a compiler plugin that predates <release>, so the property
         // alone would leave --release unset there.
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 21
+
+                [java]
+                group = "com.example"
+                version = 21
                 """);
 
         String xml = PomExporter.export(b).xml();
@@ -453,13 +491,15 @@ class PomExporterTest {
     @Test
     void a_workspace_root_compiles_nothing_and_pins_no_compiler_plugin() {
         JkBuild root = parse("""
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["mod-a"]
+                members = ["mod-a"]
                 """);
 
         assertThat(PomExporter.export(root).xml()).doesNotContain("maven-compiler-plugin");
@@ -468,12 +508,14 @@ class PomExporterTest {
     @Test
     void git_dependency_warns() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 acme = { git = "https://example.com/acme.git", tag = "v1.0" }
                 """);
 
@@ -485,36 +527,44 @@ class PomExporterTest {
     @Test
     void a_workspace_sibling_is_written_at_the_project_version() {
         JkBuild root = parse("""
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["core", "util", "app"]
+                members = ["core", "util", "app"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.5.0-jre" }
                 """);
         JkBuild core = parse("""
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
         JkBuild util = parse("""
-                group = "com.example"
                 name  = "util"
                 version = "2.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
         JkBuild app = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 core = { workspace = true }
                 util = { workspace = true }
                 guava = { workspace = true }
@@ -538,20 +588,22 @@ class PomExporterTest {
     @Test
     void a_war_module_is_war_packaging_and_dev_dependencies_are_dropped() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "web"
                 version = "1.0.0"
-                java = 25
 
-                [war]
+                [java]
+                group = "com.example"
+                version = 25
 
-                [test-dev-dependencies]
+                [java.war]
+
+                [java.test-dev-dependencies]
                 devtools = { group = "org.springframework.boot", name = "spring-boot-devtools", version = "4.0.0" }
                 """);
 
         PomExporter.Result r = PomExporter.export(b);
 
         assertThat(r.xml()).contains("<packaging>war</packaging>").doesNotContain("devtools");
-        assertThat(r.report().issues()).anyMatch(i -> i.message().equals("[test-dev-dependencies] dropped"));
+        assertThat(r.report().issues()).anyMatch(i -> i.message().equals("[java.test-dev-dependencies] dropped"));
     }
 }

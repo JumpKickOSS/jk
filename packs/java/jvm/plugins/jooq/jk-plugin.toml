@@ -1,4 +1,4 @@
-# The built-in jOOQ preset's declarative manifest. Owns [jooq]; the code layer turns the table into
+# The built-in jOOQ preset's declarative manifest. Owns [java.jooq]; the code layer turns the table into
 # one generator entry — jk's own main over jOOQ's GenerationTool, reading the module's DDL scripts
 # through DDLDatabase (or a live schema over JDBC), into the generate stage, contributed as sources
 # — and runs it through the generator plugin's step. `jk explain` shows that entry as the step

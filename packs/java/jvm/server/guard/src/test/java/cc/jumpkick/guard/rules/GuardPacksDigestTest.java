@@ -64,7 +64,8 @@ class GuardPacksDigestTest {
     /** A project extending {@code c}, whose lock pins it to {@code sha256}. */
     private static Path project(Path tmp, GuardPacks.Coordinate c, String sha256) throws IOException {
         Path root = Files.createDirectories(tmp.resolve("proj"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"com.example\"\nname = \"demo\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"demo\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "[guards]\nextends = [\"" + c.gav() + "\"]\n");
         Files.writeString(
                 root.resolve("jk-lock.toml"),

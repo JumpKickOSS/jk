@@ -33,7 +33,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The {@code module-services} step: {@code [build] module-services = true} writes one {@code
+ * The {@code module-services} step: {@code [java.build] module-services = true} writes one {@code
  * META-INF/services/<service>} file into the main classes tree for every {@code provides} the
  * compiled {@code module-info} declares. On the module path {@code ServiceLoader} reads the
  * descriptor itself, but a class path, an annotation processor path and every tool that scans

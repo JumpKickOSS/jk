@@ -24,7 +24,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The code generators. {@code openapi-generator-maven-plugin} is the {@code [openapi]} preset:
+ * The code generators. {@code openapi-generator-maven-plugin} is the {@code [java.openapi]} preset:
  * {@code <inputSpec>} is {@code spec}, {@code <generatorName>} is {@code generator}, the model
  * package's root is {@code package} with an api, model or invoker package it does not derive as
  * its own key, {@code <configOptions>} and
@@ -33,15 +33,15 @@ import org.jspecify.annotations.Nullable;
  * files whose content is the step's cache key. What the preset has no key for is a row naming
  * the option. The generator's output directory is reported back so the {@code add-source} that
  * put it on Maven's compile path is not written as an {@code extra-src} root.
- * {@code protobuf-maven-plugin} is {@link ProtobufPlugin}'s {@code [protobuf]} table,
- * {@code localizer-maven-plugin} {@link LocalizerPlugin}'s {@code [localizer]}, {@code antlr4-maven-plugin}
- * {@link AntlrPlugin}'s {@code [antlr]}, {@code maven-hpi-plugin}'s taglib goal {@link TaglibPlugin}'s
- * {@code [taglib]}, {@code avro-maven-plugin} {@link AvroPlugin}'s {@code [avro]}, the JAXB compiler
- * plugins {@link JaxbPlugin}'s {@code [jaxb]}, {@code jooq-codegen-maven} {@link JooqPlugin}'s
- * {@code [jooq]}, {@code wire-maven-plugin} {@link WirePlugin}'s
+ * {@code protobuf-maven-plugin} is {@link ProtobufPlugin}'s {@code [java.protobuf]} table,
+ * {@code localizer-maven-plugin} {@link LocalizerPlugin}'s {@code [java.localizer]}, {@code antlr4-maven-plugin}
+ * {@link AntlrPlugin}'s {@code [java.antlr]}, {@code maven-hpi-plugin}'s taglib goal {@link TaglibPlugin}'s
+ * {@code [java.taglib]}, {@code avro-maven-plugin} {@link AvroPlugin}'s {@code [java.avro]}, the JAXB compiler
+ * plugins {@link JaxbPlugin}'s {@code [java.jaxb]}, {@code jooq-codegen-maven} {@link JooqPlugin}'s
+ * {@code [java.jooq]}, {@code wire-maven-plugin} {@link WirePlugin}'s
  * {@code [generate.wire]} entry, {@code kafka-schema-registry-maven-plugin} {@link SchemaRegistryPlugin}'s
- * {@code [schema-registry]}, {@code jsonschema2pojo-maven-plugin} {@link JsonSchemaPlugin}'s
- * {@code [json-schema]}, the AsyncAPI generators {@link AsyncApiPlugins}' {@code [asyncapi]}; the
+ * {@code [java.schema-registry]}, {@code jsonschema2pojo-maven-plugin} {@link JsonSchemaPlugin}'s
+ * {@code [java.json-schema]}, the AsyncAPI generators {@link AsyncApiPlugins}' {@code [java.asyncapi]}; the
  * GraphQL codegen plugins are a row naming the recipe.
  */
 final class GeneratorPlugins {
@@ -153,7 +153,7 @@ final class GeneratorPlugins {
         outputRoots.putAll(jsonSchema.outputRoots());
         SchemaRegistryPlugin.Mapped registry = SchemaRegistryPlugin.map(model, report);
         PluginConfig avroTable = avro.table();
-        // Schemas the registry plugin downloads come from the store; [avro] keeps its own root.
+        // Schemas the registry plugin downloads come from the store; [java.avro] keeps its own root.
         if (avroTable != null
                 && registry.output() != null
                 && registry.output().equals(avroTable.values().get("src"))) {
@@ -207,7 +207,7 @@ final class GeneratorPlugins {
     /**
      * The plugin's configuration followed by its first {@code generate} execution's, so the
      * execution's values win; a second {@code generate} execution is a row, since one
-     * {@code [openapi]} table runs the generator once.
+     * {@code [java.openapi]} table runs the generator once.
      */
     private static List<Xpp3Dom> generateConfigs(Plugin plugin, ImportReport.Builder report) {
         List<Xpp3Dom> configs = new ArrayList<>();

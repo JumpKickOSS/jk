@@ -51,17 +51,19 @@ class FixturesAndGuardClasspathReadsTest {
     }
 
     private static final String MANIFEST = """
-            group   = "t"
             name    = "%s"
             version = "0.0.1"
-            java    = 25
+
+            [java]
+            group   = "t"
+            version = 25
             javadoc = false
             """;
 
     @Test
     void a_compile_test_fixtures_reads_its_classpath_once(@TempDir Path tmp) throws Exception {
         Path app = Files.createDirectories(tmp.resolve("app"));
-        Files.writeString(app.resolve("jk.toml"), MANIFEST.formatted("app") + "\n[test]\nfixtures = true\n");
+        Files.writeString(app.resolve("jk.toml"), MANIFEST.formatted("app") + "\n[java.test]\nfixtures = true\n");
         write(app, "src/main/java/demo/App.java", "package demo; public class App {}\n");
         write(app, "src/fixtures/java/demo/AppFixture.java", "package demo; public class AppFixture {}\n");
         write(app, "src/test/java/demo/AppCheck.java", "package demo; class AppCheck { AppFixture f; }\n");
@@ -84,7 +86,7 @@ class FixturesAndGuardClasspathReadsTest {
         Files.writeString(ws.resolve("jk.toml"), MANIFEST.formatted("ws") + """
 
                 [workspace]
-                modules = ["guards", "app"]
+                members = ["guards", "app"]
                 """);
         Path guards = Files.createDirectories(ws.resolve("guards"));
         Files.writeString(

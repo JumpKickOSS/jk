@@ -110,7 +110,7 @@ public final class PomImporter {
 
     /**
      * Maven's {@code settings.xml}: the repositories of its active profiles join every imported
-     * manifest's {@code [repositories]}, the way Maven consults them beside a POM's own.
+     * manifest's {@code [java.repositories]}, the way Maven consults them beside a POM's own.
      */
     private final MavenSettings settings;
 
@@ -246,7 +246,7 @@ public final class PomImporter {
     /**
      * One POM imported, before the workspace pass decides which of its platform-supplied versions
      * are written: {@code platformSupplied} names the modules declared without a version that a
-     * {@code [platform-dependencies]} entry of the manifest supplies, and {@code bomSupplied} those
+     * {@code [java.platform-dependencies]} entry of the manifest supplies, and {@code bomSupplied} those
      * of them a BOM import supplied rather than an ancestor's own {@code dependencyManagement} entry
      * — the ones a BOM of the reactor may turn out to own ({@link ReactorManaged}). {@code
      * reactorSupplied} names the modules declared without a version that a reactor parent's own
@@ -301,7 +301,7 @@ public final class PomImporter {
                 SourceTreePlugins.map(em, generators.outputRoots(), consumedPlugins, report, inherited, false);
         Project project = mapProject(em, report, sourceTree);
         PluginFacts.ProcessorPaths processorPaths = PluginFacts.annotationProcessorPaths(em.model());
-        // The [helidon] table contributes Helidon's processors and its BOM.
+        // The [java.helidon] table contributes Helidon's processors and its BOM.
         if (helidon != null) processorPaths = helidon.processors(processorPaths);
         Set<String> platformSupplied = new HashSet<>();
         Set<String> bomSupplied = new HashSet<>();
@@ -381,7 +381,7 @@ public final class PomImporter {
         jkBuild = NullnessImport.map(jkBuild, report);
         jkBuild = withSourceTarget(jkBuild, em.model(), report);
         Map<String, String> manifest = new LinkedHashMap<>(PluginFacts.manifestEntries(em.model()));
-        // A [multi-release] jar carries the attribute already.
+        // A [java.multi-release] jar carries the attribute already.
         if (!releases.isEmpty()) manifest.remove(Attributes.Name.MULTI_RELEASE.toString());
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
         jkBuild = frontends.member(em.model(), jkBuild, report, inherited == null);
@@ -394,8 +394,8 @@ public final class PomImporter {
     }
 
     /**
-     * {@code [jlink]} for an application: {@code javafx-maven-plugin}'s jlink settings, else
-     * {@code helidon-maven-plugin}'s {@code jlink-image} goal under a {@code [helidon]} table.
+     * {@code [java.jlink]} for an application: {@code javafx-maven-plugin}'s jlink settings, else
+     * {@code helidon-maven-plugin}'s {@code jlink-image} goal under a {@code [java.helidon]} table.
      */
     private static @Nullable Jlink jlink(
             EffectiveModel em,
@@ -409,9 +409,9 @@ public final class PomImporter {
     }
 
     /**
-     * {@code [javac] args} from {@code <compilerArgs>}, with a {@code [javac.test]} table when a
-     * compiler execution reached one compile step alone; {@code [build]} / {@code [test]} extra
-     * source roots; {@code [build] include-src} / {@code exclude-src} and {@code [test]
+     * {@code [java.javac] args} from {@code <compilerArgs>}, with a {@code [java.javac.test]} table when a
+     * compiler execution reached one compile step alone; {@code [java.build]} / {@code [test]} extra
+     * source roots; {@code [java.build] include-src} / {@code exclude-src} and {@code [test]
      * include-src} / {@code exclude-src} from the compiler's {@code <includes>}, {@code <excludes>},
      * {@code <testIncludes>} and {@code <testExcludes>}; {@code [test]} tag
      * filters, excluded classes and dependencies, JVM flags and system properties from Surefire and
@@ -438,7 +438,7 @@ public final class PomImporter {
         if (!sourceTree.extraSrc().isEmpty()) build = build.withExtraSrc(sourceTree.extraSrc());
         List<String> testExtraSrc = new ArrayList<>(sourceTree.testExtraSrc());
         // A <testSourceDirectory> neither layout has (guava's `test`, beside its `src`) is where
-        // the tests are: [test] extra-src, or jk compiles and runs none of them.
+        // the tests are: [java.test] extra-src, or jk compiles and runs none of them.
         String testDir = PluginFacts.testSourceDirectory(model);
         if (testDir != null && !testExtraSrc.contains(testDir)) testExtraSrc.add(0, testDir);
         if (!testExtraSrc.isEmpty()) build = build.withTestExtraSrc(testExtraSrc);
@@ -462,11 +462,11 @@ public final class PomImporter {
     }
 
     /**
-     * The compiler's main {@code <excludes>} as {@code [build] exclude-src}, less a {@code
+     * The compiler's main {@code <excludes>} as {@code [java.build] exclude-src}, less a {@code
      * module-info.java} the main compile keeps: Maven compiles the classes without the descriptor
      * and a later step (ModiTect, gson's) adds it to the jar, which jk does not run, so jk compiles
      * the descriptor with the classes ({@link #javaLevel}, {@link #withoutModuleLints}) and the jar
-     * stays a module. A descriptor a {@code [multi-release]} entry takes stays excluded.
+     * stays a module. A descriptor a {@code [java.multi-release]} entry takes stays excluded.
      */
     private static List<String> mainExcludes(Model model, ImportReport.Builder report) {
         List<String> globs = PluginFacts.compilerSourceGlobs(model, "excludes", false);
@@ -855,14 +855,14 @@ public final class PomImporter {
             // Maven compiles the classes at the level and module-info.java apart (an excluded
             // descriptor that ModiTect or a second compiler execution adds, gson's); jk compiles
             // the main tree in one javac, which needs 9 for the descriptor.
-            report.warning(declared.get().origin() + " " + release + " written as java = " + MODULES
+            report.warning(declared.get().origin() + " " + release + " written as [java] version = " + MODULES
                     + ": the main sources hold module-info.java, which compiles from --release " + MODULES);
             return MODULES;
         }
         if (release >= JavaRelease.OLDEST) {
             // Kept: the toolchain JDK cross-compiles with --release, as Maven's newer javac does; a
             // raise would change what compiles (an API overload added later is ambiguous at 17).
-            report.warning(declared.get().origin() + " " + release + " kept as java = " + release
+            report.warning(declared.get().origin() + " " + release + " kept as [java] version = " + release
                     + ", below JumpKick's minimum " + PluginFacts.JAVA_FLOOR + ": compiled with "
                     + (PluginFacts.compilesAgainstJdk(model)
                             ? "-source/-target " + release + " against the build JDK's API, as Maven does"
@@ -870,13 +870,13 @@ public final class PomImporter {
                             : "--release " + release));
             return release;
         }
-        report.warning(declared.get().origin() + " " + release + " raised to java = " + JavaRelease.OLDEST
+        report.warning(declared.get().origin() + " " + release + " raised to [java] version = " + JavaRelease.OLDEST
                 + ", the oldest --release a current javac has");
         return JavaRelease.OLDEST;
     }
 
     /**
-     * {@code build} with {@code [javac.test] release} when the POM compiles its tests above the
+     * {@code build} with {@code [java.javac.test] release} when the POM compiles its tests above the
      * module's level ({@code maven.compiler.testRelease}: gson's library at 8, its tests at 11 or
      * 17), so a suite that uses a newer API than the library compiles as under Maven.
      */
@@ -891,7 +891,7 @@ public final class PomImporter {
     }
 
     /**
-     * {@code [test] jdk} from Surefire's {@code <jdkToolchain>}: the tests' JDK apart from the
+     * {@code [java.test] jdk} from Surefire's {@code <jdkToolchain>}: the tests' JDK apart from the
      * compile's {@code <toolchains>} one (the {@code jdk} table), as Maven runs them (guava: compiled
      * on 24, tested on the JDK Maven runs on). Not written when it is the toolchain's line, nor
      * without a toolchain when the tests' own level asks for that line anyway.
@@ -944,7 +944,7 @@ public final class PomImporter {
      * True when a multi-release execution compiles the main root's {@code module-info.java} (guava:
      * its {@code <includes>} take the descriptor alone, at 9, into {@code META-INF/versions/9}): the
      * main classes then compile without it, at the POM's level, and need neither 9 nor the module
-     * lints off ({@code [multi-release]}, the pack's {@code MemberActions.versionedDescriptor}).
+     * lints off ({@code [java.multi-release]}, the pack's {@code MemberActions.versionedDescriptor}).
      */
     private static boolean descriptorVersioned(Model model) {
         String root =
@@ -1071,7 +1071,7 @@ public final class PomImporter {
     /**
      * {@code declared} followed by the repositories of the active {@code settings.xml} profiles the
      * POM does not itself name; Central stays implicit. A profile repository a project uses without
-     * writing it into the POM is what the manifest's {@code [repositories]} has to carry for the
+     * writing it into the POM is what the manifest's {@code [java.repositories]} has to carry for the
      * lock to reach it.
      */
     static List<RepositorySpec> withSettingsRepositories(List<RepositorySpec> declared, MavenSettings settings) {

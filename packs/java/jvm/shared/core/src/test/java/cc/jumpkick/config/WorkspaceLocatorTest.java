@@ -14,12 +14,14 @@ import org.junit.jupiter.api.io.TempDir;
 class WorkspaceLocatorTest {
 
     private static final String ROOT = """
-            group    = "cc.jumpkick"
             name     = "jk"
             version  = "0.1.0"
 
+            [java]
+            group    = "cc.jumpkick"
+
             [workspace]
-            modules = ["core"]
+            members = ["core"]
             """;
 
     private static void write(Path file, String content) throws IOException {
@@ -53,12 +55,14 @@ class WorkspaceLocatorTest {
     @Test
     void finds_root_for_a_module_listed_through_a_glob(@TempDir Path tmp) throws IOException {
         write(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name = "root"
                 version = "0.1.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["libs/*"]
+                members = ["libs/*"]
                 """);
         Path core = tmp.resolve("libs/core");
         write(core.resolve("jk.toml"), "name = \"core\"\n");
@@ -115,7 +119,7 @@ class WorkspaceLocatorTest {
                     <module>api</module>
                   </modules>
                 """));
-        write(tmp.resolve("jk.toml"), "group = \"com.example\"\nname = \"root\"\nversion = \"1\"\n");
+        write(tmp.resolve("jk.toml"), "name = \"root\"\nversion = \"1\"\n\n[java]\ngroup = \"com.example\"\n");
         assertThat(WorkspaceScan.isWorkspaceRoot(tmp)).isFalse();
         assertThat(PomReactorScan.declaresModules(tmp.resolve("pom.xml"))).isTrue();
     }
@@ -167,9 +171,11 @@ class WorkspaceLocatorTest {
         Path tmp = isolatedRoot();
         try {
             write(tmp.resolve("jk.toml"), """
-                    group    = "com.example"
                     name     = "widget"
                     version  = "0.1.0"
+
+                    [java]
+                    group    = "com.example"
                     """);
             Path sub = Files.createDirectories(tmp.resolve("sub"));
             assertThat(WorkspaceLocator.findEnclosingWorkspace(sub)).isEmpty();

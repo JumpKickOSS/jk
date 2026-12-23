@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.lock;
 
-import cc.jumpkick.config.ManifestOverlay;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.model.InstallDestination;
 import cc.jumpkick.model.JkVersion;
@@ -92,14 +91,12 @@ public final class LockfileReader {
     }
 
     /**
-     * The lock at {@code file}: the text a bound {@link ManifestOverlay} holds for it (the jkd pack
-     * host hands its guard the lock's facts in this format, the file on disk being jkd's), else the
-     * file.
+     * The lock at {@code file}: the one in hand for it ({@link HeldLock}), else the file's.
      */
     public static Lockfile read(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
-        String overlaid = ManifestOverlay.text(key);
-        if (overlaid != null) return parse(overlaid, key.toString());
+        Lockfile held = HeldLock.of(key);
+        if (held != null) return held;
         StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(key);
         if (stamp == null) {
             // Absent or unreadable: let the read below produce the caller's IOException, as before.

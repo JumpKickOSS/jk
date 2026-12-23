@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * The one reading of {@code [workspace] modules}: literal module paths and single-segment globs
+ * The one reading of {@code [workspace] members}: literal module paths and single-segment globs
  * ({@code libs/*}), expanded against the workspace root to the directories that hold a
  * {@code jk.toml}.
  *
@@ -44,14 +44,14 @@ public final class WorkspaceModules {
     /**
      * Module paths relative to {@code root}, literals as written and globs expanded. A glob that
      * matches no directory with a {@code jk.toml} is an error naming the pattern: an entry that
-     * selects nothing is a typo, not an empty set.
+     * selects nothing is a typo, not an empty set. {@code "."}, the root listing itself, selects nothing.
      */
     public static List<String> expand(Path root, List<String> entries) {
-        return expand(root, entries, "[workspace] modules");
+        return expand(root, entries, "[workspace] members");
     }
 
     /**
-     * {@link #expand(Path, List)} for a list other than {@code [workspace] modules}, named {@code
+     * {@link #expand(Path, List)} for a list other than {@code [workspace] members}, named {@code
      * list} in its errors: a group root's {@code [workspaces] members} reads by the same rules.
      */
     public static List<String> expand(Path root, List<String> entries, String list) {
@@ -59,6 +59,8 @@ public final class WorkspaceModules {
         for (String entry : entries) {
             if (entry == null || entry.isBlank()) continue;
             String normalized = entry.replace('\\', '/');
+            // The root is a unit of its own workspace whether or not it lists itself.
+            if (normalized.equals(".") || normalized.equals("./")) continue;
             if (!isGlob(normalized)) {
                 out.add(normalized);
                 continue;
@@ -80,7 +82,7 @@ public final class WorkspaceModules {
     }
 
     /**
-     * The member directories the manifest at {@code root} lists under {@code [workspace] modules},
+     * The member directories the manifest at {@code root} lists under {@code [workspace] members},
      * globs expanded, as {@code root.resolve(rel)} normalized, in declared order; empty when
      * {@code root} has no manifest or no list. A key scan of the manifest, not the full parser: the
      * list is literal text, the scan costs milliseconds where the parser's first read of a
@@ -90,13 +92,13 @@ public final class WorkspaceModules {
     public static List<Path> memberDirs(Path root) {
         Path manifest = ManifestPaths.manifestIn(root);
         if (!Files.isRegularFile(manifest)) return List.of();
-        List<String> rels = TomlScan.scan(manifest, "workspace.modules").stringArray("workspace.modules");
+        List<String> rels = WorkspaceScan.membersListed(manifest);
         return dirs(root, rels);
     }
 
     /**
      * The member directories {@code build}, the manifest at {@code root}, lists: its {@code
-     * [workspace] modules} through {@link #expand}, each resolved against {@code root} and
+     * [workspace] members} through {@link #expand}, each resolved against {@code root} and
      * normalized, in declared order; empty when it lists none.
      */
     public static List<Path> memberDirs(Path root, JkBuild build) {

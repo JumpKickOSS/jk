@@ -3,7 +3,6 @@ package cc.jumpkick.runtime.house;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.SearchCeiling;
-import cc.jumpkick.config.SelfUpdatePolicy;
 import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.guard.api.Allow;
 import cc.jumpkick.guard.api.Blank;
@@ -63,7 +62,7 @@ final class TestEnvRules {
             "JAVA_HOME",
             "JK_HTTP_ENABLED",
             "JK_HTTP_PORT",
-            SelfUpdatePolicy.ENV,
+            "JK_SELF_UPDATE",
             SearchCeiling.ENV,
             Http.DENY_HOSTS_ENV,
             EnginePaths.NO_SPAWN_ENV);

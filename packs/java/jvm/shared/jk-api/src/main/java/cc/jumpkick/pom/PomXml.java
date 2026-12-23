@@ -201,7 +201,7 @@ public final class PomXml {
 
     /**
      * As {@link #appendDependencyManagement(StringBuilder, List, Function)}, then one managed
-     * {@code <dependency>} per {@code [managed-dependencies]} entry — the version, the classifier
+     * {@code <dependency>} per {@code [java.managed-dependencies]} entry — the version, the classifier
      * and the test-jar type when the entry names them, and the entry's exclusions, which Maven
      * applies to every edge onto that module as the jk lock does.
      */

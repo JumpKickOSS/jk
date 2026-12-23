@@ -13,7 +13,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Where a project's build logic lives: {@code [build].logic}, else {@value #DEFAULT_DIR}/.
+ * Where a project's build logic lives: {@code [java.build].logic}, else {@value #DEFAULT_DIR}/.
  *
  * <p>{@value #JK_DIR}/ holds a project's checked-in jk state, one subdirectory per concern; only
  * {@value #DEFAULT_DIR}/ is build logic. A script left at the top of {@value #JK_DIR}/ is not
@@ -28,12 +28,12 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The CLI cannot reach the full parser: {@code checkCliNoParseTypes} keeps {@code JkBuildParser}
  * — and, with it, tomlj and ANTLR — off the native image's reachability graph. So the one
- * substrate both sides can share is the line scanner. It reads {@code [build] logic} and a flat
- * one-line {@code build = { logic = "…" }}; anything more exotic reads as absent and the convention
+ * substrate both sides can share is the line scanner. It reads {@code [java.build] logic} and a
+ * one-line {@code build = { logic = "…" }} under {@code [java]}; anything more exotic reads as absent and the convention
  * directories apply. {@code TomlScan}'s contract is that exotic TOML degrades to absent, never to a
  * wrong value, so the failure mode is "jk uses {@value #DEFAULT_DIR}/", identically on both sides.
  *
- * <p>Nothing else in {@code [build]} comes through here. The rest of the table feeds compile and
+ * <p>Nothing else in {@code [java.build]} comes through here. The rest of the table feeds compile and
  * package action keys and stays with the full parser, where a misread would be a correctness bug
  * rather than a defaulted directory.
  */
@@ -42,14 +42,14 @@ public final class BuildLogicToml {
     /** A project's checked-in jk state: one subdirectory per concern, none of it generated. */
     public static final String JK_DIR = ".jk";
 
-    /** The build scripts' directory, the default {@code [build].logic}. */
+    /** The build scripts' directory, the default {@code [java.build].logic}. */
     public static final String DEFAULT_DIR = JK_DIR + "/scripts";
 
-    private static final String LOGIC = "build.logic";
+    private static final String LOGIC = JavaTable.key("build.logic");
 
     /**
      * {@code --scripts-only} with no {@code guard} stem at the invocation root. Canonical paths the
-     * lookup covers; {@code [build].logic} still resolves first when set.
+     * lookup covers; {@code [java.build].logic} still resolves first when set.
      */
     public static final String NO_GUARD_SCRIPTS =
             "no guard scripts in this project (looked for .jk/scripts/guard.{kts,groovy} at the root)";
@@ -64,7 +64,7 @@ public final class BuildLogicToml {
      * ({@code logic = false} / {@code no} / {@code 0} / {@code off} / {@code none} / {@code
      * disable}) or when the directory does not exist.
      *
-     * @throws IllegalStateException when {@code [build].logic} points outside the project root
+     * @throws IllegalStateException when {@code [java.build].logic} points outside the project root
      */
     public static Optional<Logic> resolve(Path projectDir) {
         if (projectDir == null) return Optional.empty();
@@ -82,7 +82,7 @@ public final class BuildLogicToml {
 
     /**
      * The directory {@link #resolve} reads for {@code projectDir}, whether or not it exists yet:
-     * {@code [build].logic}'s, else {@value #DEFAULT_DIR}; empty when build logic is switched off
+     * {@code [java.build].logic}'s, else {@value #DEFAULT_DIR}; empty when build logic is switched off
      * or the declared directory is refused. For a reader that must see the directory appear (a
      * cached plan's inputs).
      */
@@ -137,7 +137,7 @@ public final class BuildLogicToml {
 
     /**
      * The build-logic directory of {@code moduleDir} as a list: the one {@link #resolve} finds, or
-     * none. For a reader that hashes or scans it; a {@code [build].logic} that {@link #resolve}
+     * none. For a reader that hashes or scans it; a {@code [java.build].logic} that {@link #resolve}
      * refuses is refused by the build itself, with its message.
      */
     public static List<Path> dirs(Path moduleDir) {
@@ -181,7 +181,7 @@ public final class BuildLogicToml {
     private static @Nullable Logic declaredDir(Path root, String logicRel) {
         Path dir = root.resolve(logicRel).normalize();
         if (!dir.startsWith(root)) {
-            throw new IllegalStateException("[build].logic must stay under the project root: " + logicRel);
+            throw new IllegalStateException("[java.build].logic must stay under the project root: " + logicRel);
         }
         if (!Files.isDirectory(dir)) return null;
         return new Logic(dir);

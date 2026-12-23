@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [lint]} table as the steps it registers: one per enabled tool, after compile, keyed on what it reads. */
+/** The {@code [java.lint]} table as the steps it registers: one per enabled tool, after compile, keyed on what it reads. */
 class LintPluginPlanTest {
 
     @Test
@@ -88,7 +88,7 @@ class LintPluginPlanTest {
     }
 
     /**
-     * A {@code [lint.<name>]} entry is a Checkstyle run of its own: its step, output and inputs
+     * A {@code [java.lint.<name>]} entry is a Checkstyle run of its own: its step, output and inputs
      * carry the entry's name and configuration, the table's shared {@code checkstyle-version}
      * included and the table's own run and thresholds left out.
      */
@@ -151,7 +151,7 @@ class LintPluginPlanTest {
             assertThatThrownBy(() -> LintPlugin.checkstyleRuns(table))
                     .as(run)
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("[lint." + run + "] is not a plain name; use letters, digits, '.', '_' or '-'");
+                    .hasMessage("[java.lint." + run + "] is not a plain name; use letters, digits, '.', '_' or '-'");
         }
     }
 

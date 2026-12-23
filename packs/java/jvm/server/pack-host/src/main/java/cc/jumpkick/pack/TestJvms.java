@@ -5,7 +5,6 @@ import cc.jumpkick.engine.plugin.HeapFlags;
 import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.test.TestWorkers;
-import cc.jumpkick.util.KeychainSandbox;
 import com.sun.management.OperatingSystemMXBean;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -258,7 +257,7 @@ final class TestJvms {
     }
 
     /**
-     * {@code p} for a suite that runs a fresh JVM per class ({@code [test] classes-per-jvm}): as
+     * {@code p} for a suite that runs a fresh JVM per class ({@code [java.test] classes-per-jvm}): as
      * many at once as its split says ({@code p}: the count {@link #perClassWidth} recorded after its
      * last run, the cold split's two before any), never more than its {@code classes}. Not half the
      * cores, as it was: commons-io's 248 classes ran five at once on 7 cores in 173 s against three
@@ -287,7 +286,7 @@ final class TestJvms {
     static final long MS_PER_MIB = 500;
 
     /**
-     * How many fresh-JVM-per-class test JVMs ({@code [test] classes-per-jvm}) a suite whose classes
+     * How many fresh-JVM-per-class test JVMs ({@code [java.test] classes-per-jvm}) a suite whose classes
      * last took {@code walls} runs at once, each expected to hold {@code perJvmBytes}, at most {@code
      * cap} (the cores): the work in seconds (each class's wall and {@link #JVM_START_MS}) split over
      * one JVM more only while that saves {@link #MS_PER_MIB} per MiB the JVM holds, and never past
@@ -481,10 +480,9 @@ final class TestJvms {
     /**
      * Test JVM {@code worker}'s environment in a split suite, as jk's launcher gives each pooled JVM
      * ({@code TestWorkerEnv.forWorker}): its own temp root; a state directory of its own under the
-     * run's; with {@code ownHome} a jk home of its own under the run's, the git configuration and
-     * keychain that live in it re-rooted there. The store, cache, JDKs and Maven repository stay shared.
+     * run's. The home, store, cache, JDKs and Maven repository stay shared.
      */
-    static Map<String, String> workerEnv(Map<String, String> base, int worker, Path tmp, boolean ownHome) {
+    static Map<String, String> workerEnv(Map<String, String> base, int worker, Path tmp) {
         Map<String, String> out = new LinkedHashMap<>(base);
         out.put("TMPDIR", tmp.toString());
         out.put("TMP", tmp.toString());
@@ -492,19 +490,6 @@ final class TestJvms {
         String state = base.get("JK_STATE_DIR");
         if (state != null)
             out.put("JK_STATE_DIR", Path.of(state).resolve("w" + worker).toString());
-        String home = base.get("JK_HOME");
-        if (ownHome && home != null) {
-            Path runHome = Path.of(home);
-            Path workerHome = runHome.resolve("w" + worker);
-            out.put("JK_HOME", workerHome.toString());
-            for (String name : List.of("GIT_CONFIG_GLOBAL", KeychainSandbox.ENV)) {
-                String value = base.get(name);
-                if (value == null) continue;
-                Path path = Path.of(value);
-                if (path.startsWith(runHome))
-                    out.put(name, workerHome.resolve(runHome.relativize(path)).toString());
-            }
-        }
         return out;
     }
 }

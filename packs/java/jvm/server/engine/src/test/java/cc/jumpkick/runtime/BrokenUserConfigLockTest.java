@@ -70,12 +70,14 @@ class BrokenUserConfigLockTest {
         Files.writeString(config, mirror + "\n[network\n");
         Path project = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(project.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 lib = "%s:%s:%s"
                 """.formatted(GROUP, ARTIFACT, version));
 

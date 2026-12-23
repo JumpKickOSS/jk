@@ -692,7 +692,6 @@ final class CaseRun {
             throws IOException, InterruptedException {
         ConcurrentLinkedDeque<String> queue = new ConcurrentLinkedDeque<>(classes);
         Set<Integer> joined = ConcurrentHashMap.newKeySet();
-        boolean ownHome = J.bool(spec, "workerHomes");
         int perJvm = classesPerJvm(spec);
         List<Future<Integer>> runs = new ArrayList<>();
         for (int i = first; i < first + jvms; i++) {
@@ -706,12 +705,12 @@ final class CaseRun {
                     reads.flags(),
                     List.of("--pull", "--worker=" + i, "--scan-classpath=" + scan),
                     tags);
-            Map<String, String> workerEnv = TestJvms.workerEnv(env, i, tmpDir, ownHome);
+            Map<String, String> workerEnv = TestJvms.workerEnv(env, i, tmpDir);
             runs.add(JkThreads.platform().submit(() -> {
                 // Past the first, while another suite of this host runs a test JVM, this one waits.
                 if (id > first && TestJvmGate.awaitAlone(this, () -> queue.isEmpty() || call.cancelled)) joined.add(id);
                 if (queue.isEmpty()) return 0;
-                // A JVM per perJvm classes ([test] classes-per-jvm): this slot starts a fresh one
+                // A JVM per perJvm classes ([java.test] classes-per-jvm): this slot starts a fresh one
                 // while classes are left, whatever the last one's end; else one JVM drains the queue.
                 int slotExit = 0;
                 do {
@@ -761,7 +760,7 @@ final class CaseRun {
         return exit;
     }
 
-    /** {@code [test] classes-per-jvm} as the plan gave it: 0 for no limit. */
+    /** {@code [java.test] classes-per-jvm} as the plan gave it: 0 for no limit. */
     static int classesPerJvm(Map<String, Object> spec) {
         return (int) Math.max(0, J.num(spec, "classesPerJvm", 0));
     }

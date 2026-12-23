@@ -11,7 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Android is refused for this release: by the Gradle projects its plugin is applied to and by [android]. */
+/** Android is refused for this release: by the Gradle projects its plugin is applied to and by [java.android]. */
 class AndroidTest {
 
     private static void write(Path f, String text) throws Exception {
@@ -27,7 +27,8 @@ class AndroidTest {
         write(dir.resolve("core/build.gradle.kts"), "plugins {\n    `java-library`\n}\n");
         write(
                 dir.resolve("gradle/libs.versions.toml"),
-                "[plugins]\nandroid-application = { id = \"com.android.application\", version = \"9.0.0\" }\n"
+                "[java.plugins]\n"
+                        + "android-application = { id = \"com.android.application\", version = \"9.0.0\" }\n"
                         + "android-library = { id = \"com.android.library\", version = \"9.0.0\" }\n");
 
         String why = GradleAndroid.appliedRefusal(dir);

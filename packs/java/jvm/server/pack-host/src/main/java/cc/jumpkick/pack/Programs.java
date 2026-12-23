@@ -102,7 +102,7 @@ final class Programs {
         JkBuild b = m.build();
         if (sought.off().test(b)) return false;
         if (b.application() != null || blank(sought.main().apply(b)) != null) return true;
-        if (!id.equals(".") && members.packTable(id, false).get(sought.table()) != null) return true;
+        if (!id.equals(".") && members.packTable(id).get(sought.table()) != null) return true;
         return PluginShapes.appTree(b, m.dir()) != null || PluginShapes.scansMain(b, m.dir());
     }
 

@@ -2,7 +2,6 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.cache.ToolsGc;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
@@ -284,10 +283,9 @@ final class ToolClosures {
 
     /**
      * The family of the store's tools every closure directory lives in — a tool closure's and a
-     * lock closure's repository alike — so the tools collector reclaims one nothing has used
-     * within the family's window ({@code ToolsGc}).
+     * lock closure's repository alike.
      */
-    static final String FAMILY = ToolsGc.CLOSURE_FAMILY;
+    static final String FAMILY = "plugin-tools";
 
     /** Where closure directories live: {@code <store>/tools/plugin-tools}. */
     static Path root(Cas cas) {

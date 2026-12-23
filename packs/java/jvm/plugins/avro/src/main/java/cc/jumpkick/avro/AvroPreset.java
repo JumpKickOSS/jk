@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The Avro preset's code layer: {@code [avro]} becomes one {@link GeneratorEntry} — {@link
+ * The Avro preset's code layer: {@code [java.avro]} becomes one {@link GeneratorEntry} — {@link
  * AvroMain}, shipped in this worker's own jar, over the Avro compiler's closure and the module's
  * schema, protocol and IDL files, into the generate stage, contributed as sources — run by the
  * generator plugin's step. The generated classes read {@code org.apache.avro:avro} at run time, a

@@ -38,26 +38,30 @@ class SiblingComposedTagSuiteE2eTest {
     static void workspace() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["support", "app"]
+                members = ["support", "app"]
                 """);
 
         Path support = Files.createDirectories(ws.resolve("support"));
         Files.writeString(support.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "support"
                 version = "1.0.0"
-                java    = 25
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.dependencies]
                 junit-jupiter-api = { group = "org.junit.jupiter", name = "junit-jupiter-api", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(support.resolve("src/com/example/support"));
@@ -76,17 +80,19 @@ class SiblingComposedTagSuiteE2eTest {
 
         app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 support                 = { workspace = true }
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(app.resolve("src/com/example"));

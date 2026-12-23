@@ -31,11 +31,13 @@ class PathSourceMaterializerTest {
     private static void writeLibrary(Path libDir, String returnValue) throws Exception {
         Files.createDirectories(libDir);
         Files.writeString(libDir.resolve("jk.toml"), """
-                group   = "com.acme"
                 name    = "widgets"
                 version = "0.1.0"
+
+                [java]
+                group   = "com.acme"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         Path src = libDir.resolve("src/main/java/acme/Widget.java");
         Files.createDirectories(src.getParent());
@@ -162,13 +164,15 @@ class PathSourceMaterializerTest {
     void a_member_of_another_workspace_publishes_under_its_inherited_coordinate(@TempDir Path tmp) throws Exception {
         Path libs = Files.createDirectories(tmp.resolve("libs"));
         Files.writeString(libs.resolve("jk.toml"), """
-                group   = "com.acme.libs"
                 name    = "libs"
                 version = "2.3.0"
-                java    = 25
+
+                [java]
+                group   = "com.acme.libs"
+                version = 25
 
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Path core = Files.createDirectories(libs.resolve("core/src/main/java/acme/core"));
         Files.writeString(libs.resolve("core/jk.toml"), "name = \"core\"\n");
@@ -192,20 +196,23 @@ class PathSourceMaterializerTest {
     void a_member_that_depends_on_a_sibling_is_refused_naming_it(@TempDir Path tmp) throws Exception {
         Path libs = Files.createDirectories(tmp.resolve("libs"));
         Files.writeString(libs.resolve("jk.toml"), """
-                group   = "com.acme.libs"
                 name    = "libs"
                 version = "2.3.0"
-                java    = 25
+
+                [java]
+                group   = "com.acme.libs"
+                version = 25
 
                 [workspace]
-                modules = ["api", "core"]
+                members = ["api", "core"]
                 """);
         Files.createDirectories(libs.resolve("api/src/main/java/acme/api"));
         Files.writeString(libs.resolve("api/jk.toml"), "name = \"api\"\n");
         Files.writeString(
                 libs.resolve("api/src/main/java/acme/api/Api.java"), "package acme.api;\npublic class Api {}\n");
         Files.createDirectories(libs.resolve("core/src/main/java/acme/core"));
-        Files.writeString(libs.resolve("core/jk.toml"), "name = \"core\"\n\n[dependencies]\napi.workspace = true\n");
+        Files.writeString(
+                libs.resolve("core/jk.toml"), "name = \"core\"\n\n[java.dependencies]\napi.workspace = true\n");
         Files.writeString(
                 libs.resolve("core/src/main/java/acme/core/Core.java"), "package acme.core;\npublic class Core {}\n");
 

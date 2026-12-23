@@ -388,7 +388,7 @@ class AnnotateEvaluatorTest {
     /**
      * A package a code generator writes (Avro, JAXB, jOOQ, DGS, protoc: a directory under the
      * module's {@code target/generated-sources} and none of its source roots) is not the user's to
-     * mark, nor is one {@code [nullness] exclude} names; JAXB's own package-info does not bring it
+     * mark, nor is one {@code [java.nullness] exclude} names; JAXB's own package-info does not bring it
      * back.
      */
     @Test
@@ -410,16 +410,18 @@ class AnnotateEvaluatorTest {
 
         Evaluation before = evaluate(dir, pack, id, idx);
         assertThat(before.observations())
-                .as("without [nullness] exclude, the hand-written package is judged")
+                .as("without [java.nullness] exclude, the hand-written package is judged")
                 .extracting(Observation::key)
                 .containsExactly("com.acme.legacy");
 
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "m"
                 version = "0.1.0"
 
-                [nullness]
+                [java]
+                group = "com.acme"
+
+                [java.nullness]
                 exclude = ["com.acme.legacy"]
                 """);
         Evaluation after = evaluate(dir, pack, id, idx);
@@ -446,7 +448,7 @@ class AnnotateEvaluatorTest {
 
         Evaluation unallowed = evaluate(dir, pack, id, false, idx);
         assertThat(unallowed.outcome()).isEqualTo(Outcome.SCANNER_FAILED);
-        assertThat(unallowed.note()).contains("does not resolve", "[nullness]", "org.jspecify:jspecify");
+        assertThat(unallowed.note()).contains("does not resolve", "[java.nullness]", "org.jspecify:jspecify");
     }
 
     @Test

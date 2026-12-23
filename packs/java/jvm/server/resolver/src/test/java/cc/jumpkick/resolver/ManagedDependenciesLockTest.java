@@ -29,7 +29,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A {@code [managed-dependencies]} entry governs the version of a module only a dependency's POM
+ * A {@code [java.managed-dependencies]} entry governs the version of a module only a dependency's POM
  * brings in, as Maven's inline {@code dependencyManagement} does: {@code middle 1.0} asks for
  * {@code leaf 1.5}, the repository advertises {@code 2.0}, and the manifest's entry lands the lock
  * on {@code 1.0} under both pin policies, with the entry named on the row. The entry beats a BOM
@@ -106,7 +106,7 @@ class ManagedDependenciesLockTest {
         assertThat(row(lock, LEAF).pinnedBy()).isEqualTo("jk.toml:leaf");
         assertThat(overrides).hasSize(1);
         assertThat(overrides.getFirst())
-                .isEqualTo("com.foo:leaf 1.0 from [managed-dependencies] (jk.toml:leaf) wins over 2.0 from"
+                .isEqualTo("com.foo:leaf 1.0 from [java.managed-dependencies] (jk.toml:leaf) wins over 2.0 from"
                         + " org.example:the-bom:1.0");
     }
 

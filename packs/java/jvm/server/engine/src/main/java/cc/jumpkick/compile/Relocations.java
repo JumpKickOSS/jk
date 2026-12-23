@@ -12,7 +12,7 @@ import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 
 /**
- * The {@code [application] relocate} rules applied to an assembly: every class whose name starts
+ * The {@code [java.application] relocate} rules applied to an assembly: every class whose name starts
  * with a source package is rewritten to the shaded package — in its own name, in every reference
  * any class makes to it, in a string constant that spells it (what {@code Class.forName} reads)
  * — and every entry path and {@code META-INF/services} file under the package moves with it.

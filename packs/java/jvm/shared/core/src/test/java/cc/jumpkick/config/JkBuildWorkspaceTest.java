@@ -20,20 +20,24 @@ import org.junit.jupiter.api.io.TempDir;
 class JkBuildWorkspaceTest {
 
     private static final String LEAF_PROJECT = """
-            group    = "com.example"
             name     = "leaf"
             version  = "0.1.0"
+
+            [java]
+            group    = "com.example"
             """;
 
     @Test
     void parses_workspace_modules() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/core", "services/api"]
+                members = ["libs/core", "services/api"]
                 """);
 
         assertThat(parsed.isWorkspaceRoot()).isTrue();
@@ -41,17 +45,19 @@ class JkBuildWorkspaceTest {
     }
 
     @Test
-    void members_is_not_a_workspace_key() {
+    void modules_is_not_a_workspace_key() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                        group = "com.example"
                         name = "root"
                         version = "0.1.0"
 
+                        [java]
+                        group = "com.example"
+
                         [workspace]
-                        members = ["libs/core", "services/api"]
+                        modules = ["libs/core", "services/api"]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[workspace] unknown key `members` — expected one of: modules, dependencies");
+                .hasMessageContaining("[workspace] unknown key `modules`");
     }
 
     @Test
@@ -74,7 +80,7 @@ class JkBuildWorkspaceTest {
     void non_list_modules_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(LEAF_PROJECT + """
                 [workspace]
-                modules = "libs/core"
+                members = "libs/core"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("list");
@@ -83,20 +89,24 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_loads_module_jk_tomls(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/a", "libs/b"]
+                members = ["libs/a", "libs/b"]
                 """);
         for (String name : new String[] {"libs/a", "libs/b"}) {
             Path moduleDir = tempDir.resolve(name);
             Files.createDirectories(moduleDir);
             Files.writeString(moduleDir.resolve("jk.toml"), """
-                    group    = "com.example"
                     name     = "%s"
                     version  = "0.1.0"
+
+                    [java]
+                    group    = "com.example"
                     """.formatted(name.replace('/', '-')));
         }
 
@@ -111,12 +121,14 @@ class JkBuildWorkspaceTest {
     void workspace_loader_members_inherit_the_roots_profiles_as_the_resolved_parse_does(@TempDir Path tempDir)
             throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/a"]
+                members = ["libs/a"]
 
                 [profiles.integration]
                 env = { MODE = "integration" }
@@ -136,14 +148,16 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_hands_members_the_roots_image_registry_facts(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
-                [workspace]
-                modules = ["svc/api", "svc/worker"]
+                [java]
+                group    = "com.example"
 
-                [image]
+                [workspace]
+                members = ["svc/api", "svc/worker"]
+
+                [java.image]
                 base     = "eclipse-temurin:25-jre"
                 registry = "ghcr.io/acme"
                 name     = "platform"
@@ -153,7 +167,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(tempDir.resolve("svc/api/jk.toml"), """
                 name = "api"
 
-                [image]
+                [java.image]
                 ports = [8080]
                 registry = "registry.acme.test"
                 """);
@@ -185,20 +199,24 @@ class JkBuildWorkspaceTest {
         // concrete project identity and no workspace: deps needs nothing from the siblings — its
         // parse must succeed; the broken sibling's error belongs to whoever builds it.
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["good", "broken"]
+                members = ["good", "broken"]
                 """);
         Path good = Files.createDirectories(tempDir.resolve("good"));
         Files.writeString(good.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "good"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         Path broken = Files.createDirectories(tempDir.resolve("broken"));
         Files.writeString(broken.resolve("jk.toml"), "not [ valid toml ===");
@@ -229,12 +247,14 @@ class JkBuildWorkspaceTest {
         // Identity resolves from the root; a missing listed sibling only matters to members
         // with workspace:<name> deps.
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["thin", "missing"]
+                members = ["thin", "missing"]
                 """);
         Path thin = Files.createDirectories(tempDir.resolve("thin"));
         Files.writeString(thin.resolve("jk.toml"), """
@@ -252,22 +272,26 @@ class JkBuildWorkspaceTest {
         // The precedence contract, asserted directly: a member's concrete value wins over
         // the root's — resolveFromWorkspaceRoot only fills what the member left open.
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
 
                 [workspace]
-                modules = ["pinned"]
+                members = ["pinned"]
                 """);
         Path pinned = Files.createDirectories(tempDir.resolve("pinned"));
         Files.writeString(pinned.resolve("jk.toml"), """
-                group   = "com.other"
                 name    = "pinned"
                 version = "9.9.9"
+
+                [java]
+                group   = "com.other"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
 
         JkBuild parsed = JkBuildParser.parse(pinned.resolve("jk.toml"));
@@ -279,21 +303,25 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_inherits_version_from_root(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "2.5.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """);
         Path lib = tempDir.resolve("lib");
         Files.createDirectories(lib);
         Files.writeString(lib.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version.workspace = true
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
 
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -307,25 +335,29 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_inherits_group_java_jdk_from_root(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group       = "com.acme"
                 name        = "root"
                 version     = "3.0.0"
-                java        = 25
-                jdk         = { vendor = "temurin", version = "25" }
                 description = "Root description"
 
+                [java]
+                group       = "com.acme"
+                version     = 25
+                jdk         = { vendor = "temurin", version = "25" }
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """);
         Path lib = tempDir.resolve("lib");
         Files.createDirectories(lib);
         Files.writeString(lib.resolve("jk.toml"), """
-                group.workspace = true
                 name    = "lib"
                 version.workspace = true
-                java.workspace = true
-                jdk.workspace = true
                 description.workspace = true
+
+                [java]
+                group.workspace = true
+                version.workspace = true
+                jdk.workspace = true
                 """);
 
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -344,15 +376,17 @@ class JkBuildWorkspaceTest {
     @Test
     void minimal_module_only_name_inherits_everything_except_description(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group       = "com.acme"
                 name        = "root"
                 version     = "1.0.0"
-                java        = 25
-                jdk         = { version = "25" }
                 description = "Root only"
 
+                [java]
+                group       = "com.acme"
+                version     = 25
+                jdk         = { version = "25" }
+
                 [workspace]
-                modules = ["foo"]
+                members = ["foo"]
                 """);
         Path foo = tempDir.resolve("foo");
         Files.createDirectories(foo);
@@ -376,20 +410,24 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_refuses_one_coordinate_declared_twice(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         for (String name : new String[] {"a", "b"}) {
             Path dir = tempDir.resolve(name);
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("jk.toml"), """
-                    group   = "com.example"
                     name    = "dup"
                     version.workspace = true
+
+                    [java]
+                    group   = "com.example"
                     """);
         }
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -409,12 +447,14 @@ class JkBuildWorkspaceTest {
     void workspace_loader_accepts_one_name_in_two_groups_and_lays_their_jars_out_apart(@TempDir Path tempDir)
             throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "org.tb"
                 name    = "root"
                 version = "4.4.0"
 
+                [java]
+                group   = "org.tb"
+
                 [workspace]
-                modules = ["common/edqs", "edqs"]
+                members = ["common/edqs", "edqs"]
                 """);
         writeModule(tempDir, "common/edqs", "org.tb.common");
         writeModule(tempDir, "edqs", "org.tb");
@@ -434,12 +474,14 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_refuses_an_edge_to_a_name_two_members_carry(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "org.tb"
                 name    = "root"
                 version = "4.4.0"
 
+                [java]
+                group   = "org.tb"
+
                 [workspace]
-                modules = ["common/edqs", "edqs", "application"]
+                members = ["common/edqs", "edqs", "application"]
                 """);
         writeModule(tempDir, "common/edqs", "org.tb.common");
         writeModule(tempDir, "edqs", "org.tb");
@@ -447,7 +489,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(application.resolve("jk.toml"), """
                 name = "application"
 
-                [dependencies]
+                [java.dependencies]
                 edqs.workspace = true
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -465,12 +507,14 @@ class JkBuildWorkspaceTest {
     void workspace_loader_accepts_a_test_plugin_jar_short_name_its_worker_answers(@TempDir Path tempDir)
             throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "org.tb"
                 name    = "root"
                 version = "4.4.0"
 
+                [java]
+                group   = "org.tb"
+
                 [workspace]
-                modules = ["common/edqs", "edqs", "jk-edqs", "application"]
+                members = ["common/edqs", "edqs", "jk-edqs", "application"]
                 """);
         writeModule(tempDir, "common/edqs", "org.tb.common");
         writeModule(tempDir, "edqs", "org.tb");
@@ -480,7 +524,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(application.resolve("jk.toml"), """
                 name = "application"
 
-                [build]
+                [java.build]
                 test-plugin-jars = ["edqs"]
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -492,12 +536,14 @@ class JkBuildWorkspaceTest {
     void workspace_loader_refuses_a_test_plugin_jar_short_name_two_members_carry(@TempDir Path tempDir)
             throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "org.tb"
                 name    = "root"
                 version = "4.4.0"
 
+                [java]
+                group   = "org.tb"
+
                 [workspace]
-                modules = ["common/edqs", "edqs", "application"]
+                members = ["common/edqs", "edqs", "application"]
                 """);
         writeModule(tempDir, "common/edqs", "org.tb.common");
         writeModule(tempDir, "edqs", "org.tb");
@@ -505,7 +551,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(application.resolve("jk.toml"), """
                 name = "application"
 
-                [build]
+                [java.build]
                 test-plugin-jars = ["edqs"]
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -518,12 +564,14 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_accepts_a_group_qualified_edge_to_a_shared_name(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "org.tb"
                 name    = "root"
                 version = "4.4.0"
 
+                [java]
+                group   = "org.tb"
+
                 [workspace]
-                modules = ["common/edqs", "edqs", "application"]
+                members = ["common/edqs", "edqs", "application"]
                 """);
         writeModule(tempDir, "common/edqs", "org.tb.common");
         writeModule(tempDir, "edqs", "org.tb");
@@ -531,7 +579,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(application.resolve("jk.toml"), """
                 name = "application"
 
-                [dependencies]
+                [java.dependencies]
                 edqs = { workspace = true, group = "org.tb.common" }
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -547,12 +595,14 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_refuses_a_group_no_member_carrying_the_name_has(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group   = "org.tb"
                 name    = "root"
                 version = "4.4.0"
 
+                [java]
+                group   = "org.tb"
+
                 [workspace]
-                modules = ["common/edqs", "edqs", "application"]
+                members = ["common/edqs", "edqs", "application"]
                 """);
         writeModule(tempDir, "common/edqs", "org.tb.common");
         writeModule(tempDir, "edqs", "org.tb");
@@ -560,7 +610,7 @@ class JkBuildWorkspaceTest {
         Files.writeString(application.resolve("jk.toml"), """
                 name = "application"
 
-                [dependencies]
+                [java.dependencies]
                 edqs = { workspace = true, group = "org.tb.msa" }
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -572,19 +622,21 @@ class JkBuildWorkspaceTest {
 
     private static void writeModule(Path workspace, String rel, String group) throws IOException {
         Path dir = Files.createDirectories(workspace.resolve(rel));
-        Files.writeString(dir.resolve("jk.toml"), "group = \"" + group + "\"\nname = \"edqs\"\n");
+        Files.writeString(dir.resolve("jk.toml"), "name = \"edqs\"\n\n[java]\ngroup = \"" + group + "\"\n");
     }
 
     /** `libs/*` is what the docs open with: one glob, every module under it, sorted, no root edit. */
     @Test
     void workspace_loader_expands_single_segment_globs(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["apps/web", "libs/*", "libs/core"]
+                members = ["apps/web", "libs/*", "libs/core"]
                 """);
         for (String rel : List.of("libs/core", "libs/beta", "apps/web")) {
             Path dir = Files.createDirectories(tempDir.resolve(rel));
@@ -610,12 +662,14 @@ class JkBuildWorkspaceTest {
     void workspace_loader_refuses_a_glob_that_selects_nothing_and_double_star(@TempDir Path tempDir)
             throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/*"]
+                members = ["libs/*"]
                 """);
         Files.createDirectories(tempDir.resolve("libs"));
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -646,7 +700,7 @@ class JkBuildWorkspaceTest {
                 name = "root"
 
                 [workspace]
-                modules = ["libs/*", "apps/web"]
+                members = ["libs/*", "apps/web"]
                 """);
         Files.createDirectories(tempDir.resolve("libs/core"));
         Files.writeString(tempDir.resolve("libs/core/jk.toml"), "name = \"core\"\n");
@@ -673,12 +727,14 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_reports_missing_module(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/missing"]
+                members = ["libs/missing"]
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
         assertThatThrownBy(() -> WorkspaceLoader.loadModules(tempDir, root))
@@ -689,20 +745,24 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_rejects_one_coordinate_between_modules(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/a", "libs/b"]
+                members = ["libs/a", "libs/b"]
                 """);
         for (String name : new String[] {"libs/a", "libs/b"}) {
             Path moduleDir = tempDir.resolve(name);
             Files.createDirectories(moduleDir);
             Files.writeString(moduleDir.resolve("jk.toml"), """
-                    group    = "com.example"
                     name     = "widget"
                     version  = "0.1.0"
+
+                    [java]
+                    group    = "com.example"
                     """);
         }
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
@@ -717,19 +777,23 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_rejects_collision_between_root_and_module(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "widget"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/a"]
+                members = ["libs/a"]
                 """);
         Path moduleA = tempDir.resolve("libs/a");
         Files.createDirectories(moduleA);
         Files.writeString(moduleA.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "widget"
                 version  = "0.1.0"
+
+                [java]
+                group    = "com.example"
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
         assertThatThrownBy(() -> WorkspaceLoader.loadModules(tempDir, root))
@@ -742,23 +806,27 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_rejects_nested_workspaces(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/a"]
+                members = ["libs/a"]
                 """);
         Path moduleA = tempDir.resolve("libs/a");
         Files.createDirectories(moduleA);
         // Module tries to declare its own [workspace] — should be rejected.
         Files.writeString(moduleA.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "a"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["sub"]
+                members = ["sub"]
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
         assertThatThrownBy(() -> WorkspaceLoader.loadModules(tempDir, root))
@@ -770,27 +838,33 @@ class JkBuildWorkspaceTest {
     @Test
     void workspace_loader_allows_same_artifact_with_different_versions(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "root"
                 version  = "0.1.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["libs/a", "libs/b"]
+                members = ["libs/a", "libs/b"]
                 """);
         // Same artifact, different versions → no collision (jar filenames differ).
         Path a = tempDir.resolve("libs/a");
         Files.createDirectories(a);
         Files.writeString(a.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "widget"
                 version  = "0.1.0"
+
+                [java]
+                group    = "com.example"
                 """);
         Path b = tempDir.resolve("libs/b");
         Files.createDirectories(b);
         Files.writeString(b.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "widget"
                 version  = "0.2.0"
+
+                [java]
+                group    = "com.example"
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
         Map<Path, JkBuild> modules = WorkspaceLoader.loadModules(tempDir, root);

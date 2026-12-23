@@ -49,7 +49,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class GradleModelImporter {
 
-    /** The xjc schema-compiler plugin, whose extension is the {@code [jaxb]} table. */
+    /** The xjc schema-compiler plugin, whose extension is the {@code [java.jaxb]} table. */
     static final String XJC_PLUGIN = "com.github.bjornvester.xjc";
 
     /** The Avro Gradle plugin and its base plugin. */
@@ -121,7 +121,7 @@ final class GradleModelImporter {
 
     /** Plugin class-name prefixes the probed ids already account for. */
     private static final List<String> MAPPED_PLUGIN_CLASSES = List.of(
-            // Its arguments reach [javac] args (or [nullness]) through the compile tasks.
+            // Its arguments reach [java.javac] args (or [java.nullness]) through the compile tasks.
             "net.ltgt.gradle.errorprone",
             "org.jetbrains.kotlin.gradle",
             "org.springframework.boot.gradle",
@@ -474,7 +474,7 @@ final class GradleModelImporter {
     }
 
     /**
-     * The {@code [test] fixtures} root of a project that applies {@code java-test-fixtures}: its
+     * The {@code [java.test] fixtures} root of a project that applies {@code java-test-fixtures}: its
      * {@code testFixtures} source set's Java root, read where it is. {@code null} without the plugin.
      */
     private static @Nullable String fixturesRoot(
@@ -576,9 +576,9 @@ final class GradleModelImporter {
 
     /**
      * The BOMs the project's {@code dependencyManagement { imports { mavenBom … } } } block names are
-     * its {@code [platform-dependencies]} entries, so the version-less dependencies they manage stay
+     * its {@code [java.platform-dependencies]} entries, so the version-less dependencies they manage stay
      * platform-managed; a block naming none under a Boot plugin on the classpath imports Boot's BOM.
-     * Boot's BOM is written only without the Boot plugin, whose {@code [spring-boot]} table brings it.
+     * Boot's BOM is written only without the Boot plugin, whose {@code [java.spring-boot]} table brings it.
      * A BOM whose version reads a property nothing defines is a row. Answers whether a BOM was written.
      */
     private boolean bomPlatforms(
@@ -875,7 +875,7 @@ final class GradleModelImporter {
             }
             List<String> odd = new ArrayList<>();
             String prefix = "src/" + s.name() + "/";
-            // The Avro plugin's own output, which [avro] generates in its place.
+            // The Avro plugin's own output, which [java.avro] generates in its place.
             GradleModel.Avro avro = p.avro();
             String avroOut = avro == null || avro.buildDir() == null
                     ? null

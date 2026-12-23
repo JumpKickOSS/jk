@@ -50,7 +50,7 @@ final class LockedAppModel {
      * How a notice of what the application leaves out begins, before the artifacts it names. The
      * advice holds wherever it is said, by a build or by {@code jk lock} as it writes the lock.
      */
-    static final String DROPPED = "not shipped, missing from jk-lock.toml; add to [dependencies]: ";
+    static final String DROPPED = "not shipped, missing from jk-lock.toml; add to [java.dependencies]: ";
 
     /**
      * How a notice of a platform-specific native artifact begins: one a POM adds for the machine's
@@ -230,7 +230,7 @@ final class LockedAppModel {
                 : "what that native code does";
         return PLATFORM + coords + ", this machine's native library, which its POM adds for this platform only;"
                 + " jk-lock.toml locks no per-platform artifacts yet, so the application goes without it and"
-                + " loses " + lost + "; do not add it to [dependencies], which would pin this platform's jar on"
+                + " loses " + lost + "; do not add it to [java.dependencies], which would pin this platform's jar on"
                 + " every platform";
     }
 

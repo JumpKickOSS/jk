@@ -147,7 +147,7 @@ final class RootLogic {
                 "code",
                 "java:build-logic",
                 "message",
-                "[build] " + s.file().getFileName() + " in " + dir + " is not a valid stem for " + where + "; use "
+                "[java.build] " + s.file().getFileName() + " in " + dir + " is not a valid stem for " + where + "; use "
                         + use,
                 "location",
                 J.obj("file", s.file().toAbsolutePath().toString()));

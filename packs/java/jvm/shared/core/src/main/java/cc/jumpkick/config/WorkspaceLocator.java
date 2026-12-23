@@ -7,7 +7,7 @@ import java.util.Optional;
 
 /**
  * Finds the workspace root that owns a module by walking ancestors for a {@code jk.toml} whose
- * {@code workspace.modules} lists that module.
+ * {@code [workspace] members} lists that module.
  *
  * <p>Delegates to {@link WorkspaceScan} (bootstrap TOML only). A full {@code JkBuildParser} walk
  * would pull plugin schemas onto every CLI path that locates a lockfile.

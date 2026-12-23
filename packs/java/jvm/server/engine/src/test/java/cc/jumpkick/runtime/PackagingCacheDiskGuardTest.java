@@ -37,7 +37,7 @@ import org.junit.jupiter.api.io.TempDir;
  * A packaging step's heavy output (a runtime image, a native executable, a fat jar) stays out of a
  * cache whose volume is nearly full, and the build says so once with the volume's figures; with
  * room it is stored. The volume is pinned, so neither case depends on the host's free space. {@code jk
- * explain} names whichever of the disk, {@code [cache] heavy-ttl} and {@code [build]
+ * explain} names whichever of the disk, {@code [cache] heavy-ttl} and {@code [java.build]
  * cache-heavy-outputs} keeps a heavy output out, and the build says once which setting did.
  */
 class PackagingCacheDiskGuardTest {
@@ -100,10 +100,12 @@ class PackagingCacheDiskGuardTest {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         JkBuild optedOut = JkBuildParser.parse(Files.writeString(dir.resolve("jk.toml"), """
                 name = "app"
-                group = "g"
                 version = "1.0"
 
-                [build]
+                [java]
+                group = "g"
+
+                [java.build]
                 cache-heavy-outputs = false
                 """));
         try (DiskGuard.Pin room = DiskGuard.pinForTest(cache, new JkCacheConfig.DiskSpace(100 * GIB, 50 * GIB))) {
@@ -111,7 +113,7 @@ class PackagingCacheDiskGuardTest {
                     .as("the machine keeps no heavy output, as on CI")
                     .isEqualTo("not cached: [cache] heavy-ttl = 0");
             assertThat(PackagingCache.heavyNotCached(cache, optedOut, HeavyTtl.DEFAULT))
-                    .isEqualTo("not cached: [build] cache-heavy-outputs = false");
+                    .isEqualTo("not cached: [java.build] cache-heavy-outputs = false");
             assertThat(PackagingCache.heavyNotCached(cache, optedOut, Duration.ZERO))
                     .as("the machine's setting is named first")
                     .isEqualTo("not cached: [cache] heavy-ttl = 0");
@@ -132,17 +134,19 @@ class PackagingCacheDiskGuardTest {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         JkBuild optedOut = JkBuildParser.parse(Files.writeString(dir.resolve("jk.toml"), """
                 name = "app"
-                group = "g"
                 version = "1.0"
 
-                [build]
+                [java]
+                group = "g"
+
+                [java.build]
                 cache-heavy-outputs = false
                 """));
         List<String> notices = refusals(tmp, optedOut, HeavyTtl.DEFAULT, ROOM, 2);
 
         assertThat(notices)
                 .containsExactly(PackagingCache.HEAVY_NOT_CACHED
-                        + ":app=app: heavy outputs not cached: [build] cache-heavy-outputs = false");
+                        + ":app=app: heavy outputs not cached: [java.build] cache-heavy-outputs = false");
     }
 
     private static final JkCacheConfig.DiskSpace ROOM = new JkCacheConfig.DiskSpace(100 * GIB, 50 * GIB);

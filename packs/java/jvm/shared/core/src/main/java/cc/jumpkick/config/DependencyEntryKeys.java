@@ -32,7 +32,7 @@ final class DependencyEntryKeys {
             "submodules",
             "verify-signed");
 
-    /** Every key of a {@code [workspace.dependencies]} entry: a shared coordinate or git source. */
+    /** Every key of a {@code [workspace.java.dependencies]} entry: a shared coordinate or git source. */
     static final List<String> WORKSPACE = List.of(
             "group",
             "name",

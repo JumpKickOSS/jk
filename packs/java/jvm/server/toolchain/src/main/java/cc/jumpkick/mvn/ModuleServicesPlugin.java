@@ -12,7 +12,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Helidon's {@code helidon-services-plugin} is {@code [build] module-services = true}: its {@code
+ * Helidon's {@code helidon-services-plugin} is {@code [java.build] module-services = true}: its {@code
  * services} goal writes a {@code META-INF/services} file into the classes tree for every {@code
  * provides} in {@code module-info.java}, and so does jk's step. Helidon's root POM binds the goal for
  * every module, so the key lands only where it does something: a module whose plugin runs the goal

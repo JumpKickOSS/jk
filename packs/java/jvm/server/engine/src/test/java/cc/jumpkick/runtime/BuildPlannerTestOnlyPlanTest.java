@@ -186,12 +186,14 @@ class BuildPlannerTestOnlyPlanTest {
                 dir.resolve("src/main/java/ex/Main.java"),
                 "package ex; class Main { public static void main(String[] a) {} }\n");
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "app"
                 version = "1.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "ex"
+                version = 25
+
+                [java.application]
                 main = "ex.Main"
                 assembly = true
                 """);
@@ -222,11 +224,13 @@ class BuildPlannerTestOnlyPlanTest {
         Files.createDirectories(dir.resolve("src/main/java"));
         Files.createDirectories(dir.resolve("src/main/kotlin"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "m"
                 version = "1.0"
+
+                [java]
+                group = "ex"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 kotlin = "2.3.21"
                 """);
         Set<String> names = BuildPlanner.coreBuilder(inputs(dir, true, false)).build().steps().stream()
@@ -243,11 +247,13 @@ class BuildPlannerTestOnlyPlanTest {
         Files.createDirectories(dir.resolve("src/main/java"));
         Files.createDirectories(dir.resolve("src/main/kotlin"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "m"
                 version = "1.0"
+
+                [java]
+                group = "ex"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 kotlin = "2.3.21"
                 """);
         Set<String> names = BuildPlanner.coreBuilder(inputs(dir, false, true)).build().steps().stream()
@@ -272,10 +278,12 @@ class BuildPlannerTestOnlyPlanTest {
     void single_language_compile_only_joins_the_stamp_and_the_resource_copy(@TempDir Path dir) throws Exception {
         Files.createDirectories(dir.resolve("src/main/java"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "m"
                 version = "1.0"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
                 """);
         BuildPlan plan = BuildPlanner.coreBuilder(inputs(dir, false, true)).build();
         Set<String> names = plan.steps().stream().map(s -> s.name()).collect(Collectors.toSet());
@@ -306,10 +314,12 @@ class BuildPlannerTestOnlyPlanTest {
         Files.createDirectories(dir.resolve("src/main/java"));
         Files.createDirectories(dir.resolve("src/test/java"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "m"
                 version = "1.0"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
                 """);
         BuildPlanner.Inputs in = inputs(dir, false, false);
         BuildPlan.Builder b = BuildPlanner.coreBuilder(in);
@@ -338,14 +348,16 @@ class BuildPlannerTestOnlyPlanTest {
         Files.writeString(dir.resolve("src/test/java/ex/ATest.java"), "package ex; class ATest {}\n");
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
-                java = 25
 
-                [plugins]
+                [java]
+                group = "com.demo"
+                version = 25
+
+                [java.plugins]
                 fake = { path = "%s", sha256 = "%s" }
 
-                [fake]
+                [java.fake]
                 enabled = true
                 """.formatted(
                         dir.relativize(jar).toString().replace('\\', '/'), hex));

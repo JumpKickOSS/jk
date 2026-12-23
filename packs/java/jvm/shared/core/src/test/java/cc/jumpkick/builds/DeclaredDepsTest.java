@@ -18,11 +18,13 @@ class DeclaredDepsTest {
     @Test
     void collect_standalone_skips_path_git_workspace(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 jspecify = "1.0.0"
                 guava = "33.0.0"
                 local = { path = "../other" }
@@ -36,14 +38,16 @@ class DeclaredDepsTest {
     @Test
     void collect_workspace_unions_module_deps(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
-                [workspace]
-                modules = ["api", "app"]
+                [java]
+                group = "com.example"
 
-                [dependencies]
+                [workspace]
+                members = ["api", "app"]
+
+                [java.dependencies]
                 jspecify = "1.0.0"
                 """);
         Path api = root.resolve("api");
@@ -51,19 +55,23 @@ class DeclaredDepsTest {
         Files.createDirectories(api);
         Files.createDirectories(app);
         Files.writeString(api.resolve("jk.toml"), """
-                group = "com.example"
                 name = "api"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 guava = "33.0.0"
                 """);
         Files.writeString(app.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 api = { workspace = true }
                 lombok = "1.18.34"
                 """);

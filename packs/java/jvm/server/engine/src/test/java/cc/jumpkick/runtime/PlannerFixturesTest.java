@@ -29,35 +29,41 @@ class PlannerFixturesTest {
     @Test
     void editing_producer_fixtures_moves_the_consumer_compile_test_key(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.ex"
+                version = 25
 
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         Path lib = Files.createDirectories(root.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "lib"
                 version = "0.1.0"
-                java = 25
 
-                [test]
+                [java]
+                group = "com.ex"
+                version = 25
+
+                [java.test]
                 fixtures = true
                 """);
         Path app = Files.createDirectories(root.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "app"
                 version = "0.1.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.ex"
+                version = 25
+
+                [java.dependencies]
                 lib = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, fixtures = true }
                 """);
         Path appTest = Files.createDirectories(app.resolve("src/test/java/com/ex"));
@@ -83,12 +89,14 @@ class PlannerFixturesTest {
     void fixtures_compile_request_is_the_forecast_request(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
-                java = 25
 
-                [test]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.test]
                 fixtures = true
                 """);
         Path src = Files.createDirectories(module.resolve("src/fixtures/java"));
@@ -153,18 +161,20 @@ class PlannerFixturesTest {
     void fixtures_run_the_main_javac_plugins_not_the_test_view(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
-                java = 25
 
-                [test]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.test]
                 fixtures = true
 
-                [javac]
+                [java.javac]
                 plugins = { ErrorProne = { options = ["-Xep:NullAway:ERROR"] } }
 
-                [javac.test]
+                [java.javac.test]
                 plugins = {}
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));

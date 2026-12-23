@@ -242,8 +242,8 @@ final class PluginFacts {
     }
 
     /**
-     * The compiler arguments each compile step gets: {@code main} is {@code [javac] args} and
-     * {@code test} is {@code [javac.test] args}; {@code granted} is every {@code -J} line the POM spelled that jk starts every compiler worker with anyway
+     * The compiler arguments each compile step gets: {@code main} is {@code [java.javac] args} and
+     * {@code test} is {@code [java.javac.test] args}; {@code granted} is every {@code -J} line the POM spelled that jk starts every compiler worker with anyway
      * ({@link JdkCompilerAccess#JVM_FLAGS}), left out of both tables.
      */
     record CompilerArgs(List<String> main, List<String> test, List<String> granted) {
@@ -281,7 +281,7 @@ final class PluginFacts {
         }
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
-            // A multi-release execution is its own compile ([multi-release], MultiReleasePlugins):
+            // A multi-release execution is its own compile ([java.multi-release], MultiReleasePlugins):
             // its arguments (guava's -sourcepath <its root>, --add-reads) are not the main one's.
             if (multiReleaseOutput(config)) continue;
             CompileStep step = compileStep(execution);
@@ -330,7 +330,7 @@ final class PluginFacts {
         return List.copyOf(out);
     }
 
-    /** Whether a compiler execution writes {@code META-INF/versions/} ({@code <multiReleaseOutput>}): a [multi-release] entry. */
+    /** Whether a compiler execution writes {@code META-INF/versions/} ({@code <multiReleaseOutput>}): a [java.multi-release] entry. */
     static boolean multiReleaseOutput(Xpp3Dom config) {
         return EnvValues.parseBool(usable(text(config.getChild("multiReleaseOutput"))))
                 .orElse(false);
@@ -436,8 +436,8 @@ final class PluginFacts {
 
     /**
      * The compiler plugin's {@code <annotationProcessorPaths>} as jk's two tables: {@code shared}
-     * is compile-main's path ({@code [processor-dependencies]}), {@code test} what {@code
-     * [test-processor-dependencies]} holds. With {@code testOwn} false the test table adds to the
+     * is compile-main's path ({@code [java.processor-dependencies]}), {@code test} what {@code
+     * [java.test-processor-dependencies]} holds. With {@code testOwn} false the test table adds to the
      * shared path (empty when both compiles run the same path); with it true the test table is
      * compile-test's whole path ({@code inherit = false}), an empty one meaning testCompile hands
      * javac no processor path and discovers processors on its classpath.
@@ -678,7 +678,7 @@ final class PluginFacts {
 
     /**
      * Custom jar-manifest attributes from every {@code <archive><manifestEntries>} (jar / assembly
-     * / shade). {@code Main-Class} is excluded — it routes to {@code [application].main}.
+     * / shade). {@code Main-Class} is excluded — it routes to {@code [java.application].main}.
      */
     static Map<String, String> manifestEntries(Model model) {
         Map<String, String> attrs = new LinkedHashMap<>();
@@ -736,10 +736,10 @@ final class PluginFacts {
     }
 
     /**
-     * The jar plugin's {@code <excludes>} for the module's own jar, as {@code [jar] exclude}: the
+     * The jar plugin's {@code <excludes>} for the module's own jar, as {@code [java.jar] exclude}: the
      * plugin's configuration and its {@code default-jar} execution's (an execution of its own makes
      * another jar). Globs over entry names in Maven's spelling ({@code **}{@code /Foo*}), which
-     * {@code [jar] exclude} reads alike. Empty when the jar plugin leaves nothing out.
+     * {@code [java.jar] exclude} reads alike. Empty when the jar plugin leaves nothing out.
      */
     static List<String> jarExcludes(Model model) {
         Optional<Plugin> jar = lifecycleBoundPlugin(model, JAR);

@@ -16,10 +16,10 @@ class JkBuildParserExclusionTest {
     @Test
     void an_inline_table_exclude_lists_group_artifact_and_group_wildcard_entries() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [platform-dependencies]
+                [java.platform-dependencies]
                 bom = { group = "org.demo", name = "bom", version = "1.0" }
 
-                [dependencies]
+                [java.dependencies]
                 schema-json = { group = "io.apicurio", name = "apicurio-registry-schema-util-json", version = "2.6.13.Final", exclude = ["io.apicurio:apicurio-common-app-components-logging", "com.github.everit-org.json-schema:*"] }
                 managed = { group = "org.demo", name = "managed", exclude = ["org.demo:noise"] }
                 plain = { group = "org.demo", name = "plain", version = "1.0" }
@@ -37,7 +37,7 @@ class JkBuildParserExclusionTest {
     @Test
     void a_workspace_edge_carries_its_exclusions_to_the_merge() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 shared = { workspace = true, exclude = ["org.demo:noise"] }
                 """);
         Dependency dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -48,10 +48,10 @@ class JkBuildParserExclusionTest {
     @Test
     void a_wildcard_group_names_an_artifact_in_any_group_or_the_whole_subtree() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "org.demo", version = "1.0", exclude = ["*:noise", "*:*"] }
 
-                [managed-dependencies]
+                [java.managed-dependencies]
                 hadoop = { group = "org.apache.hadoop", name = "hadoop-common", version = "3.4.1", exclude = ["*:*"] }
                 """);
         assertThat(parsed.dependencies().of(Scope.MAIN).getFirst().exclusions()).containsExactly("*:noise", "*:*");
@@ -63,7 +63,7 @@ class JkBuildParserExclusionTest {
     @Test
     void a_partial_wildcard_is_refused() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         lib = { group = "org.demo", version = "1.0", exclude = ["org.*:noise"] }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -74,19 +74,19 @@ class JkBuildParserExclusionTest {
     @Test
     void an_exclusion_needs_group_and_artifact_and_nothing_more() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         lib = { group = "org.demo", version = "1.0", exclude = ["noise"] }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("group:artifact");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         lib = { group = "org.demo", version = "1.0", exclude = ["org.demo:noise:1.0"] }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("group:artifact");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         lib = { group = "org.demo", version = "1.0", exclude = "org.demo:noise" }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -96,7 +96,7 @@ class JkBuildParserExclusionTest {
     @Test
     void a_git_source_has_no_subtree_to_prune() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         lib = { git = "https://github.com/acme/lib", tag = "v1", exclude = ["org.demo:noise"] }
                         """))
                 .isInstanceOf(JkBuildParseException.class)

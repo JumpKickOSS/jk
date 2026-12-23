@@ -249,29 +249,24 @@ final class PullWorkerPool {
             int want = Math.min(Math.min(widen.getAsInt(), classCount), shards.size() + queue.size());
             if (want <= shards.size()) continue;
             List<String> command = shards.getFirst().command.get();
-            int processors = HostProcessors.count();
-            double load1 = HostLoad.loadAverage();
-            double sizedBy = launcher.poolLoad(load1, processors);
-            if (!launcher.coresForAnother(sizedBy, processors)) continue;
             if (command.isEmpty() || !roomFor(command)) continue;
             start(shards, queue, workerIdBase, want, true, xml, md);
             String event = "widens to " + shards.size() + " runners";
-            Log.info(JUnitLauncher.poolLine(moduleLabel, event, want, load1, sizedBy, processors));
+            Log.info(JUnitLauncher.poolLine(moduleLabel, event, want, HostLoad.loadAverage(), HostProcessors.count()));
             if (announce) listener.onWorkers(shards.size());
         }
     }
 
     /**
-     * Whether the lease ledger would grant one more worker forked as {@code command} now, leased and
-     * priced as the pool's workers are: the rule a waiting lease is granted by, overbooking
+     * Whether the lease ledger would grant one more worker forked as {@code command} now, priced
+     * as the pool's workers are: the rule a waiting lease is granted by, overbooking
      * included, with nobody waiting ahead of it.
      */
     private boolean roomFor(List<String> command) {
         HeapScope.Key key = heapKey();
-        JobWorkers.Lease lease = launcher.poolLease();
-        if (key == null) return JobWorkers.admitsNow(command, launcher.heaps(), lease);
+        if (key == null) return JobWorkers.admitsNow(command, launcher.heaps());
         return HeapScope.call(key, () -> {
-            return JobWorkers.admitsNow(command, launcher.heaps(), lease);
+            return JobWorkers.admitsNow(command, launcher.heaps());
         });
     }
 
@@ -383,9 +378,7 @@ final class PullWorkerPool {
         try {
             WorkerEnv testEnv = launcher.testEnv();
             Path tmp = TestTmpDir.forWorker(launcher.testTmpDir(), workerId, isolate);
-            WorkerEnv env = isolate && tmp != null
-                    ? TestWorkerEnv.forWorker(testEnv, workerId, tmp, launcher.workerHomes())
-                    : testEnv;
+            WorkerEnv env = isolate && tmp != null ? TestWorkerEnv.forWorker(testEnv, workerId, tmp) : testEnv;
             List<String> flags = launcher.jvmFlags(JvmRole.PULL_WORKER, concurrency, tmp);
             heap.accumulateAndGet(HeapFlags.parseXmx(flags), Math::max);
             shard.command.set(PluginLoader.command(javaHome, classpath, flags, args));

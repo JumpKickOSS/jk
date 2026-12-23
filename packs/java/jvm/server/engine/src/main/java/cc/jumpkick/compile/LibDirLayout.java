@@ -92,7 +92,7 @@ public final class LibDirLayout {
             if (row != null && uses.getOrDefault(name, 0) > 1) name = row.moduleGroup() + "-" + name;
             if (!taken.add(name)) {
                 throw new IOException("two runtime jars ship as " + name + " in the lib directory; add one of them to"
-                        + " [application].lib-exclude, or set lib-versions = true if versions are what differ");
+                        + " [java.application].lib-exclude, or set lib-versions = true if versions are what differ");
             }
             Kind kind = row == null ? Kind.SIBLING : row.version().contains("SNAPSHOT") ? Kind.SNAPSHOT : Kind.RELEASE;
             out.add(new Lib(jar, name, kind));

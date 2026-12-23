@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * JDK happens to be pinned. The tiers, in order:
  *
  * <ol>
- *   <li>an explicit spec ({@code --graal}, {@code [native].graal}, {@code JK_GRAAL}) — installed
+ *   <li>an explicit spec ({@code --graal}, {@code [java.native].graal}, {@code JK_GRAAL}) — installed
  *       or nothing, since another Graal does not satisfy a named one;
  *   <li>the lock's {@code [graal]} pin — major-or-better among installed, and an unsatisfied pin is
  *       a floor the build must not sink below, so it too answers nothing rather than an older Graal;
@@ -74,7 +74,7 @@ public final class GraalHomeLookup {
      * lowest major at or above it — when it carries native-image.
      *
      * <p>For a spec that names a flavour but no version, which is what a module declaring
-     * {@code [native] enabled = "always"} and no {@code graal} amounts to. {@link #bySpec} would
+     * {@code [java.native] enabled = "always"} and no {@code graal} amounts to. {@link #bySpec} would
      * take any major of that flavour, so an installed GraalVM 21 satisfied a module targeting
      * Java 25 and the native build then ran a 21 against class files it could not read. The floor
      * is the module's own {@code java} release, and it is a floor: a newer Graal is not a reason

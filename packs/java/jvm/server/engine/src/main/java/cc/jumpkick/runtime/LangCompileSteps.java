@@ -130,7 +130,7 @@ final class LangCompileSteps {
         // kotlinc reads declarations from: a Java edit can make our classes stale. It is the cheap
         // check in front of the content-hash action cache, so it errs conservative. The kotlinc
         // config is resolved ahead of it, without fetching: its digest is a stamp input, so a
-        // kotlinc arg, a [[kotlin-plugins]] entry or a JDK switch is stale here with no source moved.
+        // kotlinc arg, a [[java.kotlin-plugins]] entry or a JDK switch is stale here with no source moved.
         CompileInputs.Module module = CompileSteps.compileInputs(ctx, in, cas, shape, pluginDecls);
         CompileInputs.Kotlin inputs =
                 CompileInputs.kotlin(module, ktSources, CompileSteps.mainJavaSources(ctx, pluginDecls, ksp));

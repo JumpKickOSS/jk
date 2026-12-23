@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * <p>{@code integration} says how far jk goes into the Maven local repository for third-party
  * jars ({@link Mode}): {@code "read"} (the default) uses a verified file already there and keeps
  * its own downloads under {@code JK_STORE_DIR}; {@code "share"} also downloads into it; {@code
- * "off"} leaves it alone. A project can still set {@code [m2] integration = false} to keep its
+ * "off"} leaves it alone. A project can still set {@code [java.m2] integration = false} to keep its
  * jars only under {@code JK_STORE_DIR}.
  *
  * <p>{@code auto-clean} lets the engine's maintenance remove files from the Maven local repository

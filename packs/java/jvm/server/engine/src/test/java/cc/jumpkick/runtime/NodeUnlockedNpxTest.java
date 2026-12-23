@@ -80,13 +80,15 @@ class NodeUnlockedNpxTest {
         Path web = Files.createDirectories(tmp.resolve("web"));
         Files.writeString(web.resolve("jk.toml"), """
                 name = "web"
-                group = "g"
                 version = "1.0"
 
-                [node]
+                [java]
+                group = "g"
+
+                [java.node]
                 version = %d
 
-                [[node.steps]]
+                [[java.node.steps]]
                 name = "hello"
                 npx = "greet"
                 allow-unlocked = true

@@ -14,7 +14,7 @@ import java.util.Set;
  * — and so which of a manifest's optional dependencies are on. {@link #apply} reads a manifest as
  * the lock does: an optional dependency a feature names is present only while that feature is
  * active, one no feature names is the module's own root, and a requested name the manifest's
- * {@code [features]} does not declare is not its to activate and is left out for it.
+ * {@code [java.features]} does not declare is not its to activate and is left out for it.
  *
  * @param requested feature names beyond the defaults
  * @param defaults whether the manifest's {@code features.default} list is active

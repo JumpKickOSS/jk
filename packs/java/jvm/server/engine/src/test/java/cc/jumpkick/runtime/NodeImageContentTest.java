@@ -102,7 +102,7 @@ class NodeImageContentTest {
                 .containsExactly(
                         "/nodejs/bin/node", "node_modules/@react-router/serve/bin.js", "build/server/index.js");
         assertThatThrownBy(() -> NodeImageContent.entrypoint(List.of("missing"), DISTROLESS, modules))
-                .hasMessageContaining("[node] start");
+                .hasMessageContaining("[java.node] start");
     }
 
     @Test
@@ -134,7 +134,7 @@ class NodeImageContentTest {
     }
 
     private static JkBuild project(Path dir) throws IOException {
-        write(dir, "jk.toml", "name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\nnode = 24\n");
+        write(dir, "jk.toml", "name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\nnode = 24\n");
         return JkBuildParser.parse(dir.resolve("jk.toml"));
     }
 

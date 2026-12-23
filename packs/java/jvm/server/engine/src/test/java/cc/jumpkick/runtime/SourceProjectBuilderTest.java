@@ -32,11 +32,13 @@ class SourceProjectBuilderTest {
     void jk_target_builds_jar_and_pom_from_the_project_coordinate(@TempDir Path dir) throws Exception {
         // A trivial no-dependency jk.toml project (offline: resolution finds nothing to fetch).
         Files.writeString(dir.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "widgets"
                 version  = "0.1.0"
+
+                [java]
+                group    = "com.example"
                 jdk      = { version = "25" }
-                java     = 25
+                version  = 25
                 """);
         Path src = dir.resolve("src/main/java/example/Hello.java");
         Files.createDirectories(src.getParent());
@@ -69,11 +71,13 @@ class SourceProjectBuilderTest {
     @Test
     void jk_target_uses_the_project_version_when_no_override(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version = "2.5.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         Path src = dir.resolve("src/main/java/example/A.java");
         Files.createDirectories(src.getParent());

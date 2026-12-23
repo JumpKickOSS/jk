@@ -27,11 +27,11 @@ class ModuleOrderSubstitutedPrereqsTest {
     void a_member_behind_a_published_edge_is_built_first() throws Exception {
         // app names only the published `com.foo:middle`; middle's locked row names the member.
         Path app = module("app", """
-                [dependencies]
+                [java.dependencies]
                 middle = "com.foo:middle:1.0"
                 """);
         Path lib = module("lib", """
-                [dependencies]
+                [java.dependencies]
                 """);
         Files.writeString(tmp.resolve("jk-lock.toml"), """
                 version = 1
@@ -65,15 +65,15 @@ class ModuleOrderSubstitutedPrereqsTest {
     @Test
     void a_member_behind_a_published_edge_only_a_variant_value_declares_is_built_first() throws Exception {
         Path app = module("app", """
-                [variants.tier]
+                [java.variants.tier]
                 default = "free"
-                [variants.tier.free]
-                [variants.tier.paid]
-                [variants.tier.paid.dependencies]
+                [java.variants.tier.free]
+                [java.variants.tier.paid]
+                [java.variants.tier.paid.dependencies]
                 middle = "com.foo:middle:1.0"
                 """);
         Path lib = module("lib", """
-                [dependencies]
+                [java.dependencies]
                 """);
         Files.writeString(tmp.resolve("jk-lock.toml"), """
                 version = 1
@@ -103,11 +103,11 @@ class ModuleOrderSubstitutedPrereqsTest {
     @Test
     void a_lock_that_names_no_member_leaves_the_order_alone() throws Exception {
         Path app = module("app", """
-                [dependencies]
+                [java.dependencies]
                 middle = "com.foo:middle:1.0"
                 """);
         Path lib = module("lib", """
-                [dependencies]
+                [java.dependencies]
                 """);
         Files.writeString(tmp.resolve("jk-lock.toml"), """
                 version = 1
@@ -139,10 +139,12 @@ class ModuleOrderSubstitutedPrereqsTest {
         Path dir = tmp.resolve(name);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "cc.jumpkick"
                 name = "%s"
                 version = "1.0"
-                java = 25
+
+                [java]
+                group = "cc.jumpkick"
+                version = 25
                 %s
                 """.formatted(name, extra));
         return dir;

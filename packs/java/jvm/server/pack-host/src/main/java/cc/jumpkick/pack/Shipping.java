@@ -158,7 +158,7 @@ final class Shipping {
         String pomAction = pom(c, prefix, stem, out);
 
         // The library pair (PackagingKeys.libraryArtifacts): a module with main sources and no
-        // [application]; `sources = "always"` forces it. javadoc when the manifest opts in, or
+        // [java.application]; `sources = "always"` forces it. javadoc when the manifest opts in, or
         // when the verb asks for docs (publish) and the manifest left it to the verb.
         boolean library = PackagingKeys.libraryArtifacts(b, m.dir());
         JavadocMode docMode = b.project().javadocMode();
@@ -332,8 +332,8 @@ final class Shipping {
                         c.jdk().home(),
                         "roots",
                         absolute(roots),
-                        // The sources the main compile takes from each root ([build] include-src,
-                        // exclude-src: JavaSources), and none a [multi-release] entry compiles.
+                        // The sources the main compile takes from each root ([java.build] include-src,
+                        // exclude-src: JavaSources), and none a [java.multi-release] entry compiles.
                         "include",
                         b.build().sourceGlobs().include().isEmpty()
                                 ? null
@@ -342,7 +342,7 @@ final class Shipping {
                         b.build().sourceGlobs().exclude().isEmpty()
                                 ? null
                                 : new ArrayList<Object>(b.build().sourceGlobs().exclude()),
-                        // A module descriptor a [multi-release] entry compiles is not the main sources'.
+                        // A module descriptor a [java.multi-release] entry compiles is not the main sources'.
                         "skip",
                         MemberActions.versionedDescriptor(m) == null
                                 ? null

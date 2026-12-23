@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  * <p>{@link #manifestIn} is the one way to name a module's manifest. A directory with a {@code
  * pom.xml} and no {@code jk.toml} is <em>shadowed</em>: its manifest is the rendering of Maven's
  * effective POM under {@link #shadowDir}, a build artefact beside the module's other outputs. A
- * reactor root's shadow carries the reactor's leaves as {@code [workspace] modules}, each leaf's
+ * reactor root's shadow carries the reactor's leaves as {@code [workspace] members}, each leaf's
  * shadow sits under the leaf's own {@link #SHADOW_DIR}, and the lock lives beside the shadow of the
  * directory that owns it ({@link LockPaths#lockFile}) so the repository is never dirtied. The
  * engine installs the {@link ShadowSource} that renders and refreshes shadows; a process without

@@ -36,10 +36,10 @@ import org.jspecify.annotations.Nullable;
  * signatures and {@code module-info.class}, concat {@code META-INF/services/*} and Boot's
  * {@code AutoConfiguration.imports}, union Spring's Properties-shaped META-INF files per key,
  * merge Helidon's {@code META-INF/helidon} registries (manifest, JSON arrays, service loader list,
- * serialization filter), packages moved under {@code [application] relocate}, sorted fixed-timestamp entries for
+ * serialization filter), packages moved under {@code [java.application] relocate}, sorted fixed-timestamp entries for
  * reproducibility.
  *
- * <p>Enable with {@code [application] assembly = true} (or {@code jk assemble}). See
+ * <p>Enable with {@code [java.application] assembly = true} (or {@code jk assemble}). See
  * {@code docs/user/packaging.md}.
  */
 public final class AssemblyPackager {
@@ -435,7 +435,7 @@ public final class AssemblyPackager {
 
     /**
      * Inputs for {@link #packageAssembly(AssemblyRequest)}. {@code relocate} is the {@code
-     * [application] relocate} table — source package to shaded package, declaration order — applied
+     * [java.application] relocate} table — source package to shaded package, declaration order — applied
      * by {@link Relocations}; empty bundles every class under its own name.
      */
     public record AssemblyRequest(

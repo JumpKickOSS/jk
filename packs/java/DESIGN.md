@@ -82,8 +82,8 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 
 | Need | Existing code |
 |---|---|
-| Manifest format | jkd's format (`[java]`, `[java.test]`, `[workspace.java]`, …; `docs/manifest.md`) read as jk's flat text: `ManifestTranslation.toFlat`, and `Manifests`, which binds jk's `ManifestOverlay` around every request with the flat text of each manifest of the workspace, so `JkBuildParser`, `TomlScan` and all above them read the translation, never the file (the overlay is jk's own seam, extended to `TomlScan` for this) |
-| Manifest model | `JkBuildParser.parseLocal(flat text, file)` → `JkBuild` / `Project`: the member's own `jk.toml`, with the core fields jkd sends and the root's inherited `[java] group` and `version` written in front |
+| Manifest format | `docs/manifest.md`, read as written: `JavaTable` (`shared/core`) is the one place that knows where the pack's keys are (`[java]`, `[workspace.java]`, `[profiles.<n>.java]`), and messages point at the file's own line and column |
+| Manifest model | `ProjectAlone` over `JkBuildParser` → `JkBuild` / `Project`: the member's own `jk.toml` as the project it declares, with the root's inherited identity from what jkd sends |
 | Source layout | `SourceLayout.isSimpleLayout` (`shared/core`) |
 | Workspace siblings | `WorkspaceMerge.applyToModule` over the members jkd read: a member's effective manifest with its siblings' non-optional dependencies folded in and sibling edges dropped |
 | Resolution + lock | `LockOrchestrator.lock` / `lockConservative` over `RepoGroup`/`MavenRepo` (`server/resolver`, `server/io`); `LockfileWriter.render` / `LockfileReader.parse`; offline via `SessionContext.installConfig(JkConfig…withOffline)` |
@@ -98,10 +98,9 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 
 ## What a member's actions reuse
 
-Every member is read one way: its own `jk.toml` translated to jk's flat text, with the root's
-inherited keys jkd sends; its classpath rows from this pack's section of jkd's lock; its siblings
-from the edges member/read found. A `jk-lock.toml` the Java-only jk wrote is no input: a workspace
-gets a lock of jkd's (`jk lock`).
+Every member is read one way: its own `jk.toml`, with the root's inherited keys jkd
+sends; its classpath rows from this pack's section of jkd's lock; its siblings
+from the edges member/read found. The lock is jkd's.
 
 | Need | Existing code |
 |---|---|
@@ -380,9 +379,9 @@ the resolve fails and the lock is not written, so a pin gone from its repository
 
 **Guard**: `jk guard` hands jk's guard engine the lock's facts in jk's `jk-lock.toml` format, never
 the file: the rows of every member under the root and a `[[plugin]]` row per pinned pack
-(`Quality.lockView`), bound over the lock's path (`ManifestOverlay`, which `LockfileReader.read`
-consults), so the lock rules (`lock-artifacts`, `depend`, the pack loader) read jkd's lock. The
-pinned jars are staged in the store's content-addressed tree, where the loader finds them by digest.
+(`Quality.lockView`), held for the lock's path while the rules run (`HeldLock`), so the lock rules
+(`lock-artifacts`, `depend`, the pack loader) read jkd's lock. The pinned jars are staged in the
+store's content-addressed tree, where the loader finds them by digest.
 
 **Toolchain**: actions name `toolchain:jdk:<identity>` (the bound one, else the JDK the host runs
 on), soft, so any JDK satisfying the level builds and takes hits; compiles use `--release`. The

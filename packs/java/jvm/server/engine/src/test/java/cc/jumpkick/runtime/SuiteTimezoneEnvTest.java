@@ -50,7 +50,7 @@ class SuiteTimezoneEnvTest {
 
     @Test
     void a_modules_own_flag_comes_after_and_wins() throws Exception {
-        JkBuild project = project("[test]\njvm-args = [\"-Duser.timezone=Europe/Paris\"]\n");
+        JkBuild project = project("[java.test]\njvm-args = [\"-Duser.timezone=Europe/Paris\"]\n");
         List<String> flags = TestStampInputs.testJvmArgs(project, null);
         assertThat(flags.indexOf("-Duser.timezone=Europe/Paris")).isGreaterThan(flags.indexOf("-Duser.timezone=UTC"));
     }
@@ -95,9 +95,11 @@ class SuiteTimezoneEnvTest {
 
     private JkBuild project(String tables) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + tables);
         return JkBuildParser.parse(tmp.resolve("jk.toml"));
     }

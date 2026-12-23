@@ -4,7 +4,7 @@ package cc.jumpkick.model;
 import java.util.Locale;
 
 /**
- * {@code [resolve] pom-repositories}: whether the {@code <repositories>} a dependency's POM declares
+ * {@code [java.resolve] pom-repositories}: whether the {@code <repositories>} a dependency's POM declares
  * are consulted for its subtree.
  *
  * <ul>

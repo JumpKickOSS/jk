@@ -20,10 +20,10 @@ import java.util.regex.Pattern;
 
 /**
  * A native image's reachability metadata, as jk's {@code PlannerNative} feeds it: the GraalVM
- * metadata repository release the lock pins ({@code [native] metadata-repository}), extracted
+ * metadata repository release the lock pins ({@code [java.native] metadata-repository}), extracted
  * into the store on first use ({@link ReachabilityMetadata#configs}), matched against the
  * member's runtime packages, the matched directories handed to native-image by {@code
- * -H:ConfigurationFileDirectories} ahead of {@code [native] args} (so the user's flags win), and
+ * -H:ConfigurationFileDirectories} ahead of {@code [java.native] args} (so the user's flags win), and
  * keyed by their content. Where the repository's entry replaces what a jar carries itself, the
  * jar's is left out, as GraalVM's Gradle and Maven plugins leave it ({@link #excluded}). A lock pins
  * a release for a member with a {@code [java.native]} table; without a pin the newest one is read,

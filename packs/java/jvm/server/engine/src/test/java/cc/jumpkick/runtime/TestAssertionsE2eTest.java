@@ -16,7 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The forked test JVM runs with {@code -ea}, as Surefire's and Gradle's do: a Java {@code assert} in
- * a test is a check that fails the test. {@code [test] assertions = false} is the opt-out, and it is
+ * a test is a check that fails the test. {@code [java.test] assertions = false} is the opt-out, and it is
  * a run-tests input, so flipping it re-runs the suite.
  */
 // Out of the unit tier: network resolve of JUnit + two forked test JVMs.
@@ -39,7 +39,7 @@ class TestAssertionsE2eTest {
 
         BuildPlanResult withoutAssertions = run(tmp.resolve("off"), cache, """
 
-                [test]
+                [java.test]
                 assertions = false
                 """);
         assertThat(withoutAssertions.errors()).isEmpty();
@@ -52,14 +52,16 @@ class TestAssertionsE2eTest {
         Files.createDirectories(project);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "asserting"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """ + testTable);
         Path test = Files.createDirectories(project.resolve("test/src/com/example"));

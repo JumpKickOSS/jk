@@ -28,7 +28,7 @@ public sealed interface LockMode {
      * {@code jk update}: float everything, ignoring the maven-metadata TTL, with the same floor as
      * {@link Latest}. {@code
      * platformOverride} is the CLI {@code --platform} ({@code enforced}|{@code floor}), or null to
-     * take the project's {@code [resolve] platform}.
+     * take the project's {@code [java.resolve] platform}.
      */
     record Update(@Nullable String platformOverride) implements LockMode {}
 

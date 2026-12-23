@@ -81,7 +81,7 @@ class ThirdPartyPluginsTest {
     void theHostTrustsOnlyWhatJkdHandsOver(@TempDir Path home) throws Exception {
         PluginDeclaration d = pathPin("hello.jar", SHA);
         Path state = Files.createDirectories(home.resolve("state"));
-        Files.writeString(state.resolve("trusted-plugins.toml"), "plugins = [\"sha256:" + SHA + "\"]\n");
+        Files.writeString(state.resolve("trusted-plugins.toml"), "[java]\n" + "plugins = [\"sha256:" + SHA + "\"]\n");
         System.setProperty("jk.env.JK_HOME", home.toString());
         try {
             JkdTrust.use(null);

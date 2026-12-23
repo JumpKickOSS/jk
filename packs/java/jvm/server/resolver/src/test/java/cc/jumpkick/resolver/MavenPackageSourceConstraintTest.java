@@ -61,7 +61,7 @@ class MavenPackageSourceConstraintTest {
 
     @Test
     void unmapped_strict_opt_in_restores_exact_fills(@TempDir Path tmp) {
-        // [resolve] unmapped = "strict": incomplete-BOM reproducibility posture.
+        // [java.resolve] unmapped = "strict": incomplete-BOM reproducibility posture.
         MavenPackageSource src = strictSource(tmp, Map.of("com.foo:other", "9.0.0"), PlatformPolicy.ENFORCED);
         VersionSet vs = src.constraintForManagedEdge("org.example:unmanaged:jar:", "1.9.24");
         assertThat(vs.asExactSingleton()).contains("1.9.24");
@@ -197,11 +197,11 @@ class MavenPackageSourceConstraintTest {
         src.setPinOrigins(Map.of("com.foo:widget", "com.foo:bom:7"));
         src.setGoverningVersions(Map.of("com.foo:widget", "2.0", "com.foo:gadget", "3.0"));
 
-        assertThat(src.pinnedBy("com.foo:widget:jar:", VersionSet.exact("2.0"))).isEqualTo("[dependencies]");
+        assertThat(src.pinnedBy("com.foo:widget:jar:", VersionSet.exact("2.0"))).isEqualTo("[java.dependencies]");
         assertThat(src.pinnedBy(
                         "com.foo:gadget:jar:",
                         VersionSet.exact("3.0").complement().complement()))
-                .isEqualTo("[dependencies]");
+                .isEqualTo("[java.dependencies]");
         assertThat(src.pinnedBy("com.foo:widget:jar:", VersionSet.exact("1.2.3")))
                 .isEqualTo("com.foo:bom:7");
         assertThat(src.pinnedBy("com.foo:gadget:jar:", VersionSet.atLeast("3.0", true)))

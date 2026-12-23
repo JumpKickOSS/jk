@@ -42,7 +42,7 @@ public final class TaskNames {
 
     public static final String COMPILE_TEST_GROOVY = "compile-test-groovy";
 
-    /** The {@code [multi-release]} source sets, each compiled at its release against the main classes. */
+    /** The {@code [java.multi-release]} source sets, each compiled at its release against the main classes. */
     public static final String COMPILE_VERSIONS = "compile-versions";
 
     /** Shared test helpers compiled to a directory that is never an artifact. */
@@ -53,10 +53,10 @@ public final class TaskNames {
 
     public static final String COPY_RESOURCES = "copy-resources";
 
-    /** {@code [build-info]}: {@code git.properties} (and Boot's {@code build-info.properties}) into the classes tree. */
+    /** {@code [java.build-info]}: {@code git.properties} (and Boot's {@code build-info.properties}) into the classes tree. */
     public static final String BUILD_INFO = "build-info";
 
-    /** {@code [build] module-services}: {@code META-INF/services} files from {@code module-info}'s {@code provides}. */
+    /** {@code [java.build] module-services}: {@code META-INF/services} files from {@code module-info}'s {@code provides}. */
     public static final String MODULE_SERVICES = "module-services";
 
     /** Forecast-only: test-resource drift. Never discounts {@link #RUN_TESTS}. */
@@ -130,7 +130,7 @@ public final class TaskNames {
     /** A JVM module's own node output, staged for that module's packaging. */
     public static final String NODE_STAGE = "node-stage";
 
-    /** A {@code [[node.steps]]} entry runs as this prefix and its name. */
+    /** A {@code [[java.node.steps]]} entry runs as this prefix and its name. */
     public static final String NODE_STEP_PREFIX = "node-step-";
 
     public static final String FETCH_CATALOG = "fetch-catalog";
@@ -154,16 +154,16 @@ public final class TaskNames {
 
     public static final String PACKAGE_SOURCES = "package-sources";
 
-    /** The {@code [war]} web archive, exploded and archived beside the module jar. */
+    /** The {@code [java.war]} web archive, exploded and archived beside the module jar. */
     public static final String PACKAGE_WAR = "package-war";
 
-    /** {@code [application] lib-dir}: the runnable {@code <name>.jar} and its lib directory beside the module jar. */
+    /** {@code [java.application] lib-dir}: the runnable {@code <name>.jar} and its lib directory beside the module jar. */
     public static final String PACKAGE_LIB_DIR = "package-lib-dir";
 
-    /** {@code [jlink]}: the custom runtime image {@code target/<name>-jri/} beside the module jar. */
+    /** {@code [java.jlink]}: the custom runtime image {@code target/<name>-jri/} beside the module jar. */
     public static final String PACKAGE_JLINK = "package-jlink";
 
-    /** The {@code [jlink]} image as {@code target/<name>-<version>-<os>-<arch>.tar.gz} ({@code .zip} on Windows). */
+    /** The {@code [java.jlink]} image as {@code target/<name>-<version>-<os>-<arch>.tar.gz} ({@code .zip} on Windows). */
     public static final String PACKAGE_JLINK_ARCHIVE = "package-jlink-archive";
 
     /** The lib-dir layout as {@code target/<name>-<version>.zip}. */

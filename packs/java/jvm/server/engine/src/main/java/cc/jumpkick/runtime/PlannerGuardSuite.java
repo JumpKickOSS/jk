@@ -46,7 +46,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * {@code compile-guard}: the guard suite ({@code src/guard/java}) compiled to a directory that is
  * never an artifact, against main classes, the test compile classpath (so ArchUnit or Konsist come
- * from {@code [test-dependencies]}) and the provisioned {@code jk-guards-junit}. Not a test: it
+ * from {@code [java.test-dependencies]}) and the provisioned {@code jk-guards-junit}. Not a test: it
  * compiles whether or not tests are skipped, because the guard lanes run it. No facts pass — guard
  * tests are not guarded.
  */

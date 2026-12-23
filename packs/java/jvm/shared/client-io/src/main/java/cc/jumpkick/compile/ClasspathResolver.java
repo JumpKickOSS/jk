@@ -68,7 +68,7 @@ public final class ClasspathResolver {
 
     /**
      * The {@code jk run}/{@code jk dev} exec classpath: production runtime plus the dev-loop
-     * scopes ({@code [dev-dependencies]}, {@code [test-dev-dependencies]}) — DevTools, Docker
+     * scopes ({@code [java.dev-dependencies]}, {@code [java.test-dev-dependencies]}) — DevTools, Docker
      * Compose support, and friends ride local runs but never artifacts ({@link #RUNTIME} is what
      * packagers consume).
      */
@@ -87,7 +87,7 @@ public final class ClasspathResolver {
     private final ArtifactLocator locator;
 
     /**
-     * Store-only locator for a lock that opted out of {@code [m2] integration}, built once so
+     * Store-only locator for a lock that opted out of {@code [java.m2] integration}, built once so
      * {@link #resolved} keys stay stable across calls.
      */
     private volatile @Nullable ArtifactLocator storeOnlyLocator;
@@ -148,7 +148,7 @@ public final class ClasspathResolver {
     /**
      * A module's classpath over {@code scopes}: the rows the module's own roots reach, in the
      * order Maven hands javac and the JVM — its declarations first, in manifest order ({@code
-     * [dependencies]} before {@code [provided-dependencies]} and the test tables), then their
+     * [java.dependencies]} before {@code [java.provided-dependencies]} and the test tables), then their
      * transitives breadth-first through the lock graph — followed by the rows its workspace
      * siblings pass on, walked the same way. A row nothing the module depends on reaches is not
      * on it, though another member of the workspace put it in the lock. A package two jars carry
@@ -175,7 +175,7 @@ public final class ClasspathResolver {
 
     /**
      * The classpath a module's test JVMs run on: {@link #TEST} over the module, less the rows its
-     * {@code [test] exclude-dependencies} names, wherever in the graph they sit. Their own
+     * {@code [java.test] exclude-dependencies} names, wherever in the graph they sit. Their own
      * dependencies stay.
      */
     public List<Path> testRuntimeClasspathFor(Lockfile lock, boolean requirePresent, JkBuild module, Path moduleDir) {
@@ -348,7 +348,7 @@ public final class ClasspathResolver {
     }
 
     /**
-     * Honor the project's {@code [m2] integration = false} recorded in the lock: use a store-only
+     * Honor the project's {@code [java.m2] integration = false} recorded in the lock: use a store-only
      * locator so {@code ~/.m2} is not consulted for the compile/runtime classpath, matching sync and
      * the reference gate in {@code MavenRepo}. Any module opting out disables it.
      */

@@ -17,7 +17,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code antlr4-maven-plugin} is the {@code [antlr]} preset: {@code <sourceDirectory>} is
+ * {@code antlr4-maven-plugin} is the {@code [java.antlr]} preset: {@code <sourceDirectory>} is
  * {@code src}, {@code <libDirectory>} is {@code lib}, {@code <listener>} / {@code <visitor>} /
  * {@code <inputEncoding>} / {@code <arguments>} / {@code <options>} are their keys,
  * {@code <treatWarningsAsErrors>} is the tool's {@code -Werror} argument, the plugin version is

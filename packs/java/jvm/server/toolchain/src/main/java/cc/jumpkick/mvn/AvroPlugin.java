@@ -17,7 +17,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code avro-maven-plugin} is the {@code [avro]} preset: {@code <sourceDirectory>} is {@code src},
+ * {@code avro-maven-plugin} is the {@code [java.avro]} preset: {@code <sourceDirectory>} is {@code src},
  * {@code <stringType>} is {@code string-type} (the Maven plugin's own default, {@code CharSequence},
  * is written when the POM leaves it unset, since the preset's is {@code String}),
  * {@code <fieldVisibility>}, {@code <createSetters>}, {@code <createOptionalGetters>} and

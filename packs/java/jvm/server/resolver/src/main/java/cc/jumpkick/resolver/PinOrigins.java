@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Where each platform pin came from, by {@code group:artifact}: a BOM's {@code group:artifact:version}
- * or a {@code [managed-dependencies]} entry's {@code jk.toml:<handle>}. A conflict names it beside a
+ * or a {@code [java.managed-dependencies]} entry's {@code jk.toml:<handle>}. A conflict names it beside a
  * dependency whose versions the pin decided.
  */
 record PinOrigins(Map<String, String> byModule) {

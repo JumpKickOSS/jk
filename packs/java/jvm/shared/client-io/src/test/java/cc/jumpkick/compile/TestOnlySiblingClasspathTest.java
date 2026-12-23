@@ -44,24 +44,26 @@ class TestOnlySiblingClasspathTest {
         store = Files.createDirectories(tmp.resolve("store"));
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["fixtures", "app", "lib"]
+                members = ["fixtures", "app", "lib"]
                 """);
         lockFile = root.resolve("jk-lock.toml");
         module(root, "fixtures", """
-                [dependencies]
+                [java.dependencies]
                 tool = { group = "com.foo", version = "1.0" }
                 """);
         app = module(root, "app", """
-                [test-dependencies]
+                [java.test-dependencies]
                 fixtures = { workspace = true }
                 """);
         lib = module(root, "lib", """
-                [dependencies]
+                [java.dependencies]
                 fixtures = { workspace = true }
                 """);
         tool = putJar("com/foo/tool/1.0/tool-1.0.jar", "tool");
@@ -105,9 +107,11 @@ class TestOnlySiblingClasspathTest {
     private static Path module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
         return dir;

@@ -16,7 +16,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The AsyncAPI code generators as {@code [asyncapi]} ({@link AsyncApiTable}): sngular's {@code
+ * The AsyncAPI code generators as {@code [java.asyncapi]} ({@link AsyncApiTable}): sngular's {@code
  * scs-multiapi-maven-plugin}, whose {@code asyncapi-generation} executions name {@code
  * <specFiles><specFile><filePath>} and a {@code <modelPackage>} under {@code <consumer>}, {@code
  * <supplier>} or {@code <streamBridge>}; and ZenWave's {@code zenwave-sdk-maven-plugin}, whose

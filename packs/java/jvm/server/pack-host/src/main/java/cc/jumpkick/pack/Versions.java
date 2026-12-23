@@ -21,7 +21,7 @@ import java.util.jar.Attributes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A multi-release module's versioned classes ({@code [multi-release]}, jk's {@code
+ * A multi-release module's versioned classes ({@code [java.multi-release]}, jk's {@code
  * compile-versions}): each entry's sources compiled after the main classes, at its {@code
  * --release} raised to the module's, against the lower releases' classes and the main classes,
  * into {@code META-INF/versions/<release>/} of the classes tree, as Maven's compiler plugin lays
@@ -77,7 +77,7 @@ final class Versions {
                                         "code",
                                         "java:multi-release",
                                         "message",
-                                        "[multi-release] " + release + " finds no .java sources; the jar gets no "
+                                        "[java.multi-release] " + release + " finds no .java sources; the jar gets no "
                                                 + VERSIONS_DIR + "/" + release)));
                 continue;
             }

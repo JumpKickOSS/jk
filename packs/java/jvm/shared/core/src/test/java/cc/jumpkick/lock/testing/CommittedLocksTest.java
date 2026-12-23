@@ -20,13 +20,14 @@ class CommittedLocksTest {
 
     @Test
     void a_standalone_projects_lock_is_fresh_until_its_manifest_moves(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), "group = \"com.example\"\nname = \"app\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                dir.resolve("jk.toml"), "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Path lock = CommittedLocks.write(dir);
         assertThat(LockFreshness.isStale(dir, lock)).isFalse();
         String id = LockfileReader.read(lock).projectId();
         assertThat(id).isNotBlank();
 
-        Files.writeString(dir.resolve("jk.toml"), "\njava = 25\n", StandardOpenOption.APPEND);
+        Files.writeString(dir.resolve("jk.toml"), "[java]\nversion = 25\n", StandardOpenOption.APPEND);
         assertThat(LockFreshness.isStale(dir, lock))
                 .as("the stamp is of the manifests it was written over")
                 .isTrue();
@@ -40,7 +41,8 @@ class CommittedLocksTest {
         for (String name : List.of("a", "b", "c")) {
             Path dir = Files.createDirectories(tmp.resolve(name));
             Files.writeString(
-                    dir.resolve("jk.toml"), "group = \"com.example\"\nname = \"" + name + "\"\nversion = \"1.0.0\"\n");
+                    dir.resolve("jk.toml"),
+                    "name = \"" + name + "\"\nversion = \"1.0.0\"\n\n[java]\n" + "group = \"com.example\"\n");
             ids.add(LockfileReader.read(CommittedLocks.write(dir)).projectId());
         }
         assertThat(ids).hasSize(3).doesNotContainNull();
@@ -49,12 +51,14 @@ class CommittedLocksTest {
     @Test
     void a_workspace_lock_covers_its_members_and_keeps_the_rows_it_is_given(@TempDir Path ws) throws Exception {
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
                 """);
         Files.createDirectories(ws.resolve("a"));
         Files.writeString(ws.resolve("a/jk.toml"), "name = \"a\"\n");

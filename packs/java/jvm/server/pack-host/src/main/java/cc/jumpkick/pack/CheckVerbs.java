@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.FormatStyles;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.runtime.base.FormatExclusions;
@@ -15,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
@@ -105,13 +103,8 @@ final class CheckVerbs {
         Path workspace = TestPick.workspaceRoot(owner).toAbsolutePath().normalize();
         Path toml = workspace.resolve(ManifestNames.MANIFEST);
         if (Files.isRegularFile(toml)) {
-            String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml), Set.of("format"));
-            if (!text.isBlank()) {
-                List<String> globs = JkBuildParser.parseLocal("name = \"workspace-root\"\n" + text, toml)
-                        .format()
-                        .exclude();
-                if (!globs.isEmpty()) out.put(workspace, exclusion(workspace, globs, List.of()));
-            }
+            List<String> globs = JkBuildParser.parseShared(toml).format().exclude();
+            if (!globs.isEmpty()) out.put(workspace, exclusion(workspace, globs, List.of()));
         }
         for (Members.Member m : members.all().values()) {
             Path dir = m.dir().toAbsolutePath().normalize();

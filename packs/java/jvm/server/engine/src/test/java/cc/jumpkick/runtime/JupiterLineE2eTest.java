@@ -30,7 +30,7 @@ class JupiterLineE2eTest {
 
     private static final String REPOSITORIES = """
 
-            [repositories]
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
             """;
 
@@ -40,11 +40,13 @@ class JupiterLineE2eTest {
         Files.createDirectories(project);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "old-jupiter"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "5.9.0" }  # off the train: an old Jupiter line is the point of this fixture
                 """ + REPOSITORIES);
         Path test = Files.createDirectories(project.resolve("test/src/com/example"));
@@ -127,7 +129,7 @@ class JupiterLineE2eTest {
         assertThat(tests.succeeded()).isEqualTo(1);
     }
 
-    /** A project named {@code name} whose {@code [test-dependencies]} are {@code testDependencies}, with one passing test. */
+    /** A project named {@code name} whose {@code [java.test-dependencies]} are {@code testDependencies}, with one passing test. */
     private static Path suite(Path tmp, String name, String testDependencies) throws IOException {
         return suite(tmp, name, "test-dependencies", testDependencies);
     }
@@ -137,11 +139,13 @@ class JupiterLineE2eTest {
         Path project = Files.createDirectories(tmp.resolve(name));
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "%s"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [%s]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.%s]
                 %s""".formatted(name, table, dependencies) + REPOSITORIES);
         Path test = Files.createDirectories(project.resolve("test/src/com/example"));
         Files.writeString(test.resolve("ApiTest.java"), """
@@ -223,11 +227,13 @@ class JupiterLineE2eTest {
         Files.createDirectories(project);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "no-tests"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 """ + REPOSITORIES);
         Path test = Files.createDirectories(project.resolve("test/src/com/example"));

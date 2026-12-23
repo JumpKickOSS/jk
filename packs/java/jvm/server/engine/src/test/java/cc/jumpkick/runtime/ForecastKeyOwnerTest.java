@@ -50,9 +50,11 @@ class ForecastKeyOwnerTest {
     void compile_main_request_keys_the_resources_its_processors_read(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
@@ -109,9 +111,11 @@ class ForecastKeyOwnerTest {
         // question is whether that body actually puts them in.
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
@@ -230,17 +234,19 @@ class ForecastKeyOwnerTest {
     @Test
     void a_javac_plugin_is_one_argv_element_in_both_requests_and_its_options_move_the_key(@TempDir Path tmp)
             throws Exception {
-        // [javac] is lowered by the two request owners, so the build and the forecast see the same
-        // argv: the plugin and its options as javac's single -Xplugin: argument, then [javac] args
+        // [java.javac] is lowered by the two request owners, so the build and the forecast see the same
+        // argv: the plugin and its options as javac's single -Xplugin: argument, then [java.javac] args
         // last. An option change is a key change, or a NullAway severity bump restores stale classes.
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
-                java = 25
 
-                [javac]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.javac]
                 plugins = { ErrorProne = { options = ["-Xep:NullAway:ERROR", "-XepOpt:NullAway:AnnotatedPackages=t"] } }
                 args    = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW"]
                 """);
@@ -317,10 +323,12 @@ class ForecastKeyOwnerTest {
     void the_debug_info_level_is_a_compile_input(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
         BuildLayout layout = BuildLayout.of(module, project);
@@ -364,15 +372,17 @@ class ForecastKeyOwnerTest {
     @Test
     void compile_main_sources_are_the_union_the_build_compiles(@TempDir Path tmp) throws Exception {
         // The other half of the same key: the forecast walked src/main/java only, so a Scala module
-        // (whose .scala files ride javac's request through Zinc) and any module with a [build]
+        // (whose .scala files ride javac's request through Zinc) and any module with a [java.build]
         // extra-src overlay keyed a source set the build never compiles.
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [build]
+                [java.build]
                 extra-src = ["src/overlay"]
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
@@ -395,11 +405,13 @@ class ForecastKeyOwnerTest {
         // it pins the values and not merely the agreement.
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [application]
+                [java.application]
                 main = "t.Main"
                 assembly = true
                 """);
@@ -470,16 +482,18 @@ class ForecastKeyOwnerTest {
     @Test
     void the_packaged_main_class_is_the_worker_entry_for_a_plugin_worker(@TempDir Path tmp) throws Exception {
         // The value the two assembly sites must agree on. It is worth pinning even though
-        // the disagreement is currently unreachable: JkBuildParser refuses an [application] table on
+        // the disagreement is currently unreachable: JkBuildParser refuses an [java.application] table on
         // a plugin worker ("already implies main cc.jumpkick.plugin.process.PluginMain"), and
-        // `assembly` only exists inside [application] — so no worker module can be assembly = true
+        // `assembly` only exists inside [java.application] — so no worker module can be assembly = true
         // today, and's reported symptom (a permanent package-assembly [run]) cannot occur.
         // What was real is the second derivation; this is the one that remains.
         Path worker = Files.createDirectories(tmp.resolve("w"));
         Files.writeString(worker.resolve("jk.toml"), """
-                group = "t"
                 name = "w"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         Path services = Files.createDirectories(worker.resolve("src/main/resources/META-INF/services"));
@@ -491,11 +505,13 @@ class ForecastKeyOwnerTest {
         // …and for an ordinary module it is the authored main, so one owner serves both.
         Path app = Files.createDirectories(tmp.resolve("a"));
         Files.writeString(app.resolve("jk.toml"), """
-                group = "t"
                 name = "a"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [application]
+                [java.application]
                 main = "t.Main"
                 """);
         JkBuild appBuild = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -512,12 +528,14 @@ class ForecastKeyOwnerTest {
     void javac_args_owner_appends_the_selected_profiles_args(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
-                java = 25
 
-                [profiles.strict]
+                [java]
+                group = "t"
+                version = 25
+
+                [profiles.strict.java]
                 javac = ["-Werror"]
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));

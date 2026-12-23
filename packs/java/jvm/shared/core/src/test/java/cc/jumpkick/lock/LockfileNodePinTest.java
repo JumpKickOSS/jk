@@ -54,7 +54,7 @@ class LockfileNodePinTest {
 
     @Test
     void the_line_scan_reads_the_node_version(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\n");
+        Files.writeString(dir.resolve("jk.toml"), "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n");
         LockfileWriter.write(Lockfile.empty("1.0.0").withNode(PIN), dir.resolve("jk-lock.toml"));
 
         assertThat(ToolchainPins.scan(dir).node()).isEqualTo("24.21.0");
@@ -63,7 +63,8 @@ class LockfileNodePinTest {
 
     @Test
     void a_lock_without_node_for_a_project_that_declares_it_is_stale(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("jk.toml"), "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\nnode = 24\n");
+        Files.writeString(
+                dir.resolve("jk.toml"), "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\nnode = 24\n");
         Path lock = dir.resolve("jk-lock.toml");
 
         LockfileWriter.write(Lockfile.empty("1.0.0"), lock);

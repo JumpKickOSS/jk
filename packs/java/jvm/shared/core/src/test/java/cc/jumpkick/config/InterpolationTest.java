@@ -19,9 +19,11 @@ import org.junit.jupiter.api.Test;
 class InterpolationTest {
 
     private static final String PROJECT = """
-            group   = "com.example"
             name    = "m"
             version = "1.0.0"
+
+            [java]
+            group   = "com.example"
             """;
 
     private static void parse(String toml) {
@@ -33,7 +35,7 @@ class InterpolationTest {
     @Test
     void repository_credentials_may_interpolate() {
         assertThatCode(() -> parse(PROJECT + """
-                        [repositories.r]
+                        [java.repositories.r]
                         url = "https://nexus.example/repo/"
                         username = "${REPO_USER}"
                         password = "${REPO_PASS}"
@@ -43,7 +45,7 @@ class InterpolationTest {
     @Test
     void repository_object_store_keys_may_interpolate() {
         assertThatCode(() -> parse(PROJECT + """
-                        [repositories.s3]
+                        [java.repositories.s3]
                         url = "s3://bucket/maven"
                         access-key = "${AWS_KEY}"
                         secret-key = "${AWS_SECRET}"
@@ -68,7 +70,7 @@ class InterpolationTest {
         // The lockfile records the URL, so an env-dependent one makes a committed lock differ
         // between machines built from the same commit.
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [repositories]
+                        [java.repositories]
                         r = "${MIRROR}/maven"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -79,7 +81,7 @@ class InterpolationTest {
     @Test
     void a_url_inside_a_repository_table_may_not_interpolate() {
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [repositories.r]
+                        [java.repositories.r]
                         url = "${MIRROR}/maven"
                         username = "${REPO_USER}"
                         """))
@@ -90,9 +92,11 @@ class InterpolationTest {
     @Test
     void a_version_may_not_interpolate() {
         assertThatThrownBy(() -> parse("""
-                        group   = "com.example"
                         name    = "m"
                         version = "${MY_VERSION}"
+
+                        [java]
+                        group   = "com.example"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("version");
@@ -101,7 +105,7 @@ class InterpolationTest {
     @Test
     void a_dependency_coordinate_may_not_interpolate() {
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         thing = { group = "com.example", name = "thing", version = "${DEP_VERSION}" }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -111,14 +115,14 @@ class InterpolationTest {
     @Test
     void compile_shaping_build_keys_may_not_interpolate() {
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [build]
+                        [java.build]
                         extra-src = ["${EXTRA_SRC}"]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("build.extra-src");
 
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [build]
+                        [java.build]
                         ksp-options = ["room.schemaLocation=${SCHEMA_DIR}"]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -129,7 +133,7 @@ class InterpolationTest {
     void array_of_tables_entries_may_not_interpolate() {
         // Array elements are walked too, so a reference cannot hide inside one.
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [[kotlin-plugins]]
+                        [[java.kotlin-plugins]]
                         coordinate = "org.jetbrains.kotlin:kotlin-noarg:${KOTLIN_VER}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -139,7 +143,7 @@ class InterpolationTest {
     @Test
     void a_jar_manifest_attribute_may_not_interpolate() {
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [manifest]
+                        [java.manifest]
                         Build-Number = "${CI_BUILD}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -149,11 +153,13 @@ class InterpolationTest {
     @Test
     void the_error_names_every_offending_position() {
         assertThatThrownBy(() -> parse("""
-                        group   = "com.example"
                         name    = "m"
                         version = "${A}"
 
-                        [manifest]
+                        [java]
+                        group   = "com.example"
+
+                        [java.manifest]
                         X = "${B}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -167,7 +173,7 @@ class InterpolationTest {
     void a_dollar_that_is_not_a_reference_is_left_alone() {
         // A literal '$' — a password rule, a shell snippet — must not trip the guard.
         assertThatCode(() -> parse(PROJECT + """
-                        [manifest]
+                        [java.manifest]
                         Note = "costs $5 and $ is fine"
                         """)).doesNotThrowAnyException();
     }
@@ -176,17 +182,17 @@ class InterpolationTest {
     @Test
     void a_generate_entrys_args_carry_the_generators_vocabulary() {
         parse(PROJECT + """
-                [generate.wire]
+                [java.generate.wire]
                 tool = "com.squareup.wire:wire-compiler:5.5.1"
                 main = "com.squareup.wire.WireCompiler"
                 unpack = "io.zipkin.proto3:zipkin-proto3:1.0.0"
                 args = ["--proto_path=${unpacked}", "--java_out=${out}", "${in}", "${module.dir}/x"]
                 """);
-        assertThat(Interpolation.allowed("generate.wire.args[0]")).isTrue();
-        assertThat(Interpolation.allowed("generate.wire.tool")).isFalse();
-        assertThat(Interpolation.allowed("generate.wire.inputs[0]")).isFalse();
+        assertThat(Interpolation.allowed("java.generate.wire.args[0]")).isTrue();
+        assertThat(Interpolation.allowed("java.generate.wire.tool")).isFalse();
+        assertThat(Interpolation.allowed("java.generate.wire.inputs[0]")).isFalse();
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [generate.wire]
+                        [java.generate.wire]
                         tool = "com.squareup.wire:wire-compiler:${WIRE}"
                         inputs = ["x.proto"]
                         """)).hasMessageContaining("generate.wire.tool (${WIRE})");
@@ -194,13 +200,13 @@ class InterpolationTest {
 
     @Test
     void whitelist_matching_is_exact_about_depth_and_names() {
-        assertThat(Interpolation.allowed("repositories.r.username")).isTrue();
+        assertThat(Interpolation.allowed("java.repositories.r.username")).isTrue();
         // Not a credential field.
-        assertThat(Interpolation.allowed("repositories.r.url")).isFalse();
+        assertThat(Interpolation.allowed("java.repositories.r.url")).isFalse();
         // Right leaf name, wrong place.
-        assertThat(Interpolation.allowed("build.username")).isFalse();
+        assertThat(Interpolation.allowed("java.build.username")).isFalse();
         // A bare `*` still never matches an array element: the indexed form has to be asked for.
-        assertThat(Interpolation.allowed("repositories.r[0].username")).isFalse();
+        assertThat(Interpolation.allowed("java.repositories.r[0].username")).isFalse();
     }
 
     @Test
@@ -238,13 +244,13 @@ class InterpolationTest {
     @Test
     void a_dotted_repository_name_still_allows_credentials() {
         assertThatCode(() -> parse(PROJECT + """
-                        [repositories."nexus.internal"]
+                        [java.repositories."nexus.internal"]
                         url = "https://nexus.internal/repo/"
                         username = "${REPO_USER}"
                         password = "${REPO_PASS}"
                         """)).doesNotThrowAnyException();
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [repositories."nexus.internal"]
+                        [java.repositories."nexus.internal"]
                         url = "${REPO_URL}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -260,7 +266,7 @@ class InterpolationTest {
     @Test
     void the_offender_spells_a_dotted_key_quoted_as_the_manifest_does() {
         assertThatThrownBy(() -> parse(PROJECT + """
-                        [repositories."nexus.internal"]
+                        [java.repositories."nexus.internal"]
                         url = "${REPO_URL}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)

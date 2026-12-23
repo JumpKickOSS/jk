@@ -14,7 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * compile-test hands javac an explicit file list, so every selected Java source — the other suites'
- * roots and {@code [test] extra-src} as much as the primary root — must be on it, each once. A
+ * roots and {@code [java.test] extra-src} as much as the primary root — must be on it, each once. A
  * source left off the list compiles to nothing and its suite silently runs nothing; a source on it
  * twice puts a duplicate into the run-tests stamp.
  */
@@ -26,7 +26,7 @@ class PlannerTestSourcesTest {
         Path integration = write(module, "src/integration/java/app/WidgetIT.java");
         Path extra = write(module, "shared/Helper.java");
         Path scala = write(module, "src/test/scala/app/WidgetSpec.scala");
-        JkBuild project = manifest(module, "[test]\nextra-src = [\"shared\", \"shared/Helper.java\"]\n");
+        JkBuild project = manifest(module, "[java.test]\nextra-src = [\"shared\", \"shared/Helper.java\"]\n");
 
         var sources = TestSources.collect(
                 project, module, false, List.of("test", "integration"), BuildLayout.of(module, project), null);
@@ -56,9 +56,11 @@ class PlannerTestSourcesTest {
 
     private static JkBuild manifest(Path module, String tail) throws Exception {
         Files.writeString(module.resolve("jk.toml"), """
-                group = "ex"
                 name = "m"
                 version = "1.0"
+
+                [java]
+                group = "ex"
                 jdk = { version = "25" }
                 """ + tail);
         return JkBuildParser.parse(module.resolve("jk.toml"));

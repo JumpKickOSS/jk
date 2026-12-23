@@ -365,7 +365,7 @@ final class ScopeSolves {
                 continue;
             }
             String override = root.module() + ": test pin " + exact.version() + " ignored, tests use the main version "
-                    + decided.version() + "; move the pin to [dependencies] or drop it";
+                    + decided.version() + "; move the pin to [java.dependencies] or drop it";
             if (say) overrides.add(override);
             out.add(root.withVersion(VersionSelector.parse("=" + decided.version())));
         }
@@ -395,7 +395,8 @@ final class ScopeSolves {
             String module = ga(decided.module());
             overrides.add(module + ": tests use the main version " + mains.version() + ", not " + decided.version()
                     + (holders.isEmpty() ? "" : " (asked by " + String.join(", ", holders) + ")") + "; declare "
-                    + module + " " + decided.version() + " in [dependencies], or use a test dependency that accepts "
+                    + module + " " + decided.version()
+                    + " in [java.dependencies], or use a test dependency that accepts "
                     + mains.version());
         }
     }

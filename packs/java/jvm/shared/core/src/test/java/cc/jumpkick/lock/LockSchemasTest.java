@@ -88,7 +88,7 @@ class LockSchemasTest {
                 name = "orders"
                 version = "1.0.0"
 
-                [schema-registry]
+                [java.schema-registry]
                 url = "https://registry.example.com"
                 subjects = { "orders-value" = "3" }
                 repository = "confluent"

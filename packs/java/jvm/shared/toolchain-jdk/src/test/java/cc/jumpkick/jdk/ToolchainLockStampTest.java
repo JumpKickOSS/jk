@@ -111,7 +111,7 @@ class ToolchainLockStampTest {
         fakeJdk(jdks.resolve("graalce-25.0.4"), "25.0.4", "GraalVM Community", "GRAALVM_VERSION=\"25.0.4\"\n");
         JdkRegistry registry = new JdkRegistry(jdks, List.of(new JkProbe(jdks)));
 
-        // [native] with no graal names no vendor, so whichever distribution resolves is recorded.
+        // [java.native] with no graal names no vendor, so whichever distribution resolves is recorded.
         Lockfile stamped = apply(java, registry, ToolchainSpec.NONE, true);
         assertThat(stamped.graal()).isEqualTo(GraalPin.suggested("graalvm-ce", "25.0.4"));
     }
@@ -124,7 +124,7 @@ class ToolchainLockStampTest {
         JdkRegistry registry = new JdkRegistry(jdks, List.of(new JkProbe(jdks)));
 
         // The machine has a GraalVM; no manifest asked for one. An ambient install is still not a
-        // declaration — the [jdk] table records what built the lock, [graal] answers a question
+        // declaration — the [java.jdk] table records what built the lock, [graal] answers a question
         // nobody put. This is the shape was filed against.
         Lockfile stamped = apply(java, registry, ToolchainSpec.NONE, false);
         assertThat(stamped.graal()).isNull();

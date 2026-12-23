@@ -51,9 +51,11 @@ class BspTargetsTest {
         Path lib = Files.createDirectories(ws.resolve("lib"));
         Path app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group = "g"
                 name = "app"
                 version = "1"
+
+                [java]
+                group = "g"
 
                 [test.suites.integration]
                 tags = ["integration"]

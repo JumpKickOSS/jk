@@ -98,10 +98,12 @@ class SourceLayoutTest {
     void module_layout_honors_toml_layout_override(@TempDir Path tmp) throws Exception {
         Files.createDirectories(tmp.resolve("src/main/resources"));
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
                 layout = "simple"
                 """);
         assertThat(ModuleLayout.isCompact(tmp)).isTrue();

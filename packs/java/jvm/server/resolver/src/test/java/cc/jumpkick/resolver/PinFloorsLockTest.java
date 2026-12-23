@@ -254,7 +254,7 @@ class PinFloorsLockTest {
     }
 
     /**
-     * A pin its own {@code [managed-dependencies]} entry agrees with leaves the entry governing every
+     * A pin its own {@code [java.managed-dependencies]} entry agrees with leaves the entry governing every
      * edge onto the module, as a POM's dependencyManagement does: cryptofs's 2.0.1.MR is held at
      * 2.0.1 and the project locks as written. Read as floors the pin stays too, so the import raises
      * nothing.

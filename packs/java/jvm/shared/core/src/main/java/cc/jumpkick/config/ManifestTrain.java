@@ -16,7 +16,7 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * The {@code [train]} table of a {@code jk.toml} → a {@link TrainConfig}. A table parser, not a
+ * The {@code [java.train]} table of a {@code jk.toml} → a {@link TrainConfig}. A table parser, not a
  * reader: the document comes from {@link JkBuildParser#trainConfig(java.nio.file.Path)}, which owns
  * the disk read, the syntax-error message and {@link Interpolation#guard}.
  */
@@ -28,18 +28,18 @@ final class ManifestTrain {
 
     private ManifestTrain() {}
 
-    static TrainConfig parse(TomlTable root, String displayPath) {
-        TomlTable train = optionalTable(root, "train", "`train`");
+    static TrainConfig parse(TomlTable java, String displayPath) {
+        TomlTable train = optionalTable(java, "train", "`java.train`");
         if (train == null) return TrainConfig.EMPTY;
-        rejectUnknownKeys(train, KEYS, "[train]");
+        rejectUnknownKeys(train, KEYS, "[java.train]");
 
-        String command = optionalString(train, "command", "[train] command");
-        String commitTo = optionalString(train, "commit-to", "[train] commit-to");
-        boolean requireFresh = Boolean.TRUE.equals(optionalBool(train, "require-fresh", "[train] require-fresh"));
-        boolean aotCache = Boolean.TRUE.equals(optionalBool(train, "aot-cache", "[train] aot-cache"));
+        String command = optionalString(train, "command", "[java.train] command");
+        String commitTo = optionalString(train, "commit-to", "[java.train] commit-to");
+        boolean requireFresh = Boolean.TRUE.equals(optionalBool(train, "require-fresh", "[java.train] require-fresh"));
+        boolean aotCache = Boolean.TRUE.equals(optionalBool(train, "aot-cache", "[java.train] aot-cache"));
 
         List<TrainConfig.Profile> profiles = new ArrayList<>();
-        TomlArray arr = optionalArray(train, "profile", "[train] profile");
+        TomlArray arr = optionalArray(train, "profile", "[java.train] profile");
         if (arr != null) {
             for (int i = 0; i < arr.size(); i++) {
                 if (!(arr.get(i) instanceof TomlTable t)) {

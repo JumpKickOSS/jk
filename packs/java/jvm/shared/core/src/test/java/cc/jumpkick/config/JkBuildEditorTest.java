@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import static cc.jumpkick.config.JkBuildParserFixtures.workspaceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -10,8 +9,6 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
-import cc.jumpkick.util.MinimalToml;
-import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -22,11 +19,13 @@ import org.junit.jupiter.api.Test;
 class JkBuildEditorTest {
 
     static final String BASE = """
-            group    = "com.example"
             name     = "widget"
             version  = "0.1.0"
+
+            [java]
+            group    = "com.example"
             jdk      = { version = "25" }
-            java     = 25
+            version  = 25
             """;
 
     @Test
@@ -35,7 +34,7 @@ class JkBuildEditorTest {
         String result = JkBuildEditor.addDependency(
                 BASE, Scope.MAIN, "jackson-databind", "com.fasterxml.jackson.core", "jackson-databind", "=2.18.2");
 
-        assertThat(result).contains("[dependencies]");
+        assertThat(result).contains("[java.dependencies]");
         assertThat(result).contains("jackson-databind = \"com.fasterxml.jackson.core:jackson-databind:2.18.2\"");
 
         JkBuild parsed = JkBuildParser.parse(result);
@@ -76,14 +75,6 @@ class JkBuildEditorTest {
                 .isEqualTo("web = \"org.acme:acme-web:^2.18\"");
         assertThat(JkBuildEditor.renderDependencyEntry(catalog, "mylib", "com.acme", "mylib", ">=1.2,<2"))
                 .isEqualTo("mylib = \"com.acme:mylib:>=1.2,<2\"");
-    }
-
-    @Test
-    void file_dependency_stays_a_table_with_a_bare_version() {
-        String result = JkBuildEditor.addFileDependency(
-                BASE, Scope.MAIN, "blob", "com.acme", "blob", "=1.0.0", "ab".repeat(32));
-        assertThat(result)
-                .contains("blob = { sha256 = \"" + "ab".repeat(32) + "\", group = \"com.acme\", version = \"1.0.0\" }");
     }
 
     @Test
@@ -149,7 +140,7 @@ class JkBuildEditorTest {
     @Test
     void add_inserts_into_a_sorted_table_and_appends_when_it_is_not() {
         String sorted = """
-                [dependencies]
+                [java.dependencies]
                 alpha = "com.acme:alpha:1.0"
                 lib.workspace = true
 
@@ -158,7 +149,7 @@ class JkBuildEditorTest {
                 """;
         assertThat(JkBuildEditor.addDependency(sorted, Scope.MAIN, "mid", "com.acme", "mid", "1.0"))
                 .isEqualTo("""
-                [dependencies]
+                [java.dependencies]
                 alpha = "com.acme:alpha:1.0"
                 lib.workspace = true
                 mid = "com.acme:mid:1.0"
@@ -168,14 +159,14 @@ class JkBuildEditorTest {
                 """);
 
         String unsorted = """
-                [dependencies]
+                [java.dependencies]
                 zeta = "com.acme:zeta:1.0"
                 # stays
                 alpha = "com.acme:alpha:1.0"
                 """;
         assertThat(JkBuildEditor.addDependency(unsorted, Scope.MAIN, "mid", "com.acme", "mid", "1.0"))
                 .isEqualTo("""
-                [dependencies]
+                [java.dependencies]
                 zeta = "com.acme:zeta:1.0"
                 # stays
                 alpha = "com.acme:alpha:1.0"
@@ -187,14 +178,14 @@ class JkBuildEditorTest {
     @Test
     void add_appends_a_platform_row_even_when_the_table_is_sorted() {
         String start = """
-                [platform-dependencies]
+                [java.platform-dependencies]
                 jackson = "com.fasterxml.jackson:jackson-bom:2.18.2"
                 spring = "org.springframework.boot:spring-boot-dependencies:3.4.5"
                 """;
         assertThat(JkBuildEditor.addDependency(
                         start, Scope.PLATFORM, "micrometer", "io.micrometer", "micrometer-bom", "1.14.1"))
                 .isEqualTo("""
-                [platform-dependencies]
+                [java.platform-dependencies]
                 jackson = "com.fasterxml.jackson:jackson-bom:2.18.2"
                 spring = "org.springframework.boot:spring-boot-dependencies:3.4.5"
                 micrometer = "io.micrometer:micrometer-bom:1.14.1"
@@ -205,7 +196,7 @@ class JkBuildEditorTest {
     void add_to_existing_scope_appends_under_header() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
@@ -213,9 +204,9 @@ class JkBuildEditorTest {
 
         assertThat(result).contains("picocli = { group = \"info.picocli\", version = \"4.7.7\" }");
         assertThat(result).contains("tomlj = \"1.1.1\"");
-        // Both entries appear under [dependencies]; no second header.
-        int firstHeader = result.indexOf("[dependencies]");
-        int lastHeader = result.lastIndexOf("[dependencies]");
+        // Both entries appear under [java.dependencies]; no second header.
+        int firstHeader = result.indexOf("[java.dependencies]");
+        int lastHeader = result.lastIndexOf("[java.dependencies]");
         assertThat(firstHeader).isEqualTo(lastHeader);
     }
 
@@ -223,17 +214,17 @@ class JkBuildEditorTest {
     void add_test_scope_alongside_main_creates_separate_sub_table() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
         String result = JkBuildEditor.addDependency(
                 start, Scope.TEST, "junit-jupiter", "org.junit.jupiter", "junit-jupiter", "6.1.0");
 
-        assertThat(result).contains("[dependencies]");
-        assertThat(result).contains("[test-dependencies]");
+        assertThat(result).contains("[java.dependencies]");
+        assertThat(result).contains("[java.test-dependencies]");
         // The new sub-table comes after main, and the entry is under it.
-        int testHeader = result.indexOf("[test-dependencies]");
+        int testHeader = result.indexOf("[java.test-dependencies]");
         int junitLine = result.indexOf("junit-jupiter =");
         assertThat(junitLine).isGreaterThan(testHeader);
 
@@ -246,14 +237,14 @@ class JkBuildEditorTest {
     void add_treats_bare_dependencies_as_main_shorthand() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
         String result = JkBuildEditor.addDependency(start, Scope.MAIN, "tomlj", "org.tomlj", "tomlj", "1.1.1");
 
-        // Should extend the flat table, not create a second [dependencies] header.
-        assertThat(result.indexOf("[dependencies]")).isEqualTo(result.lastIndexOf("[dependencies]"));
+        // Should extend the flat table, not create a second [java.dependencies] header.
+        assertThat(result.indexOf("[java.dependencies]")).isEqualTo(result.lastIndexOf("[java.dependencies]"));
         assertThat(result).contains("tomlj = \"1.1.1\"");
 
         JkBuild parsed = JkBuildParser.parse(result);
@@ -264,14 +255,14 @@ class JkBuildEditorTest {
     void add_test_dep_when_bare_dependencies_is_flat_shorthand() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
         String result = JkBuildEditor.addDependency(
                 start, Scope.TEST, "junit-jupiter", "org.junit.jupiter", "junit-jupiter", "6.1.0");
 
-        assertThat(result).contains("[test-dependencies]");
+        assertThat(result).contains("[java.test-dependencies]");
         JkBuild parsed = JkBuildParser.parse(result);
         assertThat(parsed.dependencies().of(Scope.MAIN)).hasSize(1);
         assertThat(parsed.dependencies().of(Scope.TEST)).hasSize(1);
@@ -281,7 +272,7 @@ class JkBuildEditorTest {
     void add_rejects_duplicate_name_in_same_scope() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
@@ -295,7 +286,7 @@ class JkBuildEditorTest {
     void add_allows_same_name_in_different_scope() {
         String start = BASE + """
 
-                [provided-dependencies]
+                [java.provided-dependencies]
                 lombok = { group = "org.projectlombok", version = "1.18.34" }
                 """;
 
@@ -304,15 +295,15 @@ class JkBuildEditorTest {
         String result =
                 JkBuildEditor.addDependency(start, Scope.PROCESSOR, "lombok", "org.projectlombok", "lombok", "1.18.34");
 
-        assertThat(result).contains("[provided-dependencies]");
-        assertThat(result).contains("[processor-dependencies]");
+        assertThat(result).contains("[java.provided-dependencies]");
+        assertThat(result).contains("[java.processor-dependencies]");
     }
 
     @Test
     void remove_drops_the_named_entry() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 tomlj   = { group = "org.tomlj",    version = "1.1.1" }
                 """;
@@ -331,14 +322,14 @@ class JkBuildEditorTest {
     void remove_last_entry_leaves_sub_table_in_place() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
         String result = JkBuildEditor.removeDependency(start, Scope.MAIN, "picocli");
 
         // We don't try to remove the now-empty sub-table; minimal blast radius.
-        assertThat(result).contains("[dependencies]");
+        assertThat(result).contains("[java.dependencies]");
         assertThat(result).doesNotContain("picocli");
 
         // An empty sub-table is still valid TOML.
@@ -350,7 +341,7 @@ class JkBuildEditorTest {
     void remove_drops_workspace_shorthand_entry() {
         String start = BASE + """
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter.workspace = true
                 assertj-core.workspace  = true
                 """;
@@ -372,7 +363,7 @@ class JkBuildEditorTest {
     void remove_when_name_missing_throws_clear_error() {
         String start = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """;
 
@@ -384,19 +375,21 @@ class JkBuildEditorTest {
     @Test
     void add_preserves_user_comments_and_blank_lines() {
         String start = """
-                group    = "com.example"
                 name     = "widget"
                 version  = "0.1.0"
+
+                [java]
+                group    = "com.example"
                 jdk      = { version = "25" }
-                java     = 25
+                version  = 25
 
                 # User comment above deps.
-                [dependencies]
+                [java.dependencies]
                 # Inline comment about picocli.
                 picocli = { group = "info.picocli", version = "4.7.7" }
 
                 # Trailing comment block.
-                [profiles.dev]
+                [profiles.dev.java]
                 javac = ["-g"]
                 """;
 
@@ -405,7 +398,7 @@ class JkBuildEditorTest {
         assertThat(result).contains("# User comment above deps.");
         assertThat(result).contains("# Inline comment about picocli.");
         assertThat(result).contains("# Trailing comment block.");
-        assertThat(result).contains("[profiles.dev]");
+        assertThat(result).contains("[profiles.dev.java]");
         assertThat(result).contains("tomlj = \"1.1.1\"");
     }
 
@@ -421,60 +414,8 @@ class JkBuildEditorTest {
     }
 
     @Test
-    void set_artifacts_requires_application_main() {
-        assertThatThrownBy(() -> JkBuildEditor.setArtifacts(BASE, true, false))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("[application].main");
-    }
-
-    @Test
-    void set_artifacts_writes_assembly_on_an_existing_application() {
-        String start = BASE + "[application]\nmain = \"demo.App\"\n";
-        String fat = JkBuildEditor.setArtifacts(start, true, false);
-        assertThat(fat).contains("[application]").contains("assembly = true").doesNotContain("minified");
-        assertThat(JkBuildParser.parse(fat).assembly()).isTrue();
-        assertThat(JkBuildParser.parse(fat).minified()).isFalse();
-    }
-
-    @Test
-    void minified_writes_both_keys_because_artifacts_are_additive() {
-        String min = JkBuildEditor.setArtifacts(BASE + "[application]\nmain = \"demo.App\"\n", false, true);
-        assertThat(min).contains("assembly = true").contains("minified = true");
-
-        JkBuild parsed = JkBuildParser.parse(min);
-        assertThat(parsed.minified()).isTrue();
-        assertThat(parsed.assembly())
-                .as("a minified build ships the fat jar too")
-                .isTrue();
-    }
-
-    @Test
-    void set_artifacts_preserves_main_and_other_keys() {
-        String start = BASE + """
-                        [application]
-                        main = "demo.App"
-                        # keep me
-                        """;
-        String result = JkBuildEditor.setArtifacts(start, false, true);
-        assertThat(result).contains("main = \"demo.App\"").contains("# keep me").contains("minified = true");
-        assertThat(JkBuildParser.parse(result).mainClass()).isEqualTo("demo.App");
-    }
-
-    @Test
-    void set_artifacts_replaces_and_removes() {
-        String start = BASE + "[application]\nmain = \"demo.App\"\nassembly = true\n";
-        String min = JkBuildEditor.setArtifacts(start, false, true);
-        assertThat(min).contains("assembly = true").contains("minified = true");
-
-        String off = JkBuildEditor.setArtifacts(min, false, false);
-        assertThat(off).doesNotContain("assembly =").doesNotContain("minified =");
-        assertThat(off).contains("main = \"demo.App\"");
-        assertThat(JkBuildParser.parse(off).assembly()).isFalse();
-    }
-
-    @Test
     void the_old_shrink_spelling_is_rejected_with_the_replacement() {
-        assertThatThrownBy(() -> JkBuildParser.parse(BASE + "[application]\nassembly = \"shrink\"\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(BASE + "[java.application]\nassembly = \"shrink\"\n"))
                 .hasMessageContaining("minified = true");
     }
 
@@ -500,95 +441,18 @@ class JkBuildEditorTest {
     // setRootScalar
     // ───────────────────────────────────────────────────────────────
 
-    @Test
-    void set_root_scalar_replaces_in_place_and_keeps_indent() {
-        String edited = JkBuildEditor.setRootScalar(BASE + "[application]\nmain = \"demo.App\"\n", "java", "21");
-        assertThat(edited).contains("java     = 21").doesNotContain("java     = 25");
-        assertThat(JkBuildParser.parse(edited).project().javaRelease()).isEqualTo(21);
-    }
-
-    /** A bare key after a header would land inside that table, so a new one goes before the first. */
-    @Test
-    void set_root_scalar_inserts_before_the_first_table() {
-        String start = """
-                group   = "com.example"
-                name    = "widget"
-                version = "0.1.0"
-                jdk     = { version = "25" }
-                [application]
-                main = "demo.App"
-                """;
-        String edited = JkBuildEditor.setRootScalar(start, "java", "21");
-        assertThat(edited.indexOf("java = 21")).isLessThan(edited.indexOf("[application]"));
-        assertThat(JkBuildParser.parse(edited).project().javaRelease()).isEqualTo(21);
-        assertThat(JkBuildParser.parse(edited).mainClass()).isEqualTo("demo.App");
-    }
-
-    @Test
-    void set_root_scalar_appends_when_there_is_no_table_at_all() {
-        String edited = JkBuildEditor.setRootScalar(BASE, "java", "21");
-        assertThat(JkBuildParser.parse(edited).project().javaRelease()).isEqualTo(21);
-    }
-
-    /** A string value is TOML-encoded by the caller through the one encoder, and survives. */
-    @Test
-    void set_root_scalar_round_trips_a_quoted_value() {
-        String weird = "wid\"get";
-        String edited = JkBuildEditor.setRootScalar(BASE, "name", MinimalToml.quote(weird));
-        assertThat(JkBuildParser.parse(edited).project().name()).isEqualTo(weird);
-    }
-
-    /**
-     * The value form is not the regex's business. {@code McpManifest} used to match only
-     * {@code java\s*=\s*\d+\s*$}, so a commented or quoted value missed — and the miss fell
-     * through to the "insert a new root key" branch, writing a second {@code java =} line. Two
-     * root keys of the same name is invalid TOML, and nothing validated the result before it hit
-     * the disk.
-     */
-    @Test
-    void set_root_scalar_replaces_an_annotated_value_instead_of_duplicating_the_key() {
-        String start = """
-                name    = "widget"
-                group   = "com.example"
-                version = "0.1.0"
-                jdk     = { version = "25" }
-                java    = 17  # bumped when the CI image moves
-
-                [dependencies]
-                """;
-        String edited = JkBuildEditor.setRootScalar(start, "java", "21");
-        assertThat(edited).containsOnlyOnce("java    =");
-        assertThat(edited).contains("# bumped when the CI image moves");
-        assertThat(JkBuildParser.parse(edited).project().javaRelease()).isEqualTo(21);
-    }
-
-    /** A {@code #} inside a quoted value is part of the value, not the start of a comment. */
-    @Test
-    void set_root_scalar_does_not_mistake_a_hash_inside_a_string_for_a_comment() {
-        String start = BASE.replace("name     = \"widget\"", "name     = \"wid#get\"");
-        String edited = JkBuildEditor.setRootScalar(start, "name", MinimalToml.quote("plain"));
-        assertThat(edited).doesNotContain("#");
-        assertThat(JkBuildParser.parse(edited).project().name()).isEqualTo("plain");
-    }
-
-    @Test
-    void set_root_scalar_refuses_a_key_that_would_need_quoting() {
-        assertThatThrownBy(() -> JkBuildEditor.setRootScalar(BASE, "not a key", "1"))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
     // ---- setDependencyVersion --------------------------------------------------------------
 
     private static final String PINNED = BASE + """
 
-            [dependencies]
+            [java.dependencies]
             picocli = "4.7.6"                                   # cli
             mylib   = "com.acme:mylib:1.2.3"
             guava   = { group = "com.google.guava", version = "33.4.0-jre", optional = true } # big
             web     = "org.springframework.boot:spring-boot-starter-web"
             util    = "../util"
 
-            [test-dependencies]
+            [java.test-dependencies]
             junit-jupiter = { group = "org.junit.jupiter", version = '5.11.0' }
             """;
 
@@ -629,7 +493,7 @@ class JkBuildEditorTest {
     void set_version_keeps_an_aligned_trailing_comment_in_its_column() {
         String start = BASE + """
 
-                [test-dependencies]
+                [java.test-dependencies]
                 flyway-core = "13.7.0"     # migrations
                 postgresql  = "42.7.10"    # driver
                 """;
@@ -641,29 +505,17 @@ class JkBuildEditorTest {
     }
 
     @Test
-    void set_table_string_keeps_an_aligned_trailing_comment_in_its_column() {
-        String start = BASE + """
-
-                [spring-boot]
-                version = "4.1.0"      # boot
-                aot     = false        # off
-                """;
-        String out = JkBuildEditor.setTableString(start, "spring-boot", "version", "4.1.10");
-        assertThat(out).contains("version = \"4.1.10\"     # boot\n");
-    }
-
-    @Test
     void set_version_rewrites_a_variant_values_dependency_table() {
         String start = BASE + """
 
-                [variants.contentType.prod.dependencies]
+                [java.variants.contentType.prod.dependencies]
                 commons-lang3 = "3.18.0"
                 """;
         String out = JkBuildEditor.setDependencyVersion(
-                start, "variants.contentType.prod.dependencies", "commons-lang3", "3.21.0");
+                start, "java.variants.contentType.prod.dependencies", "commons-lang3", "3.21.0");
         assertThat(out).contains("commons-lang3 = \"3.21.0\"");
         assertThatThrownBy(() -> JkBuildEditor.setDependencyVersion(
-                        start, "variants.contentType.demo.dependencies", "commons-lang3", "3.21.0"))
+                        start, "java.variants.contentType.demo.dependencies", "commons-lang3", "3.21.0"))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -696,7 +548,7 @@ class JkBuildEditorTest {
     void set_version_refuses_a_managed_one_liner() {
         String manifest = BASE + """
 
-                [dependencies]
+                [java.dependencies]
                 picocli = "managed"
                 """;
         assertThatThrownBy(() -> JkBuildEditor.setDependencyVersion(manifest, Scope.MAIN, "picocli", "4.7.7"))
@@ -718,31 +570,49 @@ class JkBuildEditorTest {
     }
 
     @Test
-    void set_workspace_dependency_version_rewrites_the_shared_table() {
-        String ws = BASE + """
-
-                [workspace]
-                modules = ["a"]
-
-                [workspace.dependencies]
-                jupiter = "org.junit.jupiter:junit-jupiter:6.0.0"
-                assertj = { group = "org.assertj", name = "assertj-core", version = "3.27.0" }
-                """;
-        String out = JkBuildEditor.setWorkspaceDependencyVersion(ws, "jupiter", "6.1.0");
-        out = JkBuildEditor.setWorkspaceDependencyVersion(out, "assertj", "3.27.7");
-        assertThat(out).contains("jupiter = \"org.junit.jupiter:junit-jupiter:6.1.0\"");
-        assertThat(out).contains("version = \"3.27.7\"");
-        var deps = workspaceOf(JkBuildParser.parse(out)).dependencies();
-        assertThat(Objects.requireNonNull(deps.get("jupiter")).version()).isEqualTo(VersionSelector.parse("6.1.0"));
-        assertThat(Objects.requireNonNull(deps.get("assertj")).version()).isEqualTo(VersionSelector.parse("3.27.7"));
-    }
-
-    @Test
     void a_quoted_dependency_key_has_its_version_set() {
-        String toml =
-                "name = \"m\"\n\n[dependencies]\n\"jakarta.inject-api\" = \"jakarta.inject:jakarta.inject-api:2.0.1\"\n";
+        String toml = "name = \"m\"\n\n[java.dependencies]\n"
+                + "\"jakarta.inject-api\" = \"jakarta.inject:jakarta.inject-api:2.0.1\"\n";
         assertThat(JkBuildEditor.setDependencyVersion(toml, Scope.MAIN, "jakarta.inject-api", "2.0.1.MR"))
                 .contains("\"jakarta.inject-api\" = \"jakarta.inject:jakarta.inject-api:2.0.1.MR\"");
+    }
+
+    /** {@code [java.dependencies] # note} is the scope table, not a reason to append a second one. */
+    @Test
+    void a_scope_header_with_a_trailing_comment_is_the_scope_table() {
+        String start = """
+                name = "widget"
+
+                [java]
+                version = 25
+
+                [java.dependencies] # runtime
+                guava = "33.4.0-jre"
+
+                [java.test-dependencies] # tests
+                jupiter = "org.junit.jupiter:junit-jupiter:6.0.0"
+                """;
+        String added =
+                JkBuildEditor.addDependency(start, Scope.MAIN, "jackson", "com.fasterxml.jackson", "jackson", "1.0");
+        assertThat(added)
+                .contains("[java.dependencies] # runtime\nguava = \"33.4.0-jre\"\n"
+                        + "jackson = \"com.fasterxml.jackson:jackson:1.0\"\n")
+                .containsOnlyOnce("[java.dependencies]");
+        assertThat(JkBuildParser.parse(added).dependencies().of(Scope.MAIN))
+                .extracting(Dependency::name)
+                .containsExactly("guava", "jackson");
+        assertThat(JkBuildEditor.removeDependency(added, Scope.TEST, "jupiter"))
+                .contains("[java.test-dependencies] # tests\n")
+                .doesNotContain("jupiter");
+    }
+
+    /** A key a manifest can hold, from any artifactId: what `jk add` names a dependency by default. */
+    @Test
+    void an_artifact_id_becomes_a_bare_key() {
+        assertThat(JkBuildEditor.handleFor("spark-sql_2.13")).isEqualTo("spark-sql_2-13");
+        assertThat(JkBuildEditor.handleFor("guava")).isEqualTo("guava");
+        assertThat(JkBuildEditor.handleFor("3d-engine")).isEqualTo("lib-3d-engine");
+        assertThat(JkBuildEditor.handleFor("cats.core")).matches("[A-Za-z][A-Za-z0-9_-]*");
     }
 
     /** An array-of-tables header closes the table before it, so an edit never lands inside its row. */
@@ -750,12 +620,14 @@ class JkBuildEditorTest {
     void every_edit_stops_at_an_array_of_tables_header() {
         String start = """
                 name = "widget"
-                java = 25
 
-                [dependencies]
+                [java]
+                version = 25
+
+                [java.dependencies]
                 guava = "33.4.0-jre"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization:2.1.0"
                 id = "guava"
                 """;
@@ -771,7 +643,6 @@ class JkBuildEditorTest {
         assertThatThrownBy(() -> JkBuildEditor.removeDependency(start, Scope.MAIN, "coordinate"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("not found");
-        assertThat(JkBuildEditor.setRootScalar(start, "version", "\"1.0\"")).contains("java = 25\nversion = \"1.0\"\n");
     }
 
     /** A CRLF manifest keeps its line ends: the edit is the only difference. */
@@ -779,9 +650,11 @@ class JkBuildEditorTest {
     void a_crlf_manifest_round_trips_through_every_edit() {
         String start = ("""
                         name = "widget"
-                        java = 25
 
-                        [dependencies]
+                        [java]
+                        version = 25
+
+                        [java.dependencies]
                         guava = "33.4.0-jre"
                         jackson = "com.fasterxml.jackson:jackson:1.0"
                         """).replace("\n", "\r\n");
@@ -804,40 +677,8 @@ class JkBuildEditorTest {
 
         String withTest = JkBuildEditor.addDependency(start, Scope.TEST, "junit", "org.junit", "junit", "6.0.0");
         assertThat(withTest)
-                .isEqualTo(start + "\r\n[test-dependencies]\r\njunit = \"org.junit:junit:6.0.0\"\r\n")
+                .isEqualTo(start + "\r\n[java.test-dependencies]\r\njunit = \"org.junit:junit:6.0.0\"\r\n")
                 .doesNotContain("\n\n");
-
-        String ws = JkBuildEditor.registerWorkspaceModule(start, "core");
-        assertThat(ws).isEqualTo(start + "\r\n[workspace]\r\nmodules = [\"core\"]\r\n");
-        assertThat(JkBuildEditor.addWorkspaceModule(ws, "cli"))
-                .isEqualTo(ws.replace("[\"core\"]", "[\"core\", \"cli\"]"));
-    }
-
-    /** {@code [dependencies] # note} is the scope table, not a reason to append a second one. */
-    @Test
-    void a_scope_header_with_a_trailing_comment_is_the_scope_table() {
-        String start = """
-                name = "widget"
-                java = 25
-
-                [dependencies] # runtime
-                guava = "33.4.0-jre"
-
-                [test-dependencies] # tests
-                jupiter = "org.junit.jupiter:junit-jupiter:6.0.0"
-                """;
-        String added =
-                JkBuildEditor.addDependency(start, Scope.MAIN, "jackson", "com.fasterxml.jackson", "jackson", "1.0");
-        assertThat(added)
-                .contains(
-                        "[dependencies] # runtime\nguava = \"33.4.0-jre\"\njackson = \"com.fasterxml.jackson:jackson:1.0\"\n")
-                .containsOnlyOnce("[dependencies]");
-        assertThat(JkBuildParser.parse(added).dependencies().of(Scope.MAIN))
-                .extracting(Dependency::name)
-                .containsExactly("guava", "jackson");
-        assertThat(JkBuildEditor.removeDependency(added, Scope.TEST, "jupiter"))
-                .contains("[test-dependencies] # tests\n")
-                .doesNotContain("jupiter");
     }
 
     /** A commented header still closes the table before it, so an edit never reaches past it. */
@@ -845,68 +686,21 @@ class JkBuildEditorTest {
     void a_commented_header_bounds_the_table_before_it() {
         String start = """
                 name = "widget"
-                java = 25
 
-                [dependencies]
+                [java]
+                version = 25
+
+                [java.dependencies]
                 guava = "33.4.0-jre"
 
-                [test-dependencies] # tests
+                [java.test-dependencies] # tests
                 jupiter = "org.junit.jupiter:junit-jupiter:6.0.0"
                 """;
         assertThatThrownBy(() -> JkBuildEditor.removeDependency(start, Scope.MAIN, "jupiter"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("\"jupiter\" not found in dependencies");
+                .hasMessageContaining("\"jupiter\" not found in java.dependencies");
         String added = JkBuildEditor.addDependency(start, Scope.MAIN, "zulu", "org.zulu", "zulu", "1.0");
         assertThat(added)
-                .contains("guava = \"33.4.0-jre\"\nzulu = \"org.zulu:zulu:1.0\"\n\n[test-dependencies] # tests\n");
-
-        String rooted = JkBuildEditor.setRootScalar(
-                "name = \"w\"\n\n[application] # app\nmain = \"x\"\n", "version", "\"1.0\"");
-        assertThat(rooted).isEqualTo("name = \"w\"\nversion = \"1.0\"\n\n[application] # app\nmain = \"x\"\n");
-    }
-
-    /** Every table-specific edit finds its header when a comment trails the {@code ]}. */
-    @Test
-    void workspace_and_table_headers_accept_a_trailing_comment() {
-        String start = BASE + """
-
-                [workspace] # the modules
-                modules = ["a"]
-
-                [workspace.dependencies] # shared pins
-                jupiter = "org.junit.jupiter:junit-jupiter:6.0.0"
-
-                [application] # the launcher
-                main = "demo.App"
-                assembly = false
-                """;
-        String out = JkBuildEditor.addWorkspaceModule(start, "b");
-        assertThat(out)
-                .contains("[workspace] # the modules\nmodules = [\"a\", \"b\"]\n")
-                .containsOnlyOnce("[workspace]");
-        assertThat(JkBuildEditor.removeWorkspaceModule(out, "b")).isEqualTo(start);
-
-        out = JkBuildEditor.setWorkspaceDependencyVersion(out, "jupiter", "6.1.0");
-        assertThat(out)
-                .contains(
-                        "[workspace.dependencies] # shared pins\njupiter = \"org.junit.jupiter:junit-jupiter:6.1.0\"\n");
-
-        out = JkBuildEditor.setArtifacts(out, true, false);
-        out = JkBuildEditor.setTableString(out, "application", "main", "demo.Main");
-        out = JkBuildEditor.setTableScalar(out, "application", "assembly", "true");
-        assertThat(out).contains("[application] # the launcher\nmain = \"demo.Main\"\nassembly = true\n");
-
-        JkBuild parsed = JkBuildParser.parse(out);
-        assertThat(workspaceOf(parsed).modules()).containsExactly("a", "b");
-        assertThat(parsed.assembly()).isTrue();
-    }
-
-    /** A key a manifest can hold, from any artifactId: what `jk add` names a dependency by default. */
-    @Test
-    void an_artifact_id_becomes_a_bare_key() {
-        assertThat(JkBuildEditor.handleFor("spark-sql_2.13")).isEqualTo("spark-sql_2-13");
-        assertThat(JkBuildEditor.handleFor("guava")).isEqualTo("guava");
-        assertThat(JkBuildEditor.handleFor("3d-engine")).isEqualTo("lib-3d-engine");
-        assertThat(JkBuildEditor.handleFor("cats.core")).matches("[A-Za-z][A-Za-z0-9_-]*");
+                .contains("guava = \"33.4.0-jre\"\nzulu = \"org.zulu:zulu:1.0\"\n\n[java.test-dependencies] # tests\n");
     }
 }

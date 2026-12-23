@@ -143,7 +143,8 @@ final class AotCacheTrainer {
                 "-XX:+PrintFlagsFinal",
                 "-version");
         Processes.Captured run = Processes.capture(probe, PROBE_TIMEOUT);
-        if (run.timedOut()) throw new IOException("[image] aot-cache: " + String.join(" ", probe) + " did not finish");
+        if (run.timedOut())
+            throw new IOException("[java.image] aot-cache: " + String.join(" ", probe) + " did not finish");
         String refusal = platformRefusal(runtime, platform, run.exit(), run.output());
         if (refusal != null) return new PlatformCheck(refusal, List.of());
         return new PlatformCheck(null, emulatedOn(platform) == null ? List.of() : noCodeFlags(run.output()));
@@ -190,8 +191,8 @@ final class AotCacheTrainer {
         if (output.toLowerCase(Locale.ROOT).contains("exec format error")) {
             return runtime + " on this host cannot run " + platform + " programs (exec format error)";
         }
-        throw new IOException("[image] aot-cache: could not start the base image's java for " + platform + " (exit "
-                + exit + "):\n" + AotTraining.tail(output));
+        throw new IOException("[java.image] aot-cache: could not start the base image's java for " + platform
+                + " (exit " + exit + "):\n" + AotTraining.tail(output));
     }
 
     /** The host's architecture when it is not {@code platform}'s: the training runs are emulated. */
@@ -403,7 +404,7 @@ final class AotCacheTrainer {
 
     /**
      * What every training run sees in its environment: the image's {@code env}, then
-     * {@code [image.training-env]} over it — the settings that let the app start and settle without
+     * {@code [java.image.training-env]} over it — the settings that let the app start and settle without
      * its production dependencies (a database, a broker). The cache depends on the JVM's flags, which
      * stay the entrypoint's, never on these.
      */

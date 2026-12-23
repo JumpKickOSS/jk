@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.BuildBlock;
@@ -50,7 +50,7 @@ import org.jspecify.annotations.Nullable;
  * {@code [publish]} and {@code [java.publish]}, {@code [format]} and {@code [java.format]}, a
  * profile's {@code [profiles.<name>.java]}); the workspace lists its {@code members} and keeps its
  * catalog in {@code [workspace.java.dependencies]}. A front end (a module the node pack builds:
- * {@link #renderFrontEnd}) says {@code pack = "node"} and keeps its node settings in {@code [node]}.
+ * {@link #renderFrontEnd}) says {@code pack = "node"} and keeps its node settings in {@code [java.node]}.
  * Dep keys within a scope are alphabetized; a table whose every value is its default is not
  * written.
  */
@@ -59,7 +59,7 @@ public final class JkBuildRenderer {
     private JkBuildRenderer() {}
 
     /** The pack's table: every JVM setting of a manifest sits under it. */
-    static final String PACK = ManifestTranslation.PACK;
+    static final String PACK = JavaTable.NAME;
 
     /** The node pack's id and table, for a module it builds. */
     static final String NODE_PACK = "node";
@@ -86,7 +86,7 @@ public final class JkBuildRenderer {
     /**
      * As {@link #render(JkBuild, LibraryCatalog)} for a front end: a module whose node build is all
      * it has (a {@code package.json} and no JVM sources), which the node pack builds. It says {@code
-     * pack = "node"}, and its node toolchain and settings are the node pack's {@code [node]} table,
+     * pack = "node"}, and its node toolchain and settings are the node pack's {@code [java.node]} table,
      * not the JVM pack's {@code [java] node} / {@code [java.node]}.
      */
     public static String renderFrontEnd(JkBuild jkBuild, LibraryCatalog catalog) {
@@ -129,7 +129,7 @@ public final class JkBuildRenderer {
     }
 
     /**
-     * {@code [build] extra-src}, {@code generated-src}, {@code include-src}, {@code exclude-src} and {@code module-services}; {@code [test]} extra source roots and source includes and excludes, the baseline
+     * {@code [java.build] extra-src}, {@code generated-src}, {@code include-src}, {@code exclude-src} and {@code module-services}; {@code [test]} extra source roots and source includes and excludes, the baseline
      * tag filters, the excluded classes and dependencies, the test JVM's flags and system properties,
      * and a {@code [test.suites.<name>]} table per declared suite.
      */
@@ -150,7 +150,7 @@ public final class JkBuildRenderer {
         SplitTables.suites(sb, build);
     }
 
-    /** {@code [build-info]} — the table itself is the declaration; only keys off their defaults are written. */
+    /** {@code [java.build-info]} — the table itself is the declaration; only keys off their defaults are written. */
     private static void renderBuildInfo(StringBuilder sb, BuildBlock.@Nullable BuildInfo info) {
         if (info == null) return;
         sb.append(header(TaskNames.BUILD_INFO));
@@ -160,8 +160,8 @@ public final class JkBuildRenderer {
         if (info.buildTime()) sb.append("time = \"build\"\n");
     }
 
-    /** {@code [war]}, its keys only when off their defaults. */
-    /** {@code [resources]}, each list only when non-empty and the delimiters only off their default, then {@code [resources.properties]}. */
+    /** {@code [java.war]}, its keys only when off their defaults. */
+    /** {@code [java.resources]}, each list only when non-empty and the delimiters only off their default, then {@code [java.resources.properties]}. */
     private static void renderResources(StringBuilder sb, BuildBlock.Resources resources) {
         if (resources.isEmpty()) return;
         sb.append(header("resources"));
@@ -195,7 +195,7 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [jlink]}, its keys only when off their defaults. */
+    /** {@code [java.jlink]}, its keys only when off their defaults. */
     private static void renderJlink(StringBuilder sb, @Nullable Jlink jlink) {
         if (jlink == null) return;
         sb.append(header("jlink"));
@@ -223,7 +223,7 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [dokka]} — only when a key is off its default. */
+    /** {@code [java.dokka]} — only when a key is off its default. */
     private static void renderDokka(StringBuilder sb, BuildBlock.Dokka dokka) {
         if (dokka.isDefault()) return;
         sb.append(header("dokka"));
@@ -235,7 +235,7 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [multi-release]} — one key per release; a single source root is written as a string, an entry with includes as a table. */
+    /** {@code [java.multi-release]} — one key per release; a single source root is written as a string, an entry with includes as a table. */
     private static void renderMultiRelease(StringBuilder sb, List<ReleaseSources> releases) {
         if (releases.isEmpty()) return;
         sb.append(header("multi-release"));
@@ -258,7 +258,7 @@ public final class JkBuildRenderer {
         return sb.append(" }").toString();
     }
 
-    /** {@code [resolve]} — only the policies (and the lock's platforms) that differ from their defaults. */
+    /** {@code [java.resolve]} — only the policies (and the lock's platforms) that differ from their defaults. */
     private static void renderResolve(StringBuilder sb, BuildBlock build) {
         boolean platform = build.platformPolicy() != PlatformPolicy.ENFORCED;
         boolean unmapped = build.unmappedPolicy() != UnmappedPolicy.MEDIATE;
@@ -282,7 +282,7 @@ public final class JkBuildRenderer {
     }
 
     /**
-     * {@code [javac]} — verbatim args, then {@code [javac.test]} when compile-test has a table of
+     * {@code [java.javac]} — verbatim args, then {@code [java.javac.test]} when compile-test has a table of
      * its own (an empty one is spelled {@code plugins = {}}), then each plugin's options table.
      */
     private static void renderJavac(StringBuilder sb, JavacConfig javac) {
@@ -306,7 +306,7 @@ public final class JkBuildRenderer {
         renderJavacPlugins(sb, "[" + PACK + ".javac.plugins.", javac.plugins());
     }
 
-    /** {@code [nullness]}, each key only when it is not the default. */
+    /** {@code [java.nullness]}, each key only when it is not the default. */
     private static void renderNullness(StringBuilder sb, @Nullable NullnessConfig nullness) {
         if (nullness == null) return;
         sb.append(header("nullness"));
@@ -330,7 +330,7 @@ public final class JkBuildRenderer {
         });
     }
 
-    /** {@code [features] default} when there is a default list, then one {@code [features.<name>]} per feature. */
+    /** {@code [java.features] default} when there is a default list, then one {@code [java.features.<name>]} per feature. */
     private static void renderFeatures(StringBuilder sb, JkBuild jkBuild) {
         var features = jkBuild.features();
         if (!features.defaults().isEmpty()) {
@@ -357,7 +357,7 @@ public final class JkBuildRenderer {
         return sb.append(']').toString();
     }
 
-    /** {@code [manifest]} table — custom jar-manifest attributes, in insertion order. */
+    /** {@code [java.manifest]} table — custom jar-manifest attributes, in insertion order. */
     private static void renderManifest(StringBuilder sb, Map<String, String> manifest) {
         if (manifest == null || manifest.isEmpty()) return;
         sb.append(header("manifest"));
@@ -427,7 +427,7 @@ public final class JkBuildRenderer {
     }
 
     /**
-     * Every plugin-owned table ({@code [spring-boot]}, …), rendered from its manifest schema:
+     * Every plugin-owned table ({@code [java.spring-boot]}, …), rendered from its manifest schema:
      * keys in schema order, values formatted by type, values equal to their schema default
      * omitted (and absent tri-state keys stay absent) — so the round trip through {@code jk
      * import} stays as minimal as the hand-written Boot renderer was. The table's
@@ -512,7 +512,7 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [application]} table — its presence alone marks the project as an application. */
+    /** {@code [java.application]} table — its presence alone marks the project as an application. */
     private static void renderApplication(StringBuilder sb, JkBuild.@Nullable Application app) {
         if (app == null) return;
         sb.append(header("application"));
@@ -539,7 +539,7 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [native]} table — {@code enabled} defaults true when the table is present. */
+    /** {@code [java.native]} table — {@code enabled} defaults true when the table is present. */
     private static void renderNative(StringBuilder sb, JkBuild.@Nullable NativeConfig nc) {
         if (nc == null) return;
         sb.append(header("native"));
@@ -561,7 +561,7 @@ public final class JkBuildRenderer {
             }
             sb.append("]\n");
         }
-        // graal defaults to "graalvm" at parse time when [native] is declared and the key is
+        // graal defaults to "graalvm" at parse time when [java.native] is declared and the key is
         // omitted — elide exactly that default so a round-trip stays minimal. "native" is a
         // DISTINCT legal spec (parseGraalSpec: "graalvm-25", "25", or "native"); eliding it
         // silently re-parsed as "graalvm" and flipped the toolchain choice.
@@ -577,7 +577,7 @@ public final class JkBuildRenderer {
         }
     }
 
-    /** {@code [image]} — only the keys that are set, in the table's documented order; no table when none is. */
+    /** {@code [java.image]} — only the keys that are set, in the table's documented order; no table when none is. */
     private static void renderImage(StringBuilder sb, ImageTable image) {
         if (image.isEmpty()) return;
         sb.append(header("image"));
@@ -705,7 +705,7 @@ public final class JkBuildRenderer {
     }
 
     /**
-     * The rows of one scope table. {@code [platform-dependencies]} is ordered — the first BOM
+     * The rows of one scope table. {@code [java.platform-dependencies]} is ordered — the first BOM
      * that manages a module wins — so it keeps declaration order and the first row of a key, as a
      * BOM declared twice (once per Gradle configuration) is one BOM; every other table sorts by the
      * manifest key.

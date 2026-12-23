@@ -69,7 +69,10 @@ class NodeBuildStepsTest {
         assumeTrue(!found.isEmpty(), "a Node.js on this host");
         DiscoveredNode host = found.get(0);
         web = Files.createDirectories(tmp.resolve("web"));
-        write("jk.toml", "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\nnode = " + major(host.version()) + "\n");
+        write(
+                "jk.toml",
+                "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + "node = " + major(host.version())
+                        + "\n");
         write("package.json", """
                 {"name":"web","version":"1.0.0",
                  "scripts":{"build":"node build.js","test":"node --test"}}
@@ -289,7 +292,8 @@ class NodeBuildStepsTest {
     void a_missing_lockfile_or_script_says_how_to_fix_it() throws Exception {
         write(
                 "jk.toml",
-                Files.readString(web.resolve("jk.toml")).replace("node = ", "[node]\nbuild = \"bundle\"\nversion = "));
+                Files.readString(web.resolve("jk.toml"))
+                        .replace("node = ", "[java.node]\nbuild = \"bundle\"\nversion = "));
         Path lockfile = web.resolve("package-lock.json");
         String lock = Files.readString(lockfile);
         Files.delete(lockfile);

@@ -33,7 +33,7 @@ class DeclarationFormsClasspathTest {
     @Test
     void a_local_jar_declared_by_sha256_is_on_the_classpath() throws Exception {
         Path app = project("app", """
-                [dependencies]
+                [java.dependencies]
                 greeter = { sha256 = "%s", group = "lib", version = "1.0.0" }
                 """.formatted(SHA));
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -50,7 +50,7 @@ class DeclarationFormsClasspathTest {
     @Test
     void a_git_dependency_is_the_row_stamped_with_its_repository_and_ref() throws Exception {
         Path app = project("app", """
-                [dependencies]
+                [java.dependencies]
                 codec = { git = "https://github.com/acme/codec", tag = "v0.9.1" }
                 """);
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -70,15 +70,15 @@ class DeclarationFormsClasspathTest {
     @Test
     void a_path_dependency_is_the_coordinate_its_target_publishes_with_the_features_it_selects() throws Exception {
         project("widget", """
-                [dependencies]
+                [java.dependencies]
                 mysql = { group = "com.mysql", name = "mysql-connector-j", version = "8.0.0", optional = true }
 
-                [features]
+                [java.features]
                 default = []
                 mysql = { deps = ["mysql"] }
                 """);
         Path app = project("app", """
-                [dependencies]
+                [java.dependencies]
                 widget = { path = "../widget", features = ["mysql"] }
                 """);
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -96,7 +96,7 @@ class DeclarationFormsClasspathTest {
         Files.createDirectories(tmp.resolve("foreign"));
         Files.writeString(tmp.resolve("foreign/pom.xml"), "<project/>");
         Path app = project("app", """
-                [dependencies]
+                [java.dependencies]
                 foreign = { path = "../foreign" }
                 """);
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -118,16 +118,18 @@ class DeclarationFormsClasspathTest {
     void a_members_path_dependency_resolves_from_the_members_directory() throws Exception {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         project("outside", "");
         Path app = member(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 outside = { path = "../../outside" }
                 """);
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -141,19 +143,21 @@ class DeclarationFormsClasspathTest {
     void a_siblings_local_jar_rides_to_its_consumer() throws Exception {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         Path lib = member(root, "lib", """
-                [dependencies]
+                [java.dependencies]
                 greeter = { sha256 = "%s", group = "lib", version = "1.0.0" }
                 """.formatted(SHA));
         Path app = member(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true }
                 """);
         String declared = only(JkBuildParser.parse(lib.resolve("jk.toml"))).module();
@@ -177,10 +181,12 @@ class DeclarationFormsClasspathTest {
     private Path project(String name, String tables) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "%s"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 %s""".formatted(name, tables));
         return dir;
@@ -189,9 +195,11 @@ class DeclarationFormsClasspathTest {
     private static Path member(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
         return dir;

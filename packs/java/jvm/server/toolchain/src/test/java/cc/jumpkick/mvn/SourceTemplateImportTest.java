@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +16,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Maven's source templates become {@code [resources] source-templates} (gson's and jackson-core's shapes). */
+/** Maven's source templates become {@code [java.resources] source-templates} (gson's and jackson-core's shapes). */
 class SourceTemplateImportTest {
 
     @Test
@@ -148,7 +148,7 @@ class SourceTemplateImportTest {
     private static void assertRoundTrips(JkBuild build) {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("source-templates = [");
-        assertThat(ManifestTranslation.parse(rendered).build().resources())
+        assertThat(JkBuildParser.parse(rendered).build().resources())
                 .isEqualTo(build.build().resources());
     }
 

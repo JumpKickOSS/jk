@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@code [jlink]}: a custom runtime image of an application, {@code target/<name>-jri/}, holding a
+ * {@code [java.jlink]}: a custom runtime image of an application, {@code target/<name>-jri/}, holding a
  * runtime linked from the project JDK with the modules {@code jdeps} finds plus {@code modules},
  * the application jar and its runtime jars under {@code app/}, a {@code bin/start} launcher, and
  * (by default) a JVM startup cache trained by starting the image.
@@ -36,7 +36,7 @@ public record Jlink(
     /** Default {@code start-timeout}, in seconds. */
     public static final int DEFAULT_START_TIMEOUT = 60;
 
-    /** The startup cache a {@code [jlink]} image carries. */
+    /** The startup cache a {@code [java.jlink]} image carries. */
     public enum AotCache {
         /** A JEP 483/514 AOT cache on a JDK 25 or newer, a CDS archive on an older one. */
         AUTO,
@@ -55,7 +55,7 @@ public record Jlink(
         trainingEnv = trainingEnv == null ? Map.of() : Map.copyOf(trainingEnv);
     }
 
-    /** The table with nothing but defaults: {@code [jlink]} alone. */
+    /** The table with nothing but defaults: {@code [java.jlink]} alone. */
     public static Jlink defaults() {
         return new Jlink(List.of(), true, AotCache.AUTO, List.of(), List.of(), DEFAULT_START_TIMEOUT, true, Map.of());
     }

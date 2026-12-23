@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What a node build is, from its {@code package.json}, lockfile and framework config files, with
- * every key the {@code [node]} table writes taking precedence. A pure function of the directory
+ * every key the {@code [java.node]} table writes taking precedence. A pure function of the directory
  * and the table.
  *
  * @param packageManager {@code npm}, {@code pnpm}, {@code yarn} or {@code bun}

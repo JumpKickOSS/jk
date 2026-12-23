@@ -51,7 +51,7 @@ public final class NodeCaches {
      * themselves: a variable of that name in {@code inherited} (any case), or the manager's own
      * config file in {@code dir}, one of its parents or {@code userHome} ({@code .npmrc} {@code
      * cache} / {@code store-dir}, {@code pnpm-workspace.yaml} {@code storeDir}, {@code .yarnrc.yml}
-     * {@code globalFolder}, {@code bunfig.toml} / {@code ~/.bunfig.toml} {@code [install.cache]
+     * {@code globalFolder}, {@code bunfig.toml} / {@code ~/.bunfig.toml} {@code [java.install.cache]
      * dir}).
      */
     public static Map<String, String> passthroughEnv(

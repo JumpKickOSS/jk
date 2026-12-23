@@ -77,7 +77,7 @@ public final class PackagedClasses {
 
     /**
      * Every tree packaging merges over the main classes: {@link #existingContributedDirs}, then the
-     * {@code [multi-release]} root. The build and the forecast list the same set.
+     * {@code [java.multi-release]} root. The build and the forecast list the same set.
      */
     static List<Path> packagedDirs(@Nullable PluginDeclarations decls, BuildLayout layout, @Nullable JkBuild project) {
         List<Path> out = new ArrayList<>(existingContributedDirs(decls, layout));

@@ -66,12 +66,14 @@ class DeclaredTailsVariantTest {
         Files.createDirectories(dir.resolve("src/main/java/ex"));
         Files.writeString(dir.resolve("src/main/java/ex/Lib.java"), "package ex; public class Lib {}\n");
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "ex"
                 name = "lib"
                 version = "1.0"
-                java = 25
 
-                [tails-variant]
+                [java]
+                group = "ex"
+                version = 25
+
+                [java.tails-variant]
                 """);
         Path cache = Files.createDirectories(tmp.resolve("cache"));
         Files.writeString(dir.resolve("jk-lock.toml"), "schema = 1\n");

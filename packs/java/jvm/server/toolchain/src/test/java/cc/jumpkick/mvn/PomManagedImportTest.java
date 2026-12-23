@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A POM's inline {@code <dependencyManagement>} governs transitive versions after import as it
  * does under Maven: the pins no declared dependency uses are written to {@code
- * [managed-dependencies]}, a reactor parent's once on the workspace root, an entry's {@code
+ * [java.managed-dependencies]}, a reactor parent's once on the workspace root, an entry's {@code
  * <exclusions>} ride the row as {@code exclude} whether or not a declared dependency uses its
  * version, and the shadow manifest rendered from the same model reads back with the table.
  */
@@ -87,7 +87,7 @@ class PomManagedImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.managed-dependencies]\ncommons-io = ");
-        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MANAGED))
+        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MANAGED))
                 .as("the shadow manifest is this rendering, so it reads back")
                 .extracting(Dependency::module)
                 .containsExactly("commons-io:commons-io");
@@ -153,7 +153,7 @@ class PomManagedImportTest {
                 .contains(
                         "[java.managed-dependencies]\nhadoop-common = { group = \"org.apache.hadoop\", version = \"3.4.1\","
                                 + " exclude = [\"*:*\"] }");
-        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MANAGED))
+        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MANAGED))
                 .extracting(Dependency::module, Dependency::exclusions)
                 .containsExactly(
                         tuple("org.apache.hadoop:hadoop-common", List.of("*:*")),
@@ -237,8 +237,8 @@ class PomManagedImportTest {
     /**
      * A module's own {@code <version>} is that member's pin, and the version a reactor parent's
      * {@code <dependencyManagement>} supplies is the workspace's: the module that inherits it reads
-     * it as {@code commons-io.workspace = true} from the root's {@code [workspace.dependencies]},
-     * and the root's {@code [managed-dependencies]} carries it for the members that reach the module
+     * it as {@code commons-io.workspace = true} from the root's {@code [workspace.java.dependencies]},
+     * and the root's {@code [java.managed-dependencies]} carries it for the members that reach the module
      * without declaring it, as Maven's inherited management governs their transitives.
      */
     @Test
@@ -289,7 +289,7 @@ class PomManagedImportTest {
         });
         String rendered = JkBuildRenderer.render(result.root());
         assertThat(rendered).contains("[workspace.java.dependencies]\ncommons-io = \"commons-io:commons-io:2.16.1\"\n");
-        assertThat(ManifestTranslation.parse(rendered).workspace())
+        assertThat(JkBuildParser.parse(rendered).workspace())
                 .extracting(w -> requireNonNull(w).dependencies().keySet())
                 .asInstanceOf(InstanceOfAssertFactories.collection(String.class))
                 .containsExactly("commons-io");

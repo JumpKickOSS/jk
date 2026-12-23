@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class GreenReplayEnvWarningTest {
 
-    private static final String MANIFEST = "group = \"ex\"\nname = \"m\"\nversion = \"1.0.0\"\n";
+    private static final String MANIFEST = "name = \"m\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"ex\"\n";
 
     /** A strict module: its test JVMs keep to the allow-list, so a run names what the shell set and they lacked. */
     private static final String STRICT = MANIFEST + "\n[env]\ninherit = false\n";

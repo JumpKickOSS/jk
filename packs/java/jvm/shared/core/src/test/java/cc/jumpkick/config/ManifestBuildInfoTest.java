@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [build-info]} — the git build-info resources a jar carries. An empty table is the battery
+ * {@code [java.build-info]} — the git build-info resources a jar carries. An empty table is the battery
  * at its defaults; {@code file} moves the git properties file; {@code time} picks the commit time
  * or the wall clock.
  */
@@ -24,7 +24,7 @@ class ManifestBuildInfoTest {
 
     private JkBuild parse(String toml) throws Exception {
         Path f = tmp.resolve("jk.toml");
-        Files.writeString(f, "name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\n" + toml);
+        Files.writeString(f, "name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + toml);
         return JkBuildParser.parse(f);
     }
 
@@ -36,7 +36,7 @@ class ManifestBuildInfoTest {
     @Test
     void an_empty_table_is_the_battery_at_its_defaults() throws Exception {
         BuildBlock.BuildInfo info =
-                Objects.requireNonNull(parse("[build-info]\n").build().buildInfo());
+                Objects.requireNonNull(parse("[java.build-info]\n").build().buildInfo());
         assertThat(info).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
         assertThat(info.file()).isEqualTo("git.properties");
         assertThat(info.buildTime()).isFalse();
@@ -45,7 +45,7 @@ class ManifestBuildInfoTest {
     @Test
     void file_and_time_are_read() throws Exception {
         BuildBlock.BuildInfo info =
-                Objects.requireNonNull(parse("[build-info]\nfile = \"apollo-git.properties\"\ntime = \"build\"\n")
+                Objects.requireNonNull(parse("[java.build-info]\nfile = \"apollo-git.properties\"\ntime = \"build\"\n")
                         .build()
                         .buildInfo());
         assertThat(info.file()).isEqualTo("apollo-git.properties");
@@ -54,22 +54,22 @@ class ManifestBuildInfoTest {
 
     @Test
     void an_unknown_key_is_a_parse_error() {
-        assertThatThrownBy(() -> parse("[build-info]\nfilename = \"x\"\n"))
+        assertThatThrownBy(() -> parse("[java.build-info]\nfilename = \"x\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build-info] unknown key `filename`")
+                .hasMessageContaining("[java.build-info] unknown key `filename`")
                 .hasMessageContaining("file, time");
     }
 
     @Test
     void time_accepts_only_commit_or_build() {
-        assertThatThrownBy(() -> parse("[build-info]\ntime = \"now\"\n"))
+        assertThatThrownBy(() -> parse("[java.build-info]\ntime = \"now\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("time must be \"commit\"");
     }
 
     @Test
     void the_file_stays_inside_the_jar() {
-        assertThatThrownBy(() -> parse("[build-info]\nfile = \"../git.properties\"\n"))
+        assertThatThrownBy(() -> parse("[java.build-info]\nfile = \"../git.properties\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("relative path in the jar");
         assertThatThrownBy(() -> parse("build-info = true\n"))

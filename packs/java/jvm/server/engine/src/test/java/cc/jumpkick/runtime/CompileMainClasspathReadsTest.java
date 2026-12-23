@@ -45,10 +45,12 @@ class CompileMainClasspathReadsTest {
     void a_compile_main_that_misses_its_stamp_reads_its_classpath_once(@TempDir Path tmp) throws Exception {
         Path project = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(project.resolve("jk.toml"), """
-                group   = "t"
                 name    = "app"
                 version = "0.0.1"
-                java    = 25
+
+                [java]
+                group   = "t"
+                version = 25
                 """);
         Files.createDirectories(project.resolve("src/main/java/demo"));
         Files.writeString(project.resolve("src/main/java/demo/App.java"), "package demo; public class App {}\n");

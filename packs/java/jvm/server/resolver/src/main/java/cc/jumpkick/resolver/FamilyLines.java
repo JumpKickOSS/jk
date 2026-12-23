@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * One library family on two lines inside a workspace member's classpath, said at lock time.
  *
- * <p>A member with no {@code [platform-dependencies]} table reads the workspace's plain rows, and
+ * <p>A member with no {@code [java.platform-dependencies]} table reads the workspace's plain rows, and
  * nothing aligns them for it: two artifacts of one family — {@code maven-resolver-api} and
  * {@code maven-resolver-transport-http}, Jackson's databind and a dataformat — can land on
  * different lines because different members' declarations pulled them, and the member that reads

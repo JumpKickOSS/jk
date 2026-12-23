@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ReleaseSources;
 import java.nio.file.Files;
@@ -95,7 +95,7 @@ class PomMultiReleaseImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[java.multi-release]\n11 = \"src/main/java11\"\n");
-        assertThat(ManifestTranslation.parse(rendered).build().multiRelease())
+        assertThat(JkBuildParser.parse(rendered).build().multiRelease())
                 .isEqualTo(build.build().multiRelease());
     }
 
@@ -180,7 +180,7 @@ class PomMultiReleaseImportTest {
                 .doesNotContain("-sourcepath", "--add-reads=com.google.common=ALL-UNNAMED");
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n9 = { src = \"src\", include = [\"module-info.java\"] }\n");
-        assertThat(ManifestTranslation.parse(rendered).build().multiRelease())
+        assertThat(JkBuildParser.parse(rendered).build().multiRelease())
                 .isEqualTo(build.build().multiRelease());
     }
 }

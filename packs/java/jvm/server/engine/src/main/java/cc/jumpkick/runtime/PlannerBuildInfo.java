@@ -36,7 +36,7 @@ import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code build-info} step: {@code [build-info]} writes {@code git.properties} into the classes
+ * The {@code build-info} step: {@code [java.build-info]} writes {@code git.properties} into the classes
  * tree after the static resources land, and {@code META-INF/build-info.properties} beside it when
  * the module is a Spring Boot application, so every jar shape carries them. The files are rendered
  * from the checkout's {@code HEAD}, its dirty state and the manifest, and written only when the
@@ -55,7 +55,7 @@ final class PlannerBuildInfo {
     /** Where Boot's {@code BuildProperties} reads its keys from. */
     static final String BOOT_ENTRY = BuildInfoKeys.BOOT_ENTRY;
 
-    static final String NOT_A_REPOSITORY = "[build-info]: no git commit here, so no git.properties was written";
+    static final String NOT_A_REPOSITORY = "[java.build-info]: no git commit here, so no git.properties was written";
 
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ", Locale.ROOT).withZone(ZoneOffset.UTC);
@@ -82,7 +82,7 @@ final class PlannerBuildInfo {
                     JkBuild project = ctx.require(MODULE).project();
                     BuildBlock.BuildInfo info = project.build().buildInfo();
                     if (info == null)
-                        throw new IllegalStateException("build-info planned without a [build-info] table");
+                        throw new IllegalStateException("build-info planned without a [java.build-info] table");
                     Path classes = mainClasses(ctx);
                     boolean changed = write(in.dir(), project, info, classes, Clock.SYSTEM, ctx::warn);
                     ctx.label(changed ? "write " + info.file() : info.file() + " up-to-date");

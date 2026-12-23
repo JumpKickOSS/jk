@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The taglib preset's code layer: {@code [taglib]} becomes one {@link GeneratorEntry} —
+ * The taglib preset's code layer: {@code [java.taglib]} becomes one {@link GeneratorEntry} —
  * {@link TaglibMain}, shipped in this worker's own jar and needing no tool, over the module's
  * resource directories, into the generate stage, contributed as sources — run by the generator
  * plugin's step. The generated interfaces read {@code org.kohsuke.stapler:stapler-groovy} at

@@ -11,7 +11,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [asyncapi]} table an AsyncAPI code generator's settings import as, Maven's or Gradle's:
+ * The {@code [java.asyncapi]} table an AsyncAPI code generator's settings import as, Maven's or Gradle's:
  * its documents are {@code src} (left out when it is the preset's one default), the first model
  * package is {@code package}. What jk does not generate, consumer and producer code and a document
  * read from a published artifact, is a row naming the plugin.

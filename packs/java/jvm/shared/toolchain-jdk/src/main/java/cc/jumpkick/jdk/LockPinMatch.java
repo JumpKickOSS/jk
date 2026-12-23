@@ -205,7 +205,7 @@ public final class LockPinMatch {
     /**
      * Whether a suggestion-only pin names a vendor the catalog can install. Unknown vendors
      * ({@code nosuchvendor-99}) are not install specs — the next build must settle on an
-     * installed JDK that meets {@code java = N}, not throw {@code no JDK matches}.
+     * installed JDK that meets {@code [java] version = N}, not throw {@code no JDK matches}.
      *
      * <p>{@code required-*} pins are not suggestions; this returns {@code false} for them so
      * callers do not treat a requirement as a droppable floor.

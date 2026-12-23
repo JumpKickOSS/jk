@@ -28,10 +28,10 @@ import org.junit.jupiter.api.io.TempDir;
 class BuildLogicCodegenE2eTest {
 
     private static final String REPOS = """
-            [repositories]
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
 
-            [test-dependencies]
+            [java.test-dependencies]
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
             """;
 
@@ -41,10 +41,12 @@ class BuildLogicCodegenE2eTest {
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "gen"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
 
                 """ + REPOS);
 

@@ -16,10 +16,8 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.cache.SourcesJar;
 import cc.jumpkick.compile.AssemblyPackager;
 import cc.jumpkick.compile.PackagedTree;
-import cc.jumpkick.git.GitFetcher;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.ModuleLayout;
-import cc.jumpkick.model.BuildIdentity;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.run.BuildPlan;
 import cc.jumpkick.run.BuildStage;
@@ -41,7 +39,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -208,12 +205,12 @@ public final class PlannerTails {
                     BuildLayout layout = ctx.require(MODULE).layout();
                     ActivePlugin minifier = ActivePlugins.besideMainArtifact(project, layout.moduleRoot())
                             .orElseThrow(() -> new IllegalStateException(
-                                    "[application] minified = true requires the minified plugin"
-                                            + " — add a [minified] table or remove `minified`"));
+                                    "[java.application] minified = true requires the minified plugin"
+                                            + " — add a [java.minified] table or remove `minified`"));
                     PluginDeclarations decls = PluginBuild.declarations(
                             minifier, project, layout.moduleRoot(), in.cache(), layout.moduleTargetDir());
                     if (decls.packager() == null) {
-                        throw new IllegalStateException("[application] minified = true, but the plugin `"
+                        throw new IllegalStateException("[java.application] minified = true, but the plugin `"
                                 + minifier.manifest().id() + "` declares no packager");
                     }
                     packagePlugin(
@@ -268,7 +265,7 @@ public final class PlannerTails {
                     // Packaging cache: the fat jar's key comes from PackagingKeys, the same body
                     // the forecast calls, so a worker module can forecast up-to-date. The jar is
                     // written with exactly the attributes it is keyed on.
-                    Map<String, String> assemblyAttrs = PackagingKeys.assemblyAttributes(layout.moduleRoot(), project);
+                    Map<String, String> assemblyAttrs = assemblyAttributes(project);
                     List<Path> guarded = new ArrayList<>(List.of(classes));
                     guarded.addAll(contributed);
                     guarded.addAll(depJars);
@@ -338,20 +335,12 @@ public final class PlannerTails {
     }
 
     /**
-     * The assembly's manifest attributes: the {@code [manifest]} table, plus {@link
-     * BuildIdentity#BUILD_TIME_ATTRIBUTE} and {@link BuildIdentity#BUILD_COMMIT_ATTRIBUTE} of {@code
-     * stamp}, the checkout to name, empty for none ({@link PackagingKeys#assemblyAttributes} decides).
-     * The time is the checkout's commit time, so two engines of one version are ordered by the commit
-     * they were built from rather than by when a jar was copied into place; the commit says which one.
+     * The manifest attributes the fat jar is written with, and therefore the {@code manifest:} token
+     * in its key: the {@code [java.manifest]} table. A fresh mutable map.
      */
-    static Map<String, String> assemblyAttributes(JkBuild project, Optional<GitFetcher.Worktree> stamp) {
+    public static Map<String, String> assemblyAttributes(JkBuild project) {
         Map<String, String> attrs = new LinkedHashMap<>(project.manifest());
         if (PlannerVersions.declared(project)) attrs.putIfAbsent(PlannerVersions.MULTI_RELEASE, "true");
-        if (stamp.isPresent()) {
-            GitFetcher.Worktree w = stamp.get();
-            attrs.put(BuildIdentity.BUILD_TIME_ATTRIBUTE, w.commitTime().toString());
-            attrs.put(BuildIdentity.BUILD_COMMIT_ATTRIBUTE, w.sha());
-        }
         return attrs;
     }
 
@@ -412,7 +401,7 @@ public final class PlannerTails {
     }
 
     /**
-     * The roots the sources jar holds: every language's main root, then the {@code [build]
+     * The roots the sources jar holds: every language's main root, then the {@code [java.build]
      * extra-src} and plugin-contributed roots the compile reads, less any nested in an earlier one.
      */
     public static List<Path> sourceJarRoots(JkBuild project, Path moduleRoot, boolean compact) {

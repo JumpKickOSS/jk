@@ -38,9 +38,9 @@ public final class ModuleLayoutPlugins {
 
     /**
      * Every input the manifest declares outside the layout's fixed trees, resolved against the
-     * module dir and present on disk: {@code [build] extra-src}, plugin-contributed roots, and —
-     * unless {@code skipTests} — {@code [test] extra-src} (a directory or a single source file)
-     * and the {@code [test] fixtures} root. Absolute and normalized, declaration order.
+     * module dir and present on disk: {@code [java.build] extra-src}, plugin-contributed roots, and —
+     * unless {@code skipTests} — {@code [java.test] extra-src} (a directory or a single source file)
+     * and the {@code [java.test] fixtures} root. Absolute and normalized, declaration order.
      */
     public static List<Path> declaredRoots(Path moduleDir, JkBuild build, boolean skipTests) {
         LinkedHashSet<Path> out = new LinkedHashSet<>();
@@ -64,7 +64,7 @@ public final class ModuleLayoutPlugins {
      * Every root a module's inputs live under, each walked once: the layout's trees
      * ({@link ModuleLayout#fingerprintDirs}) plus the manifest's declared roots outside them
      * ({@link #declaredRoots}). A declared root under a layout root (a variant's
-     * {@code src/demo/kotlin}) is already covered; a {@code [test] extra-src} entry may be a
+     * {@code src/demo/kotlin}) is already covered; a {@code [java.test] extra-src} entry may be a
      * single file rather than a directory. The preflight memo and a build-logic task's cache key
      * both read this list, so an edit under any of these roots moves both.
      */

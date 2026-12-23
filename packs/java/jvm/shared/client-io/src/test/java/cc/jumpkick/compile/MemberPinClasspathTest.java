@@ -45,24 +45,26 @@ class MemberPinClasspathTest {
         store = Files.createDirectories(tmp.resolve("store"));
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["app", "lib"]
+                members = ["app", "lib"]
                 """);
         lockFile = root.resolve("jk-lock.toml");
         app = module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 leaf = { group = "com.foo", version = "2.0" }
                 middle = { group = "com.foo", version = "1.0" }
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 proc = { group = "com.proc", version = "1.0" }
                 """);
         lib = module(root, "lib", """
-                [dependencies]
+                [java.dependencies]
                 middle = { group = "com.foo", version = "1.0" }
                 """);
         middle = putJar("com/foo/middle/1.0/middle-1.0.jar", "middle");
@@ -108,9 +110,11 @@ class MemberPinClasspathTest {
     private static Path module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
         return dir;

@@ -32,7 +32,7 @@ class GuardKeysLocalInstallTest {
     @Test
     void a_lock_with_a_local_install_row_keys_the_model_lane_by_who_builds_and_any_other_lock_does_not()
             throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"ex\"\nname = \"app\"\nversion = \"1.0.0\"\n");
+        Files.writeString(root.resolve("jk.toml"), "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"ex\"\n");
         JkBuild build = JkBuildParser.parse(root.resolve("jk.toml"));
 
         Files.writeString(root.resolve("jk-guards.toml"), "[guards]\n");

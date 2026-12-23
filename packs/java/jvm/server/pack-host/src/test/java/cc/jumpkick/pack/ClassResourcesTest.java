@@ -11,7 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code [resources] from-classes}: a compiled file copied below the classes under another name, after the compile. */
+/** {@code [java.resources] from-classes}: a compiled file copied below the classes under another name, after the compile. */
 class ClassResourcesTest {
 
     @Test

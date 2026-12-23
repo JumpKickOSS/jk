@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * What a test or a test compile is keyed on of the files {@code [build-info]} writes: their stable
+ * What a test or a test compile is keyed on of the files {@code [java.build-info]} writes: their stable
  * values, never the volatile ones. {@code git.properties} and Boot's {@code
  * META-INF/build-info.properties} carry the checkout's commit, branch, dirty state and times beside
  * the project's name and version. The volatile values move with every commit, and {@code git.dirty}

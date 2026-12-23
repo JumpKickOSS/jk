@@ -92,7 +92,7 @@ public final class PluginDescriptors {
                     throw new JkBuildParseException(where + " collides with a non-string [schema] key");
                 }
                 if (spec.contains("variant-axis") || spec.contains("dimensioned")) {
-                    throw new JkBuildParseException(where + ": declare variant axes in [variants]");
+                    throw new JkBuildParseException(where + ": declare variant axes in [java.variants]");
                 }
                 subTables.put(name, new PluginDescriptor.SubTable(name, schemaRef));
             }
@@ -222,7 +222,7 @@ public final class PluginDescriptors {
         TomlTable code = result.getTable("code");
         if (code == null) return null;
         // `worker` names a registered first-party worker jar; a third-party plugin IS its own
-        // worker (the [plugins]-declared jar), so the key is optional here — the built-in loader
+        // worker (the [java.plugins]-declared jar), so the key is optional here — the built-in loader
         // enforces it for manifests shipped inside jk.
         String worker = code.getString("worker");
         if (worker != null && worker.isBlank()) worker = null;

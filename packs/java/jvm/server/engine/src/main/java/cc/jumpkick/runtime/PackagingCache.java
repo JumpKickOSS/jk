@@ -213,12 +213,12 @@ final class PackagingCache {
     /**
      * Why a heavy output is kept out of the cache whatever room the disk has, or null when it may
      * enter: the machine keeps none ({@code [cache] heavy-ttl}, 0 on CI), or the module opted out
-     * ({@code [build] cache-heavy-outputs}).
+     * ({@code [java.build] cache-heavy-outputs}).
      */
     private static @Nullable String heavyRefused(@Nullable JkBuild project, Duration heavyTtl) {
         if (!HeavyTtl.caches(heavyTtl)) return "not cached: [cache] heavy-ttl = 0";
         if (project != null && !project.build().cacheHeavyOutputs()) {
-            return "not cached: [build] cache-heavy-outputs = false";
+            return "not cached: [java.build] cache-heavy-outputs = false";
         }
         return null;
     }

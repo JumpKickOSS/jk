@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A module with {@code [build-info]} keeps {@code git.properties} (and Boot's {@code
+ * A module with {@code [java.build-info]} keeps {@code git.properties} (and Boot's {@code
  * META-INF/build-info.properties}) in its classes tree, which the run-tests stamp hashes. Keyed by
  * their bytes, the first edit anywhere in the checkout after a clean tree ({@code git.dirty}) and
  * every commit re-ran the module's whole suite, Testcontainers tests and all, for a change no test
@@ -30,11 +30,13 @@ class BuildInfoTestStampTest {
 
     private static final String MANIFEST = """
             name = "app"
-            group = "t"
             version = "1.0.0"
-            java = 25
 
-            [build-info]
+            [java]
+            group = "t"
+            version = 25
+
+            [java.build-info]
             """;
 
     @Test

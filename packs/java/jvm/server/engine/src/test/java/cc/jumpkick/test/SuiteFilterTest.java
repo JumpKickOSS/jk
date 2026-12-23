@@ -188,7 +188,7 @@ class SuiteFilterTest {
                 .isTrue();
         assertThat(SuiteFilter.of(classes, false, List.of("test"), suites)
                         .selectsCompiledClass(classes, List.of(), List.of("*Foo*")))
-                .as("[test] exclude-classes")
+                .as("[java.test] exclude-classes")
                 .isFalse();
         assertThat(SuiteFilter.of(classes, false, List.of("integration"), FAILSAFE)
                         .selectsCompiledClass(classes, List.of(), List.of()))
@@ -219,7 +219,7 @@ class SuiteFilterTest {
                 .as("the integration suite owns it; this run does not")
                 .isFalse();
         assertThat(suites.namesCompiledClass(classes, List.of("SlowTest"), List.of("*Slow*")))
-                .as("[test] exclude-classes")
+                .as("[java.test] exclude-classes")
                 .isFalse();
         assertThat(suites.namesCompiledClass(classes.resolve("absent"), List.of("FooTest"), List.of()))
                 .isFalse();
@@ -244,7 +244,7 @@ class SuiteFilterTest {
         assertThat(both.matcher("com.acme.CartSlowIT").matches()).isFalse();
     }
 
-    /** A run keeps what its suites admit by class and tag, less {@code [test] exclude-classes}. */
+    /** A run keeps what its suites admit by class and tag, less {@code [java.test] exclude-classes}. */
     @Test
     void runnable_is_the_suites_choice_less_the_excluded_classes(@TempDir Path module) {
         Map<String, ClassTags> read = Map.of(

@@ -37,7 +37,7 @@ final class PluginZip {
         if (since == null) since = ProductInfo.branch(platform);
         if (since == null) {
             throw new IllegalArgumentException(
-                    "[intellij] version = \"" + platform + "\" is not an IntelliJ build number"
+                    "[java.intellij] version = \"" + platform + "\" is not an IntelliJ build number"
                             + "\n  About shows IC-262.10968.63: write version = \"262.10968.63\", or set since-build");
         }
         String until = io.config().stringOpt("until-build").orElse(null);

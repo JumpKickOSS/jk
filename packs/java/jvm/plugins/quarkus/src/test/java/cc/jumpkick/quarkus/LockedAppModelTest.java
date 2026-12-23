@@ -78,7 +78,7 @@ class LockedAppModelTest {
 
         // The same words fit a build and a lock.
         assertThat(Files.readString(notices))
-                .isEqualTo("not shipped, missing from jk-lock.toml; add to [dependencies]:"
+                .isEqualTo("not shipped, missing from jk-lock.toml; add to [java.dependencies]:"
                         + " io.smallrye:smallrye-conditional:2.1.0\n");
     }
 
@@ -113,9 +113,9 @@ class LockedAppModelTest {
                                 + " com.aayushatharva.brotli4j:native-linux-x86_64:1.24.0, this machine's native"
                                 + " library, which its POM adds for this platform only; jk-lock.toml locks no"
                                 + " per-platform artifacts yet, so the application goes without it and loses Brotli"
-                                + " (br) HTTP compression; do not add it to [dependencies], which would pin this"
+                                + " (br) HTTP compression; do not add it to [java.dependencies], which would pin this"
                                 + " platform's jar on every platform",
-                        "not shipped, missing from jk-lock.toml; add to [dependencies]:"
+                        "not shipped, missing from jk-lock.toml; add to [java.dependencies]:"
                                 + " io.smallrye:smallrye-conditional:2.1.0");
     }
 

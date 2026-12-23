@@ -132,7 +132,7 @@ func TestJavaTestMemoryAHeapDoesNotCure(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := setupAlone(t)
 			dir := fixture(t)
-			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.test]\nidle-timeout = \"60s\"\njvm-args = [\""+c.flag+"\"]\n")
+			write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[test]\nidle-timeout = \"60s\"\n\n[java.test]\njvm-args = [\""+c.flag+"\"]\n")
 			src := strings.NewReplacer("MODE", c.mode, "HOLD", c.hold).Replace(memoryTest)
 			write(t, filepath.Join(dir, "src/test/java/com/example/MemoryTest.java"), src)
 			b := newBuilder(t, f, dir, smallBudget(&memoryBook{}))

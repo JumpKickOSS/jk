@@ -34,11 +34,13 @@ class MainStampParityTest {
 
     private static BuildLayout layout(Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-            group = "com.example"
             name  = "mixed"
             version = "1.0.0"
+
+            [java]
+            group = "com.example"
             jdk = { version = "25" }
-            java = 25
+            version = 25
             """);
         return BuildLayout.of(dir, JkBuildParser.parse(dir.resolve("jk.toml")));
     }
@@ -118,7 +120,7 @@ class MainStampParityTest {
 
     /**
      * The build and the forecast derive the stamp's option digest from the same compile-main
-     * request, so a {@code [javac] args} edit with untouched sources reads stale on both sides,
+     * request, so a {@code [java.javac] args} edit with untouched sources reads stale on both sides,
      * and an unchanged manifest reads fresh on both.
      */
     @Test
@@ -139,7 +141,7 @@ class MainStampParityTest {
         CompileRequest strict = PlannerCompile.mainCompileRequest(mainCompile(
                 sources, List.of(), List.of(), layout, out, List.of("-Xlint:all", "-Werror"), javaHome, false));
         assertThat(fresh(out, sources, strict))
-                .as("changed [javac] args with untouched sources recompile")
+                .as("changed [java.javac] args with untouched sources recompile")
                 .isFalse();
     }
 

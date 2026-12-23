@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestOverlay;
 import cc.jumpkick.config.Request;
 import cc.jumpkick.guard.baseline.Baseline;
 import cc.jumpkick.guard.baseline.BaselineFile;
@@ -36,7 +35,10 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.LockPaths;
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.model.GuardsConfig;
 import cc.jumpkick.run.JkThreads;
 import java.io.IOException;
@@ -64,8 +66,8 @@ import org.jspecify.annotations.Nullable;
  * member's module lane over the facts of the classes its compile made, the workspace lane over
  * all of them, then the tree lane and its bite evidence. Each red site is an error diagnostic whose
  * {@code data} is jkd's neutral finding (kind {@code rule}); {@code target/jk-guards.sarif} and the
- * per-lane files under {@code target/jk-guards/} are written as jk's are. Every manifest is read as
- * jk's flat text ({@link ManifestOverlay}), as the host reads it.
+ * per-lane files under {@code target/jk-guards/} are written as jk's are. The spec
+ * holds the digest of every manifest, which are read from the tree.
  *
  * <p>Not done here: the output lane (packaged artefacts and coverage reports in jk's layout), a
  * module's {@code src/guard} suite, baseline tightening, and the engine validations.
@@ -81,27 +83,22 @@ final class GuardRun {
     private static final AtomicLong RUNS = new AtomicLong(1L << 40); // apart from the host's (one process when merged)
 
     static PackWorkerMain.Outcome run(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
-        Map<Path, String> texts = new LinkedHashMap<>();
-        J.map(spec, "manifests").forEach((k, v) -> texts.put(Path.of(k), String.valueOf(v)));
-        // jkd's lock as jk's (Quality.lockView): every lock read of the guard's rules reads these facts.
-        String lock = J.str(spec, "lock");
-        if (lock != null) {
-            Path root = Path.of(J.str(spec, "root", "."));
-            // Where the loader looks for the lock, found as it finds it: through the manifests' text.
-            Path owned = ManifestOverlay.reading(Map.copyOf(texts), () -> LockPaths.lockFile(root));
-            texts.put(root.resolve(ManifestNames.LOCK), lock);
-            texts.put(owned, lock);
-        }
+        Path root = Path.of(J.str(spec, "root", "."));
         // A job request, as jk's engine runs a guard (and the host reads manifests, Manifests.reading):
-        // RequestScope then keeps a workspace's member index, units and models for the run, apart
-        // for its overlay, instead of deriving them again for every rule and class.
+        // RequestScope then keeps a workspace's member index, units and models for the run instead of
+        // deriving them again for every rule and class.
         Request request = Request.of(RUNS.incrementAndGet(), new IoLedger());
         // The diagnostics go to the action's report (Quality.GUARD_DIAGNOSTICS), so a replay of a
         // cached judgement says them again.
         Path report = x.optionalOutput("diagnostics");
         if (report != null) x.spoolDiagnostics();
         try {
-            return request.call(() -> ManifestOverlay.reading(texts, () -> judge(x, spec)));
+            // jkd's lock as jk's (Quality.lockView): every lock read of the guard's rules reads these facts.
+            String lock = J.str(spec, "lock");
+            if (lock == null) return request.call(() -> judge(x, spec));
+            Lockfile held = LockfileReader.parse(lock);
+            return request.call(() -> HeldLock.reading(
+                    List.of(root.resolve(ManifestNames.LOCK), LockPaths.lockFile(root)), held, () -> judge(x, spec)));
         } finally {
             if (report != null) x.writeDiagnostics(report);
         }

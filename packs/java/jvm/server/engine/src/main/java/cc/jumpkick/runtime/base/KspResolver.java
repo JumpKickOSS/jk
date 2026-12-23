@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Resolves/fetches the KSP2 tool closure for {@code KSPJvmMain} (Maven via {@link PubGrubResolver}),
  * CAS-cached under {@code tools/ksp/}. The version is {@link #DEFAULT_VERSION} unless the module
- * pins another with {@code [build] ksp-version}; a build never asks the network which is newest.
+ * pins another with {@code [java.build] ksp-version}; a build never asks the network which is newest.
  */
 public final class KspResolver {
 
@@ -35,7 +35,7 @@ public final class KspResolver {
 
     private KspResolver() {}
 
-    /** The KSP2 release {@code build}'s round runs: its {@code [build] ksp-version}, else {@link #DEFAULT_VERSION}. */
+    /** The KSP2 release {@code build}'s round runs: its {@code [java.build] ksp-version}, else {@link #DEFAULT_VERSION}. */
     public static String versionFor(JkBuild build) {
         String pinned = build.build().kspVersion();
         return pinned != null ? pinned : DEFAULT_VERSION;

@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Workspace-internal classpath resolution, focused on {@code [export-dependencies]} acting like a
+ * Workspace-internal classpath resolution, focused on {@code [java.export-dependencies]} acting like a
  * main dependency that also rides transitively to consumers.
  */
 class WorkspaceClasspathTest {
@@ -30,7 +30,7 @@ class WorkspaceClasspathTest {
         scaffold(root);
         JkBuild app = JkBuildParser.parse(root.resolve("app/jk.toml"));
         var result = WorkspaceClasspath.resolve(root.resolve("app"), app, Set.of(Scope.EXPORT, Scope.MAIN));
-        // `app` declares `lib` in [export-dependencies]; it must be on app's own classpath.
+        // `app` declares `lib` in [java.export-dependencies]; it must be on app's own classpath.
         assertThat(jarNames(result)).anyMatch(n -> n.startsWith("lib-"));
     }
 
@@ -53,20 +53,22 @@ class WorkspaceClasspathTest {
     @Test
     void a_siblings_optional_module_edge_does_not_chain_to_its_consumer(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app", "top"]
+                members = ["lib", "app", "top"]
                 """);
         module(root, "lib", "");
         module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true, optional = true }
                 """);
         module(root, "top", """
-                [dependencies]
+                [java.dependencies]
                 app = { workspace = true }
                 """);
         JkBuild app = JkBuildParser.parse(root.resolve("app/jk.toml"));
@@ -101,7 +103,7 @@ class WorkspaceClasspathTest {
 
     /** lib ←(export)— app ←(main)— top */
     /**
-     * A member listed in {@code [workspace] modules} with no {@code jk.toml} is fatal for a module
+     * A member listed in {@code [workspace] members} with no {@code jk.toml} is fatal for a module
      * that has workspace dependencies. {@code JkBuildParser.parse} on the consumer runs
      * {@code applyWorkspace} → {@code loadModules} and fails before classpath resolve.
      */
@@ -109,12 +111,14 @@ class WorkspaceClasspathTest {
     void a_member_with_no_manifest_is_fatal_for_a_module_with_workspace_deps(@TempDir Path root) throws Exception {
         scaffold(root);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app", "top", "not-created-yet"]
+                members = ["lib", "app", "top", "not-created-yet"]
                 """);
 
         assertThatThrownBy(() -> JkBuildParser.parse(root.resolve("app/jk.toml")))
@@ -129,29 +133,33 @@ class WorkspaceClasspathTest {
     @Test
     void the_sibling_closure_is_transitive_through_a_kotlin_module(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core", "mid", "app"]
+                members = ["core", "mid", "app"]
                 """);
         module(root, "core", "");
         // A Kotlin module: platform contributions apply to it under a full parse and not under
         // loadModules, so it is the interesting middle of the chain.
         Path mid = Files.createDirectories(root.resolve("mid"));
         Files.writeString(mid.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "mid"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 kotlin = "2.0.21"
 
-                [export-dependencies]
+                [java.export-dependencies]
                 core = { workspace = true }
                 """);
         module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 mid = { workspace = true }
                 """);
 
@@ -165,20 +173,22 @@ class WorkspaceClasspathTest {
 
     private static void scaffold(Path root) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app", "top"]
+                members = ["lib", "app", "top"]
                 """);
         module(root, "lib", "");
         module(root, "app", """
-                [export-dependencies]
+                [java.export-dependencies]
                 lib = { workspace = true }
                 """);
         module(root, "top", """
-                [dependencies]
+                [java.dependencies]
                 app = { workspace = true }
                 """);
     }
@@ -186,9 +196,11 @@ class WorkspaceClasspathTest {
     private static void module(Path root, String name, String depsBlock) throws IOException {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 %s""".formatted(name, depsBlock));
     }
@@ -196,19 +208,21 @@ class WorkspaceClasspathTest {
     @Test
     void tests_kind_puts_sibling_test_classes_on_the_test_classpath(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         module(root, "lib", "");
         module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, kind = "tests" }
                 """);
         // Materialize the products WorkspaceClasspath looks for.
@@ -232,22 +246,26 @@ class WorkspaceClasspathTest {
     @Test
     void kind_tests_outside_test_scope_is_rejected(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         module(root, "lib", "");
         Path appToml = root.resolve("app/jk.toml");
         Files.createDirectories(appToml.getParent());
         Files.writeString(appToml, """
-                group = "com.ex"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true, kind = "tests" }
                 """);
         assertThatThrownBy(() -> JkBuildParser.parse(appToml)).isInstanceOf(JkBuildParseException.class);
@@ -257,22 +275,24 @@ class WorkspaceClasspathTest {
     @Test
     void fixtures_puts_sibling_fixtures_dir_on_the_test_classpath(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         module(root, "lib", """
-                [test]
+                [java.test]
                 fixtures = true
                 """);
         module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, fixtures = true }
                 """);
         Path libMain = root.resolve("lib/target/lib-0.1.0-SNAPSHOT.jar");
@@ -303,24 +323,26 @@ class WorkspaceClasspathTest {
     void the_sibling_closure_takes_main_edges_before_test_edges_whatever_order_the_scope_set_iterates(
             @TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["model", "host", "core"]
+                members = ["model", "host", "core"]
                 """);
         module(root, "model", "");
         module(root, "host", """
-                [test]
+                [java.test]
                 fixtures = true
                 """);
         module(root, "core", """
-                [dependencies]
+                [java.dependencies]
                 model = { workspace = true }
                 host = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 host = { workspace = true, fixtures = true }
                 """);
         JkBuild core = JkBuildParser.parse(root.resolve("core/jk.toml"));
@@ -343,22 +365,26 @@ class WorkspaceClasspathTest {
     @Test
     void fixtures_outside_test_scope_is_rejected(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         module(root, "lib", "");
         Path appToml = root.resolve("app/jk.toml");
         Files.createDirectories(appToml.getParent());
         Files.writeString(appToml, """
-                group = "com.ex"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true, fixtures = true }
                 """);
         assertThatThrownBy(() -> JkBuildParser.parse(appToml)).isInstanceOf(JkBuildParseException.class);
@@ -432,23 +458,25 @@ class WorkspaceClasspathTest {
     }
 
     /**
-     * A {@code [provided-dependencies]} sibling is what Maven's {@code provided} scope is: on the
+     * A {@code [java.provided-dependencies]} sibling is what Maven's {@code provided} scope is: on the
      * consumer's compile and test classpaths, absent from what it packages and runs.
      */
     @Test
     void a_provided_sibling_is_in_the_compile_and_test_views_and_out_of_the_runtime_view(@TempDir Path root)
             throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["api", "plugin"]
+                members = ["api", "plugin"]
                 """);
         module(root, "api", "");
         module(root, "plugin", """
-                [provided-dependencies]
+                [java.provided-dependencies]
                 api = { workspace = true }
                 """);
         JkBuild plugin = JkBuildParser.parse(root.resolve("plugin/jk.toml"));
@@ -474,19 +502,21 @@ class WorkspaceClasspathTest {
     @Test
     void a_lock_edge_onto_a_member_puts_that_member_on_the_compile_classpath(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         module(root, "lib", """
-                [dependencies]
+                [java.dependencies]
                 leaf = "com.foo:leaf:1.0"
                 """);
         module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 middle = "com.foo:middle:1.0"
                 """);
         LockfileWriter.write(

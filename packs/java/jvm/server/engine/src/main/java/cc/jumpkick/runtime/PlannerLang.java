@@ -87,7 +87,7 @@ public final class PlannerLang {
     }
 
     /**
-     * The coordinates of {@code project}'s {@code [[kotlin-plugins]]}, an omitted version taking
+     * The coordinates of {@code project}'s {@code [[java.kotlin-plugins]]}, an omitted version taking
      * the compiler's — the {@code org.jetbrains.kotlin} plugin convention. What {@code jk lock}
      * pins and the compile fetches.
      */
@@ -455,7 +455,7 @@ public final class PlannerLang {
             plugins.add(new KotlinPluginUse(
                     use.id(), use.group(), use.artifact(), use.version(), use.options(), lockedSha256(lock, coord)));
         }
-        // Project-declared [[kotlin-plugins]] (serialization et al.) ride the same lane, pinned by
+        // Project-declared [[java.kotlin-plugins]] (serialization et al.) ride the same lane, pinned by
         // the lock's [[plugin]] rows.
         List<Coordinate> declared = declaredKotlinPlugins(project, lock);
         for (int i = 0; i < declared.size(); i++) {

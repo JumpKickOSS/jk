@@ -170,14 +170,14 @@ class StampedMemoTest {
                         "JkBuildParser PARSE_CACHE",
                         "jk.toml",
                         Stamp.BODY,
-                        m -> "group = \"com.example\"\nname = \"" + m + "\"\nversion = \"1.0.0\"\n",
+                        m -> "name = \"" + m + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n",
                         f -> JkBuildParser.parseLocal(f).project().name()),
                 new Memo(
                         "JkBuildParser DOC_CACHE",
                         "jk.toml",
                         Stamp.BODY,
-                        m -> "group = \"com.example\"\nname = \"widget\"\nversion = \"1.0.0\"\n" + "[release]\ntag = \""
-                                + m + "-{version}\"\n",
+                        m -> "name = \"widget\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n"
+                                + "[release]\ntag = \"" + m + "-{version}\"\n",
                         f -> JkBuildParser.releaseTable(f).tag().replace("-{version}", "")));
     }
 

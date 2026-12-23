@@ -23,7 +23,7 @@ class TrainFingerprintTest {
     @Test
     void filtered_profile_selection_changes_the_fingerprint(@TempDir Path tmp) throws Exception {
         Path toml = tmp.resolve("jk.toml");
-        Files.writeString(toml, "name = \"app\"\ngroup = \"g\"\nversion = \"1\"\n");
+        Files.writeString(toml, "name = \"app\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
         JkBuild project = JkBuildParser.parse(toml);
         TrainConfig config = new TrainConfig(
                 null,

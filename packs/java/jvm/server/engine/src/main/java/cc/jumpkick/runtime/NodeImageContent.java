@@ -198,7 +198,7 @@ public final class NodeImageContent {
         String script = binScript(nodeModules, argv.get(0));
         if (script == null) {
             throw new IOException("start command `" + String.join(" ", argv) + "` is not a node program;"
-                    + " set [node] start = \"node <file>\"");
+                    + " set [java.node] start = \"node <file>\"");
         }
         out.add(script);
         out.addAll(argv.subList(1, argv.size()));

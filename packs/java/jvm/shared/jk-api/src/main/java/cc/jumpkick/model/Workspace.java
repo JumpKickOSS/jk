@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * The {@code [workspace]} block of a root {@code jk.toml}: the module entries as written — literal
  * paths and single-segment globs, which only {@code config.WorkspaceModules.expand} turns into
  * member directories, so no reader resolves an entry itself — plus the
- * optional {@code [workspace.dependencies]} table of shared external dep declarations inherited by
+ * optional {@code [workspace.java.dependencies]} table of shared external dep declarations inherited by
  * modules via {@code <name>.workspace = true}.
  */
 public record Workspace(List<String> modules, Map<String, WorkspaceDependency> dependencies) {
@@ -33,7 +33,7 @@ public record Workspace(List<String> modules, Map<String, WorkspaceDependency> d
     }
 
     /**
-     * Shared external dep in {@code [workspace.dependencies]} (version or git; not a sibling).
+     * Shared external dep in {@code [workspace.java.dependencies]} (version or git; not a sibling).
      * {@code exclusions} is the entry's own {@code exclude} list — {@code group:artifact} or
      * {@code group:*} each — which every member edge to the entry carries beside its own.
      */

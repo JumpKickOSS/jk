@@ -76,7 +76,7 @@ public final class DeclaredPins {
      * {@code report} plus one row per pinned version no repository the lock reads lists and one
      * note per pin that could not be checked. {@code modules} are the workspace members by
      * root-relative path; {@code root} is the standalone project or the workspace root, whose
-     * {@code [repositories]} join the repositories {@code importer} was built over.
+     * {@code [java.repositories]} join the repositories {@code importer} was built over.
      */
     public static ImportReport check(
             JkBuild root, Map<String, JkBuild> modules, ImportReport report, PomImporter importer) {
@@ -91,7 +91,7 @@ public final class DeclaredPins {
 
     /**
      * The repositories the lock of {@code imported} reads, in the lock's order: every
-     * {@code [repositories]} entry the import wrote onto it, under its release/snapshot policy,
+     * {@code [java.repositories]} entry the import wrote onto it, under its release/snapshot policy,
      * ahead of {@code base}.
      */
     static RepoGroup lockRepos(RepoGroup base, JkBuild imported, Cas cas) {

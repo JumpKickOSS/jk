@@ -41,17 +41,21 @@ class PluginVersionConditionTest {
 
         JkBuild current = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
 
-                [versioned-fixture]
+                [java]
+                group = "com.example"
+
+                [java.versioned-fixture]
                 """);
         JkBuild older = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
 
-                [versioned-fixture]
+                [java]
+                group = "com.example"
+
+                [java.versioned-fixture]
                 version = "1.11.5"
                 """);
 
@@ -90,7 +94,8 @@ class PluginVersionConditionTest {
                 when       = { config = "avro", set = true }
                 """, "set-fixture.toml");
         PluginTableRegistry.putBuiltIn(manifest, null);
-        String head = "name = \"demo\"\ngroup = \"com.example\"\nversion = \"1.0.0\"\n\n[set-fixture]\n";
+        String head =
+                "name = \"demo\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n\n" + "[java.set-fixture]\n";
 
         assertThat(PluginContributions.stepDependencies(JkBuildParser.parse(head), null, Map.of()))
                 .singleElement()

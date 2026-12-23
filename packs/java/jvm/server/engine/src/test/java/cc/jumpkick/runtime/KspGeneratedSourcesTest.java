@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The KSP round, on a plain JVM project. {@code KspArm.ksp} is not Android-specific — it
- * needs only {@code kotlin} plus a non-empty {@code [processor-dependencies]} whose jar registers
+ * needs only {@code kotlin} plus a non-empty {@code [java.processor-dependencies]} whose jar registers
  * the {@code SymbolProcessorProvider} SPI — but its only coverage was the two Android/Hilt tests,
  * which need the SDK, its licences and Google Maven. This is the same round with none of that.
  *
@@ -39,24 +39,26 @@ class KspGeneratedSourcesTest {
 
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "kspgen"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 kotlin  = "^2.4.10"
 
-                [dependencies]
+                [java.dependencies]
                 moshi = { group = "com.squareup.moshi", name = "moshi", version = "=1.15.2" }
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 moshi-codegen = { group = "com.squareup.moshi", name = "moshi-kotlin-codegen", version = "=1.15.2" }
 
                 # This project runs no tests; owning [test-dependencies] keeps the injected
                 # junit-jupiter "latest" out of the graph and the launcher pin keeps the lock
                 # deterministic.
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Path src = Files.createDirectories(project.resolve("src/com/example/gen"));

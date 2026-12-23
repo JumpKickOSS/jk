@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@code [resources] source-templates} and {@code from-classes} as {@link JkBuildRenderer} writes
+ * {@code [java.resources] source-templates} and {@code from-classes} as {@link JkBuildRenderer} writes
  * them: one inline table per entry.
  */
 final class SourceTemplatesToml {

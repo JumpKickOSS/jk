@@ -89,7 +89,7 @@ final class PackagingPlugins {
                 war);
     }
 
-    /** War plugin options jk's {@code [war]} does not model; each one is reported. */
+    /** War plugin options jk's {@code [java.war]} does not model; each one is reported. */
     private static final List<String> UNMAPPED_WAR_OPTIONS = List.of(
             "webResources",
             "overlays",
@@ -105,7 +105,7 @@ final class PackagingPlugins {
             "webXml");
 
     /**
-     * {@code [war]} for a {@code war}-packaged module: {@code <warName>} or a {@code <finalName>}
+     * {@code [java.war]} for a {@code war}-packaged module: {@code <warName>} or a {@code <finalName>}
      * other than Maven's default as its name, {@code <warSourceDirectory>} as its webapp.
      */
     static BuildBlock.War mapWar(EffectiveModel em, ImportReport.Builder report) {
@@ -316,7 +316,7 @@ final class PackagingPlugins {
      * repackage} goal (the starter parent binds it in {@code pluginManagement}, so the effective
      * model carries the execution) or told a {@code <mainClass>}. A bare declaration on a module
      * with neither is a library that lists the plugin and runs nothing under Maven, and a {@code
-     * [spring-boot]} table would ask jk's Boot packager for a main the module does not have.
+     * [java.spring-boot]} table would ask jk's Boot packager for a main the module does not have.
      */
     private static boolean repackages(Plugin boot, @Nullable String mainClass, ImportReport.Builder report) {
         for (Xpp3Dom config : PluginFacts.configurations(boot)) {
@@ -335,7 +335,7 @@ final class PackagingPlugins {
     }
 
     /**
-     * {@code [spring-boot] version} is the Boot version the chain resolves: the plugin's own, else the
+     * {@code [java.spring-boot] version} is the Boot version the chain resolves: the plugin's own, else the
      * managed {@code spring-boot} artifact (the starter parent or an imported BOM), else the {@code
      * spring-boot.version} property. Without one the table is a row, since the key is required. A
      * POM that manages no {@code spring-boot} imports no Boot BOM, so the table says {@code platform
@@ -373,7 +373,7 @@ final class PackagingPlugins {
     }
 
     /**
-     * {@code [quarkus] version} is the platform version the chain resolves: the plugin's own (the
+     * {@code [java.quarkus] version} is the platform version the chain resolves: the plugin's own (the
      * platform plugin shares the BOM's version), else the managed {@code quarkus-bom}, else the
      * {@code quarkus.platform.version} / {@code quarkus.version} property. Without one the table is
      * a row, since the key is required. The table is what activates the Quarkus plugin: the
@@ -411,7 +411,7 @@ final class PackagingPlugins {
         return Integer.parseInt(version.substring(start, i));
     }
 
-    /** {@code <mainClass>}, {@code <imageName>} and {@code <buildArgs>} → {@code [native]} main, name and args. */
+    /** {@code <mainClass>}, {@code <imageName>} and {@code <buildArgs>} → {@code [java.native]} main, name and args. */
     private static JkBuild.NativeConfig mapNative(Plugin plugin, @Nullable String applicationMain) {
         String main = null;
         String name = null;
@@ -431,14 +431,14 @@ final class PackagingPlugins {
                 if (text != null) args.addAll(List.of(text.split("[,\\s]+")));
             }
         }
-        // [application] main already names the entry point; [native] main is for a different one.
+        // [java.application] main already names the entry point; [java.native] main is for a different one.
         if (main != null && main.equals(applicationMain)) main = null;
         return new JkBuild.NativeConfig(main, name, args, null, JkBuild.NativeMode.SUPPORTED, null);
     }
 
     /**
      * Jib's {@code <from><image>} / {@code <to><image>} (and the Docker plugins' {@code <from>} /
-     * {@code <baseImage>} and {@code <imageName>} / {@code <name>}) as the {@code [image]} table's
+     * {@code <baseImage>} and {@code <imageName>} / {@code <name>}) as the {@code [java.image]} table's
      * {@code base}, {@code registry}, {@code name} and {@code tag}: jk builds the image from the
      * module itself, so the table is the whole configuration and a row points at the keys the
      * plugin's other settings land in.
@@ -489,7 +489,7 @@ final class PackagingPlugins {
                 null);
     }
 
-    /** {@code registry/name:tag} split into the {@code [image]} keys, each set only when the reference carries it. */
+    /** {@code registry/name:tag} split into the {@code [java.image]} keys, each set only when the reference carries it. */
     record ImageReference(
             @Nullable String registry,
             @Nullable String name,

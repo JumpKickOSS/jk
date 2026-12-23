@@ -254,7 +254,7 @@ public final class DependencyTree {
     /**
      * Workspace-root view: scope sections (main/test/…) are the top-level nodes. Under each scope sit
      * the workspace units that declare at least one dependency in that scope — the root itself
-     * first, when its own tables ({@code [platform-dependencies]}, {@code [managed-dependencies]},
+     * first, when its own tables ({@code [java.platform-dependencies]}, {@code [java.managed-dependencies]},
      * …) declare any — then the modules in declaration (build) order; each node expands into its
      * own deps for that scope, with sibling modules collapsed to a {@code [workspace]} reference.
      */
@@ -651,7 +651,7 @@ public final class DependencyTree {
         }
     }
 
-    /** Every declared module but the {@code [managed-dependencies]} entries, which pin versions and root nothing. */
+    /** Every declared module but the {@code [java.managed-dependencies]} entries, which pin versions and root nothing. */
     static List<String> collectRoots(JkBuild project) {
         return Stream.of(Scope.values())
                 .filter(s -> s != Scope.MANAGED)

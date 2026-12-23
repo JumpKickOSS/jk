@@ -15,11 +15,11 @@ import java.util.List;
 /**
  * The protobuf build plugin's code layer: a COMPILE-phase contribution — a {@code protoc} step
  * (before COMPILE) that runs the provisioned protoc binary, and every protoc plugin a
- * {@code [protobuf.<id>]} entry names, over the module's proto sources and contributes the
+ * {@code [java.protobuf.<id>]} entry names, over the module's proto sources and contributes the
  * generated Java to the compiler's source set. The engine fingerprints the declared inputs (the
  * proto dir, the proto dirs of the workspace siblings the module depends on, config, the runtime
  * and compile classpaths whose jars may carry importable protos, the fetched binaries) and skips
- * the body on a cache hit — no plugin-side staleness logic. {@code [protobuf] test-src} adds a
+ * the body on a cache hit — no plugin-side staleness logic. {@code [java.protobuf] test-src} adds a
  * {@code protoc-test} step whose Java the test compile alone reads.
  */
 public final class ProtoCompiler implements Plugin, BuildExtension {

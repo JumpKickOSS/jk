@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 final class GoverningVersions {
 
     /** What a conflict names behind an edge held at a governing version: the main graph's own pins. */
-    static final String ORIGIN = "[dependencies]";
+    static final String ORIGIN = "[java.dependencies]";
 
     private Map<String, String> pins = Map.of();
 

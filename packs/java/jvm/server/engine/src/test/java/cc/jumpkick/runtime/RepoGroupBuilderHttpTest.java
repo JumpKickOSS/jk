@@ -25,9 +25,11 @@ class RepoGroupBuilderHttpTest {
     @Test
     void every_http_repo_in_a_real_resolve_gets_a_metadata_cache(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "demo"
                 jdk = { version = "25" }
                 """);
         var project = JkBuildParser.parse(tmp.resolve("jk.toml"));

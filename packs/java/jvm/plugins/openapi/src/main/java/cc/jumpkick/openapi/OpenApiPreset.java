@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The OpenAPI preset's code layer: {@code [openapi]} becomes one {@link GeneratorEntry} —
+ * The OpenAPI preset's code layer: {@code [java.openapi]} becomes one {@link GeneratorEntry} —
  * openapi-generator-cli's {@code generate} over the spec, into the generate stage, contributed as
  * sources — run by the generator plugin's step. The table's keys are the arguments a user would
  * otherwise spell out under {@code [generate.openapi]}. A spec that is a glob generates every file
@@ -34,7 +34,7 @@ public final class OpenApiPreset implements Plugin, BuildExtension {
     /**
      * What the {@code spring} generator needs to produce an interface-only API a Boot module
      * compiles with no extra libraries: no controllers or application class, Jakarta imports, no
-     * swagger annotations, no {@code JsonNullable}. {@code [openapi] options} overrides any of them,
+     * swagger annotations, no {@code JsonNullable}. {@code [java.openapi] options} overrides any of them,
      * and {@code useSpringBoot4 = "true"} replaces the Boot 3 switch.
      */
     private static final List<String> SPRING_DEFAULTS = List.of(

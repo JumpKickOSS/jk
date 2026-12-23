@@ -58,7 +58,7 @@ class TestNodePlanTest {
         Files.createDirectories(dir.resolve("src/test/java/a"));
         Files.writeString(dir.resolve("src/main/java/a/A.java"), "package a; public class A {}");
         Files.writeString(dir.resolve("src/test/java/a/ATest.java"), "package a; class ATest {}");
-        Files.writeString(dir.resolve("jk.toml"), "name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\n" + extra);
+        Files.writeString(dir.resolve("jk.toml"), "name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + extra);
         return dir;
     }
 

@@ -158,19 +158,21 @@ class OutputMeasuresTest {
         assertThat(checkstyle.population()).containsEntry("units", 1L);
     }
 
-    /** A {@code [lint.<name>]} entry's report counts under {@code lint.checkstyle} and {@code lint.findings} beside the table's own. */
+    /** A {@code [java.lint.<name>]} entry's report counts under {@code lint.checkstyle} and {@code lint.findings} beside the table's own. */
     @Test
     void every_checkstyle_runs_report_is_counted(@TempDir Path root) throws Exception {
         OutputArtifacts.Module m = OutputEvaluatorTest.scaffold(root);
         Files.writeString(root.resolve("core/jk.toml"), """
-                group = "com.acme"
                 name = "core"
                 version = "1.0.0"
+
+                [java]
+                group = "com.acme"
                 jdk = { version = "25" }
-                [lint]
+                [java.lint]
                 checkstyle = "config/checkstyle.xml"
 
-                [lint.nohttp]
+                [java.lint.nohttp]
                 checkstyle = "config/nohttp-checkstyle.xml"
                 """);
         m = OutputArtifacts.of(root, List.of(root.resolve("core")), null).get(0);
@@ -219,7 +221,8 @@ class OutputMeasuresTest {
         Files.createDirectories(root.resolve("generated-x"));
         Files.writeString(
                 root.resolve("generated-x/jk.toml"),
-                "group = \"com.acme\"\nname = \"gen\"\nversion = \"1.0.0\"\njdk = { version = \"25\" }\n");
+                "name = \"gen\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\n"
+                        + "jdk = { version = \"25\" }\n");
         String rules = """
                 [guards.coverage-floor]
                 kind    = "metric"

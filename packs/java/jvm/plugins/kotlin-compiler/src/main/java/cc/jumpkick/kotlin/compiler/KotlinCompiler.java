@@ -301,7 +301,7 @@ public final class KotlinCompiler implements Plugin {
 
     /**
      * {@code target} as kotlinc spells it: Java 8 is {@code 1.8} (kotlinc refuses {@code 8}: hoplite's
-     * {@code java = 8} failed 'Unknown -jvm-target value: 8'), every later release its number.
+     * {@code [java] version = 8} failed 'Unknown -jvm-target value: 8'), every later release its number.
      */
     static String kotlinJvmTarget(String target) {
         return "8".equals(target.trim()) ? "1.8" : target;

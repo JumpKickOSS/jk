@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [image]} is read by the manifest owner into {@link JkBuild#image()}. Every case here goes
- * through {@link JkBuildParser#parse(Path)} rather than a private {@code [image]} parser, so the
+ * {@code [java.image]} is read by the manifest owner into {@link JkBuild#image()}. Every case here goes
+ * through {@link JkBuildParser#parse(Path)} rather than a private {@code [java.image]} parser, so the
  * owner's document policy — the syntax-error message and {@link Interpolation}'s whitelist — decides
  * what these cases.
  */
@@ -28,14 +28,14 @@ class ManifestImageTest {
     /** {@code toml} under a project block, read as the manifest owner reads it. */
     private ImageTable image(String toml) throws IOException {
         Path file = dir.resolve("jk.toml");
-        Files.writeString(file, "group = \"demo\"\nname = \"demo\"\nversion = \"1.0\"\n" + toml);
+        Files.writeString(file, "name = \"demo\"\nversion = \"1.0\"\n\n[java]\ngroup = \"demo\"\n" + toml);
         return JkBuildParser.parse(file).image();
     }
 
     @Test
     void reads_the_table() throws IOException {
         var data = image("""
-                [image]
+                [java.image]
                 base = "eclipse-temurin:{java-major-version}-jre"
                 name = "acme-demo"
                 registry = "ghcr.io/acme"
@@ -60,11 +60,11 @@ class ManifestImageTest {
     @Test
     void training_env_is_its_own_table() throws IOException {
         var data = image("""
-                [image]
+                [java.image]
                 aot-cache = true
-                [image.env]
+                [java.image.env]
                 LANG = "C.UTF-8"
-                [image.training-env]
+                [java.image.training-env]
                 SPRING_FLYWAY_ENABLED = "false"
                 """);
         assertThat(data.trainingEnv()).containsExactly(Map.entry("SPRING_FLYWAY_ENABLED", "false"));
@@ -171,12 +171,13 @@ class ManifestImageTest {
 
     @Test
     void kind_is_static_or_unset() throws Exception {
-        assertThat(JkBuildParser.parse("group = \"g\"\nname = \"w\"\nversion = \"1\"\n[image]\nkind = \"static\"\n")
+        assertThat(JkBuildParser.parse(
+                                "name = \"w\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n[java.image]\nkind = \"static\"\n")
                         .image()
                         .kind())
                 .isEqualTo(ImageTable.KIND_STATIC);
         assertThatThrownBy(() -> JkBuildParser.parse(
-                        "group = \"g\"\nname = \"w\"\nversion = \"1\"\n[image]\nkind = \"server\"\n"))
+                        "name = \"w\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n[java.image]\nkind = \"server\"\n"))
                 .hasMessageContaining("kind must be");
     }
 
@@ -186,21 +187,21 @@ class ManifestImageTest {
     }
 
     /**
-     * The owner's interpolation whitelist reaches {@code [image]}. It has to: {@code image.registry}
+     * The owner's interpolation whitelist reaches {@code [java.image]}. It has to: {@code image.registry}
      * is where a built image is pushed, and an environment-dependent one means the same commit
      * publishes to different registries on different machines. The private parser had no guard.
      */
     @Test
     void interpolation_outside_the_whitelist_is_rejected() {
         assertThatThrownBy(() -> image("""
-                        [image]
+                        [java.image]
                         registry = "${MY_REGISTRY}"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("image.registry");
     }
 
-    /** A manifest that exists and does not parse is an error, not "no [image] table". */
+    /** A manifest that exists and does not parse is an error, not "no [java.image] table". */
     @Test
     void malformed_manifest_is_not_silently_empty() {
         assertThatThrownBy(() -> image("[image\n"))

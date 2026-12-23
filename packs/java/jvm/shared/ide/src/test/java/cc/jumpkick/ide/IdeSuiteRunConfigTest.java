@@ -29,11 +29,13 @@ class IdeSuiteRunConfigTest {
         Files.createDirectories(mod.resolve("integration").resolve("src"));
         Files.writeString(mod.resolve("integration/src/I.java"), "class I {}");
         Files.writeString(mod.resolve("jk.toml"), """
-                group = "t"
                 name = "mod"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Path runDir = tmp.resolve(".idea/runConfigurations");
         IdeOutput out = IdeOutput.writing();
@@ -57,11 +59,13 @@ class IdeSuiteRunConfigTest {
         Files.createDirectories(mod.resolve("integration").resolve("src"));
         Files.writeString(mod.resolve("integration/src/I.java"), "class I {}");
         Files.writeString(mod.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         IdeModule im = new IdeModule(
                 "m",

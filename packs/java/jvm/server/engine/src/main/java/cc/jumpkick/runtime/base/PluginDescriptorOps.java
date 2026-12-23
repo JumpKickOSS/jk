@@ -135,7 +135,7 @@ public final class PluginDescriptorOps {
         if (claimed == null || claimed.isBlank() || claimed.equals(artifact)) return;
         throw new IllegalStateException("plugin pin " + pinnedCoordinate + " (" + jar + "): its "
                 + ManifestPaths.PLUGIN_MANIFEST + " describes plugin `" + descriptor.id() + "` (table ["
-                + descriptor.table() + "], worker " + claimed + "), not " + artifact
+                + descriptor.path() + "], worker " + claimed + "), not " + artifact
                 + "\npin the artifact it names, or publish " + artifact + " with its own "
                 + ManifestPaths.PLUGIN_MANIFEST);
     }

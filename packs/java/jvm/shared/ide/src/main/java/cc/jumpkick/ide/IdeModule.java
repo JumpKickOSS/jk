@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param name the IDE module/project name ({@code name})
  * @param javaRelease the declared {@code java} bytecode level, or {@code 0} when unset
- * @param mainClass the {@code [application] main} class, or {@code null} for a non-application module
+ * @param mainClass the {@code [java.application] main} class, or {@code null} for a non-application module
  * @param classesDir jk's main compile output ({@code target/classes})
  * @param testClassesDir jk's test compile output
  * @param jdtClassesDir IDE-owned main compile output ({@code target/jdt/classes/main}) for JDT-LS and

@@ -2,7 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.EnvValues;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.JdkCompilerAccess;
@@ -223,7 +223,7 @@ public final class PackHostMain {
             HostSettle.onSettle(() -> workspaces.evict(Workspaces.keep(), Workspaces.DROP_IDLE_NANOS));
         }
 
-        /** The workspace's requests: {@code body} with its manifests read as jkd's format. */
+        /** The workspace's requests: {@code body} with its manifests read ({@link Manifests#reading}). */
         private <T> T reading(Map<String, Object> p, Workspaces.Body<T> body) throws Exception {
             return workspaces.with(p, w -> w.manifests.reading(() -> body.run(w)));
         }
@@ -282,8 +282,7 @@ public final class PackHostMain {
             rpc.on("graph/extract", (p, c) -> TypeMoves.answer(p));
             rpc.on(
                     "project/export",
-                    (p, c) -> workspaces.with(
-                            p, w -> w.manifests.readingAsWorkspace(Exports.dir(p), () -> w.exports.export(p))));
+                    (p, c) -> workspaces.with(p, w -> w.manifests.readingAsWorkspace(() -> w.exports.export(p))));
             rpc.on("pack/shutdown", (p, c) -> {
                 rpc.stopAfterReply();
                 return new LinkedHashMap<String, Object>();
@@ -546,11 +545,7 @@ public final class PackHostMain {
                     "depth",
                     "own",
                     "manifest",
-                    J.obj(
-                            "toolchain",
-                            JdkToolchain.KIND,
-                            "keys",
-                            new ArrayList<Object>(ManifestTranslation.packKeys())),
+                    J.obj("toolchain", JdkToolchain.KIND, "keys", new ArrayList<Object>(JavaTable.keys())),
                     "nativeFiles",
                     J.list(
                             J.obj("pattern", "pom.xml", "role", "import"),

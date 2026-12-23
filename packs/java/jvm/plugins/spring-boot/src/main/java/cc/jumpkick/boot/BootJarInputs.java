@@ -45,7 +45,7 @@ public record BootJarInputs(String bootVersion, String startClass, Path loaderJa
     public static BootJarInputs read(PackageIo io) throws IOException {
         String startClass = io.project().mainClass();
         if (startClass == null || startClass.isBlank()) {
-            throw new IOException("no main class for the Boot jar; set [application] main = \"...\"");
+            throw new IOException("no main class for the Boot jar; set [java.application] main = \"...\"");
         }
         Path loaderJar = io.extra(LOADER_EXTRA)
                 .orElseThrow(() -> new IOException(LOADER_EXTRA + " artifact missing from the packager inputs"));
@@ -62,7 +62,7 @@ public record BootJarInputs(String bootVersion, String startClass, Path loaderJa
         }
         if (bootVersion.isBlank()) {
             throw new IOException("no " + BOOT_GROUP + ":" + BOOT_ARTIFACT
-                    + " on the runtime classpath; add a Spring Boot starter to [dependencies]");
+                    + " on the runtime classpath; add a Spring Boot starter to [java.dependencies]");
         }
         return new BootJarInputs(bootVersion, startClass, loaderJar, List.copyOf(libs));
     }

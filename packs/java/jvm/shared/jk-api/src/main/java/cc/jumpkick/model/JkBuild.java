@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Parsed contents of a project's {@code jk.toml}: one nested record per block, plus the derived
- * answers that read across blocks ({@link #nativeMode} reconciles {@code [application] native} with
- * {@code [native] enabled}; {@link #graal} falls back only when native is on). The {@code [project]}
+ * answers that read across blocks ({@link #nativeMode} reconciles {@code [java.application] native} with
+ * {@code [java.native] enabled}; {@link #graal} falls back only when native is on). The {@code [project]}
  * block is its own top-level {@link Project}, as are {@link Layout}, {@link SourcesMode} and
  * {@link ProjectInherit} — the identity vocabulary is referenced far more widely than this record is
  * and had no reason to be reached through it.
@@ -34,17 +34,11 @@ public record JkBuild(
         FormatConfig format,
         Variants variants,
         /**
-         * {@code [install]}: what installing this module produces beyond the jar and POM. Absent
-         * for every ordinary target — a library, an executable, a native binary, a script, an
-         * external jar — which is the point: those five shapes are complete as they are.
-         */
-        @Nullable Install install,
-        /**
          * {@code [publish]}: the POM metadata a release carries — name, url, licenses, developers,
          * scm. {@code null} when the manifest (and its workspace root) declares none.
          */
         @Nullable PomMetadata publish,
-        /** {@code [image]}: the OCI image the module builds; {@link ImageTable#EMPTY} when the table is absent. */
+        /** {@code [java.image]}: the OCI image the module builds; {@link ImageTable#EMPTY} when the table is absent. */
         ImageTable image) {
 
     public JkBuild {
@@ -54,13 +48,13 @@ public record JkBuild(
         Objects.requireNonNull(profiles, "profiles");
         Objects.requireNonNull(features, "features");
         repositories = List.copyOf(repositories);
-        // [manifest] custom attributes; Main-Class comes from [application].main (or PluginMain
+        // [java.manifest] custom attributes; Main-Class comes from [java.application].main (or PluginMain
         // for a plugin worker), not here.
         manifest = manifest == null || manifest.isEmpty()
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(manifest));
         plugins = plugins == null ? List.of() : List.copyOf(plugins);
-        // Plugin-owned tables ([spring-boot], …), keyed by plugin id.
+        // Plugin-owned tables ([java.spring-boot], …), keyed by plugin id.
         pluginConfigs = pluginConfigs == null || pluginConfigs.isEmpty()
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(pluginConfigs));
@@ -88,7 +82,6 @@ public record JkBuild(
                 FormatConfig.EMPTY,
                 Variants.EMPTY,
                 null,
-                null,
                 ImageTable.EMPTY);
     }
 
@@ -110,42 +103,41 @@ public record JkBuild(
                 FormatConfig.EMPTY,
                 Variants.EMPTY,
                 null,
-                null,
                 ImageTable.EMPTY);
     }
 
-    /** {@code [application].main}, or {@code null} when {@code [application]} is absent or unset. */
+    /** {@code [java.application].main}, or {@code null} when {@code [java.application]} is absent or unset. */
     public @Nullable String mainClass() {
         return application == null ? null : application.main();
     }
 
-    /** {@code [application].jvm-args}; empty when {@code [application]} is absent or sets none. */
+    /** {@code [java.application].jvm-args}; empty when {@code [java.application]} is absent or sets none. */
     public List<String> applicationJvmArgs() {
         return application == null ? List.of() : application.jvmArgs();
     }
 
-    /** {@code [application] lib-dir}, or {@code null} when the module does not declare it. */
+    /** {@code [java.application] lib-dir}, or {@code null} when the module does not declare it. */
     public @Nullable LibDir libDir() {
         return application == null ? null : application.libDir();
     }
 
-    /** True when a {@code main} class is set — the {@code [application]} table declares one. */
+    /** True when a {@code main} class is set — the {@code [java.application]} table declares one. */
     public boolean isRunnable() {
         return mainClass() != null;
     }
 
-    /** True when {@code [application]} is declared. */
+    /** True when {@code [java.application]} is declared. */
     public boolean isApplication() {
         return application != null;
     }
 
-    /** The {@code [node]} table; {@link NodeTable#EMPTY} when it is absent. */
+    /** The {@code [java.node]} table; {@link NodeTable#EMPTY} when it is absent. */
     public NodeTable node() {
         NodeTable node = build().node();
         return node == null ? NodeTable.EMPTY : node;
     }
 
-    /** Whether the manifest writes a {@code [node]} table, empty or not. */
+    /** Whether the manifest writes a {@code [java.node]} table, empty or not. */
     public boolean declaresNodeTable() {
         return build().node() != null;
     }
@@ -161,10 +153,6 @@ public record JkBuild(
 
     public Optional<NativeConfig> nativeConfigOpt() {
         return Optional.ofNullable(nativeConfig);
-    }
-
-    public Optional<Install> installOpt() {
-        return Optional.ofNullable(install);
     }
 
     /** The schema-validated config for the plugin-owned table {@code id}, when declared. */
@@ -208,22 +196,22 @@ public record JkBuild(
                 .build();
     }
 
-    /** This build with its {@code [plugins]} list replaced (user-config merge / tests). */
+    /** This build with its {@code [java.plugins]} list replaced (user-config merge / tests). */
     public JkBuild withPlugins(List<PluginDeclaration> plugins) {
         return toBuilder(project).plugins(plugins).build();
     }
 
-    /** This build with its {@code [build]} block replaced — the variant extra-src fold point. */
+    /** This build with its {@code [java.build]} block replaced — the variant extra-src fold point. */
     public JkBuild withBuild(BuildBlock build) {
         return toBuilder(project).build(build).build();
     }
 
-    /** This build with {@code config} as its {@code [native]} table; null leaves the table out. */
+    /** This build with {@code config} as its {@code [java.native]} table; null leaves the table out. */
     public JkBuild withNative(@Nullable NativeConfig config) {
         return toBuilder(project).nativeConfig(config).build();
     }
 
-    /** This build with its {@code [repositories]} replaced. */
+    /** This build with its {@code [java.repositories]} replaced. */
     public JkBuild withRepositories(List<RepositorySpec> repositories) {
         return toBuilder(project).repositories(repositories).build();
     }
@@ -238,17 +226,17 @@ public record JkBuild(
         return toBuilder(project).dependencies(dependencies).build();
     }
 
-    /** This build with its {@code [variants]} replaced. */
+    /** This build with its {@code [java.variants]} replaced. */
     public JkBuild withVariants(Variants variants) {
         return toBuilder(project).variants(variants).build();
     }
 
-    /** This build with its {@code [features]} replaced. */
+    /** This build with its {@code [java.features]} replaced. */
     public JkBuild withFeatures(Features features) {
         return toBuilder(project).features(features).build();
     }
 
-    /** True when the {@code [spring-boot]} plugin table is declared. */
+    /** True when the {@code [java.spring-boot]} plugin table is declared. */
     public boolean isSpringBoot() {
         return pluginConfigs.containsKey(SPRING_BOOT_ID);
     }
@@ -256,7 +244,7 @@ public record JkBuild(
     /** The built-in spring-boot plugin's id / table name. */
     public static final String SPRING_BOOT_ID = "spring-boot";
 
-    /** True when the {@code [micronaut]} plugin table is declared. */
+    /** True when the {@code [java.micronaut]} plugin table is declared. */
     public boolean isMicronaut() {
         return pluginConfigs.containsKey(MICRONAUT_ID);
     }
@@ -264,7 +252,7 @@ public record JkBuild(
     /** The built-in micronaut plugin's id / table name. */
     public static final String MICRONAUT_ID = "micronaut";
 
-    /** True when a fat jar is requested: {@code [application] assembly} (implied by {@link #minified()}). */
+    /** True when a fat jar is requested: {@code [java.application] assembly} (implied by {@link #minified()}). */
     public boolean assembly() {
         return application != null && application.assembly();
     }
@@ -274,15 +262,15 @@ public record JkBuild(
         return application != null && application.minified();
     }
 
-    /** {@code [native].graal} — the GraalVM spec {@code jk native} uses, or {@code null} if unset. */
+    /** {@code [java.native].graal} — the GraalVM spec {@code jk native} uses, or {@code null} if unset. */
     public @Nullable String graal() {
         if (nativeConfig != null && nativeConfig.graal() != null) return nativeConfig.graal();
         return nativeMode() != NativeMode.DISABLED ? "graalvm" : null;
     }
 
     /**
-     * From {@code [application].native} and {@code [native].enabled}: {@code native = true} →
-     * {@link NativeMode#ALWAYS}; else absent {@code [native]} → {@link NativeMode#DISABLED};
+     * From {@code [java.application].native} and {@code [java.native].enabled}: {@code native = true} →
+     * {@link NativeMode#ALWAYS}; else absent {@code [java.native]} → {@link NativeMode#DISABLED};
      * present with no key or {@code enabled = true} → {@link NativeMode#SUPPORTED}; {@code
      * enabled = "always"} → {@link NativeMode#ALWAYS}; {@code enabled = false} → {@link
      * NativeMode#DISABLED}.
@@ -300,7 +288,7 @@ public record JkBuild(
     }
 
     /**
-     * True when a {@code [native]} table is present with {@code enabled = false} — an explicit
+     * True when a {@code [java.native]} table is present with {@code enabled = false} — an explicit
      * opt-out. Distinct from an absent table: the unique-main fallback may pick up table-less
      * modules, but must never pick up an explicitly disabled one.
      */
@@ -328,7 +316,7 @@ public record JkBuild(
     }
 
     /**
-     * The {@code [javac]} the compiles run: the table as written, with {@code [nullness]} folded in
+     * The {@code [java.javac]} the compiles run: the table as written, with {@code [java.nullness]} folded in
      * at the module's group.
      */
     public JavacConfig javac() {
@@ -367,7 +355,6 @@ public record JkBuild(
                 .build(build)
                 .format(format)
                 .variants(variants)
-                .install(install)
                 .publish(publish)
                 .image(image);
         for (PluginConfig config : pluginConfigs.values()) {
@@ -392,7 +379,6 @@ public record JkBuild(
         private BuildBlock build = BuildBlock.EMPTY;
         private FormatConfig format = FormatConfig.EMPTY;
         private Variants variants = Variants.EMPTY;
-        private @Nullable Install install;
         private @Nullable PomMetadata publish;
         private ImageTable image = ImageTable.EMPTY;
 
@@ -465,17 +451,12 @@ public record JkBuild(
             return this;
         }
 
-        public Builder install(@Nullable Install install) {
-            this.install = install;
-            return this;
-        }
-
         public Builder publish(@Nullable PomMetadata publish) {
             this.publish = publish;
             return this;
         }
 
-        /** The {@code [image]} table; {@code null} means none. */
+        /** The {@code [java.image]} table; {@code null} means none. */
         public Builder image(@Nullable ImageTable image) {
             this.image = image == null ? ImageTable.EMPTY : image;
             return this;
@@ -497,7 +478,6 @@ public record JkBuild(
                     build,
                     format,
                     variants,
-                    install,
                     publish,
                     image);
         }
@@ -514,7 +494,7 @@ public record JkBuild(
         return toBuilder(project).publish(publish).build();
     }
 
-    /** This build carrying {@code image} as its {@code [image]} table — how a member takes the root's shared keys. */
+    /** This build carrying {@code image} as its {@code [java.image]} table — how a member takes the root's shared keys. */
     public JkBuild withImage(ImageTable image) {
         Objects.requireNonNull(image, "image");
         if (image.equals(this.image)) return this;
@@ -532,7 +512,7 @@ public record JkBuild(
     }
 
     /**
-     * The {@code [workspace] modules} entries as written, globs included; empty when this is not a
+     * The {@code [workspace] members} entries as written, globs included; empty when this is not a
      * workspace root. Member directories come from {@code config.WorkspaceModules.expand}, never
      * from resolving an entry directly.
      */
@@ -550,13 +530,13 @@ public record JkBuild(
     }
 
     /**
-     * Resolved {@code [native].enabled}. See {@link JkBuild#nativeMode}.
+     * Resolved {@code [java.native].enabled}. See {@link JkBuild#nativeMode}.
      */
     public enum NativeMode {
-        /** No {@code [native]} table, or {@code enabled = false}. */
+        /** No {@code [java.native]} table, or {@code enabled = false}. */
         DISABLED,
         /**
-         * {@code [native]} present (or {@code enabled = true}): {@code jk native} builds the image;
+         * {@code [java.native]} present (or {@code enabled = true}): {@code jk native} builds the image;
          * plain {@code jk build} does not.
          */
         SUPPORTED,
@@ -572,7 +552,7 @@ public record JkBuild(
     }
 
     /**
-     * {@code [application]} block. Presence marks an application; {@code main} is required in
+     * {@code [java.application]} block. Presence marks an application; {@code main} is required in
      * {@code jk.toml}. Absent means library.
      *
      * @param assembly build a fat {@code -all.jar} beside the thin jar
@@ -662,7 +642,7 @@ public record JkBuild(
     }
 
     /**
-     * {@code [native]} table for GraalVM native-image. {@link #enabled} is the resolved
+     * {@code [java.native]} table for GraalVM native-image. {@link #enabled} is the resolved
      * {@code enabled} key (default {@link NativeMode#SUPPORTED} when the table is present with no
      * key). {@link #metadataRepository} selects the GraalVM reachability-metadata repository
      * release, in the same grammar as a dependency version and defaulting to {@link
@@ -714,7 +694,7 @@ public record JkBuild(
 
         /**
          * Logical native-image basename: {@code jk} and {@code jk.exe} are the same name. A
-         * trailing {@code .exe} is Windows on-disk decoration, not part of {@code [native].name}.
+         * trailing {@code .exe} is Windows on-disk decoration, not part of {@code [java.native].name}.
          */
         public static @Nullable String executableBasename(@Nullable String name) {
             if (name == null || name.isBlank()) return null;
@@ -728,33 +708,6 @@ public record JkBuild(
         /** True when {@code enabled = "always"}. */
         public boolean always() {
             return enabled == NativeMode.ALWAYS;
-        }
-    }
-
-    /**
-     * {@code [install]} — what installing this module produces besides its jar and POM.
-     *
-     * <p>{@code productLib} names a directory under jk's own product library
-     * ({@code ~/.jk/lib/<name>/}) that the packaged artifact is materialized into, with
-     * that directory's {@code <name>.toml} stamped to name it by sha and a downgrade refused. It
-     * exists because jk installs itself: the engine's real install output is a jar in jk's product
-     * layout, not the coordinate in {@code repos/jk-local}, and until this was declared the only
-     * record of that fact was a path-pattern match in the CLI — which meant the engine's freshness
-     * check asked about the wrong artifact and a missing engine install read as "already done".
-     *
-     * <p>{@code productBin} names the PATH client under jk's own {@code bin/} that the module's
-     * native binary replaces — the one name every other install is refused there, because a tool
-     * launcher called {@code jk} would truncate the product. The previous client is parked beside
-     * it so the process running the install keeps its inode.
-     *
-     * <p>Nothing else in the tree sets either, and nothing else should need to: a project that
-     * installs into a user's product layout is jk installing jk.
-     */
-    public record Install(
-            @Nullable String productLib, @Nullable String productBin) {
-        public Install {
-            if (productLib != null && productLib.isBlank()) productLib = null;
-            if (productBin != null && productBin.isBlank()) productBin = null;
         }
     }
 

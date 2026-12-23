@@ -111,17 +111,19 @@ class ResolvedOnceTest {
     private static Path workspace(Path tmp) throws IOException {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["mods/*"]
+                members = ["mods/*"]
                 """);
         for (int i = 0; i < MEMBERS; i++) {
             Path dir = Files.createDirectories(root.resolve("mods").resolve(name(i)));
-            String deps = i == 0 ? "" : "\n[dependencies]\n" + name(i - 1) + ".workspace = true\n";
+            String deps = i == 0 ? "" : "\n[java.dependencies]\n" + name(i - 1) + ".workspace = true\n";
             Files.writeString(dir.resolve("jk.toml"), "name = \"" + name(i) + "\"\n" + deps);
         }
         return root;

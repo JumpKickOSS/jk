@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [test] jvm-args} and {@code [test] system-properties} reach every forked test JVM: a
+ * {@code [java.test] jvm-args} and {@code [java.test] system-properties} reach every forked test JVM: a
  * test that reads a {@code -D} from the list, a property from the table, and checks that an
  * {@code --add-opens} from the list took effect passes, with no profile in play.
  */
@@ -29,17 +29,19 @@ class TestJvmArgsE2eTest {
         Files.createDirectories(project);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "probing"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
 
-                [test]
+                [java.test]
                 jvm-args = ["-Dprobe=1", "--add-opens", "java.base/java.lang=ALL-UNNAMED"]
                 system-properties = { "spring.profiles.active" = "test", answer = 42 }
                 """);

@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code compile-versions}: each {@code [multi-release]} source set compiled against the main classes
+ * {@code compile-versions}: each {@code [java.multi-release]} source set compiled against the main classes
  * into {@link BuildLayout#versionedClassesDir}, which the jar carries under {@code
  * META-INF/versions/<N>/} and the module's own tests see ahead of the main classes when their JDK
  * is at least {@code N}.
@@ -143,7 +143,7 @@ public final class PlannerVersions {
         return out;
     }
 
-    /** The root packaging merges over the main classes, when the module declares {@code [multi-release]} and it exists. */
+    /** The root packaging merges over the main classes, when the module declares {@code [java.multi-release]} and it exists. */
     static List<Path> packagedRoot(@Nullable JkBuild project, BuildLayout layout) {
         if (!declared(project)) return List.of();
         Path root = layout.versionedClassesRoot();
@@ -331,7 +331,7 @@ public final class PlannerVersions {
             PathUtil.deleteRecursively(out);
             ctx.warn(
                     "multi-release",
-                    "[multi-release] " + entry.release() + " names " + String.join(", ", entry.src())
+                    "[java.multi-release] " + entry.release() + " names " + String.join(", ", entry.src())
                             + " but finds no .java sources; the jar gets no META-INF/versions/" + entry.release());
             return true;
         }

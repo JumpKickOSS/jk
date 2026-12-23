@@ -47,7 +47,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Project-local <strong>build logic</strong>. Convention directories are {@code jk/} (visible,
- * wins if both exist) and {@code .jk/}; override with {@code [build].logic}.
+ * wins if both exist) and {@code .jk/}; override with {@code [java.build].logic}.
  *
  * <p>Top-level stem scripts only ({@code before-compile.groovy} / {@code .kts} and sibling stems).
  * Groovy runs in a forked JVM; Kotlin via {@code kotlinc -script}. Compiled {@code .java}/{@code
@@ -124,10 +124,11 @@ public final class BuildLogicSupport {
     static IllegalStateException scriptFailure(Path scriptFile, Throwable root) {
         String msg =
                 root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName();
-        if (msg.startsWith("[build] logic")) {
+        if (msg.startsWith("[java.build] logic")) {
             return new IllegalStateException(msg, root);
         }
-        return new IllegalStateException("[build] logic script " + scriptFile.getFileName() + " failed:\n" + msg, root);
+        return new IllegalStateException(
+                "[java.build] logic script " + scriptFile.getFileName() + " failed:\n" + msg, root);
     }
 
     /**
@@ -138,15 +139,15 @@ public final class BuildLogicSupport {
     static RuntimeException taskFailure(String taskName, Exception e) {
         if (e instanceof IllegalStateException ise
                 && ise.getMessage() != null
-                && ise.getMessage().startsWith("[build] logic")) {
+                && ise.getMessage().startsWith("[java.build] logic")) {
             return ise;
         }
-        return new IllegalStateException("[build] logic task " + taskName + " failed: " + e.getMessage(), e);
+        return new IllegalStateException("[java.build] logic task " + taskName + " failed: " + e.getMessage(), e);
     }
 
     private static IllegalStateException misplaced(
             Path logicDir, BuildLogicScripts.ScriptTask s, String where, String use) {
-        return new IllegalStateException("[build] " + BuildLogicToml.shown(logicDir) + "/"
+        return new IllegalStateException("[java.build] " + BuildLogicToml.shown(logicDir) + "/"
                 + s.file().getFileName()
                 + " is not a valid stem for "
                 + where
@@ -423,7 +424,7 @@ public final class BuildLogicSupport {
         });
         banned.sort(null);
         if (!banned.isEmpty()) {
-            throw new IllegalStateException("[build] logic takes only .groovy and .kts stem scripts, not "
+            throw new IllegalStateException("[java.build] logic takes only .groovy and .kts stem scripts, not "
                     + logicDir.relativize(banned.getFirst())
                     + " under "
                     + BuildLogicToml.shown(logicDir)
@@ -437,7 +438,7 @@ public final class BuildLogicSupport {
     /**
      * What a build-logic task can read through {@code projectDir}, as cache-key tokens: every
      * root the preflight memo fingerprints ({@link ModuleLayoutPlugins#fingerprintRoots} — the
-     * layout's trees, {@code [build] extra-src}, {@code [test] extra-src}, {@code [test] fixtures},
+     * layout's trees, {@code [java.build] extra-src}, {@code [java.test] extra-src}, {@code [java.test] fixtures},
      * plugin-contributed roots) plus {@code jk.toml}/{@code jk-lock.toml}, and for a workspace
      * member what it can read beyond its directory ({@link #memberTokens}). Conservative on purpose
      * — a script declares no inputs, so the key covers every input it <em>could</em> consume.

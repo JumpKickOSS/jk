@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The Java sources a member's compiles take from a source root: every {@code .java} file under it,
- * narrowed by the build's declared source includes and less its source excludes ({@code [build]
- * include-src} / {@code exclude-src} for the main roots, {@code [test] include-src} / {@code
+ * narrowed by the build's declared source includes and less its source excludes ({@code [java.build]
+ * include-src} / {@code exclude-src} for the main roots, {@code [java.test] include-src} / {@code
  * exclude-src} for the test roots), each a glob over a file's path under the root it was found in,
  * as maven-compiler-plugin's {@code <includes>} and {@code <excludes>} read. One function for
  * every reader of a root's sources (the compiles, the Kotlin and Groovy compiles that read the

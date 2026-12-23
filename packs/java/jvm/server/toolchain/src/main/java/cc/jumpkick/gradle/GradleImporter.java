@@ -76,14 +76,14 @@ public final class GradleImporter {
     private static final Pattern PLUGIN_ID_VERSION =
             Pattern.compile("id\\s*\\(?\\s*" + STR + "\\s*\\)?(?:\\s*version\\s*" + STR + ")?");
 
-    /** The Gradle plugin that writes {@code git.properties}; the {@code [build-info]} table in jk. */
+    /** The Gradle plugin that writes {@code git.properties}; the {@code [java.build-info]} table in jk. */
     static final String GIT_PROPERTIES_PLUGIN = "com.gorylenko.gradle-git-properties";
 
     /** The Shadow plugin's ids across its homes: the fat jar, and {@code relocate} rules. */
     static final Set<String> SHADOW_PLUGINS =
             Set.of("com.gradleup.shadow", "com.github.johnrengelman.shadow", "io.github.goooler.shadow");
 
-    /** The Dokka Gradle plugin; its inline version is the {@code [dokka]} pin. */
+    /** The Dokka Gradle plugin; its inline version is the {@code [java.dokka]} pin. */
     static final String DOKKA_PLUGIN = "org.jetbrains.dokka";
 
     private static final Pattern DOKKA_ID_VERSION =
@@ -181,7 +181,7 @@ public final class GradleImporter {
         VersionSelector declaredKotlin = detectKotlinVersion(pluginsBody, refreshVersions, report);
         VersionSelector kotlin = ImportedKotlin.floored(declaredKotlin, report);
         // git.properties from the git-properties plugin, build-info.properties from Boot's
-        // `springBoot { buildInfo() }`: both are the [build-info] table.
+        // `springBoot { buildInfo() }`: both are the [java.build-info] table.
         BuildBlock.BuildInfo buildInfo = BOOT_BUILD_INFO.matcher(stripped).find() ? BuildBlock.BuildInfo.DEFAULT : null;
         BuildBlock.Dokka dokkaTable = BuildBlock.Dokka.DEFAULT;
         Map<String, PluginRules.Rule> importRules = PluginRules.installed();
@@ -198,7 +198,8 @@ public final class GradleImporter {
                     // the fat jar and its relocations: read below with the main class
                 }
                 case DOKKA_PLUGIN -> {
-                    // Dokka's version is the [dokka] pin — inline, else refreshVersions' plugin.org.jetbrains.dokka;
+                    // Dokka's version is the [java.dokka] pin — inline, else refreshVersions'
+                    // plugin.org.jetbrains.dokka;
                     // applied without one, jk's default Dokka runs.
                     Matcher dokka = DOKKA_ID_VERSION.matcher(pluginsBody);
                     String v = dokka.find()
@@ -217,7 +218,7 @@ public final class GradleImporter {
         }
 
         // Jar-manifest attributes from `jar { manifest { attributes(...) } }`
-        // (or tasks.jar / tasks.named("jar")). Main-Class routes to [application].main.
+        // (or tasks.jar / tasks.named("jar")). Main-Class routes to [java.application].main.
         Map<String, String> manifest = detectManifestAttributes(stripped, group, defaultArtifact, version, report);
         String mainClass = detectMainClass(stripped);
         String manifestMain = manifest.remove("Main-Class");
@@ -304,7 +305,7 @@ public final class GradleImporter {
      * expressions {@code project.version}/{@code name}/{@code group} resolve to the imported
      * coordinates; other expressions are skipped with a report note. The returned map preserves
      * declaration order and may contain {@code Main-Class} (the caller routes it to {@code
-     * [application].main}).
+     * [java.application].main}).
      */
     private static Map<String, String> detectManifestAttributes(
             String text, String group, String artifact, String version, ImportReport.Builder report) {

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Where the schema compilers land: {@code avro-maven-plugin} as the {@code [avro]} preset, the two
- * JAXB plugins as {@code [jaxb]} and {@code jooq-codegen-maven} as {@code [jooq]}, each with its
+ * Where the schema compilers land: {@code avro-maven-plugin} as the {@code [java.avro]} preset, the two
+ * JAXB plugins as {@code [java.jaxb]} and {@code jooq-codegen-maven} as {@code [java.jooq]}, each with its
  * configuration in the table's keys, its output dropped from build-helper's roots, and a row for
  * what the preset has no key for.
  */
@@ -25,7 +25,7 @@ class PomSchemaGeneratorImportTest {
 
     /**
      * Confluent's schema-registry plugin downloading two subjects into the Avro plugin's source
-     * directory: [schema-registry] carries them, [avro] keeps its own root, and the key and secret
+     * directory: [java.schema-registry] carries them, [java.avro] keeps its own root, and the key and secret
      * the POM reads from the environment become a credential table naming the variables.
      */
     @Test
@@ -220,7 +220,7 @@ class PomSchemaGeneratorImportTest {
                 .contains("setters = false")
                 .as("the release `[java.avro] version` defaults to renders as nothing")
                 .doesNotContain("version = \"1.12.2\"");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("avro")).isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("avro")).isPresent();
     }
 
     /** The Maven plugin's own default string type is CharSequence, which the preset does not share. */
@@ -308,7 +308,7 @@ class PomSchemaGeneratorImportTest {
                 .noneMatch(m -> m.startsWith("jaxb2-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.jaxb]").contains("package = \"com.baeldung.jaxb.gen\"");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("jaxb")).isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("jaxb")).isPresent();
     }
 
     /** The jvnet plugin's keys have other names and other defaults; they land in the same table. */
@@ -440,7 +440,7 @@ class PomSchemaGeneratorImportTest {
                 .noneMatch(m -> m.startsWith("jooq-codegen-maven not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.jooq]").contains("jdbc-url = \"jdbc:h2:~/jooq\"");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("jooq")).isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("jooq")).isPresent();
     }
 
     /** The password is a secret: an {@code ${env.NAME}} one is written as env:NAME, a written-out one is a row. */

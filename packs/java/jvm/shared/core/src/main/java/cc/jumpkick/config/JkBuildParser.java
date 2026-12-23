@@ -24,6 +24,7 @@ import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.Profiles;
 import cc.jumpkick.model.Project;
+import cc.jumpkick.model.ProjectInherit;
 import cc.jumpkick.model.ReleaseSources;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
@@ -95,27 +97,16 @@ public final class JkBuildParser {
     /**
      * Memo of {@link #document(Path)}, keyed by absolute path and stamped by {@link ManifestStamp} —
      * the same staleness rule as {@link #PARSE_CACHE}, for the same reason. Holds the TOML document
-     * rather than the {@link JkBuild}, so the single-table entry points below ({@code [deny]},
-     * {@code [train]}, {@code [image]}, {@code [test]} tags, {@code [jvm]}) share one disk read and
+     * rather than the {@link JkBuild}, so the single-table entry points below ({@code [java.deny]},
+     * {@code [java.train]}, {@code [java.image]}, {@code [test]} tags, {@code [java.jvm]}) share one disk read and
      * one {@link Interpolation#guard} with the full parse instead of each doing their own.
      */
     private static final StampedMemo<Path, ManifestStamp, TomlParseResult> DOC_CACHE =
             StampedMemo.bounded(MANIFEST_MEMO_ENTRIES);
 
-    /**
-     * The two memos for a manifest read through a bound {@link ManifestOverlay}, stamped by the text
-     * the overlay holds (and, for the parse, the module's catalog stamp): a host that binds an overlay
-     * on every request (jkd's Java pack reads jkd's format that way) otherwise parsed each of a
-     * workspace's manifests again for every member it was asked about. The overlay keeps one string
-     * per file version, so a hit compares the same instance.
-     */
-    private static final StampedMemo<Path, OverlayStamp, JkBuild> OVERLAY_PARSE_CACHE =
+    /** Memo of {@link #parseShared}, stamped as {@link #PARSE_CACHE} is. */
+    private static final StampedMemo<Path, ManifestStamp, JkBuild> SHARED_CACHE =
             StampedMemo.bounded(MANIFEST_MEMO_ENTRIES);
-
-    private static final StampedMemo<Path, String, TomlParseResult> OVERLAY_DOC_CACHE =
-            StampedMemo.bounded(MANIFEST_MEMO_ENTRIES);
-
-    private record OverlayStamp(String text, Map<Path, @Nullable FileStamp> catalog) {}
 
     /**
      * Staleness stamp for a manifest: the {@link StatIdentity} of {@code jk.toml}, plus its bytes while
@@ -142,9 +133,11 @@ public final class JkBuildParser {
      * @param body the file's contents while its mtime is inside the settle window, else {@code null}
      * @param catalog the catalog files {@link LibraryCatalog#forProject} reads for the module, each
      *     with its own {@code (size, mtime)} or {@code null} when absent
+     * @param alone whether the manifest is read alone ({@link ProjectAlone}), which gives a workspace
+     *     root another model
      */
     private record ManifestStamp(
-            StatIdentity identity, @Nullable String body, Map<Path, @Nullable FileStamp> catalog) {
+            StatIdentity identity, @Nullable String body, Map<Path, @Nullable FileStamp> catalog, boolean alone) {
 
         static ManifestStamp of(Path file, ByteSource read) throws IOException {
             BasicFileAttributes attrs;
@@ -156,7 +149,10 @@ public final class JkBuildParser {
             StatIdentity identity = StatIdentity.of(file, attrs);
             boolean settled = Settled.is(identity);
             return new ManifestStamp(
-                    identity, settled ? null : read.read(file), LibraryCatalog.stamp(moduleDirOf(file)));
+                    identity,
+                    settled ? null : read.read(file),
+                    LibraryCatalog.stamp(moduleDirOf(file)),
+                    ProjectAlone.active());
         }
     }
 
@@ -222,7 +218,7 @@ public final class JkBuildParser {
      * directory that owns the file. Prefer this for build, publish, status, etc.
      *
      * @throws UserConfigParseException when {@code ~/.jk/config.toml} does not parse: the parse folds
-     *     its {@code [plugins]} pins in
+     *     its {@code [java.plugins]} pins in
      */
     public static JkBuild parse(Path file) throws IOException {
         Path moduleDir = moduleDirOf(file.toAbsolutePath().normalize());
@@ -281,7 +277,7 @@ public final class JkBuildParser {
      * assembling the workspace.
      *
      * @throws UserConfigParseException when {@code ~/.jk/config.toml} does not parse: a resident engine
-     *     syncs its {@code [plugins]} pins first
+     *     syncs its {@code [java.plugins]} pins first
      */
     public static JkBuild parseLocal(Path file) throws IOException {
         Objects.requireNonNull(file, "file");
@@ -294,8 +290,6 @@ public final class JkBuildParser {
 
     private static JkBuild parseLocalUnlocated(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
-        String overlaid = ManifestOverlay.text(key);
-        if (overlaid != null) return parseOverlaid(overlaid, key);
         PARSE_REQUESTS.incrementAndGet();
         // Before the memo: a user pin that changed drops every memoized parse it validated.
         PluginTableRegistry.syncUserPins();
@@ -316,7 +310,7 @@ public final class JkBuildParser {
                     throw new UncheckedIOException(e);
                 }
             });
-            // A parse made while a [plugins] declaration had no materialized manifest validated
+            // A parse made while a [java.plugins] declaration had no materialized manifest validated
             // that plugin's table softly and applied none of its contributions. The answer is
             // right only until the engine extracts the manifest, which leaves jk.toml's stamp
             // untouched — so it is served once and never memoized, and the next parse re-reads
@@ -328,24 +322,65 @@ public final class JkBuildParser {
         }
     }
 
-    /** {@link #parseLocal(String, Path)} for an overlay's text, memoized on that text. */
-    private static JkBuild parseOverlaid(String text, Path key) {
-        PluginTableRegistry.syncUserPins();
-        Path moduleDir = moduleDirOf(key);
-        OverlayStamp stamp = new OverlayStamp(text, LibraryCatalog.stamp(moduleDir));
-        boolean[] provisional = new boolean[1];
+    /**
+     * The project {@code file} declares as a member of the workspace whose root gives {@code shared}
+     * ({@link #parseShared}): read alone ({@link ProjectAlone}), with {@code fields} it leaves to the
+     * workspace taken from there, before anything that depends on them is read.
+     */
+    public static JkBuild parseMember(Path file, Project shared, Set<ProjectInherit> fields) throws IOException {
+        JkBuild local = parseLocal(file);
+        Project project = local.project().inheriting(shared, fields);
+        if (project.equals(local.project())) return local;
+        Path moduleDir = moduleDirOf(file.toAbsolutePath().normalize());
         try {
-            JkBuild parsed = OVERLAY_PARSE_CACHE.get(key, stamp, () -> {
-                JkBuild built =
-                        build(OVERLAY_DOC_CACHE.get(key, text, () -> document(text)), catalogOf(moduleDir), moduleDir);
-                provisional[0] = PluginDescriptorStore.hasUnresolved(moduleDir, built.plugins());
-                return built;
-            });
-            if (provisional[0]) OVERLAY_PARSE_CACHE.forget(key);
-            return parsed;
+            TomlParseResult document = document(file);
+            ManifestProject.checkJdk(JavaTable.of(document), project.java());
+            return build(document, project, catalogOf(moduleDir), moduleDir);
         } catch (JkBuildParseException e) {
-            throw e.locatedIn(key);
+            throw e.locatedIn(file);
         }
+    }
+
+    /**
+     * What the workspace root's manifest {@code file} gives every member, whatever the root is
+     * itself: the project settings it writes (the rest pending), the version catalog, the BOMs and
+     * managed pins, repositories, profiles, {@code [test]}, {@code [java.resolve]}, {@code [env]},
+     * {@code [format]}, {@code [publish]} and {@code [java.image]}. Nothing else of it is read.
+     */
+    public static JkBuild parseShared(Path file) throws IOException {
+        Path key = file.toAbsolutePath().normalize();
+        try {
+            return SHARED_CACHE.get(key, ManifestStamp.of(key, JkBuildParser::readManifest), () -> {
+                try {
+                    return shared(document(key), catalogOf(moduleDirOf(key)));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        } catch (JkBuildParseException e) {
+            throw e.locatedIn(file);
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static JkBuild shared(TomlParseResult root, LibraryCatalog catalog) {
+        JavaTable.checkKeys(root);
+        TomlTable java = JavaTable.of(root);
+        Workspace declared = ManifestTables.parseWorkspace(root, catalog);
+        Workspace workspace = new Workspace(List.of(), declared == null ? Map.of() : declared.dependencies());
+        BuildBlock build = ManifestBuild.parseBuild(root);
+        EnvConfig env = ManifestEnv.parseEnv(root);
+        return JkBuild.builder(ManifestProject.parseShared(root))
+                .workspace(workspace)
+                .dependencies(ManifestDeps.parseShared(java, workspace, catalog))
+                .repositories(ManifestTables.parseRepositories(java))
+                .profiles(ManifestTables.parseProfiles(root))
+                .build(env.isEmpty() ? build : build.withEnv(env))
+                .format(ManifestTables.parseFormat(root))
+                .publish(ManifestTables.parsePublish(root).orElse(null))
+                .image(ManifestImage.parse(java))
+                .build();
     }
 
     /**
@@ -354,7 +389,7 @@ public final class JkBuildParser {
      *
      * <p>Every table in the file comes through here — the full {@link JkBuild} parse and each
      * single-table entry point alike. {@code jk deny} / {@code jk train} / {@code jk image} / the
-     * test-tag baseline / the {@code [jvm]} overlay therefore reject the same invalid manifests
+     * test-tag baseline / the {@code [java.jvm]} overlay therefore reject the same invalid manifests
      * the build would.
      */
     static TomlParseResult document(Path file) throws IOException {
@@ -368,8 +403,6 @@ public final class JkBuildParser {
 
     private static TomlParseResult documentUnlocated(Path file) throws IOException {
         Path key = file.toAbsolutePath().normalize();
-        String overlaid = ManifestOverlay.text(key);
-        if (overlaid != null) return OVERLAY_DOC_CACHE.get(key, overlaid, () -> document(overlaid));
         ManifestStamp stamp = ManifestStamp.of(key, JkBuildParser::readManifest);
         try {
             return document(key, stamp, null);
@@ -407,9 +440,9 @@ public final class JkBuildParser {
         // the message names the position rather than surfacing later as a bewildering "no such
         // version".
         Interpolation.guard(result);
-        if (result.contains("guard-dependencies")) {
+        if (JavaTable.of(result).contains("guard-dependencies")) {
             throw new JkBuildParseException(
-                    "[guard-dependencies] is not a scope; declare guard libraries in [test-dependencies]");
+                    "[java.guard-dependencies] is not a scope; declare guard libraries in [java.test-dependencies]");
         }
         return result;
     }
@@ -438,7 +471,7 @@ public final class JkBuildParser {
      * engine calls this once it has been idle a while; the next parse of each file re-reads it.
      */
     public static int dropMemos() {
-        return PARSE_CACHE.clear() + DOC_CACHE.clear() + OVERLAY_PARSE_CACHE.clear() + OVERLAY_DOC_CACHE.clear();
+        return PARSE_CACHE.clear() + DOC_CACHE.clear() + SHARED_CACHE.clear();
     }
 
     /**
@@ -449,15 +482,14 @@ public final class JkBuildParser {
         Path keep = root.toAbsolutePath().normalize();
         return PARSE_CACHE.retain(key -> key.startsWith(keep))
                 + DOC_CACHE.retain(key -> key.startsWith(keep))
-                + OVERLAY_PARSE_CACHE.retain(key -> key.startsWith(keep))
-                + OVERLAY_DOC_CACHE.retain(key -> key.startsWith(keep));
+                + SHARED_CACHE.retain(key -> key.startsWith(keep));
     }
 
     /**
      * Drop the memo for {@code file} and parse it again, as {@link #parse(Path)}.
      *
      * @throws UserConfigParseException when {@code ~/.jk/config.toml} does not parse: the parse folds
-     *     its {@code [plugins]} pins in
+     *     its {@code [java.plugins]} pins in
      */
     public static JkBuild reparse(Path file) throws IOException {
         forget(file);
@@ -480,8 +512,7 @@ public final class JkBuildParser {
         Path key = file.toAbsolutePath().normalize();
         PARSE_CACHE.forget(key);
         DOC_CACHE.forget(key);
-        OVERLAY_PARSE_CACHE.forget(key);
-        OVERLAY_DOC_CACHE.forget(key);
+        SHARED_CACHE.forget(key);
     }
 
     public static JkBuild parse(String toml) {
@@ -512,63 +543,67 @@ public final class JkBuildParser {
         // A group root has no project in it: every reader of a project is told where one is.
         JkBuildParseException groupRoot = WorkspaceGroup.asProject(result);
         if (groupRoot != null) throw groupRoot;
-        ManifestTables.rejectLibrary(result);
+        TomlTable java = JavaTable.of(result);
+        // Before the key check, whose message for a misplaced `main = "…"` would not name its table.
+        ManifestTables.rejectFlattenedApplicationKeys(java);
+        JavaTable.checkKeys(result);
         // Workspace roots keep concrete project defaults; members may omit fields and inherit.
-        boolean workspaceRoot = hasWorkspaceModules(result);
-        Project project = ManifestProject.parseProject(result, workspaceRoot);
+        return build(result, ManifestProject.parseProject(result, hasWorkspaceMembers(result)), catalog, moduleDir);
+    }
+
+    private static JkBuild build(
+            TomlParseResult result, Project project, LibraryCatalog catalog, @Nullable Path moduleDir) {
+        TomlTable java = JavaTable.of(result);
         LibraryCatalog effective = catalog;
         Workspace workspace = ManifestTables.parseWorkspace(result, effective);
-        JkBuild.Dependencies deps = ManifestDeps.parseDependencies(result, workspace, effective);
-        List<RepositorySpec> repos = ManifestTables.parseRepositories(result);
+        JkBuild.Dependencies deps = ManifestDeps.parseDependencies(java, workspace, effective);
+        List<RepositorySpec> repos = ManifestTables.parseRepositories(java);
         Profiles profiles = ManifestTables.parseProfiles(result);
-        Features features = ManifestTables.parseFeatures(result);
-        ManifestTables.checkFeatureDeps(result, features, deps);
-        Map<String, String> manifest = ManifestTables.parseManifest(result);
-        List<PluginDeclaration> plugins = ManifestBuild.parsePlugins(result);
-        // A misplaced top-level `native = true` or `minified = true` reads as a table name to the
-        // plugin-table and [native] parsing below; reject it first, with the error that names
-        // [application], before either looks it up as a table.
-        ManifestTables.rejectFlattenedApplicationKeys(result);
+        Features features = ManifestTables.parseFeatures(java);
+        ManifestTables.checkFeatureDeps(java, features, deps);
+        Map<String, String> manifest = ManifestTables.parseManifest(java);
+        List<PluginDeclaration> plugins = ManifestBuild.parsePlugins(java);
         // Cold-store engines install built-ins lazily: fetch owners of referenced tables before
         // the manifest set below is captured, so this very parse validates their configs.
-        Map<String, String> builtInFetchFailures = ManifestBuild.ensureBuiltInTables(result);
+        Map<String, String> builtInFetchFailures = ManifestBuild.ensureBuiltInTables(java);
         List<PluginDescriptor> installedManifests = PluginTableRegistry.manifestsFor(moduleDir, plugins);
-        Map<String, PluginConfig> pluginConfigs = ManifestTables.parsePluginTables(result, installedManifests);
+        Map<String, PluginConfig> pluginConfigs = ManifestTables.parsePluginTables(java, installedManifests);
         JkBuild.NativeConfig nativeConfig =
-                ManifestBuild.parseNativeConfig(result).orElse(null);
+                ManifestBuild.parseNativeConfig(java).orElse(null);
         // Whether the module builds a native image, as JkBuild.nativeImage() answers it once built:
         // every plugin contribution's native-declared condition reads this one flag.
         boolean nativeDeclared = nativeConfig != null && nativeConfig.enabled() != JkBuild.NativeMode.DISABLED
-                || ManifestTables.nativeAsked(result);
+                || ManifestTables.nativeAsked(java);
         // A plugin's table may give the module the lib-dir layout ([contribute.lib-dir]); the
-        // [application] table's own lib-dir, when written, wins.
+        // [java.application] table's own lib-dir, when written, wins.
         String libDirImpliedBy =
                 PluginContributions.libDirImpliedBy(project, nativeDeclared, pluginConfigs, installedManifests);
         JkBuild.Application application =
-                ManifestTables.parseApplication(result, libDirImpliedBy != null).orElse(null);
+                ManifestTables.parseApplication(java, libDirImpliedBy != null).orElse(null);
         if (application != null && PluginModule.isWorker(moduleDir)) {
             throw new JkBuildParseException(
-                    "[application] does not apply to a plugin worker; drop the [application] table");
+                    "[java.application] does not apply to a plugin worker; drop the [java.application] table");
         }
         if (application != null
                 && application.nativeImage()
                 && nativeConfig != null
                 && nativeConfig.enabled() == JkBuild.NativeMode.DISABLED) {
-            throw new JkBuildParseException("[application].native = true conflicts with [native] enabled = false");
+            throw new JkBuildParseException(
+                    "[java.application].native = true conflicts with [java.native] enabled = false");
         }
-        // minified = true enables the minified packager without requiring an empty [minified] table.
+        // minified = true enables the minified packager without requiring an empty [java.minified] table.
         pluginConfigs = ManifestTables.ensureMinifiedPluginConfigured(application, pluginConfigs, installedManifests);
-        ManifestBuild.checkUnownedTables(result, moduleDir, plugins, installedManifests, builtInFetchFailures);
+        ManifestBuild.checkUnownedTables(java, moduleDir, plugins, installedManifests, builtInFetchFailures);
         deps = ManifestBuild.withPlatformContributions(
                 deps, project, nativeDeclared, pluginConfigs, installedManifests);
         BuildBlock build = PluginTestDefaults.fold(ManifestBuild.parseBuild(result), pluginConfigs, installedManifests);
-        List<BuildBlock.KotlinPluginDecl> kotlinPlugins = ManifestBuild.parseKotlinPlugins(result);
+        List<BuildBlock.KotlinPluginDecl> kotlinPlugins = ManifestBuild.parseKotlinPlugins(java);
         if (!kotlinPlugins.isEmpty()) build = build.withKotlinPlugins(kotlinPlugins);
-        // [javac] is a compile input: compile-main and compile-test both lower it into javac's argv.
-        build = build.withJavac(ManifestBuild.parseJavac(result));
-        // [nullness] folds into that [javac] at compile time, once the group is inherited; its jars
+        // [java.javac] is a compile input: compile-main and compile-test both lower it into javac's argv.
+        build = build.withJavac(ManifestBuild.parseJavac(java));
+        // [java.nullness] folds into that [java.javac] at compile time, once the group is inherited; its jars
         // are dependencies like any other, so the lock pins them.
-        Optional<NullnessConfig> nullness = ManifestNullness.parse(result);
+        Optional<NullnessConfig> nullness = ManifestNullness.parse(java);
         if (nullness.isPresent()) {
             build = build.withNullness(nullness.get());
             deps = ManifestNullness.withImplied(deps, nullness.get().tests());
@@ -591,37 +626,36 @@ public final class JkBuildParser {
         // [audit] is a report policy, not a build input; it folds into the same block as [test] and [dev].
         List<BuildBlock.AuditIgnore> auditIgnores = ManifestBuild.parseAuditIgnores(result);
         if (!auditIgnores.isEmpty()) build = build.withAuditIgnores(auditIgnores);
-        // [build-info] shapes the jar's resources; it folds into the same block as [javac].
+        // [java.build-info] shapes the jar's resources; it folds into the same block as [java.javac].
         ManifestTables.checkConfig(result);
-        Optional<BuildBlock.BuildInfo> buildInfo = ManifestTables.parseBuildInfo(result);
+        Optional<BuildBlock.BuildInfo> buildInfo = ManifestTables.parseBuildInfo(java);
         if (buildInfo.isPresent()) build = build.withBuildInfo(buildInfo.get());
-        // [dokka] shapes the javadoc jar of a Kotlin module; it folds in beside [build-info].
-        Optional<NodeTable> node = ManifestNode.parse(result);
+        // [java.dokka] shapes the javadoc jar of a Kotlin module; it folds in beside [java.build-info].
+        Optional<NodeTable> node = ManifestNode.parse(java);
         if (node.isPresent()) build = build.withNode(node.get());
-        BuildBlock.Resources resources = ManifestResources.parse(result);
+        BuildBlock.Resources resources = ManifestResources.parse(java);
         if (!resources.isEmpty()) build = build.withResources(resources);
-        List<String> jarExclude = ManifestJar.exclude(result);
+        List<String> jarExclude = ManifestJar.exclude(java);
         if (!jarExclude.isEmpty()) build = build.withJarExclude(jarExclude);
-        Optional<BuildBlock.War> war = ManifestTables.parseWar(result);
+        Optional<BuildBlock.War> war = ManifestTables.parseWar(java);
         if (war.isPresent()) build = build.withWar(war.get());
-        Optional<Jlink> jlink = ManifestJlink.parse(result);
+        Optional<Jlink> jlink = ManifestJlink.parse(java);
         if (jlink.isPresent()) build = build.withJlink(jlink.get());
-        Optional<BuildBlock.Dokka> dokka = ManifestTables.parseDokka(result);
+        Optional<BuildBlock.Dokka> dokka = ManifestTables.parseDokka(java);
         if (dokka.isPresent()) build = build.withDokka(dokka.get());
-        // [multi-release] adds release source sets to the compile and the jar.
-        List<ReleaseSources> multiRelease = ManifestTables.parseMultiRelease(result);
+        // [java.multi-release] adds release source sets to the compile and the jar.
+        List<ReleaseSources> multiRelease = ManifestTables.parseMultiRelease(java);
         if (!multiRelease.isEmpty()) build = build.withMultiRelease(multiRelease);
         JkBuild.FormatConfig format = ManifestTables.parseFormat(result);
-        JkBuild.Install install = ManifestTables.parseInstall(result).orElse(null);
         PomMetadata publish = ManifestTables.parsePublish(result).orElse(null);
-        Variants variants = ManifestTables.parseVariants(result, workspace, effective, installedManifests);
+        Variants variants = ManifestTables.parseVariants(java, workspace, effective, installedManifests);
         // Tables only other commands read still fail every parse when they are mistyped.
         ManifestGuards.parse(result);
         ManifestGraph.parse(result);
         ManifestTables.parseRelease(result);
-        ManifestDeny.parse(result);
-        ManifestTrain.parse(result, ManifestNames.MANIFEST);
-        PluginTunings.fromToml(result);
+        ManifestDeny.parse(java);
+        ManifestTrain.parse(java, ManifestNames.MANIFEST);
+        PluginTunings.fromToml(java);
         // *.workspace = true is for members only — the root is the inheritance source.
         if (project.inheritsFromWorkspace() && workspace != null && !workspace.isEmpty()) {
             throw new JkBuildParseException("workspace root cannot use `workspace = true`; set the values");
@@ -641,9 +675,8 @@ public final class JkBuildParser {
                 build,
                 format,
                 variants,
-                install,
                 publish,
-                ManifestImage.parse(result));
+                ManifestImage.parse(java));
         for (EnvRead read : EnvRead.of(parsed)) {
             if (read instanceof EnvRead.PluginValue value) {
                 ManifestEnv.refuseWithheld(value.name(), "a plugin table's " + EnvRead.PLUGIN_PREFIX + value.name());
@@ -674,11 +707,12 @@ public final class JkBuildParser {
         return out;
     }
 
-    /** True when {@code [workspace] modules = [...]} is a non-empty array — a workspace root. */
-    static boolean hasWorkspaceModules(TomlTable root) {
-        return root.get(List.of("workspace")) instanceof TomlTable ws
-                && ws.get(List.of("modules")) instanceof TomlArray modules
-                && modules.size() > 0;
+    /** True when {@code [workspace] members} is a non-empty array, a workspace root's, and not left aside ({@link ProjectAlone}). */
+    static boolean hasWorkspaceMembers(TomlTable root) {
+        return !ProjectAlone.active()
+                && root.get(List.of("workspace")) instanceof TomlTable ws
+                && ws.get(List.of("members")) instanceof TomlArray members
+                && members.size() > 0;
     }
 
     /** Convert a tomlj value to a plain JDK type so plugin-api stays tomlj-free. */
@@ -734,8 +768,8 @@ public final class JkBuildParser {
     }
 
     static Variants parseVariants(
-            TomlTable root, Workspace workspace, LibraryCatalog catalog, List<PluginDescriptor> installed) {
-        return ManifestTables.parseVariants(root, workspace, catalog, installed);
+            TomlTable java, Workspace workspace, LibraryCatalog catalog, List<PluginDescriptor> installed) {
+        return ManifestTables.parseVariants(java, workspace, catalog, installed);
     }
 
     static boolean isVersionSpecOrKeyword(String value) {
@@ -766,10 +800,10 @@ public final class JkBuildParser {
         return new ReleaseTable(ReleaseTag.defaultTemplate(name), table.files(), table.publish());
     }
 
-    /** {@code [deny]} — the dependency policy block. Permissive when the file/table is absent. */
+    /** {@code [java.deny]} — the dependency policy block. Permissive when the file/table is absent. */
     public static DenyPolicy denyPolicy(Path file) {
         TomlParseResult root = documentIfPresent(file);
-        return root == null ? DenyPolicy.permissive() : ManifestDeny.parse(root);
+        return root == null ? DenyPolicy.permissive() : ManifestDeny.parse(JavaTable.of(root));
     }
 
     /** {@code [guards]} — the guard-lane knobs. {@link GuardsConfig#ABSENT} when the file/table is absent. */
@@ -778,10 +812,10 @@ public final class JkBuildParser {
         return root == null ? GuardsConfig.ABSENT : ManifestGuards.parse(root);
     }
 
-    /** {@code [train]} — the dynamic-surface training config. {@link TrainConfig#EMPTY} when the table is absent. */
+    /** {@code [java.train]} — the dynamic-surface training config. {@link TrainConfig#EMPTY} when the table is absent. */
     public static TrainConfig trainConfig(Path file) {
         TomlParseResult root = documentIfPresent(file);
-        return root == null ? TrainConfig.EMPTY : ManifestTrain.parse(root, String.valueOf(file));
+        return root == null ? TrainConfig.EMPTY : ManifestTrain.parse(JavaTable.of(root), String.valueOf(file));
     }
 
     /** {@code [graph]} — the code graph's settings. {@link GraphConfig#EMPTY} when the table is absent. */
@@ -790,10 +824,10 @@ public final class JkBuildParser {
         return root == null ? GraphConfig.EMPTY : ManifestGraph.parse(root);
     }
 
-    /** {@code [jvm]} — worker-fork JVM tuning. {@link PluginTuning#NONE} when the table is absent. */
+    /** {@code [java.jvm]} — worker-fork JVM tuning. {@link PluginTuning#NONE} when the table is absent. */
     public static PluginTuning jvmTuning(Path file) {
         TomlParseResult root = documentIfPresent(file);
-        return root == null ? PluginTuning.NONE : PluginTunings.fromToml(root);
+        return root == null ? PluginTuning.NONE : PluginTunings.fromToml(JavaTable.of(root));
     }
 
     public static JkBuild withArtifactOverride(JkBuild build, ArtifactOverride override) {

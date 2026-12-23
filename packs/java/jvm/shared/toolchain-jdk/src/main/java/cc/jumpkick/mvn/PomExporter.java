@@ -55,7 +55,7 @@ public final class PomExporter {
 
     /**
      * Export one member of a workspace: its {@code workspace = true} edges name the sibling's
-     * coordinate or the root's {@code [workspace.dependencies]} entry.
+     * coordinate or the root's {@code [workspace.java.dependencies]} entry.
      */
     public static Result export(
             JkBuild root, JkBuild member, Collection<JkBuild> members, Layout layout, Map<String, String> locked) {
@@ -92,7 +92,7 @@ public final class PomExporter {
         return new Result(sb.toString(), report.build());
     }
 
-    /** {@code pom} for a workspace root, {@code war} for a module with a {@code [war]} table, else {@code jar}. */
+    /** {@code pom} for a workspace root, {@code war} for a module with a {@code [java.war]} table, else {@code jar}. */
     private static String packaging(JkBuild jkBuild) {
         if (jkBuild.isWorkspaceRoot()) return "pom";
         return jkBuild.build().war() != null ? "war" : "jar";
@@ -140,7 +140,7 @@ public final class PomExporter {
     }
 
     /**
-     * BOM imports, then one plain managed {@code <dependency>} per {@code [managed-dependencies]}
+     * BOM imports, then one plain managed {@code <dependency>} per {@code [java.managed-dependencies]}
      * entry, its exclusions included.
      */
     private static void appendDependencyManagement(
@@ -267,8 +267,8 @@ public final class PomExporter {
 
     /**
      * The compiler plugin at a pinned version that reads {@code <release>}, with
-     * {@code [processor-dependencies]} as the plugin's own {@code <annotationProcessorPaths>}, which
-     * reach both compiles; {@code [test-processor-dependencies]} as a {@code testCompile} execution
+     * {@code [java.processor-dependencies]} as the plugin's own {@code <annotationProcessorPaths>}, which
+     * reach both compiles; {@code [java.test-processor-dependencies]} as a {@code testCompile} execution
      * whose paths replace the plugin's with the shared list plus its own, so compile-test alone
      * runs them. Under {@code inherit = false} the execution's paths are the test table alone, an
      * empty list when the table names none, which leaves testCompile discovering processors on its

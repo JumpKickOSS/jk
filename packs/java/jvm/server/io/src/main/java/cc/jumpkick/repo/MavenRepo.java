@@ -1342,7 +1342,7 @@ public final class MavenRepo {
         public RepositoryUnreachableException(String repository, URI url, String fault, @Nullable Throwable cause) {
             this(
                     "repository " + repository + " at " + SafeUri.forMessage(url) + " is unreachable (" + fault
-                            + "); fix its url, start it, or remove it from [repositories]",
+                            + "); fix its url, start it, or remove it from [java.repositories]",
                     cause);
         }
 

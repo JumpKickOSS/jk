@@ -25,7 +25,7 @@ class TestLauncherReportTest {
         assertThat(message).contains("Fix: the test discovery JVM ran out of memory (Metaspace)");
         assertThat(message)
                 .contains("raise -Xmx, or raise or drop -XX:MaxMetaspaceSize")
-                .contains("`[test] jvm-args`")
+                .contains("`[java.test] jvm-args`")
                 .contains("-XX:MaxMetaspaceSize");
         assertThat(message).doesNotContain("see the runner output above");
     }
@@ -91,7 +91,7 @@ class TestLauncherReportTest {
                         + " — Could not reserve enough space for 1048576000000 KB object heap");
         assertThat(message)
                 .contains("Fix: the test runner JVM refused to start")
-                .contains("`[test] jvm-args`")
+                .contains("`[java.test] jvm-args`")
                 .doesNotContain("see the runner output above");
     }
 

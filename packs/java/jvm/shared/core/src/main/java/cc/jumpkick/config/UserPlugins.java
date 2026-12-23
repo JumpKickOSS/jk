@@ -11,7 +11,7 @@ import org.tomlj.TomlParseResult;
 
 /**
  * Machine-scoped {@code [plugins]} from {@code ~/.jk/config.toml}. Later alias wins when
- * merged with project {@code [plugins]}. The installer never writes this table — implied
+ * merged with project {@code [java.plugins]}. The installer never writes this table — implied
  * first-party defaults live in the host.
  */
 public final class UserPlugins {

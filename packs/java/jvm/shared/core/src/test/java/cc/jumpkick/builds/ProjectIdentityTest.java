@@ -36,9 +36,11 @@ class ProjectIdentityTest {
         Path dir = Files.createTempDirectory(Path.of(System.getProperty("user.home")), ".jk-pid-test-");
         try {
             Files.writeString(dir.resolve("jk.toml"), """
-                    group = "com.example"
                     name = "demo"
                     version = "0.1.0"
+
+                    [java]
+                    group = "com.example"
                     """);
             ProjectIdentity a = ProjectIdentity.resolve(dir);
             ProjectIdentity b = ProjectIdentity.resolve(dir);
@@ -62,9 +64,11 @@ class ProjectIdentityTest {
     @Test
     void lock_project_id_wins_over_path(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         ProjectLocks.write(
                 Lockfile.empty("test").withProjectId("aabbccddeeff00112233445566778899"), dir.resolve("jk-lock.toml"));
@@ -76,9 +80,11 @@ class ProjectIdentityTest {
     @Test
     void ensure_project_id_mints_and_preserves(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         Lockfile first = ProjectIdentity.ensureProjectId(Lockfile.empty("test"), dir);
         String minted = Objects.requireNonNull(first.projectId(), "ensure mints an id");
@@ -97,15 +103,19 @@ class ProjectIdentityTest {
         // group/name must not split a lockless project into two dashboard projects.
         System.setProperty("jk.env.JK_STATE_DIR", stateDir.toString());
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         ProjectIdentity before = ProjectIdentity.resolve(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "org.renamed"
                 name = "other"
                 version = "0.1.0"
+
+                [java]
+                group = "org.renamed"
                 """);
         ProjectIdentity after = ProjectIdentity.resolve(dir);
         assertThat(after.id()).isEqualTo(before.id());
@@ -132,10 +142,12 @@ class ProjectIdentityTest {
     @Test
     void explicit_toml_id_wins(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
                 id = "explicit-project-id-00112233"
+
+                [java]
+                group = "com.example"
                 """);
         ProjectLocks.write(
                 Lockfile.empty("test").withProjectId("lock-id-should-not-win-00112233"), dir.resolve("jk-lock.toml"));
@@ -153,11 +165,10 @@ class ProjectIdentityTest {
     @Test
     void explicit_id_is_read_from_a_manifest_that_does_not_parse(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 id = "explicit-project-id-44556677"
 
-                [dependencies
+                [java.dependencies
                 """);
         ProjectIdentity id = ProjectIdentity.resolve(dir);
         assertThat(id.source()).isEqualTo(ProjectIdentity.Source.EXPLICIT);
@@ -167,18 +178,22 @@ class ProjectIdentityTest {
     @Test
     void coord_inherits_group_from_workspace_root(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "root"
                 version = "0.1.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["api"]
+                members = ["api"]
                 """);
         Path api = dir.resolve("api");
         Files.createDirectories(api);
         Files.writeString(api.resolve("jk.toml"), """
                 name = "api"
                 version = "0.1.0"
+
+                [java]
                 group.workspace = true
                 """);
         assertThat(ProjectIdentity.coordOf(api)).isEqualTo("com.example:api");
@@ -357,9 +372,11 @@ class ProjectIdentityTest {
         System.setProperty("jk.env.JK_STATE_DIR", stateDir.toString());
         Path real = Files.createDirectories(tmp.resolve("checkout"));
         Files.writeString(real.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         Path link = Symlinks.create(tmp.resolve("link"), real);
 
@@ -501,9 +518,11 @@ class ProjectIdentityTest {
     @Test
     void writing_a_lock_parses_no_lock_text(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         Path lock = dir.resolve("jk-lock.toml");
         ProjectLocks.write(Lockfile.empty("test").withProjectId("aabbccddeeff00112233445566778899"), lock);
@@ -527,9 +546,11 @@ class ProjectIdentityTest {
     @Test
     void a_lock_held_in_memory_names_the_identity_without_a_file(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         Lockfile lock = Lockfile.empty("test").withProjectId("00112233445566778899aabbccddeeff");
         ProjectIdentity id = ProjectIdentity.resolve(dir, lock);
@@ -545,9 +566,11 @@ class ProjectIdentityTest {
     @Test
     void lock_id_is_read_from_a_lock_this_jk_cannot_parse(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         Files.writeString(dir.resolve("jk-lock.toml"), """
                 version = 99

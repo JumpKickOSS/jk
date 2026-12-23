@@ -36,7 +36,7 @@ class FeaturesTest {
 
     @Test
     void nested_feature_activates_transitively() {
-        // Feature deps are dependency NAMES (the [dependencies.*] short-name
+        // Feature deps are dependency NAMES (the [java.dependencies.*] short-name
         // keys), not coords — the resolver maps them to declared optional deps.
         Feature full = new Feature("full", List.of(), List.of("postgres", "jackson"));
         Feature postgres = new Feature("postgres", List.of("postgresql"), List.of());

@@ -77,15 +77,17 @@ class LockClosureContributionTest {
                 .hasMessageContaining("`deployment` is declared twice");
     }
 
-    /** The built-in [quarkus] plugin declares its deployment closure; a module without its table asks none. */
+    /** The built-in [java.quarkus] plugin declares its deployment closure; a module without its table asks none. */
     @Test
     void only_an_active_plugin_is_asked(@TempDir Path dir) {
         var quarkus = JkBuildParser.parse("""
-                group = "g"
                 name = "n"
                 version = "1"
 
-                [quarkus]
+                [java]
+                group = "g"
+
+                [java.quarkus]
                 version = "3.40.1"
                 """);
         assertThat(PluginContributions.lockClosures(quarkus, dir))
@@ -93,9 +95,11 @@ class LockClosureContributionTest {
                 .containsExactly("quarkus/deployment", "quarkus/test-deployment");
 
         var plain = JkBuildParser.parse("""
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         assertThat(PluginContributions.lockClosures(plain, dir)).isEmpty();
     }

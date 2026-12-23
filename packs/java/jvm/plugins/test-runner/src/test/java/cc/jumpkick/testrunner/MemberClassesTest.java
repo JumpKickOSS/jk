@@ -59,7 +59,7 @@ class MemberClassesTest {
     @Test
     void a_build_that_runs_nested_classes_keeps_them() {
         // guava: its Surefire <excludes> replace the default **/*$*, and Maven runs the nested
-        // TestCase classes its includes match (--nested-classes, [test] nested-classes).
+        // TestCase classes its includes match (--nested-classes, [java.test] nested-classes).
         TestDescriptor test = testUnder("junit-vintage", "com.google.common.base.FooTest$NestedTest");
         try {
             MemberClasses.keep(true);

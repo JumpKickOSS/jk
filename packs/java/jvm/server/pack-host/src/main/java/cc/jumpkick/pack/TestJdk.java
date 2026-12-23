@@ -59,7 +59,7 @@ final class TestJdk {
     static final int PERMISSIVE_THROUGH = 15;
 
     /**
-     * What {@code m}'s tests may run on. A {@code [test] jdk} requirement ({@code jdk = { version =
+     * What {@code m}'s tests may run on. A {@code [java.test] jdk} requirement ({@code jdk = { version =
      * "17", through = "21", required = true }}, as {@code jk import} writes it for a folded {@code
      * <jdk>}-range profile) is those lines, never below the runner's floor; else a required {@code
      * jdk} table version is that line exactly; else a soft request for the newest of {@code [test]
@@ -207,7 +207,7 @@ final class TestJdk {
             }
             int release = testRelease(m);
             if (opensBase(release, feature)) {
-                opened.computeIfAbsent("java = " + release + ", on JDK " + feature, k -> new ArrayList<>())
+                opened.computeIfAbsent("[java] version = " + release + ", on JDK " + feature, k -> new ArrayList<>())
                         .add(m.name());
             }
         }
@@ -257,7 +257,7 @@ final class TestJdk {
         }
 
         /**
-         * A test line nothing met: what the tests were held to, whether {@code [test] jdk} held
+         * A test line nothing met: what the tests were held to, whether {@code [java.test] jdk} held
          * them, and the class path's jar that raised it ({@link ClassLevels.Need#NONE}: none did).
          */
         private record Unmet(TestJdkSpec spec, boolean ownTable, ClassLevels.Need need) implements Comparable<Unmet> {

@@ -115,20 +115,22 @@ class PluginCompilerArgsKeyTest {
         return ActionKey.forJavac("compile-java", request, "test");
     }
 
-    /** Write the pinned jar stand-in and a jk.toml declaring it under [plugins]; returns the pin. */
+    /** Write the pinned jar stand-in and a jk.toml declaring it under [java.plugins]; returns the pin. */
     private static String pin(Path project, String jarContent) throws Exception {
         Path jar = Files.writeString(project.resolve("hello.jar"), jarContent, StandardCharsets.UTF_8);
         String hex = Hashing.sha256Hex(jar);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "demo"
-                group   = "com.demo"
                 version = "0.1.0"
-                java    = 25
 
-                [plugins]
+                [java]
+                group   = "com.demo"
+                version = 25
+
+                [java.plugins]
                 hello = { path = "hello.jar", sha256 = "%s" }
 
-                [hello]
+                [java.hello]
                 greeting = "yo"
                 """.formatted(hex));
         return hex;

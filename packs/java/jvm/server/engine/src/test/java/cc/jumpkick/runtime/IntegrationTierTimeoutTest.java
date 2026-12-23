@@ -4,13 +4,12 @@ package cc.jumpkick.runtime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.testing.RepoRoot;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,8 +76,7 @@ class IntegrationTierTimeoutTest {
     }
 
     private static DeclaredSuite integrationSuite() throws IOException {
-        DeclaredSuite suite = ManifestTranslation.parse(
-                        Files.readString(RepoRoot.file(IntegrationTierTimeoutTest.class, "jk.toml")))
+        DeclaredSuite suite = JkBuildParser.parse(RepoRoot.file(IntegrationTierTimeoutTest.class, "jk.toml"))
                 .build()
                 .testSuites()
                 .get("integration");

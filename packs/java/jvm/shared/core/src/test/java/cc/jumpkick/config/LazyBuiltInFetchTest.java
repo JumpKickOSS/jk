@@ -47,10 +47,12 @@ class LazyBuiltInFetchTest {
         Path toml = tmp.resolve("jk.toml");
         Files.writeString(toml, """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
 
-                [%s]
+                [java]
+                group = "com.demo"
+
+                [java.%s]
                 enabled = false
                 """.formatted(TABLE));
 
@@ -67,16 +69,18 @@ class LazyBuiltInFetchTest {
         Path toml = tmp.resolve("jk.toml");
         Files.writeString(toml, """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
 
-                [zz-never-installed]
+                [java]
+                group = "com.demo"
+
+                [java.zz-never-installed]
                 enabled = false
                 """);
 
         assertThatThrownBy(() -> JkBuildParser.parse(toml))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[zz-never-installed]: could not fetch the built-in plugin")
+                .hasMessageContaining("[java.zz-never-installed]: could not fetch the built-in plugin")
                 .hasMessageContaining("official repo unreachable (test)");
     }
 }

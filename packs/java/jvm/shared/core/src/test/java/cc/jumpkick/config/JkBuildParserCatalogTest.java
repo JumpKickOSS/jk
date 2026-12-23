@@ -21,21 +21,21 @@ import org.junit.jupiter.api.io.TempDir;
 
 class JkBuildParserCatalogTest {
 
-    /** Short names live in jk-libs.toml; a [libraries] table here is one no plugin reads. */
+    /** Short names live in jk-libs.toml; a [java.libraries] table here is one no plugin reads. */
     @Test
     void a_libraries_table_is_refused_as_a_table_no_plugin_reads() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [libraries]
+                [java.libraries]
                 picocli = "io.fork:picocli"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageStartingWith("[libraries]: no installed plugin reads this table");
+                .hasMessageStartingWith("[java.libraries]: no installed plugin reads this table");
     }
 
     @Test
     void shorthand_relative_path_is_a_path_source() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 my-lib = "./some/local/path"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -47,7 +47,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_parent_relative_path_is_a_path_source() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 shared = "../shared-utils"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -58,7 +58,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_absolute_path_is_a_path_source() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 shared = "/opt/libs/shared"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -69,7 +69,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_https_url_defaults_to_main_branch() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 requests = "https://github.com/psf/requests"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -82,7 +82,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_git_url_with_embedded_branch() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 jin = "git://github.com/jin-tonic/jin@mybranch"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -94,7 +94,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_git_url_with_embedded_tag() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 requests = "https://github.com/psf/requests.git@v1.2.3"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -106,7 +106,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_git_url_with_embedded_sha() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 repo = "git://github.com/user/repo#8f3a1b2c4d5e6f"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -117,7 +117,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_git_url_with_subdir() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 auth = "https://github.com/user/repo!components/auth@main"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -131,7 +131,7 @@ class JkBuildParserCatalogTest {
         // A string that isn't a version spec, keyword, git URL, or explicit path
         // prefix is never guessed at as a path dep — it's an unknown short name.
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 my-dep = "some-dir"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -141,7 +141,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_string_with_slash_is_unknown_library() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 auth = "components/auth"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -152,7 +152,7 @@ class JkBuildParserCatalogTest {
     void shorthand_reserved_keyword_latest_is_always_catalog() {
         // "latest" is reserved — never statted, always a version lookup.
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 unknown-lib = "latest"
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -162,7 +162,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_reserved_keyword_stable_is_always_catalog() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 unknown-lib = "stable"
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -173,7 +173,7 @@ class JkBuildParserCatalogTest {
     void shorthand_version_starting_with_digit_is_catalog() {
         // "1.2.3" starts with a digit → treated as version spec, not a path.
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 unknown-lib = "1.2.3"
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -183,7 +183,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_caret_version_is_catalog() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 jackson-databind = "^2.18.0"
                 """, TEST_CATALOG);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -195,7 +195,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_managed_keyword_is_a_platform_managed_catalog_dependency() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 picocli = "managed"
                 """, TEST_CATALOG);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -207,7 +207,7 @@ class JkBuildParserCatalogTest {
     @Test
     void shorthand_managed_keyword_needs_a_catalog_name() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 unknown-lib = "managed"
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -236,7 +236,7 @@ class JkBuildParserCatalogTest {
         // The cargo-add experience: `name = "1.0.0"` looks up the coord in
         // the catalog and pins that version.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 jackson-databind = "2.18.2"
                 """, TEST_CATALOG);
         var deps = parsed.dependencies().of(Scope.MAIN);
@@ -251,7 +251,7 @@ class JkBuildParserCatalogTest {
         // A dep table that lists only `version` (no `group`) falls back to
         // the catalog the same way the string shorthand does.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 picocli = { version = "4.7.7" }
                 """, TEST_CATALOG);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -261,7 +261,7 @@ class JkBuildParserCatalogTest {
     @Test
     void explicit_group_overrides_catalog() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 jackson-databind = { group = "io.fork", version = "2.18.2" }
                 """, TEST_CATALOG);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -271,7 +271,7 @@ class JkBuildParserCatalogTest {
     @Test
     void unknown_shorthand_string_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 some-unknown-thing = "1.0.0"
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -288,7 +288,7 @@ class JkBuildParserCatalogTest {
                 "jackson3-databind", new LibraryCatalog.Module("tools.jackson.core", "jackson-databind")));
 
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 jackson-databind = "2.18.2"
                 """, splitFamily))
                 .isInstanceOf(JkBuildParseException.class)
@@ -301,7 +301,7 @@ class JkBuildParserCatalogTest {
     @Test
     void unknown_table_without_group_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 also-unknown = { version = "1.0.0" }
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -312,7 +312,7 @@ class JkBuildParserCatalogTest {
     void project_jk_libs_toml_overrides_passed_in_catalog(@TempDir Path tmp) throws Exception {
         // Workspace-root jk-libs.toml is the top of the lookup chain when parsing from disk.
         Files.writeString(tmp.resolve("jk.toml"), PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         picocli = "4.7.7"
                         """);
         Files.writeString(tmp.resolve("jk-libs.toml"), """
@@ -327,7 +327,7 @@ class JkBuildParserCatalogTest {
     @Test
     void project_jk_libs_toml_can_introduce_a_brand_new_short_name(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         internal-widget = "0.1.0"
                         """);
         Files.writeString(tmp.resolve("jk-libs.toml"), """
@@ -343,11 +343,11 @@ class JkBuildParserCatalogTest {
     void project_jk_libs_toml_with_versioned_coord_is_ignored_with_warning(@TempDir Path tmp) throws Exception {
         // Malformed project layer is fail-soft (warn + skip), same as a bad global layer.
         Files.writeString(tmp.resolve("jk.toml"), PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         picocli = "4.7.7"
                         """);
         Files.writeString(tmp.resolve("jk-libs.toml"), """
-                [libraries]
+                [java.libraries]
                 bad = "com.acme:bad:1.0.0"
                 """);
         // picocli resolves through the system catalog (bundled), not the skipped project layer.
@@ -362,18 +362,20 @@ class JkBuildParserCatalogTest {
         Path mod = root.resolve("lib");
         Files.createDirectories(mod);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """);
         Files.writeString(mod.resolve("jk.toml"), """
                 name = "lib"
                 """);
         Files.writeString(mod.resolve("jk-libs.toml"), """
-                [libraries]
+                [java.libraries]
                 x = "com.acme:x"
                 """);
         assertThatThrownBy(() -> JkBuildParser.parse(mod.resolve("jk.toml")))

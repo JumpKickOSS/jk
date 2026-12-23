@@ -102,7 +102,7 @@ final class PlannerJavadoc {
         JavadocMode mode = project.project().javadocMode();
         int release = ctx.require(PARSED_BUILD).release();
         // The module graph javac compiled under: the plugin-contributed and profile args, then the
-        // module's own [javac] table, as the compile step assembles them.
+        // module's own [java.javac] table, as the compile step assembles them.
         List<String> javacArgs =
                 PlannerCompile.javacOptions(ctx.require(PARSED_BUILD).javacArgs(), project.javac());
         List<String> options = JavadocTool.options(mode, release, javacArgs);

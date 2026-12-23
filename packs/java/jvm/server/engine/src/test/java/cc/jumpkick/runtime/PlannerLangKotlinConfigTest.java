@@ -77,15 +77,17 @@ class PlannerLangKotlinConfigTest {
                 module.resolve("jk-lock.toml"));
         Files.writeString(module.resolve("jk.toml"), """
                 name    = "demo"
-                group   = "com.demo"
                 version = "0.1.0"
-                java    = 25
+
+                [java]
+                group   = "com.demo"
+                version = 25
                 kotlin  = "2.4.10"
 
-                [plugins]
+                [java.plugins]
                 opener = { group = "com.example", name = "kt-opener", version = "1.0.0", sha256 = "%s" }
 
-                [opener]
+                [java.opener]
                 preset = "demo"
                 """.formatted(SHA));
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
@@ -160,19 +162,21 @@ class PlannerLangKotlinConfigTest {
                 null);
         String plain = """
                 name    = "demo"
-                group   = "com.demo"
                 version = "0.1.0"
-                java    = 25
+
+                [java]
+                group   = "com.demo"
+                version = 25
                 kotlin  = "2.4.10"
                 """;
         String withPlugin = plain + """
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
                 """;
         String withOptions = plain + """
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
                 options    = ["mode=strict"]
                 """;
@@ -194,7 +198,7 @@ class PlannerLangKotlinConfigTest {
     }
 
     /**
-     * A declared {@code [[kotlin-plugins]]} jar is fetched as the lock's {@code [[plugin]]} row pins
+     * A declared {@code [[java.kotlin-plugins]]} jar is fetched as the lock's {@code [[plugin]]} row pins
      * it — the version the compiler resolved, the row's digest — and a lock with no row for it is
      * stale, refused before any fetch.
      */
@@ -204,12 +208,14 @@ class PlannerLangKotlinConfigTest {
         Path javaHome = Path.of(System.getProperty("java.home"));
         JkBuild project = JkBuildParser.parse("""
                 name    = "demo"
-                group   = "com.demo"
                 version = "0.1.0"
-                java    = 25
+
+                [java]
+                group   = "com.demo"
+                version = 25
                 kotlin  = "^2.4"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
                 """);
         String ga = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable";

@@ -160,12 +160,14 @@ class NativeForecastKeyTest {
     private static Fixture fixture(Path tmp, String args, String lockExtra) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("demo"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "t"
                 name    = "demo"
                 version = "0.0.1"
-                java    = 25
 
-                [native]
+                [java]
+                group   = "t"
+                version = 25
+
+                [java.native]
                 enabled = "always"
                 main    = "t.Main"
                 args    = %s

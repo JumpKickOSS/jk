@@ -41,7 +41,7 @@ class SourcePathsTest {
         assertThat(SourcePaths.resolve("", ws, "a/R.java")).isEqualTo("src/main/java/a/R.java");
         Path c = ws.resolve("c");
         file(c, "src/a/C.java");
-        Files.writeString(c.resolve("jk.toml"), "name = \"c\"\nlayout = \"simple\"\n");
+        Files.writeString(c.resolve("jk.toml"), "name = \"c\"\n\n[java]\nlayout = \"simple\"\n");
         assertThat(SourcePaths.resolve("c", c, "a/C.java")).isEqualTo("c/src/a/C.java");
         assertThat(SourceRoots.rootHolding(c, "a/C.java")).isEqualTo("src");
         assertThat(SourceRoots.rootHolding(c, "a/Nope.java")).isNull();

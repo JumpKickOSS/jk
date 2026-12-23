@@ -35,7 +35,7 @@ public final class PomDependencies {
      * {@code processorPaths} count as users of a managed version too, so their pins are not reported
      * unused; {@code hoisted} collects the reactor parent's inline pins for the workspace root, and is
      * {@code null} for a POM imported on its own; {@code pluginPlatform} names the BOMs and parents a
-     * plugin table contributes, which get no {@code [platform-dependencies]} row. {@code
+     * plugin table contributes, which get no {@code [java.platform-dependencies]} row. {@code
      * platformSupplied} collects the modules declared without a version that a platform entry (one
      * written, or the plugin table's) supplies, and {@code bomSupplied} those of them a BOM import
      * supplied rather than an ancestor's own entry; {@code reactorSupplied} those a reactor parent's
@@ -102,8 +102,8 @@ public final class PomDependencies {
     }
 
     /**
-     * {@code <annotationProcessorPaths>} → {@code [processor-dependencies]} for compile-main's path,
-     * and {@code [test-processor-dependencies]} for what compile-test's differs by: the extra paths
+     * {@code <annotationProcessorPaths>} → {@code [java.processor-dependencies]} for compile-main's path,
+     * and {@code [java.test-processor-dependencies]} for what compile-test's differs by: the extra paths
      * when it is compile-main's plus more, else its whole path under {@code inherit = false}, so the
      * tests run exactly the processors Maven's {@code testCompile} runs. With the element present
      * Maven hands javac a processor path and stops discovering processors on the classpath, which is
@@ -137,7 +137,7 @@ public final class PomDependencies {
 
     /**
      * A BOM import whose version is still a property is a Tier-3 row naming that property and no
-     * {@code [platform-dependencies]} row: a lock cannot ask a repository for a BOM at the version
+     * {@code [java.platform-dependencies]} row: a lock cannot ask a repository for a BOM at the version
      * {@code unresolved}, and the effective model left the property that way because the chain
      * that defines it could not be built.
      */
@@ -155,8 +155,8 @@ public final class PomDependencies {
      * BOM imports become {@code [platform]} entries with their versions resolved; a published parent
      * whose chain manages versions is carried as one {@code [platform]} entry of its own, so the
      * inherited table governs transitive versions too. A BOM or parent a plugin table contributes
-     * ({@code pluginPlatform}: the {@code [helidon]} table's {@code helidon-dependencies}) is left out. Bare pins nothing declared uses, and every
-     * entry with {@code <exclusions>}, become {@code [managed-dependencies]} rows, which govern
+     * ({@code pluginPlatform}: the {@code [java.helidon]} table's {@code helidon-dependencies}) is left out. Bare pins nothing declared uses, and every
+     * entry with {@code <exclusions>}, become {@code [java.managed-dependencies]} rows, which govern
      * transitive versions and prune every edge onto the module the way Maven's inline {@code
      * dependencyManagement} does; the ones a reactor parent owns are gathered into {@code hoisted}
      * for the workspace root when a workspace import passes one.
@@ -234,7 +234,7 @@ public final class PomDependencies {
                     candidate = d.library() + "-" + n++;
                 } while (!seen.add(candidate));
                 report.warning("handle " + d.library() + " collides in ["
-                        + e.getKey().tomlSection() + "]; " + d.module() + " written as " + candidate);
+                        + e.getKey().tomlTable() + "]; " + d.module() + " written as " + candidate);
                 deps.set(i, d.withLibrary(candidate));
             }
         }

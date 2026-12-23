@@ -137,11 +137,13 @@ class UrlToolLockTest {
     private JkBuild project(Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "0.1.0"
-                java    = 25
 
-                [rules]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.rules]
                 base = "%s"
                 """.formatted(http.baseUrl().replaceAll("/$", "")));
         return JkBuildParser.parse(tmp.resolve("jk.toml"));

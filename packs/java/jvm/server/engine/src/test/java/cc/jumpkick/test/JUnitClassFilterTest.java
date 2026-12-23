@@ -184,7 +184,7 @@ class JUnitClassFilterTest {
     @Test
     void nested_classes_reach_the_runner_and_the_stamp() {
         ForkSpec kept =
-                new ForkSpec(true, false, 0, false, List.of(), List.of(), List.of(), List.of(), List.of(), false, true);
+                new ForkSpec(true, false, 0, List.of(), List.of(), List.of(), List.of(), List.of(), false, true);
         ForkSpec dropped = classes(List.of(), List.of());
         assertThat(kept.runnerArgs(SuiteFilter.NONE, List.of())).contains(ForkSpec.NESTED_CLASSES_ARG);
         assertThat(dropped.runnerArgs(SuiteFilter.NONE, List.of())).doesNotContain(ForkSpec.NESTED_CLASSES_ARG);
@@ -195,6 +195,6 @@ class JUnitClassFilterTest {
 
     /** A launch of the classes {@code patterns} name, less those {@code excluded} names. */
     private static ForkSpec classes(List<String> patterns, List<String> excluded) {
-        return new ForkSpec(true, false, 0, false, List.of(), List.of(), List.of(), patterns, excluded, false);
+        return new ForkSpec(true, false, 0, List.of(), List.of(), List.of(), patterns, excluded, false);
     }
 }

@@ -74,7 +74,7 @@ class MainClassScannerTest {
                 "WrongSig",
                 "public class WrongSig { public static void main(String a) {} }"); // String, not String[]
         assertThat(MainClassScanner.scan(dir)).isEmpty();
-        assertThatThrownBy(() -> MainClassScanner.scanUnique(dir)).hasMessageContaining("[application] main");
+        assertThatThrownBy(() -> MainClassScanner.scanUnique(dir)).hasMessageContaining("[java.application] main");
     }
 
     @Test

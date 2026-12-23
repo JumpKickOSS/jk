@@ -60,13 +60,15 @@ class PrivatePluginPathTest {
         Files.writeString(
                 project.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
 
-                [plugins]
+                [java]
+                group = "com.demo"
+
+                [java.plugins]
                 acme = { path = "%s", sha256 = "%s" }
 
-                [acme]
+                [java.acme]
                 widgets = true
                 """.formatted(relVendor.toString().replace('\\', '/'), hex));
 
@@ -104,10 +106,12 @@ class PrivatePluginPathTest {
         Path project = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(project.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
 
-                [plugins]
+                [java]
+                group = "com.demo"
+
+                [java.plugins]
                 acme = { path = "vendor/x.jar" }
                 """);
         assertThatThrownBy(() -> JkBuildParser.parse(project.resolve("jk.toml")))
@@ -123,10 +127,12 @@ class PrivatePluginPathTest {
         Path project = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(project.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
 
-                [plugins]
+                [java]
+                group = "com.demo"
+
+                [java.plugins]
                 acme = { path = "%s", sha256 = "%s" }
                 """.formatted(
                         project.relativize(jar).toString().replace('\\', '/'),
@@ -145,10 +151,12 @@ class PrivatePluginPathTest {
     void coord_without_sha256_is_a_parse_error() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
                         name = "demo"
-                        group = "com.demo"
                         version = "0.1.0"
 
-                        [plugins]
+                        [java]
+                        group = "com.demo"
+
+                        [java.plugins]
                         hello = { group = "com.example", name = "hello", version = "1.0.0" }
                         """))
                 .isInstanceOf(JkBuildParseException.class)

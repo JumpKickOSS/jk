@@ -111,7 +111,7 @@ class RepoGroupUnreachableTest {
                 .hasMessageContaining("dead")
                 .hasMessageContaining(DEAD.toString())
                 .hasMessageContaining("Connection refused")
-                .hasMessageContaining("[repositories]");
+                .hasMessageContaining("[java.repositories]");
 
         assertThat(refusing.asked).as("the refusal was measured").isNotEmpty();
         // The first coordinate's checksum reads may still be landing on pool threads, so the second

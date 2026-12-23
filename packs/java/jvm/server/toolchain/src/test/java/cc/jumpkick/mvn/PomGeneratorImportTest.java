@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import java.io.IOException;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Where {@code openapi-generator-maven-plugin} lands: the {@code [openapi]} preset with the spec,
+ * Where {@code openapi-generator-maven-plugin} lands: the {@code [java.openapi]} preset with the spec,
  * generator, package root, CLI version and options, a remote spec fetched beside the manifest, the
  * generator's output dropped from build-helper's roots, and a row for each option the preset has
  * no key for.
@@ -76,7 +76,7 @@ class PomGeneratorImportTest {
                 .doesNotContain("model-package")
                 .contains("options = { interfaceOnly = \"true\", useTags = \"true\", dateLibrary = \"java8\" }");
         PluginConfig reparsed =
-                ManifestTranslation.parse(rendered).pluginConfig("openapi").orElseThrow();
+                JkBuildParser.parse(rendered).pluginConfig("openapi").orElseThrow();
         assertThat(reparsed.stringMap("options")).isEqualTo(openapi.stringMap("options"));
         assertThat(reparsed.string("package")).isEqualTo("com.ctrip.framework.apollo.openapi");
         assertThat(reparsed.string("invoker-package")).isEqualTo("com.ctrip.framework.apollo.openapi.invoker");
@@ -139,7 +139,7 @@ class PomGeneratorImportTest {
                         || m.contains("<modelNameSuffix>")
                         || m.contains("<importMappings>")
                         || m.contains("<typeMappings>"));
-        PluginConfig reparsed = ManifestTranslation.parse(JkBuildRenderer.render(result.jkBuild()))
+        PluginConfig reparsed = JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()))
                 .pluginConfig("openapi")
                 .orElseThrow();
         assertThat(reparsed.stringMap("import-mappings")).isEqualTo(openapi.stringMap("import-mappings"));
@@ -170,7 +170,7 @@ class PomGeneratorImportTest {
      * generate-test-sources, and build-helper adds the output as a test root. Both plugins land
      * as one {@code [java.generate.wire]} recipe over {@code com.squareup.wire:wire-compiler} at the
      * module's wire-runtime version, the unpacked jar its proto source and the output a
-     * test-sources contribution, so no {@code [test] extra-src} root is written.
+     * test-sources contribution, so no {@code [java.test] extra-src} root is written.
      */
     @Test
     void wire_plugin_over_unpacked_protos_becomes_a_generate_recipe_for_the_test_compile(@TempDir Path tempDir)
@@ -283,7 +283,7 @@ class PomGeneratorImportTest {
                 .contains("tool = \"com.squareup.wire:wire-compiler:5.5.1\"")
                 .contains("unpack = \"io.zipkin.proto3:zipkin-proto3:1.0.0\"")
                 .contains("contributes = \"test-sources\"");
-        Map<String, Object> reparsed = ManifestTranslation.parse(rendered)
+        Map<String, Object> reparsed = JkBuildParser.parse(rendered)
                 .pluginConfig("generator")
                 .orElseThrow()
                 .entries()
@@ -378,7 +378,7 @@ class PomGeneratorImportTest {
     /**
      * jenkins's {@code cli} shape: localizer-maven-plugin generates {@code hudson.cli.client.Messages}
      * from a resource bundle and build-helper adds the output as a source root. The plugin lands as
-     * the {@code [localizer]} preset, whose step generates the classes into the compile, so the
+     * the {@code [java.localizer]} preset, whose step generates the classes into the compile, so the
      * output is not written as an {@code extra-src} root.
      */
     @Test
@@ -445,8 +445,7 @@ class PomGeneratorImportTest {
                 .noneMatch(m -> m.startsWith("localizer-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.localizer]").contains("access-modifier-annotations = true");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("localizer"))
-                .isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("localizer")).isPresent();
     }
 
     /** A mask, resource directories and encoding the POM sets travel into the table. */
@@ -553,7 +552,7 @@ class PomGeneratorImportTest {
                 .contains("[java.antlr]")
                 .as("every default, the release included, renders as nothing")
                 .doesNotContain("version = \"4.13.2\"");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("antlr")).isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("antlr")).isPresent();
     }
 
     /** Every configured option travels into the table; the ones the preset has no key for are a row. */
@@ -660,8 +659,7 @@ class PomGeneratorImportTest {
                 .anyMatch(m -> m.startsWith("maven-hpi-plugin generate-taglib-interface became [java.taglib]"))
                 .anyMatch(m -> m.startsWith("maven-hpi-plugin goal record-core-location not imported"))
                 .noneMatch(m -> m.startsWith("maven-hpi-plugin not imported"));
-        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(result.jkBuild()))
-                        .pluginConfig("taglib"))
+        assertThat(JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild())).pluginConfig("taglib"))
                 .isPresent();
     }
 
@@ -733,7 +731,6 @@ class PomGeneratorImportTest {
                 .noneMatch(m -> m.startsWith("maven-hpi-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.jenkins-test]");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("jenkins-test"))
-                .isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("jenkins-test")).isPresent();
     }
 }

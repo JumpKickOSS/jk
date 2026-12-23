@@ -49,16 +49,20 @@ class AffectedModulesTest {
     void edgesFor_uses_workspace_sibling_deps() {
         // Minimal synthetic projects: app depends on lib by coordinate.
         JkBuild lib = JkBuildParser.parse("""
-                group = "com.example"
                 name = "lib"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         JkBuild app = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 lib = { group = "com.example", name = "lib", version = "1.0.0" }
                 """);
         Path libDir = Path.of("/ws/lib").toAbsolutePath().normalize();

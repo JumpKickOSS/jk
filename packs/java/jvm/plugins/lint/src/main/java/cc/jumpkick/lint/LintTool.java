@@ -5,7 +5,7 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The tools {@code [lint]} runs, each one step named {@code lint-<tool>} forking one
+ * The tools {@code [java.lint]} runs, each one step named {@code lint-<tool>} forking one
  * step-dependency artifact — the tool's runtime closure — and writing one XML report the step
  * reads back.
  */
@@ -33,7 +33,7 @@ public enum LintTool {
         return stepName(null);
     }
 
-    /** The step of one {@code [lint.<run>]} Checkstyle run: {@code lint-checkstyle-<run>}; the table's own for null. */
+    /** The step of one {@code [java.lint.<run>]} Checkstyle run: {@code lint-checkstyle-<run>}; the table's own for null. */
     public String stepName(@Nullable String run) {
         return "lint-" + id() + (run == null ? "" : "-" + run);
     }
@@ -53,7 +53,7 @@ public enum LintTool {
         return out(null);
     }
 
-    /** The output dir of one {@code [lint.<run>]} run: {@code lint/checkstyle-<run>}; the table's own for null. */
+    /** The output dir of one {@code [java.lint.<run>]} run: {@code lint/checkstyle-<run>}; the table's own for null. */
     public String out(@Nullable String run) {
         return "lint/" + id() + (run == null ? "" : "-" + run);
     }

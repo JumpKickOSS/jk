@@ -69,17 +69,19 @@ class BuildLogicMemberKeysTest {
     /** A root with {@code lib} and {@code app}, {@code app} compiling against {@code lib} and carrying a module stem. */
     private static Path scaffold(Path root) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         Files.writeString(root.resolve("jk-lock.toml"), "version = 1\n");
         module(root, "lib", "");
         Path app = module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 lib = { workspace = true }
                 """);
         Files.createDirectories(app.resolve(".jk/scripts"));
@@ -90,9 +92,11 @@ class BuildLogicMemberKeysTest {
     private static Path module(Path root, String name, String deps) throws IOException {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, deps));
         return dir;

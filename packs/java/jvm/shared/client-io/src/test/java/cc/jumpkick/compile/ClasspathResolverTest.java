@@ -208,7 +208,7 @@ class ClasspathResolverTest {
 
         JkBuild module = JkBuildParser.parse("""
                 name = "m"
-                [dependencies]
+                [java.dependencies]
                 app = { group = "com.foo", version = "1.0" }
                 """);
         List<Path> closure =
@@ -242,7 +242,7 @@ class ClasspathResolverTest {
                                 .withPlatforms(List.of(other))));
         JkBuild module = JkBuildParser.parse("""
                 name = "m"
-                [dependencies]
+                [java.dependencies]
                 fx = { group = "com.foo", version = "1.0" }
                 """);
 
@@ -255,7 +255,7 @@ class ClasspathResolverTest {
     }
 
     /**
-     * {@code [test] exclude-dependencies} takes a declared and a transitive coordinate off the test
+     * {@code [java.test] exclude-dependencies} takes a declared and a transitive coordinate off the test
      * JVM's classpath and leaves the compile-test classpath, and the excluded jar's own
      * dependencies, alone.
      */
@@ -273,11 +273,11 @@ class ClasspathResolverTest {
                 testRow("org.slf4j:slf4j-simple:jar:", "2.0.17", simple, List.of("org.slf4j:slf4j-api:jar:@2.0.17")));
         JkBuild module = JkBuildParser.parse("""
                 name = "m"
-                [test-dependencies]
+                [java.test-dependencies]
                 slf4j-simple = { group = "org.slf4j", version = "2.0.17" }
                 capture = { group = "com.ex", version = "1.0" }
 
-                [test]
+                [java.test]
                 exclude-dependencies = ["org.slf4j:slf4j-simple", "ch.qos.logback:logback-classic"]
                 """);
         ClasspathResolver resolver = new ClasspathResolver(tempDir);
@@ -343,7 +343,7 @@ class ClasspathResolverTest {
                         List.of("com.alipay.sofa:hessian:jar:@3.5.5")));
         JkBuild module = JkBuildParser.parse("""
                 name = "m"
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "org.example", version = "1.0" }
                 hessian = { group = "com.caucho", version = "4.0.63" }
                 """);

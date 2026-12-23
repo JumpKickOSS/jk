@@ -74,11 +74,13 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 kept = { group = "com.foo", version = "1.0" }
                 gone = { group = "com.foo", version = "2.0" }
                 lost = { group = "com.foo", version = "3.0" }
@@ -113,7 +115,7 @@ class ClasspathAfterSyncTest {
     }
 
     /**
-     * {@code [test] exclude-dependencies} takes the coordinate off the classpath the test JVM and a
+     * {@code [java.test] exclude-dependencies} takes the coordinate off the classpath the test JVM and a
      * plugin step's test entries see; compile-test still compiles against it.
      */
     @Test
@@ -122,15 +124,17 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 kept = { group = "com.foo", version = "1.0" }
                 simple = { group = "com.foo", version = "2.0" }
 
-                [test]
+                [java.test]
                 exclude-dependencies = ["com.foo:simple"]
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
@@ -181,9 +185,11 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
         Lockfile lock = new Lockfile(Lockfile.CURRENT_VERSION, "jk test", Lockfile.RESOLUTION_ALGORITHM, List.of());
@@ -270,22 +276,24 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Workspace ws = twoModules(tmp, "");
         Files.writeString(ws.app.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.dependencies]
                 lib.workspace = true
                 kept = { group = "com.foo", version = "1.0" }
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 lib.workspace = true
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 inherit = false
                 lib.workspace = true
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, kind = "tests" }
                 """);
         Files.createDirectories(ws.libLayout.classesDir());
@@ -347,7 +355,7 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Workspace ws = twoModules(tmp, """
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, kind = "tests" }
                 """);
         // lib has compiled and packaged; its test classes do not exist — the --skip-tests shape.
@@ -383,11 +391,13 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Workspace ws = twoModules(tmp, "");
         Files.writeString(ws.app().resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.test-dependencies]
                 lib.workspace = true
                 """);
 
@@ -412,15 +422,17 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Workspace ws = twoModules(tmp, """
 
-                [test-dependencies]
+                [java.test-dependencies]
                 lib = { workspace = true, fixtures = true }
                 """);
         Files.writeString(ws.root.resolve("lib/jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version = "1.0.0"
 
-                [test]
+                [java]
+                group   = "com.example"
+
+                [java.test]
                 fixtures = true
                 """);
         // The production build produced lib's tree and jar; a --skip-tests plan never compiles its
@@ -456,11 +468,13 @@ class ClasspathAfterSyncTest {
         centralIsTheLocalRepository(store);
         Workspace ws = twoModules(tmp, "");
         Files.writeString(ws.root.resolve("lib/jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.dependencies]
                 gone = { group = "com.foo", version = "2.0" }
                 """);
         Files.createDirectories(ws.libLayout.classesDir());
@@ -502,28 +516,34 @@ class ClasspathAfterSyncTest {
     private static Workspace twoModules(Path tmp, String appExtra) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         Path lib = Files.createDirectories(ws.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         Files.createDirectories(lib.resolve("src/com/example"));
         Files.writeString(lib.resolve("src/com/example/Lib.java"), "package com.example; public final class Lib {}");
         Path app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.dependencies]
                 lib.workspace = true
                 """ + appExtra);
         JkBuild libManifest = JkBuildParser.parse(lib.resolve("jk.toml"));
@@ -556,11 +576,13 @@ class ClasspathAfterSyncTest {
         Path module = tmp.resolve("app");
         Files.createDirectories(module);
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 lib = { group = "com.foo", version = "1.0" }
                 """);
 

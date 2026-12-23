@@ -168,13 +168,15 @@ class ToolClosureLockTest {
     private JkBuild project(Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "0.1.0"
-                java    = 25
 
-                [gen]
+                [java]
+                group   = "com.example"
+                version = 25
 
-                [repositories.gen]
+                [java.gen]
+
+                [java.repositories.gen]
                 url = "%s"
                 groups = ["com.example.gen"]
                 """.formatted(http.baseUrl()));

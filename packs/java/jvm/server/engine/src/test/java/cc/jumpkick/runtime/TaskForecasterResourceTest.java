@@ -75,10 +75,12 @@ class TaskForecasterResourceTest {
         Files.createDirectories(module.resolve("src/main/java"));
         Files.createDirectories(module.resolve("src/main/resources"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "ex"
                 name = "mod"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
                 """);
         JkBuild project = JkBuildParser.parse(module.resolve("jk.toml"));
         BuildLayout layout = BuildLayout.of(module, project);

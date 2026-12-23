@@ -68,13 +68,15 @@ class RecentClassWallsTest {
         Path root = Files.createDirectories(state.resolve("ws"));
         Path member = Files.createDirectories(root.resolve("server/engine"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "ex"
                 name = "ws"
                 version = "1"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
 
                 [workspace]
-                modules = ["server/engine"]
+                members = ["server/engine"]
                 """);
         Files.writeString(member.resolve("jk.toml"), """
                 name = "engine"

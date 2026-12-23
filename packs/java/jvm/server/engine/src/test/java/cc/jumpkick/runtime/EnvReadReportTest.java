@@ -29,9 +29,11 @@ class EnvReadReportTest {
     @Test
     void a_test_class_reading_an_undeclared_name_is_reported_with_the_declaration() throws Exception {
         JkBuild project = JkBuildParser.parse("""
-                group = "ex"
                 name = "m"
                 version = "1.0.0"
+
+                [java]
+                group = "ex"
 
                 [env]
                 optional = ["FEATURE_X"]
@@ -57,7 +59,7 @@ class EnvReadReportTest {
 
     @Test
     void allow_listed_and_jk_set_names_reach_every_test_jvm_and_are_not_reported() throws Exception {
-        JkBuild project = JkBuildParser.parse("group = \"ex\"\nname = \"m\"\nversion = \"1.0.0\"\n");
+        JkBuild project = JkBuildParser.parse("name = \"m\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"ex\"\n");
         Path testClasses = classes("test-classes", "ex/ReadsMachine", "PATH", "JK_HOME");
 
         assertThat(EnvReadReport.findings(
@@ -74,8 +76,8 @@ class EnvReadReportTest {
 
     @Test
     void what_a_test_jvm_looked_up_and_was_not_given_is_named_with_its_test_class() throws Exception {
-        JkBuild project = JkBuildParser.parse(
-                "group = \"ex\"\nname = \"m\"\nversion = \"1.0.0\"\n\n[env]\noptional = [\"FEATURE_X\"]\n");
+        JkBuild project = JkBuildParser.parse("name = \"m\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"ex\"\n\n[env]\n"
+                + "optional = [\"FEATURE_X\"]\n");
         Path records = Files.createDirectories(tmp.resolve("records"));
         Files.writeString(records.resolve("101.lookups"), """
                 ex.AccessSomeApiTest\tex.AccessSomeApiTest\tMY_TOKEN_VALUE\tunset

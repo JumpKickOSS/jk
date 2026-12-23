@@ -226,7 +226,7 @@ public final class GradleExporter {
                         .append('\n');
             }
         }
-        // [managed-dependencies] are Gradle's constraints: a version for a module the graph brings in.
+        // [java.managed-dependencies] are Gradle's constraints: a version for a module the graph brings in.
         List<Dependency> managed = jk.dependencies().of(Scope.MANAGED);
         if (!managed.isEmpty()) {
             sb.append("    constraints {\n");

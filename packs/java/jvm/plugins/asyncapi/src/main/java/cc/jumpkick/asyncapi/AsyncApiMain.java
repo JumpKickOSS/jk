@@ -83,7 +83,7 @@ public final class AsyncApiMain {
         if (!protoFiles.isEmpty()) {
             if (protoc == null || protobufJava == null) {
                 System.err.println("jk-asyncapi: " + protoFiles.size()
-                        + " Protobuf payloads not generated; set [asyncapi] protobuf");
+                        + " Protobuf payloads not generated; set [java.asyncapi] protobuf");
             } else {
                 Protoc.run(
                         Path.of(protoc),
@@ -96,7 +96,7 @@ public final class AsyncApiMain {
         }
         if (!avroFiles.isEmpty() && !avro) {
             System.err.println(
-                    "jk-asyncapi: " + avroFiles.size() + " Avro payloads not generated; set [asyncapi] avro");
+                    "jk-asyncapi: " + avroFiles.size() + " Avro payloads not generated; set [java.asyncapi] avro");
         }
         if (!avroFiles.isEmpty() && avro) {
             List<String> avroArgs = new ArrayList<>(List.of("--out", out));

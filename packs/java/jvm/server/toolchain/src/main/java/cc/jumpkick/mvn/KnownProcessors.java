@@ -13,7 +13,7 @@ import java.util.TreeSet;
 /**
  * Annotation processors a Maven module commonly declares as plain dependencies and lets javac
  * discover from the compile classpath. A POM without {@code <annotationProcessorPaths>} that
- * declares one has these written into {@code [processor-dependencies]} as well, so the jk module
+ * declares one has these written into {@code [java.processor-dependencies]} as well, so the jk module
  * says which processors run instead of leaving it to whatever the classpath registers.
  */
 final class KnownProcessors {

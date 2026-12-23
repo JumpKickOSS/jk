@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * A module's build-logic stem scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [build]
+ * A module's build-logic stem scripts ({@code .jk/scripts/<stem>.groovy|.kts}, or {@code [java.build]
  * logic}), run as jk's engine runs them ({@code BuildLogicSupport}): each script one action, the
  * Groovy one in a JVM of its own ({@link BuildLogicGroovyHost}), the Kotlin one in jk's shared
  * script host ({@link BuildLogicKtsHost}), with the bindings {@code projectDir} and {@code outDir}.
@@ -198,7 +198,7 @@ final class BuildLogic {
                                     "severity",
                                     "error",
                                     "message",
-                                    "[build] logic script " + script.getFileName() + " failed:\n" + msg,
+                                    "[java.build] logic script " + script.getFileName() + " failed:\n" + msg,
                                     "location",
                                     J.obj("file", script.toString()))));
             return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
@@ -241,7 +241,7 @@ final class BuildLogic {
      * root's, present or not, for jkd's plan cache ({@code PlanReads.dirs}): a script added,
      * removed or edited there (which scripts run, whether one runs always, whether the Groovy host's
      * jars are listed) makes a kept answer stale. The descriptor's {@code planCache} names the
-     * default {@code .jk/scripts}; these add a {@code [build] logic} directory and a jk workspace
+     * default {@code .jk/scripts}; these add a {@code [java.build] logic} directory and a jk workspace
      * root that is not jkd's.
      */
     static List<Object> readDirs(Members members, Iterable<String> ids, Path workspaceRoot) {

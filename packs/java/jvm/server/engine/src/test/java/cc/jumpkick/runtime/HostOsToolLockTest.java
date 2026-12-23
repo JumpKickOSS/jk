@@ -68,13 +68,15 @@ class HostOsToolLockTest {
     void a_per_os_classifier_is_pinned_per_os_and_fetched_for_the_host(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "0.1.0"
-                java    = 25
 
-                [perostool]
+                [java]
+                group   = "com.example"
+                version = 25
 
-                [repositories.tools]
+                [java.perostool]
+
+                [java.repositories.tools]
                 url = "%s"
                 groups = ["com.example.tools"]
                 """.formatted(http.baseUrl()));

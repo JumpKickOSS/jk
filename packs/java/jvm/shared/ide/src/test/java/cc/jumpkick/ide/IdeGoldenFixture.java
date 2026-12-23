@@ -36,20 +36,24 @@ final class IdeGoldenFixture {
 
         // Workspace root and two members: one traditional layout on its own JDK, one compact with a main class.
         file(inputs, ws.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "acme"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.acme"
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         Path core = ws.resolve("core");
         file(inputs, core.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "acme-core"
                 version = "1.0.0"
-                java = 17
+
+                [java]
+                group = "com.acme"
+                version = 17
                 """);
         file(inputs, core.resolve("src/main/java/com/acme/core/Core.java"), "package com.acme.core;\nclass Core {}\n");
         file(inputs, core.resolve("src/main/resources/core.properties"), "a=b\n");
@@ -65,12 +69,14 @@ final class IdeGoldenFixture {
 
         Path app = ws.resolve("app");
         file(inputs, app.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "acme-app"
                 version = "1.0.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "com.acme"
+                version = 25
+
+                [java.application]
                 main = "com.acme.app.Main"
                 """);
         file(inputs, app.resolve("src/com/acme/app/Main.java"), "package com.acme.app;\nclass Main {}\n");

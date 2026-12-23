@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The manifest a module's plan, its step bodies and its forecast all read: the parsed {@code
  * jk.toml} with the request's packaging override ({@code --fat} / {@code -U}) and its selected
- * {@code [variants]} folded in, so describe keys, contribution predicates and step keys see one flat
+ * {@code [java.variants]} folded in, so describe keys, contribution predicates and step keys see one flat
  * config. A plugin's secret keys ride its own config's {@link cc.jumpkick.model.PluginConfig#secrets}.
  */
 public record EffectiveManifest(JkBuild build) {

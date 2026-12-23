@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.testing.FakeClock;
 import java.nio.file.Files;
@@ -31,14 +32,14 @@ class ManifestsTest {
         Files.writeString(toml, AT_123);
         FileTime written = Files.getLastModifiedTime(toml);
         Manifests manifests = learned(dir);
-        assertThat(manifests.texts().get(toml)).contains("1.2.3");
+        assertThat(version(manifests, toml)).startsWith("1.2.3");
         assertThat(manifests.stamp())
                 .as("a manifest written just now vouches for nothing")
                 .isEmpty();
 
         Files.writeString(toml, AT_124);
         Files.setLastModifiedTime(toml, written);
-        assertThat(manifests.texts().get(toml)).contains("1.2.4").doesNotContain("1.2.3");
+        assertThat(version(manifests, toml)).startsWith("1.2.4");
     }
 
     @Test
@@ -75,13 +76,13 @@ class ManifestsTest {
         assertThat(manifests.stamp()).as("holds across calls").isEqualTo(stamp);
         manifests.reading(() -> members.read(p));
         assertThat(members.get(".").declaredVersion()).isEqualTo("1.2.3");
-        assertThat(manifests.texts().get(toml)).contains("1.2.3");
+        assertThat(version(manifests, toml)).startsWith("1.2.3");
 
         Files.writeString(toml, AT_124);
         Files.setLastModifiedTime(toml, written);
         assertThat(Files.size(toml)).isEqualTo(AT_123.length());
         assertThat(manifests.stamp()).isNotEqualTo(stamp);
-        assertThat(manifests.texts().get(toml)).contains("1.2.4").doesNotContain("1.2.3");
+        assertThat(version(manifests, toml)).startsWith("1.2.4");
         manifests.reading(() -> members.read(p));
         assertThat(members.get(".").declaredVersion()).isEqualTo("1.2.4");
     }
@@ -89,6 +90,11 @@ class ManifestsTest {
     /** A clock whose now is past the racy window of every file this test writes. */
     static Clock settled() {
         return new FakeClock().set(Clock.SYSTEM.instant().plusSeconds(3_600));
+    }
+
+    /** The version {@code toml} declares, read under {@code manifests} as a request reads it. */
+    private static String version(Manifests manifests, Path toml) throws Exception {
+        return manifests.reading(() -> JkBuildParser.parseLocal(toml).project().version());
     }
 
     private static Manifests learned(Path dir) {

@@ -24,7 +24,7 @@ func TestJavaRedSuiteRunAgain(t *testing.T) {
 		walls      bool // the suite's class walls and split are written: the second run keeps them
 	}{
 		{"split", "\n[java.test]\nclasses-per-jvm = 2\njvm-args = [\"-Xmx256m\"]\n\n[java.test.suites.integration]\nclasses = [\"IT*\", \"*IT\"]\n", false},
-		{"two JVMs", "\n[java.test]\nworkers = 2\n", true},
+		{"two JVMs", "\n[test]\nworkers = 2\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setup(t)

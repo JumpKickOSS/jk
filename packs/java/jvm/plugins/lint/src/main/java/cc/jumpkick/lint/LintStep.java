@@ -73,7 +73,7 @@ final class LintStep {
 
     /**
      * {@link #run(TaskExec, LintTool)} for the table's own tool ({@code run} null) or for one {@code
-     * [lint.<run>]} Checkstyle run, whose configuration is the entry's ({@link LintPlugin#scoped})
+     * [java.lint.<run>]} Checkstyle run, whose configuration is the entry's ({@link LintPlugin#scoped})
      * and whose tool, rule set, classpath, suppressions and header extras carry the run's name.
      */
     static void run(TaskExec exec, LintTool tool, @Nullable String run) throws Exception {
@@ -104,7 +104,7 @@ final class LintStep {
                     0,
                     0,
                     label + ": `" + missing + "` is not a file in the module; nothing linted"
-                            + "\n  copy the rule set there or point [lint] " + tool.id() + " at it"
+                            + "\n  copy the rule set there or point [java.lint] " + tool.id() + " at it"
                             + (tool == LintTool.CHECKSTYLE
                                     ? "\n  a jar resource works when checkstyle-classpath names the jar"
                                     : ""));
@@ -366,7 +366,7 @@ final class LintStep {
                     null,
                     0,
                     0,
-                    "pmd: [lint] pmd-exclude `" + file.get() + "` is not a file in the module; nothing excluded");
+                    "pmd: [java.lint] pmd-exclude `" + file.get() + "` is not a file in the module; nothing excluded");
             return PmdExclusions.NONE;
         }
         return PmdExclusions.read(path);

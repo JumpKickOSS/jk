@@ -61,7 +61,7 @@ final class WorkerHeap {
         StringBuilder msg = new StringBuilder(what)
                 .append(' ')
                 .append(HeapLadder.ranOut(ranOut))
-                .append("; raise -Xmx in [jvm] args or [test] jvm-args");
+                .append("; raise -Xmx in [java.jvm] args or [java.test] jvm-args");
         if (!output.isBlank()) msg.append("\n--- zinc worker output ---\n").append(output);
         return new IOException(msg.toString());
     }

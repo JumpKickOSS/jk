@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The one {@code [repositories]} list a reactor's root carries, which every member's lock resolves
+ * The one {@code [java.repositories]} list a reactor's root carries, which every member's lock resolves
  * against: member ids made unique first, then the root's entries followed by every member's.
  */
 final class WorkspaceRepositories {

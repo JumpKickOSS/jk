@@ -436,7 +436,7 @@ class BootJarPackagerTest {
     void manifest_attributes_are_written_in_name_order_whatever_order_the_map_iterates(@TempDir Path tmp)
             throws Exception {
         // The attribute order is part of the jar's bytes, and the request's immutable copy iterates
-        // in a per-JVM order: Boot's own attributes come first, then [manifest] entries by name.
+        // in a per-JVM order: Boot's own attributes come first, then [java.manifest] entries by name.
         Path classes = Files.createDirectories(tmp.resolve("classes"));
         Path loader = writeJar(
                 tmp.resolve("spring-boot-loader-4.0.0.jar"),

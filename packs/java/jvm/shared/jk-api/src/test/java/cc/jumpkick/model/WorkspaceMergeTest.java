@@ -305,7 +305,7 @@ class WorkspaceMergeTest {
 
     /**
      * An optional workspace edge stays optional once the sibling is resolved to its coordinate:
-     * a {@code [features]} list that names its handle still finds an optional dependency to
+     * a {@code [java.features]} list that names its handle still finds an optional dependency to
      * activate, in the tree as in the member's own solve.
      */
     @Test
@@ -329,7 +329,7 @@ class WorkspaceMergeTest {
 
     @Test
     void variants_survive_apply_to_module_and_union_into_lock_scopes() {
-        // A flavored module: its [variants] block must ride through the merge (the finding-5
+        // A flavored module: its [java.variants] block must ride through the merge (the finding-5
         // class of bug), and lock scopes must see the UNION of every value's dep overlays —
         // the module's own AND its siblings' (variant-only externals fold transitively).
         Variants variants = new Variants(List.of(new Variants.Dimension(
@@ -450,7 +450,7 @@ class WorkspaceMergeTest {
 
         assertThatThrownBy(() -> WorkspaceMerge.merge(root, List.of(a, b)))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("[repositories] mirror")
+                .hasMessageContaining("[java.repositories] mirror")
                 .hasMessageContaining("cc.jumpkick:a")
                 .hasMessageContaining("https://one.example/m2/")
                 .hasMessageContaining("cc.jumpkick:b")
@@ -511,7 +511,7 @@ class WorkspaceMergeTest {
     }
 
     /**
-     * A feature selection reaches each member whose {@code [features]} declares the name: its
+     * A feature selection reaches each member whose {@code [java.features]} declares the name: its
      * dependencies join the merge, the defaults it turns off leave it, and a member that lacks the
      * name is read as it was.
      */
@@ -542,7 +542,7 @@ class WorkspaceMergeTest {
     /**
      * The BOMs a member's lock folds from the root and from the siblings it depends on arrive as
      * coordinates: a sibling's {@code workspace = true} BOM reads the root's {@code
-     * [workspace.dependencies]} entry, and a root BOM entry naming a member is no BOM and is left
+     * [workspace.java.dependencies]} entry, and a root BOM entry naming a member is no BOM and is left
      * out, as the merged manifest leaves it out.
      */
     @Test
@@ -732,7 +732,7 @@ class WorkspaceMergeTest {
 
     /**
      * Mirrors what {@code JkBuildParser} emits for {@code <name>.workspace = true} when there is no
-     * matching [workspace.dependencies] entry at parse time.
+     * matching [workspace.java.dependencies] entry at parse time.
      */
     private static Dependency workspacePlaceholder(String name) {
         return new Dependency(name, "workspace:" + name, new VersionSelector.Latest("workspace"), null, null, false);

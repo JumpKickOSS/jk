@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A toolchain declaration from {@code jk.toml} — {@code jdk} / {@code jdk-vendor} /
- * {@code jdk-version}, or the {@code [native]} trio for GraalVM — split into what the project
+ * {@code jdk-version}, or the {@code [java.native]} trio for GraalVM — split into what the project
  * <em>suggests</em> and what it <em>requires</em>.
  *
  * <p>A bare spec is a suggestion: it is recorded in the lock and its major becomes a floor, so a
@@ -77,7 +77,7 @@ public record ToolchainSpec(
      * {@code jdk-vendor} / {@code jdk-version} pair. Naming both is an error — they would have to
      * be reconciled, and any rule for that would be a guess at what the author meant.
      *
-     * @param label the key being read, for error text ({@code "jdk"}, {@code "[native].graal"})
+     * @param label the key being read, for error text ({@code "jdk"}, {@code "[java.native].graal"})
      */
     public static ToolchainSpec of(
             String label, @Nullable String combined, @Nullable String vendorRaw, @Nullable String versionRaw) {

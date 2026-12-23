@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Loads each {@code workspace.modules} entry's {@code jk.toml} (globs expanded by
+ * Loads each {@code [workspace] members} entry's {@code jk.toml} (globs expanded by
  * {@link WorkspaceModules}). Missing
  * modules raise {@link JkBuildParseException}. Resolves Cargo-style {@code <field>.workspace
  * = true} against the workspace root before returning.
@@ -294,7 +294,7 @@ public final class WorkspaceLoader {
     }
 
     /**
-     * {@code module} carrying the workspace root's {@code [image]} registry facts under its own
+     * {@code module} carrying the workspace root's {@code [java.image]} registry facts under its own
      * table — {@link ManifestImage#inheritFromRoot}. One registry, one base image, one set of
      * labels is a workspace fact; the image's name, entry point, ports and Dockerfile are not.
      */
@@ -321,7 +321,7 @@ public final class WorkspaceLoader {
      *       takes the root's value.
      *   <li>{@code javac}: the root's when the root's profile sets it, else the member's. The
      *       compiler flags a profile names (say {@code -Werror} on CI) are what the profile means
-     *       for the whole workspace; flags one module always needs belong in its own {@code [javac]}.
+     *       for the whole workspace; flags one module always needs belong in its own {@code [java.javac]}.
      *   <li>{@code inherits}: the root's when the root's profile sets it, else the member's.
      * </ul>
      *
@@ -420,7 +420,7 @@ public final class WorkspaceLoader {
      * target/<module-rel>/}, so their jars never meet on disk. What a workspace cannot hold twice is a
      * {@code group:name:version} coordinate, since it publishes one artifact per coordinate. A
      * shared name is refused only when some unit's bare {@code workspace = true} edge, {@code
-     * [build] order-after} or {@code test-plugin-jars} names it, because that edge is spelled by name alone and would otherwise
+     * [java.build] order-after} or {@code test-plugin-jars} names it, because that edge is spelled by name alone and would otherwise
      * pick one member silently; an edge that also names the {@code group} picks one member and is
      * refused only when no member carries that pair. The root counts as a unit when it declares a
      * name of its own.
@@ -495,8 +495,8 @@ public final class WorkspaceLoader {
     }
 
     /**
-     * The sibling names a unit's bare {@code workspace = true} edges, {@code [build] order-after}
-     * and {@code [build] test-plugin-jars} spell; an edge that names the group is resolved by the
+     * The sibling names a unit's bare {@code workspace = true} edges, {@code [java.build] order-after}
+     * and {@code [java.build] test-plugin-jars} spell; an edge that names the group is resolved by the
      * pair and is not listed, nor is a test-plugin-jars short name that the worker {@code
      * jk-<short>} answers ({@link ModuleOrder#testPluginJarSibling}). {@code members} holds every
      * member's name.

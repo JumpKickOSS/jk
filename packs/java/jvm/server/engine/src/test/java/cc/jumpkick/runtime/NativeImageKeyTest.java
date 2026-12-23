@@ -272,10 +272,12 @@ class NativeImageKeyTest {
     void the_train_dir_counts_only_when_its_merged_metadata_exists(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("m"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
                 """);
         var layout = BuildLayout.of(module, JkBuildParser.parse(module.resolve("jk.toml")));
         assertThat(PlannerNative.trainReachabilityDir(layout)).isNull();

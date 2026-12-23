@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
@@ -288,7 +288,7 @@ class GradleModelImporterTest {
             {"name":"errorprone","dependencies":[{"kind":"module","group":"com.google.errorprone","artifact":"error_prone_core","version":"2.50.0","excludes":[]},{"kind":"module","group":"com.uber.nullaway","artifact":"nullaway","version":"0.14.2","excludes":[]}],"constraints":[]},
             """;
 
-    /** javac arguments land in [javac] args, and NullAway run alone through Error Prone becomes [nullness]. */
+    /** javac arguments land in [java.javac] args, and NullAway run alone through Error Prone becomes [java.nullness]. */
     @Test
     void compiler_args_are_javac_args_and_nullaway_through_error_prone_is_nullness() {
         String model = THREE_MODULES
@@ -314,7 +314,7 @@ class GradleModelImporterTest {
                 .containsExactly("org.projectlombok:lombok");
     }
 
-    /** Error Prone running a check beside NullAway keeps its plugin argument and its jars; no [nullness]. */
+    /** Error Prone running a check beside NullAway keeps its plugin argument and its jars; no [java.nullness]. */
     @Test
     void error_prone_running_other_checks_keeps_its_wiring() {
         String model = THREE_MODULES
@@ -339,7 +339,7 @@ class GradleModelImporterTest {
                 .contains("com.google.errorprone:error_prone_core", "com.uber.nullaway:nullaway");
     }
 
-    /** JSpecify and an @NullMarked package with no checker is a row suggesting [nullness]. */
+    /** JSpecify and an @NullMarked package with no checker is a row suggesting [java.nullness]. */
     @Test
     void jspecify_and_null_marked_packages_without_a_checker_suggest_nullness(@TempDir Path root) throws Exception {
         Path info = root.resolve("api/src/main/java/com/acme/api/package-info.java");
@@ -360,7 +360,7 @@ class GradleModelImporterTest {
                 .noneSatisfy(m -> assertThat(m).contains("[java.nullness]"));
     }
 
-    /** Without the errorprone plugin the arguments are only [javac] args, and the tool jars stay out. */
+    /** Without the errorprone plugin the arguments are only [java.javac] args, and the tool jars stay out. */
     @Test
     void compiler_args_without_error_prone_are_only_javac_args() {
         String model = THREE_MODULES.replace(
@@ -375,7 +375,7 @@ class GradleModelImporterTest {
         assertThat(api.build().nullness()).isNull();
     }
 
-    /** The test task's JVM arguments and system properties are [test] jvm-args and system-properties. */
+    /** The test task's JVM arguments and system properties are [java.test] jvm-args and system-properties. */
     @Test
     void the_test_tasks_jvm_settings_are_the_test_jvm() {
         String model = THREE_MODULES.replace(
@@ -416,7 +416,7 @@ class GradleModelImporterTest {
     }
 
     /**
-     * mockito-core: the test task's include patterns are [test] include-classes, a test
+     * mockito-core: the test task's include patterns are [java.test] include-classes, a test
      * classpath holding the project's own jar in place of its classes is on-jar, and the jar task's
      * excludes are [java.jar] exclude, so the tests see what Gradle's tests see.
      */
@@ -440,7 +440,7 @@ class GradleModelImporterTest {
                 .contains("include-classes = [\"*Test\"]\non-jar = true\n")
                 .contains(
                         "\n[java.jar]\nexclude = [\"org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class\"]\n");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.build().testScan()).isEqualTo(api.build().testScan());
         assertThat(reparsed.build().jarExclude()).isEqualTo(api.build().jarExclude());
         JkBuild plain = module(
@@ -450,7 +450,7 @@ class GradleModelImporterTest {
     }
 
     /**
-     * A source set's Java include and exclude patterns are [java.build] / [test] include-src and
+     * A source set's Java include and exclude patterns are [java.build] / [java.test] include-src and
      * exclude-src: the sources Gradle's compile leaves out are the ones jk's leaves out.
      */
     @Test
@@ -468,7 +468,7 @@ class GradleModelImporterTest {
                 .isEqualTo(new BuildBlock.SourceGlobs(
                         List.of(), List.of("**/Force*", "com/acme/internal/"), List.of("**/*Test.java")));
         assertThat(api.build().testExcludeSrc()).containsExactly("**/Slow*");
-        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(api));
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(api));
         assertThat(reparsed.build().sourceGlobs()).isEqualTo(api.build().sourceGlobs());
         assertThat(reparsed.build().testExcludeSrc()).isEqualTo(api.build().testExcludeSrc());
         JkBuild plain = module(
@@ -476,7 +476,7 @@ class GradleModelImporterTest {
         assertThat(plain.build().sourceGlobs()).isEqualTo(BuildBlock.SourceGlobs.DEFAULT);
     }
 
-    /** The test task's forkEvery is [test] classes-per-jvm: a fresh JVM after that many classes. */
+    /** The test task's forkEvery is [java.test] classes-per-jvm: a fresh JVM after that many classes. */
     @Test
     void the_test_tasks_fork_every_is_classes_per_jvm() {
         String model = THREE_MODULES.replace(
@@ -575,7 +575,7 @@ class GradleModelImporterTest {
         assertThat(result.root().dependencies().of(Scope.MAIN))
                 .extracting(Dependency::library, Dependency::module)
                 .containsExactly(tuple("util", "com.acme:util"), tuple("util-2", "org.other:util"));
-        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(result.root()));
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(result.root()));
         assertThat(reparsed.dependencies().of(Scope.MAIN))
                 .extracting(Dependency::module)
                 .containsExactlyInAnyOrder("com.acme:util", "org.other:util");
@@ -858,7 +858,7 @@ class GradleModelImporterTest {
     /**
      * gs-producing-web-service: the xjc plugin adds jakarta.xml.bind-api at its own version, below
      * the one Boot's BOM manages, and dependency-management lets it stand. The import leaves the
-     * version to the platform, and the plugin's extension is the [jaxb] table.
+     * version to the platform, and the plugin's extension is the [java.jaxb] table.
      */
     @Test
     void a_declared_version_below_the_boms_is_platform_managed_and_xjc_is_the_jaxb_table() {

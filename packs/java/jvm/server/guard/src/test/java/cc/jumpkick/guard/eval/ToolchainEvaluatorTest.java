@@ -32,36 +32,42 @@ class ToolchainEvaluatorTest {
 
     private static void workspace(Path root) throws IOException {
         Files.writeString(root.resolve(ManifestPaths.MANIFEST), """
-                group = "acme"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "acme"
                 jdk = { version = "25" }
-                java = 17
+                version = 17
                 kotlin = "1.9.20"
 
                 [workspace]
-                modules = ["app", "lib"]
+                members = ["app", "lib"]
 
-                [repositories]
+                [java.repositories]
                 corp = { url = "https://nexus.example/repository/maven-releases/" }
 
-                [plugins]
+                [java.plugins]
                 fmt = { group = "acme.tools", name = "fmt", version = "latest", sha256 = "%s" }
                 lint = { group = "acme.tools", name = "lint", version = "2.1.0", sha256 = "%s" }
                 """.formatted(SHA, SHA));
         Files.createDirectories(root.resolve("app"));
         Files.writeString(root.resolve("app/" + ManifestPaths.MANIFEST), """
                 name = "app"
-                group = "acme"
                 version = "1.0.0"
-                java = 17
+
+                [java]
+                group = "acme"
+                version = 17
                 """);
         Files.createDirectories(root.resolve("lib"));
         Files.writeString(root.resolve("lib/" + ManifestPaths.MANIFEST), """
                 name = "lib"
-                group = "acme"
                 version = "1.0.0"
-                java = 21
+
+                [java]
+                group = "acme"
+                version = 21
                 """);
         Lockfile lock = new Lockfile(
                 Lockfile.CURRENT_VERSION,
@@ -235,9 +241,11 @@ class ToolchainEvaluatorTest {
         Path sibling = Files.createDirectories(tmp.resolve("sib"));
         Files.writeString(sibling.resolve(ManifestPaths.MANIFEST), """
                 name = "sib"
-                group = "acme"
                 version = "1.0.0"
-                java = 17
+
+                [java]
+                group = "acme"
+                version = 17
                 """);
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), """
                 [guards.floor]

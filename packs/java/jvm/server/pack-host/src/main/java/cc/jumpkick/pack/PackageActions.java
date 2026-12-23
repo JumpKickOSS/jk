@@ -6,6 +6,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.runtime.PackagingKeys;
+import cc.jumpkick.runtime.PlannerTails;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -65,7 +66,7 @@ final class PackageActions {
                 worker(jarSpec(a, main, attrs))));
     }
 
-    /** The worker's jar op: the main class, the attributes, and {@code [jar] exclude} when set. */
+    /** The worker's jar op: the main class, the attributes, and {@code [java.jar] exclude} when set. */
     private static Map<String, Object> jarSpec(MemberActions a, String main, Map<String, Object> attrs) {
         Map<String, Object> spec = J.obj("op", "jar", "mainClass", main.isEmpty() ? null : main, "attributes", attrs);
         List<String> exclude = a.b.build().jarExclude();
@@ -73,7 +74,7 @@ final class PackageActions {
         return spec;
     }
 
-    /** The plain jar's key: the main class, the attributes and {@code [jar] exclude} when set. */
+    /** The plain jar's key: the main class, the attributes and {@code [java.jar] exclude} when set. */
     private static Map<String, Object> jarKey(MemberActions a, String main, Map<String, Object> attrs) {
         List<String> exclude = a.b.build().jarExclude();
         if (exclude.isEmpty()) return Planner.key(a.code, "main", main, "attributes", MiniJson.write(attrs));
@@ -204,7 +205,7 @@ final class PackageActions {
         Members.Member m = a.m;
         JkBuild b = a.b;
         String main = Planner.mainClass(m);
-        Map<String, String> attrs = new TreeMap<>(PackagingKeys.assemblyAttributes(m.dir(), b));
+        Map<String, String> attrs = new TreeMap<>(PlannerTails.assemblyAttributes(b));
         Map<String, String> relocate = PackagingKeys.relocate(b);
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));

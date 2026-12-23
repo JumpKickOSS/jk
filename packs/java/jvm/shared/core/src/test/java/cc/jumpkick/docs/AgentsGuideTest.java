@@ -145,8 +145,10 @@ class AgentsGuideTest {
     void a_project_that_enforces_formatting_is_told_guard_formats(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "app"
-                group = "com.example"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
 
                 [format]
                 enforce = true
@@ -154,7 +156,8 @@ class AgentsGuideTest {
         assertThat(AgentsGuide.sync(dir)).isEqualTo(Change.CREATED);
         assertThat(read(dir)).isEqualTo(AgentsGuide.newFile(true)).contains("| finish: format, tests + guards |");
 
-        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\ngroup = \"com.example\"\nversion = \"0.1.0\"\n");
+        Files.writeString(
+                dir.resolve("jk.toml"), "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\n");
         assertThat(AgentsGuide.refresh(dir)).isEqualTo(Change.UPDATED);
         assertThat(read(dir)).isEqualTo(AgentsGuide.newFile(false));
     }

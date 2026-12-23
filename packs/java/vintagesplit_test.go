@@ -128,7 +128,7 @@ public class SizeSuiteTest extends TestCase {
 		t.Errorf("split: %d cases, want 125: %q", len(cases), cases)
 	}
 
-	write(t, filepath.Join(dir, "jk.toml"), junit4Toml+"\n[java.test]\nexclude-classes = [\"regex:.*Tester\"]\nworkers = 1\n")
+	write(t, filepath.Join(dir, "jk.toml"), junit4Toml+"\n[test]\nworkers = 1\n\n[java.test]\nexclude-classes = [\"regex:.*Tester\"]\n")
 	b.force = true
 	did, _ = b.build()
 	expect(t, "one JVM", did, map[string]string{"test": "ran"})

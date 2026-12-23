@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -184,7 +184,7 @@ class PomInheritanceImportTest {
     /**
      * A BOM import whose version is a property the effective model left as written (the parent
      * that would value it is unresolvable) is a Tier-3 row naming the property, and no
-     * {@code [platform-dependencies]} row asks a repository for the version {@code unresolved}.
+     * {@code [java.platform-dependencies]} row asks a repository for the version {@code unresolved}.
      */
     @Test
     void bom_import_with_an_unresolved_version_property_is_an_error_row_not_a_platform_pin(@TempDir Path tempDir)
@@ -367,7 +367,7 @@ class PomInheritanceImportTest {
                 .isEmpty();
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("guava = \"managed\"\n").contains("commons-lang3 = \"3.17.0\"\n");
-        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MAIN))
+        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MAIN))
                 .filteredOn(d -> d.module().equals("com.google.guava:guava"))
                 .singleElement()
                 .satisfies(d -> assertThat(d.isPlatformManaged()).isTrue());
@@ -425,10 +425,10 @@ class PomInheritanceImportTest {
     }
 
     /**
-     * That parent is no {@code [platform-dependencies]} row either: no repository serves its POM,
+     * That parent is no {@code [java.platform-dependencies]} row either: no repository serves its POM,
      * so a lock could not read the row. Its managed versions reach the module through the versions
      * written on the declared dependencies, and a pin of its table nothing declared uses is a
-     * {@code [managed-dependencies]} row of the module's own, as a reactor parent's is.
+     * {@code [java.managed-dependencies]} row of the module's own, as a reactor parent's is.
      */
     @Test
     void a_relative_path_parent_is_no_platform_row(@TempDir Path tempDir) throws Exception {
@@ -685,7 +685,7 @@ class PomInheritanceImportTest {
     /**
      * A member whose versions come from two managers — a published parent chain and a BOM leaf of
      * the reactor — is written with each version where the lock finds it: the published chain's as
-     * {@code managed}, since its {@code [platform-dependencies]} row carries the whole inherited
+     * {@code managed}, since its {@code [java.platform-dependencies]} row carries the whole inherited
      * table; the reactor BOM's as the version the effective POM resolved, since a reactor BOM
      * leaves {@code [platform]} and nothing the lock reads would supply it.
      */

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.builds;
 
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.AtomicWrites;
@@ -259,6 +260,8 @@ public record ProjectIdentity(
                 .findFirst();
     }
 
+    private static final String GROUP = JavaTable.key("group");
+
     /**
      * Display {@code group:name} from bootstrap TOML — no {@code JkBuildParser}. Missing group
      * inherits from the workspace root when this dir is a listed member.
@@ -266,14 +269,14 @@ public record ProjectIdentity(
     public static String coordOf(Path projectDir) {
         Path dir = projectDir.toAbsolutePath().normalize();
         Path toml = ManifestPaths.manifestIn(dir);
-        var local = TomlScan.scan(toml, "group", "name");
-        String g = blankToEmpty(local.get("group"));
+        var local = TomlScan.scan(toml, GROUP, "name");
+        String g = blankToEmpty(local.get(GROUP));
         String n = blankToEmpty(local.get("name"));
         if (g.isEmpty()) {
             Optional<Path> root = WorkspaceScan.findRoot(dir);
             if (root.isPresent()) {
-                String inherited = TomlScan.scan(ManifestPaths.manifestIn(root.get()), "group")
-                        .get("group");
+                String inherited = TomlScan.scan(ManifestPaths.manifestIn(root.get()), GROUP)
+                        .get(GROUP);
                 g = blankToEmpty(inherited);
             }
         }

@@ -42,7 +42,7 @@ public final class GrailsPlugin implements Plugin, PackageExtension {
 
         io.label("package " + io.artifactPath().getFileName() + " (grails)");
         Map<String, String> attributes = new LinkedHashMap<>(io.project().manifest());
-        // The one attribute a Grails jar carries that a Boot jar does not. `[grails] version` is a
+        // The one attribute a Grails jar carries that a Boot jar does not. `[java.grails] version` is a
         // BOM selector like any other, but Grails resolves no runtime artifact whose version is
         // the Grails line, so this records what was asked for and says so.
         attributes.put("Grails-Version", io.config().string("version"));

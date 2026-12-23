@@ -84,11 +84,13 @@ class LockSliceTest {
     private static JkBuild module(Path ws, String name, String dependency) throws Exception {
         Path dir = Files.createDirectories(ws.resolve(name));
         Path manifest = Files.writeString(dir.resolve("jk.toml"), """
-                group = "t"
                 name = "%s"
                 version = "1.0"
 
-                [dependencies]
+                [java]
+                group = "t"
+
+                [java.dependencies]
                 %s
                 """.formatted(name, dependency));
         return JkBuildParser.parseLocal(manifest);

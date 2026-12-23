@@ -69,22 +69,26 @@ class BareJobRequestScopeTest {
         Path workspace = Files.createDirectories(tmp.resolve("ws"));
         String members = MODULES.stream().map(name -> "\"" + name + "\"").collect(Collectors.joining(", "));
         Files.writeString(workspace.resolve("jk.toml"), """
-                group = "example"
                 name = "root"
                 version = "1"
-                java = 25
+
+                [java]
+                group = "example"
+                version = 25
 
                 [workspace]
-                modules = [%s]
+                members = [%s]
                 """.formatted(members));
         for (String name : MODULES) {
             Path module = Files.createDirectories(workspace.resolve(name));
             Files.createDirectories(module.resolve("src/main/java"));
             Files.writeString(module.resolve("jk.toml"), """
-                    group = "example"
                     name = "%s"
                     version = "1"
-                    java = 25
+
+                    [java]
+                    group = "example"
+                    version = 25
                     """.formatted(name));
         }
         return workspace;

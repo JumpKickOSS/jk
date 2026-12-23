@@ -38,24 +38,28 @@ class WorkspaceGuardLibraryLockTest {
         stubArtifact(repo, "org.junit.jupiter", "junit-jupiter", "5.10.0");
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["app", "guards"]
+                members = ["app", "guards"]
                 """);
         Files.createDirectories(ws.resolve("app/src/main/java"));
         Files.createDirectories(ws.resolve("app/src/guard/java"));
-        Files.writeString(ws.resolve("app/jk.toml"), "group = \"com.example\"\nname = \"app\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                ws.resolve("app/jk.toml"), "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Files.writeString(ws.resolve("app/src/main/java/App.java"), "class App {}\n");
         Files.writeString(ws.resolve("app/src/guard/java/HouseRules.java"), "class HouseRules {}\n");
         Files.createDirectories(ws.resolve("guards/src/main/java"));
         Files.writeString(
                 ws.resolve("guards/jk.toml"),
-                "group = \"cc.jumpkick\"\nname = \"" + GuardSuiteLibrary.ARTIFACT + "\"\nversion = \"1.0.0\"\n");
+                "name = \"" + GuardSuiteLibrary.ARTIFACT + "\"\nversion = \"1.0.0\"\n\n[java]\n"
+                        + "group = \"cc.jumpkick\"\n");
         Files.writeString(ws.resolve("guards/src/main/java/Guard.java"), "class Guard {}\n");
 
         Path cache = tmp.resolve("cache");

@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The {@code [application] lib-dir} packaging tail: {@code target/<name>.jar} with a {@code
+ * The {@code [java.application] lib-dir} packaging tail: {@code target/<name>.jar} with a {@code
  * Class-Path} manifest and the runtime jars under {@code target/<lib-dir>/}, written from the thin
  * jar ({@link LibDirLayout}).
  */
@@ -48,12 +48,12 @@ final class PlannerLibDir {
                 .execute(ctx -> {
                     JkBuild project = ctx.require(MODULE).project();
                     BuildLayout layout = ctx.require(MODULE).layout();
-                    LibDir config = Objects.requireNonNull(project.libDir(), "[application] lib-dir");
+                    LibDir config = Objects.requireNonNull(project.libDir(), "[java.application] lib-dir");
                     boolean selfContained = PluginBuild.shape(project, layout.moduleRoot())
                             .map(sh -> sh.selfContained())
                             .orElse(false);
                     if (selfContained) {
-                        String message = "[application] lib-dir lays out the thin jar and its runtime jars, but a"
+                        String message = "[java.application] lib-dir lays out the thin jar and its runtime jars, but a"
                                 + " plugin packages this module as a self-contained jar; drop lib-dir, or ship"
                                 + " the plugin's own artifact";
                         ctx.error("lib-dir", message);

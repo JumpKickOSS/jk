@@ -21,14 +21,14 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Maven's source templating as {@code [resources] source-templates} ({@link
+ * Maven's source templating as {@code [java.resources] source-templates} ({@link
  * BuildBlock.SourceTemplate}), which the build runs as a generation step ahead of the main compile:
  *
  * <ul>
  *   <li>{@code templating-maven-plugin} {@code filter-sources} (gson's {@code GsonBuildConfig}): its
  *       {@code <sourceDirectory>}, by default {@code src/main/java-templates}, a directory template
  *       expanded as filtered resources are; every name its files reference is written into {@code
- *       [resources.properties]} with the effective POM's value, as {@link ResourcePlugins} does.
+ *       [java.resources.properties]} with the effective POM's value, as {@link ResourcePlugins} does.
  *   <li>{@code replacer} writing one file before the compile (jackson's {@code PackageVersion.java}
  *       from a {@code .java.in}): {@code <file>} to {@code <outputFile>}, the {@code <replacements>}
  *       as literal tokens. The value keeps a {@code ${project.*}} reference as written in the
@@ -46,7 +46,7 @@ final class SourceTemplatePlugins {
     private static final Set<String> BEFORE_COMPILE = Set.of(
             "validate", "initialize", "generate-sources", "process-sources", "generate-resources", "process-resources");
 
-    /** What the plugins add to {@code [resources]}, and which of them were read. */
+    /** What the plugins add to {@code [java.resources]}, and which of them were read. */
     record Mapped(List<BuildBlock.SourceTemplate> templates, Map<String, String> properties, Set<String> consumed) {
         static final Mapped NONE = new Mapped(List.of(), Map.of(), Set.of());
 
@@ -66,7 +66,7 @@ final class SourceTemplatePlugins {
         }
     }
 
-    /** What jk sets itself when it expands; the import leaves them out of [resources.properties]. */
+    /** What jk sets itself when it expands; the import leaves them out of [java.resources.properties]. */
     private static final Set<String> COMPUTED = Set.of("project.groupId", "project.artifactId", "project.version");
 
     private SourceTemplatePlugins() {}

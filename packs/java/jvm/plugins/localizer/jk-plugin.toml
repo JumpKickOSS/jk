@@ -1,4 +1,4 @@
-# The built-in localizer preset's declarative manifest. Owns [localizer]; the code layer turns the
+# The built-in localizer preset's declarative manifest. Owns [java.localizer]; the code layer turns the
 # table into one generator entry — jk's own main over org.jvnet.localizer's Generator, run over the
 # module's Messages.properties bundles, into the generate stage, contributed as sources — and runs
 # it through the generator plugin's step. `jk explain` shows that entry as the step

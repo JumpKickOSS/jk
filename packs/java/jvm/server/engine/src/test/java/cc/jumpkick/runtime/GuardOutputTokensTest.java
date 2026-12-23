@@ -25,16 +25,20 @@ class GuardOutputTokensTest {
 
     private static void scaffold(Path root, String coreExtra) throws Exception {
         write(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "com.acme"
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         write(root.resolve("core/jk.toml"), """
-                group = "com.acme"
                 name = "core"
                 version = "1.0.0"
+
+                [java]
+                group = "com.acme"
                 """ + coreExtra);
         write(root.resolve("core/target/core-1.0.0.jar"), "jar\n");
     }
@@ -101,10 +105,10 @@ class GuardOutputTokensTest {
     @Test
     void a_named_checkstyle_runs_report_is_keyed_beside_the_tables_own(@TempDir Path root) throws Exception {
         scaffold(root, """
-                [lint]
+                [java.lint]
                 checkstyle = "config/checkstyle.xml"
 
-                [lint.nohttp]
+                [java.lint.nohttp]
                 checkstyle = "config/nohttp-checkstyle.xml"
                 """);
         assertThat(tokens(root)).contains("out:" + NOHTTP + ":absent");

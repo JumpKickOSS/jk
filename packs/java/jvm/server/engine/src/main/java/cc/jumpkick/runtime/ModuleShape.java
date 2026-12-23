@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param java javac runs: Java or Scala sources, or a Kotlin or Groovy module whose processors or
  *     plugin steps can generate Java
- * @param ksp a Kotlin module that declares {@code [processor-dependencies]} runs a KSP round
+ * @param ksp a Kotlin module that declares {@code [java.processor-dependencies]} runs a KSP round
  * @param coordinatorOnly a workspace root with no source tree: nothing compiles or packages
  */
 record ModuleShape(
@@ -50,7 +50,7 @@ record ModuleShape(
         Languages langs = CompileSupport.resolveLanguages(project.project(), dir);
         boolean java = langs.java() || langs.scala();
         boolean processors = hasProcessorDeps(project);
-        // [processor-dependencies] on a Kotlin module can generate Java sources (Hilt's components
+        // [java.processor-dependencies] on a Kotlin module can generate Java sources (Hilt's components
         // are Java), and a plugin's generated sources can be Java in a Kotlin- or Groovy-only module
         // (protoc's --kotlin_out DSL wraps its own --java_out classes): javac compiles them.
         if (!java && langs.kotlin() && processors) java = true;
@@ -59,7 +59,7 @@ record ModuleShape(
                 java, langs.kotlin(), langs.groovy(), langs.scala(), compact, langs.kotlin() && processors, false);
     }
 
-    /** The module declares {@code [processor-dependencies]}. */
+    /** The module declares {@code [java.processor-dependencies]}. */
     static boolean hasProcessorDeps(JkBuild build) {
         List<Dependency> procs = build.dependencies().byScope().get(Scope.PROCESSOR);
         return procs != null && !procs.isEmpty();

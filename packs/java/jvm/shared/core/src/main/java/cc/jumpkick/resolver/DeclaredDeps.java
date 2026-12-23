@@ -54,16 +54,16 @@ final class DeclaredDeps {
         return out;
     }
 
-    /** The tag a {@code [platform-dependencies]} BOM carries: it pins versions and is no lock jar row. */
+    /** The tag a {@code [java.platform-dependencies]} BOM carries: it pins versions and is no lock jar row. */
     static final String PLATFORM_TAG = " (platform)";
 
-    /** The tag a {@code [managed-dependencies]} entry carries under its own section. */
+    /** The tag a {@code [java.managed-dependencies]} entry carries under its own section. */
     static final String MANAGED_TAG = " (managed)";
 
     /**
      * The pin sources a manifest declares, by module, with the tag each one prints: every BOM of
-     * {@code [platform-dependencies]} is {@value #PLATFORM_TAG} wherever it is listed, and an entry
-     * of {@code [managed-dependencies]} is {@value #MANAGED_TAG} when the managed section is among
+     * {@code [java.platform-dependencies]} is {@value #PLATFORM_TAG} wherever it is listed, and an entry
+     * of {@code [java.managed-dependencies]} is {@value #MANAGED_TAG} when the managed section is among
      * {@code scopes}. Neither is a lock jar row in its own right.
      */
     static Map<String, String> pinTags(JkBuild project, List<Scope> scopes) {

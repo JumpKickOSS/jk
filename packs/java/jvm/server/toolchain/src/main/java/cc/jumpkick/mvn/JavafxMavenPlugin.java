@@ -16,10 +16,10 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code javafx-maven-plugin} is the {@code [javafx]} table. Its {@code mainClass} is the
+ * {@code javafx-maven-plugin} is the {@code [java.javafx]} table. Its {@code mainClass} is the
  * application's main (read with the other plugins'); the modules are the OpenJFX artifacts the POM
  * depends on, written only when they differ from the table's default. {@code options} has no key
- * there and is reported. The plugin's jlink settings are the {@code [jlink]} table ({@link #jlink}).
+ * there and is reported. The plugin's jlink settings are the {@code [java.jlink]} table ({@link #jlink}).
  */
 final class JavafxMavenPlugin {
 
@@ -63,7 +63,7 @@ final class JavafxMavenPlugin {
             "ignoreSigningInformation");
 
     /**
-     * {@code javafx:jlink} as {@code [jlink]}, or {@code null} when the plugin carries no jlink
+     * {@code javafx:jlink} as {@code [java.jlink]}, or {@code null} when the plugin carries no jlink
      * setting: its {@code stripDebug} (the plugin's default is off) and its {@code options}, which
      * the plugin's launcher runs with. The goal never starts the application, and training a
      * cache would open a window on the build host, so the table writes neither a start nor a

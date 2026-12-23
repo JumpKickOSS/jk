@@ -13,7 +13,7 @@ import cc.jumpkick.model.VersionSelector;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code [managed-dependencies]} reads with the dependency grammar and lands in its own scope; an
+ * {@code [java.managed-dependencies]} reads with the dependency grammar and lands in its own scope; an
  * entry without a version has nothing to pin and is refused.
  */
 class JkBuildParserManagedTest {
@@ -21,10 +21,10 @@ class JkBuildParserManagedTest {
     @Test
     void managed_entries_read_in_every_dependency_spelling() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 guava = "com.google.guava:guava:33.4.0-jre"
 
-                [managed-dependencies]
+                [java.managed-dependencies]
                 commons-io = "commons-io:commons-io:2.16.1"
                 snakeyaml  = { group = "org.yaml", name = "snakeyaml", version = "2.3" }
                 """);
@@ -40,13 +40,13 @@ class JkBuildParserManagedTest {
     @Test
     void a_managed_entry_without_a_version_is_refused() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [managed-dependencies]
+                        [java.managed-dependencies]
                         commons-io = "commons-io:commons-io"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("managed-dependencies.commons-io must be `group:artifact:version`");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [managed-dependencies]
+                        [java.managed-dependencies]
                         core = { path = "../core" }
                         """))
                 .isInstanceOf(JkBuildParseException.class)

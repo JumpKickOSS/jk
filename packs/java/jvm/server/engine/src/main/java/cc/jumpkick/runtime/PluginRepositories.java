@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The action-key token names the declared set (repository names and their own URLs), never the
  * routing or a credential: a mirror window opening or a token rotating re-runs nothing, a
- * repository added to {@code [repositories]} does.
+ * repository added to {@code [java.repositories]} does.
  *
  * <p>The worker hands the routes to a forked resolver that cannot ask jk for a credential again,
  * so a fork is given {@link #forHandOff()}: a {@code ${cmd:}} helper's value printed during this

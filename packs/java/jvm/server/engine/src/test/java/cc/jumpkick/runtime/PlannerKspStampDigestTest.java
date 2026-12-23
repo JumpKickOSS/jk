@@ -13,7 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The KSP round's freshness stamp records a digest of its processor options and toolchain, so an
- * edit to {@code [build] ksp-options} or a different KSP2 release with untouched sources re-runs the
+ * edit to {@code [java.build] ksp-options} or a different KSP2 release with untouched sources re-runs the
  * round.
  */
 class PlannerKspStampDigestTest {
@@ -42,9 +42,11 @@ class PlannerKspStampDigestTest {
 
     private static final String PLAIN = """
             name    = "demo"
-            group   = "com.demo"
             version = "0.1.0"
-            java    = 25
+
+            [java]
+            group   = "com.demo"
+            version = 25
             kotlin  = "2.4.10"
             """;
 
@@ -61,7 +63,7 @@ class PlannerKspStampDigestTest {
 
         String withOptions = PLAIN + """
 
-                [build]
+                [java.build]
                 ksp-options = ["room.schemaLocation=schemas"]
                 """;
         var optioned = JkBuildParser.parse(withOptions);

@@ -127,7 +127,7 @@ public final class ShadowManifests {
         String named = profiles.stream().map(id -> "`" + id + "`").collect(Collectors.joining(", "));
         return new NotBuiltHere(module + " is only in inactive " + (profiles.size() == 1 ? "profile " : "profiles ")
                 + named + " of " + pom + "; activate it in Maven, or run jk import " + ManifestPaths.POM + " at "
-                + root + " and add the module to [workspace] modules");
+                + root + " and add the module to [workspace] members");
     }
 
     /**

@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Protects the user-facing {@code [train] aot-cache = true}: after the tracing-agent run, {@code
+ * Protects the user-facing {@code [java.train] aot-cache = true}: after the tracing-agent run, {@code
  * jk train} records and assembles {@code target/train/app.aot} with the module's JVM, leaves no
  * {@code app.aotconf} behind, and that JVM maps the cache without refusal. Skipped on a host
  * without a GraalVM that carries {@code native-image-agent}.
@@ -44,24 +44,26 @@ class TrainAotCacheE2eTest {
 
     private static final String MANIFEST = """
             name    = "trainapp"
-            group   = "com.example"
             version = "1.0.0"
-            java    = 25
 
-            [application]
+            [java]
+            group   = "com.example"
+            version = 25
+
+            [java.application]
             main = "com.example.Main"
 
-            [train]
+            [java.train]
             aot-cache = true
 
-            [[train.profile]]
+            [[java.train.profile]]
             name = "smoke"
 
             # No tests: the launcher pin keeps the injected junit-jupiter out of the graph.
-            [test-dependencies]
+            [java.test-dependencies]
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-            [repositories]
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
             """;
 

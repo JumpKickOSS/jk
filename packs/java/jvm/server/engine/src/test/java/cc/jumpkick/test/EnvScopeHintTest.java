@@ -16,9 +16,11 @@ import org.junit.jupiter.api.Test;
 class EnvScopeHintTest {
 
     private static final String PROJECT = """
-            group = "com.example"
             name = "shop"
             version = "1.0"
+
+            [java]
+            group = "com.example"
             """;
 
     private static final SuiteEnvReads.Record LISTED =
@@ -28,10 +30,10 @@ class EnvScopeHintTest {
     void a_spring_boot_module_hears_the_spring_scope() {
         JkBuild b = JkBuildParser.parse(PROJECT + """
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.0.0"
 
-                [dependencies]
+                [java.dependencies]
                 starter-webmvc = { group = "org.springframework.boot", name = "spring-boot-starter-webmvc" }
                 """);
         EnvScopeHint hint = EnvScopeHint.of(b);
@@ -47,10 +49,10 @@ class EnvScopeHintTest {
     void each_framework_adds_the_prefixes_it_reads() {
         JkBuild b = JkBuildParser.parse(PROJECT + """
 
-                [dependencies]
+                [java.dependencies]
                 rest = { group = "io.quarkus", name = "quarkus-rest", version = "3.20.0" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 tc = { group = "org.testcontainers", name = "postgresql", version = "1.21.0" }
                 """);
         EnvScopeHint hint = EnvScopeHint.of(b);
@@ -63,7 +65,7 @@ class EnvScopeHintTest {
     void a_module_that_scopes_declares_or_is_strict_hears_nothing_and_a_narrow_suite_neither() {
         String deps = """
 
-                [dependencies]
+                [java.dependencies]
                 core = { group = "io.micronaut", name = "micronaut-http", version = "4.8.0" }
                 """;
         JkBuild plain = JkBuildParser.parse(PROJECT + deps);

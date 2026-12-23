@@ -19,7 +19,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A module's resource roots with {@code [resources]} applied: the layout root, the extra
+ * A module's resource roots with {@code [java.resources]} applied: the layout root, the extra
  * {@code dirs}, and each {@code filtered} root expanded into {@code target/filtered-resources/<root>}
  * (test roots into {@code target/filtered-test-resources/<root>}), which the resource copy mirrors
  * like any other root. A staged file is rewritten only when its bytes change.

@@ -25,7 +25,7 @@ public enum Scope {
     /**
      * Jars a plugin worker's fork needs and nothing of the module's own compiles or runs with: the
      * SDK floor of a pinned third-party plugin, written by {@code jk lock} itself. The only scope
-     * with no manifest table: a hand-written {@code [plugin-dependencies]} is a parse error.
+     * with no manifest table: a hand-written {@code [java.plugin-dependencies]} is a parse error.
      */
     PLUGIN("plugin", "plugin-dependencies"),
     /** {@code jk run}/{@code jk dev} runtime only; never in artifacts or POMs. */
@@ -47,12 +47,17 @@ public enum Scope {
     }
 
     /**
-     * The {@code jk.toml} section header for this scope's dependency table.
+     * The key of this scope's dependency table inside a {@code jk.toml}'s {@code [java]}.
      * MAIN maps to {@code "dependencies"}; every other scope maps to
      * {@code "<canonical>-dependencies"} (e.g. {@code "test-dependencies"}).
      */
     public String tomlSection() {
         return tomlSection;
+    }
+
+    /** {@link #tomlSection()} as a path from the manifest's root, {@code java.test-dependencies}: how a message names it. */
+    public String tomlTable() {
+        return "java." + tomlSection;
     }
 
     /**

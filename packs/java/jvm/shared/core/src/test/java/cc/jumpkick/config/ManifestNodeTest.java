@@ -15,14 +15,14 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code node = …} and the {@code [node]} table as {@code jk.toml} writes them. */
+/** {@code node = …} and the {@code [java.node]} table as {@code jk.toml} writes them. */
 class ManifestNodeTest {
 
     @TempDir
     Path tmp;
 
     private JkBuild parse(String toml) {
-        return JkBuildParser.parse("name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\n" + toml);
+        return JkBuildParser.parse("name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + toml);
     }
 
     @Test
@@ -37,7 +37,7 @@ class ManifestNodeTest {
 
     @Test
     void the_version_may_sit_in_the_node_table_when_the_table_carries_settings() {
-        JkBuild build = parse("[node]\nversion = 24\nframework = \"vite\"\n");
+        JkBuild build = parse("[java.node]\nversion = 24\nframework = \"vite\"\n");
         assertThat(build.project().nodeSpec().version()).isEqualTo("24");
         assertThat(build.node().framework()).isEqualTo("vite");
         assertThat(build.declaresNodeTable()).isTrue();
@@ -46,7 +46,7 @@ class ManifestNodeTest {
     @Test
     void a_version_alone_is_the_toolchain_and_no_node_table() {
         assertThat(parse("node = 24\n").declaresNodeTable()).isFalse();
-        assertThat(parse("[node]\nversion = 24\n").declaresNodeTable()).isFalse();
+        assertThat(parse("[java.node]\nversion = 24\n").declaresNodeTable()).isFalse();
         assertThat(parse("node = 24\n").node()).isEqualTo(NodeTable.EMPTY);
     }
 
@@ -61,7 +61,7 @@ class ManifestNodeTest {
         assertThatThrownBy(() -> parse("node = \"latest\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("node must be a version or lts");
-        assertThatThrownBy(() -> parse("[node]\nversion = 24\nworkspace = true\n"))
+        assertThatThrownBy(() -> parse("[java.node]\nversion = 24\nworkspace = true\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("keep one");
     }
@@ -70,18 +70,20 @@ class ManifestNodeTest {
     void a_member_without_its_own_node_inherits_the_workspace_root_s() throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name = "ws"
-                group = "g"
                 version = "1.0"
+
+                [java]
+                group = "g"
                 node = 24
 
                 [workspace]
-                modules = ["web", "pinned"]
+                members = ["web", "pinned"]
                 """);
         for (String m : List.of("web", "pinned")) Files.createDirectories(tmp.resolve(m));
-        Files.writeString(tmp.resolve("web/jk.toml"), "name = \"web\"\n\n[node]\nframework = \"vite\"\n");
+        Files.writeString(tmp.resolve("web/jk.toml"), "name = \"web\"\n\n[java.node]\nframework = \"vite\"\n");
         Files.writeString(tmp.resolve("web/package.json"), "{}");
         Files.writeString(tmp.resolve("web/package-lock.json"), "{}");
-        Files.writeString(tmp.resolve("pinned/jk.toml"), "name = \"pinned\"\nnode = \"=22.20.0\"\n");
+        Files.writeString(tmp.resolve("pinned/jk.toml"), "name = \"pinned\"\n\n[java]\nnode = \"=22.20.0\"\n");
 
         assertThat(JkBuildParser.parse(tmp.resolve("web/jk.toml"))
                         .project()
@@ -98,7 +100,7 @@ class ManifestNodeTest {
     @Test
     void every_node_table_key_parses() {
         JkBuild build = parse("""
-                [node]
+                [java.node]
                 version = 24
                 package-manager = "pnpm"
                 framework = "angular"
@@ -116,14 +118,14 @@ class ManifestNodeTest {
                 skip = true
                 exports = { android-assets = "out/android" }
 
-                [[node.steps]]
+                [[java.node.steps]]
                 name = "api-types"
                 npx = "openapi-typescript ../api/openapi.yaml -o src/api.ts"
                 before = "build"
                 inputs = ["../api/openapi.yaml"]
                 outputs = ["src/api.ts"]
 
-                [[node.steps]]
+                [[java.node.steps]]
                 name = "lint"
                 run = "lint:ci"
                 tier = "test"
@@ -167,51 +169,51 @@ class ManifestNodeTest {
 
     @Test
     void a_build_script_name_is_a_run_command() {
-        assertThat(parse("[node]\nbuild = \"build:prod\"\n").node().build())
+        assertThat(parse("[java.node]\nbuild = \"build:prod\"\n").node().build())
                 .isEqualTo(NodeTable.Command.run("build:prod"));
     }
 
     @Test
     void an_unknown_key_is_located_at_its_line_and_column() {
-        assertThatThrownBy(() -> parse("\n[node]\nframework = \"vite\"\noutdir = \"dist\"\n"))
+        assertThatThrownBy(() -> parse("\n[java.node]\nframework = \"vite\"\noutdir = \"dist\"\n"))
                 .isInstanceOfSatisfying(JkBuildParseException.class, e -> {
-                    assertThat(e).hasMessageContaining("[node] unknown key `outdir`");
-                    assertThat(e.location()).isEqualTo(SourceLocation.at(7, 1));
+                    assertThat(e).hasMessageContaining("[java.node] unknown key `outdir`");
+                    assertThat(e.location()).isEqualTo(SourceLocation.at(9, 1));
                 });
-        assertThatThrownBy(() -> parse("[[node.steps]]\nname = \"x\"\nrun = \"x\"\nwhen = \"always\"\n"))
+        assertThatThrownBy(() -> parse("[[java.node.steps]]\nname = \"x\"\nrun = \"x\"\nwhen = \"always\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[[node.steps]] #1 unknown key `when`");
+                .hasMessageContaining("[[java.node.steps]] #1 unknown key `when`");
     }
 
     @Test
     void bad_values_are_refused_with_what_is_allowed() {
-        assertThatThrownBy(() -> parse("[node]\npackage-manager = \"cnpm\"\n"))
-                .hasMessageContaining("[node] package-manager must be one of npm, pnpm, yarn, bun");
-        assertThatThrownBy(() -> parse("[node]\nframework = \"gatsby\"\n"))
-                .hasMessageContaining("[node] framework must be one of");
-        assertThatThrownBy(() -> parse("[node]\ndev-port = 70000\n")).hasMessageContaining("dev-port");
-        assertThatThrownBy(() -> parse("[node]\nbuild = { npx = \"a\", run = \"b\" }\n"))
+        assertThatThrownBy(() -> parse("[java.node]\npackage-manager = \"cnpm\"\n"))
+                .hasMessageContaining("[java.node] package-manager must be one of npm, pnpm, yarn, bun");
+        assertThatThrownBy(() -> parse("[java.node]\nframework = \"gatsby\"\n"))
+                .hasMessageContaining("[java.node] framework must be one of");
+        assertThatThrownBy(() -> parse("[java.node]\ndev-port = 70000\n")).hasMessageContaining("dev-port");
+        assertThatThrownBy(() -> parse("[java.node]\nbuild = { npx = \"a\", run = \"b\" }\n"))
                 .hasMessageContaining("more than one of run, npx, exec");
-        assertThatThrownBy(() -> parse("[[node.steps]]\nname = \"x\"\n"))
+        assertThatThrownBy(() -> parse("[[java.node.steps]]\nname = \"x\"\n"))
                 .hasMessageContaining("needs one of run, npx or exec");
-        assertThatThrownBy(() ->
-                        parse("[[node.steps]]\nname = \"x\"\nrun = \"a\"\n[[node.steps]]\nname = \"x\"\nrun = \"b\"\n"))
+        assertThatThrownBy(() -> parse("[[java.node.steps]]\nname = \"x\"\nrun = \"a\"\n[[java.node.steps]]\n"
+                        + "name = \"x\"\nrun = \"b\"\n"))
                 .hasMessageContaining("used twice");
-        assertThatThrownBy(() -> parse("[[node.steps]]\nname = \"x\"\nrun = \"a\"\nbefore = \"deploy\"\n"))
+        assertThatThrownBy(() -> parse("[[java.node.steps]]\nname = \"x\"\nrun = \"a\"\nbefore = \"deploy\"\n"))
                 .hasMessageContaining("before must be one of build, test, package");
     }
 
     @Test
     void inputs_scope_the_build_and_dir_and_out_may_climb_out_of_the_module() {
-        NodeTable t = parse("[node]\nversion = 24\ndir = \"..\"\nout = \"war/src/main/webapp/js\"\n"
+        NodeTable t = parse("[java.node]\nversion = 24\ndir = \"..\"\nout = \"war/src/main/webapp/js\"\n"
                         + "inputs = [\"package.json\", \"src/main/js\"]\n")
                 .node();
         assertThat(t.dir()).isEqualTo("..");
         assertThat(t.out()).isEqualTo("war/src/main/webapp/js");
         assertThat(t.inputs()).containsExactly("package.json", "src/main/js");
-        assertThatThrownBy(() -> parse("[node]\nversion = 24\ndir = \"/abs\"\n"))
-                .hasMessageContaining("[node] dir must be a relative path");
-        assertThatThrownBy(() -> parse("[node]\nversion = 24\ninputs = [\"/abs\"]\n"))
-                .hasMessageContaining("[node] inputs must be relative");
+        assertThatThrownBy(() -> parse("[java.node]\nversion = 24\ndir = \"/abs\"\n"))
+                .hasMessageContaining("[java.node] dir must be a relative path");
+        assertThatThrownBy(() -> parse("[java.node]\nversion = 24\ninputs = [\"/abs\"]\n"))
+                .hasMessageContaining("[java.node] inputs must be relative");
     }
 }

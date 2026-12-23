@@ -110,26 +110,32 @@ class AffectedTestsComputeConeTest {
         git(ws, "config", "user.name", "t");
 
         Files.writeString(ws.resolve(ManifestPaths.MANIFEST), """
-                group = "com.acme"
                 name = "ws"
                 version = "0.1.0"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """ + rootExtra);
         Path lib = Files.createDirectories(ws.resolve("lib"));
         Path app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(lib.resolve(ManifestPaths.MANIFEST), """
-                group = "com.acme"
                 name = "lib"
                 version = "0.1.0"
+
+                [java]
+                group = "com.acme"
                 """);
         Files.writeString(app.resolve(ManifestPaths.MANIFEST), """
-                group = "com.acme"
                 name = "app"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.acme"
+
+                [java.dependencies]
                 lib = { group = "com.acme", name = "lib", version = "0.1.0" }
                 """);
         Path fooSrc = lib.resolve("src/main/java/com/acme/lib/Foo.java");

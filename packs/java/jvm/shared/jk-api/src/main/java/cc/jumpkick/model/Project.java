@@ -304,26 +304,44 @@ public record Project(
         if (root.inheritsFromWorkspace()) {
             throw new IllegalArgumentException("workspace root still has unresolved *.workspace inheritance");
         }
-        String g = inherits(ProjectInherit.GROUP) ? requireRoot(root.group(), "group") : group;
-        String v = inherits(ProjectInherit.VERSION) ? requireRoot(root.version(), "version") : version;
-        if (VERSION_FROM_WORKSPACE.equals(v) && !inherits(ProjectInherit.VERSION)) {
-            v = requireRoot(root.version(), "version");
-        }
-        String j = inherits(ProjectInherit.JDK) ? root.jdk() : jdk;
-        int ja = inherits(ProjectInherit.JAVA) ? root.java() : java;
-        VersionSelector kt = inherits(ProjectInherit.KOTLIN) ? root.kotlin() : kotlin;
-        VersionSelector gr = inherits(ProjectInherit.GROOVY) ? root.groovy() : groovy;
-        VersionSelector sc = inherits(ProjectInherit.SCALA) ? root.scala() : scala;
-        SourcesMode src = inherits(ProjectInherit.SOURCES) ? root.sourcesMode() : sourcesMode;
-        JavadocMode jd = inherits(ProjectInherit.JAVADOC) ? root.javadocMode() : javadocMode;
-        String desc = inherits(ProjectInherit.DESCRIPTION) ? root.description() : description;
-        boolean m2 = inherits(ProjectInherit.M2INTEGRATION) ? root.m2integration() : m2integration;
-        InstallDestination inst =
-                inherits(ProjectInherit.INSTALL_DESTINATION) ? root.installDestination() : installDestination;
-        Layout lay = inherits(ProjectInherit.LAYOUT) ? root.layout() : layout;
-        ToolchainSpec js = inherits(ProjectInherit.JDK) ? root.jdkSpec() : jdkSpec;
-        ToolchainSpec ns = inherits(ProjectInherit.NODE) ? root.nodeSpec() : nodeSpec;
-        return new Project(g, name, v, j, ja, kt, gr, sc, src, jd, desc, m2, inst, lay, Set.of(), js, ns);
+        if (inherits(ProjectInherit.GROUP)) requireRoot(root.group(), "group");
+        boolean pending = VERSION_FROM_WORKSPACE.equals(version);
+        if (pending || inherits(ProjectInherit.VERSION)) requireRoot(root.version(), "version");
+        Project out = inheriting(root, EnumSet.allOf(ProjectInherit.class));
+        return pending ? out.withVersion(root.version()) : out;
+    }
+
+    /**
+     * This project with each pending field among {@code fields} that {@code root} sets taken from it.
+     * A field {@code root} leaves unset, or one outside {@code fields}, stays pending.
+     */
+    public Project inheriting(Project root, Set<ProjectInherit> fields) {
+        EnumSet<ProjectInherit> take = EnumSet.noneOf(ProjectInherit.class);
+        EnumSet<ProjectInherit> left = EnumSet.noneOf(ProjectInherit.class);
+        for (ProjectInherit f : workspaceInherits) (fields.contains(f) && !root.inherits(f) ? take : left).add(f);
+        if (take.isEmpty()) return this;
+        int level = take.contains(ProjectInherit.JAVA) ? root.java() : java;
+        String j = jdk;
+        if (take.contains(ProjectInherit.JDK)) j = root.jdk();
+        else if (level != java && !jdkSpec.isEmpty()) j = jdkSpec.resolverSpec(level);
+        return new Project(
+                take.contains(ProjectInherit.GROUP) ? root.group() : group,
+                name,
+                take.contains(ProjectInherit.VERSION) ? root.version() : version,
+                j,
+                level,
+                take.contains(ProjectInherit.KOTLIN) ? root.kotlin() : kotlin,
+                take.contains(ProjectInherit.GROOVY) ? root.groovy() : groovy,
+                take.contains(ProjectInherit.SCALA) ? root.scala() : scala,
+                take.contains(ProjectInherit.SOURCES) ? root.sourcesMode() : sourcesMode,
+                take.contains(ProjectInherit.JAVADOC) ? root.javadocMode() : javadocMode,
+                take.contains(ProjectInherit.DESCRIPTION) ? root.description() : description,
+                take.contains(ProjectInherit.M2INTEGRATION) ? root.m2integration() : m2integration,
+                take.contains(ProjectInherit.INSTALL_DESTINATION) ? root.installDestination() : installDestination,
+                take.contains(ProjectInherit.LAYOUT) ? root.layout() : layout,
+                left,
+                take.contains(ProjectInherit.JDK) ? root.jdkSpec() : jdkSpec,
+                take.contains(ProjectInherit.NODE) ? root.nodeSpec() : nodeSpec);
     }
 
     private static String requireRoot(String value, String field) {

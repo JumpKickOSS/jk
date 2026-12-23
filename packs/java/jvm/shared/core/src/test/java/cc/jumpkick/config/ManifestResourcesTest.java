@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class ManifestResourcesTest {
 
     private static BuildBlock.Resources parse(String table) {
-        return JkBuildParser.parse("group = \"g\"\nname = \"m\"\nversion = \"1.0\"\n\n" + table)
+        return JkBuildParser.parse("name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n\n" + table)
                 .build()
                 .resources();
     }
@@ -23,13 +23,13 @@ class ManifestResourcesTest {
     @Test
     void every_key_parses_and_quoted_and_dotted_property_names_read_alike() {
         BuildBlock.Resources r = parse("""
-                [resources]
+                [java.resources]
                 dirs = ["src/extra/resources"]
                 filtered = ["src/filter/resources"]
                 test-dirs = ["src/extra/test-resources"]
                 test-filtered = ["src/filter/test-resources"]
 
-                [resources.properties]
+                [java.resources.properties]
                 "remoting.version" = "3391"
                 changelog.url = "https://www.jenkins.io/changelog"
                 plain = "x"
@@ -46,13 +46,13 @@ class ManifestResourcesTest {
 
     @Test
     void an_unknown_key_a_directory_outside_the_module_and_a_non_string_value_are_refused() {
-        assertThatThrownBy(() -> parse("[resources]\nincludes = [\"*.properties\"]\n"))
+        assertThatThrownBy(() -> parse("[java.resources]\nincludes = [\"*.properties\"]\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[resources] unknown key `includes`");
-        assertThatThrownBy(() -> parse("[resources]\nfiltered = [\"../shared\"]\n"))
+                .hasMessageContaining("[java.resources] unknown key `includes`");
+        assertThatThrownBy(() -> parse("[java.resources]\nfiltered = [\"../shared\"]\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("inside the module");
-        assertThatThrownBy(() -> parse("[resources.properties]\nport = 8080\n"))
+        assertThatThrownBy(() -> parse("[java.resources.properties]\nport = 8080\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("`port` must be a string");
     }

@@ -30,14 +30,16 @@ class JUnit4VintageTest {
 
     private static final String MANIFEST = """
             name    = "j4"
-            group   = "com.example"
             version = "1.0.0"
-            java    = 25
 
-            [test-dependencies]
+            [java]
+            group   = "com.example"
+            version = 25
+
+            [java.test-dependencies]
             junit = { group = "junit", name = "junit", version = "=4.13.2" }
 
-            [repositories]
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
             """;
 

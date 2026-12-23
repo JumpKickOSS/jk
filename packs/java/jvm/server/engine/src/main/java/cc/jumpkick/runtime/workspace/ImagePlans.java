@@ -100,7 +100,7 @@ public final class ImagePlans {
      * {@code jk image}'s tail: {@code image-plan} then {@code write-image} (a node module's own pair
      * for a node module). {@code tarballArg} is tri-state exactly like {@code --tarball}'s optional
      * value: {@code null} (no tarball), {@code ""} (default layout path), or an explicit path.
-     * {@code sigstore} is {@code --sigstore}, which signs a push whatever {@code [image]} says.
+     * {@code sigstore} is {@code --sigstore}, which signs a push whatever {@code [java.image]} says.
      */
     public static Tail tail(
             @Nullable String mainClass,
@@ -173,7 +173,8 @@ public final class ImagePlans {
                         String chosen = resolveMainClass(mainClass, config, project, projectDir);
                         if (chosen == null || chosen.isBlank()) {
                             ctx.error(
-                                    "no-main", "no main class; pass --main, or set [image] main or [application] main");
+                                    "no-main",
+                                    "no main class; pass --main, or set [java.image] main or [java.application] main");
                             throw new RuntimeException("missing main class");
                         }
                         // This module's production runtime closure — the same set the fat jar
@@ -308,7 +309,7 @@ public final class ImagePlans {
      * Build the resolved {@link ImageConfig} for this invocation.
      *
      * <ol>
-     *   <li>Parse project-local {@code [image]} from {@code jk.toml}.
+     *   <li>Parse project-local {@code [java.image]} from {@code jk.toml}.
      *   <li>Parse user-global {@code [image]} from {@code ~/.jk/config.toml} (if present).
      *   <li>Merge: project values win over global values.
      *   <li>Substitute {@code {java-major-version}} in {@code image.base} with the module's Java
@@ -362,7 +363,7 @@ public final class ImagePlans {
     }
 
     /**
-     * The worker spec for one image build: every {@code [image]} value the worker needs, plus the
+     * The worker spec for one image build: every {@code [java.image]} value the worker needs, plus the
      * two the engine alone knows — the resolved {@code base} the action key was built from, and the
      * jk cache root the worker writes its base-JRE tree under.
      */
@@ -443,7 +444,7 @@ public final class ImagePlans {
             Path libDirJar = layout.libDirJar();
             if (!Files.isRegularFile(libDirJar)) {
                 throw new RuntimeException("image needs the lib-dir layout's " + libDirJar
-                        + " ([application] lib-dir) — build the module first");
+                        + " ([java.application] lib-dir) — build the module first");
             }
             sw.artifact(libDirJar);
             sw.configString("libDir", libDir.dir());
@@ -610,11 +611,13 @@ public final class ImagePlans {
 
     /**
      * What a Dockerfile-mode push of {@code ref} says in place of the referrers a Jib push attaches,
-     * or null when {@code [image] referrers = false} asked for none. The SBOM and provenance describe
+     * or null when {@code [java.image] referrers = false} asked for none. The SBOM and provenance describe
      * what jk put in the image, and a Dockerfile's image is not that.
      */
     static @Nullable String dockerfilePushNotice(ImageConfig config, String ref) {
-        return config.referrers() ? "[image] no SBOM or provenance attached to " + ref + ": Dockerfile mode" : null;
+        return config.referrers()
+                ? "[java.image] no SBOM or provenance attached to " + ref + ": Dockerfile mode"
+                : null;
     }
 
     /** Run a subprocess, streaming each output line via {@code ctx.output()}. */
@@ -730,8 +733,8 @@ public final class ImagePlans {
      * <ol>
      *   <li>{@code --main} CLI flag
      *   <li>{@code image.main} in jk.toml
-     *   <li>{@code [application].main} in jk.toml
-     *   <li>The sole {@code [application].main} across all workspace modules (fails if more than one)
+     *   <li>{@code [java.application].main} in jk.toml
+     *   <li>The sole {@code [java.application].main} across all workspace modules (fails if more than one)
      * </ol>
      *
      * Returns {@code null} when no main class can be determined. Error text is plain — the client
@@ -745,7 +748,7 @@ public final class ImagePlans {
             return project.mainClass();
         }
         // main-scan fallback: the compiled classes carry exactly one main (same scan the
-        // packager uses for its entry attribute) — [application].main stays optional.
+        // packager uses for its entry attribute) — [java.application].main stays optional.
         if (PluginBuild.shape(project, projectDir).map(sh -> sh.mainScan()).orElse(false)) {
             try {
                 return MainClassScanner.scanUnique(
@@ -754,7 +757,7 @@ public final class ImagePlans {
                 // fall through to the workspace scan / null
             }
         }
-        // Workspace fallback: scan modules for an [application].main.
+        // Workspace fallback: scan modules for an [java.application].main.
         if (!project.isWorkspaceRoot()) return null;
         try {
             var modules = WorkspaceLoader.loadModules(projectDir, project);
@@ -765,7 +768,7 @@ public final class ImagePlans {
                     .toList();
             if (mains.size() == 1) return mains.get(0);
             if (mains.size() > 1) {
-                throw new RuntimeException("several main classes found; set [image] main in jk.toml");
+                throw new RuntimeException("several main classes found; set [java.image] main in jk.toml");
             }
         } catch (RuntimeException e) {
             throw e;

@@ -127,13 +127,15 @@ class ToolClosureFallbackTest {
     private Lockfile pin(Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
             name    = "app"
-            group   = "com.example"
             version = "0.1.0"
-            java    = 25
 
-            [fam]
+            [java]
+            group   = "com.example"
+            version = 25
 
-            [repositories.fam]
+            [java.fam]
+
+            [java.repositories.fam]
             url = "%s"
             groups = ["com.example.fam"]
             """.formatted(http.baseUrl()));

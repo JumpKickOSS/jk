@@ -12,17 +12,17 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The schema compiler plugins of a Gradle project as their jk tables: xjc's {@code [jaxb]}, Avro's
- * {@code [avro]}, scs-multiapi's AsyncAPI specs' {@code [asyncapi]}.
+ * The schema compiler plugins of a Gradle project as their jk tables: xjc's {@code [java.jaxb]}, Avro's
+ * {@code [java.avro]}, scs-multiapi's AsyncAPI specs' {@code [java.asyncapi]}.
  */
 final class GradleSchemaTables {
 
-    /** The {@code [avro]} table's own defaults. */
+    /** The {@code [java.avro]} table's own defaults. */
     private static final String AVRO_DEFAULT_SRC = "src/main/avro";
 
     private static final String AVRO_DEFAULT_VERSION = "1.12.2";
 
-    /** The {@code [jaxb]} table's own default schema directory. */
+    /** The {@code [java.jaxb]} table's own default schema directory. */
     private static final String JAXB_DEFAULT_SRC = "src/main/xsd";
 
     /** sngular's scs-multiapi Gradle plugin, which generates from AsyncAPI and OpenAPI specs. */
@@ -30,7 +30,7 @@ final class GradleSchemaTables {
 
     private GradleSchemaTables() {}
 
-    /** The scs-multiapi plugin's AsyncAPI specs as {@code [asyncapi]}; null without any in the tree. */
+    /** The scs-multiapi plugin's AsyncAPI specs as {@code [java.asyncapi]}; null without any in the tree. */
     static @Nullable PluginConfig asyncApi(GradleModel.Project p, ImportReport.Builder local) {
         if (p.asyncApiSpecs().isEmpty()) return null;
         List<AsyncApiTable.Spec> specs = new ArrayList<>();
@@ -41,7 +41,7 @@ final class GradleSchemaTables {
     }
 
     /**
-     * The xjc plugin's extension as the {@code [jaxb]} table: {@code xsdDir} is {@code src}, {@code
+     * The xjc plugin's extension as the {@code [java.jaxb]} table: {@code xsdDir} is {@code src}, {@code
      * defaultPackage} is {@code package}, {@code bindingFiles} are {@code bindings} and {@code
      * options} are {@code arguments}.
      */
@@ -58,11 +58,11 @@ final class GradleSchemaTables {
     }
 
     /**
-     * {@code [avro]}'s {@code src} and {@code version} where they differ from the defaults. A schema
+     * {@code [java.avro]}'s {@code src} and {@code version} where they differ from the defaults. A schema
      * directory under the build directory is another task's output: a row naming the task, unless
-     * a rule already brought the module's schemas in through {@code [schema-registry]}; a directory
+     * a rule already brought the module's schemas in through {@code [java.schema-registry]}; a directory
      * the registry plugin downloads into is left out, since the store hands those over. The plugin's
-     * own IDL output is skipped: {@code [avro]} compiles IDL itself.
+     * own IDL output is skipped: {@code [java.avro]} compiles IDL itself.
      */
     static PluginConfig avro(
             GradleModel.Project p,
@@ -78,7 +78,8 @@ final class GradleSchemaTables {
             if (GradleSchemaRegistry.downloaded(dir, downloaded)) continue;
             if (build == null || !(dir + "/").startsWith(build)) sources.add(dir);
             else if (fromRegistry || dir.matches(".*/generated-\\w+-avro-avpr")) continue;
-            else if (writers != null) local.warning("Avro schemas come from " + writers + "; see [schema-registry]");
+            else if (writers != null)
+                local.warning("Avro schemas come from " + writers + "; see [java.schema-registry]");
             else local.warning("Avro schemas are generated into " + dir + "; put them in src/main/avro");
         }
         if (!sources.isEmpty() && !sources.getFirst().equals(AVRO_DEFAULT_SRC)) table.put("src", sources.getFirst());

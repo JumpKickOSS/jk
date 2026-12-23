@@ -63,6 +63,8 @@ class PlannerTest {
         Files.writeString(toml, """
                 name = "m"
                 version = "1"
+
+                [java]
                 group = "g"
                 [test.suites.integration]
                 tags = ["integration"]

@@ -31,7 +31,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Where an imported frontend-maven-plugin build lands. In a JVM module whose bundler writes into the
- * module's own war or resources, it is a side-by-side build ({@code [node] dir}); a frontend in a
+ * module's own war or resources, it is a side-by-side build ({@code [java.node] dir}); a frontend in a
  * {@code pom} module, or one writing into another module, becomes a generated node module that the
  * consuming module depends on. Either way the bundler writes to {@code dist/} and jk places it, so
  * nothing is built into {@code src/}.
@@ -198,7 +198,7 @@ final class FrontendImport {
 
     /**
      * The workspace with every relocated frontend built by the module its output lands in, where it
-     * stands: that module's {@code [node] dir} names the frontend's directory (above the module when
+     * stands: that module's {@code [java.node] dir} names the frontend's directory (above the module when
      * the frontend sits at the workspace root), {@code out} the path its bundler writes, and {@code
      * inputs} the frontend's own files, so the rest of the workspace never keys its build. A frontend
      * whose output is unread, or lands in no module, is a row: only {@code jk import} can give it a

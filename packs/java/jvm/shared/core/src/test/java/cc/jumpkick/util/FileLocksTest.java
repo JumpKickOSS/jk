@@ -38,7 +38,7 @@ class FileLocksTest {
     void a_hold_refuses_a_second_taker_until_it_closes(@TempDir Path dir) throws Exception {
         Path lock = dir.resolve("state/build.lock");
         FileLocks.Hold first = (FileLocks.Hold) FileLocks.tryHold(lock);
-        first.write("pid=1\nbuild=7\n");
+        first.write("pid=1\n\n[java]\nbuild=7\n");
         assertThat(FileLocks.tryHold(lock)).as("held").isInstanceOf(FileLocks.Held.class);
         assertThat(FileLocks.describeHolder(lock)).contains("build=7");
         first.close();
@@ -143,7 +143,7 @@ class FileLocksTest {
     void describing_the_holder_keeps_the_os_lock(@TempDir Path dir) throws Exception {
         Path lock = dir.resolve("build.lock");
         FileLocks.Hold hold = (FileLocks.Hold) FileLocks.tryHold(lock);
-        hold.write("pid=1\nbuild=7\n");
+        hold.write("pid=1\n\n[java]\nbuild=7\n");
         try {
             assertThat(FileLocks.describeHolder(lock)).contains("build=7");
             assertThat(probeFromAnotherProcess(lock)).isEqualTo("held");
@@ -229,7 +229,7 @@ class FileLocksTest {
         Thread.currentThread().interrupt();
         try {
             hold = (FileLocks.Hold) FileLocks.tryHold(lock);
-            hold.write("pid=1\nbuild=7\n");
+            hold.write("pid=1\n\n[java]\nbuild=7\n");
             FileLocks.describeHolder(lock);
             assertThat(Thread.currentThread().isInterrupted())
                     .as("the interrupt is kept")
@@ -268,7 +268,7 @@ class FileLocksTest {
             hold.write("pid=1\nbuild=7\n" + "x".repeat(32 * 1024));
             interruptDescribers(lock, Duration.ofMillis(300));
             assertThat(probeFromAnotherProcess(lock)).isEqualTo("held");
-            hold.write("pid=1\nbuild=8\n");
+            hold.write("pid=1\n\n[java]\nbuild=8\n");
         } finally {
             hold.close();
         }

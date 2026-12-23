@@ -28,9 +28,11 @@ class PluginActionKeyTokensTest {
 
     private static final String TOML = """
             name = "demo"
-            group = "com.demo"
             version = "0.1.0"
-            java = 25
+
+            [java]
+            group = "com.demo"
+            version = 25
             """;
 
     /**
@@ -196,7 +198,7 @@ class PluginActionKeyTokensTest {
 
     /**
      * Every fact a plugin body receives changes the key. {@code nativeDeclared} and {@code kotlin}
-     * used to reach the body and not the step key, so a project gaining a {@code [native]} table
+     * used to reach the body and not the step key, so a project gaining a {@code [java.native]} table
      * restored the non-native artifact.
      */
     @Test
@@ -237,12 +239,12 @@ class PluginActionKeyTokensTest {
                 .hasSize(8);
     }
 
-    /** The [native] table and a kotlin version reach the body through facts(), so they key it. */
+    /** The [java.native] table and a kotlin version reach the body through facts(), so they key it. */
     @Test
     void a_declared_native_table_and_kotlin_change_the_facts_token() {
         JkBuild plain = JkBuildParser.parse(TOML);
-        JkBuild nativeDeclared = JkBuildParser.parse(TOML + "\n[native]\nenabled = \"always\"\n");
-        JkBuild kotlin = JkBuildParser.parse(TOML + "\nkotlin = \"2.1.0\"\n");
+        JkBuild nativeDeclared = JkBuildParser.parse(TOML + "\n[java.native]\nenabled = \"always\"\n");
+        JkBuild kotlin = JkBuildParser.parse(TOML + "kotlin = \"2.1.0\"\n");
 
         assertThat(PluginBuild.facts(nativeDeclared, "ex.Main").token())
                 .isNotEqualTo(PluginBuild.facts(plain, "ex.Main").token());

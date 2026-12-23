@@ -45,7 +45,7 @@ public final class TomlScan {
      *
      * <p>Memoized here rather than at each caller because there are twenty-eight of them and only one
      * had a memo. Seven ask the <em>same</em> file the <em>same</em> question ({@code
-     * workspace.modules}); {@code JkM2Config.resolve} is reached on per-artifact paths, so a
+     * [workspace] members}); {@code JkM2Config.resolve} is reached on per-artifact paths, so a
      * 500-artifact sync re-read {@code ~/.jk/config.toml} over a thousand times. Caching the
      * lines rather than the scan result means every key-set shares one read — the scan itself is a
      * line walk with an early exit, and never was the cost.
@@ -91,9 +91,6 @@ public final class TomlScan {
     private static List<String> lines(Path file, boolean headOnly) {
         SCANS.incrementAndGet();
         Path key = file.toAbsolutePath().normalize();
-        // A bound ManifestOverlay holds the text read in place of the file, as JkBuildParser reads it.
-        String overlaid = ManifestOverlay.text(key);
-        if (overlaid != null) return overlaid.lines().toList();
         StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(key);
         if (stamp == null) return List.of();
         List<String> hit =

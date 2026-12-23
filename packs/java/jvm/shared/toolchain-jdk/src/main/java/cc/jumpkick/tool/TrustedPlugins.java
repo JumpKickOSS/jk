@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Consent gate for third-party {@code [plugins]} workers: the plugin's jar digest ({@code
+ * Consent gate for third-party {@code [java.plugins]} workers: the plugin's jar digest ({@code
  * sha256:<64 hex>}) must be listed in {@code trusted-plugins.toml}. An entry is a jar's bytes,
  * never a name or a group; any other entry trusts nothing. A list another account could have
  * written trusts nothing ({@link #requirePrivate}). First-party plugins are always trusted.

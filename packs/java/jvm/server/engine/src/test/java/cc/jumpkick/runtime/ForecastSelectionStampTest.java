@@ -28,9 +28,11 @@ class ForecastSelectionStampTest {
     void widened_session_changes_the_forecast_stamp_extras(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "t"
                 version = "0.0.1"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
                 """);
         JkBuild project = JkBuildParser.parse(dir.resolve("jk.toml"));
 
@@ -54,9 +56,11 @@ class ForecastSelectionStampTest {
     void a_class_filtered_run_keys_its_stamp_apart_from_the_whole_module(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "t"
                 version = "0.0.1"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
                 """);
         JkBuild project = JkBuildParser.parse(dir.resolve("jk.toml"));
         Path src = Files.writeString(dir.resolve("FooTest.java"), "class FooTest {}");

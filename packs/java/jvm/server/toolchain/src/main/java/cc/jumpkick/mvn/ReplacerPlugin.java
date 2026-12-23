@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * {@code maven-replacer-plugin} ({@code replacer}) beside {@code protobuf-maven-plugin}: an
  * execution rewriting the files under the protobuf plugin's output — Hadoop's, turning {@code
  * com.google.protobuf} in the generated sources into the package its shading jar carries the
- * runtime under — is {@code [protobuf] replace}, each {@code <replacement>}'s token and value in
+ * runtime under — is {@code [java.protobuf] replace}, each {@code <replacement>}'s token and value in
  * declaration order, a literal token ({@code <regex>false</regex>}) quoted for the regular
  * expression the step reads. An execution over any other directory — the module's own sources,
  * the generated test sources — is a row: jk rewrites nothing in place, and the table covers the

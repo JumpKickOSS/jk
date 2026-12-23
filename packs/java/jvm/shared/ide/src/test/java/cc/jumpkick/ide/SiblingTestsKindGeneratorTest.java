@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The  shape: a sibling that is both a main dep ([dependencies] widget-core.workspace=true)
- * and a tests-kind dep ([test-dependencies] widget-core = { workspace = true, kind = "tests" }).
+ * The  shape: a sibling that is both a main dep ([java.dependencies] widget-core.workspace=true)
+ * and a tests-kind dep ([java.test-dependencies] widget-core = { workspace = true, kind = "tests" }).
  * IdeOps collapses that to one {@link IdeWireModel#SCOPE_COMPILE_TEST_KIND} row; generators must
  * emit exactly one module entry (JDT rejects duplicates) plus the sibling test-classes attachment.
  */

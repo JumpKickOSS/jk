@@ -30,7 +30,7 @@ class SpringBootPlanTest {
         assertThat(manifest.protocolPrefix()).isEqualTo("##JKSB:");
     }
 
-    /** With no `aot` key and no `[native]`, the plan is the packager alone. */
+    /** With no `aot` key and no `[java.native]`, the plan is the packager alone. */
     @Test
     void a_plain_project_gets_the_boot_jar_packager_and_no_aot_step(@TempDir Path dir) throws Exception {
         List<String> lines = describe(dir, null, false);
@@ -74,14 +74,14 @@ class SpringBootPlanTest {
         assertThat(task).contains("\"stage\":\"\"");
     }
 
-    /** The auto-gate: a declared `[native]` turns AOT on by itself when the key is absent. */
+    /** The auto-gate: a declared `[java.native]` turns AOT on by itself when the key is absent. */
     @Test
     void a_declared_native_build_turns_aot_on_with_no_aot_key(@TempDir Path dir) throws Exception {
         assertThat(aotTask(describe(dir, null, true))).isPresent();
         assertThat(aotTask(describe(dir, null, false))).isEmpty();
     }
 
-    /** An explicit `aot = false` outranks `[native]`: the key always wins. */
+    /** An explicit `aot = false` outranks `[java.native]`: the key always wins. */
     @Test
     void an_explicit_false_suppresses_aot_even_for_a_native_build(@TempDir Path dir) throws Exception {
         assertThat(aotTask(describe(dir, false, true))).isEmpty();

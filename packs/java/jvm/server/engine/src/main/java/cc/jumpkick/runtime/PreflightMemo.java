@@ -589,7 +589,7 @@ public final class PreflightMemo {
      * Structure key: entry {@code jk.toml}/{@code jk-lock.toml} and the expanded module list
      * (workspace membership) + ordered unit
      * dirs with each module's toml/lock digests. Entry root is always included so dropping a module
-     * from {@code [workspace].modules} invalidates even when the unit folder still exists. Edges are
+     * from {@code [workspace].members} invalidates even when the unit folder still exists. Edges are
      * not hashed (derived from manifests when tomls are unchanged).
      */
     static Fingerprint structureFingerprint(Path entryDir, List<Path> unitDirs) {
@@ -649,7 +649,7 @@ public final class PreflightMemo {
      * Every regular file under the roots the build consumes feeds the digest
      * ({@link ModuleLayoutPlugins#fingerprintRoots}): main sources, main resources, default + named
      * test suites and suite resources, plus the roots the manifest declares outside them —
-     * {@code [build] extra-src}, {@code [test] extra-src}, {@code [test] fixtures},
+     * {@code [java.build] extra-src}, {@code [java.test] extra-src}, {@code [java.test] fixtures},
      * plugin-contributed roots.
      */
     static Fingerprint fingerprintModule(Path moduleDir, boolean skipTests) {
@@ -856,7 +856,7 @@ public final class PreflightMemo {
     }
 
     /**
-     * What {@code [build-info]} writes into the classes tree, when the module declares it: the files
+     * What {@code [java.build-info]} writes into the classes tree, when the module declares it: the files
      * as the checkout renders them now (its commit, branch, dirty state, the time they carry). A new
      * commit changes no source, yet the jar must carry it, so a memo that vouched for the files alone
      * would leave the module unscheduled and the old commit in its jar.

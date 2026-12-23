@@ -25,10 +25,12 @@ class PluginContributionsTest {
     private static JkBuild boot(String extra) {
         return JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.0.0"
                 """ + extra);
     }
@@ -50,10 +52,12 @@ class PluginContributionsTest {
     void a_caret_config_version_floats_the_bom_within_the_line() {
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [spring-boot]
+                [java.spring-boot]
                 version = "^4"
                 """);
         assertThat(build.dependencies().of(Scope.PLATFORM).getFirst().version())
@@ -63,7 +67,7 @@ class PluginContributionsTest {
     @Test
     void user_declared_bom_wins_over_the_contribution() {
         JkBuild build = boot("""
-                [platform-dependencies]
+                [java.platform-dependencies]
                 boot-bom = { group = "org.springframework.boot", name = "spring-boot-dependencies", version = "3.9.9" }
                 """);
         assertThat(build.dependencies().of(Scope.PLATFORM)).hasSize(1);
@@ -94,8 +98,10 @@ class PluginContributionsTest {
     void non_boot_project_contributes_nothing() {
         JkBuild build = JkBuildParser.parse("""
                 name = "plain"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
                 """);
         assertThat(PluginContributions.javacArgs(build, null, Set.of())).isEmpty();
@@ -133,12 +139,14 @@ class PluginContributionsTest {
     private static JkBuild grails(String extra) {
         return JkBuildParser.parse("""
                 name = "gapp"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
                 groovy = "5.0.7"
 
-                [grails]
+                [java.grails]
                 version = "8.0.0"
                 """ + extra);
     }
@@ -364,10 +372,12 @@ class PluginContributionsTest {
         PluginTableRegistry.putBuiltIn(manifest, null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [cmdlane-fixture]
+                [java.cmdlane-fixture]
                 """);
 
         assertThat(PluginContributions.stepDependencies(build, null, Map.of()))
@@ -400,10 +410,12 @@ class PluginContributionsTest {
         PluginTableRegistry.putBuiltIn(manifest, null);
         String base = """
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                [urltool-fixture]
+                [java.urltool-fixture]
                 """;
 
         var remote = PluginContributions.stepDependencies(
@@ -645,11 +657,13 @@ class PluginContributionsTest {
                         """, "forstep-fixture.toml"), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [forstep-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.forstep-fixture]
                 """);
 
         List<PluginContributions.StepDep> lane = PluginContributions.stepDependencies(build, null, Map.of());
@@ -667,11 +681,13 @@ class PluginContributionsTest {
     private static JkBuild bootAt(String selector) {
         return JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [spring-boot]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.spring-boot]
                 version = "%s"
                 """.formatted(selector));
     }
@@ -716,11 +732,13 @@ class PluginContributionsTest {
     void a_step_tool_floating_from_the_platform_line_composes_with_the_locked_version() {
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [quarkus]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.quarkus]
                 version = "=3.30.0"
                 """);
         Map<String, String> pins = Map.of("io.quarkus.platform:quarkus-bom", "3.30.0");
@@ -755,11 +773,13 @@ class PluginContributionsTest {
                         """, "toolver-fixture.toml"), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [toolver-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.toolver-fixture]
                 version = "^2"
                 tool = "^7.1"
                 """);
@@ -801,11 +821,13 @@ class PluginContributionsTest {
                         """, "unpack-fixture.toml"), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [unpack-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.unpack-fixture]
                 version = "2.0"
                 bundled = ["java", "kotlin"]
                 """);
@@ -855,11 +877,13 @@ class PluginContributionsTest {
                         """, "split-fixture.toml"), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [split-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.split-fixture]
                 version = "2.0"
                 libraries = ["platform:ide", "java:impl"]
                 """);
@@ -940,11 +964,13 @@ class PluginContributionsTest {
     void the_javafx_battery_adds_its_default_modules_or_the_tables() {
         String head = """
                 name = "app"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [javafx]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.javafx]
                 """;
         assertThat(PluginContributions.jvmModules(JkBuildParser.parse(head), null))
                 .containsExactly(

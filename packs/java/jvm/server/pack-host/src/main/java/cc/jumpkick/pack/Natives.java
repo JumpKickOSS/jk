@@ -127,7 +127,7 @@ final class Natives {
      */
     private static String undeclared(ActivePlugin framework, JkBuild b, String step)
             throws IOException, InterruptedException {
-        String table = framework.manifest().table();
+        String table = framework.manifest().path();
         PluginConfig config = framework.config();
         for (Map.Entry<String, Object> set : config.values().entrySet()) {
             if (!Boolean.FALSE.equals(set.getValue())) continue;
@@ -195,7 +195,7 @@ final class Natives {
         if (main == null) ins.add(Plugins.mainFound(c));
         Map<String, Object> unshipped = Unshipped.of(b, m.dir()).spec();
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
-        // [native] args.
+        // [java.native] args.
         Reachability.Planned reach =
                 Reachability.plan(c, nativeArgs(m), J.bool(request, "offline") || Resolutions.offlineByEnv(), diags);
         List<String> args = reach.args();

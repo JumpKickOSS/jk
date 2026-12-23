@@ -228,7 +228,7 @@ class LockClosuresTest {
         JkBuild build = project(tmp);
         Files.writeString(tmp.resolve("jk.toml"), Files.readString(tmp.resolve("jk.toml")) + """
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit = "org.junit.jupiter:junit-jupiter:6.1.3"
                 """);
         build = JkBuildParser.parse(tmp.resolve("jk.toml"));
@@ -339,7 +339,7 @@ class LockClosuresTest {
 
     @Test
     void a_module_without_the_plugin_is_left_as_it_was(@TempDir Path tmp) throws Exception {
-        Files.writeString(tmp.resolve("jk.toml"), "group = \"g\"\nname = \"n\"\nversion = \"1\"\n");
+        Files.writeString(tmp.resolve("jk.toml"), "name = \"n\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
         JkBuild plain = JkBuildParser.parse(tmp.resolve("jk.toml"));
         Lockfile lock = Lockfile.empty("test");
 
@@ -386,14 +386,16 @@ class LockClosuresTest {
     private JkBuild project(Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "0.1.0"
-                java    = 25
 
-                [quarkus]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.quarkus]
                 version = "%s"
 
-                [repositories.mirror]
+                [java.repositories.mirror]
                 url = "%s"
                 groups = ["io.quarkus"]
                 """.formatted(QUARKUS, http.baseUrl()));

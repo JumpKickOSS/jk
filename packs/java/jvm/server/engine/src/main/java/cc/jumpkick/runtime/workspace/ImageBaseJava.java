@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * The one place that maps a module's Java level to an image base, and the reading back of the
  * Java major a configured base names, where its reference makes that knowable.
  *
- * <p>The default base is a JRE of the module's own level, so a project at {@code java = 27} gets a
+ * <p>The default base is a JRE of the module's own level, so a project at {@code [java] version = 27} gets a
  * JRE 27 and one at 21 a JRE 21; templates write no base and inherit it. A base written by hand
  * is read for its Java major only when the image is a known JDK distribution
  * ({@code eclipse-temurin:21-jre}, {@code bellsoft/liberica-runtime-container:jre-25-slim-glibc},
@@ -107,7 +107,7 @@ public final class ImageBaseJava {
         OptionalInt major = javaMajor(base);
         if (major.isEmpty() || major.getAsInt() >= level) return null;
         return "image base `" + base + "` is a Java " + major.getAsInt() + " image and this module is built for Java "
-                + level + ": its classes would not start there. Remove [image] base to take the default ("
+                + level + ": its classes would not start there. Remove [java.image] base to take the default ("
                 + resolve(null, level) + "), or name a base of Java " + level + " or later";
     }
 

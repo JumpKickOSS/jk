@@ -15,7 +15,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Hibernate's build-time enhancement is the {@code [hibernate]} table: {@code
+ * Hibernate's build-time enhancement is the {@code [java.hibernate]} table: {@code
  * hibernate-enhance-maven-plugin} (Hibernate 5 and 6) or {@code hibernate-maven-plugin}'s {@code
  * enhance} goal (7 and later) writes {@code enhance = true}, and each {@code enable*} switch its
  * key, written only when it differs from the plugins' own default. The enhancer is the project's

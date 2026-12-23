@@ -5,7 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
@@ -62,16 +62,18 @@ class JkBuildRendererTest {
 
     @Test
     void a_required_patch_floor_survives_a_rewrite() {
-        JkBuild parsed = ManifestTranslation.parse("""
-                group = "com.example"
+        JkBuild parsed = JkBuildParser.parse("""
                 name = "widget"
                 version = "1.0.0"
-                java = 21
+
+                [java]
+                group = "com.example"
+                version = 21
                 jdk = { vendor = "corretto", version = ">=25.0.5", required = true }
                 """);
         String out = JkBuildRenderer.render(parsed);
         assertThat(out).contains("jdk      = { vendor = \"corretto\", version = \">=25.0.5\", required = true }");
-        assertThat(ManifestTranslation.parse(out).project().jdkSpec())
+        assertThat(JkBuildParser.parse(out).project().jdkSpec())
                 .isEqualTo(parsed.project().jdkSpec());
     }
 
@@ -97,7 +99,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("assembly = true");
         assertThat(out).contains("relocate = { \"com.google.common\" = \"com.ex.shaded.guava\" }");
         assertThat(out).contains("[java.native]");
-        assertThat(ManifestTranslation.parse(out).applicationOpt().orElseThrow().relocate())
+        assertThat(JkBuildParser.parse(out).applicationOpt().orElseThrow().relocate())
                 .containsEntry("com.google.common", "com.ex.shaded.guava");
     }
 
@@ -113,7 +115,7 @@ class JkBuildRendererTest {
         assertThat(out)
                 .contains("\n[test.suites.integration]\ntags = [\"integration\"]\nexclude-tags = [\"slow\"]\n")
                 .contains("\n[java.test.suites.integration]\nclasses = [\"*IT\"]\n");
-        assertThat(ManifestTranslation.parse(out).build().testSuites())
+        assertThat(JkBuildParser.parse(out).build().testSuites())
                 .containsExactly(Map.entry("integration", integration));
     }
 
@@ -132,7 +134,7 @@ class JkBuildRendererTest {
 
         String out = JkBuildRenderer.render(model);
         assertThat(out).contains("timeout = \"90000ms\"\nexplicit = true\n");
-        assertThat(ManifestTranslation.parse(out).build().testSuites()).containsExactly(Map.entry("live", live));
+        assertThat(JkBuildParser.parse(out).build().testSuites()).containsExactly(Map.entry("live", live));
     }
 
     @Test
@@ -165,7 +167,7 @@ class JkBuildRendererTest {
                                 + "registry = \"ghcr.io\"\ntag = \"1.0.0\"\nports = [8080, 9990]\nenv = { LANG = \"C.UTF-8\" }\n")
                 .doesNotContain("user =")
                 .doesNotContain("labels =");
-        assertThat(ManifestTranslation.parse(out).image())
+        assertThat(JkBuildParser.parse(out).image())
                 .as("the table reads back as it was written")
                 .isEqualTo(image);
         assertThat(JkBuildRenderer.render(JkBuild.builder(new Project("com.example", "widget", "1.0.0", 25))
@@ -209,10 +211,7 @@ class JkBuildRendererTest {
                 .build();
         String rendered = JkBuildRenderer.render(pinned);
         assertThat(rendered).contains("metadata-repository = \"1.1.4\"");
-        assertThat(ManifestTranslation.parse(rendered)
-                        .nativeConfigOpt()
-                        .orElseThrow()
-                        .metadataRepository())
+        assertThat(JkBuildParser.parse(rendered).nativeConfigOpt().orElseThrow().metadataRepository())
                 .isEqualTo(VersionSelector.parse("1.1.4"));
 
         JkBuild dflt = JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
@@ -235,7 +234,7 @@ class JkBuildRendererTest {
         String out = JkBuildRenderer.render(model);
         assertThat(out).contains("description = \"A tiny widget library.\"");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.project().description()).isEqualTo("A tiny widget library.");
     }
 
@@ -255,7 +254,7 @@ class JkBuildRendererTest {
                 .contains("infra = { workspace = true, fixtures = true }")
                 .contains("support.workspace = true");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.build().fixtures()).isEqualTo("src/testFixtures/java");
         assertThat(reparsed.dependencies().of(Scope.TEST))
                 .extracting(Dependency::library, Dependency::fixtures)
@@ -275,7 +274,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("[java.m2]").contains("integration = false");
         assertThat(out).doesNotContain("[java.install]");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.project().m2integration()).isFalse();
         assertThat(reparsed.project().installDestination()).isNull();
     }
@@ -291,7 +290,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("[java.install]").contains("destination = \"jk\"");
         assertThat(out).doesNotContain("integration = false");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.project().installDestination()).isEqualTo(InstallDestination.JK);
         assertThat(reparsed.project().m2integration()).isTrue();
     }
@@ -305,14 +304,13 @@ class JkBuildRendererTest {
                 .application(new JkBuild.Application("com.example.App", false))
                 .build();
         assertThat(JkBuildRenderer.render(withApplication)).contains("[java.application]");
-        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(withApplication))
-                        .isApplication())
+        assertThat(JkBuildParser.parse(JkBuildRenderer.render(withApplication)).isApplication())
                 .isTrue();
 
         // No [java.application] at all → isApplication() false, nothing emitted.
         JkBuild lib = JkBuild.of(new Project("com.example", "lib", "1.0.0", 25));
         assertThat(JkBuildRenderer.render(lib)).doesNotContain("[java.application]");
-        assertThat(ManifestTranslation.parse(JkBuildRenderer.render(lib)).isApplication())
+        assertThat(JkBuildParser.parse(JkBuildRenderer.render(lib)).isApplication())
                 .isFalse();
     }
 
@@ -329,7 +327,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("\"Implementation-Title\" = \"jk-test-runner\"");
         assertThat(out).contains("\"Implementation-Version\" = \"1.0.0\"");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.manifest())
                 .containsExactly(
                         Map.entry("Implementation-Title", "jk-test-runner"),
@@ -349,12 +347,14 @@ class JkBuildRendererTest {
                 .build();
         String out = JkBuildRenderer.render(floor);
         assertThat(out).contains("[java.resolve]\nplatform = \"floor\"").doesNotContain("unmapped =");
-        assertThat(ManifestTranslation.parse(out).build().platformPolicy()).isEqualTo(PlatformPolicy.FLOOR);
+        assertThat(JkBuildParser.parse(out).build().platformPolicy()).isEqualTo(PlatformPolicy.FLOOR);
 
-        String ignoring = JkBuildRenderer.render(ManifestTranslation.parse("""
-                group = "com.example"
+        String ignoring = JkBuildRenderer.render(JkBuildParser.parse("""
                 name = "widget"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
 
                 [java.resolve]
                 pom-repositories = "ignore"
@@ -362,20 +362,21 @@ class JkBuildRendererTest {
         assertThat(ignoring)
                 .contains("[java.resolve]\npom-repositories = \"ignore\"")
                 .doesNotContain("platform =");
-        assertThat(ManifestTranslation.parse(ignoring).build().pomRepositories())
-                .isEqualTo(PomRepositoriesPolicy.IGNORE);
+        assertThat(JkBuildParser.parse(ignoring).build().pomRepositories()).isEqualTo(PomRepositoriesPolicy.IGNORE);
         assertThat(ignoring).doesNotContain("lock-platforms");
 
-        String narrowed = JkBuildRenderer.render(ManifestTranslation.parse("""
-                group = "com.example"
+        String narrowed = JkBuildRenderer.render(JkBuildParser.parse("""
                 name = "widget"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
 
                 [java.resolve]
                 lock-platforms = ["linux-amd64", "darwin-arm64"]
                 """));
         assertThat(narrowed).contains("[java.resolve]\nlock-platforms = [\"linux-amd64\", \"darwin-arm64\"]");
-        assertThat(ManifestTranslation.parse(narrowed).build().lockPlatforms())
+        assertThat(JkBuildParser.parse(narrowed).build().lockPlatforms())
                 .containsExactly(Platform.parse("linux-amd64"), Platform.parse("darwin-arm64"));
     }
 
@@ -392,7 +393,7 @@ class JkBuildRendererTest {
         assertThat(out)
                 .contains("[java.test]\njvm-args = [\"-Xmx1g\", \"--add-opens\", \"java.base/java.lang=ALL-UNNAMED\"]\n"
                         + "system-properties = { \"spring.profiles.active\" = \"test\" }\n");
-        assertThat(ManifestTranslation.parse(out).build().testJvm())
+        assertThat(JkBuildParser.parse(out).build().testJvm())
                 .isEqualTo(model.build().testJvm());
     }
 
@@ -433,7 +434,7 @@ class JkBuildRendererTest {
                 .contains("postgresql = { group = \"org.postgresql\", version = \"42.7.4\", optional = true }")
                 .doesNotContain("jdk");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.project().sourcesMode()).isEqualTo(SourcesMode.ALWAYS);
         assertThat(reparsed.project().javadocMode()).isEqualTo(JavadocMode.STRICT);
         assertThat(reparsed.build().extraSrc()).containsExactly("src/main/generated");
@@ -510,7 +511,7 @@ class JkBuildRendererTest {
                 .contains("spring-boot-starter-web = \"managed\"\n")
                 .contains("web = \"org.springframework.boot:spring-boot-starter-webflux\"\n")
                 .contains("guava = { group = \"com.google.guava\", optional = true }\n");
-        assertThat(ManifestTranslation.parse(out).dependencies().of(Scope.MAIN))
+        assertThat(JkBuildParser.parse(out).dependencies().of(Scope.MAIN))
                 .extracting(
                         Dependency::library, Dependency::module, Dependency::isPlatformManaged, Dependency::optional)
                 .containsExactlyInAnyOrder(
@@ -539,7 +540,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("widgets = { git = \"https://github.com/acme/widgets\", tag = \"v1.0.0\" }");
         assertThat(out).doesNotContain("group =");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.dependencies().of(Scope.MAIN)).hasSize(1);
     }
 
@@ -564,7 +565,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("[workspace]");
         assertThat(out).contains("members = [\"core\", \"app\"]");
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.isWorkspaceRoot()).isTrue();
         assertThat(requireNonNull(reparsed.workspace()).modules()).containsExactly("core", "app");
     }
@@ -592,7 +593,7 @@ class JkBuildRendererTest {
                 .contains("common-tests = { workspace = true, name = \"common\", kind = \"tests\", optional = true }")
                 .contains(
                         "edqs-tests = { workspace = true, name = \"edqs\", group = \"org.tb.common\", kind = \"tests\" }");
-        assertThat(ManifestTranslation.parse(out).dependencies().of(Scope.TEST))
+        assertThat(JkBuildParser.parse(out).dependencies().of(Scope.TEST))
                 .extracting(Dependency::library, Dependency::workspaceName, Dependency::isTestsKind)
                 .containsExactly(
                         tuple("common", "common", false),
@@ -667,7 +668,7 @@ class JkBuildRendererTest {
                 .contains("args = [\"--proto_path=${unpacked}\", \"--java_out=${out}\"]")
                 .doesNotContain("\n[java.generate]\n")
                 .doesNotContain("*");
-        assertThat(ManifestTranslation.parse(out)
+        assertThat(JkBuildParser.parse(out)
                         .pluginConfig("generator")
                         .orElseThrow()
                         .entries()
@@ -684,7 +685,7 @@ class JkBuildRendererTest {
         String out = JkBuildRenderer.render(model);
         assertThat(out).contains("edqs = { workspace = true, group = \"org.tb.common\" }");
         Dependency reparsed =
-                ManifestTranslation.parse(out).dependencies().of(Scope.MAIN).getFirst();
+                JkBuildParser.parse(out).dependencies().of(Scope.MAIN).getFirst();
         assertThat(reparsed.workspaceGroup()).isEqualTo("org.tb.common");
         assertThat(reparsed.workspaceName()).isEqualTo("edqs");
     }
@@ -715,7 +716,7 @@ class JkBuildRendererTest {
         assertThat(out)
                 .contains("lwjgl-natives-linux = { group = \"org.lwjgl\", name = \"lwjgl\", version = \"3.3.6\","
                         + " classifier = \"natives-linux\" }");
-        assertThat(ManifestTranslation.parse(out).dependencies().of(Scope.MAIN))
+        assertThat(JkBuildParser.parse(out).dependencies().of(Scope.MAIN))
                 .singleElement()
                 .satisfies(d -> {
                     assertThat(d.classifier()).isEqualTo("natives-linux");
@@ -754,7 +755,7 @@ class JkBuildRendererTest {
         assertThat(out).contains("floating = \"com.example:floating:^2.0.0\"");
 
         // Round-trip: re-parsing yields the same selector kinds.
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.dependencies().of(Scope.MAIN))
                 .extracting(Dependency::version)
                 .anyMatch(v -> v instanceof VersionSelector.Exact)
@@ -787,7 +788,7 @@ class JkBuildRendererTest {
 
         assertThat(out.indexOf("spring-boot-dependencies")).isLessThan(out.indexOf("knife4j-dependencies"));
         assertThat(out.indexOf("alpha = ")).isLessThan(out.indexOf("zeta = "));
-        assertThat(ManifestTranslation.parse(out).dependencies().of(Scope.PLATFORM))
+        assertThat(JkBuildParser.parse(out).dependencies().of(Scope.PLATFORM))
                 .extracting(Dependency::library)
                 .containsExactly("spring-boot-dependencies", "knife4j-dependencies");
     }
@@ -805,7 +806,7 @@ class JkBuildRendererTest {
 
         String out = JkBuildRenderer.render(model);
 
-        assertThat(ManifestTranslation.parse(out).dependencies().of(Scope.PLATFORM))
+        assertThat(JkBuildParser.parse(out).dependencies().of(Scope.PLATFORM))
                 .extracting(Dependency::library)
                 .containsExactly("jackson-bom", "junit-bom");
     }
@@ -825,9 +826,8 @@ class JkBuildRendererTest {
         String out = JkBuildRenderer.render(model);
 
         assertThat(out).contains("groups = [\"com.acme\", \"com.acme.*\"]");
-        assertThat(ManifestTranslation.parse(out).repositories())
-                .singleElement()
-                .satisfies(r -> assertThat(r.groups()).containsExactly("com.acme", "com.acme.*"));
+        assertThat(JkBuildParser.parse(out).repositories()).singleElement().satisfies(r -> assertThat(r.groups())
+                .containsExactly("com.acme", "com.acme.*"));
     }
 
     @Test
@@ -850,7 +850,7 @@ class JkBuildRendererTest {
                 .withPublish(publish);
 
         PomMetadata reparsed =
-                ManifestTranslation.parse(JkBuildRenderer.render(model)).publish();
+                JkBuildParser.parse(JkBuildRenderer.render(model)).publish();
 
         assertThat(reparsed).isEqualTo(publish);
     }
@@ -871,14 +871,14 @@ class JkBuildRendererTest {
                         "internal", URI.create("https://nexus.example.com/repository/maven-public/"))));
         String out = JkBuildRenderer.render(model);
 
-        JkBuild reparsed = ManifestTranslation.parse(out);
+        JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.project().group()).isEqualTo("com.example");
         assertThat(reparsed.project().name()).isEqualTo("widget");
         assertThat(reparsed.project().version()).isEqualTo("1.0.0");
         assertThat(reparsed.dependencies().of(Scope.MAIN))
                 .extracting(Dependency::module)
                 .containsExactly("com.example:lib");
-        // [platform-dependencies] is a first-class parser table now (spring-boot plan §3.3) —
+        // [java.platform-dependencies] is a first-class parser table now (spring-boot plan §3.3) —
         // rendered BOM entries survive the render → reparse round trip.
         assertThat(reparsed.dependencies().of(Scope.PLATFORM))
                 .extracting(Dependency::module)

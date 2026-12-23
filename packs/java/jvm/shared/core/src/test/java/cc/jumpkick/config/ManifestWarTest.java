@@ -13,7 +13,7 @@ import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code [war]}: the table alone packages a war; {@code name} and {@code webapp} move it. */
+/** {@code [java.war]}: the table alone packages a war; {@code name} and {@code webapp} move it. */
 class ManifestWarTest {
 
     @TempDir
@@ -21,7 +21,7 @@ class ManifestWarTest {
 
     private JkBuild parse(String toml) throws Exception {
         Path f = tmp.resolve("jk.toml");
-        Files.writeString(f, "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\n" + toml);
+        Files.writeString(f, "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + toml);
         return JkBuildParser.parse(f);
     }
 
@@ -32,7 +32,7 @@ class ManifestWarTest {
 
     @Test
     void an_empty_table_is_a_war_named_like_the_jar_from_src_main_webapp() throws Exception {
-        JkBuild build = parse("[war]\n");
+        JkBuild build = parse("[java.war]\n");
         BuildBlock.War war = Objects.requireNonNull(build.build().war());
         assertThat(war).isEqualTo(new BuildBlock.War(null, "src/main/webapp"));
         BuildLayout layout = BuildLayout.of(tmp, build);
@@ -42,7 +42,7 @@ class ManifestWarTest {
 
     @Test
     void name_is_the_file_name_without_war() throws Exception {
-        JkBuild build = parse("[war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
+        JkBuild build = parse("[java.war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
         BuildBlock.War war = Objects.requireNonNull(build.build().war());
         assertThat(war.webapp()).isEqualTo("web");
         assertThat(BuildLayout.of(tmp, build).warFile(war)).isEqualTo(tmp.resolve("target/ROOT.war"));
@@ -50,12 +50,12 @@ class ManifestWarTest {
 
     @Test
     void a_name_with_the_extension_or_a_webapp_outside_the_module_is_refused() {
-        assertThatThrownBy(() -> parse("[war]\nname = \"ROOT.war\"\n"))
+        assertThatThrownBy(() -> parse("[java.war]\nname = \"ROOT.war\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("without .war");
-        assertThatThrownBy(() -> parse("[war]\nwebapp = \"../web\"\n"))
+        assertThatThrownBy(() -> parse("[java.war]\nwebapp = \"../web\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("inside the module");
-        assertThatThrownBy(() -> parse("[war]\nroot = \"x\"\n")).isInstanceOf(JkBuildParseException.class);
+        assertThatThrownBy(() -> parse("[java.war]\nroot = \"x\"\n")).isInstanceOf(JkBuildParseException.class);
     }
 }

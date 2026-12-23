@@ -89,7 +89,7 @@ public enum ForgeKind {
     /**
      * jk's built-in public OAuth-app client id for this provider's <i>default host</i> (the app jk
      * registered on the public instance). Empty for providers/instances jk hasn't registered an app
-     * for — those must supply one via {@code JK_<PROVIDER>_OAUTH_CLIENT_ID} or {@code [forge.*]}
+     * for — those must supply one via {@code JK_<PROVIDER>_OAUTH_CLIENT_ID} or {@code [java.forge.*]}
      * config. Not a secret; safe to ship.
      *
      * <p>Deliberately scoped to the default host only: github.com's client id is meaningless to a

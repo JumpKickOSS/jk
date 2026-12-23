@@ -7,7 +7,6 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.engine.plugin.JvmOptions;
-import cc.jumpkick.engine.plugin.PluginJar;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.ModuleLayout;
@@ -253,7 +252,7 @@ public record TestStampInputs(
     }
 
     /**
-     * The {@code main:} token of a module that writes {@code [build-info]} files into its classes
+     * The {@code main:} token of a module that writes {@code [java.build-info]} files into its classes
      * tree: the tree with those files keyed by their stable entries ({@link BuildInfoKeys}), so the
      * commit, the branch, the dirty state and the times they carry re-run no suite, while a version
      * or name they carry still does. Null, to key the tree whole, for a module without the table and
@@ -316,7 +315,7 @@ public record TestStampInputs(
         List<String> run = suites.ok() ? suites.suites() : List.of(TestSuites.DEFAULT);
         // The same factory compile-test collects its sources with, so the forecast stamps exactly
         // the files the run stamps: every selected suite's sources in every language, plus the
-        // `[test] extra-src` files that belong to the tier and to no suite.
+        // `[java.test] extra-src` files that belong to the tier and to no suite.
         BuildLayout layout = facts.layout();
         List<Path> stampSrcs = TestSources.collect(project, dir, compact, run, layout, facts.pluginDecls())
                 .all();
@@ -370,7 +369,7 @@ public record TestStampInputs(
         List<Path> res = new ArrayList<>(PlannerKsp.outputRoots(PlannerKsp.kspTestOutBase(layout)));
         res.addAll(ModuleLayout.suiteResourceDirs(dir, compact, compiledSuites));
         if (compiledSuites.contains(TestSuites.DEFAULT)) {
-            // The live run keys the default suite's [resources] test-dirs and staged test-filtered
+            // The live run keys the default suite's [java.resources] test-dirs and staged test-filtered
             // roots too.
             if (FilteredResources.testStageOutOfSync(dir, project, layout)) return null;
             res.addAll(FilteredResources.testRootsAsStaged(dir, project, layout));
@@ -465,18 +464,11 @@ public record TestStampInputs(
     }
 
     /**
-     * Worker / engine jar props that feed both the forked test JVM and the {@link
-     * TestStamp} extras. Includes declared {@code [build] test-plugin-jars} and,
-     * for nested-engine CLI modules, every first-party {@link PluginJar} plus the engine assembly
-     * and the native client the tests run (forecast and live run-tests must hash the same set).
+     * The worker jar props of the declared {@code [java.build] test-plugin-jars}, for both the forked
+     * test JVM and the {@link TestStamp} extras.
      */
     public static Map<String, String> testStampWorkerJars(Path dir, JkBuild project) throws IOException {
-        Map<String, String> props = new LinkedHashMap<>(
-                SiblingJars.workerJarProps(dir, project.build().testPluginJars()));
-        if (SelfHostEngine.needsNestedEngineIsolation(project)) {
-            SelfHostEngine.enrichCliTestProps(dir, project, props);
-        }
-        return props;
+        return SiblingJars.workerJarProps(dir, project.build().testPluginJars());
     }
 
     /**
@@ -513,8 +505,8 @@ public record TestStampInputs(
     }
 
     /**
-     * Every flag the module's forked test JVMs get beyond jk's own tuning: {@code [test] jvm-args},
-     * one {@code -D} per {@code [test] system-properties} entry, then the active profile's {@code
+     * Every flag the module's forked test JVMs get beyond jk's own tuning: {@code [java.test] jvm-args},
+     * one {@code -D} per {@code [java.test] system-properties} entry, then the active profile's {@code
      * jvm-args}, so the profile wins where they disagree. Empty when the module declares none and no
      * profile applies.
      */

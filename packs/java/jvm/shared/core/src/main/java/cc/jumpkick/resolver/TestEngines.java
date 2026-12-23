@@ -46,7 +46,7 @@ public final class TestEngines {
     public static final Dependency LAUNCHER = new Dependency(JupiterLine.LAUNCHER, VersionSelector.parse("latest"));
 
     /**
-     * JUnit Jupiter, on the test graph of a module that declares no {@code [test-dependencies]} at
+     * JUnit Jupiter, on the test graph of a module that declares no {@code [java.test-dependencies]} at
      * all. {@code latest} is pinned by {@code jk lock} and advanced by {@code jk update}.
      */
     public static final Dependency JUPITER =
@@ -127,8 +127,8 @@ public final class TestEngines {
      * engine, and the Jupiter engine when the walk from the rest and from the module's main and
      * provided declarations reaches a Jupiter API. A key the module declares itself is not added.
      *
-     * @param declared the package keys the module's {@code [test-dependencies]} and {@code
-     *     [test-dev-dependencies]} stand for in the graph walked
+     * @param declared the package keys the module's {@code [java.test-dependencies]} and {@code
+     *     [java.test-dev-dependencies]} stand for in the graph walked
      * @param classpath the package keys the module's other declarations on its test classpath
      *     ({@link #CLASSPATH_SCOPES}) stand for in the graph walked
      * @param reach the package keys the graph reaches from the given package keys
@@ -277,7 +277,7 @@ public final class TestEngines {
             if (declared.isPlatformManaged()) return;
             if (!(declared.version() instanceof VersionSelector.Exact exact)) return;
             if (Versions.compare(exact.version(), floor) >= 0) return;
-            throw new IllegalArgumentException("[test-dependencies] "
+            throw new IllegalArgumentException("[java.test-dependencies] "
                     + trigger
                     + " "
                     + exact.version()
@@ -296,7 +296,7 @@ public final class TestEngines {
             if (!declared.isPlatformManaged()) return;
             String version = managed.get(trigger);
             if (version == null || Versions.compare(version, floor) >= 0) return;
-            throw new IllegalArgumentException("[test-dependencies] "
+            throw new IllegalArgumentException("[java.test-dependencies] "
                     + trigger
                     + " "
                     + version

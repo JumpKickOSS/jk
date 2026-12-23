@@ -176,7 +176,8 @@ class NodeManagerInstallsTest {
         Path web = Files.createDirectories(tmp.resolve("web"));
         Files.writeString(
                 web.resolve("jk.toml"),
-                "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\nnode = " + major(host.version()) + "\n");
+                "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + "node = " + major(host.version())
+                        + "\n");
         String deps = scoped ? "\"tiny\":\"1.0.0\",\"@acme/thing\":\"1.0.0\"" : "\"tiny\":\"1.0.0\"";
         String require = scoped ? "require('tiny'); require('@acme/thing');" : "require('tiny');";
         Files.writeString(

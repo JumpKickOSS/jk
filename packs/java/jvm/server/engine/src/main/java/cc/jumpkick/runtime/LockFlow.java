@@ -164,7 +164,7 @@ public final class LockFlow {
     }
 
     /**
-     * When a resolve fails and {@code [variants]} dependency overlays are in play, say so: the
+     * When a resolve fails and {@code [java.variants]} dependency overlays are in play, say so: the
      * lock resolves the UNION of every value's deps, so the conflict
      * may be between values that never build together — name each value's contributions so the
      * user can align versions across them.

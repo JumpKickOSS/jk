@@ -71,7 +71,7 @@ class BootJarInputsTest {
         assertThatThrownBy(() -> BootJarInputs.read(io))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("org.springframework.boot:spring-boot")
-                .hasMessageContaining("[dependencies]");
+                .hasMessageContaining("[java.dependencies]");
     }
 
     /** Only the exact coordinate counts: a same-group artifact is a lib, not the Boot version. */

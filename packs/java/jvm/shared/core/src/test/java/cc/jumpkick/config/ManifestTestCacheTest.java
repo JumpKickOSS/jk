@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class ManifestTestCacheTest {
 
     private static TestCache cache(String toml) {
-        return JkBuildParser.parse("name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\n" + toml)
+        return JkBuildParser.parse("name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + toml)
                 .build()
                 .testCache();
     }

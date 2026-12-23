@@ -15,11 +15,13 @@ import org.jspecify.annotations.Nullable;
 final class JkBuildParserFixtures {
 
     static final String PROJECT = """
-            group    = "com.example"
             name     = "widget"
             version  = "1.0.0"
+
+            [java]
+            group    = "com.example"
             jdk      = { version = "25" }
-            java     = 25
+            version  = 25
             """;
 
     /** Synthetic catalog used so the tests don't drift with the bundled set. */
@@ -30,7 +32,7 @@ final class JkBuildParserFixtures {
     static String graal(@Nullable String value) {
         return PROJECT + """
 
-                [native]
+                [java.native]
                 graal = %s
                 """.formatted(value);
     }

@@ -13,9 +13,11 @@ import org.junit.jupiter.api.Test;
 class EnvReadReportSuiteEnvTest {
 
     private static final JkBuild PROJECT = JkBuildParser.parse("""
-            group = "ex"
             name = "m"
             version = "1.0.0"
+
+            [java]
+            group = "ex"
 
             [test.suites.integration]
             tags = ["integration"]

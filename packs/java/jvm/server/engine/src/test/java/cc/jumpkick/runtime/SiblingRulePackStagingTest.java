@@ -32,24 +32,30 @@ class SiblingRulePackStagingTest {
     void a_sibling_rule_pack_lands_on_the_sandbox_store_s_jk_local_shelf(@TempDir Path tmp) throws IOException {
         Path root = tmp.resolve("ws");
         writeManifest(root, """
-                group   = "cc.jumpkick"
                 name    = "jk"
                 version = "1.2.3"
 
+                [java]
+                group   = "cc.jumpkick"
+
                 [workspace]
-                modules = ["packs/quarkus", "host"]
+                members = ["packs/quarkus", "host"]
                 """);
         writeManifest(root.resolve("packs/quarkus"), """
-                group   = "cc.jumpkick.guards"
                 name    = "quarkus"
                 version = "1.2.3"
+
+                [java]
+                group   = "cc.jumpkick.guards"
                 """);
         writeManifest(root.resolve("host"), """
-                group   = "cc.jumpkick"
                 name    = "host"
                 version = "1.2.3"
 
-                [build]
+                [java]
+                group   = "cc.jumpkick"
+
+                [java.build]
                 test-plugin-jars = ["test-runner", "cc.jumpkick.guards:quarkus"]
                 """);
         Path packDir = root.resolve("packs/quarkus");
@@ -82,24 +88,30 @@ class SiblingRulePackStagingTest {
     void a_snapshot_run_stages_the_pack_at_its_snapshot_version(@TempDir Path tmp) throws Exception {
         Path root = tmp.resolve("ws");
         writeManifest(root, """
-                group   = "cc.jumpkick"
                 name    = "jk"
                 version = "1.2.3"
 
+                [java]
+                group   = "cc.jumpkick"
+
                 [workspace]
-                modules = ["packs/quarkus", "host"]
+                members = ["packs/quarkus", "host"]
                 """);
         writeManifest(root.resolve("packs/quarkus"), """
-                group   = "cc.jumpkick.guards"
                 name    = "quarkus"
                 version = "1.2.3"
+
+                [java]
+                group   = "cc.jumpkick.guards"
                 """);
         writeManifest(root.resolve("host"), """
-                group   = "cc.jumpkick"
                 name    = "host"
                 version = "1.2.3"
 
-                [build]
+                [java]
+                group   = "cc.jumpkick"
+
+                [java.build]
                 test-plugin-jars = ["cc.jumpkick.guards:quarkus"]
                 """);
         Path home = tmp.resolve("home");
@@ -128,11 +140,13 @@ class SiblingRulePackStagingTest {
     @Test
     void a_module_outside_a_workspace_stages_nothing(@TempDir Path tmp) throws IOException {
         writeManifest(tmp.resolve("solo"), """
-                group   = "com.example"
                 name    = "solo"
                 version = "1.0.0"
 
-                [build]
+                [java]
+                group   = "com.example"
+
+                [java.build]
                 test-plugin-jars = ["cc.jumpkick.guards:quarkus"]
                 """);
         JkBuild solo = JkBuildParser.parse(tmp.resolve("solo/jk.toml"));

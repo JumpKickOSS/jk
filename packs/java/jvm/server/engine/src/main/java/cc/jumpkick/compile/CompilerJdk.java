@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Which JDK runs javac for a module. A language level ({@code java = N}) never chooses one: any
+ * Which JDK runs javac for a module. A language level ({@code [java] version = N}) never chooses one: any
  * newer javac emits it with {@code --release N}, so a level jk's own runtime can emit compiles on
  * that runtime, in a worker that is already warm, and only a level above it moves to the project's
  * JDK. A JDK pin ({@code jdk = 21}, {@code jdk-vendor} / {@code jdk-version}, or {@code --jdk}) is

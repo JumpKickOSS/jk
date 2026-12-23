@@ -18,14 +18,16 @@ class JkBuildParserFrameworkTest {
     @Test
     void the_bom_a_framework_table_implies_carries_the_table_as_its_provenance() {
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "api"
                 version = "1.0"
 
-                [quarkus]
+                [java]
+                group = "com.example"
+
+                [java.quarkus]
                 version = "3.39.2"
 
-                [platform-dependencies]
+                [java.platform-dependencies]
                 junit-bom = { group = "org.junit", version = "6.1.3" }
                 """);
         var platform = b.dependencies().of(Scope.PLATFORM);
@@ -42,22 +44,24 @@ class JkBuildParserFrameworkTest {
     @Test
     void spring_boot_table_parses_and_auto_imports_the_bom() {
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "shop"
                 version = "1.0"
 
-                [spring-boot]
+                [java]
+                group = "com.example"
+
+                [java.spring-boot]
                 version = "4.0.0"
 
-                [dependencies]
+                [java.dependencies]
                 starter-webmvc = { group = "org.springframework.boot", name = "spring-boot-starter-webmvc" }
                 """);
         assertThat(b.isSpringBoot()).isTrue();
         var sb = b.pluginConfig(JkBuild.SPRING_BOOT_ID).orElseThrow();
         assertThat(sb.string("version")).isEqualTo("4.0.0");
         assertThat(sb.bool("include-tools", true)).isTrue();
-        assertThat(sb.bool("aot")).isEmpty(); // unset aot = tri-state auto (follows [native] presence)
-        // version = "4.0.0" alone imports the BOM — no [platform-dependencies] boilerplate.
+        assertThat(sb.bool("aot")).isEmpty(); // unset aot = tri-state auto (follows [java.native] presence)
+        // version = "4.0.0" alone imports the BOM — no [java.platform-dependencies] boilerplate.
         var platform = b.dependencies().of(Scope.PLATFORM);
         assertThat(platform).hasSize(1);
         assertThat(platform.get(0).module()).isEqualTo("org.springframework.boot:spring-boot-dependencies");
@@ -72,14 +76,16 @@ class JkBuildParserFrameworkTest {
     void spring_boot_table_requires_a_version_at_its_table() {
         String toml = PROJECT + """
 
-                [spring-boot]
+                [java.spring-boot]
                 include-tools = false
                 """;
-        int table =
-                (int) toml.substring(0, toml.indexOf("[spring-boot]")).lines().count() + 1;
+        int table = (int) toml.substring(0, toml.indexOf("[java.spring-boot]"))
+                        .lines()
+                        .count()
+                + 1;
 
         assertThatThrownBy(() -> JkBuildParser.parse(toml))
-                .hasMessageContaining("[spring-boot].version is required")
+                .hasMessageContaining("[java.spring-boot].version is required")
                 .satisfies(e -> assertThat(((JkBuildParseException) e).location())
                         .isNotNull()
                         .extracting(at -> at.line())
@@ -90,28 +96,28 @@ class JkBuildParserFrameworkTest {
     void spring_boot_options_parse() {
         JkBuild b = JkBuildParser.parse(PROJECT + """
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.0.0"
                 aot = true
                 include-tools = false
                 aot-args = ["--spring.profiles.active=prod"]
                 """);
         var sb = b.pluginConfig(JkBuild.SPRING_BOOT_ID).orElseThrow();
-        assertThat(sb.bool("aot")).contains(true); // explicit aot wins over [native] absence
+        assertThat(sb.bool("aot")).contains(true); // explicit aot wins over [java.native] absence
         assertThat(sb.bool("include-tools", true)).isFalse();
         assertThat(sb.stringList("aot-args")).containsExactly("--spring.profiles.active=prod");
     }
 
     @Test
     void spring_boot_bom_is_not_duplicated_when_user_declares_it() {
-        // A deliberate [platform-dependencies] spring-boot-dependencies entry wins
+        // A deliberate [java.platform-dependencies] spring-boot-dependencies entry wins
         // the auto-import must not add a second (conflicting) BOM row.
         JkBuild b = JkBuildParser.parse(PROJECT + """
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.0.0"
 
-                [platform-dependencies]
+                [java.platform-dependencies]
                 spring-boot = { group = "org.springframework.boot", name = "spring-boot-dependencies", version = "4.0.1" }
                 """);
         var platform = b.dependencies().of(Scope.PLATFORM);
@@ -147,9 +153,9 @@ class JkBuildParserFrameworkTest {
     void parse_memo_does_not_reuse_a_same_length_rewrite(@TempDir Path tmp) throws Exception {
         // Size+mtime stamps miss this on Windows: same length, same tick, different bytes.
         Path file = tmp.resolve("jk.toml");
-        Files.writeString(file, PROJECT + "description = \"a\"\n");
+        Files.writeString(file, "description = \"a\"\n" + PROJECT);
         JkBuild first = JkBuildParser.parseLocal(file);
-        Files.writeString(file, PROJECT + "description = \"b\"\n");
+        Files.writeString(file, "description = \"b\"\n" + PROJECT);
         JkBuild second = JkBuildParser.parseLocal(file);
         assertThat(second).isNotSameAs(first);
         assertThat(second.project().description()).isEqualTo("b");
@@ -158,10 +164,10 @@ class JkBuildParserFrameworkTest {
     @Test
     void micronaut_table_imports_platform_bom_with_caret_version() {
         var b = JkBuildParser.parse(PROJECT + """
-                [micronaut]
+                [java.micronaut]
                 version = "^5"
 
-                [dependencies]
+                [java.dependencies]
                 micronaut-http-server-netty = { group = "io.micronaut", name = "micronaut-http-server-netty" }
                 """);
         assertThat(b.isMicronaut()).isTrue();

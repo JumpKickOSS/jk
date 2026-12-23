@@ -122,7 +122,7 @@ final class NodeKeys {
     }
 
     /**
-     * A {@code [[node.steps]]} entry's key: the files its {@code inputs} name, or with none the node
+     * A {@code [[java.node.steps]]} entry's key: the files its {@code inputs} name, or with none the node
      * tree less {@code out} and every step's outputs; its command, the environment, the install and
      * Node.
      * {@code fetched} is the {@code pkg@version} an unlocked npx runs, else {@code null}.
@@ -199,7 +199,7 @@ final class NodeKeys {
         return later;
     }
 
-    /** The task a {@code [[node.steps]]} entry runs as. */
+    /** The task a {@code [[java.node.steps]]} entry runs as. */
     static String stepTask(NodeTable.Step step) {
         return TaskNames.NODE_STEP_PREFIX + step.name();
     }
@@ -298,7 +298,7 @@ final class NodeKeys {
     }
 
     /**
-     * What a node step reads when it names nothing itself: {@code [node] inputs} ({@code scope})
+     * What a node step reads when it names nothing itself: {@code [java.node] inputs} ({@code scope})
      * when set — a build whose directory is a workspace root reads its front end, not the
      * workspace — else the whole node tree less {@code outputs}; either less every file a node step
      * of {@code moduleDir} {@linkplain NodeWrites wrote} outside the declared outputs, which is that

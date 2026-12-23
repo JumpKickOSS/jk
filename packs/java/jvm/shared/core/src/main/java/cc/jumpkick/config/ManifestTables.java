@@ -10,7 +10,6 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Feature;
 import cc.jumpkick.model.Features;
 import cc.jumpkick.model.GitSource;
-import cc.jumpkick.model.InstallDestination;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.PomMetadata;
@@ -45,7 +44,6 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.Toml;
 import org.tomlj.TomlArray;
-import org.tomlj.TomlParseResult;
 import org.tomlj.TomlPosition;
 import org.tomlj.TomlTable;
 
@@ -58,39 +56,40 @@ public final class ManifestTables {
     private ManifestTables() {}
 
     /**
-     * The {@code [variants]} block: {@code [variants.<dim>.<value>]} declares one value of one
+     * The {@code [java.variants]} block: {@code [java.variants.<dim>.<value>]} declares one value of one
      * dimension, whose body is an overlay — {@code extra-src}, dependency-scope sub-tables
      * (parsed with the standard scope grammar, so shorthands / workspace refs / git deps all
      * work), and plugin sub-tables validated against the owning plugin's schema (partial: nothing
-     * required, no defaults). {@code [variants.<dim>] default = "<value>"} makes the dimension
+     * required, no defaults). {@code [java.variants.<dim>] default = "<value>"} makes the dimension
      * optional; without it a declared dimension must be selected ({@code --variant <dim>=<value>}).
      */
     static Variants parseVariants(
-            TomlTable root, @Nullable Workspace workspace, LibraryCatalog catalog, List<PluginDescriptor> installed) {
-        TomlTable table = optionalTable(root, "variants", "`variants`");
+            TomlTable java, @Nullable Workspace workspace, LibraryCatalog catalog, List<PluginDescriptor> installed) {
+        TomlTable table = optionalTable(java, "variants", "`java.variants`");
         if (table == null) return Variants.EMPTY;
         Map<String, PluginDescriptor> byTable = new LinkedHashMap<>();
         for (PluginDescriptor m : installed) byTable.put(m.table(), m);
         List<Variants.Dimension> dimensions = new ArrayList<>();
         for (String dim : table.keySet()) {
-            TomlTable dimTable = tableAt(table, dim, "[variants." + dim + "] must be a table of named values");
+            TomlTable dimTable = tableAt(table, dim, "[java.variants." + dim + "] must be a table of named values");
             String defaultValue = null;
             Map<String, Variants.Value> values = new LinkedHashMap<>();
             for (String key : dimTable.keySet()) {
                 if (key.equals("default")) {
-                    defaultValue = optionalString(dimTable, "default", "[variants." + dim + "].default");
+                    defaultValue = optionalString(dimTable, "default", "[java.variants." + dim + "].default");
                     if (defaultValue == null || defaultValue.isBlank()) {
                         throw JkBuildParseException.at(
-                                dimTable, "default", "[variants." + dim + "].default must be a value name");
+                                dimTable, "default", "[java.variants." + dim + "].default must be a value name");
                     }
                     continue;
                 }
                 TomlTable valueTable = tableAt(
                         dimTable,
                         key,
-                        "[variants." + dim + "]." + key + " must be a table, or use `default = \"<value>\"`");
+                        "[java.variants." + dim + "]." + key + " must be a table, or use `default = \"<value>\"`");
                 values.put(
-                        key, parseVariantValue("variants." + dim + "." + key, valueTable, workspace, catalog, byTable));
+                        key,
+                        parseVariantValue("java.variants." + dim + "." + key, valueTable, workspace, catalog, byTable));
             }
             try {
                 dimensions.add(new Variants.Dimension(dim, defaultValue, values));
@@ -130,7 +129,7 @@ public final class ManifestTables {
                 TomlTable overlay = tableAt(
                         valueTable,
                         key,
-                        "[" + where + "." + key + "] must be a table of [" + plugin.table() + "] key overlays");
+                        "[" + where + "." + key + "] must be a table of [" + plugin.path() + "] key overlays");
                 pluginOverlays.put(
                         plugin.table(), PluginTableRegistry.validateOverlay(plugin, where + "." + key, overlay));
                 continue;
@@ -154,105 +153,62 @@ public final class ManifestTables {
         throw JkBuildParseException.at(parent, key, refusal);
     }
 
-    static final List<String> FORMAT_KEYS = List.of(
-            "style",
-            "java",
-            "kotlin",
-            "optimize-imports",
-            "import-order",
-            "remove-unused-imports",
-            "enforce",
-            "ratchet-from",
-            "exclude");
+    static final List<String> FORMAT_KEYS = List.of("style", "enforce", "ratchet-from", "exclude");
 
+    static final List<String> JAVA_FORMAT_KEYS =
+            List.of("java", "kotlin", "optimize-imports", "import-order", "remove-unused-imports");
+
+    /** {@code [format]} and {@code [java.format]}. */
     static JkBuild.FormatConfig parseFormat(TomlTable root) {
-        if (root.contains("format") && !root.isTable("format")) {
-            throw new JkBuildParseException("`format` must be a table; use [format]");
-        }
-        TomlTable format = root.getTable("format");
-        if (format == null) return JkBuild.FormatConfig.EMPTY;
-        rejectUnknownKeys(format, FORMAT_KEYS, "[format]");
+        TomlTable format = optionalTable(root, "format", "`format`");
+        TomlTable java = optionalTable(JavaTable.of(root), "format", "`java.format`");
+        if (format == null && java == null) return JkBuild.FormatConfig.EMPTY;
+        if (format == null) format = JavaTable.EMPTY;
+        if (java == null) java = JavaTable.EMPTY;
+        rejectUnknownKeys(format, FORMAT_KEYS, "[format]", JAVA_FORMAT_KEYS, "[java.format]");
+        rejectUnknownKeys(java, JAVA_FORMAT_KEYS, "[java.format]", FORMAT_KEYS, "[format]");
         return new JkBuild.FormatConfig(
                 optionalString(format, "style", "format.style"),
-                optionalString(format, "java", "format.java"),
-                optionalString(format, "kotlin", "format.kotlin"),
-                optionalBool(format, "optimize-imports", "format.optimize-imports"),
-                optionalBool(format, "import-order", "format.import-order"),
-                optionalBool(format, "remove-unused-imports", "format.remove-unused-imports"),
+                optionalString(java, "java", "java.format.java"),
+                optionalString(java, "kotlin", "java.format.kotlin"),
+                optionalBool(java, "optimize-imports", "java.format.optimize-imports"),
+                optionalBool(java, "import-order", "java.format.import-order"),
+                optionalBool(java, "remove-unused-imports", "java.format.remove-unused-imports"),
                 Boolean.TRUE.equals(optionalBool(format, "enforce", "format.enforce")),
                 optionalString(format, "ratchet-from", "format.ratchet-from"),
                 format.contains("exclude") ? requireStringList(format, "exclude", "[format].exclude") : List.of());
     }
 
-    /**
-     * {@code [install]} — what installing this module produces besides its jar and POM.
-     *
-     * <p>Absent for every ordinary target, which is the point: a library, an executable, a native
-     * binary, a script and an external jar are complete shapes already and declare nothing. {@code
-     * destination} is read into the project (see {@link ManifestProject}); the keys here are {@code
-     * product-lib} and {@code product-bin}, which are jk installing jk — see {@link JkBuild.Install}.
-     */
-    static Optional<JkBuild.Install> parseInstall(TomlTable root) {
-        if (root.contains("install") && !root.isTable("install")) {
-            throw new JkBuildParseException(
-                    "`install` must be a table; use [install] with a " + InstallDestination.KEY + " key");
-        }
-        TomlTable install = root.getTable("install");
-        if (install == null) return Optional.empty();
-        for (String key : install.keySet()) {
-            if (!InstallDestination.KEY.equals(key) && !"product-lib".equals(key) && !"product-bin".equals(key)) {
-                throw new JkBuildParseException("[install] unknown key `" + key + "` — expected "
-                        + InstallDestination.KEY + ", product-lib or product-bin");
-            }
-        }
-        String productLib = optionalString(install, "product-lib", "install.product-lib");
-        String productBin = optionalString(install, "product-bin", "install.product-bin");
-        // The destination is not configurable: EngineInstall hardcodes the jk-engine home, the
-        // pointer name and the jar naming, so any other value would be freshness-checked and
-        // installed under jk-engine/ while announcing a directory nothing wrote to. (A client-io
-        // test pins this literal to EngineInstall.BIN_NAME.)
-        if (productLib != null && !productLib.equals("jk-engine")) {
-            throw new JkBuildParseException("[install] product-lib must be \"jk-engine\"");
-        }
-        // The PATH client's name is not configurable either: EngineInstall writes `jk` (and its
-        // `jkx` twin) under <home>/bin.
-        if (productBin != null && !productBin.equals("jk")) {
-            throw new JkBuildParseException("[install] product-bin must be \"jk\"");
-        }
-        if (productLib == null && productBin == null) return Optional.empty();
-        return Optional.of(new JkBuild.Install(productLib, productBin));
-    }
-
     static final List<String> DOKKA_KEYS = List.of("version", "format");
 
     /**
-     * {@code [dokka]} — the Dokka release and output format a Kotlin or mixed module's javadoc jar
+     * {@code [java.dokka]} — the Dokka release and output format a Kotlin or mixed module's javadoc jar
      * is built with; see {@link BuildBlock.Dokka}. Absent keys keep their defaults.
      */
-    static Optional<BuildBlock.Dokka> parseDokka(TomlTable root) {
-        if (root.contains("dokka") && !root.isTable("dokka")) {
-            throw new JkBuildParseException("`dokka` must be a table; use [dokka] with version and format");
+    static Optional<BuildBlock.Dokka> parseDokka(TomlTable java) {
+        if (java.contains("dokka") && !java.isTable("dokka")) {
+            throw new JkBuildParseException("`java.dokka` must be a table; use [java.dokka] with version and format");
         }
-        TomlTable table = root.getTable("dokka");
+        TomlTable table = java.getTable("dokka");
         if (table == null) return Optional.empty();
-        rejectUnknownKeys(table, DOKKA_KEYS, "[dokka]");
-        String version = optionalString(table, "version", "dokka.version");
+        rejectUnknownKeys(table, DOKKA_KEYS, "[java.dokka]");
+        String version = optionalString(table, "version", "java.dokka.version");
         VersionSelector selector = BuildBlock.Dokka.DEFAULT.version();
         if (version != null) {
             try {
                 selector = VersionSelector.parse(version);
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException("[dokka] version: " + e.getMessage());
+                throw new JkBuildParseException("[java.dokka] version: " + e.getMessage());
             }
-            selector = ManifestSelectors.checked(selector, table, "version", "[dokka] version");
+            selector = ManifestSelectors.checked(selector, table, "version", "[java.dokka] version");
         }
-        String format = optionalString(table, "format", "dokka.format");
+        String format = optionalString(table, "format", "java.dokka.format");
         BuildBlock.Dokka.Format shape = BuildBlock.Dokka.DEFAULT.format();
         if (format != null) {
             try {
                 shape = BuildBlock.Dokka.Format.parse(format);
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException("[dokka] format: " + e.getMessage());
+                throw new JkBuildParseException("[java.dokka] format: " + e.getMessage());
             }
         }
         return Optional.of(new BuildBlock.Dokka(selector, shape));
@@ -262,15 +218,15 @@ public final class ManifestTables {
     static final String MULTI_RELEASE = "multi-release";
 
     /**
-     * {@code [multi-release]} — each key a Java release, each value the source root (or roots) compiled
+     * {@code [java.multi-release]} — each key a Java release, each value the source root (or roots) compiled
      * at that release into {@code META-INF/versions/<N>/}; see {@link ReleaseSources}.
      */
-    static List<ReleaseSources> parseMultiRelease(TomlTable root) {
-        if (root.contains(MULTI_RELEASE) && !root.isTable(MULTI_RELEASE)) {
+    static List<ReleaseSources> parseMultiRelease(TomlTable java) {
+        if (java.contains(MULTI_RELEASE) && !java.isTable(MULTI_RELEASE)) {
             throw new JkBuildParseException(
-                    "`multi-release` must be a table: [multi-release] 21 = \"src/main/java21\"");
+                    "`java.multi-release` must be a table: [java.multi-release] 21 = \"src/main/java21\"");
         }
-        TomlTable table = root.getTable(MULTI_RELEASE);
+        TomlTable table = java.getTable(MULTI_RELEASE);
         if (table == null) return List.of();
         List<ReleaseSources> out = new ArrayList<>();
         for (String key : table.keySet()) {
@@ -278,15 +234,15 @@ public final class ManifestTables {
             try {
                 release = Integer.parseInt(key);
             } catch (NumberFormatException e) {
-                throw new JkBuildParseException("[multi-release] key `" + key
+                throw new JkBuildParseException("[java.multi-release] key `" + key
                         + "` is not a Java release: key each source set by its release, 21 = \"src/main/java21\"");
             }
             if (release < ReleaseSources.FLOOR) {
                 throw new JkBuildParseException(
-                        "[multi-release] " + key + ": release must be " + ReleaseSources.FLOOR + " or later");
+                        "[java.multi-release] " + key + ": release must be " + ReleaseSources.FLOOR + " or later");
             }
             Object raw = table.get(List.of(key));
-            String where = "[multi-release] " + key;
+            String where = "[java.multi-release] " + key;
             String shape = where
                     + " must be a source root, an array of them, or { src = …, include = [\"module-info.java\"] }";
             List<String> include = List.of();
@@ -337,70 +293,63 @@ public final class ManifestTables {
     static final List<String> BUILD_INFO_KEYS = List.of("file", "time");
 
     /**
-     * {@code [build-info]} — the git build-info resources the jar carries; see {@link
+     * {@code [java.build-info]} — the git build-info resources the jar carries; see {@link
      * BuildBlock.BuildInfo}. An empty table is the whole battery at its defaults.
      */
-    static Optional<BuildBlock.BuildInfo> parseBuildInfo(TomlTable root) {
-        if (root.contains(TaskNames.BUILD_INFO) && !root.isTable(TaskNames.BUILD_INFO)) {
+    static Optional<BuildBlock.BuildInfo> parseBuildInfo(TomlTable java) {
+        if (java.contains(TaskNames.BUILD_INFO) && !java.isTable(TaskNames.BUILD_INFO)) {
             throw new JkBuildParseException(
-                    "`build-info` must be a table; use [build-info] with optional file and time");
+                    "`java.build-info` must be a table; use [java.build-info] with optional file and time");
         }
-        TomlTable table = root.getTable(TaskNames.BUILD_INFO);
+        TomlTable table = java.getTable(TaskNames.BUILD_INFO);
         if (table == null) return Optional.empty();
-        rejectUnknownKeys(table, BUILD_INFO_KEYS, "[build-info]");
-        String file = optionalString(table, "file", "build-info.file");
+        rejectUnknownKeys(table, BUILD_INFO_KEYS, "[java.build-info]");
+        String file = optionalString(table, "file", "java.build-info.file");
         if (file != null && (file.isBlank() || file.startsWith("/") || file.contains(".."))) {
             throw new JkBuildParseException(
-                    "[build-info] file must be a relative path in the jar, e.g. git.properties");
+                    "[java.build-info] file must be a relative path in the jar, e.g. git.properties");
         }
-        String time = optionalString(table, "time", "build-info.time");
+        String time = optionalString(table, "time", "java.build-info.time");
         boolean buildTime =
                 switch (time == null ? "commit" : time.trim().toLowerCase(Locale.ROOT)) {
                     case "commit" -> false;
                     case "build" -> true;
-                    default -> throw new JkBuildParseException("[build-info] time must be \"commit\" or \"build\"");
+                    default ->
+                        throw new JkBuildParseException("[java.build-info] time must be \"commit\" or \"build\"");
                 };
         return Optional.of(
                 new BuildBlock.BuildInfo(file == null ? BuildBlock.BuildInfo.DEFAULT_FILE : file, buildTime));
     }
 
-    /** The {@code [war]} table. */
+    /** The {@code [java.war]} table. */
     static final String WAR = "war";
 
     static final List<String> WAR_KEYS = List.of("name", "webapp");
 
-    /** {@code [war]}: present (even empty) means the module packages a war. */
-    static Optional<BuildBlock.War> parseWar(TomlTable root) {
-        if (root.contains(WAR) && !root.isTable(WAR)) {
-            throw new JkBuildParseException("`war` must be a table; use [war] with optional name and webapp");
+    /** {@code [java.war]}: present (even empty) means the module packages a war. */
+    static Optional<BuildBlock.War> parseWar(TomlTable java) {
+        if (java.contains(WAR) && !java.isTable(WAR)) {
+            throw new JkBuildParseException("`java.war` must be a table; use [java.war] with optional name and webapp");
         }
-        TomlTable table = root.getTable(WAR);
+        TomlTable table = java.getTable(WAR);
         if (table == null) return Optional.empty();
-        rejectUnknownKeys(table, WAR_KEYS, "[war]");
-        String name = optionalString(table, "name", "war.name");
+        rejectUnknownKeys(table, WAR_KEYS, "[java.war]");
+        String name = optionalString(table, "name", "java.war.name");
         if (name != null && (name.contains("/") || name.contains("\\") || name.endsWith(".war"))) {
-            throw new JkBuildParseException("[war] name is the file name without .war, such as \"ROOT\"");
+            throw new JkBuildParseException("[java.war] name is the file name without .war, such as \"ROOT\"");
         }
-        String webapp = optionalString(table, "webapp", "war.webapp");
+        String webapp = optionalString(table, "webapp", "java.war.webapp");
         if (webapp != null && (webapp.startsWith("/") || webapp.contains(".."))) {
-            throw new JkBuildParseException("[war] webapp must be a directory inside the module, e.g. src/main/webapp");
+            throw new JkBuildParseException(
+                    "[java.war] webapp must be a directory inside the module, e.g. src/main/webapp");
         }
         return Optional.of(new BuildBlock.War(name, webapp == null ? BuildBlock.War.DEFAULT_WEBAPP : webapp));
     }
 
-    static final List<String> PUBLISH_KEYS = List.of(
-            "name",
-            "url",
-            "licenses",
-            "developers",
-            "scm",
-            "repository",
-            "sign",
-            "key-file",
-            "skip",
-            "sbom",
-            "provenance",
-            "hold");
+    static final List<String> PUBLISH_KEYS = List.of("sign", "key-file", "sbom", "provenance", "skip");
+
+    static final List<String> JAVA_PUBLISH_KEYS =
+            List.of("name", "url", "licenses", "developers", "scm", "repository", "hold");
 
     /** Keys that would hold a secret: refused with where a secret does belong. */
     static final List<String> PUBLISH_SECRET_KEYS =
@@ -460,80 +409,94 @@ public final class ManifestTables {
     static final List<String> PUBLISH_SCM_KEYS = List.of("url", "connection", "developer-connection");
 
     /**
-     * {@code [publish]} — the POM metadata a release carries. Every key is optional here; what a
-     * repository requires is the repository's rule, and a publish to Central names the
-     * missing ones before it signs anything.
+     * {@code [publish]} and {@code [java.publish]} — how a release is signed and attested, and the POM
+     * metadata it carries. Every key is optional here; what a repository requires is the repository's
+     * rule, and a publish to Central names the missing ones before it signs anything.
      */
     static Optional<PomMetadata> parsePublish(TomlTable root) {
-        if (root.contains("publish") && !root.isTable("publish")) {
-            throw new JkBuildParseException(
-                    "`publish` must be a table; use [publish] with url, licenses, developers, scm");
-        }
-        TomlTable publish = root.getTable("publish");
-        if (publish == null) return Optional.empty();
-        for (String secret : PUBLISH_SECRET_KEYS) {
-            if (publish.contains(secret)) {
-                throw new JkBuildParseException(
-                        secret.contains("passphrase")
-                                ? "[publish] " + secret + ": no secrets in jk.toml; set JK_GPG_PASSPHRASE"
-                                : "[publish] " + secret
-                                        + ": no secrets in jk.toml; use jk repo login or JK_REPO_<ID>_*");
-            }
-        }
-        rejectUnknownKeys(publish, PUBLISH_KEYS, "[publish]");
-        boolean sign = !Boolean.FALSE.equals(optionalBool(publish, "sign", "[publish] sign"));
-        boolean sbom = !Boolean.FALSE.equals(optionalBool(publish, "sbom", "[publish] sbom"));
-        boolean provenance = !Boolean.FALSE.equals(optionalBool(publish, "provenance", "[publish] provenance"));
-        boolean hold = Boolean.TRUE.equals(optionalBool(publish, "hold", "[publish] hold"));
-        boolean skip = Boolean.TRUE.equals(optionalBool(publish, "skip", "[publish] skip"));
+        TomlTable core = optionalTable(root, "publish", "`publish`");
+        TomlTable publish = optionalTable(JavaTable.of(root), "publish", "`java.publish`");
+        if (core == null && publish == null) return Optional.empty();
+        if (core == null) core = JavaTable.EMPTY;
+        if (publish == null) publish = JavaTable.EMPTY;
+        rejectSecrets(core, "[publish] ");
+        rejectSecrets(publish, "[java.publish] ");
+        rejectUnknownKeys(core, PUBLISH_KEYS, "[publish]", JAVA_PUBLISH_KEYS, "[java.publish]");
+        rejectUnknownKeys(publish, JAVA_PUBLISH_KEYS, "[java.publish]", PUBLISH_KEYS, "[publish]");
+        boolean sign = !Boolean.FALSE.equals(optionalBool(core, "sign", "[publish] sign"));
+        boolean sbom = !Boolean.FALSE.equals(optionalBool(core, "sbom", "[publish] sbom"));
+        boolean provenance = !Boolean.FALSE.equals(optionalBool(core, "provenance", "[publish] provenance"));
+        boolean hold = Boolean.TRUE.equals(optionalBool(publish, "hold", "[java.publish] hold"));
+        boolean skip = Boolean.TRUE.equals(optionalBool(core, "skip", "[publish] skip"));
         List<PomMetadata.License> licenses = new ArrayList<>();
-        for (TomlTable t : tables(publish, "licenses", "publish.licenses")) {
-            rejectUnknownKeys(t, PUBLISH_LICENSE_KEYS, "[publish] licenses");
-            String name = optionalString(t, "name", "publish.licenses.name");
+        for (TomlTable t : tables(publish, "licenses", "java.publish.licenses")) {
+            rejectUnknownKeys(t, PUBLISH_LICENSE_KEYS, "[java.publish] licenses");
+            String name = optionalString(t, "name", "java.publish.licenses.name");
             if (name == null || name.isBlank()) {
-                throw new JkBuildParseException("[publish] licenses: each license needs a name, e.g. Apache-2.0");
+                throw new JkBuildParseException("[java.publish] licenses: each license needs a name, e.g. Apache-2.0");
             }
-            licenses.add(new PomMetadata.License(name, optionalString(t, "url", "publish.licenses.url")));
+            licenses.add(new PomMetadata.License(name, optionalString(t, "url", "java.publish.licenses.url")));
         }
         List<PomMetadata.Developer> developers = new ArrayList<>();
-        for (TomlTable t : tables(publish, "developers", "publish.developers")) {
-            rejectUnknownKeys(t, PUBLISH_DEVELOPER_KEYS, "[publish] developers");
-            String id = optionalString(t, "id", "publish.developers.id");
+        for (TomlTable t : tables(publish, "developers", "java.publish.developers")) {
+            rejectUnknownKeys(t, PUBLISH_DEVELOPER_KEYS, "[java.publish] developers");
+            String id = optionalString(t, "id", "java.publish.developers.id");
             if (id == null || id.isBlank()) {
-                throw new JkBuildParseException("[publish] developers: every developer needs an id");
+                throw new JkBuildParseException("[java.publish] developers: every developer needs an id");
             }
             developers.add(new PomMetadata.Developer(
                     id,
-                    optionalString(t, "name", "publish.developers.name"),
-                    optionalString(t, "email", "publish.developers.email")));
+                    optionalString(t, "name", "java.publish.developers.name"),
+                    optionalString(t, "email", "java.publish.developers.email")));
         }
         PomMetadata.Scm scm = null;
         if (publish.contains("scm")) {
             if (!publish.isTable("scm")) {
                 throw new JkBuildParseException(
-                        "[publish] scm must be a table with url, connection, developer-connection");
+                        "[java.publish] scm must be a table with url, connection, developer-connection");
             }
             TomlTable t = Objects.requireNonNull(publish.getTable("scm"));
-            rejectUnknownKeys(t, PUBLISH_SCM_KEYS, "[publish] scm");
+            rejectUnknownKeys(t, PUBLISH_SCM_KEYS, "[java.publish] scm");
             scm = new PomMetadata.Scm(
-                    optionalString(t, "url", "publish.scm.url"),
-                    optionalString(t, "connection", "publish.scm.connection"),
-                    optionalString(t, "developer-connection", "publish.scm.developer-connection"));
+                    optionalString(t, "url", "java.publish.scm.url"),
+                    optionalString(t, "connection", "java.publish.scm.connection"),
+                    optionalString(t, "developer-connection", "java.publish.scm.developer-connection"));
         }
         return Optional.of(new PomMetadata(
-                optionalString(publish, "name", "publish.name"),
+                optionalString(publish, "name", "java.publish.name"),
                 null,
-                optionalString(publish, "url", "publish.url"),
+                optionalString(publish, "url", "java.publish.url"),
                 licenses,
                 developers,
                 scm,
-                optionalString(publish, "repository", "publish.repository"),
+                optionalString(publish, "repository", "java.publish.repository"),
                 sign,
-                optionalString(publish, "key-file", "publish.key-file"),
+                optionalString(core, "key-file", "publish.key-file"),
                 skip,
                 sbom,
                 provenance,
                 hold));
+    }
+
+    /** Refuses one of the {@code java} table's keys written directly in {@code table}. */
+    private static void refuseMisplaced(TomlTable table, List<String> keys, String where, String java) {
+        for (String key : keys) {
+            if (table.contains(key)) {
+                throw JkBuildParseException.at(
+                        table, key, where + " unknown key `" + key + "`; write it under " + java);
+            }
+        }
+    }
+
+    private static void rejectSecrets(TomlTable publish, String where) {
+        for (String secret : PUBLISH_SECRET_KEYS) {
+            if (publish.contains(secret)) {
+                throw new JkBuildParseException(where + secret + ": no secrets in jk.toml; "
+                        + (secret.contains("passphrase")
+                                ? "set JK_GPG_PASSPHRASE"
+                                : "use jk repo login or JK_REPO_<ID>_*"));
+            }
+        }
     }
 
     private static List<TomlTable> tables(TomlTable parent, String key, String displayPath) {
@@ -561,18 +524,19 @@ public final class ManifestTables {
     }
 
     /**
-     * Parse the optional top-level {@code [manifest]} table — string-valued custom jar-manifest
+     * Parse the optional {@code [java.manifest]} table — string-valued custom jar-manifest
      * attributes (e.g. {@code "Implementation-Title"}). {@code Main-Class} is intentionally
      * <em>not</em> read here; it derives from {@code main}.
      */
-    static Map<String, String> parseManifest(TomlParseResult root) {
-        TomlTable table = optionalTable(root, "manifest", "`manifest`");
+    static Map<String, String> parseManifest(TomlTable java) {
+        TomlTable table = optionalTable(java, "manifest", "`java.manifest`");
         if (table == null) return Map.of();
         Map<String, String> attrs = new LinkedHashMap<>();
         for (String key : table.keySet()) {
-            String value = Objects.requireNonNull(optionalString(table, key, "manifest." + key));
+            String value = Objects.requireNonNull(optionalString(table, key, "java.manifest." + key));
             if (key.equalsIgnoreCase("Main-Class")) {
-                throw new JkBuildParseException("manifest.Main-Class is not allowed; set project.main instead");
+                throw new JkBuildParseException(
+                        "java.manifest.Main-Class is not allowed; set [java.application] main instead");
             }
             attrs.put(key, value);
         }
@@ -580,24 +544,22 @@ public final class ManifestTables {
     }
 
     /**
-     * {@code [repositories]} — strict: a manifest that lies about a repository is a build error.
+     * {@code [java.repositories]} — strict: a manifest that lies about a repository is a build error.
      * {@code ${VAR}} is left unexpanded on purpose, so a parsed manifest never carries a secret;
      * the credential resolver expands it. One reader with {@link RepositoryToml.OnBad#REJECT};
      * {@link GlobalConfig#repositories()} is the same reader with the other policy.
      */
-    static List<RepositorySpec> parseRepositories(TomlTable root) {
+    static List<RepositorySpec> parseRepositories(TomlTable java) {
         return RepositoryToml.repositories(
-                optionalTable(root, "repositories", "`repositories`"),
+                optionalTable(java, "repositories", "`java.repositories`"),
                 RepositoryToml.VarPolicy.DEFER,
                 RepositoryToml.OnBad.REJECT);
     }
 
-    /**
-     * Optional object-store config on a {@code [repositories.<name>]} table for {@code s3://}/{@code
-     * gs://} backends: {@code region}, {@code endpoint}, {@code access-key}, {@code secret-key},
-     * {@code session-token}. All support {@code ${ENV}} interpolation (so keys aren't committed
-     * literally); any unset field falls back to the AWS environment / default chain.
-     */
+    /** The keys {@code [profiles.<name>.java]} may carry. */
+    static final List<String> JAVA_PROFILE_KEYS = List.of("javac", "jvm-args");
+
+    /** {@code [profiles.<name>]}, {@code inherits} and {@code env}, with {@code [profiles.<name>.java]}. */
     static Profiles parseProfiles(TomlTable root) {
         TomlTable profiles = optionalTable(root, "profiles", "`profiles`");
         if (profiles == null) return Profiles.empty();
@@ -608,8 +570,12 @@ public final class ManifestTables {
                 throw new JkBuildParseException("profiles." + name + " must be a table");
             }
             String inherits = optionalString(body, "inherits", "profiles." + name + ".inherits");
-            List<String> javacArgs = optionalStringList(body, "javac", "profiles." + name + ".javac");
-            List<String> jvmArgs = jvmArgsList(body, "profiles." + name);
+            TomlTable java = JavaTable.ofProfile(body, name);
+            String javaWhere = "profiles." + name + ".java";
+            refuseMisplaced(body, JAVA_PROFILE_KEYS, "[profiles." + name + "]", "[" + javaWhere + "]");
+            rejectUnknownKeys(java, JAVA_PROFILE_KEYS, "[" + javaWhere + "]");
+            List<String> javacArgs = optionalStringList(java, "javac", javaWhere + ".javac");
+            List<String> jvmArgs = jvmArgsList(java, javaWhere);
             Map<String, String> env = new LinkedHashMap<>();
             if (body.contains("env")) {
                 if (!body.isTable("env")) {
@@ -630,64 +596,75 @@ public final class ManifestTables {
         return new Profiles(byName);
     }
 
-    static Features parseFeatures(TomlTable root) {
-        TomlTable features = optionalTable(root, "features", "`features`");
+    static Features parseFeatures(TomlTable java) {
+        TomlTable features = optionalTable(java, "features", "`java.features`");
         if (features == null) return Features.empty();
-        List<String> defaults = optionalStringList(features, "default", "features.default");
+        List<String> defaults = optionalStringList(features, "default", "java.features.default");
         Map<String, Feature> byName = new LinkedHashMap<>();
         for (String key : features.keySet()) {
             if (key.equals("default")) continue;
             TomlTable body = features.getTable(List.of(key));
             if (body == null) {
-                throw new JkBuildParseException("features." + key + " must be a table with `deps` and/or `features`");
+                throw new JkBuildParseException(
+                        "java.features." + key + " must be a table with `deps` and/or `features`");
             }
             // `deps` and `features` are both lists of names (not coord strings).
-            // Resolution against [dependencies.*] happens at activation time.
-            List<String> deps = optionalStringList(body, "deps", "features." + key + ".deps");
-            List<String> nested = optionalStringList(body, "features", "features." + key + ".features");
+            // Resolution against [java.dependencies.*] happens at activation time.
+            List<String> deps = optionalStringList(body, "deps", "java.features." + key + ".deps");
+            List<String> nested = optionalStringList(body, "features", "java.features." + key + ".features");
             byName.put(key, new Feature(key, deps, nested));
         }
         return new Features(byName, defaults);
     }
 
     /**
-     * Every name a {@code [features]} {@code deps} list holds is a dependency handle this manifest
+     * Every name a {@code [java.features]} {@code deps} list holds is a dependency handle this manifest
      * declares, workspace edges included. The lock leaves out a name it cannot find, because the
      * workspace merge drops sibling edges before the solve, so a typo is caught here or nowhere.
      */
-    static void checkFeatureDeps(TomlParseResult root, Features features, JkBuild.Dependencies deps) {
+    static void checkFeatureDeps(TomlTable java, Features features, JkBuild.Dependencies deps) {
         if (features.isEmpty()) return;
         Set<String> declared = new HashSet<>();
         for (List<Dependency> scoped : deps.byScope().values()) for (Dependency d : scoped) declared.add(d.library());
         for (Feature feature : features.byName().values()) {
             for (String name : feature.deps()) {
                 if (declared.contains(name)) continue;
-                TomlPosition at = root.inputPositionOf(List.of("features", feature.name(), "deps"));
-                throw new JkBuildParseException((at == null ? "" : "line " + at.line() + ": ") + "features."
+                TomlPosition at = java.inputPositionOf(List.of("features", feature.name(), "deps"));
+                throw new JkBuildParseException((at == null ? "" : "line " + at.line() + ": ") + "java.features."
                         + feature.name() + ".deps: no dependency named `" + name + "`; declare it with"
                         + " `optional = true`");
             }
         }
     }
 
-    static final List<String> WORKSPACE_KEYS = List.of("modules", "dependencies");
+    static final List<String> WORKSPACE_KEYS = List.of("members", "exclude");
 
+    /**
+     * {@code [workspace]}: the member list, {@code exclude} (which jkd applies to it) and the version
+     * catalog, {@code [workspace.java.dependencies]}.
+     */
     static @Nullable Workspace parseWorkspace(TomlTable root, LibraryCatalog catalog) {
         TomlTable workspace = optionalTable(root, "workspace", "`workspace`");
         if (workspace == null) return null;
-        rejectUnknownKeys(workspace, WORKSPACE_KEYS, "[workspace]");
-        List<String> modules = optionalStringList(workspace, "modules", "workspace.modules");
-        Map<String, WorkspaceDependency> wsDeps = parseWorkspaceDependencies(workspace, catalog);
-        return new Workspace(modules, wsDeps);
+        refuseMisplaced(workspace, List.of("dependencies"), "[workspace]", "[workspace.java]");
+        for (String key : workspace.keySet()) {
+            // A table is a pack's own ([workspace.java]); the scalars and arrays are these two.
+            if (!WORKSPACE_KEYS.contains(key) && !(workspace.get(List.of(key)) instanceof TomlTable)) {
+                throw unknownKey(workspace, key, "[workspace]", WORKSPACE_KEYS);
+            }
+        }
+        List<String> members = optionalStringList(workspace, "members", "workspace.members");
+        Map<String, WorkspaceDependency> wsDeps = parseWorkspaceDependencies(JavaTable.ofWorkspace(root), catalog);
+        return new Workspace(ProjectAlone.active() ? List.of() : members, wsDeps);
     }
 
-    static Map<String, WorkspaceDependency> parseWorkspaceDependencies(TomlTable workspace, LibraryCatalog catalog) {
-        TomlTable wsDeps = optionalTable(workspace, "dependencies", "workspace.dependencies");
+    static Map<String, WorkspaceDependency> parseWorkspaceDependencies(TomlTable java, LibraryCatalog catalog) {
+        TomlTable wsDeps = optionalTable(java, "dependencies", "workspace.java.dependencies");
         if (wsDeps == null) return Map.of();
         Map<String, WorkspaceDependency> out = new LinkedHashMap<>();
         for (String name : wsDeps.keySet()) {
             Object value = wsDeps.get(List.of(name));
-            String displayPath = "workspace.dependencies." + name;
+            String displayPath = "workspace.java.dependencies." + name;
             if (value instanceof String shorthand) {
                 out.put(name, parseWorkspaceShorthand(name, shorthand, displayPath, catalog, wsDeps));
             } else if (value instanceof TomlTable entry) {
@@ -704,9 +681,9 @@ public final class ManifestTables {
      * String shorthand for a workspace dependency: {@code name = "1.2.3"} (or {@code "^1.0"}, {@code
      * "latest"}, …) or a {@code group:artifact:selector} coordinate. A bare version resolves the
      * short {@code name} to a {@code group:artifact} through the catalog, matching the {@code
-     * [dependencies]} shorthand. Local-path and git-URL string forms are not accepted here: a shared
+     * [java.dependencies]} shorthand. Local-path and git-URL string forms are not accepted here: a shared
      * workspace dep must be a Maven coordinate (use the inline {@code git = "..."} table form for
-     * git, or a {@code [workspace] modules} entry for a sibling). A versionless {@code group:artifact}
+     * git, or a {@code [workspace] members} entry for a sibling). A versionless {@code group:artifact}
      * is refused too, because a shared entry exists to carry the version members pin against.
      */
     static WorkspaceDependency parseWorkspaceShorthand(
@@ -715,7 +692,7 @@ public final class ManifestTables {
             throw new JkBuildParseException(displayPath + " has an empty value string");
         }
         if (ManifestDeps.isPathShorthand(value)) {
-            throw new JkBuildParseException(displayPath + ": a local module belongs in `[workspace] modules`");
+            throw new JkBuildParseException(displayPath + ": a local module belongs in `[workspace] members`");
         }
         if (ManifestDeps.isGitUrlShorthand(value)) {
             throw new JkBuildParseException(displayPath + ": write a git source as `{ git = \"...\" }`");
@@ -739,13 +716,13 @@ public final class ManifestTables {
     }
 
     static WorkspaceDependency parseWorkspaceDepEntry(String name, TomlTable entry, LibraryCatalog catalog) {
-        String displayPath = "workspace.dependencies." + name;
+        String displayPath = "workspace.java.dependencies." + name;
         DependencyEntryKeys.requireKnown(entry, displayPath, DependencyEntryKeys.WORKSPACE);
         boolean hasVersion = entry.contains("version");
         boolean hasGit = entry.contains("git");
         if (entry.contains("path")) {
-            throw new JkBuildParseException(displayPath + ": a local module belongs in `[workspace] modules`,"
-                    + " not [workspace.dependencies]");
+            throw new JkBuildParseException(displayPath + ": a local module belongs in `[workspace] members`,"
+                    + " not [workspace.java.dependencies]");
         }
         int sourceCount = (hasVersion ? 1 : 0) + (hasGit ? 1 : 0);
         if (sourceCount == 0) {
@@ -774,7 +751,7 @@ public final class ManifestTables {
             return new WorkspaceDependency(gitGroup, gitArtifact, null, source);
         }
         // Version dep: group/name may be explicit or resolved from the catalog by the short name,
-        // exactly like a [dependencies] entry.
+        // exactly like a [java.dependencies] entry.
         String groupExplicit = optionalString(entry, "group", displayPath + ".group");
         String artifactExplicit = optionalString(entry, "name", displayPath + ".name");
         LibraryCatalog.Module catalogHit =
@@ -802,26 +779,25 @@ public final class ManifestTables {
     }
 
     /**
-     * The optional {@code [application]} table. Presence marks the project as an application
+     * The optional {@code [java.application]} table. Presence marks the project as an application
      * ({@link JkBuild#isApplication}). {@code main} is required. {@code Optional.empty} when the
      * table is absent. {@code libDirImplied}: a plugin's table gives the module the lib-dir layout
      * unless the table writes {@code lib-dir} itself ({@link ManifestLibDir#parse}).
      */
-    static Optional<JkBuild.Application> parseApplication(TomlTable root, boolean libDirImplied) {
-        rejectFlattenedApplicationKeys(root);
-        TomlTable application = optionalTable(root, "application", "`application`");
+    static Optional<JkBuild.Application> parseApplication(TomlTable java, boolean libDirImplied) {
+        TomlTable application = optionalTable(java, "application", "`java.application`");
         if (application == null) return Optional.empty();
-        // Same stance as the [m2]/[install] guards: a typo inside the right table must not parse
+        // Same stance as the [java.m2]/[java.install] guards: a typo inside the right table must not parse
         // clean and do nothing — `asembly = true` silently building a thin jar is the identical
         // symptom the misplacement guard below exists for.
-        rejectUnknownKeys(application, APPLICATION_KEYS, "[application]");
-        String main = optionalString(application, "main", "[application].main");
+        rejectUnknownKeys(application, APPLICATION_KEYS, "[java.application]");
+        String main = optionalString(application, "main", "[java.application].main");
         boolean assembly = artifactFlag(application, "assembly");
         boolean minified = artifactFlag(application, "minified");
         boolean nativeImage = artifactFlag(application, "native");
-        String config = optionalString(application, "config", "[application].config");
+        String config = optionalString(application, "config", "[java.application].config");
         if (main == null || main.isBlank()) {
-            throw new JkBuildParseException("[application].main is required");
+            throw new JkBuildParseException("[java.application].main is required");
         }
         return Optional.of(new JkBuild.Application(
                 main,
@@ -829,23 +805,9 @@ public final class ManifestTables {
                 minified,
                 nativeImage,
                 config,
-                parseRelocate(application, "[application]"),
+                parseRelocate(application, "[java.application]"),
                 jvmArgsList(application, "application"),
                 ManifestLibDir.parse(application, libDirImplied)));
-    }
-
-    static void rejectLibrary(TomlTable root) {
-        if (!root.contains("library")) return;
-        if (root.isTable("library")) {
-            TomlTable library = Objects.requireNonNull(root.getTable("library"));
-            for (String key : List.of("relocate", "assembly")) {
-                if (library.contains(key)) {
-                    throw new JkBuildParseException(
-                            "library." + key + ": library jars ship thin; use [application] to relocate");
-                }
-            }
-        }
-        throw new JkBuildParseException("[library]: library jars ship thin; relocation is for [application]");
     }
 
     /**
@@ -873,7 +835,7 @@ public final class ManifestTables {
     }
 
     /**
-     * Every key that belongs to {@code [application]}. Written down so a misplacement is caught as
+     * Every key that belongs to {@code [java.application]}. Written down so a misplacement is caught as
      * a class rather than one key at a time.
      */
     static final List<String> APPLICATION_KEYS = List.of(
@@ -889,27 +851,17 @@ public final class ManifestTables {
             ManifestLibDir.LIB_EXCLUDE);
 
     /**
-     * Reject an {@code [application]} key written at the top level.
+     * Reject an {@code [java.application]} key written in {@code [java]} itself.
      *
-     * <p>Silence here is expensive and invisible. A top-level {@code assembly = true} that parsed
-     * clean and did nothing would build a thin jar, and {@code jk install}'s artifact ladder —
-     * native, then minified, then fat, then thin — would honestly install a thin-jar launcher
-     * because no fat jar existed. Nothing in that chain is wrong except the key nobody read.
-     * {@code minified} would stop the build, but by accident, reporting a type problem for what
-     * is a wrong-table problem.
-     *
-     * <p>Scalars only. {@code [native]}, {@code [config]} and plugin tables like {@code [assembly]}
-     * are legitimate top-level <em>tables</em> with their own meanings; it is the bare
-     * {@code key = value} form that can only be a misplacement.
+     * <p>Scalars only. {@code [java.native]} is a table of its own; it is the bare {@code key = value}
+     * form that can only be a misplacement, and for {@code native} the error names both.
      */
-    static void rejectFlattenedApplicationKeys(TomlTable root) {
+    static void rejectFlattenedApplicationKeys(TomlTable java) {
         for (String key : APPLICATION_KEYS) {
-            if (!root.contains(key) || root.isTable(key)) continue;
-            // `native` and `config` are also real top-level TABLES with their own semantics
-            // ([application] native = true declares the artifact; [native] enabled = true tunes
-            // the build) — a bare scalar could be aiming at either, so the error names both.
-            String alsoATable = key.equals("native") || key.equals("config") ? ", or use the [" + key + "] table" : "";
-            throw new JkBuildParseException("top-level `" + key + "` belongs under [application]" + alsoATable);
+            if (!java.contains(key) || java.isTable(key)) continue;
+            String alsoATable = key.equals("native") ? ", or use the [java.native] table" : "";
+            throw JkBuildParseException.at(
+                    java, key, "`" + JavaTable.key(key) + "` belongs under [java.application]" + alsoATable);
         }
     }
 
@@ -918,13 +870,13 @@ public final class ManifestTables {
      * fat jar, {@code minified} adds the R8 jar and implies the fat one — so each key is a plain
      * boolean rather than a mode.
      */
-    /** Whether {@code [application] native} asks for a native image (the table read as written). */
-    static boolean nativeAsked(TomlTable root) {
-        return root.get(List.of("application")) instanceof TomlTable application && artifactFlag(application, "native");
+    /** Whether {@code [java.application] native} asks for a native image (the table read as written). */
+    static boolean nativeAsked(TomlTable java) {
+        return java.get(List.of("application")) instanceof TomlTable application && artifactFlag(application, "native");
     }
 
     static boolean artifactFlag(TomlTable application, String key) {
-        return artifactFlag(application, key, "[application]");
+        return artifactFlag(application, key, "[java.application]");
     }
 
     /** As {@link #artifactFlag(TomlTable, String)}; {@code owner} names the table a rejection quotes. */
@@ -946,26 +898,26 @@ public final class ManifestTables {
     }
 
     /** Schema-validate each installed plugin's owned table into a {@link PluginConfig}. */
-    static Map<String, PluginConfig> parsePluginTables(TomlTable root, List<PluginDescriptor> installed) {
+    static Map<String, PluginConfig> parsePluginTables(TomlTable java, List<PluginDescriptor> installed) {
         Map<String, PluginConfig> out = new LinkedHashMap<>();
         for (PluginDescriptor manifest : installed) {
-            TomlTable table = root.getTable(manifest.table());
+            TomlTable table = java.getTable(manifest.table());
             if (table == null) continue;
             out.put(
                     manifest.id(),
                     PluginTableRegistry.validate(
-                            manifest, table, JkBuildParseException.positionOf(root, manifest.table())));
+                            manifest, table, JkBuildParseException.positionOf(java, manifest.table())));
         }
         return out;
     }
 
     /**
-     * When {@code [application] minified = true} and no {@code [minified]} table is present, inject
+     * When {@code [java.application] minified = true} and no {@code [java.minified]} table is present, inject
      * minified plugin defaults so the packager is available.
      */
     /**
      * {@code minified = true} pulls in the minified plugin's config so the packager is active. The
-     * reverse is not implied: a {@code [minified]} table configures the minified artifact, it does
+     * reverse is not implied: a {@code [java.minified]} table configures the minified artifact, it does
      * not ask for one. Saying so is better than building the table's rules into nothing.
      */
     static Map<String, PluginConfig> ensureMinifiedPluginConfigured(
@@ -975,7 +927,7 @@ public final class ManifestTables {
         boolean minified = application != null && application.minified();
         if (!minified) {
             if (pluginConfigs.containsKey("minified")) {
-                throw new JkBuildParseException("[minified] needs `minified = true` under [application]");
+                throw new JkBuildParseException("[java.minified] needs `minified = true` under [java.application]");
             }
             return pluginConfigs;
         }
@@ -985,7 +937,7 @@ public final class ManifestTables {
     /**
      * Apply a CLI packaging override over a parsed build for this invocation only. Minified pulls
      * in the minified plugin config when the project has none; anything else drops it, so a prior
-     * {@code minified = true} or a bare {@code [minified]} table cannot still produce an R8 jar for
+     * {@code minified = true} or a bare {@code [java.minified]} table cannot still produce an R8 jar for
      * this run.
      */
     public static JkBuild withArtifactOverride(JkBuild build, JkBuildParser.ArtifactOverride override) {

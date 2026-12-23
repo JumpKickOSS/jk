@@ -29,17 +29,20 @@ class OutputEvaluatorTest {
     /** A root with one member; the artefacts sit where the layout says they do. */
     static OutputArtifacts.Module scaffold(Path root) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "com.acme"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Files.createDirectories(root.resolve("core"));
         Files.writeString(
                 root.resolve("core/jk.toml"),
-                "group = \"com.acme\"\nname = \"core\"\nversion = \"1.0.0\"\njdk = { version = \"25\" }\n");
+                "name = \"core\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\n"
+                        + "jdk = { version = \"25\" }\n");
         List<OutputArtifacts.Module> mods = OutputArtifacts.of(root, List.of(root.resolve("core")), null);
         assertThat(mods).hasSize(1);
         return mods.get(0);
@@ -180,19 +183,21 @@ class OutputEvaluatorTest {
     /** Two members, core and api; the artefacts sit where the layout says they do. */
     static List<OutputArtifacts.Module> twoMembers(Path root) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "com.acme"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core", "api"]
+                members = ["core", "api"]
                 """);
         for (String member : List.of("core", "api")) {
             Files.createDirectories(root.resolve(member));
             Files.writeString(
                     root.resolve(member + "/jk.toml"),
-                    "group = \"com.acme\"\nname = \"" + member
-                            + "\"\nversion = \"1.0.0\"\njdk = { version = \"25\" }\n");
+                    "name = \"" + member + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\n"
+                            + "jdk = { version = \"25\" }\n");
         }
         return OutputArtifacts.of(root, List.of(root.resolve("core"), root.resolve("api")), null);
     }

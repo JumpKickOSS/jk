@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The {@code [json-schema]} table as the generator entry it expands to, and the main over jsonschema2pojo. */
+/** The {@code [java.json-schema]} table as the generator entry it expands to, and the main over jsonschema2pojo. */
 class JsonSchemaPresetTest {
 
     private static final Path SHIM = Path.of("/shelf/jk-json-schema.jar");

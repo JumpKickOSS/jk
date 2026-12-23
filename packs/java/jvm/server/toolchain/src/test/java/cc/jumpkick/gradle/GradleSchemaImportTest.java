@@ -78,13 +78,13 @@ class GradleSchemaImportTest {
 
         assertThat(messages(result.report()))
                 .contains(
-                        "flags: Avro schemas come from task sharedSchemasLoader (kafka-helper); see [schema-registry]")
+                        "flags: Avro schemas come from task sharedSchemasLoader (kafka-helper); see [java.schema-registry]")
                 .noneMatch(m -> m.contains("put them in src/main/avro"));
     }
 
     /**
      * A private plugin a rule in the build's .jk/import.toml teaches the import: the task's registry
-     * URL and the subjects file become [schema-registry], and the key and secret the task reads
+     * URL and the subjects file become [java.schema-registry], and the key and secret the task reads
      * from the environment a credential table naming those variables.
      */
     @Test

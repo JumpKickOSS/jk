@@ -12,15 +12,15 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
-/** {@code [jlink]}: the runtime image a module packages. */
+/** {@code [java.jlink]}: the runtime image a module packages. */
 class ManifestJlinkTest {
 
     private static JkBuild parse(String tables) {
-        return JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"com.example.Main\"\n" + tables);
+        return JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"com.example.Main\"\n" + tables);
     }
 
     private static Jlink jlink(String keys) {
-        return Objects.requireNonNull(parse("\n[jlink]\n" + keys).build().jlink());
+        return Objects.requireNonNull(parse("\n[java.jlink]\n" + keys).build().jlink());
     }
 
     @Test
@@ -46,7 +46,7 @@ class ManifestJlinkTest {
                 args          = ["--port", "9090"]
                 start-timeout = 120
 
-                [jlink.training-env]
+                [java.jlink.training-env]
                 SERVER_PORT = "0"
                 """);
         assertThat(j.modules()).containsExactly("jdk.crypto.ec", "jdk.localedata");
@@ -86,8 +86,8 @@ class ManifestJlinkTest {
         assertThatThrownBy(() -> jlink("strip = true\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("unknown key `strip`");
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\njlink = true\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "jlink = true\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[jlink]");
+                .hasMessageContaining("[java.jlink]");
     }
 }

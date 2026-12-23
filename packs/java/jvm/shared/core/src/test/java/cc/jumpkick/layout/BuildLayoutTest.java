@@ -25,15 +25,17 @@ class BuildLayoutTest {
         return JkBuild.of(new Project("com.acme", artifact, version, 25));
     }
 
-    /** Application project: has {@code [application].main}. Artifacts land in {@code target/}. */
+    /** Application project: has {@code [java.application].main}. Artifacts land in {@code target/}. */
     private static JkBuild appProject(String artifact, String version) {
         return JkBuildParser.parse("""
-                group   = "com.acme"
                 name    = "%s"
                 version = "%s"
-                java    = 25
 
-                [application]
+                [java]
+                group   = "com.acme"
+                version = 25
+
+                [java.application]
                 main    = "com.acme.Main"
                 """.formatted(artifact, version));
     }
@@ -190,19 +192,23 @@ class BuildLayoutTest {
     @Test
     void of_auto_discovers_enclosing_workspace_root(@TempDir Path workspace) throws IOException {
         Files.writeString(workspace.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "ws-root"
                 version  = "1.0.0"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Path module = workspace.resolve("core");
         Files.createDirectories(module);
         Files.writeString(module.resolve("jk.toml"), """
-                group    = "com.example"
                 name     = "core"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
                 """);
 
         JkBuild moduleProject = JkBuildParser.parse(module.resolve("jk.toml"));
@@ -224,12 +230,14 @@ class BuildLayoutTest {
 
     private static JkBuild workspaceRootProject(String artifact, String version) {
         return JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "%s"
                 version  = "%s"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = []
+                members = []
                 """.formatted(artifact, version));
     }
 
@@ -282,15 +290,17 @@ class BuildLayoutTest {
     @Test
     void native_binary_honors_native_name(@TempDir Path dir) {
         JkBuild build = JkBuildParser.parse("""
-                group = "com.acme"
                 name = "jk-cli"
                 version = "1.0.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "com.acme"
+                version = 25
+
+                [java.application]
                 main = "com.acme.Main"
 
-                [native]
+                [java.native]
                 enabled = "always"
                 name = "jk"
                 """);
@@ -302,28 +312,32 @@ class BuildLayoutTest {
     @Test
     void native_binary_name_with_exe_suffix_matches_bare_name(@TempDir Path dir) {
         JkBuild withExe = JkBuildParser.parse("""
-                group = "com.acme"
                 name = "jk-cli"
                 version = "1.0.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "com.acme"
+                version = 25
+
+                [java.application]
                 main = "com.acme.Main"
 
-                [native]
+                [java.native]
                 enabled = "always"
                 name = "jk.exe"
                 """);
         JkBuild bare = JkBuildParser.parse("""
-                group = "com.acme"
                 name = "jk-cli"
                 version = "1.0.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "com.acme"
+                version = 25
+
+                [java.application]
                 main = "com.acme.Main"
 
-                [native]
+                [java.native]
                 enabled = "always"
                 name = "jk"
                 """);

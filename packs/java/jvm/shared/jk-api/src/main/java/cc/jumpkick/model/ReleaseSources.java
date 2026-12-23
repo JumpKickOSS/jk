@@ -4,7 +4,7 @@ package cc.jumpkick.model;
 import java.util.List;
 
 /**
- * One {@code [multi-release]} entry: the module-relative source roots compiled at {@code --release
+ * One {@code [java.multi-release]} entry: the module-relative source roots compiled at {@code --release
  * release} against the main classes, whose classes the jar carries under {@code
  * META-INF/versions/<release>/}.
  *

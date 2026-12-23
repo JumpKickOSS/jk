@@ -98,7 +98,7 @@ class TestQuarantineTest {
     }
 
     private static void parse(String test) {
-        JkBuildParser.parse("name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\n[test]\n" + test);
+        JkBuildParser.parse("name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n[test]\n" + test);
     }
 
     @Test

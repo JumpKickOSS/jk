@@ -16,7 +16,7 @@ class JkBuildParserClassifierTest {
     @Test
     void an_inline_table_classifier_is_the_edge_the_solver_keys_by() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lwjgl = { group = "org.lwjgl", version = "3.3.6" }
                 lwjgl-natives-linux = { group = "org.lwjgl", name = "lwjgl", version = "3.3.6", classifier = "natives-linux" }
                 bom-managed = { group = "org.demo", name = "natives", classifier = "linux-x86_64" }
@@ -35,20 +35,20 @@ class JkBuildParserClassifierTest {
     @Test
     void a_classifier_needs_a_maven_coordinate_and_excludes_the_tests_kind() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [test-dependencies]
+                        [java.test-dependencies]
                         helpers = { group = "com.acme", version = "1.0", kind = "tests", classifier = "x" }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("test-dependencies.helpers.classifier")
                 .hasMessageContaining("kind = \"tests\"");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         sibling = { workspace = true, classifier = "x" }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("dependencies.sibling.classifier");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         blank = { group = "com.acme", version = "1.0", classifier = " " }
                         """))
                 .isInstanceOf(JkBuildParseException.class)

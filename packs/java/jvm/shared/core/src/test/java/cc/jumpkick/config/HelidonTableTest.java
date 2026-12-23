@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The built-in {@code [helidon]} table against the shipped {@code plugins/helidon/jk-plugin.toml}:
+ * The built-in {@code [java.helidon]} table against the shipped {@code plugins/helidon/jk-plugin.toml}:
  * the platform BOM, the processors, the test config profile and the {@code libs/} layout it
  * implies, its schema, and the Helidon 27 and Java 27 floors.
  */
@@ -28,11 +28,13 @@ class HelidonTableTest {
 
     private static final String APP = """
             name    = "quickstart"
-            group   = "com.example"
             version = "1.0.0"
-            java    = 27
 
-            [application]
+            [java]
+            group   = "com.example"
+            version = 27
+
+            [java.application]
             main = "com.example.Main"
             """;
 
@@ -40,7 +42,7 @@ class HelidonTableTest {
     void the_version_alone_implies_the_bom_the_test_profile_and_the_libs_layout() {
         JkBuild b = JkBuildParser.parse(APP + """
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
                 """);
 
@@ -68,7 +70,7 @@ class HelidonTableTest {
     void every_key_reads_as_written() {
         JkBuild b = JkBuildParser.parse(APP + """
 
-                [helidon]
+                [java.helidon]
                 version       = "^27"
                 binding       = false
                 generate-main = true
@@ -96,10 +98,10 @@ class HelidonTableTest {
     void the_module_s_own_test_profile_wins_over_the_plugin_s() {
         JkBuild properties = JkBuildParser.parse(APP + """
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
 
-                [test]
+                [java.test]
                 system-properties = { "helidon.config.profile" = "ci", "other" = "1" }
                 """);
         assertThat(properties.build().testJvm().systemProperties())
@@ -107,10 +109,10 @@ class HelidonTableTest {
 
         JkBuild flag = JkBuildParser.parse(APP + """
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
 
-                [test]
+                [java.test]
                 jvm-args = ["-Dhelidon.config.profile=ci"]
                 """);
         assertThat(flag.build().testJvm().systemProperties()).isEmpty();
@@ -138,11 +140,13 @@ class HelidonTableTest {
     void a_module_without_an_application_gets_no_layout() {
         JkBuild library = JkBuildParser.parse("""
                 name    = "shared"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 27
 
-                [helidon]
+                [java]
+                group   = "com.example"
+                version = 27
+
+                [java.helidon]
                 version = "27.0.1"
                 """);
         assertThat(library.libDir()).isNull();
@@ -150,7 +154,7 @@ class HelidonTableTest {
 
     @Test
     void the_processors_follow_the_service_registry_and_declarative() {
-        JkBuild plain = JkBuildParser.parse(APP + "\n[helidon]\nversion = \"27.0.1\"\n");
+        JkBuild plain = JkBuildParser.parse(APP + "\n[java.helidon]\nversion = \"27.0.1\"\n");
         Map<String, String> pins = Map.of("io.helidon:helidon-dependencies", "27.0.1");
 
         assertThat(PluginContributions.processorDependencies(plain, null, pins, Set.of(SERVICE_REGISTRY)))
@@ -161,7 +165,7 @@ class HelidonTableTest {
         assertThat(PluginContributions.processorDependencies(plain, null, pins, Set.of()))
                 .isEmpty();
 
-        JkBuild declarative = JkBuildParser.parse(APP + "\n[helidon]\nversion = \"27.0.1\"\ndeclarative = true\n");
+        JkBuild declarative = JkBuildParser.parse(APP + "\n[java.helidon]\nversion = \"27.0.1\"\ndeclarative = true\n");
         assertThat(PluginContributions.processorDependencies(declarative, null, pins, Set.of(SERVICE_REGISTRY)))
                 .extracting(dep -> dep.closure().coordinateSpec())
                 .containsExactly(
@@ -172,49 +176,51 @@ class HelidonTableTest {
 
     @Test
     void the_version_is_required_and_helidon_4_is_refused() {
-        assertThatThrownBy(() -> JkBuildParser.parse(APP + "\n[helidon]\nlayout = \"libs\"\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(APP + "\n[java.helidon]\nlayout = \"libs\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[helidon]")
+                .hasMessageContaining("[java.helidon]")
                 .hasMessageContaining("version");
         for (String old : List.of("4.3.0", "^4", "~4.2")) {
-            assertThatThrownBy(() -> JkBuildParser.parse(APP + "\n[helidon]\nversion = \"" + old + "\"\n"))
+            assertThatThrownBy(() -> JkBuildParser.parse(APP + "\n[java.helidon]\nversion = \"" + old + "\"\n"))
                     .isInstanceOf(JkBuildParseException.class)
-                    .hasMessage("[helidon].version = \"" + old + "\" is older than 27, the oldest release jk"
+                    .hasMessage("[java.helidon].version = \"" + old + "\" is older than 27, the oldest release jk"
                             + " supports here — set version = \"27.0.1\"");
         }
-        assertThat(JkBuildParser.parse(APP + "\n[helidon]\nversion = \"latest\"\n")
+        assertThat(JkBuildParser.parse(APP + "\n[java.helidon]\nversion = \"latest\"\n")
                         .pluginConfig("helidon"))
                 .isPresent();
     }
 
     @Test
     void a_layout_jk_does_not_know_is_refused() {
-        assertThatThrownBy(() -> JkBuildParser.parse(APP + "\n[helidon]\nversion = \"27.0.1\"\nlayout = \"war\"\n"))
+        assertThatThrownBy(
+                        () -> JkBuildParser.parse(APP + "\n[java.helidon]\nversion = \"27.0.1\"\nlayout = \"war\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage("[helidon].layout = \"war\" must be one of \"libs\", \"jar\"");
+                .hasMessage("[java.helidon].layout = \"war\" must be one of \"libs\", \"jar\"");
     }
 
     @Test
     void a_module_below_java_27_is_refused_with_the_line_that_fixes_it(@TempDir Path dir) throws Exception {
         Path project = Files.createDirectories(dir.resolve("old"));
-        Files.writeString(project.resolve("jk.toml"), APP.replace("java    = 27", "java    = 25") + """
+        Files.writeString(project.resolve("jk.toml"), APP.replace("version = 27", "version = 25") + """
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
                 """);
         assertThatThrownBy(() -> JkBuildParser.parse(project.resolve("jk.toml")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage(project.resolve("jk.toml") + ": [helidon] needs java 27 or later, and module `quickstart`"
-                        + " builds for java 25 — set java = 27 in its jk.toml");
+                .hasMessage(
+                        project.resolve("jk.toml") + ": [java.helidon] needs java 27 or later, and module `quickstart`"
+                                + " builds for java 25 — set [java] version = 27 in its jk.toml");
 
-        Files.writeString(project.resolve("jk.toml"), APP.replace("java    = 27\n", "") + """
+        Files.writeString(project.resolve("jk.toml"), APP.replace("version = 27\n", "") + """
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
                 """);
         assertThatThrownBy(() -> JkBuildParser.parse(project.resolve("jk.toml")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("names no java level — set java = 27");
+                .hasMessageContaining("names no java level — set [java] version = 27");
     }
 
     @Test
@@ -222,21 +228,23 @@ class HelidonTableTest {
         Path ws = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
                 name    = "ws"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 27
+
+                [java]
+                group   = "com.example"
+                version = 27
 
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Path app = Files.createDirectories(ws.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
                 name = "app"
 
-                [application]
+                [java.application]
                 main = "com.example.Main"
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
                 """);
         assertThat(JkBuildParser.parse(app.resolve("jk.toml")).project().javaRelease())
@@ -257,7 +265,7 @@ class HelidonTableTest {
     private static String withApplicationKeys(String keys) {
         return APP + keys + """
 
-                [helidon]
+                [java.helidon]
                 version = "27.0.1"
                 """;
     }

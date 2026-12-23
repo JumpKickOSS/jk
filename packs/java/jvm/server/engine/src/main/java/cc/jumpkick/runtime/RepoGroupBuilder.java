@@ -417,7 +417,7 @@ public final class RepoGroupBuilder {
                 "repo-groups-unbound:"
                         + effective.stream().map(RepositorySpec::name).toList(),
                 () -> "jk: warning: multiple repositories without `groups` bindings risk dependency confusion\n"
-                        + "  bind internal namespaces, e.g. [repositories.internal] groups = [\"com.acme.*\"]");
+                        + "  bind internal namespaces, e.g. [java.repositories.internal] groups = [\"com.acme.*\"]");
     }
 
     /**

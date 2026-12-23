@@ -1,4 +1,4 @@
-# The built-in JSON Schema preset's declarative manifest. Owns [json-schema]; the code layer turns
+# The built-in JSON Schema preset's declarative manifest. Owns [java.json-schema]; the code layer turns
 # the table into one generator entry, jsonschema2pojo over the module's schema files, into the
 # generate stage, contributed as sources, run through the generator plugin's step. `jk explain`
 # shows that entry as the step `generate-json-schema`.

@@ -56,11 +56,13 @@ class AffectedTestsComputeTest {
         Files.writeString(pkg.resolve("FooIT.java"), "package com.acme; class FooIT {}");
         Files.writeString(pkg.resolve("FlakyIT.java"), "package com.acme; class FlakyIT {}");
         JkBuild build = JkBuildParser.parse("""
-                group = "com.acme"
                 name = "m"
                 version = "1.0.0"
 
-                [test.suites.integration]
+                [java]
+                group = "com.acme"
+
+                [java.test.suites.integration]
                 classes = ["*IT"]
                 exclude-classes = ["Flaky*"]
                 """);
@@ -81,11 +83,13 @@ class AffectedTestsComputeTest {
         Files.writeString(pkg.resolve("FooTest.java"), "package com.acme; class FooTest {}");
         Files.writeString(pkg.resolve("FlakyTest.java"), "package com.acme; class FlakyTest {}");
         JkBuild build = JkBuildParser.parse("""
-                group = "com.acme"
                 name = "m"
                 version = "1.0.0"
 
-                [test]
+                [java]
+                group = "com.acme"
+
+                [java.test]
                 exclude-classes = ["*Flaky*"]
                 """);
         assertThat(AffectedTestsCompute.testsFor(
@@ -95,8 +99,10 @@ class AffectedTestsComputeTest {
     }
 
     private static final JkBuild PLAIN = JkBuildParser.parse("""
-            group = "com.acme"
             name = "m"
             version = "1.0.0"
+
+            [java]
+            group = "com.acme"
             """);
 }

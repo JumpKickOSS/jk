@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param out the build's output directory once written or restored; {@code null} when the module
  *     has no build command
- * @param exports {@code [node] exports}: each name to the output it names
+ * @param exports {@code [java.node] exports}: each name to the output it names
  */
 public record NodeOutput(@Nullable Path out, Map<String, Path> exports) {
 

@@ -31,30 +31,38 @@ class IdeOpsSdkTest {
         Files.createDirectories(ws.resolve("pinned"));
         Files.createDirectories(ws.resolve("older"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["legacy", "pinned", "older"]
+                members = ["legacy", "pinned", "older"]
                 """);
         Files.writeString(ws.resolve("legacy/jk.toml"), """
-                group = "com.example"
                 name = "legacy"
                 version = "1.0.0"
-                java = 17
+
+                [java]
+                group = "com.example"
+                version = 17
                 """);
         Files.writeString(ws.resolve("pinned/jk.toml"), """
-                group = "com.example"
                 name = "pinned"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { vendor = "corretto", version = "24" }
                 """);
 
         Files.writeString(ws.resolve("older/jk.toml"), """
-                group = "com.example"
                 name = "older"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "21" }
                 """);
 
@@ -91,17 +99,21 @@ class IdeOpsSdkTest {
         Path ws = tmp.resolve("ws");
         Files.createDirectories(ws.resolve("b"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["b"]
+                members = ["b"]
                 """);
         Files.writeString(ws.resolve("b/jk.toml"), """
-                group = "com.example"
                 name = "b"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "21" }
                 """);
         Files.writeString(ws.resolve("jk-lock.toml"), """

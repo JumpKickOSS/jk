@@ -45,9 +45,9 @@ import org.jspecify.annotations.Nullable;
  * or a redirect onto such a host, puts the repository out of the lock with a warning. A mirror
  * that stands in for the repository is asked in its place, so its address is not checked. An
  * artifact without a published checksum fails the lock naming the repository, as it would for a
- * {@code [repositories]} entry without {@code allow-unverified}. A row a declared repository serves records it in {@code source}, and every
+ * {@code [java.repositories]} entry without {@code allow-unverified}. A row a declared repository serves records it in {@code source}, and every
  * repository that served a row is named once in a lock note with the POM that introduced it; a
- * repository merely declared earns none. Under {@code [resolve] pom-repositories = "ignore"} ({@link
+ * repository merely declared earns none. Under {@code [java.resolve] pom-repositories = "ignore"} ({@link
  * #ignoreAll}) nothing is granted, and each repository a POM with dependencies declares is named once
  * in a note as not used.
  */
@@ -73,7 +73,7 @@ final class DeclaredRepositories {
 
     private final HostAddresses addresses;
 
-    /** {@code [resolve] pom-repositories = "ignore"}: no POM's repository is granted to anything. */
+    /** {@code [java.resolve] pom-repositories = "ignore"}: no POM's repository is granted to anything. */
     private volatile boolean ignored;
 
     /** {@code group:artifact} → the repositories granted to it, in the order they were granted. */
@@ -113,7 +113,7 @@ final class DeclaredRepositories {
             if (children.isEmpty()) return Set.of();
             for (Pom.Repository repository : pom.repositories()) {
                 notes.add("repository `" + repository.id() + "` (" + display(repository.url()) + ") from the POM of "
-                        + repository.declaredBy() + " not used: [resolve] pom-repositories = \"ignore\"");
+                        + repository.declaredBy() + " not used: [java.resolve] pom-repositories = \"ignore\"");
             }
             return Set.of();
         }
@@ -238,11 +238,11 @@ final class DeclaredRepositories {
             if (address.isLoopbackAddress()) {
                 if (projectOnLoopback) continue;
                 return "it resolves to this machine (" + address.getHostAddress()
-                        + "); declare it in [repositories] to use it";
+                        + "); declare it in [java.repositories] to use it";
             }
             if (internal(address)) {
                 return "it resolves to an internal address (" + address.getHostAddress()
-                        + "); declare it in [repositories] to use it";
+                        + "); declare it in [java.repositories] to use it";
             }
         }
         return null;
@@ -281,9 +281,10 @@ final class DeclaredRepositories {
         }
         if (url.getHost() == null) return "its URL has no host";
         if (RepositorySpec.loopback(url.getHost())) {
-            return projectOnLoopback ? null : "it names this machine; declare it in [repositories] to use it";
+            return projectOnLoopback ? null : "it names this machine; declare it in [java.repositories] to use it";
         }
-        if (scheme.equals("http")) return "plain http; add it to [repositories] with allow-insecure = true to use it";
+        if (scheme.equals("http"))
+            return "plain http; add it to [java.repositories] with allow-insecure = true to use it";
         return null;
     }
 
@@ -330,7 +331,7 @@ final class DeclaredRepositories {
                 ? ""
                 : repository.snapshots() ? ", snapshots only" : ", releases only";
         return "repository `" + repository.id() + "` (" + display(repository.url()) + ") from the POM of "
-                + repository.declaredBy() + " is used for its dependencies after [repositories]" + policy;
+                + repository.declaredBy() + " is used for its dependencies after [java.repositories]" + policy;
     }
 
     private static String ga(String pkg) {

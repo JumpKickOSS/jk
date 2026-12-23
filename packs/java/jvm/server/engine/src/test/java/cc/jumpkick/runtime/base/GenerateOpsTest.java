@@ -21,27 +21,33 @@ class GenerateOpsTest {
     @Test
     void a_member_pom_names_its_sibling_by_coordinate() throws IOException {
         write("jk.toml", """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         write("core/jk.toml", """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
         write("app/jk.toml", """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 core = { workspace = true }
                 """);
 
@@ -59,12 +65,14 @@ class GenerateOpsTest {
     @Test
     void the_lock_comes_from_the_caller_when_it_holds_one() throws IOException {
         write("jk.toml", """
-                group = "com.example"
                 name  = "app"
                 version = "1.2.3"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 commons-lang3 = "3.21.0"
                 """);
         Lockfile held = LockfileReader.parse("""

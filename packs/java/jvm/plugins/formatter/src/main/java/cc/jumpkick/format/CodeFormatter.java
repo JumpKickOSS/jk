@@ -883,7 +883,7 @@ public final class CodeFormatter implements Plugin {
 
         /**
          * A tuning knob from a system property, or {@code fallback} when unset or unparseable. These
-         * reach the worker through {@code [jvm] args} or {@code JK_JVM_ARGS}, the same way any other
+         * reach the worker through {@code [java.jvm] args} or {@code JK_JVM_ARGS}, the same way any other
          * worker-JVM flag does.
          */
         private static boolean hasProperty(String name) {

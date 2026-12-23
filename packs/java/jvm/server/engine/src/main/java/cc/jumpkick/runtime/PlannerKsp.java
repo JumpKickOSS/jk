@@ -343,7 +343,7 @@ public final class PlannerKsp {
 
     /**
      * Whether the module runs a main round: a Kotlin module that declares {@code
-     * [processor-dependencies]}. The planner plans the {@code ksp} step on exactly these, and every
+     * [java.processor-dependencies]}. The planner plans the {@code ksp} step on exactly these, and every
      * reader of {@code target/ksp}, the forecast's included, reads it only then: a module that drops
      * its processors keeps no generated code alive.
      */
@@ -557,7 +557,7 @@ public final class PlannerKsp {
 
     /**
      * The test round's source roots that exist: each compiled suite's Kotlin and Java roots, the
-     * {@code [test] extra-src} directories and the plugin-contributed test source dirs.
+     * {@code [java.test] extra-src} directories and the plugin-contributed test source dirs.
      */
     static List<Path> testSourceRoots(
             JkBuild project,
@@ -589,7 +589,7 @@ public final class PlannerKsp {
 
     /**
      * The round's processor options ({@code key=value}): plugin-contributed ([[contribute.compiler-args]]
-     * ksp — Hilt's superclass-validation toggle) first, then the project's {@code [build]
+     * ksp — Hilt's superclass-validation toggle) first, then the project's {@code [java.build]
      * ksp-options} (Room's schemaLocation), so the project overrides.
      */
     static List<String> kspOptions(JkBuild project, Path moduleDir, Lockfile lock) {
@@ -649,7 +649,7 @@ public final class PlannerKsp {
 
     /**
      * The round's source roots: the module's own, plus plugin-contributed source dirs (protoc
-     * output, generated code) and [build] extra-src roots (variant overlays) — processor input
+     * output, generated code) and [java.build] extra-src roots (variant overlays) — processor input
      * like any hand-written source. Only roots that exist.
      */
     static List<Path> kspSourceRoots(
@@ -750,7 +750,7 @@ public final class PlannerKsp {
         if (!options.isEmpty()) {
             cmd.add("-processor-options=" + String.join(Classpaths.SEPARATOR, options));
         }
-        // The trailing processor classpath is the WHOLE [processor-dependencies]
+        // The trailing processor classpath is the WHOLE [java.processor-dependencies]
         // closure — a provider jar (room-compiler) loads its own deps from it.
         cmd.add(Classpaths.join(processorCp));
         return cmd;

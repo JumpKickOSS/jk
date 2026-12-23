@@ -17,11 +17,13 @@ class CrossPackageFeaturesParseTest {
     void parses_features_and_default_features_on_dep(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "com.acme"
                 name = "app"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.acme"
+
+                [java.dependencies]
                 widget = { path = "../widget", features = ["mysql"], default-features = false }
                 """);
         JkBuild build = JkBuildParser.parse(toml);
@@ -37,11 +39,13 @@ class CrossPackageFeaturesParseTest {
     void absent_feature_keys_mean_no_selection(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "com.acme"
                 name = "app"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.acme"
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.0.0-jre" }
                 """);
         Dependency d = JkBuildParser.parse(toml).dependencies().of(Scope.MAIN).getFirst();

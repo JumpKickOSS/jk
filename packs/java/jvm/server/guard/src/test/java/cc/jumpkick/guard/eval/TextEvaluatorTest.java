@@ -300,19 +300,21 @@ class TextEvaluatorTest {
     @Test
     void a_member_file_text_rule_reads_its_member_and_not_a_sibling(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core", "core/plugin", "app"]
+                members = ["core", "core/plugin", "app"]
                 """);
         for (String m : List.of("core", "core/plugin", "app")) {
             Path src = Files.createDirectories(root.resolve(m + "/src/main/java/p"));
             Files.writeString(
                     root.resolve(m + "/jk.toml"),
-                    "group = \"t\"\nname = \"" + m.replace('/', '-')
-                            + "\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                    "name = \"" + m.replace('/', '-') + "\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n"
+                            + "jdk = { version = \"25\" }\n");
             Files.writeString(src.resolve("X.java"), "package p;\nclass X { String s = \"bananas\"; }\n");
         }
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "");
@@ -348,18 +350,21 @@ class TextEvaluatorTest {
     @Test
     void a_scoped_text_rule_finds_its_owner_file_outside_its_scope(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         for (String m : List.of("core", "app")) {
             Files.createDirectories(root.resolve(m + "/src/main/java/p"));
             Files.writeString(
                     root.resolve(m + "/jk.toml"),
-                    "group = \"t\"\nname = \"" + m + "\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                    "name = \"" + m + "\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n"
+                            + "jdk = { version = \"25\" }\n");
         }
         Files.writeString(
                 root.resolve("core/src/main/java/p/Wire.java"), "package p;\nclass Wire { String p = \"##JKX:\"; }\n");

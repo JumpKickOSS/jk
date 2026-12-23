@@ -183,17 +183,21 @@ class ClassesEvaluatorTest {
     @Test
     void a_workspace_lane_rule_scoped_to_one_module_judges_only_its_classes(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "p"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "p"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Map<String, ClassFacts> all = new LinkedHashMap<>();
         for (String m : List.of("a", "b")) {
             Files.createDirectories(dir.resolve(m));
-            Files.writeString(dir.resolve(m + "/jk.toml"), "group = \"p\"\nname = \"" + m + "\"\nversion = \"1\"\n");
+            Files.writeString(
+                    dir.resolve(m + "/jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"1\"\n\n[java]\n" + "group = \"p\"\n");
             ClassFacts secret = cls("p/" + m + "/Secret", Set.of());
             // each module's user reaches into both modules' secrets
             ClassFacts user = cls("p/" + m + "/user/User", Set.of("p/a/Secret", "p/b/Secret"));

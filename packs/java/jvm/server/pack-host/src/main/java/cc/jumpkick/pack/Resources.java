@@ -13,16 +13,16 @@ import java.util.Map;
 
 /**
  * The resources a compile copies below its classes, as jk lays them out: the layout's resource
- * root, {@code [resources] dirs}, and {@code [resources] filtered} roots expanded with jk's own
+ * root, {@code [java.resources] dirs}, and {@code [java.resources] filtered} roots expanded with jk's own
  * {@link ResourceFilter} (the values {@code ResourceFilter.values} names: {@code project.version}
- * and the rest, then {@code [resources.properties]}); for the main classes also a plugin's
+ * and the rest, then {@code [java.resources.properties]}); for the main classes also a plugin's
  * {@code jk-plugin.toml} at the module root, which jk copies to the root of the classes. The test
  * classes take {@code test-dirs} and {@code test-filtered}.
  *
  * @param roots module-relative roots, in copy order
  * @param filtered which of {@code roots} are expanded
  * @param rootFiles module-root files copied to the root of the classes
- * @param fromClasses compiled files copied below the classes under other names ({@code [resources]
+ * @param fromClasses compiled files copied below the classes under other names ({@code [java.resources]
  *     from-classes}; the main classes only)
  */
 record Resources(

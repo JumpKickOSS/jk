@@ -176,7 +176,7 @@ class CompileTestProcessorTest {
 
     @Test
     void aNonInheritingTestTableKeepsTheMainOnlyProcessorOffTheTests(@TempDir Path dir) throws Exception {
-        // [processor-dependencies] holds the enforcer, [test-processor-dependencies] the generator:
+        // [java.processor-dependencies] holds the enforcer, [java.test-processor-dependencies] the generator:
         // inheriting, compile-test runs both and the enforcer fails it; inherit = false runs the
         // generator alone, as Maven's testCompile runs its own annotationProcessorPaths.
         Path testSrc = dir.resolve("test").resolve("src");
@@ -184,10 +184,12 @@ class CompileTestProcessorTest {
         List<Path> shared = List.of(enforcerDir);
         String tables = """
                 name = "m"
-                group = "g"
                 version = "1"
 
-                [test-processor-dependencies]
+                [java]
+                group = "g"
+
+                [java.test-processor-dependencies]
                 """;
         JkBuild inheriting = JkBuildParser.parse(tables);
         JkBuild own = JkBuildParser.parse(tables + "inherit = false\n");
@@ -232,8 +234,10 @@ class CompileTestProcessorTest {
                 List.of(pluginProcDir),
                 BuildLayout.of(dir, JkBuildParser.parse("""
                         name = "m"
-                        group = "g"
                         version = "1"
+
+                        [java]
+                        group = "g"
                         """)),
                 dir.resolve("out"),
                 21,

@@ -77,7 +77,7 @@ public final class BuildLayout {
     private final boolean hasMain;
     /** True when on-disk plugin authoring files mark this module as a worker. */
     private final boolean pluginWorker;
-    /** {@code [native].name} when set — the on-disk binary basename, not the Maven artifact id. */
+    /** {@code [java.native].name} when set — the on-disk binary basename, not the Maven artifact id. */
     private final @Nullable String nativeName;
 
     private BuildLayout(
@@ -236,7 +236,7 @@ public final class BuildLayout {
     }
 
     /**
-     * {@code target/versions/} — the {@code [multi-release]} compiles' outputs, laid out as the jar
+     * {@code target/versions/} — the {@code [java.multi-release]} compiles' outputs, laid out as the jar
      * carries them: {@code META-INF/versions/<N>/} under this root, which packaging merges over
      * {@link #classesDir}.
      */
@@ -244,7 +244,7 @@ public final class BuildLayout {
         return buildDir().resolve("versions");
     }
 
-    /** {@code target/versions/META-INF/versions/<release>/} — one {@code [multi-release]} compile's output. */
+    /** {@code target/versions/META-INF/versions/<release>/} — one {@code [java.multi-release]} compile's output. */
     public Path versionedClassesDir(int release) {
         return versionedClassesRoot().resolve("META-INF").resolve("versions").resolve(Integer.toString(release));
     }
@@ -465,7 +465,7 @@ public final class BuildLayout {
         return artifactDir().resolve(libDir.dir());
     }
 
-    /** {@code <artifactDir>/<artifact>-jri/}: the {@code [jlink]} runtime image. */
+    /** {@code <artifactDir>/<artifact>-jri/}: the {@code [java.jlink]} runtime image. */
     public Path jlinkImage() {
         return artifactDir().resolve(artifact + "-jri");
     }
@@ -510,7 +510,7 @@ public final class BuildLayout {
     }
 
     /**
-     * On-disk GraalVM native executable. {@code [native].name} overrides the artifact id (the
+     * On-disk GraalVM native executable. {@code [java.native].name} overrides the artifact id (the
      * binary may be {@code jk} while the module is {@code jk-cli}). Windows native-image writes
      * {@code .exe}; this path includes that suffix so cache store/restore and presence probes
      * look at the file that actually lands on disk.

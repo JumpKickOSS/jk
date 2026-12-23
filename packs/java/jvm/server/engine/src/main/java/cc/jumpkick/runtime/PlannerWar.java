@@ -41,7 +41,7 @@ import java.util.jar.Attributes;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 
-/** The {@code [war]} packaging tail: the exploded web archive and the {@code .war} beside the jar. */
+/** The {@code [java.war]} packaging tail: the exploded web archive and the {@code .war} beside the jar. */
 final class PlannerWar {
 
     private PlannerWar() {}
@@ -59,7 +59,7 @@ final class PlannerWar {
                 .execute(ctx -> {
                     JkBuild project = ctx.require(MODULE).project();
                     BuildLayout layout = ctx.require(MODULE).layout();
-                    BuildBlock.War war = Objects.requireNonNull(project.build().war(), "[war]");
+                    BuildBlock.War war = Objects.requireNonNull(project.build().war(), "[java.war]");
                     Path classes = mainClasses(ctx);
                     List<Path> contributed =
                             packagedDirs(pluginDeclarationsFor(project, layout, cache), layout, project);

@@ -157,14 +157,16 @@ class ContributedProcessorsLockTest {
     private JkBuild project(Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
                 name    = "svc"
-                group   = "com.example"
                 version = "0.1.0"
-                java    = 25
 
-                [apt-fixture]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.apt-fixture]
                 version = "%s"
 
-                [repositories.mirror]
+                [java.repositories.mirror]
                 url = "%s"
                 groups = ["com.example.apt"]
                 """.formatted(version, http.baseUrl()));

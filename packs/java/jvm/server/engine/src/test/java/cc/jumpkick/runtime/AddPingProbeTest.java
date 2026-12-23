@@ -96,11 +96,13 @@ class AddPingProbeTest {
         RepoFixtures.module(repo, "com.acme", "thing", "1.0.0");
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Path manifest = Files.writeString(dir.resolve(ManifestPaths.MANIFEST), """
-                group   = "com.acme"
                 name    = "app"
                 version = "0.1.0"
 
-                [repositories.local]
+                [java]
+                group   = "com.acme"
+
+                [java.repositories.local]
                 url = "%s"
                 groups = ["com.acme"]
                 """.formatted(repo.toUri()));

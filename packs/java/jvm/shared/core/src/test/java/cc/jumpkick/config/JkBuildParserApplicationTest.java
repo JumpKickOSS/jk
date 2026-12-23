@@ -30,16 +30,16 @@ class JkBuildParserApplicationTest {
         Files.writeString(dir.resolve("jk-plugin.toml"), "[plugin]\nid = \"x\"\ntable = \"x\"\n");
         Files.writeString(
                 dir.resolve("jk.toml"),
-                PROJECT + "\n[application]\nmain = \"cc.jumpkick.plugin.process.PluginMain\"\n");
+                PROJECT + "\n[java.application]\nmain = \"cc.jumpkick.plugin.process.PluginMain\"\n");
         assertThatThrownBy(() -> JkBuildParser.parse(dir.resolve("jk.toml")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[application]")
+                .hasMessageContaining("[java.application]")
                 .hasMessageContaining("plugin worker");
     }
 
     @Test
     void application_present_with_main() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"com.example.Main\"\n");
+        JkBuild parsed = JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"com.example.Main\"\n");
         assertThat(parsed.isApplication()).isTrue();
         assertThat(parsed.mainClass()).isEqualTo("com.example.Main");
     }
@@ -48,14 +48,14 @@ class JkBuildParserApplicationTest {
     void application_jvm_args_are_kept_in_order_and_default_to_none() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [application]
+                [java.application]
                 main     = "com.example.Main"
                 jvm-args = ["--enable-native-access=ALL-UNNAMED", "-Xmx512m"]
                 """);
         assertThat(parsed.applicationJvmArgs()).containsExactly("--enable-native-access=ALL-UNNAMED", "-Xmx512m");
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                [application]
+                [java.application]
                 main = "com.example.Main"
                 """).applicationJvmArgs()).isEmpty();
     }
@@ -64,12 +64,12 @@ class JkBuildParserApplicationTest {
     void an_unknown_application_key_is_refused_naming_the_keys_it_takes() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [application]
+                        [java.application]
                         main      = "com.example.Main"
                         java-opts = ["-Xmx1g"]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageStartingWith("[application] unknown key `java-opts` — expected one of: ")
+                .hasMessageStartingWith("[java.application] unknown key `java-opts` — expected one of: ")
                 .hasMessageContaining("jvm-args");
     }
 
@@ -77,7 +77,7 @@ class JkBuildParserApplicationTest {
     void application_jvm_args_must_be_a_list_of_strings() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [application]
+                [java.application]
                 main = "com.example.Main"
                 jvm-args = "-Xmx1g"
                 """))
@@ -89,7 +89,7 @@ class JkBuildParserApplicationTest {
     void application_relocate_maps_each_package_onto_its_shaded_name() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [application]
+                [java.application]
                 main     = "com.example.Main"
                 assembly = true
                 relocate = { "org.apache.lucene" = "com.example.shaded.lucene", "com.google.common" = "com.example.shaded.guava" }
@@ -98,7 +98,7 @@ class JkBuildParserApplicationTest {
                 .containsExactly(
                         Map.entry("org.apache.lucene", "com.example.shaded.lucene"),
                         Map.entry("com.google.common", "com.example.shaded.guava"));
-        assertThat(JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"com.example.Main\"\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"com.example.Main\"\n")
                         .applicationOpt()
                         .orElseThrow()
                         .relocate())
@@ -107,28 +107,30 @@ class JkBuildParserApplicationTest {
 
     @Test
     void application_relocate_needs_a_package_on_both_sides() {
+        assertThatThrownBy(
+                        () -> JkBuildParser.parse(
+                                PROJECT
+                                        + "\n[java.application]\nmain = \"com.example.Main\"\nrelocate = { \"org.apache.lucene\" = 1 }\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("[java.application].relocate");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT
-                        + "\n[application]\nmain = \"com.example.Main\"\nrelocate = { \"org.apache.lucene\" = 1 }\n"))
+                        + "\n[java.application]\nmain = \"com.example.Main\"\nrelocate = \"org.apache.lucene\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[application].relocate");
-        assertThatThrownBy(() -> JkBuildParser.parse(
-                        PROJECT + "\n[application]\nmain = \"com.example.Main\"\nrelocate = \"org.apache.lucene\"\n"))
-                .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[application].relocate");
+                .hasMessageContaining("[java.application].relocate");
     }
 
     @Test
     void application_requires_main() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[application]\nassembly = true\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.application]\nassembly = true\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[application].main");
+                .hasMessageContaining("[java.application].main");
     }
 
     @Test
     void application_native_true_is_always() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [application]
+                [java.application]
                 main   = "com.example.App"
                 native = true
                 """);
@@ -142,21 +144,21 @@ class JkBuildParserApplicationTest {
     void application_native_true_conflicts_with_native_enabled_false() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [application]
+                [java.application]
                 main   = "com.example.App"
                 native = true
 
-                [native]
+                [java.native]
                 enabled = false
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[application].native")
+                .hasMessageContaining("[java.application].native")
                 .hasMessageContaining("enabled = false");
     }
 
     @Test
     void minified_implies_assembly_and_enables_the_minified_plugin_without_a_table() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"demo.App\"\nminified = true\n");
+        JkBuild parsed = JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"demo.App\"\nminified = true\n");
         assertThat(parsed.isApplication()).isTrue();
         assertThat(parsed.minified()).isTrue();
         assertThat(parsed.assembly())
@@ -167,21 +169,21 @@ class JkBuildParserApplicationTest {
 
     @Test
     void the_old_shrink_spelling_points_at_minified() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[application]\nassembly = \"shrink\"\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.application]\nassembly = \"shrink\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("minified = true");
     }
 
     @Test
     void application_assembly_rejects_unknown_string() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[application]\nassembly = \"shadow\"\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.application]\nassembly = \"shadow\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("assembly");
     }
 
     @Test
     void artifact_override_minified_injects_the_minified_plugin() {
-        JkBuild base = JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"demo.App\"\n");
+        JkBuild base = JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"demo.App\"\n");
         assertThat(base.assembly()).isFalse();
 
         JkBuild min = JkBuildParser.withArtifactOverride(base, new JkBuildParser.ArtifactOverride(false, true));
@@ -198,7 +200,7 @@ class JkBuildParserApplicationTest {
 
     @Test
     void artifact_override_fat_strips_the_minified_plugin() {
-        JkBuild min = JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"demo.App\"\nminified = true\n");
+        JkBuild min = JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"demo.App\"\nminified = true\n");
         assertThat(min.pluginConfig("minified")).isPresent();
 
         JkBuild fat = JkBuildParser.withArtifactOverride(min, new JkBuildParser.ArtifactOverride(true, false));
@@ -211,13 +213,15 @@ class JkBuildParserApplicationTest {
     void native_enabled_modes() {
         assertThat(JkBuildParser.parse(PROJECT).nativeMode()).isEqualTo(JkBuild.NativeMode.DISABLED);
         // Table presence == enabled true
-        assertThat(JkBuildParser.parse(PROJECT + "\n[native]\n").nativeMode()).isEqualTo(JkBuild.NativeMode.SUPPORTED);
-        assertThat(JkBuildParser.parse(PROJECT + "\n[native]\nenabled = true\n").nativeMode())
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.native]\n").nativeMode())
                 .isEqualTo(JkBuild.NativeMode.SUPPORTED);
-        assertThat(JkBuildParser.parse(PROJECT + "\n[native]\nenabled = false\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.native]\nenabled = true\n")
+                        .nativeMode())
+                .isEqualTo(JkBuild.NativeMode.SUPPORTED);
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.native]\nenabled = false\n")
                         .nativeMode())
                 .isEqualTo(JkBuild.NativeMode.DISABLED);
-        assertThat(JkBuildParser.parse(PROJECT + "\n[native]\nenabled = \"always\"\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.native]\nenabled = \"always\"\n")
                         .nativeMode())
                 .isEqualTo(JkBuild.NativeMode.ALWAYS);
     }
@@ -226,11 +230,11 @@ class JkBuildParserApplicationTest {
     void native_rejects_an_unknown_key_by_name() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [native]
+                [java.native]
                 main-class = "com.example.NativeMain"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[native] unknown key `main-class`")
+                .hasMessageContaining("[java.native] unknown key `main-class`")
                 .hasMessageContaining("main");
     }
 
@@ -238,7 +242,7 @@ class JkBuildParserApplicationTest {
     void native_config_fields_parsed() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [native]
+                [java.native]
                 enabled    = "always"
                 main = "com.example.NativeMain"
                 name       = "myapp"
@@ -258,7 +262,7 @@ class JkBuildParserApplicationTest {
     void native_enabled_false_keeps_table_but_disables_native_command() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [native]
+                [java.native]
                 enabled = false
                 name = "myapp"
                 """);
@@ -272,23 +276,16 @@ class JkBuildParserApplicationTest {
     void native_name_strips_a_trailing_exe() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [native]
+                [java.native]
                 name = "jk.exe"
                 """);
         assertThat(parsed.nativeConfigOpt().orElseThrow().name()).isEqualTo("jk");
         parsed = JkBuildParser.parse(PROJECT + """
 
-                [native]
+                [java.native]
                 name = "JK.EXE"
                 """);
         assertThat(parsed.nativeConfigOpt().orElseThrow().name()).isEqualTo("JK");
-    }
-
-    @Test
-    void compact_key_is_inert() {
-        // `compact` is no longer supported; a stray one in an old jk.toml has no effect.
-        JkBuild parsed = JkBuildParser.parse(PROJECT + "compact = true\n");
-        assertThat(parsed.project().name()).isEqualTo("widget");
     }
 
     @Test
@@ -332,11 +329,11 @@ class JkBuildParserApplicationTest {
     void m2_table_defaults_true_explicit_false_opts_out() {
         assertThat(JkBuildParser.parse(PROJECT).project().m2integration()).isTrue();
         assertThat(JkBuildParser.parse(PROJECT).project().installDestination()).isNull();
-        assertThat(JkBuildParser.parse(PROJECT + "\n[m2]\nintegration = true\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.m2]\nintegration = true\n")
                         .project()
                         .m2integration())
                 .isTrue();
-        assertThat(JkBuildParser.parse(PROJECT + "\n[m2]\nintegration = false\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.m2]\nintegration = false\n")
                         .project()
                         .m2integration())
                 .isFalse();
@@ -344,23 +341,23 @@ class JkBuildParserApplicationTest {
 
     @Test
     void install_target_is_m2_or_jk_and_unset_by_default() {
-        assertThat(JkBuildParser.parse(PROJECT + "\n[install]\ndestination = \"jk\"\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.install]\ndestination = \"jk\"\n")
                         .project()
                         .installDestination())
                 .isEqualTo(InstallDestination.JK);
-        assertThat(JkBuildParser.parse(PROJECT + "\n[install]\ndestination = \"m2\"\n")
+        assertThat(JkBuildParser.parse(PROJECT + "\n[java.install]\ndestination = \"m2\"\n")
                         .project()
                         .installDestination())
                 .isEqualTo(InstallDestination.M2);
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[install]\ndestination = \"shelf\"\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.install]\ndestination = \"shelf\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[install] destination must be \"m2\"");
+                .hasMessageContaining("[java.install] destination must be \"m2\"");
     }
 
     @Test
     void the_removed_m2_install_key_is_rejected() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[m2]\ninstall = false\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.m2]\ninstall = false\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[m2] unknown key `install`");
+                .hasMessageContaining("[java.m2] unknown key `install`");
     }
 }

@@ -23,8 +23,10 @@ class NodeShapeTest {
         Path dir = Files.createDirectories(tmp.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "%s"
-                group = "g"
                 version = "1.0"
+
+                [java]
+                group = "g"
                 %s
                 """.formatted(name, extraToml));
         return dir;
@@ -55,13 +57,15 @@ class NodeShapeTest {
     void a_node_module_compiles_no_java_even_when_it_inherits_a_java_level() throws IOException {
         write(tmp.resolve("jk.toml"), """
                 name = "ws"
-                group = "g"
                 version = "1.0"
-                java = 25
+
+                [java]
+                group = "g"
+                version = 25
                 node = 24
 
                 [workspace]
-                modules = ["web"]
+                members = ["web"]
                 """);
         Path web = Files.createDirectories(tmp.resolve("web"));
         write(web.resolve("jk.toml"), "name = \"web\"\n");
@@ -84,7 +88,7 @@ class NodeShapeTest {
 
     @Test
     void node_dir_moves_the_side_by_side_build() throws IOException {
-        Path app = module("app", "[node]\nversion = 24\ndir = \"src/main/frontend\"");
+        Path app = module("app", "[java.node]\nversion = 24\ndir = \"src/main/frontend\"");
         write(app.resolve("src/main/java/app/App.java"), "class App {}");
         write(app.resolve("src/main/frontend/package.json"), "{}");
         write(app.resolve("src/main/frontend/package-lock.json"), "{}");
@@ -103,31 +107,43 @@ class NodeShapeTest {
 
     @Test
     void a_node_table_over_a_package_json_beside_java_sources_is_refused() throws IOException {
-        Path app = module("app", "[node]\nversion = 24\nframework = \"vite\"");
+        Path app = module("app", "[java.node]\nversion = 24\nframework = \"vite\"");
         write(app.resolve("src/main/java/app/App.java"), "class App {}");
         write(app.resolve("package.json"), "{}");
         assertThatThrownBy(() -> parse(app))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessage(app.resolve("jk.toml") + ": package.json is beside the JVM sources; move it to"
-                        + " src/main/node or set [node] dir");
+                        + " src/main/node or set [java.node] dir");
     }
 
     @Test
     void a_node_table_with_no_package_json_is_refused() throws IOException {
-        Path web = module("web", "[node]\nversion = 24\nframework = \"vite\"");
+        Path web = module("web", "[java.node]\nversion = 24\nframework = \"vite\"");
         assertThatThrownBy(() -> parse(web))
-                .hasMessage(web.resolve("jk.toml") + ": [node] is set but ./package.json is missing; add it or remove"
-                        + " [node]");
+                .hasMessage(web.resolve("jk.toml")
+                        + ": [java.node] is set but ./package.json is missing; add it or remove" + " [java.node]");
     }
 
     @Test
     void a_node_table_with_no_node_declared_is_refused_with_the_version_the_tree_proposes() throws IOException {
-        Path web = module("web", "[node]\nframework = \"vite\"");
+        Path web = module("web", "[java.node]\nframework = \"vite\"");
         write(web.resolve("package.json"), "{}");
         assertThatThrownBy(() -> parse(web))
-                .hasMessage(web.resolve("jk.toml") + ": package.json found but no node version; add node = 24");
+                .hasMessage(web.resolve("jk.toml") + ": package.json found but no node version; add [java] node = 24");
         write(web.resolve(".nvmrc"), "v22.11.0\n");
-        assertThatThrownBy(() -> parse(web)).hasMessageEndingWith("add node = 22 (from .nvmrc)");
+        assertThatThrownBy(() -> parse(web)).hasMessageEndingWith("add [java] node = 22 (from .nvmrc)");
+    }
+
+    /** A front end of the workspace, its {@code [node]} table read by the pack that builds it. */
+    @Test
+    void a_package_json_under_a_manifest_without_java_is_another_packs() throws IOException {
+        Path web = tmp.resolve("web");
+        write(
+                tmp.resolve("jk.toml"),
+                "name = \"shop\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n\n[workspace]\nmembers = [\"web\"]\n");
+        write(web.resolve("jk.toml"), "name = \"web\"\npack = \"node\"\n\n[node]\nversion = 18\n");
+        write(web.resolve("package.json"), "{}");
+        assertThat(NodeShape.kind(parse(web), web)).isEqualTo(NodeShape.Kind.NONE);
     }
 
     @Test
@@ -137,8 +153,8 @@ class NodeShapeTest {
         write(web.resolve(".nvmrc"), "22\n");
         assertThatThrownBy(() -> parse(web))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage(web.resolve("jk.toml") + ": package.json found but no node version; add node = 22 (from"
-                        + " .nvmrc)");
+                .hasMessage(web.resolve("jk.toml")
+                        + ": package.json found but no node version; add [java] node = 22 (from" + " .nvmrc)");
     }
 
     @Test
@@ -172,7 +188,7 @@ class NodeShapeTest {
     /** A skipped node build runs no package manager, so Yarn 1 is no reason to refuse the manifest. */
     @Test
     void yarn_1_in_a_skipped_node_module_reads() throws IOException {
-        Path web = module("web", "[node]\nversion = 24\nskip = true");
+        Path web = module("web", "[java.node]\nversion = 24\nskip = true");
         write(web.resolve("package.json"), "{}");
         write(web.resolve("yarn.lock"), "# yarn lockfile v1\n");
         assertThat(parse(web).node().skip()).isTrue();
@@ -182,11 +198,13 @@ class NodeShapeTest {
     void a_workspace_root_s_package_json_is_left_alone() throws IOException {
         write(tmp.resolve("jk.toml"), """
                 name = "ws"
-                group = "g"
                 version = "1.0"
 
+                [java]
+                group = "g"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """);
         write(tmp.resolve("lib/jk.toml"), "name = \"lib\"\n");
         write(tmp.resolve("package.json"), "{}");
@@ -198,12 +216,12 @@ class NodeShapeTest {
     void a_war_builds_a_front_end_at_the_workspace_root_above_it() throws IOException {
         write(
                 tmp.resolve("jk.toml"),
-                "name = \"ws\"\ngroup = \"g\"\nversion = \"1.0\"\n[workspace]\nmodules = [\"war\"]\n");
+                "name = \"ws\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n[workspace]\nmembers = [\"war\"]\n");
         write(tmp.resolve("package.json"), "{\"scripts\": {\"build\": \"webpack\"}}");
         Path war = module("war", """
-                [war]
+                [java.war]
 
-                [node]
+                [java.node]
                 version = 24
                 dir = ".."
                 out = "war/src/main/webapp/jsbundles"
@@ -220,11 +238,11 @@ class NodeShapeTest {
     void a_dir_or_out_that_leaves_the_module_for_anything_but_a_project_above_it_is_refused() throws IOException {
         Path elsewhere = Files.createDirectories(tmp.resolve("elsewhere"));
         write(elsewhere.resolve("package.json"), "{}");
-        Path app = module("app", "[node]\nversion = 24\ndir = \"../elsewhere\"\n");
+        Path app = module("app", "[java.node]\nversion = 24\ndir = \"../elsewhere\"\n");
         assertThatThrownBy(() -> parse(app))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("must be inside the module or the workspace root");
-        Path web = module("web", "[node]\nversion = 24\nout = \"../../dist\"\n");
+        Path web = module("web", "[java.node]\nversion = 24\nout = \"../../dist\"\n");
         write(web.resolve("package.json"), "{\"scripts\": {\"build\": \"vite build\"}}");
         assertThatThrownBy(() -> parse(web))
                 .isInstanceOf(JkBuildParseException.class)
@@ -240,17 +258,19 @@ class NodeShapeTest {
         write(war.resolve("package.json"), "{\"devDependencies\": {\"prettier\": \"3\"}}");
         JkBuild placed = JkBuildParser.parse("""
                 name = "war"
-                group = "g"
                 version = "1.0"
 
-                [war]
+                [java]
+                group = "g"
 
-                [node]
+                [java.war]
+
+                [java.node]
                 version = 24
                 dir = ".."
                 out = "war/src/main/webapp/jsbundles"
                 """);
-        JkBuild plain = JkBuildParser.parse("name = \"war\"\ngroup = \"g\"\nversion = \"1.0\"\nnode = 24\n");
+        JkBuild plain = JkBuildParser.parse("name = \"war\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\nnode = 24\n");
 
         assertThat(NodeShape.kind(placed, war)).isEqualTo(NodeShape.Kind.SIDE_BY_SIDE);
         assertThat(NodeShape.kind(plain, war))

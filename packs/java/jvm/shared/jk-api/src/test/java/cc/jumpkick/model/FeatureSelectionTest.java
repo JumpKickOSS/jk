@@ -60,7 +60,7 @@ class FeatureSelectionTest {
                 .dependencies(build.dependencies())
                 .build();
         assertThat(new FeatureSelection(List.of("elsewhere"), false).apply(featureless))
-                .as("a manifest with no [features] table is returned as it is")
+                .as("a manifest with no [java.features] table is returned as it is")
                 .isSameAs(featureless);
     }
 }

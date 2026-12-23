@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [test] extra-src}: extra test-tier sources compiled into test classes. Sibling-consumed
- * helpers use {@code [test] fixtures} instead; this is the single-file / extra-root lane
+ * {@code [java.test] extra-src}: extra test-tier sources compiled into test classes. Sibling-consumed
+ * helpers use {@code [java.test] fixtures} instead; this is the single-file / extra-root lane
  * ({@code clients/cli} compiling the IntelliJ plugin's wire parser, with its package-info).
  *
  * <p>The roots compile into the module's own test classes output. {@code compile-test}'s key has
@@ -27,11 +27,13 @@ class TestExtraSrcTest {
 
     private static final String MANIFEST = """
             name = "lib"
-            group = "com.example"
             version = "0.1.0"
-            java = 25
 
-            [test]
+            [java]
+            group = "com.example"
+            version = 25
+
+            [java.test]
             extra-src = ["src/extra-test/java"]
             """;
 
@@ -50,16 +52,16 @@ class TestExtraSrcTest {
 
         JkBuild declared = JkBuildParser.parse(dir.resolve("jk.toml"));
         assertThat(TestSupport.testExtraSources(declared, dir, ".java"))
-                .as("the root named by [test] extra-src")
+                .as("the root named by [java.test] extra-src")
                 .containsExactly(dir.resolve("src/extra-test/java/com/example/Fix.java"));
 
         // Same tree on disk, manifest silent: the directory is not a suite, so nothing else finds
         // it either. An extra-src root only exists because a manifest says so.
         Files.writeString(
-                dir.resolve("jk.toml"), MANIFEST.replace("[test]\nextra-src = [\"src/extra-test/java\"]\n", ""));
+                dir.resolve("jk.toml"), MANIFEST.replace("[java.test]\nextra-src = [\"src/extra-test/java\"]\n", ""));
         JkBuild silent = JkBuildParser.parse(dir.resolve("jk.toml"));
         assertThat(TestSupport.testExtraSources(silent, dir, ".java"))
-                .as("no [test] extra-src, so no roots")
+                .as("no [java.test] extra-src, so no roots")
                 .isEmpty();
     }
 

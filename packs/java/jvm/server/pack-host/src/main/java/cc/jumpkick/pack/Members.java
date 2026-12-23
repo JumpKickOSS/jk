@@ -2,14 +2,13 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.SourceLayout;
-import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
@@ -18,6 +17,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.run.SourceLocation;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * member/read through jk's own manifest model, adapted to jkd's workspace. jkd owns the workspace
  * (its root's {@code [workspace] members}) and the core keys ({@code name}, {@code version},
  * {@code description}); this pack owns the {@code [java]} table. Each member's own {@code jk.toml}
- * is read as jk's flat text ({@link ManifestTranslation}) with {@link JkBuildParser#parseLocal}
+ * is read with {@link JkBuildParser#parseMember}
  * (never through jk's own workspace locator, whose root format is not jkd's), with the core fields
  * jkd sent and the keys the member inherits from the workspace root's {@code [java]} table
  * ({@code group}, {@code version}, the {@code kotlin}, {@code groovy} and {@code scala} versions) written in front of it;
@@ -167,88 +167,45 @@ final class Members {
     }
 
     /**
-     * The workspace root's catalog ({@code [workspace.java.dependencies]}, as jkd sent it with
-     * member {@code id}'s last read) as jk's flat {@code [workspace.dependencies]} table, for jk's
-     * model to fold the member's {@code workspace = true} references ({@code Resolutions.effective});
-     * "" when the root has none.
+     * What the workspace root's manifest gives member {@code m} for its solve and its POM, as the
+     * root of jk's workspace merge ({@link WorkspaceMerge}): the version catalog the member's {@code
+     * workspace = true} references name, the BOMs and managed pins folded into every member's graph,
+     * the repositories and {@code [java.resolve]}. The root as a member has its own already, but for
+     * the catalog. Named as no member is: a sibling is looked up by name.
      */
-    String catalogToml(String id) {
-        Map<String, Object> p = paramsById.get(id);
-        Map<String, Object> deps = p == null ? Map.of() : catalog(p);
-        return table("workspace.dependencies", deps);
-    }
-
-    /**
-     * The workspace root's {@code [java.platform-dependencies]} and {@code
-     * [java.managed-dependencies]} (as jkd sent them with member {@code id}'s last read) as jk's flat
-     * tables: jk's model folds them into every member's solve (WorkspaceMerge: the platform table a
-     * member's graph is solved under starts with the root's BOMs), as the Java jk's workspaces wrote
-     * them at the root. "" when the root has neither.
-     */
-    String rootFoldedToml(String id) {
-        Map<String, Object> p = paramsById.get(id);
-        Map<String, Object> root = p == null ? Map.of() : J.map(J.map(p, "rootTables"), ManifestTranslation.PACK);
-        StringBuilder out = new StringBuilder();
-        for (String t : ROOT_FOLDED) out.append(table(t, J.map(root, t)));
-        return out.toString();
-    }
-
-    /**
-     * The {@code [java]} table of member {@code id}'s manifest, or with {@code root} of its
-     * workspace root's, as jkd sent it with the member's last read; empty when there is none.
-     */
-    Map<String, Object> packTable(String id, boolean root) {
-        Map<String, Object> p = paramsById.get(id);
-        return p == null ? Map.of() : J.map(J.map(p, root ? "rootTables" : "tables"), ManifestTranslation.PACK);
-    }
-
-    /** TOML {@code [name]} of {@code entries}, as jk's flat manifest spells it; "" when empty. */
-    static String tomlTable(String name, Map<String, Object> entries) {
-        return table(name, entries);
-    }
-
-    /** The root's dependency tables jk's model folds into each member's solve. */
-    static final List<String> ROOT_FOLDED = List.of("platform-dependencies", "managed-dependencies");
-
-    private static String table(String name, Map<String, Object> entries) {
-        StringBuilder b = new StringBuilder();
-        for (Map.Entry<String, Object> e : new TreeMap<>(entries).entrySet()) {
-            String v = inlineToml(e.getValue());
-            if (v != null) b.append(tomlKey(e.getKey())).append(" = ").append(v).append('\n');
+    JkBuild root(Member m) {
+        String group = !blank(m.rootGroup()) ? m.rootGroup() : m.group();
+        JkBuild.Builder none = JkBuild.builder(new Project(blank(group) ? ROOT : group, ROOT, "0.0.0", 0));
+        try {
+            JkBuild shared = RootInheritance.shared(m.id(), m.dir());
+            if (shared == null) return none.build();
+            none.workspace(shared.workspace());
+            if (SourceDeps.ownId(m.id()).equals(".")) return none.build();
+            return none.dependencies(shared.dependencies())
+                    .repositories(shared.repositories())
+                    .build(shared.build())
+                    .build();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
-        return b.isEmpty() ? "" : "[" + name + "]\n" + b;
     }
 
-    private static Map<String, Object> catalog(Map<String, Object> p) {
-        return J.map(J.map(J.map(p, "rootTables"), "workspace." + ManifestTranslation.PACK), "dependencies");
+    private static final String ROOT = "jkd-workspace-root";
+
+    /** Whether {@code root} ({@link #root}) puts entries of its own into its members' graphs. */
+    static boolean folds(JkBuild root) {
+        return !root.dependencies().byScope().isEmpty();
     }
 
-    /** A JSON value jkd sent as a TOML inline value: scalars, arrays and tables of them; null for none. */
-    private static @Nullable String inlineToml(@Nullable Object v) {
-        if (v instanceof String || v instanceof Number || v instanceof Boolean) return tomlScalar(v);
-        if (v instanceof List<?> list) {
-            List<String> items = new ArrayList<>();
-            for (Object o : list) {
-                String i = inlineToml(o);
-                if (i == null) return null;
-                items.add(i);
-            }
-            return "[" + String.join(", ", items) + "]";
-        }
-        if (v instanceof Map<?, ?> table) {
-            List<String> items = new ArrayList<>();
-            for (Map.Entry<?, ?> e : table.entrySet()) {
-                String i = inlineToml(e.getValue());
-                if (i == null) return null;
-                items.add(tomlKey(String.valueOf(e.getKey())) + " = " + i);
-            }
-            return "{ " + String.join(", ", items) + " }";
-        }
-        return null;
+    /** The {@code [java]} table of member {@code id}'s manifest, as jkd sent it with the member's last read. */
+    Map<String, Object> packTable(String id) {
+        Map<String, Object> p = paramsById.get(id);
+        return p == null ? Map.of() : packTable(p, "tables");
     }
 
-    private static String tomlKey(String k) {
-        return k.matches("[A-Za-z0-9_-]+") ? k : tomlScalar(k);
+    /** The {@code [java]} table among {@code p}'s {@code tables} or {@code rootTables}; empty when there is none. */
+    static Map<String, Object> packTable(Map<String, Object> p, String tables) {
+        return J.map(J.map(p, tables), JavaTable.NAME);
     }
 
     /** Every workspace member's {@code group:artifact} coordinate read so far. */
@@ -275,14 +232,8 @@ final class Members {
             if (!s.id().equals(m.id())) siblings.add(asUnit(s));
         }
         Set<String> skippedSiblings = skippedSiblings(m).keySet();
-        String folded = rootFoldedToml(m.id());
-        if (WorkspaceMerge.hasWorkspaceDeps(unit) || !folded.isEmpty()) {
-            String group = m.rootGroup() != null && !m.rootGroup().isBlank() ? m.rootGroup() : m.group();
-            JkBuild root = JkBuildParser.parseLocal(
-                    "group = " + tomlScalar(group) + "\nname = \"jkd-workspace-root\"\nversion = \"0.0.0\"\n"
-                            + catalogToml(m.id())
-                            + folded,
-                    m.dir().resolve(ManifestNames.MANIFEST));
+        JkBuild root = root(m);
+        if (WorkspaceMerge.hasWorkspaceDeps(unit) || folds(root)) {
             unit = WorkspaceMerge.resolveSiblingCoordinates(root, unit, siblings);
             List<Dependency> rootBoms = root.dependencies().of(Scope.PLATFORM);
             if (!rootBoms.isEmpty()) {
@@ -613,10 +564,10 @@ final class Members {
                                     "location",
                                     J.obj("file", toml.toString()))));
         }
-        Map<String, Object> pack = J.map(J.map(p, "tables"), ManifestTranslation.PACK);
-        Map<String, Object> rootPack = J.map(J.map(p, "rootTables"), ManifestTranslation.PACK);
+        Map<String, Object> pack = packTable(p, "tables");
         JkBuild build;
         JkBuild local;
+        Set<String> catalog;
         try {
             // A member declaring third-party plugins reads twice when a plugin's manifest was just
             // extracted from its verified jar (ThirdPartyPlugins): the first parse validated that
@@ -624,21 +575,24 @@ final class Members {
             for (int pass = 0; ; pass++) {
                 // A short name the catalog here lacks fetches the library registry, then reads again.
                 JkBuild[] read = registry.reading(J.bool(p, "offline"), () -> {
-                    String flat = Manifests.flatText(toml);
-                    // A root that lists itself (a split-off front end beside it) is parsed as the module it is.
-                    String text = SourceDeps.ownId(id).equals(".") && Manifests.listsItself(dir)
-                            ? ManifestTranslation.withoutMemberList(flat)
-                            : flat;
-                    JkBuild l = JkBuildParser.parseLocal(text, toml);
-                    String prefix = inheritedFromRoot(l, p, pack, rootPack);
-                    JkBuild b = prefix.isEmpty() ? l : JkBuildParser.parseLocal(prefix + text, toml);
-                    // The root's profiles, suites, [publish], image registry and env scope.
+                    JkBuild root = RootInheritance.of(id, dir);
+                    JkBuild l = JkBuildParser.parseLocal(toml);
+                    Project shared = root == null ? l.project() : root.project();
+                    String version = J.str(p, "version");
+                    if (!blank(version)) shared = shared.withVersion(version);
                     return new JkBuild[] {
-                        l, RootInheritance.apply(b, RootInheritance.rootModel(SourceDeps.ownId(id), dir), dir)
+                        l,
+                        // The root's profiles, suites, [publish], image registry and env scope.
+                        RootInheritance.apply(
+                                JkBuildParser.parseMember(toml, shared, RootInheritance.PROJECT), root, dir)
                     };
                 });
                 local = read[0];
                 build = read[1];
+                JkBuild root = RootInheritance.shared(id, dir);
+                catalog = root == null
+                        ? Set.of()
+                        : root.workspace().dependencies().keySet();
                 JkBuild declaring = build;
                 if (pass > 0
                         || build.plugins().isEmpty()
@@ -677,7 +631,7 @@ final class Members {
         else providers.put(id, Map.copyOf(sources.provides()));
         local = sources.local();
         build = sources.build();
-        Edges edges = edges(id, p, local);
+        Edges edges = edges(id, p, local, catalog);
         List<Object> diags = edges.diags();
         diags.addAll(sources.diags());
         Set<String> mainSiblings = edges.mainSiblings();
@@ -694,7 +648,7 @@ final class Members {
                     : build.project().name();
         String version =
                 absent(build.project().version()) ? "0.0.0" : build.project().version();
-        String rootGroup = rootPack.get("group") instanceof String g ? g : null;
+        String rootGroup = packTable(p, "rootTables").get("group") instanceof String g ? g : null;
         Member m = new Member(
                 id,
                 dir,
@@ -797,37 +751,6 @@ final class Members {
         return s.isEmpty() ? "." : s;
     }
 
-    /**
-     * The settings a member outside a jk workspace inherits from the root's {@code [java]} table,
-     * as flat TOML lines to put ahead of its own text: version and group where it writes none, the
-     * Java version and the other languages' compiler versions where its table sets none.
-     */
-    private static String inheritedFromRoot(
-            JkBuild local, Map<String, Object> p, Map<String, Object> pack, Map<String, Object> rootPack) {
-        StringBuilder prefix = new StringBuilder();
-        String version = J.str(p, "version");
-        if (absent(local.project().version()) && version != null) {
-            prefix.append("version = ").append(tomlScalar(version)).append('\n');
-        }
-        if (!pack.containsKey("group")
-                && absent(local.project().group())
-                && rootPack.get("group") instanceof String g) {
-            prefix.append("group = ").append(tomlScalar(g)).append('\n');
-        }
-        if (!pack.containsKey("version")
-                && (rootPack.get("version") instanceof Number || rootPack.get("version") instanceof String)) {
-            prefix.append("java = ").append(tomlScalar(rootPack.get("version"))).append('\n');
-        }
-        // The compiler versions of the other languages are inherited too, as jk's members
-        // inherit them from the root (a Kotlin workspace pins kotlin once, at the root).
-        for (String lang : List.of("kotlin", "groovy", "scala")) {
-            if (!pack.containsKey(lang) && rootPack.get(lang) instanceof String v) {
-                prefix.append(lang).append(" = ").append(tomlScalar(v)).append('\n');
-            }
-        }
-        return prefix.toString();
-    }
-
     /** A member's edges as its own manifest states them: siblings and refusals. */
     private record Edges(
             List<Object> diags,
@@ -841,9 +764,10 @@ final class Members {
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
      * workspace reference): the Java members it reaches over main
-     * and test edges, and a diagnostic for each edge the pack does not follow.
+     * and test edges, and a diagnostic for each edge the pack does not follow. {@code catalog} is the
+     * names of the workspace root's version catalog.
      */
-    private static Edges edges(String id, Map<String, Object> p, JkBuild local) {
+    private static Edges edges(String id, Map<String, Object> p, JkBuild local, Set<String> catalog) {
         Map<String, String> siblingByName = new LinkedHashMap<>();
         Map<String, String> frontEndByName = new LinkedHashMap<>();
         for (Map<String, Object> w : J.maps(p, "workspace")) {
@@ -871,7 +795,7 @@ final class Members {
                 new ArrayList<>(local.dependencies().byScope().entrySet());
         scopes.sort(Map.Entry.comparingByKey());
         for (Map.Entry<Scope, List<Dependency>> e : scopes) {
-            boolean test = e.getKey().tomlSection().startsWith("test");
+            boolean test = e.getKey().canonical().startsWith("test");
             for (Dependency d : e.getValue()) {
                 if (d.isWorkspace()) {
                     // The name it refers to: the key, or its own name = (guava-gwt's
@@ -894,7 +818,7 @@ final class Members {
                     }
                     // The root's [workspace.java.dependencies] is that catalog
                     // (what jk import writes for a parent POM's pins): its coordinate.
-                    if (catalogEntry(p, ref, Path.of(J.str(p, "dir", "."))) != null) continue;
+                    if (catalog.contains(ref)) continue;
                     diags.add(J.obj(
                             "severity", "error",
                             "message",
@@ -902,7 +826,7 @@ final class Members {
                                             + (siblingByName.isEmpty()
                                                     ? ""
                                                     : " (members: " + String.join(", ", siblingByName.keySet()) + ")"),
-                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                            "manifestKey", e.getKey().tomlTable() + "." + d.library()));
                     continue;
                 }
                 if (d.isFile()) {
@@ -911,7 +835,7 @@ final class Members {
                             "message",
                                     d.library()
                                             + ": only Maven coordinates and workspace members are supported by this pack yet",
-                            "manifestKey", e.getKey().tomlSection() + "." + d.library()));
+                            "manifestKey", e.getKey().tomlTable() + "." + d.library()));
                 }
             }
         }
@@ -968,53 +892,8 @@ final class Members {
                                 + "\": the front end there is built by the node pack as a member of"
                                 + " its own, and " + rel
                                 + " is none: list it in the workspace root's [workspace] members"
-                                + " (with \".\" for this module) and give it a jk.toml with [node] version",
+                                + " (with \".\" for this module) and give it a jk.toml with [java.node] version",
                 "manifestKey", "java.node.dir"));
-    }
-
-    /**
-     * The module and version selector (null for none) the workspace root's catalog, {@code
-     * [workspace.java.dependencies]}, gives {@code name}: {@code "group:artifact:version"},
-     * {@code "group:artifact"}, a table with {@code module} and {@code version}, or jk's table with
-     * {@code group}, {@code name} (the key when absent) and {@code version} or {@code git}; or, as the
-     * Java jk wrote it ({@code jspecify = "1.0.1"}, {@code { version = "1.0.1" }}), a version
-     * whose module is the library {@code name} names in the catalog of libraries {@code dir} reads
-     * (jk's short names). Null when the root names no such entry, or a library name no catalog on
-     * this machine knows.
-     */
-    static String @Nullable [] catalogEntry(Map<String, Object> p, String name, Path dir) {
-        Object entry = catalog(p).get(name);
-        String module;
-        String version;
-        String bare = entry instanceof String v && !v.contains(":")
-                ? v
-                : entry instanceof Map<?, ?> t
-                                && !(t.get("module") instanceof String)
-                                && !(t.get("group") instanceof String)
-                                && t.get("version") instanceof String v
-                        ? v
-                        : null;
-        if (bare != null) {
-            var lib = LibraryCatalog.forProject(dir).lookup(name);
-            if (lib.isEmpty()) return null;
-            return new String[] {lib.get().group() + ":" + lib.get().artifact(), bare.isBlank() ? null : bare};
-        }
-        if (entry instanceof String coord) {
-            String[] parts = coord.split(":", -1);
-            if (parts.length < 2 || parts.length > 3) return null;
-            module = parts[0] + ":" + parts[1];
-            version = parts.length == 3 ? parts[2] : null;
-        } else if (entry instanceof Map<?, ?> table && table.get("module") instanceof String m && m.contains(":")) {
-            module = m;
-            version = table.get("version") instanceof String v ? v : null;
-        } else if (entry instanceof Map<?, ?> table && table.get("group") instanceof String g && !g.isBlank()) {
-            // jk's own table form: { group, name (the key when absent), version or git, exclude }.
-            module = g + ":" + (table.get("name") instanceof String a && !a.isBlank() ? a : name);
-            version = table.get("version") instanceof String v ? v : null;
-        } else {
-            return null;
-        }
-        return new String[] {module, version == null || version.isBlank() ? null : version};
     }
 
     private static boolean blank(@Nullable String s) {
@@ -1024,25 +903,5 @@ final class Members {
     /** Not written: blank, or the model's placeholder for a field the workspace root supplies. */
     private static boolean absent(@Nullable String s) {
         return blank(s) || Project.VERSION_FROM_WORKSPACE.equals(s);
-    }
-
-    /** A TOML scalar for a value jkd sent as JSON: a string quoted, a number or boolean as written. */
-    static String tomlScalar(@Nullable Object v) {
-        if (v instanceof Number || v instanceof Boolean) return String.valueOf(v);
-        String s = String.valueOf(v);
-        StringBuilder b = new StringBuilder("\"");
-        for (char c : s.toCharArray()) {
-            switch (c) {
-                case '"' -> b.append("\\\"");
-                case '\\' -> b.append("\\\\");
-                case '\n' -> b.append("\\n");
-                case '\t' -> b.append("\\t");
-                default -> {
-                    if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
-                    else b.append(c);
-                }
-            }
-        }
-        return b.append('"').toString();
     }
 }

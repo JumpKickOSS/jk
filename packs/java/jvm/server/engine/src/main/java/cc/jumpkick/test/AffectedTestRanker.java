@@ -244,7 +244,7 @@ public final class AffectedTestRanker {
      * Every selected test that scores against the change, best first, ties by name. A class with a
      * record scores by how its recorded cone and reads meet the change; only a class with none is
      * scored by the changed types its bytecode names. A dirty test source ranks only through its
-     * entry in {@code tests}: one the run's tags or {@code [test] exclude-classes} keep out has none,
+     * entry in {@code tests}: one the run's tags or {@code [java.test] exclude-classes} keep out has none,
      * and stays out.
      */
     private static List<Scored> score(Inputs in, Dirty dirty) {

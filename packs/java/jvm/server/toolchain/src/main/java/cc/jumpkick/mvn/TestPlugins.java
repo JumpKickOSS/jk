@@ -41,11 +41,11 @@ import org.jspecify.annotations.Nullable;
  * claims) and is a row. Its {@code <includes>} and {@code <excludes>} are {@code [test]
  * include-classes} and {@code exclude-classes} (a {@code %regex[…]} as a {@code regex:} pattern over
  * the class name), with Surefire's defaults where the POM declares one and not the other, and
- * {@code [test] nested-classes} where its own excludes replace the default {@code **}{@code /*$*};
- * its {@code <classpathDependencyExcludes>} are {@code [test] exclude-dependencies},
- * its {@code <argLine>} is {@code [test] jvm-args} and its system properties are {@code [test]
+ * {@code [java.test] nested-classes} where its own excludes replace the default {@code **}{@code /*$*};
+ * its {@code <classpathDependencyExcludes>} are {@code [java.test] exclude-dependencies},
+ * its {@code <argLine>} is {@code [java.test] jvm-args} and its system properties are {@code [test]
  * system-properties}; a skip flag has no {@code [test]} key and is a row. Failsafe's {@code <includes>} (or its defaults) are the
- * class patterns of jk's {@code integration} suite, {@code [test.suites.integration] classes}, so
+ * class patterns of jk's {@code integration} suite, {@code [java.test.suites.integration] classes}, so
  * plain {@code jk test} leaves those classes out as {@code mvn test} does, and its {@code
  * <excludes>} are that suite's {@code exclude-classes}; its JVM settings land in the same keys when
  * Surefire set none. JaCoCo is {@code jk test -T}, a run flag.
@@ -225,7 +225,7 @@ final class TestPlugins {
                 selection.scan());
     }
 
-    /** What Surefire's includes and excludes come to: {@code [test] exclude-classes}, and the scan keys. */
+    /** What Surefire's includes and excludes come to: {@code [java.test] exclude-classes}, and the scan keys. */
     record Selection(List<String> excludeClasses, BuildBlock.TestScan scan) {}
 
     /**
@@ -235,7 +235,7 @@ final class TestPlugins {
      * runs every top-level class. A POM that declares neither keeps jk's default. One that declares
      * either gets both halves written: the includes it declares or Surefire's defaults ({@code [test]
      * include-classes}, nothing when they match every class), the excludes it declares ({@code
-     * [test] exclude-classes}), and, since its own excludes replace the default, {@code [test]
+     * [java.test] exclude-classes}), and, since its own excludes replace the default, {@code [test]
      * nested-classes}. An include jk cannot spell leaves every class runnable, with a row; an
      * exclude it cannot spell is a row.
      */
@@ -435,7 +435,7 @@ final class TestPlugins {
     }
 
     /**
-     * {@code <classpathDependencyExcludes>} as {@code [test] exclude-dependencies} coordinates, from
+     * {@code <classpathDependencyExcludes>} as {@code [java.test] exclude-dependencies} coordinates, from
      * child elements or a comma-separated value; an entry that is not {@code group:artifact} is a row.
      */
     private static List<String> classpathDependencyExcludes(Xpp3Dom config, ImportReport.Builder report) {
@@ -475,14 +475,14 @@ final class TestPlugins {
     }
 
     /**
-     * The one {@code [test] jvm-args} / {@code system-properties} pair a module has. Surefire fills
+     * The one {@code [java.test] jvm-args} / {@code system-properties} pair a module has. Surefire fills
      * it; Failsafe fills whichever half Surefire left empty, and what it cannot land is a row, since
      * jk runs every suite with the same test JVM settings.
      */
     private static final class Jvm {
         private final List<String> jvmArgs = new ArrayList<>();
         private final Map<String, String> properties = new LinkedHashMap<>();
-        /** {@code <reuseForks>false</reuseForks>}: a fresh test JVM per class ({@code [test] classes-per-jvm = 1}). */
+        /** {@code <reuseForks>false</reuseForks>}: a fresh test JVM per class ({@code [java.test] classes-per-jvm = 1}). */
         private boolean jvmPerClass;
 
         TestJvm toTestJvm() {

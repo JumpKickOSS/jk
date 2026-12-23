@@ -15,15 +15,17 @@ class UnownedTableTest {
     void unowned_table_is_an_error_naming_the_remedy() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
                         name = "demo"
-                        group = "com.example"
                         version = "1.0.0"
 
-                        [not-a-real-plugin]
+                        [java]
+                        group = "com.example"
+
+                        [java.not-a-real-plugin]
                         version = "4.0.0"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[not-a-real-plugin]: no installed plugin reads this table")
-                .hasMessageContaining("add the plugin under [plugins]");
+                .hasMessageContaining("[java.not-a-real-plugin]: no installed plugin reads this table")
+                .hasMessageContaining("add the plugin under [java.plugins]");
     }
 
     @Test
@@ -31,16 +33,18 @@ class UnownedTableTest {
         List<String> expected = PluginTableRegistry.manifests().stream()
                 .map(PluginDescriptor::table)
                 .sorted()
-                .map(table -> "[" + table + "]")
+                .map(table -> "[java." + table + "]")
                 .toList();
         assertThat(expected).hasSizeGreaterThan(1);
 
         assertThatThrownBy(() -> JkBuildParser.parse("""
                         name = "demo"
-                        group = "com.example"
                         version = "1.0.0"
 
-                        [not-a-real-plugin]
+                        [java]
+                        group = "com.example"
+
+                        [java.not-a-real-plugin]
                         version = "4.0.0"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -59,19 +63,21 @@ class UnownedTableTest {
     void core_and_plugin_tables_pass() {
         var build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
 
-                [test-dependencies]
+                [java.dependencies]
 
-                [jvm]
+                [java.test-dependencies]
+
+                [java.jvm]
                 max-ram-percent = 50
 
-                [deny]
+                [java.deny]
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.0.1"
                 """);
         assertThat(build.pluginConfig("spring-boot")).isPresent();
@@ -83,13 +89,15 @@ class UnownedTableTest {
         // no store), so the parse must stay soft — the engine materializes and re-parses.
         var build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
 
-                [plugins]
+                [java]
+                group = "com.example"
+
+                [java.plugins]
                 acme = { group = "com.example", name = "acme-jk-plugin", version = "1.0.0", sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }
 
-                [acme]
+                [java.acme]
                 widgets = true
                 """);
         assertThat(build.plugins()).hasSize(1);

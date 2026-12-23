@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The distribution archives: the {@code [jlink]} image as {@link BuildLayout#jlinkArchive} and the
+ * The distribution archives: the {@code [java.jlink]} image as {@link BuildLayout#jlinkArchive} and the
  * lib-dir layout as {@link BuildLayout#libDirArchive}, each written after the layout it archives
  * and cached on that layout's bytes ({@link DistArchive}).
  */
@@ -109,7 +109,7 @@ final class PlannerArchive {
     }
 
     private static Source libDirSource(JkBuild project, BuildLayout layout) throws IOException {
-        LibDir config = Objects.requireNonNull(project.libDir(), "[application] lib-dir");
+        LibDir config = Objects.requireNonNull(project.libDir(), "[java.application] lib-dir");
         Path jar = layout.libDirJar();
         Path libDir = layout.libDir(config);
         List<DistArchive.Entry> entries = new ArrayList<>();

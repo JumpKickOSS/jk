@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Optional {@code [build]} block: order-only deps, test plugin jars, lint, debug info, Kotlin
+ * Optional {@code [java.build]} block: order-only deps, test plugin jars, lint, debug info, Kotlin
  * plugins, KSP options, javac plugins, extra source roots, and per-module test worker pin —
  * never on a classpath or lockfile.
  */
@@ -25,29 +25,29 @@ public record BuildBlock(
         List<String> orderAfter,
         List<String> testPluginJars,
         boolean lint,
-        /** {@code [build] debug}: the debug information every javac compile writes. Default {@link DebugInfo#FULL}. */
+        /** {@code [java.build] debug}: the debug information every javac compile writes. Default {@link DebugInfo#FULL}. */
         DebugInfo debug,
         List<KotlinPluginDecl> kotlinPlugins,
         List<String> kspOptions,
-        /** {@code [build] ksp-version}: the KSP2 release this module's round runs; {@code null} is jk's default. */
+        /** {@code [java.build] ksp-version}: the KSP2 release this module's round runs; {@code null} is jk's default. */
         @Nullable String kspVersion,
-        /** {@code [javac]}: the javac plugins compile-main and compile-test invoke, and verbatim args. */
+        /** {@code [java.javac]}: the javac plugins compile-main and compile-test invoke, and verbatim args. */
         JavacConfig javac,
         List<String> extraSrc,
         /**
-         * {@code [build] generated-src}: the {@link #extraSrc} roots whose files a tool writes and
+         * {@code [java.build] generated-src}: the {@link #extraSrc} roots whose files a tool writes and
          * the repository commits (generated sources). They compile like any other root, and are
          * never formatted.
          */
         List<String> generatedSrc,
         /**
-         * {@code [test] extra-src}: extra module-relative source roots (or single files) compiled
+         * {@code [java.test] extra-src}: extra module-relative source roots (or single files) compiled
          * with the test tier into test classes. The test-scoped twin of {@code extraSrc}. Use
          * {@link #fixtures} for a sibling-consumed helper source set.
          */
         List<String> testExtraSrc,
         /**
-         * {@code [test] fixtures}: module-relative source root compiled by
+         * {@code [java.test] fixtures}: module-relative source root compiled by
          * {@code compile-test-fixtures} into a directory that is never an artifact. {@code null}
          * means none. Boolean {@code true} in the manifest stores {@link #DEFAULT_FIXTURES}.
          */
@@ -62,17 +62,17 @@ public record BuildBlock(
          */
         List<String> testSerialTags,
         /**
-         * {@code [test] exclude-classes}: class patterns, in {@code --class} syntax, that no suite
+         * {@code [java.test] exclude-classes}: class patterns, in {@code --class} syntax, that no suite
          * runs; an excluded class takes its nested classes with it.
          */
         List<String> testExcludeClasses,
         /**
-         * {@code [test] exclude-src}: globs over a test source's path under its source root; a
+         * {@code [java.test] exclude-src}: globs over a test source's path under its source root; a
          * matching file is not compiled.
          */
         List<String> testExcludeSrc,
         /**
-         * {@code [test] exclude-dependencies}: {@code group:artifact} coordinates left off the test
+         * {@code [java.test] exclude-dependencies}: {@code group:artifact} coordinates left off the test
          * runtime classpath, whether declared or reached transitively; compile-test still sees them.
          */
         List<String> testExcludeDependencies,
@@ -83,13 +83,13 @@ public record BuildBlock(
          */
         Map<String, DeclaredSuite> testSuites,
         /**
-         * {@code [test] assertions}: whether every forked test JVM runs with {@code -ea}, as
+         * {@code [java.test] assertions}: whether every forked test JVM runs with {@code -ea}, as
          * Surefire's and Gradle's do. Default {@code true}; {@code false} runs the suite with Java
          * and Kotlin {@code assert} statements disabled.
          */
         boolean testAssertions,
         /**
-         * {@code [test] failure-snapshot}: whether a failed test's report carries the arguments and
+         * {@code [java.test] failure-snapshot}: whether a failed test's report carries the arguments and
          * locals at the frame that threw and the project frames above it, read through a debugger
          * the test JVM attaches to itself. Default {@code false}.
          */
@@ -124,22 +124,22 @@ public record BuildBlock(
          */
         TestCache testCache,
         /**
-         * {@code [resolve] platform}: how BOM managed pins constrain the graph. Default
+         * {@code [java.resolve] platform}: how BOM managed pins constrain the graph. Default
          * {@link PlatformPolicy#ENFORCED}.
          */
         PlatformPolicy platformPolicy,
         /**
-         * {@code [resolve] unmapped}: how bare fills for GAs the platform does NOT manage are
+         * {@code [java.resolve] unmapped}: how bare fills for GAs the platform does NOT manage are
          * constrained. Default {@link UnmappedPolicy#MEDIATE}.
          */
         UnmappedPolicy unmappedPolicy,
         /**
-         * {@code [resolve] pom-repositories}: whether repositories a dependency's POM declares are
+         * {@code [java.resolve] pom-repositories}: whether repositories a dependency's POM declares are
          * consulted. Default {@link PomRepositoriesPolicy#USE}.
          */
         PomRepositoriesPolicy pomRepositories,
         /**
-         * {@code [resolve] lock-platforms}: the platforms a lock covers, each holding its own row of a
+         * {@code [java.resolve] lock-platforms}: the platforms a lock covers, each holding its own row of a
          * dependency whose classifier names the platform. Default {@link Platform#ALL}.
          */
         List<Platform> lockPlatforms,
@@ -163,7 +163,7 @@ public record BuildBlock(
          */
         List<String> testTools,
         /**
-         * {@code [test] jvm-args} and {@code [test] system-properties} — what every forked
+         * {@code [java.test] jvm-args} and {@code [java.test] system-properties} — what every forked
          * test JVM's command line carries beyond jk's own tuning. Test-scoped like {@code
          * testEnv}, hence its home here.
          */
@@ -198,68 +198,68 @@ public record BuildBlock(
          */
         EnvConfig env,
         /**
-         * {@code [build-info]} — the git build-info resources the module's jar carries. {@code
+         * {@code [java.build-info]} — the git build-info resources the module's jar carries. {@code
          * null} when the table is absent: nothing is written.
          */
         @Nullable BuildInfo buildInfo,
-        /** {@code [dokka]} — Dokka's version and output format for a Kotlin or mixed module's javadoc jar. */
+        /** {@code [java.dokka]} — Dokka's version and output format for a Kotlin or mixed module's javadoc jar. */
         Dokka dokka,
         /**
-         * {@code [multi-release]} — the extra source sets compiled at a newer release into the jar's
+         * {@code [java.multi-release]} — the extra source sets compiled at a newer release into the jar's
          * {@code META-INF/versions/<N>/}, in ascending release order. Empty for an ordinary jar.
          */
         List<ReleaseSources> multiRelease,
-        /** {@code [war]} — the web archive the module packages beside its jar; {@code null} for none. */
+        /** {@code [java.war]} — the web archive the module packages beside its jar; {@code null} for none. */
         @Nullable War war,
-        /** {@code [node]} as written; {@code null} when the table is absent. */
+        /** {@code [java.node]} as written; {@code null} when the table is absent. */
         @Nullable NodeTable node,
-        /** {@code [resources]}: extra and filtered resource roots; {@link Resources#EMPTY} when absent. */
+        /** {@code [java.resources]}: extra and filtered resource roots; {@link Resources#EMPTY} when absent. */
         Resources resources,
-        /** {@code [nullness]} as written; {@code null} when the table is absent. */
+        /** {@code [java.nullness]} as written; {@code null} when the table is absent. */
         @Nullable NullnessConfig nullness,
-        /** {@code [jlink]} — the custom runtime image the module packages; {@code null} for none. */
+        /** {@code [java.jlink]} — the custom runtime image the module packages; {@code null} for none. */
         @Nullable Jlink jlink,
         /**
-         * {@code [build] module-services}: whether the {@code module-services} step writes a
+         * {@code [java.build] module-services}: whether the {@code module-services} step writes a
          * {@code META-INF/services/<service>} file into the classes tree for every {@code provides}
          * the compiled {@code module-info} declares, so a {@code ServiceLoader} on a class path or a
          * processor path finds what the module path would. Default {@code false}.
          */
         boolean moduleServices,
         /**
-         * {@code [build] cache-heavy-outputs}: whether this module's heavy outputs (a native image,
+         * {@code [java.build] cache-heavy-outputs}: whether this module's heavy outputs (a native image,
          * a fat jar, a jlink image) may enter the cache at all, under the machine's {@code [cache]
          * heavy-ttl}. {@code false} keeps them where they were built. A project can only turn this
          * off; the window is the machine's. Default {@code true}.
          */
         boolean cacheHeavyOutputs,
         /**
-         * {@code [test] include-classes}, {@code nested-classes} and {@code on-jar}: which compiled
+         * {@code [java.test] include-classes}, {@code nested-classes} and {@code on-jar}: which compiled
          * test classes the default suite looks at, and whether the tests read the module's jar in
          * place of its classes. {@link TestScan#DEFAULT} when none is set.
          */
         TestScan testScan,
         /**
-         * {@code [jar] exclude}: globs over entry names (paths under the classes root, {@code /}
+         * {@code [java.jar] exclude}: globs over entry names (paths under the classes root, {@code /}
          * separated) the module's jar leaves out; the classes tree keeps them.
          */
         List<String> jarExclude,
         /**
-         * {@code [build] include-src} and {@code exclude-src}, {@code [test] include-src}: which
+         * {@code [java.build] include-src} and {@code exclude-src}, {@code [java.test] include-src}: which
          * sources under the main and test roots compile, as a compiler's own source includes and
          * excludes declare them. {@link SourceGlobs#DEFAULT} when none is set; {@code [test]
          * exclude-src} stays {@link #testExcludeSrc}.
          */
         SourceGlobs sourceGlobs,
         /**
-         * {@code [test] jdk}: the Java line the tests run on, as a soft request (the nearest installed
+         * {@code [java.test] jdk}: the Java line the tests run on, as a soft request (the nearest installed
          * JDK at or above it), in place of the {@code jdk} table's version, which is then the
          * compile's alone — Surefire's {@code jdkToolchain} beside a {@code <toolchains>} JDK. Empty
          * when unset.
          */
         String testJdk) {
 
-    /** Default {@code [test] fixtures = true} root — {@code src/fixtures/java}. */
+    /** Default {@code [java.test] fixtures = true} root — {@code src/fixtures/java}. */
     public static final String DEFAULT_FIXTURES = "src/fixtures/java";
 
     public static final BuildBlock EMPTY = new BuildBlock(
@@ -385,7 +385,7 @@ public record BuildBlock(
         return with(f -> f.extraSrc = all);
     }
 
-    /** Append {@code dirs} to {@code [test] extra-src}. */
+    /** Append {@code dirs} to {@code [java.test] extra-src}. */
     public BuildBlock withTestExtraSrc(List<String> dirs) {
         if (dirs.isEmpty()) return this;
         var all = new ArrayList<>(testExtraSrc);
@@ -397,27 +397,27 @@ public record BuildBlock(
         return with(f -> f.platformPolicy = policy == null ? PlatformPolicy.ENFORCED : policy);
     }
 
-    /** The same block with {@code [[kotlin-plugins]]} set. */
+    /** The same block with {@code [[java.kotlin-plugins]]} set. */
     public BuildBlock withKotlinPlugins(List<KotlinPluginDecl> plugins) {
         return with(f -> f.kotlinPlugins = plugins);
     }
 
-    /** The same block with {@code [test] fixtures} set to {@code root}; {@code null} declares none. */
+    /** The same block with {@code [java.test] fixtures} set to {@code root}; {@code null} declares none. */
     public BuildBlock withFixtures(@Nullable String root) {
         return with(f -> f.fixtures = root);
     }
 
-    /** The same block with {@code [test] exclude-classes} set. */
+    /** The same block with {@code [java.test] exclude-classes} set. */
     public BuildBlock withTestExcludeClasses(List<String> patterns) {
         return with(f -> f.testExcludeClasses = patterns);
     }
 
-    /** The same block with {@code [test] include-classes}, {@code nested-classes} and {@code on-jar} set. */
+    /** The same block with {@code [java.test] include-classes}, {@code nested-classes} and {@code on-jar} set. */
     public BuildBlock withTestScan(TestScan scan) {
         return with(f -> f.testScan = scan);
     }
 
-    /** The same block with {@code [build] include-src}, {@code exclude-src} and {@code [test] include-src} set. */
+    /** The same block with {@code [java.build] include-src}, {@code exclude-src} and {@code [java.test] include-src} set. */
     public BuildBlock withSourceGlobs(SourceGlobs globs) {
         return with(f -> f.sourceGlobs = globs);
     }
@@ -447,7 +447,7 @@ public record BuildBlock(
         }
     }
 
-    /** The same block with {@code [jar] exclude} set. */
+    /** The same block with {@code [java.jar] exclude} set. */
     public BuildBlock withJarExclude(List<String> globs) {
         return with(f -> f.jarExclude = globs);
     }
@@ -477,17 +477,17 @@ public record BuildBlock(
         }
     }
 
-    /** The same block with {@code [test] jdk} set: the tests' Java line ({@code ""} unsets it). */
+    /** The same block with {@code [java.test] jdk} set: the tests' Java line ({@code ""} unsets it). */
     public BuildBlock withTestJdk(String line) {
         return with(f -> f.testJdk = line);
     }
 
-    /** The same block with {@code [test] exclude-src} set. */
+    /** The same block with {@code [java.test] exclude-src} set. */
     public BuildBlock withTestExcludeSrc(List<String> globs) {
         return with(f -> f.testExcludeSrc = globs);
     }
 
-    /** The same block with {@code [test] exclude-dependencies} set. */
+    /** The same block with {@code [java.test] exclude-dependencies} set. */
     public BuildBlock withTestExcludeDependencies(List<String> coordinates) {
         return with(f -> f.testExcludeDependencies = coordinates);
     }
@@ -521,7 +521,7 @@ public record BuildBlock(
         return Collections.unmodifiableMap(new LinkedHashMap<>(suites));
     }
 
-    /** True when {@code [test] exclude-dependencies} names {@code group:artifact}. */
+    /** True when {@code [java.test] exclude-dependencies} names {@code group:artifact}. */
     public boolean testExcludesDependency(String group, String artifact) {
         return testExcludeDependencies.contains(group + ":" + artifact);
     }
@@ -536,7 +536,7 @@ public record BuildBlock(
         return with(f -> f.testTools = tools);
     }
 
-    /** The same block with {@code [test] jvm-args} / {@code system-properties} set. */
+    /** The same block with {@code [java.test] jvm-args} / {@code system-properties} set. */
     public BuildBlock withTestFailures(TestFailureMode failures) {
         return with(f -> f.testFailures = failures);
     }
@@ -560,7 +560,7 @@ public record BuildBlock(
         return with(f -> f.runLog = log);
     }
 
-    /** The same block with {@code [javac]} set. */
+    /** The same block with {@code [java.javac]} set. */
     public BuildBlock withJavac(JavacConfig config) {
         return with(f -> f.javac = config);
     }
@@ -575,17 +575,17 @@ public record BuildBlock(
         return with(f -> f.auditIgnores = ignores);
     }
 
-    /** The same block with the {@code [build-info]} table set. */
+    /** The same block with the {@code [java.build-info]} table set. */
     public BuildBlock withBuildInfo(@Nullable BuildInfo info) {
         return with(f -> f.buildInfo = info);
     }
 
-    /** The same block with {@code [build] module-services} set. */
+    /** The same block with {@code [java.build] module-services} set. */
     public BuildBlock withModuleServices(boolean on) {
         return with(f -> f.moduleServices = on);
     }
 
-    /** The same block with the {@code [multi-release]} table set. */
+    /** The same block with the {@code [java.multi-release]} table set. */
     public BuildBlock withMultiRelease(List<ReleaseSources> releases) {
         return with(f -> f.multiRelease = releases);
     }
@@ -595,32 +595,32 @@ public record BuildBlock(
         return !multiRelease.isEmpty();
     }
 
-    /** The same block with the {@code [node]} table set. */
+    /** The same block with the {@code [java.node]} table set. */
     public BuildBlock withNode(@Nullable NodeTable node) {
         return with(f -> f.node = node);
     }
 
-    /** The same block with the {@code [nullness]} table set. */
+    /** The same block with the {@code [java.nullness]} table set. */
     public BuildBlock withNullness(@Nullable NullnessConfig nullness) {
         return with(f -> f.nullness = nullness);
     }
 
-    /** The same block with the {@code [resources]} table set. */
+    /** The same block with the {@code [java.resources]} table set. */
     public BuildBlock withResources(Resources resources) {
         return with(f -> f.resources = resources);
     }
 
-    /** The same block with the {@code [war]} table set. */
+    /** The same block with the {@code [java.war]} table set. */
     public BuildBlock withWar(@Nullable War war) {
         return with(f -> f.war = war);
     }
 
-    /** The same block with the {@code [jlink]} table set. */
+    /** The same block with the {@code [java.jlink]} table set. */
     public BuildBlock withJlink(@Nullable Jlink jlink) {
         return with(f -> f.jlink = jlink);
     }
 
-    /** The same block with the {@code [dokka]} table set. */
+    /** The same block with the {@code [java.dokka]} table set. */
     public BuildBlock withDokka(Dokka dokka) {
         return with(f -> f.dokka = dokka);
     }
@@ -643,7 +643,7 @@ public record BuildBlock(
     }
 
     /**
-     * {@code [dokka]}: how a Kotlin or mixed module's javadoc jar is documented. Dokka runs at
+     * {@code [java.dokka]}: how a Kotlin or mixed module's javadoc jar is documented. Dokka runs at
      * {@code version} — the manifest's selector, a pin by default — and writes {@code format}:
      * javadoc-shaped HTML, which is what Maven Central's javadoc jar convention expects, or Dokka's
      * own HTML. A pure Java module never reads this table.
@@ -688,7 +688,7 @@ public record BuildBlock(
     }
 
     /**
-     * {@code [build-info]}: the module's jar carries {@code git.properties} — the keys Spring Boot's
+     * {@code [java.build-info]}: the module's jar carries {@code git.properties} — the keys Spring Boot's
      * {@code GitProperties} and the git-commit-id plugins' consumers read — and, when the module is
      * a Spring Boot application, {@code META-INF/build-info.properties} with Boot's {@code build.*}
      * keys. Both are written into the classes tree as cached resources, so every jar shape (thin,
@@ -714,7 +714,7 @@ public record BuildBlock(
     }
 
     /**
-     * {@code [resources]}: resource roots beyond the layout's ({@code dirs}, copied as written), roots
+     * {@code [java.resources]}: resource roots beyond the layout's ({@code dirs}, copied as written), roots
      * whose files are expanded while copied ({@code filtered}; a layout root may be listed), the same
      * two for the test classpath, the values {@code ${name}} and {@code @name@} expand to, and the
      * {@code source-templates} expanded into Java sources the main compile takes, and the main
@@ -796,7 +796,7 @@ public record BuildBlock(
     }
 
     /**
-     * One {@code [resources] from-classes} entry: a file the main compile wrote ({@code from},
+     * One {@code [java.resources] from-classes} entry: a file the main compile wrote ({@code from},
      * below the classes, {@code org/acme/Dispatcher.class}) copied to {@code to} below them, as a
      * resource (Mockito's {@code inject-MockMethodDispatcher.raw}, which a Gradle {@code Copy} task
      * renames from the compiled class). A generation step after the compile; the class stays.
@@ -809,7 +809,7 @@ public record BuildBlock(
     }
 
     /**
-     * One {@code [resources] source-templates} entry: Maven's source templating (the
+     * One {@code [java.resources] source-templates} entry: Maven's source templating (the
      * templating-maven-plugin's {@code filter-sources}, a replacer execution writing a {@code .java}
      * from a {@code .java.in}) as a generation step ahead of the main compile. Without {@code to},
      * {@code from} is a directory whose every file lands at its path below the generated root; with
@@ -826,7 +826,7 @@ public record BuildBlock(
     }
 
     /**
-     * {@code [war]}: a web archive of the module's classes in {@code WEB-INF/classes}, its runtime
+     * {@code [java.war]}: a web archive of the module's classes in {@code WEB-INF/classes}, its runtime
      * dependencies (not {@code provided} ones) in {@code WEB-INF/lib}, and the {@code webapp}
      * directory's files at its root, written exploded to {@code target/<file name>/} and archived to
      * {@code target/<file name>.war}.
@@ -861,7 +861,7 @@ public record BuildBlock(
     }
 
     /**
-     * {@code [[kotlin-plugins]]} entry: {@code group:artifact[:version]} (omit version to match
+     * {@code [[java.kotlin-plugins]]} entry: {@code group:artifact[:version]} (omit version to match
      * the project Kotlin version); {@code id} defaults to the artifact name.
      */
     public record KotlinPluginDecl(String id, String coordinate, List<String> options) {

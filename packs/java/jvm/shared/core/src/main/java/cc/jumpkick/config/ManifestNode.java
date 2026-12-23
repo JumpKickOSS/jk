@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
-/** The {@code [node]} table of {@code jk.toml}. */
+/** The {@code [java.node]} table of {@code jk.toml}. */
 final class ManifestNode {
 
     static final String TABLE = "node";
@@ -62,35 +62,35 @@ final class ManifestNode {
 
     private ManifestNode() {}
 
-    /** {@code [node]} as written; empty when the table is absent. */
-    static Optional<NodeTable> parse(TomlTable root) {
-        if (root.contains(TABLE) && !root.isTable(TABLE)) {
+    /** {@code [java.node]} as written; empty when the table is absent. */
+    static Optional<NodeTable> parse(TomlTable java) {
+        if (java.contains(TABLE) && !java.isTable(TABLE)) {
             return Optional.empty();
         }
-        TomlTable t = root.getTable(TABLE);
+        TomlTable t = java.getTable(TABLE);
         if (t == null) return Optional.empty();
-        rejectUnknownKeys(t, KEYS, "[node]");
-        // node = { workspace = true } and [node] version = … are the toolchain alone, not a table of settings.
+        rejectUnknownKeys(t, KEYS, "[java.node]");
+        // node = { workspace = true } and [java.node] version = … are the toolchain alone, not a table of settings.
         if (onlyToolchain(t)) return Optional.empty();
         String pm = string(t, "package-manager");
         if (pm != null && !PACKAGE_MANAGERS.contains(pm)) {
-            throw new JkBuildParseException("[node] package-manager must be one of "
+            throw new JkBuildParseException("[java.node] package-manager must be one of "
                     + String.join(", ", PACKAGE_MANAGERS) + ", got \"" + pm + "\"");
         }
         String framework = string(t, "framework");
         if (framework != null && !FRAMEWORKS.contains(framework)) {
-            throw new JkBuildParseException(
-                    "[node] framework must be one of " + String.join(", ", FRAMEWORKS) + ", got \"" + framework + "\"");
+            throw new JkBuildParseException("[java.node] framework must be one of " + String.join(", ", FRAMEWORKS)
+                    + ", got \"" + framework + "\"");
         }
         Integer devPort = null;
         if (t.contains("dev-port")) {
             if (!(t.get("dev-port") instanceof Long port) || port < 1 || port > 65535) {
-                throw new JkBuildParseException("[node] dev-port must be a port number, e.g. 5173");
+                throw new JkBuildParseException("[java.node] dev-port must be a port number, e.g. 5173");
             }
             devPort = port.intValue();
         }
         Boolean skip = t.contains("skip") ? t.get("skip") instanceof Boolean b ? b : null : Boolean.FALSE;
-        if (skip == null) throw new JkBuildParseException("[node] skip must be true or false");
+        if (skip == null) throw new JkBuildParseException("[java.node] skip must be true or false");
         return Optional.of(new NodeTable(
                 pm,
                 framework,
@@ -99,11 +99,11 @@ final class ManifestNode {
                 string(t, "test"),
                 string(t, "dev"),
                 string(t, "start"),
-                climbingPath(t, "out", "[node] out"),
+                climbingPath(t, "out", "[java.node] out"),
                 string(t, "classpath-root"),
                 string(t, "webapp-root"),
                 t.contains("env-prefixes")
-                        ? JkBuildParser.optionalStringList(t, "env-prefixes", "node.env-prefixes")
+                        ? JkBuildParser.optionalStringList(t, "env-prefixes", "java.node.env-prefixes")
                         : null,
                 devPort,
                 nodeDir(t),
@@ -126,10 +126,10 @@ final class ManifestNode {
         Object raw = t.get("build");
         if (raw instanceof String script) return NodeTable.Command.run(script);
         if (raw instanceof TomlTable inline) {
-            rejectUnknownKeys(inline, List.of("run", "npx", "exec"), "[node] build");
-            return command(inline, "[node] build");
+            rejectUnknownKeys(inline, List.of("run", "npx", "exec"), "[java.node] build");
+            return command(inline, "[java.node] build");
         }
-        throw new JkBuildParseException("[node] build must be a script name or { npx = \"…\" }");
+        throw new JkBuildParseException("[java.node] build must be a script name or { npx = \"…\" }");
     }
 
     private static NodeTable.Command command(TomlTable t, String where) {
@@ -150,18 +150,19 @@ final class ManifestNode {
     private static List<NodeTable.Step> steps(TomlTable t) {
         if (!t.contains("steps")) return List.of();
         if (!(t.get("steps") instanceof TomlArray arr) || !(arr.isEmpty() || arr.get(0) instanceof TomlTable)) {
-            throw new JkBuildParseException("[node] steps is a list of [[node.steps]] tables");
+            throw new JkBuildParseException("[java.node] steps is a list of [[java.node.steps]] tables");
         }
         List<NodeTable.Step> out = new ArrayList<>();
         Set<String> names = new HashSet<>();
         for (int i = 0; i < arr.size(); i++) {
-            String where = "[[node.steps]] #" + (i + 1);
+            String where = "[[java.node.steps]] #" + (i + 1);
             if (!(arr.get(i) instanceof TomlTable s)) throw new JkBuildParseException(where + " must be a table");
             rejectUnknownKeys(s, STEP_KEYS, where);
             String name = optionalString(s, "name", where + ".name");
             if (name == null || name.isBlank()) throw new JkBuildParseException(where + " needs a name");
-            if (!names.add(name)) throw new JkBuildParseException("[[node.steps]] name `" + name + "` is used twice");
-            where = "[[node.steps]] `" + name + "`";
+            if (!names.add(name))
+                throw new JkBuildParseException("[[java.node.steps]] name `" + name + "` is used twice");
+            where = "[[java.node.steps]] `" + name + "`";
             Boolean allow =
                     s.contains("allow-unlocked") ? s.get("allow-unlocked") instanceof Boolean b ? b : null : false;
             if (allow == null) throw new JkBuildParseException(where + " allow-unlocked must be true or false");
@@ -170,8 +171,8 @@ final class ManifestNode {
                     command(s, where),
                     choice(s, "before", where, NodeTable.Before.class, NodeTable.Before.BUILD),
                     choice(s, "tier", where, NodeTable.Tier.class, NodeTable.Tier.BUILD),
-                    JkBuildParser.optionalStringList(s, "inputs", "node.steps." + name + ".inputs"),
-                    JkBuildParser.optionalStringList(s, "outputs", "node.steps." + name + ".outputs"),
+                    JkBuildParser.optionalStringList(s, "inputs", "java.node.steps." + name + ".inputs"),
+                    JkBuildParser.optionalStringList(s, "outputs", "java.node.steps." + name + ".outputs"),
                     allow));
         }
         return out;
@@ -180,12 +181,12 @@ final class ManifestNode {
     private static Map<String, String> exports(TomlTable t) {
         if (!t.contains("exports")) return Map.of();
         if (!(t.get("exports") instanceof TomlTable ex)) {
-            throw new JkBuildParseException("[node] exports is a table of name = \"path\"");
+            throw new JkBuildParseException("[java.node] exports is a table of name = \"path\"");
         }
         Map<String, String> out = new LinkedHashMap<>();
         for (String name : ex.keySet()) {
-            String path = relativePath(ex, name, "[node] exports." + name);
-            if (path == null) throw new JkBuildParseException("[node] exports." + name + " must be a path");
+            String path = relativePath(ex, name, "[java.node] exports." + name);
+            if (path == null) throw new JkBuildParseException("[java.node] exports." + name + " must be a path");
             out.put(name, path);
         }
         return out;
@@ -213,12 +214,12 @@ final class ManifestNode {
     }
 
     /**
-     * {@code [node] dir}: relative, and it may climb out of the module (a front end at a workspace
+     * {@code [java.node] dir}: relative, and it may climb out of the module (a front end at a workspace
      * root that one module builds); {@link cc.jumpkick.layout.NodeShape#check} keeps it inside the
      * workspace.
      */
     private static @Nullable String nodeDir(TomlTable t) {
-        return climbingPath(t, "dir", "[node] dir");
+        return climbingPath(t, "dir", "[java.node] dir");
     }
 
     /** A relative path that may climb with {@code ..}; {@link cc.jumpkick.layout.NodeShape#check} bounds where it lands. */
@@ -230,18 +231,19 @@ final class ManifestNode {
         return path;
     }
 
-    /** {@code [node] inputs}: what the build and tests read, relative to the node build's directory. */
+    /** {@code [java.node] inputs}: what the build and tests read, relative to the node build's directory. */
     private static List<String> inputs(TomlTable t) {
-        List<String> inputs = JkBuildParser.optionalStringList(t, "inputs", "node.inputs");
+        List<String> inputs = JkBuildParser.optionalStringList(t, "inputs", "java.node.inputs");
         for (String in : inputs) {
             if (in.isBlank() || in.startsWith("/")) {
-                throw new JkBuildParseException("[node] inputs must be relative paths or globs, got \"" + in + "\"");
+                throw new JkBuildParseException(
+                        "[java.node] inputs must be relative paths or globs, got \"" + in + "\"");
             }
         }
         return inputs;
     }
 
     private static @Nullable String string(TomlTable t, String key) {
-        return optionalString(t, key, "[node] " + key);
+        return optionalString(t, key, "[java.node] " + key);
     }
 }

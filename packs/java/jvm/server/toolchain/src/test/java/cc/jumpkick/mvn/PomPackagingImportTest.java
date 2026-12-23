@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
@@ -63,7 +63,7 @@ class PomPackagingImportTest {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
                 .contains("\n[java.jar]\nexclude = [\"**/ForceGuavaCompilation*\", \"com/acme/internal/\"]\n");
-        assertThat(ManifestTranslation.parse(rendered).build().jarExclude())
+        assertThat(JkBuildParser.parse(rendered).build().jarExclude())
                 .isEqualTo(build.build().jarExclude());
     }
 
@@ -98,9 +98,9 @@ class PomPackagingImportTest {
                 .contains("[java.application]\nmain       = \"com.ex.cli.Main\"\nassembly = true\n"
                         + "relocate = { \"com.google.common\" = \"com.ex.shaded.guava\","
                         + " \"com.fasterxml.jackson\" = \"com.ex.shaded.jackson\" }\n");
-        assertThat(ManifestTranslation.parse(rendered).applicationOpt().get().assembly())
+        assertThat(JkBuildParser.parse(rendered).applicationOpt().get().assembly())
                 .isTrue();
-        assertThat(ManifestTranslation.parse(rendered).applicationOpt().get().relocate())
+        assertThat(JkBuildParser.parse(rendered).applicationOpt().get().relocate())
                 .containsEntry("com.google.common", "com.ex.shaded.guava");
     }
 
@@ -242,7 +242,7 @@ class PomPackagingImportTest {
         assertThat(rendered)
                 .contains("[java.spring-boot]\nversion = \"3.5.5\"\n")
                 .doesNotContain("platform =");
-        assertThat(ManifestTranslation.parse(rendered)
+        assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("spring-boot")
                         .orElseThrow()
                         .string("version"))
@@ -261,7 +261,7 @@ class PomPackagingImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.quarkus]\nversion = \"3.39.2\"\n");
-        assertThat(ManifestTranslation.parse(rendered)
+        assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("quarkus")
                         .orElseThrow()
                         .string("version"))
@@ -449,7 +449,7 @@ class PomPackagingImportTest {
                 .contains(
                         "\n[java.image]\nbase = \"eclipse-temurin:21-jre\"\nname = \"ex/fastcli\"\nregistry = \"ghcr.io\"\n"
                                 + "tag = \"1.0.0\"\n");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.image()).isEqualTo(image);
         assertThat(reparsed.nativeConfigOpt().orElseThrow().args()).isEqualTo(nativeConfig.args());
     }
@@ -507,7 +507,7 @@ class PomPackagingImportTest {
                         "maven-war-plugin <filteringDeploymentDescriptors>: not carried into [java.war]; skipped"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("\n[java.war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
-        assertThat(ManifestTranslation.parse(rendered).build().war()).isEqualTo(war);
+        assertThat(JkBuildParser.parse(rendered).build().war()).isEqualTo(war);
     }
 
     @Test

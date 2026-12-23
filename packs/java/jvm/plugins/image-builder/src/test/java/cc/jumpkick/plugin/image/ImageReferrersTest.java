@@ -172,7 +172,8 @@ class ImageReferrersTest {
             assertThat(refused.notices)
                     .as("the image is pushed either way; a refused attach says so and does not fail the build")
                     .singleElement()
-                    .satisfies(n -> assertThat(n).startsWith("[image] no SBOM or provenance attached to " + target))
+                    .satisfies(
+                            n -> assertThat(n).startsWith("[java.image] no SBOM or provenance attached to " + target))
                     .satisfies(n -> assertThat(n).doesNotContain(PASSWORD));
             assertThat(registry.holdsManifest("app", Referrers.tagSchema(pushed.digest())))
                     .isFalse();
@@ -201,7 +202,7 @@ class ImageReferrersTest {
                 .containsExactly(Referrers.PROVENANCE_TYPE);
     }
 
-    /** {@code [image] referrers = false}: the image is pushed and nothing is attached to it. */
+    /** {@code [java.image] referrers = false}: the image is pushed and nothing is attached to it. */
     @Test
     void a_push_with_referrers_off_attaches_nothing(@TempDir Path tmp) throws Exception {
         new OciImageBuilder().image(new Context(nodePush(tmp, false)));
@@ -315,7 +316,8 @@ class ImageReferrersTest {
                     throw new IOException("no OIDC token");
                 }))
                 .isInstanceOf(IOException.class)
-                .hasMessage("[image] no signed provenance attached to " + pushed.imageReference() + ": no OIDC token");
+                .hasMessage(
+                        "[java.image] no signed provenance attached to " + pushed.imageReference() + ": no OIDC token");
         assertThat(registry.holdsManifest("app", Referrers.tagSchema(pushed.digest())))
                 .as("no unsigned provenance stands in for the signed one")
                 .isFalse();

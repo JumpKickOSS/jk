@@ -21,7 +21,7 @@ class AbiIndexTest {
     @Test
     void updated_rehashes_only_compiled_sources_and_drops_missing_classes(@TempDir Path module) throws Exception {
         Files.createDirectories(module.resolve("src/main/java/com/acme"));
-        Files.writeString(module.resolve("jk.toml"), "group = \"g\"\nname = \"m\"\nversion = \"1\"\n");
+        Files.writeString(module.resolve("jk.toml"), "name = \"m\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
         Path classes = module.resolve("target/classes/main");
         writeClass(classes, "com/acme/Foo.class", classBytes("com/acme/Foo"));
 

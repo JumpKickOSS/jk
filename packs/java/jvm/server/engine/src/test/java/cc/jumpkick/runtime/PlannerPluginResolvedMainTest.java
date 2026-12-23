@@ -22,11 +22,13 @@ class PlannerPluginResolvedMainTest {
 
     private static final String QUARKUS = """
             name = "svc"
-            group = "com.example"
             version = "1.0.0"
-            java = 25
 
-            [quarkus]
+            [java]
+            group = "com.example"
+            version = 25
+
+            [java.quarkus]
             version = "3.40.1"
             """;
 
@@ -63,7 +65,7 @@ class PlannerPluginResolvedMainTest {
     void a_declared_main_wins(@TempDir Path dir) throws IOException {
         JkBuild build = JkBuildParser.parse(QUARKUS + """
 
-                [application]
+                [java.application]
                 main = "com.example.Declared"
                 """);
         assertThat(PlannerPlugin.resolvedMain(build, dir, dir.resolve("target/classes")))

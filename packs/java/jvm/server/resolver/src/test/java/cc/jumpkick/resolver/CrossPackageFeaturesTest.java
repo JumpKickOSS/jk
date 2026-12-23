@@ -20,15 +20,17 @@ class CrossPackageFeaturesTest {
         Path lib = dir.resolve("widget");
         Files.createDirectories(lib);
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "com.example"
                 name = "widget"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 core = { group = "com.example", name = "widget-core", version = "1.0.0" }
                 mysql = { group = "com.mysql", name = "mysql-connector-j", version = "8.0.0", optional = true }
 
-                [features]
+                [java.features]
                 default = []
                 mysql = { deps = ["mysql"] }
                 """);
@@ -46,14 +48,16 @@ class CrossPackageFeaturesTest {
         Path lib = dir.resolve("widget");
         Files.createDirectories(lib);
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "com.example"
                 name = "widget"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 extra = { group = "com.example", name = "extra", version = "1.0.0", optional = true }
 
-                [features]
+                [java.features]
                 default = ["extra-feat"]
                 extra-feat = { deps = ["extra"] }
                 """);
@@ -71,11 +75,13 @@ class CrossPackageFeaturesTest {
         Path lib = dir.resolve("widget");
         Files.createDirectories(lib);
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "com.example"
                 name = "widget"
                 version = "0.1.0"
 
-                [features]
+                [java]
+                group = "com.example"
+
+                [java.features]
                 default = []
                 """);
 

@@ -22,7 +22,7 @@ class PolicyCheckerTest {
     Path dir;
 
     /**
-     * {@code [deny]} is read by the manifest owner, not by a private parser — so these cases break
+     * {@code [java.deny]} is read by the manifest owner, not by a private parser — so these cases break
      * if {@link JkBuildParser}'s document policy changes.
      */
     private DenyPolicy deny(String toml) throws IOException {
@@ -102,11 +102,13 @@ class PolicyCheckerTest {
     @Test
     void toml_parser_extracts_sources_only() throws IOException {
         DenyPolicy policy = deny("""
-                group    = "g"
                 name     = "a"
                 version  = "1"
+
+                [java]
+                group    = "g"
                 jdk      = { version = "25" }
-                [deny.sources]
+                [java.deny.sources]
                 deny = ["jcenter.bintray.com"]
                 """);
         assertThat(policy.deniedSources()).containsExactly("jcenter.bintray.com");
@@ -117,11 +119,13 @@ class PolicyCheckerTest {
     @Test
     void licences_are_judged_from_what_the_lock_records() throws IOException {
         DenyPolicy policy = deny("""
-                group = "g"
                 name = "a"
                 version = "1"
+
+                [java]
+                group = "g"
                 jdk = { version = "25" }
-                [deny.licenses]
+                [java.deny.licenses]
                 deny = ["GPL-*", "AGPL-*"]
                 """);
         Lockfile lock = new Lockfile(
@@ -138,11 +142,13 @@ class PolicyCheckerTest {
                 .containsExactly("com.acme:gpl:jar:");
 
         DenyPolicy allowOnly = deny("""
-                group = "g"
                 name = "a"
                 version = "1"
+
+                [java]
+                group = "g"
                 jdk = { version = "25" }
-                [deny.licenses]
+                [java.deny.licenses]
                 allow = ["Apache-2.0", "MIT", "BSD-*"]
                 """);
         assertThat(new PolicyChecker(allowOnly).check(lock))
@@ -158,11 +164,13 @@ class PolicyCheckerTest {
     @Test
     void toml_parser_rejects_unenforced_yanked_deny() {
         assertThatThrownBy(() -> deny("""
-                group = "g"
                 name = "a"
                 version = "1"
+
+                [java]
+                group = "g"
                 jdk = { version = "25" }
-                [deny]
+                [java.deny]
                 yanked = "deny"
                 """)).isInstanceOf(JkBuildParseException.class);
     }
@@ -170,16 +178,18 @@ class PolicyCheckerTest {
     @Test
     void toml_parser_returns_permissive_when_block_absent() throws IOException {
         DenyPolicy policy = deny("""
-                group    = "g"
                 name     = "a"
                 version  = "1"
+
+                [java]
+                group    = "g"
                 jdk      = { version = "25" }
                 """);
         assertThat(policy.isEmpty()).isTrue();
     }
 
     /**
-     * The owner's {@link cc.jumpkick.config.Interpolation} whitelist now reaches {@code [deny]}.
+     * The owner's {@link cc.jumpkick.config.Interpolation} whitelist now reaches {@code [java.deny]}.
      * The private parser had no guard, so a denied-source list could be environment-dependent —
      * a policy gate that reads differently on two machines.
      */
@@ -187,7 +197,7 @@ class PolicyCheckerTest {
     void interpolation_outside_the_whitelist_is_rejected() {
         assertThatThrownBy(() -> deny("""
                 name = "a"
-                [deny.sources]
+                [java.deny.sources]
                 deny = ["${BLOCKED_HOST}"]
                 """)).isInstanceOf(JkBuildParseException.class);
     }

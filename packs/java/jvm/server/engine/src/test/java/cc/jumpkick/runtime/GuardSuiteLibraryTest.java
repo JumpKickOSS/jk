@@ -25,20 +25,23 @@ class GuardSuiteLibraryTest {
 
     private static void workspace(Path root, boolean withLibraryModule) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["app"%s]
+                members = ["app"%s]
                 """.formatted(withLibraryModule ? ", \"lib\"" : ""));
         Files.createDirectories(root.resolve("app"));
-        Files.writeString(root.resolve("app/jk.toml"), "group = \"t\"\nname = \"app\"\nversion = \"0.0.1\"\n");
+        Files.writeString(
+                root.resolve("app/jk.toml"), "name = \"app\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n");
         if (withLibraryModule) {
             Files.createDirectories(root.resolve("lib"));
             Files.writeString(
                     root.resolve("lib/jk.toml"),
-                    "group = \"cc.jumpkick\"\nname = \"jk-guards-junit\"\nversion = \"0.0.1\"\n");
+                    "name = \"jk-guards-junit\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"cc.jumpkick\"\n");
         }
     }
 

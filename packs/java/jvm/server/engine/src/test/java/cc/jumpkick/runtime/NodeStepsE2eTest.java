@@ -44,7 +44,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [[node.steps]]} on the host's own Node.js with a project that needs nothing from a
+ * {@code [[java.node.steps]]} on the host's own Node.js with a project that needs nothing from a
  * registry: a codegen step keyed on a file outside the module, a lint check in the test tier, an
  * npx binary the lockfile holds through a {@code file:} dependency, and one it does not.
  */
@@ -71,18 +71,18 @@ class NodeStepsE2eTest {
         Files.createDirectories(tmp.resolve("api"));
         Files.writeString(tmp.resolve("api/spec.json"), "{\"v\":1}");
         manifest("""
-                [[node.steps]]
+                [[java.node.steps]]
                 name    = "gen"
                 exec    = "node gen.js"
                 inputs  = ["../api/spec.json", "gen.js"]
                 outputs = ["src/gen.js"]
 
-                [[node.steps]]
+                [[java.node.steps]]
                 name = "lint"
                 run  = "lint"
                 tier = "test"
 
-                [[node.steps]]
+                [[java.node.steps]]
                 name    = "hello"
                 npx     = "hello"
                 outputs = ["hello.txt"]
@@ -281,11 +281,11 @@ class NodeStepsE2eTest {
     @Test
     void exports_name_what_the_build_writes_and_nothing_else() throws Exception {
         manifest("""
-                [node.exports]
+                [java.node.exports]
                 bundle = "dist"
                 generated = "src/gen.js"
 
-                [[node.steps]]
+                [[java.node.steps]]
                 name    = "gen"
                 exec    = "node gen.js"
                 inputs  = ["../api/spec.json", "gen.js"]
@@ -299,7 +299,7 @@ class NodeStepsE2eTest {
                 .containsEntry("generated", web.resolve("src/gen.js"));
 
         manifest("""
-                [node.exports]
+                [java.node.exports]
                 stray = "src/main.js"
                 """);
         BuildPlanResult refused = run(plan(session, false), session);
@@ -308,13 +308,13 @@ class NodeStepsE2eTest {
                         refused.errors().stream()
                                 .map(BuildPlanResult.Diagnostic::message)
                                 .toList()))
-                .contains("[node] exports.stray = \"src/main.js\" is not out/ or a step's output");
+                .contains("[java.node] exports.stray = \"src/main.js\" is not out/ or a step's output");
     }
 
     @Test
     void an_npx_of_a_package_the_lockfile_does_not_hold_is_refused() throws Exception {
         manifest("""
-                [[node.steps]]
+                [[java.node.steps]]
                 name = "fetch"
                 npx  = "not-in-the-lock --version"
                 """);
@@ -337,7 +337,8 @@ class NodeStepsE2eTest {
     private void manifest(String steps) throws IOException {
         write(
                 "jk.toml",
-                "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\n\n[node]\nversion = " + major + "\n\n" + steps);
+                "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n\n[java.node]\n" + "version = " + major
+                        + "\n\n" + steps);
     }
 
     private static Task task(BuildPlan plan, String name) {

@@ -333,7 +333,7 @@ class CredentialHelpersTest {
     @Test
     void a_command_reference_anywhere_in_a_manifest_is_a_parse_error() {
         assertThatThrownBy(() -> Interpolation.guard(Toml.parse("""
-                        [repositories.gar]
+                        [java.repositories.gar]
                         url = "https://us-maven.pkg.dev/acme/maven/"
                         token = "${cmd:gcloud auth print-access-token}"
                         """)))

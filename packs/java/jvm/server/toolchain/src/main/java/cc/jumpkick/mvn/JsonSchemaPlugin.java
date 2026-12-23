@@ -15,7 +15,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code jsonschema2pojo-maven-plugin} is the {@code [json-schema]} preset: {@code
+ * {@code jsonschema2pojo-maven-plugin} is the {@code [java.json-schema]} preset: {@code
  * <sourceDirectory>} (the plugin's default, {@code src/main/resources/schema}, when the POM leaves
  * it unset) is {@code src}, {@code <targetPackage>} is {@code package}, and the options builds set
  * are their keys, each written only where it differs from the preset's default. The plugin's

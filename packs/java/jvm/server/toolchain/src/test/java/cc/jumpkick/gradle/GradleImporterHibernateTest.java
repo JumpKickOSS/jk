@@ -8,7 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code org.hibernate.orm} plugin's enhancement block imports as {@code [hibernate] enhance =
+ * The {@code org.hibernate.orm} plugin's enhancement block imports as {@code [java.hibernate] enhance =
  * true} with the switches it changes from the plugin's defaults, in either script dialect.
  */
 class GradleImporterHibernateTest {

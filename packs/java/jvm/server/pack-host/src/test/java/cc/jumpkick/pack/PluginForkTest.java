@@ -50,14 +50,6 @@ class PluginForkTest {
     }
 
     @Test
-    void aPluginsFlatTableIsNamedAsAMembersJkTomlSpellsIt() {
-        assertThat(PluginFork.jkdTables("no main class for the Boot jar; set [application] main = \"...\""))
-                .isEqualTo("no main class for the Boot jar; set [java.application] main = \"...\"");
-        assertThat(PluginFork.jkdTables("[test.jvm] and [dependencies]"))
-                .isEqualTo("[java.test.jvm] and [dependencies]");
-    }
-
-    @Test
     void aPluginsDiagnosticKeepsItsSeverityPlaceAndRule() {
         // As jk's plugin SDK writes it (a lint finding): sev, file, line, col, key, msg.
         Map<String, Object> d = PluginFork.diagnostic(PluginReply.diagnostic(

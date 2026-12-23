@@ -118,9 +118,11 @@ class EffortWeightsTest {
     @Test
     void predict_reserves_groovy_compile_until_the_stamp_holds(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-            group = "t"
             name = "g"
             version = "0.1.0"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
             groovy = "5.0.4"
             """);
@@ -168,9 +170,11 @@ class EffortWeightsTest {
     @Test
     void resolve_deps_reserves_no_fetch_when_the_module_is_locked(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-            group = "t"
             name = "m"
             version = "0.1.0"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
             """);
         StringBuilder lock =

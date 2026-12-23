@@ -29,7 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A sibling's BOM a member's lock folds in: one the sibling names through the root's {@code
- * [workspace.dependencies]} constrains the members that depend on the sibling, as it constrains
+ * [workspace.java.dependencies]} constrains the members that depend on the sibling, as it constrains
  * the sibling.
  */
 class LockOrchestratorSiblingBomTest {
@@ -70,7 +70,7 @@ class LockOrchestratorSiblingBomTest {
     }
 
     /**
-     * lib holds a BOM it names through the root's {@code [workspace.dependencies]}; app depends on
+     * lib holds a BOM it names through the root's {@code [workspace.java.dependencies]}; app depends on
      * lib, so the BOM's version of leaf is app's too, as it is lib's.
      */
     @Test

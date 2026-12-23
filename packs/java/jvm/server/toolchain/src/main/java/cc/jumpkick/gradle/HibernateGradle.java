@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The {@code org.hibernate.orm} Gradle plugin's {@code hibernate { enhancement { ... } }} block is
- * {@code [hibernate] enhance = true}; each {@code enable*} switch it sets is its key, written only
+ * {@code [java.hibernate] enhance = true}; each {@code enable*} switch it sets is its key, written only
  * when it differs from the plugin's own default. Applied without an {@code enhancement} block the
  * plugin enhances nothing, and neither does the import.
  */

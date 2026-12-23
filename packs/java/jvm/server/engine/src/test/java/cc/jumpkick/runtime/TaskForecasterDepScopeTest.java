@@ -15,7 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Scope-aware dep dirtiness: a dirty <em>test-only</em> sibling must not force main
- * compile/package/native (jk-cli ← jk-engine via {@code [test-dependencies]}).
+ * compile/package/native (jk-cli ← jk-engine via {@code [java.test-dependencies]}).
  */
 class TaskForecasterDepScopeTest {
 
@@ -26,30 +26,36 @@ class TaskForecasterDepScopeTest {
         Files.createDirectories(eng);
         Files.createDirectories(cli);
         Files.writeString(eng.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "engine"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "cc.example"
+                version = 25
                 """);
         Files.writeString(cli.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "cli"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "cc.example"
+                version = 25
+
+                [java.dependencies]
                 core.workspace = true
 
-                [test-dependencies]
+                [java.test-dependencies]
                 engine.workspace = true
                 """);
         Path core = tmp.resolve("core");
         Files.createDirectories(core);
         Files.writeString(core.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "core"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "cc.example"
+                version = 25
                 """);
 
         JkBuild cliBuild = JkBuildParser.parse(cli.resolve("jk.toml"));
@@ -93,18 +99,22 @@ class TaskForecasterDepScopeTest {
         Files.createDirectories(lib);
         Files.createDirectories(app);
         Files.writeString(lib.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "lib"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "cc.example"
+                version = 25
                 """);
         Files.writeString(app.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "cc.example"
+                version = 25
+
+                [java.dependencies]
                 lib.workspace = true
                 """);
         JkBuild appBuild = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -125,18 +135,22 @@ class TaskForecasterDepScopeTest {
         Files.createDirectories(gen);
         Files.createDirectories(app);
         Files.writeString(gen.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "gen"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "cc.example"
+                version = 25
                 """);
         Files.writeString(app.resolve("jk.toml"), """
-                group = "cc.example"
                 name = "app"
                 version = "1.0.0"
-                java = 25
 
-                [build]
+                [java]
+                group = "cc.example"
+                version = 25
+
+                [java.build]
                 order-after = ["gen"]
                 """);
         JkBuild appBuild = JkBuildParser.parse(app.resolve("jk.toml"));

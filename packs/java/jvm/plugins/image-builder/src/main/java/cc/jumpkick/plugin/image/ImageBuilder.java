@@ -180,7 +180,7 @@ public final class ImageBuilder {
     }
 
     /**
-     * What a build produced. {@code aotNotice} is set when {@code [image] aot-cache} asked for a
+     * What a build produced. {@code aotNotice} is set when {@code [java.image] aot-cache} asked for a
      * cache the image does not carry, saying why: the user has to hear it on a passing build.
      */
     public record Result(
@@ -399,7 +399,7 @@ public final class ImageBuilder {
     /** The base image the plan builds on; the engine resolves it, so its absence is a broken spec. */
     static String baseOf(ImageConfig cfg) throws IOException {
         String base = cfg.base();
-        if (base == null || base.isBlank()) throw new IOException("[image] the spec names no base image");
+        if (base == null || base.isBlank()) throw new IOException("[java.image] the spec names no base image");
         return base;
     }
 
@@ -418,7 +418,7 @@ public final class ImageBuilder {
     }
 
     /**
-     * Build the image. An {@code [image] aot-cache} the platform rules out ({@link
+     * Build the image. An {@code [java.image] aot-cache} the platform rules out ({@link
      * AotCacheTrainer#platformCheck}) is not trained: the image ships without one, and says so,
      * rather than with a cache its JVM would refuse at every start.
      */
@@ -499,7 +499,7 @@ public final class ImageBuilder {
         if (aotCache) {
             String blocked = AotCacheTrainer.unsupportedReason(plan);
             if (blocked != null) {
-                throw new IOException("[image] aot-cache: " + blocked);
+                throw new IOException("[java.image] aot-cache: " + blocked);
             }
             aot = AotCacheTrainer.train(
                     plan, check, dirOf(plan.mainJar()), cacheRoot, auth, msg -> System.err.println("jk: " + msg));
@@ -566,7 +566,7 @@ public final class ImageBuilder {
     }
 
     /**
-     * The JVM flags {@code [image] env JAVA_OPTS} carries, split on whitespace. They lead the
+     * The JVM flags {@code [java.image] env JAVA_OPTS} carries, split on whitespace. They lead the
      * entrypoint and every AOT training run alike: a cache is only valid for the collector and
      * heap shape it was trained with, so the two must never differ.
      */

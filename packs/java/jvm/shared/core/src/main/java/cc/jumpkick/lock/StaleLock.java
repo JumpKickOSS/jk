@@ -33,7 +33,7 @@ public final class StaleLock {
         if (!stale.equals(STALE)) {
             return stale + ", and updating it failed: " + why
                     + "\nThe build stops rather than run on bytes no install here holds: run jk install in that"
-                    + " project on this machine, or add a repository that serves it to [repositories]";
+                    + " project on this machine, or add a repository that serves it to [java.repositories]";
         }
         return stale + ", and updating it failed: " + why
                 + "\nThe build stops rather than run on pins jk.toml no longer names: run jk lock once it can"

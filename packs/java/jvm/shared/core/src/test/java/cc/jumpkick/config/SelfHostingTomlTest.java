@@ -128,7 +128,7 @@ class SelfHostingTomlTest {
 
     /** The manifest of {@code member}, the root's for "". */
     private static JkBuild manifest(String member) throws IOException {
-        return ManifestTranslation.parse(Files.readString(file(member)));
+        return JkBuildParser.parse(file(member));
     }
 
     private static Path file(String member) {

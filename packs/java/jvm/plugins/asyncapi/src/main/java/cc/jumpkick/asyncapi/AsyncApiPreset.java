@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The AsyncAPI preset's code layer: {@code [asyncapi]} becomes one {@link GeneratorEntry}, {@link
+ * The AsyncAPI preset's code layer: {@code [java.asyncapi]} becomes one {@link GeneratorEntry}, {@link
  * AsyncApiMain} over jsonschema2pojo's closure and the module's AsyncAPI documents, into the
  * generate stage, contributed as sources, run by the generator plugin's step. With {@code avro},
  * {@link AvroMain} rides on the classpath beside the Avro compiler for the Avro payloads.

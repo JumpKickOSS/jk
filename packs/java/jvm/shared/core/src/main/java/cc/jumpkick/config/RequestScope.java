@@ -2,7 +2,6 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.host.KeyedLocks;
-import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
@@ -89,30 +88,7 @@ public final class RequestScope {
     public static RequestScope current() {
         IoLedger ledger = ambientLedger();
         if (ledger == null) return UNSCOPED;
-        RequestScope scope = SCOPES.computeIfAbsent(ledger, l -> new RequestScope());
-        Map<Path, String> overlay = ManifestOverlay.bound();
-        return overlay == null ? scope : scope.underOverlay(overlay);
-    }
-
-    /**
-     * Most overlays one request keeps a scope for; past that they are dropped and start again. jkd's
-     * pack host binds one overlay for the whole of each request.
-     */
-    private static final int MAX_OVERLAYS = 4;
-
-    /** This request's scopes under each overlay it read through, by the overlay's texts. */
-    private final Map<Map<Path, String>, RequestScope> overlays = new ConcurrentHashMap<>();
-
-    /**
-     * This request's scope while {@code overlay} is bound: what is derived under an overlay is
-     * remembered for this request under an equal overlay only, so nothing read through it outlives
-     * the request or reaches a read from disk, and nothing from disk leaks in.
-     */
-    private RequestScope underOverlay(Map<Path, String> overlay) {
-        RequestScope known = overlays.get(overlay);
-        if (known != null) return known;
-        if (overlays.size() >= MAX_OVERLAYS) overlays.clear();
-        return overlays.computeIfAbsent(overlay, o -> new RequestScope());
+        return SCOPES.computeIfAbsent(ledger, l -> new RequestScope());
     }
 
     /** False for the scope of a caller with no request, which remembers nothing and computes every ask. */

@@ -56,7 +56,7 @@ class MicronautAotInputsTest {
 
     /**
      * The auto-gate at {@code MicronautPlugin.build}: with no {@code aot} key, a declared
-     * {@code [native]} turns AOT on by itself (mirroring spring-boot). Every other fixture in this
+     * {@code [java.native]} turns AOT on by itself (mirroring spring-boot). Every other fixture in this
      * file forces {@code aot = true}, so this is the only case where {@code nativeDeclared}
      * actually decides.
      */
@@ -66,7 +66,7 @@ class MicronautAotInputsTest {
         assertThat(aotTaskLine(dir, null, false, null)).isEmpty();
     }
 
-    /** An explicit {@code aot = false} outranks {@code [native]}: the key always wins. */
+    /** An explicit {@code aot = false} outranks {@code [java.native]}: the key always wins. */
     @Test
     void an_explicit_false_suppresses_aot_even_for_a_native_build(@TempDir Path dir) throws Exception {
         assertThat(aotTaskLine(dir, false, true, null)).isEmpty();

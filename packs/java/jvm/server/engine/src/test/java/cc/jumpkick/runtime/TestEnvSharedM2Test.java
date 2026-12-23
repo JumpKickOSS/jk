@@ -35,11 +35,13 @@ class TestEnvSharedM2Test {
         String list = Arrays.stream(members).map(m -> '"' + m + '"').collect(Collectors.joining(", "));
         manifest(tmp, """
                 name = "ws"
-                group = "ex"
                 version = "1.0"
 
+                [java]
+                group = "ex"
+
                 [workspace]
-                modules = [%s]
+                members = [%s]
                 """.formatted(list));
         return tmp;
     }
@@ -48,8 +50,10 @@ class TestEnvSharedM2Test {
         Path dir = root.resolve(rel);
         manifest(dir, """
                 name = "%s"
-                group = "ex"
                 version = "1.0"
+
+                [java]
+                group = "ex"
                 """.formatted(rel.replace('/', '-')));
         return dir;
     }

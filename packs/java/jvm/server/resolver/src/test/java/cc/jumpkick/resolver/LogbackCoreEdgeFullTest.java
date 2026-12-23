@@ -23,27 +23,29 @@ class LogbackCoreEdgeFullTest {
     @Test
     void micronaut_hello_shape_keeps_logback_core_edge() throws Exception {
         String toml = """
-                group = "com.example"
                 name = "hello-http"
                 version = "0.1.0"
-                java = 25
 
-                [application]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.application]
                 main = "com.example.hello.Application"
                 assembly = true
 
-                [micronaut]
+                [java.micronaut]
                 version = "5.2.2"
 
-                [dependencies]
+                [java.dependencies]
                 micronaut-http-server-netty = { group = "io.micronaut", name = "micronaut-http-server-netty" }
                 micronaut-jackson-databind  = { group = "io.micronaut", name = "micronaut-jackson-databind" }
                 logback                     = { group = "ch.qos.logback", name = "logback-classic" }
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 micronaut-inject-java = { group = "io.micronaut", name = "micronaut-inject-java" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 micronaut-test-junit5 = { group = "io.micronaut.test", name = "micronaut-test-junit5" }
                 micronaut-http-client = { group = "io.micronaut", name = "micronaut-http-client" }
                 junit-jupiter         = { group = "org.junit.jupiter", name = "junit-jupiter" }

@@ -18,7 +18,7 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * The {@code [image]} table → {@link ImageTable}. A table parser, not a reader: the project
+ * The {@code [java.image]} table → {@link ImageTable}. A table parser, not a reader: the project
  * document comes from {@link JkBuildParser}, which carries the result as {@link JkBuild#image()},
  * and the user-global one from {@link GlobalConfig#image()}; each owns its file's read and error
  * policy.
@@ -131,11 +131,11 @@ public final class ManifestImage {
             "referrers",
             "sigstore");
 
-    /** {@link ImageTable#EMPTY} when the document has no {@code [image]} table. */
-    static ImageTable parse(TomlTable root) {
-        TomlTable image = optionalTable(root, "image", "`image`");
+    /** {@link ImageTable#EMPTY} when the document has no {@code [java.image]} table. */
+    static ImageTable parse(TomlTable java) {
+        TomlTable image = optionalTable(java, "image", "`java.image`");
         if (image == null) return ImageTable.EMPTY;
-        rejectUnknownKeys(image, KEYS, "[image]");
+        rejectUnknownKeys(image, KEYS, "[java.image]");
         return new ImageTable(
                 string(image, "base"),
                 string(image, "name"),
@@ -150,14 +150,14 @@ public final class ManifestImage {
                 string(image, "main"),
                 string(image, "docker-executable"),
                 string(image, "docker-file"),
-                optionalBool(image, "aot-cache", "image.aot-cache"),
+                optionalBool(image, "aot-cache", "java.image.aot-cache"),
                 kind(image),
-                optionalBool(image, "referrers", "image.referrers"),
-                optionalBool(image, "sigstore", "image.sigstore"));
+                optionalBool(image, "referrers", "java.image.referrers"),
+                optionalBool(image, "sigstore", "java.image.sigstore"));
     }
 
     private static @Nullable String string(TomlTable image, String key) {
-        return optionalString(image, key, "image." + key);
+        return optionalString(image, key, "java.image." + key);
     }
 
     /** {@code image.kind}: unset for the module's own image, {@code "static"} for an nginx image of a node build. */
@@ -165,13 +165,13 @@ public final class ManifestImage {
         String kind = string(image, "kind");
         if (kind != null && !kind.equals(ImageTable.KIND_STATIC)) {
             throw new JkBuildParseException(
-                    "[image] kind must be \"" + ImageTable.KIND_STATIC + "\" or unset, got `" + kind + "`");
+                    "[java.image] kind must be \"" + ImageTable.KIND_STATIC + "\" or unset, got `" + kind + "`");
         }
         return kind;
     }
 
     private static List<String> optionalStringList(TomlTable table, String key) {
-        TomlArray arr = optionalArray(table, key, "image." + key);
+        TomlArray arr = optionalArray(table, key, "java.image." + key);
         if (arr == null) return List.of();
         List<String> result = new ArrayList<>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
@@ -185,7 +185,7 @@ public final class ManifestImage {
     }
 
     private static List<Integer> optionalIntList(TomlTable table, String key) {
-        TomlArray arr = optionalArray(table, key, "image." + key);
+        TomlArray arr = optionalArray(table, key, "java.image." + key);
         if (arr == null) return List.of();
         List<Integer> result = new ArrayList<>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
@@ -199,7 +199,7 @@ public final class ManifestImage {
     }
 
     private static Map<String, String> optionalStringMap(TomlTable parent, String key) {
-        TomlTable t = optionalTable(parent, key, "image." + key);
+        TomlTable t = optionalTable(parent, key, "java.image." + key);
         if (t == null) return Map.of();
         Map<String, String> out = new LinkedHashMap<>();
         for (String k : t.keySet()) {

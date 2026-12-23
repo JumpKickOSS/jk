@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
@@ -115,7 +115,7 @@ class PomProfileImportTest {
                 .map(ImportReport.Issue::message)
                 .toList();
 
-        // docker: dependencies → [features.docker], optional deps in their scopes, not in default.
+        // docker: dependencies → [java.features.docker], optional deps in their scopes, not in default.
         assertThat(build.features().byName()).containsOnlyKeys("docker");
         assertThat(requireNonNull(build.features().byName().get("docker")).deps())
                 .containsExactly("docker-java", "testcontainers");
@@ -162,7 +162,7 @@ class PomProfileImportTest {
                 .contains(
                         "[profiles.jdk21-preview.java]\njavac = [\"--release\", \"21\", \"--enable-preview\"]\njvm-args = [\"--enable-preview\"]")
                 .contains("optional = true");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(requireNonNull(reparsed.features().byName().get("docker")).deps())
                 .containsExactly("docker-java", "testcontainers");
         assertThat(requireNonNull(reparsed.profiles().byName().get("jdk21-preview"))
@@ -177,7 +177,7 @@ class PomProfileImportTest {
     /**
      * A profile's dependencies go through the same mapping as the POM's own: exclusions are kept,
      * {@code system} scope and a type jk cannot spell are refused with their rows, and a {@code
-     * pom} type is an optional {@code [platform-dependencies]} entry.
+     * pom} type is an optional {@code [java.platform-dependencies]} entry.
      */
     @Test
     void a_profiles_dependencies_are_mapped_like_the_poms_own(@TempDir Path tempDir) throws Exception {
@@ -229,7 +229,7 @@ class PomProfileImportTest {
         assertThat(messages).anyMatch(m -> m.startsWith("com.acme:bundle: <type>zip</type> not supported"));
         assertThat(messages).anyMatch(m -> m.startsWith("profile extra: 2 dependencies → [java.features.extra]"));
         String rendered = JkBuildRenderer.render(build);
-        assertThat(ManifestTranslation.parse(rendered).dependencies().of(Scope.MAIN))
+        assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MAIN))
                 .singleElement()
                 .extracting(Dependency::exclusions)
                 .isEqualTo(List.of("commons-logging:commons-logging"));

@@ -29,25 +29,31 @@ class ProjectModelJsonTest {
         Files.createDirectories(ws.resolve("app/src/main/java"));
         Files.createDirectories(ws.resolve("app/src/test/java"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         Files.writeString(ws.resolve("lib/jk.toml"), """
-                group = "com.example"
                 name = "lib"
                 version = "1.0.0"
-                java = 21
+
+                [java]
+                group = "com.example"
+                version = 21
                 """);
         Files.writeString(ws.resolve("app/jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 lib = { workspace = true }
                 """);
 

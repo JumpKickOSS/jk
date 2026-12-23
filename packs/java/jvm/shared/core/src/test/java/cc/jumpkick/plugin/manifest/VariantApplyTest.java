@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Core {@code [variants]} resolution: dimension selection, overlay precedence, extra-src /
+ * Core {@code [java.variants]} resolution: dimension selection, overlay precedence, extra-src /
  * dependency folds, union lock deps, signing flatten + the secrets side channel.
  */
 class VariantApplyTest {
@@ -27,11 +27,13 @@ class VariantApplyTest {
     private static JkBuild parse(Path dir, String tail) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [android]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.android]
                 namespace   = "com.example.app"
                 compile-sdk = 28
                 min-sdk     = 24
@@ -50,11 +52,11 @@ class VariantApplyTest {
     @Test
     void release_overlay_wins_and_flattens_signing_with_secrets(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                [variants.build-type.release.android]
+                [java.variants.build-type.release.android]
                 application-id-suffix = ".rel"
                 signing               = "release"
 
-                [android.signing.release]
+                [java.android.signing.release]
                 store-file     = "/tmp/ks.jks"
                 store-password = "env:TEST_STORE_PASSWORD"
                 key-alias      = "upload"
@@ -81,16 +83,18 @@ class VariantApplyTest {
     void a_top_level_secret_leaves_the_values_for_the_plugins_secrets(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [jooq]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.jooq]
                 jdbc-url      = "jdbc:postgresql://localhost:5432/app"
                 jdbc-user     = "app"
                 jdbc-password = "env:TEST_DB_PASSWORD"
 
-                [variants.build-type.release.jooq]
+                [java.variants.build-type.release.jooq]
                 jdbc-password = "written-out"
                 """);
         JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
@@ -119,11 +123,13 @@ class VariantApplyTest {
     void an_entrys_secret_map_leaves_its_values_for_the_plugins_secrets(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name    = "app"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [generate.api]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.generate.api]
                 tool       = "org.acme:gen:1.0"
                 inputs     = ["api/openapi.yaml"]
                 env        = { PROFILE = "ci" }
@@ -156,12 +162,12 @@ class VariantApplyTest {
     @Test
     void custom_dimension_requires_a_selection_and_build_type_overlays_last(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                [variants.build-type.release.android]
+                [java.variants.build-type.release.android]
                 application-id-suffix = ".fromtype"
 
-                [variants.tier.free.android]
+                [java.variants.tier.free.android]
                 application-id-suffix = ".free"
-                [variants.tier.paid.android]
+                [java.variants.tier.paid.android]
                 application-id-suffix = ".paid"
                 """);
         assertThatThrownBy(() -> VariantApply.apply(build, dir, Variants.Selection.parse("release"), Map.of()))
@@ -182,9 +188,9 @@ class VariantApplyTest {
     @Test
     void a_guard_run_takes_the_first_value_of_an_unselected_dimension(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                [variants.tier.paid.android]
+                [java.variants.tier.paid.android]
                 application-id-suffix = ".paid"
-                [variants.tier.free.android]
+                [java.variants.tier.free.android]
                 application-id-suffix = ".free"
                 """);
         Variants.Selection none = Variants.Selection.parse("");
@@ -211,11 +217,11 @@ class VariantApplyTest {
     @Test
     void dimension_default_makes_selection_optional(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                [variants.tier]
+                [java.variants.tier]
                 default = "free"
-                [variants.tier.free.android]
+                [java.variants.tier.free.android]
                 application-id-suffix = ".free"
-                [variants.tier.paid.android]
+                [java.variants.tier.paid.android]
                 application-id-suffix = ".paid"
                 """);
         JkBuild effective = VariantApply.applyDefaults(build, dir);
@@ -227,16 +233,16 @@ class VariantApplyTest {
     @Test
     void extra_src_and_dependency_overlays_fold_for_the_selected_value_only(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                [dependencies]
+                [java.dependencies]
                 shared = { group = "com.acme", name = "shared", version = "1.0.0" }
 
-                [variants.tier.free]
+                [java.variants.tier.free]
                 extra-src = ["src/free/java"]
-                [variants.tier.free.dependencies]
+                [java.variants.tier.free.dependencies]
                 ads = { group = "com.acme", name = "ads", version = "2.0.0" }
-                [variants.tier.paid]
+                [java.variants.tier.paid]
                 extra-src = ["src/paid/java"]
-                [variants.tier.paid.dependencies]
+                [java.variants.tier.paid.dependencies]
                 billing = { group = "com.acme", name = "billing", version = "3.0.0" }
                 """);
         JkBuild free = VariantApply.apply(build, dir, Variants.Selection.parse("tier=free"), Map.of());
@@ -258,15 +264,15 @@ class VariantApplyTest {
         // The resolver settles duplicate roots to the higher version, so a silent union would build
         // the "losing" value against the other value's version — fail at lock time instead.
         JkBuild build = parse(dir, """
-                [variants.tier.free.dependencies]
+                [java.variants.tier.free.dependencies]
                 commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version = "=3.12.0" }
-                [variants.tier.paid.dependencies]
+                [java.variants.tier.paid.dependencies]
                 commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version = "=3.18.0" }
                 """);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> Variants.unionDependencies(build))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("[variants.tier.free]")
-                .hasMessageContaining("[variants.tier.paid]")
+                .hasMessageContaining("[java.variants.tier.free]")
+                .hasMessageContaining("[java.variants.tier.paid]")
                 .hasMessageContaining("=3.12.0")
                 .hasMessageContaining("=3.18.0");
     }
@@ -284,13 +290,13 @@ class VariantApplyTest {
     @Test
     void unknown_build_type_unknown_value_and_unset_env_fail_loudly(@TempDir Path dir) throws Exception {
         JkBuild build = parse(dir, """
-                [variants.build-type.release.android]
+                [java.variants.build-type.release.android]
                 signing = "release"
 
-                [variants.tier.free.android]
+                [java.variants.tier.free.android]
                 application-id-suffix = ".free"
 
-                [android.signing.release]
+                [java.android.signing.release]
                 store-file = "env:DEFINITELY_NOT_SET_ANYWHERE"
                 key-alias  = "upload"
                 """);
@@ -311,9 +317,11 @@ class VariantApplyTest {
     @Test
     void env_refs_name_what_env_declares_and_an_inheriting_module_asks_for_the_whole_shell() {
         JkBuild declares = JkBuildParser.parse("""
-                group = "ex"
                 name = "a"
                 version = "1.0.0"
+
+                [java]
+                group = "ex"
 
                 [env]
                 require = ["MY_TOKEN_VALUE"]
@@ -321,9 +329,11 @@ class VariantApplyTest {
                 vars = [{ URL = "https://api.example/v1" }]
                 """);
         JkBuild inherits = JkBuildParser.parse("""
-                group = "ex"
                 name = "b"
                 version = "1.0.0"
+
+                [java]
+                group = "ex"
 
                 [env]
                 inherit = true
@@ -339,7 +349,7 @@ class VariantApplyTest {
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("debuggable");
         assertThatThrownBy(() -> parse(dir, """
-                [variants.build-type.release.android]
+                [java.variants.build-type.release.android]
                 debuggable = true
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -349,13 +359,13 @@ class VariantApplyTest {
     @Test
     void overlay_keys_validate_against_the_plugin_schema(@TempDir Path dir) {
         assertThatThrownBy(() -> parse(dir, """
-                [variants.build-type.release.android]
+                [java.variants.build-type.release.android]
                 not-a-real-key = true
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("not-a-real-key");
         assertThatThrownBy(() -> parse(dir, """
-                [variants.tier.free]
+                [java.variants.tier.free]
                 mystery-section = { a = 1 }
                 """))
                 .isInstanceOf(JkBuildParseException.class)

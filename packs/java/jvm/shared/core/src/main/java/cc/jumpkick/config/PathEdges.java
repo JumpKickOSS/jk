@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.tomlj.TomlParseResult;
 import org.tomlj.TomlTable;
 
 /**
@@ -63,15 +62,15 @@ final class PathEdges {
 
     /** The {@code path} of every dependency entry in {@code manifest}'s dependency tables. */
     private static List<String> pathDependencies(Path manifest) {
-        TomlParseResult doc;
+        TomlTable java;
         try {
-            doc = JkBuildParser.document(manifest);
+            java = JavaTable.of(JkBuildParser.document(manifest));
         } catch (IOException | RuntimeException unreadable) {
             return List.of(); // the member's own build reports it
         }
         List<String> out = new ArrayList<>();
-        for (String key : doc.keySet()) {
-            if (key.endsWith("dependencies") && doc.get(List.of(key)) instanceof TomlTable scope) collect(scope, out);
+        for (String key : java.keySet()) {
+            if (key.endsWith("dependencies") && java.get(List.of(key)) instanceof TomlTable scope) collect(scope, out);
         }
         return out;
     }

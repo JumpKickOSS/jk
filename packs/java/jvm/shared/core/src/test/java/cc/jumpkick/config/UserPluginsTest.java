@@ -98,9 +98,11 @@ class UserPluginsTest {
             Files.writeString(config, "[plugins\n");
             Path project = Files.createDirectories(dir.resolve("project"));
             Path toml = Files.writeString(project.resolve("jk.toml"), """
-                    group = "com.example"
                     name = "widget"
                     version = "1.0.0"
+
+                    [java]
+                    group = "com.example"
                     """);
             GlobalConfig.clearCache();
             JkBuildParser.dropMemos();

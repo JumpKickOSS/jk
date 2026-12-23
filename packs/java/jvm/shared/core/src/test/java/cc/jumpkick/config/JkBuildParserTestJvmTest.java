@@ -10,13 +10,13 @@ import cc.jumpkick.model.TestJvm;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** {@code [test] jvm-args} and {@code [test] system-properties}: what the forked test JVM gets. */
+/** {@code [java.test] jvm-args} and {@code [java.test] system-properties}: what the forked test JVM gets. */
 class JkBuildParserTestJvmTest {
 
     @Test
     void jvm_args_and_system_properties_parse_in_manifest_order() {
         JkBuild build = JkBuildParser.parse(PROJECT + """
-                [test]
+                [java.test]
                 jvm-args = ["-Dprobe=1", "--add-opens", "java.base/java.lang=ALL-UNNAMED"]
                 system-properties = { "spring.profiles.active" = "test", answer = 42, headless = true }
                 """);
@@ -53,28 +53,28 @@ class JkBuildParserTestJvmTest {
 
     @Test
     void a_non_string_flag_and_a_nested_property_are_refused() {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[test]\njvm-args = [1]\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[java.test]\njvm-args = [1]\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].jvm-args must be an array of JVM flags");
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[test]\nsystem-properties = \"-Dk=v\"\n"))
+                .hasMessageContaining("[java.test].jvm-args must be an array of JVM flags");
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[java.test]\nsystem-properties = \"-Dk=v\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].system-properties must be a table");
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[test]\nsystem-properties = { k = [1] }\n"))
+                .hasMessageContaining("[java.test].system-properties must be a table");
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[java.test]\nsystem-properties = { k = [1] }\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].system-properties.k must be a string, number or boolean");
+                .hasMessageContaining("[java.test].system-properties.k must be a string, number or boolean");
     }
 
     @Test
     void rerun_apart_is_on_unless_the_module_turns_it_off() {
         assertThat(JkBuildParser.parse(PROJECT).build().testJvm().rerunApart()).isTrue();
-        TestJvm off = JkBuildParser.parse(PROJECT + "[test]\nrerun-apart = false\n")
+        TestJvm off = JkBuildParser.parse(PROJECT + "[java.test]\nrerun-apart = false\n")
                 .build()
                 .testJvm();
         assertThat(off.rerunApart()).isFalse();
         assertThat(off.isEmpty()).isFalse();
         assertThat(off.withClassesPerJvm(1).rerunApart()).isFalse();
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[test]\nrerun-apart = \"no\"\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "[java.test]\nrerun-apart = \"no\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].rerun-apart must be true or false");
+                .hasMessageContaining("[java.test].rerun-apart must be true or false");
     }
 }

@@ -158,7 +158,7 @@ public final class LibraryCatalog {
 
     /**
      * Catalog root for {@code dir}: nearest ancestor workspace root (has {@code jk.toml} with
-     * {@code [workspace] modules}) when {@code dir} <em>is</em> that root or a declared module;
+     * {@code [workspace] members}) when {@code dir} <em>is</em> that root or a declared module;
      * else the nearest ancestor that has {@code jk.toml} (standalone), else {@code dir} itself.
      *
      * <p>A nested {@code jk.toml} that is not a declared workspace module is its own catalog root
@@ -185,7 +185,7 @@ public final class LibraryCatalog {
     }
 
     /**
-     * True when {@code projectDir} is the workspace root or a module its {@code [workspace] modules}
+     * True when {@code projectDir} is the workspace root or a module its {@code [workspace] members}
      * lists — literally or through a glob entry such as {@code libs/*}. Membership is {@link
      * WorkspaceModules#lists(Path, List, String)} so a glob-selected member sees the same catalog root
      * as a literal one, and a directory the glob matches but the build never loads does not.
@@ -199,18 +199,18 @@ public final class LibraryCatalog {
     }
 
     /**
-     * Does {@code jkToml} declare a non-empty {@code [workspace] modules} array? Scanned rather
+     * Does {@code jkToml} declare a non-empty {@code [workspace] members} array? Scanned rather
      * than parsed, because catalog loading runs <em>inside</em> a full parse and re-entering it
      * would recurse. {@link cc.jumpkick.config.WorkspaceScan} owns that scan and covers both the
-     * table form and the dotted {@code workspace.modules = [...]} form.
+     * table form and the dotted {@code workspace.members = [...]} form.
      */
     static boolean declaresWorkspaceModules(Path jkToml) {
         return !workspaceModulePaths(jkToml).isEmpty();
     }
 
-    /** Entries of {@code [workspace] modules} in {@code jkToml}, as written. Empty on unreadable. */
+    /** Entries of {@code [workspace] members} in {@code jkToml}, as written. Empty on unreadable. */
     static List<String> workspaceModulePaths(Path jkToml) {
-        return WorkspaceScan.modulesListed(jkToml);
+        return WorkspaceScan.membersListed(jkToml);
     }
 
     /** Test seam: build a catalog from a single in-memory map. */

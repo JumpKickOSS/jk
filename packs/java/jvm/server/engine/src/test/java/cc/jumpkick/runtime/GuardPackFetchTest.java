@@ -96,7 +96,8 @@ class GuardPackFetchTest {
 
     private static Path project(Path tmp, boolean pinned) throws IOException {
         Path root = Files.createDirectories(tmp.resolve("proj"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"com.example\"\nname  = \"demo\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name  = \"demo\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "[guards]\nextends = [\"" + PACK.gav() + "\"]\n");
         String lock = "version = 1\ngenerated-by = \"jk test\"\nresolution-algorithm = \"pubgrub-v1\"\n";
         if (pinned) {

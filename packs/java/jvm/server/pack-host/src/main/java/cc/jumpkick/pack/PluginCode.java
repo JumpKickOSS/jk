@@ -78,7 +78,7 @@ record PluginCode(
             return new Described(code, decls);
         } catch (IOException e) {
             if (!ThirdPartyPlugins.declared(a)) throw e;
-            errors.add("[" + a.manifest().table() + "] " + e.getMessage());
+            errors.add("[" + a.manifest().path() + "] " + e.getMessage());
             return null;
         }
     }

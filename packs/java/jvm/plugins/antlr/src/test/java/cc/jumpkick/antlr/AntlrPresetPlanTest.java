@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [antlr]} table as the generator entry it expands to. */
+/** The {@code [java.antlr]} table as the generator entry it expands to. */
 class AntlrPresetPlanTest {
 
     private static final Path SHIM = Path.of("/shelf/jk-antlr.jar");

@@ -22,7 +22,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code kafka-schema-registry-maven-plugin}'s {@code download} goal is {@code [schema-registry]}:
+ * {@code kafka-schema-registry-maven-plugin}'s {@code download} goal is {@code [java.schema-registry]}:
  * the first of {@code <schemaRegistryUrls>} is {@code url}, each of {@code <subjectPatterns>} that
  * names one subject is a subject at the matching entry of {@code <versions>} ({@code latest} past
  * its end), and a {@code <userInfoConfig>} the build reads from the environment becomes a

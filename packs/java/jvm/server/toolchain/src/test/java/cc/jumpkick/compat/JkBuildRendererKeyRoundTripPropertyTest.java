@@ -5,7 +5,6 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Feature;
@@ -30,7 +29,7 @@ import net.jqwik.api.Provide;
 
 /**
  * Every name the renderer writes as a TOML key — a dependency handle, a feature, a profile, a
- * repository, a manifest attribute, a {@code [jlink.training-env]} variable — reads back through
+ * repository, a manifest attribute, a {@code [java.jlink.training-env]} variable — reads back through
  * {@link JkBuildParser} as the same string, for every character a Maven artifactId or profile id
  * can carry: letters and digits, {@code _}, {@code -}, {@code .}, {@code +}, a space, and a letter
  * outside ASCII.
@@ -45,7 +44,7 @@ class JkBuildRendererKeyRoundTripPropertyTest {
                 .withChars(MAVEN_ID_CHARS.toCharArray())
                 .ofMinLength(1)
                 .ofMaxLength(24)
-                // A Maven id has a non-blank character; `default` is the [features] list of
+                // A Maven id has a non-blank character; `default` is the [java.features] list of
                 // defaults and `jk-local` the reserved store.
                 .filter(s -> !s.isBlank() && !s.equals("default") && !s.equals("jk-local"));
     }
@@ -81,7 +80,7 @@ class JkBuildRendererKeyRoundTripPropertyTest {
                         Map.of(variable, "value"))))
                 .build();
 
-        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(model));
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(model));
 
         assertThat(reparsed.dependencies().of(Scope.MAIN)).singleElement().satisfies(d -> {
             assertThat(d.library()).isEqualTo(handle);

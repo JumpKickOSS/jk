@@ -14,14 +14,14 @@ protocol-prefix = "##JKMN:"
 
 [schema]
 version     = { type = "string", required = true, example = "5.1.0", hint = "micronaut-platform version — a release such as 5.1.0 (exact), ^5 for the newest 5.x, or latest" }
-aot         = { type = "bool" }  # tri-state: absent = auto (on when [native] is declared)
-aot-runtime = { type = "string", example = "native", hint = "jit or native; unset follows the project — native when [native] is declared, else jit" }
+aot         = { type = "bool" }  # tri-state: absent = auto (on when [java.native] is declared)
+aot-runtime = { type = "string", example = "native", hint = "jit or native; unset follows the project — native when [java.native] is declared, else jit" }
 aot-package = { type = "string", example = "com.example.aot.generated", hint = "Java package for AOT-generated classes; default is project.group + .aot.generated" }
 aot-config  = { type = "string", example = "aot.properties", hint = "module-relative path to an aot.properties. Leave the key out to use ./aot.properties if present, else jk's defaults; setting it to a path that does not exist is an error" }
 # Tooling line for micronaut-aot-{api,cli,std-optimizers}. Tracked separately from the platform BOM.
 aot-version = { type = "string", default = "3.1.0", example = "3.1.0", hint = "Micronaut AOT tooling version (cli/api/std-optimizers)" }
 
-# Platform BOM so micronaut-* deps are versionless under [dependencies].
+# Platform BOM so micronaut-* deps are versionless under [java.dependencies].
 [[contribute.platform-dependency]]
 coordinate = "io.micronaut.platform:micronaut-platform:${config.version}"
 
@@ -47,7 +47,7 @@ transitive = true
 # replace what Netty's jars carry. The long --initialize-at-run-time=io.netty list of
 # micronaut-graalvm-plugin is for its layered images only. Logback initializes at run time: put in
 # the image heap it drags the parsed logback.xml with it, which native-image refuses.
-# `[native] args` still overrides any of it.
+# `[java.native] args` still overrides any of it.
 [[contribute.native-args]]
 when = { native-declared = true }
 # Micronaut reads application.yml, logback.xml and views by name; its build plugins embed them all.

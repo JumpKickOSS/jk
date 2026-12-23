@@ -34,71 +34,80 @@ public final class ManifestDeps {
 
     private ManifestDeps() {}
 
+    /** The tables of a workspace root every member's graph is solved under: its BOMs and its managed pins. */
+    static JkBuild.Dependencies parseShared(TomlTable java, @Nullable Workspace workspace, LibraryCatalog catalog) {
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        addScopeDeps(byScope, java, Scope.PLATFORM, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.MANAGED, workspace, catalog);
+        requireManagedVersions(byScope.get(Scope.MANAGED));
+        return new JkBuild.Dependencies(byScope);
+    }
+
     /**
-     * The one refusal a scope table carries: {@code [plugin-dependencies]} is written by
+     * The one refusal a scope table carries: {@code [java.plugin-dependencies]} is written by
      * {@code jk lock} into the lockfile, never by hand into the manifest.
      */
-    static final String PLUGIN_TABLE_REFUSED = "[" + Scope.PLUGIN.tomlSection()
-            + "] is written by jk lock, not by hand; declare the plugin under [plugins]";
+    static final String PLUGIN_TABLE_REFUSED = "[" + Scope.PLUGIN.tomlTable()
+            + "] is written by jk lock, not by hand; declare the plugin under [java.plugins]";
 
     static JkBuild.Dependencies parseDependencies(
-            TomlTable root, @Nullable Workspace workspace, LibraryCatalog catalog) {
-        if (root.contains(Scope.PLUGIN.tomlSection())) {
+            TomlTable java, @Nullable Workspace workspace, LibraryCatalog catalog) {
+        if (java.contains(Scope.PLUGIN.tomlSection())) {
             throw new JkBuildParseException(PLUGIN_TABLE_REFUSED);
         }
         EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
 
-        // [dependencies] → MAIN scope (all entries are flat deps, no sub-tables)
-        TomlTable mainDeps = scopeTable(root, Scope.MAIN);
+        // [java.dependencies] → MAIN scope (all entries are flat deps, no sub-tables)
+        TomlTable mainDeps = scopeTable(java, Scope.MAIN);
         if (mainDeps != null) {
             List<Dependency> parsed =
                     parseScopeTable(mainDeps, new ArrayList<>(mainDeps.keySet()), Scope.MAIN, workspace, catalog);
             if (!parsed.isEmpty()) byScope.put(Scope.MAIN, parsed);
         }
 
-        // Top-level scope tables: [test-dependencies], [provided-dependencies], etc.
-        addScopeDeps(byScope, root, Scope.TEST, workspace, catalog);
-        addScopeDeps(byScope, root, Scope.PROVIDED, workspace, catalog);
-        addScopeDeps(byScope, root, Scope.PROCESSOR, workspace, catalog);
-        boolean testProcessorsInherit = addTestProcessorDeps(byScope, root, workspace, catalog);
-        addScopeDeps(byScope, root, Scope.EXPORT, workspace, catalog);
-        addScopeDeps(byScope, root, Scope.RUNTIME, workspace, catalog);
-        // [platform-dependencies] — BOM imports (version constraints, not classpath entries).
-        addScopeDeps(byScope, root, Scope.PLATFORM, workspace, catalog);
-        // [managed-dependencies] — one-module version constraints, never classpath entries.
-        addScopeDeps(byScope, root, Scope.MANAGED, workspace, catalog);
+        // Top-level scope tables: [java.test-dependencies], [java.provided-dependencies], etc.
+        addScopeDeps(byScope, java, Scope.TEST, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.PROVIDED, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.PROCESSOR, workspace, catalog);
+        boolean testProcessorsInherit = addTestProcessorDeps(byScope, java, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.EXPORT, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.RUNTIME, workspace, catalog);
+        // [java.platform-dependencies] — BOM imports (version constraints, not classpath entries).
+        addScopeDeps(byScope, java, Scope.PLATFORM, workspace, catalog);
+        // [java.managed-dependencies] — one-module version constraints, never classpath entries.
+        addScopeDeps(byScope, java, Scope.MANAGED, workspace, catalog);
         requireManagedVersions(byScope.get(Scope.MANAGED));
         // DEV / TEST_DEV: run-time only / run+test, never packaged.
-        addScopeDeps(byScope, root, Scope.DEV, workspace, catalog);
-        addScopeDeps(byScope, root, Scope.TEST_DEV, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.DEV, workspace, catalog);
+        addScopeDeps(byScope, java, Scope.TEST_DEV, workspace, catalog);
 
         return new JkBuild.Dependencies(byScope, testProcessorsInherit);
     }
 
-    /** The one key {@code [test-processor-dependencies]} reserves: whether the shared processor path rides along. */
+    /** The one key {@code [java.test-processor-dependencies]} reserves: whether the shared processor path rides along. */
     static final String TEST_PROCESSOR_INHERIT = "inherit";
 
     /**
-     * {@code [test-processor-dependencies]}, whose {@code inherit} key is a setting rather than a
+     * {@code [java.test-processor-dependencies]}, whose {@code inherit} key is a setting rather than a
      * dependency: {@code inherit = false} makes the table compile-test's whole processor path, the
      * way Maven's {@code testCompile} reads its own {@code annotationProcessorPaths}. Returns that
      * setting, true when the key or the table is absent.
      */
     static boolean addTestProcessorDeps(
             EnumMap<Scope, List<Dependency>> byScope,
-            TomlTable root,
+            TomlTable java,
             @Nullable Workspace workspace,
             LibraryCatalog catalog) {
         Scope scope = Scope.TEST_PROCESSOR;
-        TomlTable table = scopeTable(root, scope);
+        TomlTable table = scopeTable(java, scope);
         if (table == null) return true;
         boolean inherit = true;
         List<String> keys = new ArrayList<>(table.keySet());
         if (keys.remove(TEST_PROCESSOR_INHERIT)) {
             if (!(table.get(List.of(TEST_PROCESSOR_INHERIT)) instanceof Boolean b)) {
-                throw new JkBuildParseException(scope.tomlSection() + "." + TEST_PROCESSOR_INHERIT
+                throw new JkBuildParseException(scope.tomlTable() + "." + TEST_PROCESSOR_INHERIT
                         + " must be true or false; it says whether compile-test also runs ["
-                        + Scope.PROCESSOR.tomlSection() + "]");
+                        + Scope.PROCESSOR.tomlTable() + "]");
             }
             inherit = b;
         }
@@ -108,7 +117,7 @@ public final class ManifestDeps {
     }
 
     /**
-     * A {@code [managed-dependencies]} entry pins the version a transitive edge onto its module
+     * A {@code [java.managed-dependencies]} entry pins the version a transitive edge onto its module
      * resolves to, so it must carry one: a versionless coordinate, a git, path or workspace source
      * has nothing to pin.
      */
@@ -116,7 +125,7 @@ public final class ManifestDeps {
         if (managed == null) return;
         for (Dependency d : managed) {
             if (d.isPlatformManaged() || d.isGit() || d.isPath() || d.isWorkspace() || d.isFile()) {
-                throw new JkBuildParseException(Scope.MANAGED.tomlSection() + "." + d.library()
+                throw new JkBuildParseException(Scope.MANAGED.tomlTable() + "." + d.library()
                         + " must be `group:artifact:version`; a git, path or workspace source cannot be pinned");
             }
         }
@@ -124,19 +133,18 @@ public final class ManifestDeps {
 
     static void addScopeDeps(
             EnumMap<Scope, List<Dependency>> byScope,
-            TomlTable root,
+            TomlTable java,
             Scope scope,
             @Nullable Workspace workspace,
             LibraryCatalog catalog) {
-        TomlTable table = scopeTable(root, scope);
+        TomlTable table = scopeTable(java, scope);
         if (table == null) return;
         List<Dependency> parsed = parseScopeTable(table, new ArrayList<>(table.keySet()), scope, workspace, catalog);
         if (!parsed.isEmpty()) byScope.put(scope, parsed);
     }
 
-    private static @Nullable TomlTable scopeTable(TomlTable root, Scope scope) {
-        String section = scope.tomlSection();
-        return optionalTable(root, section, "[" + section + "]");
+    private static @Nullable TomlTable scopeTable(TomlTable java, Scope scope) {
+        return optionalTable(java, scope.tomlSection(), "[" + scope.tomlTable() + "]");
     }
 
     static List<Dependency> parseScopeTable(
@@ -156,7 +164,7 @@ public final class ManifestDeps {
                 continue;
             }
             if (!(value instanceof TomlTable entry)) {
-                throw new JkBuildParseException(scope.tomlSection()
+                throw new JkBuildParseException(scope.tomlTable()
                         + "."
                         + name
                         + " must be a version, a `group:artifact:version` string or an inline table");
@@ -172,7 +180,7 @@ public final class ManifestDeps {
      * <ol>
      * <li>{@code ./x}, {@code ../x}, {@code /x} or a Windows drive path: a consume-only path
      * dependency ({@link Dependency#pathByName}), built compile/package-only. A sibling that should
-     * be built fully belongs in {@code [workspace] modules}.
+     * be built fully belongs in {@code [workspace] members}.
      * <li>{@code git://}, {@code https://}, {@code ssh://} or {@code git@}: a git dependency with
      * URL-embedded ref/subdir parsing; no embedded ref implies {@code branch = "main"}.
      * <li>Anything else containing {@code :}: a Maven coordinate. {@code group:artifact} is
@@ -181,13 +189,13 @@ public final class ManifestDeps {
      * {@code g:a:^1.2} floats. A classifier or type needs the inline table.
      * <li>A version spec or keyword: the key is looked up in the catalog and the value is the
      * selector (the Cargo-style {@code jackson-databind = "2.18.2"} form); {@code managed} leaves
-     * the version to a {@code [platform-dependencies]} BOM or {@code [managed-dependencies]} entry,
+     * the version to a {@code [java.platform-dependencies]} BOM or {@code [java.managed-dependencies]} entry,
      * as a {@code group:artifact} string without a third slot does.
      * </ol>
      */
     static Dependency parseShorthandEntry(
             String name, String value, Scope scope, LibraryCatalog catalog, TomlTable scopeTable) {
-        String displayPath = scope.tomlSection() + "." + name;
+        String displayPath = scope.tomlTable() + "." + name;
         if (value.isBlank()) {
             throw new JkBuildParseException(displayPath + " has an empty value string");
         }
@@ -337,13 +345,13 @@ public final class ManifestDeps {
 
     static Dependency parseDepEntry(
             String name, TomlTable entry, Scope scope, @Nullable Workspace workspace, LibraryCatalog catalog) {
-        DependencyEntryKeys.requireKnown(entry, scope.tomlSection() + "." + name, DependencyEntryKeys.DEPENDENCY);
+        DependencyEntryKeys.requireKnown(entry, scope.tomlTable() + "." + name, DependencyEntryKeys.DEPENDENCY);
         // `optional = true` withholds the dep from the default resolution; a
-        // [features] entry pulls it in by name. Works with every dep form
+        // [java.features] entry pulls it in by name. Works with every dep form
         // (coord / git / path / workspace / sha256) since it's applied to the
         // parsed result regardless of source.
         boolean optional =
-                Boolean.TRUE.equals(optionalBool(entry, "optional", scope.tomlSection() + "." + name + ".optional"));
+                Boolean.TRUE.equals(optionalBool(entry, "optional", scope.tomlTable() + "." + name + ".optional"));
         Dependency dep =
                 parseDepEntryForm(name, entry, scope, workspace, catalog).withOptional(optional);
         dep = applyDependencyKind(dep, entry, scope, name);
@@ -356,10 +364,10 @@ public final class ManifestDeps {
         boolean hasDefaultFeaturesKey = entry.contains("default-features");
         if (!hasFeaturesKey && !hasDefaultFeaturesKey) return dep;
         List<String> features = hasFeaturesKey
-                ? optionalStringList(entry, "features", scope.tomlSection() + "." + name + ".features")
+                ? optionalStringList(entry, "features", scope.tomlTable() + "." + name + ".features")
                 : List.of();
         boolean defaultFeatures = !Boolean.FALSE.equals(
-                optionalBool(entry, "default-features", scope.tomlSection() + "." + name + ".default-features"));
+                optionalBool(entry, "default-features", scope.tomlTable() + "." + name + ".default-features"));
         return dep.withFeatures(features, defaultFeatures);
     }
 
@@ -371,7 +379,7 @@ public final class ManifestDeps {
      */
     static Dependency applyClassifier(Dependency dep, TomlTable entry, Scope scope, String name) {
         if (!entry.contains("classifier")) return dep;
-        String displayPath = scope.tomlSection() + "." + name;
+        String displayPath = scope.tomlTable() + "." + name;
         String classifier = optionalString(entry, "classifier", displayPath + ".classifier");
         if (classifier == null || classifier.isBlank() || classifier.indexOf(':') >= 0) {
             throw new JkBuildParseException(displayPath + ".classifier must be a non-blank word without `:`");
@@ -392,7 +400,7 @@ public final class ManifestDeps {
      */
     static Dependency applyDependencyKind(Dependency dep, TomlTable entry, Scope scope, String name) {
         if (!entry.contains("kind")) return dep;
-        String displayPath = scope.tomlSection() + "." + name;
+        String displayPath = scope.tomlTable() + "." + name;
         String raw = optionalString(entry, "kind", displayPath + ".kind");
         DependencyKind kind;
         try {
@@ -404,8 +412,8 @@ public final class ManifestDeps {
         // kind = "tests"
         if (scope != Scope.TEST && scope != Scope.TEST_DEV) {
             throw new JkBuildParseException(displayPath
-                    + ".kind = \"tests\" belongs under [test-dependencies], not ["
-                    + scope.tomlSection()
+                    + ".kind = \"tests\" belongs under [java.test-dependencies], not ["
+                    + scope.tomlTable()
                     + "]");
         }
         if (!dep.isWorkspace()) {
@@ -428,15 +436,15 @@ public final class ManifestDeps {
      */
     static Dependency applyFixtures(Dependency dep, TomlTable entry, Scope scope, String name) {
         if (!entry.contains("fixtures")) return dep;
-        String displayPath = scope.tomlSection() + "." + name;
+        String displayPath = scope.tomlTable() + "." + name;
         Boolean flag = optionalBool(entry, "fixtures", displayPath + ".fixtures");
         if (!Boolean.TRUE.equals(flag)) {
             throw new JkBuildParseException(displayPath + ".fixtures can only be `true`");
         }
         if (scope != Scope.TEST && scope != Scope.TEST_DEV) {
             throw new JkBuildParseException(displayPath
-                    + ".fixtures = true belongs under [test-dependencies], not ["
-                    + scope.tomlSection()
+                    + ".fixtures = true belongs under [java.test-dependencies], not ["
+                    + scope.tomlTable()
                     + "]");
         }
         if (!dep.isWorkspace()) {
@@ -447,7 +455,7 @@ public final class ManifestDeps {
 
     static Dependency parseDepEntryForm(
             String name, TomlTable entry, Scope scope, @Nullable Workspace workspace, LibraryCatalog catalog) {
-        String displayPath = scope.tomlSection() + "." + name;
+        String displayPath = scope.tomlTable() + "." + name;
         boolean hasWorkspace = entry.contains("workspace");
         boolean hasVersion = entry.contains("version");
         boolean hasGit = entry.contains("git");
@@ -587,7 +595,7 @@ public final class ManifestDeps {
     static Dependency resolveWorkspaceDep(String name, String displayPath, @Nullable Workspace workspace) {
         // The workspace lookup chain: modules are resolved upstream at
         // merge time (we don't have them here at single-file parse time),
-        // so first check [workspace.dependencies], then fall back to
+        // so first check [workspace.java.dependencies], then fall back to
         // emitting a placeholder coord (Dependency.workspace) that
         // WorkspaceMerge can re-resolve against the sibling list.
         if (workspace != null) {
@@ -596,7 +604,7 @@ public final class ManifestDeps {
                 return materialize(name, wd);
             }
         }
-        // No [workspace.dependencies] match. The parser cannot resolve the
+        // No [workspace.java.dependencies] match. The parser cannot resolve the
         // sibling here — that requires the full module list, which only
         // WorkspaceMerge / WorkspaceLoader has. Emit a placeholder dep
         // tagged with the short name; WorkspaceMerge resolves it. The
@@ -788,7 +796,7 @@ public final class ManifestDeps {
     // Repositories / profiles / features / workspace
 
     /**
-     * {@code [repositories]}. Credential and object-store fields keep their raw {@code ${VAR}} text:
+     * {@code [java.repositories]}. Credential and object-store fields keep their raw {@code ${VAR}} text:
      * expansion happens in {@code RepoCredentialResolver}, at the point a credential is actually
      * used.
      *

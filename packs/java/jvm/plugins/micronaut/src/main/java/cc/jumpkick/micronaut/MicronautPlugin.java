@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Micronaut build plugin: optional {@code micronaut-aot} step. Packaging stays
- * declarative ({@code [application] assembly = true}); AOT outputs contribute classes/resources
+ * declarative ({@code [java.application] assembly = true}); AOT outputs contribute classes/resources
  * that the engine merges into package-jar / assembly.
  */
 public final class MicronautPlugin implements Plugin, BuildExtension {
@@ -54,10 +54,10 @@ public final class MicronautPlugin implements Plugin, BuildExtension {
     @Override
     public void build(BuildContext ctx) {
         PluginConfig cfg = ctx.config();
-        // Explicit aot=true, or auto when [native] is declared (mirror spring-boot).
+        // Explicit aot=true, or auto when [java.native] is declared (mirror spring-boot).
         if (cfg.bool("aot").orElse(ctx.project().nativeDeclared())) {
             // The properties file is read by the step body, so it belongs in the action key —
-            // In.config() only covers the [micronaut] table. Declared whether or not it exists:
+            // In.config() only covers the [java.micronaut] table. Declared whether or not it exists:
             // an absent declared file fingerprints distinctly, so creating one re-runs.
             ctx.named(AOT_STEP)
                     .inputs(In.classes(), In.runtimeClasspath(), In.config(), In.projectFiles(configSpec(cfg)))
@@ -74,18 +74,18 @@ public final class MicronautPlugin implements Plugin, BuildExtension {
             throw new IOException("no classes to optimize at " + classes);
         }
 
-        // Unset follows the project: a [native] build wants native-oriented AOT, and getting JIT
+        // Unset follows the project: a [java.native] build wants native-oriented AOT, and getting JIT
         // optimizers into an image is what  is about. An explicit value always wins.
         Optional<String> declared = exec.config().stringOpt("aot-runtime").filter(s -> !s.isBlank());
         String runtime = declared.map(s -> s.trim().toLowerCase(Locale.ROOT))
                 .orElse(exec.project().nativeDeclared() ? RUNTIME_NATIVE : RUNTIME_JIT);
         if (!runtime.equals(RUNTIME_JIT) && !runtime.equals(RUNTIME_NATIVE)) {
-            throw new IOException("[micronaut] aot-runtime must be \"jit\" or \"native\" (got `" + runtime + "`)");
+            throw new IOException("[java.micronaut] aot-runtime must be \"jit\" or \"native\" (got `" + runtime + "`)");
         }
         if (declared.isPresent()
                 && runtime.equals(RUNTIME_JIT)
                 && exec.project().nativeDeclared()) {
-            exec.label("note: aot-runtime = jit with [native]; remove it to get native optimizers");
+            exec.label("note: aot-runtime = jit with [java.native]; remove it to get native optimizers");
         }
 
         String pkg = exec.config()
@@ -226,7 +226,7 @@ public final class MicronautPlugin implements Plugin, BuildExtension {
         }
         Path named = moduleDir.resolve(spec);
         if (!Files.isRegularFile(named)) {
-            throw new IOException("[micronaut] aot-config = \"" + spec + "\": no file at "
+            throw new IOException("[java.micronaut] aot-config = \"" + spec + "\": no file at "
                     + named.toAbsolutePath().normalize() + "; fix the path or remove the key");
         }
         return named;

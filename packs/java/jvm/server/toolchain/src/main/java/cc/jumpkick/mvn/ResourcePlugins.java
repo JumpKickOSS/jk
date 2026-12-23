@@ -25,9 +25,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code <resources>} / {@code <testResources>} as {@code [resources]}: a directory outside the
+ * {@code <resources>} / {@code <testResources>} as {@code [java.resources]}: a directory outside the
  * layout is an extra root, a filtering one a filtered root, and every name its files reference is
- * written into {@code [resources.properties]} with the value the effective POM gives it, so the
+ * written into {@code [java.resources.properties]} with the value the effective POM gives it, so the
  * build needs no Maven. Names jk knows itself are not written; names only Maven's runtime knows
  * (environment, settings, system properties) are a row. Only directories that exist are carried:
  * a parent's {@code <resources>} reaches every module, and most have no such directory.

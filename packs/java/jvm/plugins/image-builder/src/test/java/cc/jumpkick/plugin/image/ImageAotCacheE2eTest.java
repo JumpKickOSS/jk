@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Protects the user-facing {@code [image] aot-cache = true}: the image ships {@code /app/app.aot},
+ * Protects the user-facing {@code [java.image] aot-cache = true}: the image ships {@code /app/app.aot},
  * its entrypoint maps it, and the image's own JVM accepts the cache without refusal. Needs a
  * container runtime and the network for the base image; skipped without either.
  */

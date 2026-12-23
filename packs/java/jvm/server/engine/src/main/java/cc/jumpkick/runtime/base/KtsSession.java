@@ -198,7 +198,7 @@ final class KtsSession {
                 // rather than inheriting a corpse.
                 drop(session);
                 throw new IllegalStateException(
-                        "[build] logic: the .kts host died running " + script.getFileName()
+                        "[java.build] logic: the .kts host died running " + script.getFileName()
                                 + "; System.exit or running out of memory in a script stops it"
                                 + (e.tail().isEmpty() ? "" : ":\n" + e.tail()),
                         e);
@@ -210,7 +210,7 @@ final class KtsSession {
                 session.process.waitFor(5, TimeUnit.SECONDS);
                 drop(session);
                 throw new IllegalStateException(
-                        "[build] logic: the .kts host refused " + script.getFileName() + ": " + e.getMessage()
+                        "[java.build] logic: the .kts host refused " + script.getFileName() + ": " + e.getMessage()
                                 + "; it was restarted",
                         e);
             } finally {
@@ -462,7 +462,7 @@ final class KtsSession {
                 String said = ready == null
                         ? " within " + START_TIMEOUT.toSeconds() + " s"
                         : EOF.equals(ready) || "READY".equals(ready) ? "" : " (said: " + ready + ")";
-                throw new IllegalStateException("[build] logic: the .kts host did not start" + said);
+                throw new IllegalStateException("[java.build] logic: the .kts host did not start" + said);
             }
             // Idle reaper of the shared .kts host; reads no session.
             session.reaper = Thread.ofVirtual().name("jk-kts-host-reaper").start(() -> reap(session));
@@ -565,7 +565,7 @@ final class KtsSession {
      */
     static final class Cancelled extends RuntimeException {
         Cancelled(Path script) {
-            super("[build] logic: " + script.getFileName() + " cancelled with its build");
+            super("[java.build] logic: " + script.getFileName() + " cancelled with its build");
         }
     }
 

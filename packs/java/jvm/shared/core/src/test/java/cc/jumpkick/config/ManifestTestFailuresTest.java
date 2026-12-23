@@ -18,7 +18,7 @@ class ManifestTestFailuresTest {
 
     private TestFailureMode parse(String toml) throws Exception {
         Path f = tmp.resolve("jk.toml");
-        Files.writeString(f, "name = \"m\"\ngroup = \"g\"\nversion = \"1.0\"\n" + toml);
+        Files.writeString(f, "name = \"m\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + toml);
         return JkBuildParser.parse(f).build().testFailures();
     }
 

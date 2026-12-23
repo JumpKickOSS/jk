@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The sources jk never formats or checks: a module's generated roots ({@code [build] generated-src}
+ * The sources jk never formats or checks: a module's generated roots ({@code [java.build] generated-src}
  * and the source roots a plugin contributes as {@code generated}) and {@code [format] exclude}
  * globs, which match paths relative to the directory of the manifest that writes them. A file whose
  * header says it is generated is skipped by the formatter itself; these cover the files with no such

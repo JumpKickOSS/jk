@@ -310,10 +310,12 @@ class ModuleOutputsTest {
     void a_resources_only_modules_tree_and_jar_are_outputs_too(@TempDir Path root) throws Exception {
         Path res = Files.createDirectories(root.resolve("res"));
         Files.writeString(res.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "res"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 """);
         JkBuild build = JkBuildParser.parse(res.resolve("jk.toml"));
         BuildLayout layout = BuildLayout.of(root, res, build);
@@ -355,13 +357,15 @@ class ModuleOutputsTest {
     void an_android_modules_main_artifact_is_its_apk_not_a_jar(@TempDir Path root) throws Exception {
         Path app = Files.createDirectories(root.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "demo"
                 version = "0.1.0"
-                java    = 21
+
+                [java]
+                group   = "com.example"
+                version = 21
                 kotlin  = "2.4.21"
 
-                [android]
+                [java.android]
                 namespace   = "com.example"
                 compile-sdk = 36
                 min-sdk     = 24
@@ -397,12 +401,14 @@ class ModuleOutputsTest {
             throws Exception {
         Path lib = Files.createDirectories(root.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "lib"
                 version = "1.0.0"
-                java    = 25
 
-                [test]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test]
                 fixtures = true
                 """);
         JkBuild build = JkBuildParser.parse(lib.resolve("jk.toml"));

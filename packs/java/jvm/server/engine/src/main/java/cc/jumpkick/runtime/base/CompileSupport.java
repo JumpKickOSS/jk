@@ -173,7 +173,7 @@ public final class CompileSupport {
     }
 
     /**
-     * {@code [build] extra-src} roots resolved against the module dir, extant dirs only — the
+     * {@code [java.build] extra-src} roots resolved against the module dir, extant dirs only — the
      * core per-variant source-dir mechanism (variant overlays append to {@code extra-src};
      * {@code VariantApply} folds them before this runs). Missing dirs are fine: a variant that
      * declares {@code src/demo/kotlin} doesn't force the dir to exist.

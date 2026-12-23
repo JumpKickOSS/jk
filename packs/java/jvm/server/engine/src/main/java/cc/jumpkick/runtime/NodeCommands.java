@@ -29,7 +29,7 @@ final class NodeCommands {
 
     private NodeCommands() {}
 
-    /** The frozen install: {@code override} ({@code [node] install}) when set, else the manager's. */
+    /** The frozen install: {@code override} ({@code [java.node] install}) when set, else the manager's. */
     static List<String> install(NodeHome home, @Nullable String override, String path) throws IOException {
         if (override != null && !override.isBlank()) return program(home, split(override), path);
         List<String> argv = new ArrayList<>(home.managerCommand());

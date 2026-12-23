@@ -75,21 +75,18 @@ class CaseRunTest {
     }
 
     @Test
-    void eachJvmOfASplitSuiteGetsItsOwnTempRootStateAndOnRequestHome() {
+    void eachJvmOfASplitSuiteGetsItsOwnTempRootAndState() {
         Map<String, String> base = new LinkedHashMap<>();
         base.put("JK_HOME", "/h");
         base.put("JK_STATE_DIR", "/h/state");
-        base.put("GIT_CONFIG_GLOBAL", "/h/gitconfig");
         base.put("JK_STORE_DIR", "/h/store");
-        Map<String, String> w = TestJvms.workerEnv(base, 2, Path.of("/t/w2"), true);
+        Map<String, String> w = TestJvms.workerEnv(base, 2, Path.of("/t/w2"));
         assertThat(w)
                 .containsEntry("TMPDIR", "/t/w2")
                 .containsEntry("TMP", "/t/w2")
                 .containsEntry("JK_STATE_DIR", Path.of("/h/state/w2").toString())
-                .containsEntry("JK_HOME", Path.of("/h/w2").toString())
-                .containsEntry("GIT_CONFIG_GLOBAL", Path.of("/h/w2/gitconfig").toString())
+                .containsEntry("JK_HOME", "/h")
                 .containsEntry("JK_STORE_DIR", "/h/store");
-        assertThat(TestJvms.workerEnv(base, 2, Path.of("/t/w2"), false)).containsEntry("JK_HOME", "/h");
     }
 
     /** The runner's class filter: a class name matches as TestRunner.classNamePattern reads it. */

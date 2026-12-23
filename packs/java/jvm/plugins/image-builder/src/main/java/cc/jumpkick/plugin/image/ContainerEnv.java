@@ -36,7 +36,7 @@ final class ContainerEnv {
     static void checkName(String name) throws IOException {
         boolean bad = name.isEmpty() || name.startsWith("#") || name.indexOf('=') >= 0 || name.indexOf('\0') >= 0;
         for (int i = 0; !bad && i < name.length(); i++) bad = Character.isWhitespace(name.charAt(i));
-        if (bad) throw new IOException("[image] env: a container cannot be given a variable named `" + name + "`");
+        if (bad) throw new IOException("[java.image] env: a container cannot be given a variable named `" + name + "`");
     }
 
     /** Whether {@code NAME=value} reaches every runtime intact as a line of an env file. */

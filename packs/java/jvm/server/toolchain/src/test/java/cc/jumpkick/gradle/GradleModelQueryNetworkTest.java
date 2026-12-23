@@ -380,12 +380,12 @@ class GradleModelQueryNetworkTest {
         assertThat(result.report().hasErrors())
                 .as("Gradle evaluated the build: " + rows)
                 .isFalse();
-        assertThat(rows).contains("Avro schemas come from task downloadSchemas; see [schema-registry]");
+        assertThat(rows).contains("Avro schemas come from task downloadSchemas; see [java.schema-registry]");
     }
 
     /**
      * A private plugin, here a precompiled script plugin in buildSrc, taught to the import by the
-     * build's .jk/import.toml: its task's URL and the subjects file become [schema-registry], and
+     * build's .jk/import.toml: its task's URL and the subjects file become [java.schema-registry], and
      * the key and secret its task reads from the environment become variable references.
      */
     @Test
@@ -522,7 +522,7 @@ class GradleModelQueryNetworkTest {
         assertThat(String.join("\n", rows)).doesNotContain("0123456789").doesNotContain("SchemaRegistryPlugin");
     }
 
-    /** The jsonschema2pojo Gradle plugin's extension imports as [json-schema], its output raising no row. */
+    /** The jsonschema2pojo Gradle plugin's extension imports as [java.json-schema], its output raising no row. */
     @Test
     void the_jsonschema2pojo_plugin_imports_as_json_schema(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("events"));
@@ -566,7 +566,7 @@ class GradleModelQueryNetworkTest {
         assertThat(rows).noneMatch(r -> r.contains("jsonschema2pojo") || r.contains("outside JumpKick's layout"));
     }
 
-    /** sngular's scs-multiapi Gradle plugin's AsyncAPI spec imports as [asyncapi]. */
+    /** sngular's scs-multiapi Gradle plugin's AsyncAPI spec imports as [java.asyncapi]. */
     @Test
     void the_scs_multiapi_plugin_s_asyncapi_spec_imports_as_asyncapi(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("orders"));

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * The {@code [protobuf] replace} rules over what protoc wrote: each key is a regular expression,
+ * The {@code [java.protobuf] replace} rules over what protoc wrote: each key is a regular expression,
  * each value its replacement ({@code $1} names a group, as {@link Matcher#replaceAll}), applied in
  * declared order to every generated {@code .java} and {@code .kt} file. This is how a module
  * compiles protoc's output against a shaded runtime — {@code com.google.protobuf} rewritten to the
@@ -57,7 +57,7 @@ final class GeneratedRewrites {
                 rules.put(Pattern.compile(rule.getKey()), rule.getValue());
             } catch (PatternSyntaxException e) {
                 throw new IllegalStateException(
-                        "[protobuf] replace: `" + rule.getKey() + "` is not a regular expression: "
+                        "[java.protobuf] replace: `" + rule.getKey() + "` is not a regular expression: "
                                 + e.getDescription(),
                         e);
             }

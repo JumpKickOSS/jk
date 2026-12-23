@@ -1,5 +1,5 @@
 # The built-in grails build plugin's declarative manifest (Grails 8 on Spring Boot 4.1).
-# Owns the [grails] table; contributes the Apache grails-bom, the groovyc/javac parameter
+# Owns the [java.grails] table; contributes the Apache grails-bom, the groovyc/javac parameter
 # args Grails' data binding reflects on, and the grails-app source/resource roots. The
 # packager is boot-jar-shaped (a Grails 8 jar IS a Boot 4.1 jar) — the worker delegates
 # to jk-spring-boot's BootJarPackager. Baked into core as a classpath resource.
@@ -41,7 +41,7 @@ boot-version = { type = "string", default = "4", hint = "the Spring Boot loader 
 # ---- Declarative contributions — pure data, evaluated engine-side with zero plugin code.
 
 # Auto-import the Grails BOM (which itself imports spring-boot-dependencies) so the
-# [dependencies] grails-* entries need no versions.
+# [java.dependencies] grails-* entries need no versions.
 [[contribute.platform-dependency]]
 coordinate = "org.apache.grails:grails-bom:${config.version}"
 
@@ -97,7 +97,7 @@ coordinate = "org.springframework.boot:spring-boot-loader:^${config.boot-version
 
 # ---- Import — jk import's Gradle-plugin mapping: the Grails Gradle plugin id is
 # recognized and consumed (its version is the Grails Gradle tooling line, not the BOM pin —
-# the importer leaves `[grails] version` to the user).
+# the importer leaves `[java.grails] version` to the user).
 
 [[import.gradle-plugin]]
 id = "org.apache.grails.gradle.grails-web"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.model.Dependency;
@@ -10,11 +11,13 @@ import cc.jumpkick.model.VersionSelector;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -116,34 +119,43 @@ class MembersTest {
                 member.resolve("jk.toml"),
                 "name = \"gson\"\n[java]\nversion = 17\n"
                         + "[java.test-dependencies]\njunit.workspace = true\ntruth.workspace = true\n");
-        Map<String, Object> catalog = J.obj(
-                "junit", "junit:junit:4.13.2", "truth", J.obj("module", "com.google.truth:truth", "version", "1.4.4"));
-        Members members = new Members(() -> "s");
-        Map<String, Object> r = members.read(J.obj(
-                "member",
-                "gson",
-                "dir",
-                member.toString(),
-                "version",
-                "2.13.2",
-                "rootTables",
-                J.obj("workspace.java", J.obj("dependencies", catalog))));
-        assertThat(J.maps(r, "diagnostics")).isEmpty();
-        assertThat(members.catalogToml("gson"))
-                .as("the catalog jk's model folds the references with (Resolutions.effective)")
-                .isEqualTo("[workspace.dependencies]\njunit = \"junit:junit:4.13.2\"\n"
-                        + "truth = { module = \"com.google.truth:truth\", version = \"1.4.4\" }\n");
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+                version = "1.0"
 
-        Map<String, Object> unpinned = new Members(() -> "s")
-                .read(J.obj(
-                        "member",
-                        "gson",
-                        "dir",
-                        member.toString(),
-                        "version",
-                        "2.13.2",
-                        "rootTables",
-                        J.obj("workspace.java", J.obj("dependencies", J.obj("junit", "junit:junit:4.13.2")))));
+                [java]
+                group = "g"
+
+                [workspace]
+                members = ["gson"]
+
+                [workspace.java.dependencies]
+                junit = "junit:junit:4.13.2"
+                truth = { group = "com.google.truth", version = "1.4.4" }
+                """);
+        Members members = new Members(() -> "s");
+        Map<String, Object> r = members.read(J.obj("member", "gson", "dir", member.toString(), "version", "2.13.2"));
+        assertThat(J.maps(r, "diagnostics")).isEmpty();
+        var pins = requireNonNull(members.root(members.require("gson", member)).workspace())
+                .dependencies();
+        assertThat(pins).as("the catalog the references are folded with").containsOnlyKeys("junit", "truth");
+        assertThat(pins.get("truth").module()).isEqualTo("com.google.truth:truth");
+
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+                version = "1.0"
+
+                [java]
+                group = "g"
+
+                [workspace]
+                members = ["gson"]
+
+                [workspace.java.dependencies]
+                junit = "junit:junit:4.13.2"
+                """);
+        Map<String, Object> unpinned =
+                new Members(() -> "s").read(J.obj("member", "gson", "dir", member.toString(), "version", "2.13.2"));
         assertThat(J.maps(unpinned, "diagnostics"))
                 .extracting(d -> d.get("message"))
                 .containsExactly("truth.workspace = true names no Java member of this workspace");
@@ -160,29 +172,28 @@ class MembersTest {
                 member.resolve("jk.toml"),
                 "name = \"api\"\n[java]\nversion = 25\n[java.dependencies]\nhamcrest.workspace = true\n"
                         + "[java.test-dependencies]\njupiter.workspace = true\n");
-        Map<String, Object> catalog = J.obj(
-                "hamcrest", J.obj("group", "org.hamcrest", "version", "3.0"),
-                "jupiter",
-                        J.obj(
-                                "group", "org.junit.jupiter",
-                                "name", "junit-jupiter",
-                                "version", "6.1.3",
-                                "exclude", List.of("org.apiguardian:apiguardian-api")));
-        Map<String, Object> r = new Members(() -> "s")
-                .read(J.obj(
-                        "member",
-                        "api",
-                        "dir",
-                        member.toString(),
-                        "version",
-                        "0.1.0",
-                        "rootTables",
-                        J.obj("workspace.java", J.obj("dependencies", catalog))));
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+                version = "1.0"
+
+                [java]
+                group = "g"
+
+                [workspace]
+                members = ["api"]
+
+                [workspace.java.dependencies]
+                hamcrest = { group = "org.hamcrest", version = "3.0" }
+                jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3", exclude = ["org.apiguardian:apiguardian-api"] }
+                """);
+        Members members = new Members(() -> "s");
+        Map<String, Object> r = members.read(J.obj("member", "api", "dir", member.toString(), "version", "0.1.0"));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
-        Map<String, Object> params = J.obj("rootTables", J.obj("workspace.java", J.obj("dependencies", catalog)));
-        assertThat(Members.catalogEntry(params, "jupiter", member))
-                .containsExactly("org.junit.jupiter:junit-jupiter", "6.1.3");
-        assertThat(Members.catalogEntry(params, "hamcrest", member)).containsExactly("org.hamcrest:hamcrest", "3.0");
+        var pins = requireNonNull(members.root(members.require("api", member)).workspace())
+                .dependencies();
+        assertThat(pins.get("jupiter").module()).isEqualTo("org.junit.jupiter:junit-jupiter");
+        assertThat(pins.get("jupiter").exclusions()).containsExactly("org.apiguardian:apiguardian-api");
+        assertThat(pins.get("hamcrest").module()).isEqualTo("org.hamcrest:hamcrest");
     }
 
     /**
@@ -197,56 +208,62 @@ class MembersTest {
                 member.resolve("jk.toml"),
                 "name = \"api\"\n[java]\nversion = 25\n[java.dependencies]\njspecify.workspace = true\n"
                         + "[java.test-dependencies]\njunit-jupiter.workspace = true\n");
-        Map<String, Object> r = new Members(() -> "s")
-                .read(J.obj(
-                        "member",
-                        "api",
-                        "dir",
-                        member.toString(),
-                        "version",
-                        "0.1.0",
-                        "rootTables",
-                        J.obj(
-                                "workspace.java",
-                                J.obj(
-                                        "dependencies",
-                                        J.obj("jspecify", "1.0.1", "junit-jupiter", J.obj("version", "6.1.3"))))));
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+                version = "1.0"
+
+                [java]
+                group = "g"
+
+                [workspace]
+                members = ["api"]
+
+                [workspace.java.dependencies]
+                jspecify = "1.0.1"
+                junit-jupiter = { version = "6.1.3" }
+                """);
+        Map<String, Object> r =
+                new Members(() -> "s").read(J.obj("member", "api", "dir", member.toString(), "version", "0.1.0"));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
     }
 
     /**
      * The root's BOMs and managed pins ({@code [java.platform-dependencies]}, {@code
      * [java.managed-dependencies]}), which jk's model folds into every member's solve: a member's
-     * {@code spring-context = "managed"} is solved under the root's Spring Boot BOM.
+     * {@code spring-boot-starter = "managed"} is solved under the root's Spring Boot BOM.
      */
     @Test
     void theRootsBomsAreFoldedIntoEveryMember(@TempDir Path dir) throws Exception {
         Path member = Files.createDirectories(dir.resolve("service"));
         Files.writeString(
                 member.resolve("jk.toml"),
-                "name = \"service\"\n[java]\nversion = 25\n[java.dependencies]\nspring-context = \"managed\"\n");
+                "name = \"service\"\n[java]\nversion = 25\n[java.dependencies]\nspring-boot-starter = \"managed\"\n");
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+                version = "1.0"
+
+                [java]
+                group = "com.example"
+
+                [workspace]
+                members = ["service"]
+
+                [java.platform-dependencies]
+                spring-boot-dependencies = "4.1.2"
+
+                [java.managed-dependencies]
+                jspecify = "1.0.1"
+                """);
         Members members = new Members(() -> "s");
-        members.read(J.obj(
-                "member",
-                "service",
-                "dir",
-                member.toString(),
-                "version",
-                "0.1.0",
-                "rootTables",
-                J.obj(
-                        "java",
-                        J.obj(
-                                "group",
-                                "com.example",
-                                "platform-dependencies",
-                                J.obj("spring-boot-dependencies", "4.1.2"),
-                                "managed-dependencies",
-                                J.obj("jspecify", "1.0.1")))));
-        assertThat(members.rootFoldedToml("service"))
-                .isEqualTo("[platform-dependencies]\nspring-boot-dependencies = \"4.1.2\"\n"
-                        + "[managed-dependencies]\njspecify = \"1.0.1\"\n");
-        assertThat(new Members(() -> "s").rootFoldedToml("service")).isEmpty();
+        members.read(J.obj("member", "service", "dir", member.toString(), "version", "0.1.0"));
+        JkBuild root = members.root(members.require("service", member));
+        assertThat(Members.folds(root)).isTrue();
+        assertThat(root.dependencies().of(Scope.PLATFORM))
+                .extracting(Dependency::module)
+                .containsExactly("org.springframework.boot:spring-boot-dependencies");
+        assertThat(root.dependencies().of(Scope.MANAGED))
+                .extracting(Dependency::module)
+                .containsExactly("org.jspecify:jspecify");
     }
 
     /**
@@ -382,11 +399,10 @@ class MembersTest {
         assertThat(own.build().build().env().scope()).containsExactly("LIB_*");
     }
 
-    /** One case of {@link #aMemberShipsWhatItsPomSays}: the workspace, and the scopes of one member's shipped model. */
+    /** One case of {@link #aMemberShipsWhatItsPomSays}: the root's tables after {@code [java] group}, its members, and the scopes of one member's shipped model. */
     private record ShipCase(
             String name,
-            Map<String, Object> rootJava,
-            Map<String, Object> catalog,
+            String root,
             Map<String, String> members,
             String member,
             boolean release,
@@ -403,31 +419,28 @@ class MembersTest {
      */
     @Test
     void aMemberShipsWhatItsPomSays(@TempDir Path dir) throws Exception {
-        Map<String, Object> catalog = J.obj(
-                "lang3",
-                "org.apache.commons:commons-lang3:3.21.0",
-                "jspecify",
-                "org.jspecify:jspecify:1.0.1",
-                "lombok",
-                "org.projectlombok:lombok:1.18.48",
-                "junit",
-                J.obj(
-                        "group", "org.junit.jupiter",
-                        "name", "junit-jupiter",
-                        "version", "6.1.3",
-                        "exclude", List.of("org.apiguardian:apiguardian-api")));
+        String catalog = """
+                [workspace.java.dependencies]
+                lang3 = "org.apache.commons:commons-lang3:3.21.0"
+                jspecify = "org.jspecify:jspecify:1.0.1"
+                lombok = "org.projectlombok:lombok:1.18.48"
+
+                [workspace.java.dependencies.junit]
+                group = "org.junit.jupiter"
+                name = "junit-jupiter"
+                version = "6.1.3"
+                exclude = ["org.apiguardian:apiguardian-api"]
+                """;
         List<ShipCase> cases = List.of(
                 new ShipCase(
                         "a member naming nothing of the workspace ships as read",
-                        J.obj("group", "g"),
-                        Map.of(),
+                        "",
                         Map.of("app", "[java.dependencies]\nlib = \"x:lib:1.0\"\n"),
                         "app",
                         true,
                         Map.of(Scope.MAIN, List.of("x:lib:1.0"))),
                 new ShipCase(
                         "catalog references keep their scope, optional and exclusions",
-                        J.obj("group", "g"),
                         catalog,
                         Map.of(
                                 "app",
@@ -448,8 +461,7 @@ class MembersTest {
                                                 "org.junit.jupiter:junit-jupiter:6.1.3 exclude [org.apiguardian:apiguardian-api]"))),
                 new ShipCase(
                         "sibling edges keep their scope and take the sibling's version, a snapshot's outside a release",
-                        J.obj("group", "g"),
-                        Map.of(),
+                        "",
                         Map.of(
                                 "core",
                                 "",
@@ -473,15 +485,13 @@ class MembersTest {
                                 Scope.TEST, List.of("g:kit:2.0.0-SNAPSHOT"))),
                 new ShipCase(
                         "a release ships the siblings' declared versions",
-                        J.obj("group", "g"),
-                        Map.of(),
+                        "",
                         Map.of("core", "", "app", "[java.dependencies]\ncore.workspace = true\n"),
                         "app",
                         true,
                         Map.of(Scope.MAIN, List.of("g:core:2.0.0"))),
                 new ShipCase(
                         "a test edge onto a skipped sibling is left out, a main one is not",
-                        J.obj("group", "g"),
                         catalog,
                         Map.of(
                                 "kit",
@@ -500,15 +510,12 @@ class MembersTest {
                                                 "org.junit.jupiter:junit-jupiter:6.1.3 exclude [org.apiguardian:apiguardian-api]"))),
                 new ShipCase(
                         "the root's BOMs come first, never one naming a member, never one twice",
-                        J.obj(
-                                "group",
-                                "g",
-                                "platform-dependencies",
-                                J.obj(
-                                        "a-bom", "org.junit:junit-bom:6.1.3",
-                                        "b-bom", "g:bom:2.0.0",
-                                        "c-bom", "org.mockito:mockito-bom:4.11.0")),
-                        Map.of(),
+                        """
+                                [java.platform-dependencies]
+                                a-bom = "org.junit:junit-bom:6.1.3"
+                                b-bom = "g:bom:2.0.0"
+                                c-bom = "org.mockito:mockito-bom:4.11.0"
+                                """,
                         Map.of(
                                 "bom",
                                 "",
@@ -528,8 +535,7 @@ class MembersTest {
             List<Object> workspace = new ArrayList<>();
             for (String name : c.members().keySet())
                 workspace.add(J.obj("member", name, "name", name, "packs", List.of("java")));
-            Map<String, Object> rootTables =
-                    J.obj("java", c.rootJava(), "workspace.java", J.obj("dependencies", c.catalog()));
+            root(ws, c.members().keySet(), c.root());
             Members members = new Members(() -> "s");
             for (Map.Entry<String, String> e : new TreeMap<>(c.members()).entrySet()) {
                 Path d = Files.createDirectories(ws.resolve(e.getKey()));
@@ -543,9 +549,7 @@ class MembersTest {
                         "version",
                         e.getKey().equals(c.member()) ? "1.2.0" : "2.0.0",
                         "workspace",
-                        workspace,
-                        "rootTables",
-                        rootTables));
+                        workspace));
                 assertThat(J.maps(r, "diagnostics"))
                         .as("%s: %s", c.name(), e.getKey())
                         .isEmpty();
@@ -564,10 +568,7 @@ class MembersTest {
             }
             assertThat(got).as(c.name()).isEqualTo(c.want());
             assertThat(shipped.project().version()).as(c.name()).isEqualTo(c.release() ? "1.2.0" : "1.2.0-SNAPSHOT");
-            if (c.release()
-                    && c.catalog().isEmpty()
-                    && !c.rootJava().containsKey("platform-dependencies")
-                    && c.members().size() == 1) {
+            if (c.release() && c.root().isEmpty() && c.members().size() == 1) {
                 assertThat(shipped).as("%s: the model as read", c.name()).isSameAs(m.build());
             }
         }
@@ -579,25 +580,24 @@ class MembersTest {
         List<Object> workspace = List.of(
                 J.obj("member", "kit", "name", "kit", "packs", List.of("java")),
                 J.obj("member", "app", "name", "app", "packs", List.of("java")));
+        root(dir, List.of("kit", "app"), "");
         Members members = new Members(() -> "s");
         for (String name : List.of("kit", "app")) {
             Path d = Files.createDirectories(dir.resolve(name));
             Files.writeString(
                     d.resolve("jk.toml"), "name = \"" + name + "\"\n[java]\nversion = 25\n[publish]\nskip = true\n");
-            members.read(J.obj(
-                    "member",
-                    name,
-                    "dir",
-                    d.toString(),
-                    "version",
-                    "1.0",
-                    "workspace",
-                    workspace,
-                    "rootTables",
-                    J.obj("java", J.obj("group", "g"))));
+            members.read(J.obj("member", name, "dir", d.toString(), "version", "1.0", "workspace", workspace));
         }
         assertThat(members.skippedSiblings(members.get("app"))).isEqualTo(Map.of("g:kit", "kit"));
         assertThat(members.skippedSiblings(members.get("kit"))).isEqualTo(Map.of("g:app", "app"));
+    }
+
+    /** The workspace's root manifest: group {@code g}, its {@code members}, then {@code tables}. */
+    private static void root(Path dir, Collection<String> members, String tables) throws Exception {
+        String listed = members.stream().map(m -> '"' + m + '"').collect(Collectors.joining(", "));
+        Files.writeString(
+                dir.resolve("jk.toml"),
+                "name = \"root\"\n[java]\ngroup = \"g\"\n[workspace]\nmembers = [" + listed + "]\n" + tables);
     }
 
     /** A dependency as the cases above spell it: coordinate and version, then optional and exclusions. */

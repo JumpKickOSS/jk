@@ -16,7 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The test compiles key the main classes tree with its {@code META-INF} resources, and {@code
- * [build-info]} writes {@code META-INF/build-info.properties} into that tree after the compile. With
+ * [java.build-info]} writes {@code META-INF/build-info.properties} into that tree after the compile. With
  * no edge between them a compile-test the scheduler ran first keyed the tree without the file and
  * one it ran after keyed it with, so one tree took two compile keys and the suite, whose stamp names
  * the compile key, ran again under the verb that drew the other order (hotel-reservations'
@@ -27,7 +27,7 @@ class TestCompilesWaitForLateClassesWritersTest {
 
     @Test
     void the_test_compiles_wait_for_build_info(@TempDir Path dir) throws Exception {
-        scaffold(dir, "\n[build-info]\n\n[test]\nfixtures = \"src/testFixtures/java\"\n");
+        scaffold(dir, "\n[java.build-info]\n\n[java.test]\nfixtures = \"src/testFixtures/java\"\n");
         BuildPlan plan = BuildPlanner.fullPlan(inputs(dir, TestSelection.DEFAULT));
         assertThat(step(plan, TaskNames.COMPILE_TEST).requires()).contains(TaskNames.BUILD_INFO);
         assertThat(step(plan, TaskNames.COMPILE_TEST_FIXTURES).requires()).contains(TaskNames.BUILD_INFO);
@@ -36,7 +36,7 @@ class TestCompilesWaitForLateClassesWritersTest {
     /** The gate's selection, which compiles the guard suite as well. */
     @Test
     void under_the_guard_selection_too(@TempDir Path dir) throws Exception {
-        scaffold(dir, "\n[build-info]\n");
+        scaffold(dir, "\n[java.build-info]\n");
         Files.createDirectories(dir.resolve("src/guard/java/com/example"));
         Files.writeString(
                 dir.resolve("src/guard/java/com/example/HouseRules.java"),
@@ -63,7 +63,8 @@ class TestCompilesWaitForLateClassesWritersTest {
     private static void scaffold(Path dir, String tables) throws Exception {
         Files.writeString(
                 dir.resolve("jk.toml"),
-                "group=\"com.example\"\nname=\"g\"\nversion=\"0.1.0\"\njdk = { version = \"25\" }\njava=25\n" + tables);
+                "name=\"g\"\nversion=\"0.1.0\"\n\n[java]\ngroup=\"com.example\"\njdk = { version = \"25\" }\n"
+                        + "version =25\n" + tables);
         Files.createDirectories(dir.resolve("src/main/java/com/example"));
         Files.writeString(
                 dir.resolve("src/main/java/com/example/Hello.java"), "package com.example;\nclass Hello {}\n");

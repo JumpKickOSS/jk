@@ -15,9 +15,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * The selected suites' sources by language, derived once for the build and the forecast so the
  * compile-test key and the run-tests stamp hash the same files on both sides. {@code javaTest}
- * carries every selected {@code .java} — the suites' roots and {@code [test] extra-src}, roots in
+ * carries every selected {@code .java} — the suites' roots and {@code [java.test] extra-src}, roots in
  * the test tier that belong to no suite and compile with whichever suites were selected because
- * there is nothing in them to run — less {@code [test] exclude-src}. A selected class-pattern
+ * there is nothing in them to run — less {@code [java.test] exclude-src}. A selected class-pattern
  * suite reads the default suite's roots ({@link TestSuites#compiled}). {@code javaTestSrc} is the
  * primary suite root, which a mixed Kotlin test compile reads Java from. Each list holds each
  * path once.

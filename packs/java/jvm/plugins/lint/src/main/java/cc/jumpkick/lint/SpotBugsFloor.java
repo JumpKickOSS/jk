@@ -45,7 +45,7 @@ final class SpotBugsFloor {
         Optional<String> floor = floorFor(jdk);
         if (floor.isEmpty() || !below(version, floor.get())) return;
         throw new IllegalStateException("SpotBugs " + version + " cannot read JDK " + jdk
-                + " class files; set [lint] spotbugs-version = \"" + floor.get() + "\" or newer");
+                + " class files; set [java.lint] spotbugs-version = \"" + floor.get() + "\" or newer");
     }
 
     /** True when {@code version} orders before {@code floor}, segment by numeric segment; false when either is not numeric. */

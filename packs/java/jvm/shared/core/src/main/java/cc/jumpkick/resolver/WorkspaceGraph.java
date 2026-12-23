@@ -132,7 +132,7 @@ record WorkspaceGraph(Map<String, String> byName, Map<String, LoadedModule> byGa
 
     /**
      * {@code modules} with the workspace root ahead of them as a unit of its own when its manifest
-     * declares any dependency — its {@code [platform-dependencies]} and {@code [managed-dependencies]}
+     * declares any dependency — its {@code [java.platform-dependencies]} and {@code [java.managed-dependencies]}
      * tables are the workspace's facts and belong to no member's node; {@code modules} alone
      * otherwise.
      */

@@ -22,13 +22,13 @@ greeting = "Hello from a jk plugin"
 - `path` is the jar, relative to the member (or absolute). A plugin built by any build but a
   release is named for the next release's snapshot
   ([packaging.md](packaging.md#output-names-a-snapshot-unless-it-is-a-release)), and its jar names
-  the worker host (`cc.jumpkick.plugin.process.PluginMain`) as the Java-only jk's does, so the same
-  sources make the same bytes under either jk and one pin serves both.
+  the worker host (`cc.jumpkick.plugin.process.PluginMain`).
 - `coordinate` (or `group`, `name` and `version`) names a jar a repository serves: the member's
   `[java.repositories]` and the ones every project reads. Its POM's runtime dependencies are the
   jars the plugin runs on.
-- The table the plugin owns (`[java.hello]`, as the plugin's `jk-plugin.toml` names it) is checked
-  against the plugin's schema, as for jk's own plugins.
+- The table the plugin owns (`[java.hello]`: `table = "hello"` in the plugin's `jk-plugin.toml` names
+  it under `[java]`) is checked against the plugin's schema, as for jk's own plugins. A message about
+  it, jk's or the plugin's, names it as you wrote it: `[java.hello].greeting is required`.
 - jk copies the jar into its store (a coordinate pin: fetches it, at those bytes only) and hashes
   the copy. If it does not match the pin, the build stops naming both, or naming the pin when a
   repository serves other bytes under that version. The copy is what runs, so a jar replaced after
@@ -83,16 +83,15 @@ Trust it first: jk trust plugin sha256:8799b0…
 | `jk trust list` | Trusted URL prefixes, then `plugin …` entries |
 | `jk trust remove sha256:<hex>` | Revoke. The next build refuses again, even when every action is cached |
 
-- Trust is kept per user in `<jk home>/state/trusted-plugins.toml`, in the format the Java-only jk
-  used, so either jk reads the other's list.
+- Trust is kept per user in `<jk home>/state/trusted-plugins.toml`, one row per jar.
 - A jar pinned by path is trusted by its bytes. A rebuilt jar has another digest and is untrusted
   until you trust it again. `jk trust plugin path:hello` is refused, because a name would survive a
   swap of the jar behind it.
 - A revoke, or a jar rewritten in place, refuses the very next build, even one started at once
   whose every action is cached: the trust list and the jar are read by content once their stamps
   moved, and the worker checks both again before it forks.
-- Nothing is trusted because it is in your workspace or because of its group. The Java-only jk
-  trusted `cc.jumpkick` plugins implicitly. This jk trusts no declared plugin implicitly.
+- Nothing is trusted because it is in your workspace or because of its group. No
+  declared plugin is trusted implicitly.
 - A plugin pinned by coordinate is trusted the same way, by its jar's bytes (the `sha256` it
   declares). Hand edits to the file are allowed.
 
@@ -122,16 +121,19 @@ A plugin is an ordinary library depending on the SDK, with two layers:
 
 - `src/main/resources/jk-plugin.toml`, the declarative layer jk reads without running anything:
   `[plugin]` (`id`, `table`, `version`, `sdk`, `jk-compat`), `[schema]`, `[code] protocol-prefix`,
-  and contributions such as `[[contribute.compiler-args]]`.
+  and contributions such as `[[contribute.compiler-args]]`. `table` is one bare name, the table's
+  under `[java]`: with `table = "hello"` users write `[java.hello]`.
 - The code layer: a class implementing `cc.jumpkick.plugin.Plugin` and
   `cc.jumpkick.plugin.build.BuildPlugin`, listed in
   `META-INF/services/cc.jumpkick.plugin.Plugin`. `register` declares steps
   (`TaskSpec.named(…).inputs(…).outputs(…).contributesResources(…)` or `.contributesSources(…)`).
+  A step reads its table through `PluginConfig`, by the schema's keys; the config's own messages name
+  the key as the user wrote it (`[java.hello].greeting`). Write a message of your own the same way:
+  jk shows it unchanged.
 
-The SDK is `cc.jumpkick:jk-plugin-sdk` with `cc.jumpkick:jk-host`. The newest published release is
-0.60.0, from the Java-only jk. The Go-era SDK is built from `packs/java/jvm/shared/plugin-sdk` and
-is not published yet. A plugin compiled against 0.60.0 runs unchanged on its 0.60.0 floor
-(jk-examples' `05-recipes/plugins/jk-plugin`). See `e2e/testdata/javaplugin` for a small one.
+The SDK is `cc.jumpkick:jk-plugin-sdk` with `cc.jumpkick:jk-host`, published with each jk release
+from `packs/java/jvm/shared/plugin-sdk`. `jk new -t plugin` starts a plugin on the SDK of the jk that
+runs it; `e2e/testdata/javaplugin` has a small one.
 
 ## What is missing
 
@@ -142,4 +144,4 @@ is not published yet. A plugin compiled against 0.60.0 runs unchanged on its 0.6
   `lint`, `generate`, … in any case). The member is refused as its manifest is read, before its lock
   is resolved and before anything runs: rename the alias, and the plugin's `[plugin] id` and
   `table`.
-- No sandbox: no file-system or network confinement of plugin code, in this jk or in the old one.
+- No sandbox: no file-system or network confinement of plugin code.

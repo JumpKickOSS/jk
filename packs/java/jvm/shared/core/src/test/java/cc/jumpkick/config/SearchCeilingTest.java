@@ -16,12 +16,14 @@ class SearchCeilingTest {
     private static final String OVERLAY = "jk.env." + SearchCeiling.ENV;
 
     private static final String WORKSPACE = """
-            group   = "com.example"
             name    = "ws"
             version = "0.1.0"
 
+            [java]
+            group   = "com.example"
+
             [workspace]
-            modules = ["fence/app"]
+            members = ["fence/app"]
             """;
 
     @Test

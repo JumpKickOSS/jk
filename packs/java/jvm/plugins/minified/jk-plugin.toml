@@ -1,8 +1,8 @@
 # The built-in minified build plugin's declarative manifest: R8 in --classfile mode over the
 # application + its runtime closure, packaged as a slim self-contained jar — the fat-jar
 # counterpart of Android's release shrinking, for CLI tools, functions, and services that
-# ship a single artifact. Opt-in via [application] minified = true (preferred) or a
-# [minified] table (keep rules / r8-version). Anything found by name at run time — services
+# ship a single artifact. Opt-in via [java.application] minified = true (preferred) or a
+# [java.minified] table (keep rules / r8-version). Anything found by name at run time — services
 # files, vendor marker directories, resource indexes whose entries are class names — needs keep
 # rules the user owns; jk never guesses. Compile-time DI moves the hazard from reflection to
 # discovery, it does not remove it (docs/user/packaging.md).
@@ -37,7 +37,7 @@ strict-warnings = { type = "bool", default = false, hint = "fail the build when 
 
 # The r8 jar (D8/R8 share it — the exact artifact the android plugin pins), fetched
 # engine-side and handed to the packager by name. r8 publishes to Google Maven — a
-# [minified] project declares it alongside central:
+# [java.minified] project declares it alongside central:
 #   google = "https://dl.google.com/dl/android/maven2/"
 [[contribute.packager-dependency]]
 artifact   = "r8"

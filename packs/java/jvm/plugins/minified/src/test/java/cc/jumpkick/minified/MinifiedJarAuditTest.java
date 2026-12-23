@@ -183,7 +183,7 @@ class MinifiedJarAuditTest {
         List<MinifiedJarPackager.SignatureDrift> drifts =
                 List.of(new MinifiedJarPackager.SignatureDrift("com.acme.Box", BOX_SIG, null));
         String warning = MinifiedJarPackager.signatureWarning(new MinifiedJarPackager.SignatureAudit(1000, drifts));
-        assertThat(warning).contains("[minified] keep");
+        assertThat(warning).contains("[java.minified] keep");
         assertThat(warning).doesNotContain("assembly = true");
     }
 

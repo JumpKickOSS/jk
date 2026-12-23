@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestOverlay;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.ShippedTemplates;
@@ -29,7 +27,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -551,16 +548,7 @@ class NewProjectOpsTest {
                 .contains("name = \"api\"", "[java.nullness]", "[java.build-info]")
                 .doesNotContain("group =", "version =", "[java]", "[test.suites", "[format]", "tags =");
         assertThat(api.resolve("jk-guards.toml")).doesNotExist();
-        // As the Java pack reads a workspace: each manifest through ManifestTranslation.
-        Map<Path, String> flat = new HashMap<>();
-        for (Path toml : List.of(ws.resolve("jk.toml"), api.resolve("jk.toml"))) {
-            flat.put(toml, ManifestTranslation.toFlat(Files.readString(toml), true));
-        }
-        String rootFlat = ManifestTranslation.toFlat(Files.readString(ws.resolve("jk.toml")), true);
-        assertThat(ManifestOverlay.reading(
-                        flat,
-                        () -> WorkspaceLoader.loadModules(
-                                ws, JkBuildParser.parseLocal(rootFlat, ws.resolve("jk.toml")))))
+        assertThat(WorkspaceLoader.loadModules(ws, JkBuildParser.parseLocal(ws.resolve("jk.toml"))))
                 .as("the workspace loads the module it scaffolded")
                 .containsKey(api);
     }
@@ -589,9 +577,9 @@ class NewProjectOpsTest {
                                 null))
                         .path();
                 Path toml = project.resolve("jk.toml");
-                var build = JkBuildParser.parseLocal(ManifestTranslation.toFlat(Files.readString(toml), false), toml);
+                var build = JkBuildParser.parseLocal(toml);
                 assertThat(build.project().javaRelease()).as(name).isEqualTo(level);
-                assertThat(build.image()).as("%s has an [image]", name).isNotEqualTo(ImageTable.EMPTY);
+                assertThat(build.image()).as("%s has a [java.image]", name).isNotEqualTo(ImageTable.EMPTY);
                 String base = ImageBaseJava.resolve(
                         build.image().base(), build.project().javaRelease());
                 assertThat(ImageBaseJava.javaMajor(base))

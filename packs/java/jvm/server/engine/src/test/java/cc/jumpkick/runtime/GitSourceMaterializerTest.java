@@ -30,11 +30,13 @@ class GitSourceMaterializerTest {
     private GitSource buildLibraryRepo(Path repoDir) throws Exception {
         Files.createDirectories(repoDir);
         Files.writeString(repoDir.resolve("jk.toml"), """
-                group    = "com.acme"
                 name     = "widgets"
                 version  = "0.1.0"
+
+                [java]
+                group    = "com.acme"
                 jdk      = { version = "25" }
-                java     = 25
+                version  = 25
                 """);
         Path src = repoDir.resolve("src/main/java/acme/Widget.java");
         Files.createDirectories(src.getParent());

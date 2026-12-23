@@ -23,9 +23,11 @@ class UpdatePlanProgressTest {
     @Test
     void update_plan_reserves_about_ten_percent_for_preflight(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "com.acme"
                 """);
         List<Lockfile.Artifact> arts = new ArrayList<>();
         for (int i = 0; i < 50; i++) {

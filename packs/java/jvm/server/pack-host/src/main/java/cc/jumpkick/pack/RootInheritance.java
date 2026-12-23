@@ -2,10 +2,10 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.ProjectInherit;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,22 +41,35 @@ final class RootInheritance {
 
     private RootInheritance() {}
 
-    /** The flat tables a member inherits from the root ({@link ManifestTranslation#inheritedTables}). */
-    static final Set<String> TABLES = Set.of("profiles", "test", "publish", "image", "env");
+    /**
+     * The project settings a member takes from its workspace root where it writes none: version,
+     * group, the Java level and the other languages' compiler versions (a Kotlin workspace pins
+     * kotlin once, at the root). The rest it states itself.
+     */
+    static final Set<ProjectInherit> PROJECT = Set.of(
+            ProjectInherit.VERSION,
+            ProjectInherit.GROUP,
+            ProjectInherit.JAVA,
+            ProjectInherit.KOTLIN,
+            ProjectInherit.GROOVY,
+            ProjectInherit.SCALA);
+
+    /** What the workspace root gives member {@code id} in {@code dir}; null for the root itself and for {@link #shared}'s null. */
+    static @Nullable JkBuild of(String id, Path dir) throws IOException {
+        return SourceDeps.ownId(id).equals(".") ? null : shared(id, dir);
+    }
 
     /**
-     * The root's inherited tables as jk's model of a module, for member {@code id} in {@code dir};
-     * null for the root itself, a root without a manifest, or one that declares none of them.
+     * The manifest of the workspace root of member {@code id} in {@code dir}, as its members read it
+     * ({@link JkBuildParser#parseShared}); null when the root has none.
      */
-    static @Nullable JkBuild rootModel(String id, Path dir) throws IOException {
-        if (id.equals(".")) return null;
+    static @Nullable JkBuild shared(String id, Path dir) throws IOException {
+        String own = SourceDeps.ownId(id);
         Path root = dir;
-        for (int i = 0, n = Path.of(id).getNameCount(); i < n && root.getParent() != null; i++) root = root.getParent();
+        for (int i = 0, n = own.equals(".") ? 0 : Path.of(own).getNameCount(); i < n && root.getParent() != null; i++)
+            root = root.getParent();
         Path toml = root.resolve(ManifestNames.MANIFEST);
-        if (!Files.isRegularFile(toml)) return null;
-        String text = ManifestTranslation.inheritedTables(Manifests.flatText(toml), TABLES);
-        // jk's model reads a module, which has a name; only the tables above are taken from it.
-        return text.isBlank() ? null : JkBuildParser.parseLocal("name = \"workspace-root\"\n" + text, toml);
+        return Files.isRegularFile(toml) ? JkBuildParser.parseShared(toml) : null;
     }
 
     /** {@code member} with what it inherits from {@code root} (null: nothing). */

@@ -127,7 +127,8 @@ final class SuiteRetry {
      * budget} and {@code ceiling}.
      */
     static String exhausted(String who, List<Long> ranOut, long budget, long ceiling) {
-        return who + " " + HeapLadder.ranOut(ranOut, budget, ceiling) + "; raise -Xmx in [test] jvm-args or [jvm] args";
+        return who + " " + HeapLadder.ranOut(ranOut, budget, ceiling)
+                + "; raise -Xmx in [java.test] jvm-args or [java.jvm] args";
     }
 
     /**
@@ -142,6 +143,6 @@ final class SuiteRetry {
 
     static String pinned(String who, String pin) {
         String named = pin == null || pin.isBlank() ? "heap" : pin;
-        return who + " ran out of the pinned heap " + named + "; raise -Xmx in [test] jvm-args or [jvm] args";
+        return who + " ran out of the pinned heap " + named + "; raise -Xmx in [java.test] jvm-args or [java.jvm] args";
     }
 }

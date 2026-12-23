@@ -29,9 +29,11 @@ class EnvCompileKeyTest {
 
     private static final String MANIFEST = """
             name    = "demo"
-            group   = "com.demo"
             version = "0.1.0"
-            java    = 25
+
+            [java]
+            group   = "com.demo"
+            version = 25
 
             [env]
             optional = ["GEN_MODE"]
@@ -98,7 +100,8 @@ class EnvCompileKeyTest {
 
     @Test
     void a_module_that_declares_nothing_has_no_tokens(@TempDir Path project) throws Exception {
-        Files.writeString(project.resolve("jk.toml"), "name = \"demo\"\ngroup = \"com.demo\"\nversion = \"0.1.0\"\n");
+        Files.writeString(
+                project.resolve("jk.toml"), "name = \"demo\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.demo\"\n");
         JkBuild build = JkBuildParser.parse(project.resolve("jk.toml"));
 
         assertThat(ModuleEnvKeys.worker(build, project)).isEmpty();

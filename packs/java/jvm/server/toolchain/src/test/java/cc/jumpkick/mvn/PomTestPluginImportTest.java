@@ -5,7 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.EnvDecl;
@@ -76,7 +76,7 @@ class PomTestPluginImportTest {
                         + "system-properties = { \"spring.profiles.active\" = \"test\", \"java.awt.headless\" = \"true\" }\n"
                         + "\n[java.test.suites.integration]\nclasses = [\"IT*\", \"*IT\", \"*ITCase\"]\n"
                         + "\n[test.suites.slow]\ntags = [\"slow\"]\n");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.build().testExcludeClasses()).containsExactly("*Slow*");
         assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
         assertThat(reparsed.build().testJvm()).isEqualTo(build.build().testJvm());
@@ -192,7 +192,7 @@ class PomTestPluginImportTest {
 
     /**
      * commons-io: Surefire forks a fresh JVM per class ({@code reuseForks} false) with an argLine
-     * heap sized for one class; {@code [test] classes-per-jvm = 1} keeps both. In-process
+     * heap sized for one class; {@code [java.test] classes-per-jvm = 1} keeps both. In-process
      * ({@code forkCount} 0) there is no fork to renew.
      */
     @Test
@@ -220,7 +220,7 @@ class PomTestPluginImportTest {
         assertThat(result.jkBuild().build().testJvm().jvmArgs()).containsExactly("-Xmx25M");
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("classes-per-jvm = 1\n");
-        assertThat(ManifestTranslation.parse(rendered).build().testJvm().classesPerJvm())
+        assertThat(JkBuildParser.parse(rendered).build().testJvm().classesPerJvm())
                 .isEqualTo(1);
         assertThat(TestImporters.importXml(tempDir.resolve("b"), pom.replace("FORKS", "0"))
                         .jkBuild()
@@ -454,7 +454,7 @@ class PomTestPluginImportTest {
         assertThat(TestImporters.messages(result))
                 .noneMatch(m -> m.startsWith("maven-surefire-plugin <excludes>"))
                 .noneMatch(m -> m.startsWith("maven-surefire-plugin <includes>"));
-        JkBuild reparsed = ManifestTranslation.parse(JkBuildRenderer.render(build));
+        JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(build));
         assertThat(reparsed.build().testExcludeClasses())
                 .isEqualTo(build.build().testExcludeClasses());
         assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
@@ -572,7 +572,7 @@ class PomTestPluginImportTest {
                 .contains("[java.test]\nexclude-src = [\"**/*Benchmark*\"]\n"
                         + "exclude-classes = [\"*PerformanceTest\", \"regex:.*Flaky.*\"]\n"
                         + "include-classes = [\"*Test\"]\nnested-classes = true\n");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.build().testExcludeClasses()).containsExactly("*PerformanceTest", "regex:.*Flaky.*");
         assertThat(reparsed.build().testScan()).isEqualTo(build.build().testScan());
         assertThat(reparsed.build().testExcludeSrc()).containsExactly("**/*Benchmark*");
@@ -620,7 +620,7 @@ class PomTestPluginImportTest {
                 .contains("[java.build]\ninclude-src = [\"com/ex/**\"]\n"
                         + "exclude-src = [\"**/ForceGuavaCompilation*\", \"**/DummyJavadocClass*\"]\n")
                 .contains("[java.test]\ninclude-src = [\"**/*Test.java\"]\n");
-        assertThat(ManifestTranslation.parse(rendered).build().sourceGlobs())
+        assertThat(JkBuildParser.parse(rendered).build().sourceGlobs())
                 .isEqualTo(build.build().sourceGlobs());
     }
 
@@ -656,7 +656,7 @@ class PomTestPluginImportTest {
         assertThat(rendered)
                 .contains(
                         "[java.test]\nexclude-dependencies = [\"org.slf4j:slf4j-simple\", \"ch.qos.logback:logback-classic\"]\n");
-        assertThat(ManifestTranslation.parse(rendered).build().testExcludeDependencies())
+        assertThat(JkBuildParser.parse(rendered).build().testExcludeDependencies())
                 .containsExactly("org.slf4j:slf4j-simple", "ch.qos.logback:logback-classic");
     }
 

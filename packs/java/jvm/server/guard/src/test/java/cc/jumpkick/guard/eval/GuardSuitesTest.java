@@ -291,13 +291,15 @@ class GuardSuitesTest {
     @Test
     void a_workspace_suite_site_is_spelled_under_the_module_that_owns_the_class(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
 
                 [workspace]
-                modules = ["m", "n"]
+                members = ["m", "n"]
                 """);
         // n compiled b.Other from its Kotlin root; the suite in m judges the whole workspace
         Path source = root.resolve("n/src/main/kotlin/b/Other.kt");
@@ -369,15 +371,17 @@ class GuardSuitesTest {
     @Test
     void declared_guards_are_found_workspace_wide_and_freeze_reaches_them(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["m"]
+                members = ["m"]
                 """);
         Files.createDirectories(root.resolve("m"));
-        Files.writeString(root.resolve("m/jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\n");
+        Files.writeString(root.resolve("m/jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n");
         Files.writeString(
                 root.resolve(GuardsPresence.RULES_FILE),
                 "[guards.other]\nkind = \"text\"\npattern = \"x\"\ninstead = \"y\"\nwhy = \"w\"\n");
@@ -414,18 +418,22 @@ class GuardSuitesTest {
     @Test
     void source_guard_ids_are_live_without_a_compiled_index(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
 
+                [java]
+                group = "t"
+
                 [workspace]
-                modules = ["cli"]
+                members = ["cli"]
                 """);
         Files.createDirectories(root.resolve("cli"));
         Files.writeString(root.resolve("cli/jk.toml"), """
-                group = "t"
                 name = "cli"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 """);
         Path trad = Files.createDirectories(root.resolve("cli/src/guard/java/house"));
         Files.writeString(trad.resolve("House.java"), """

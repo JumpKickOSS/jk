@@ -150,7 +150,7 @@ final class Langs {
     /**
      * The Kotlin compiler plugins {@code m} compiles with, as jk's {@code PlannerLang} finds them:
      * the carried build plugins' contributions (Spring's all-open, no-arg) and its own {@code
-     * [[kotlin-plugins]]}, a plugin without a version taking the compiler's ({@code version}).
+     * [[java.kotlin-plugins]]}, a plugin without a version taking the compiler's ({@code version}).
      */
     static List<KotlinPluginUse> kotlinPluginUses(Members.Member m, Lockfile lock, String version) {
         JkBuild b = m.build();

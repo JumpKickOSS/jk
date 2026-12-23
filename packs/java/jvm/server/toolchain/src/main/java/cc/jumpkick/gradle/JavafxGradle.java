@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code org.openjfx.javafxplugin} Gradle plugin is the {@code [javafx]} table. The plugin adds
+ * The {@code org.openjfx.javafxplugin} Gradle plugin is the {@code [java.javafx]} table. The plugin adds
  * an OpenJFX dependency per module of its {@code javafx { version; modules }} block; jk has no such
  * implicit dependency, so the import writes them, and {@code modules} only when it differs from the
  * table's default.

@@ -15,7 +15,7 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * The {@code [deny]} table of a {@code jk.toml} → a {@link DenyPolicy}. A table parser, not a
+ * The {@code [java.deny]} table of a {@code jk.toml} → a {@link DenyPolicy}. A table parser, not a
  * reader: the document comes from {@link JkBuildParser#denyPolicy(java.nio.file.Path)}, which owns
  * the disk read, the syntax-error message and {@link Interpolation#guard}.
  */
@@ -29,27 +29,27 @@ final class ManifestDeny {
 
     private ManifestDeny() {}
 
-    static DenyPolicy parse(TomlTable root) {
-        TomlTable deny = optionalTable(root, "deny", "`deny`");
+    static DenyPolicy parse(TomlTable java) {
+        TomlTable deny = optionalTable(java, "deny", "`java.deny`");
         if (deny == null) return DenyPolicy.permissive();
-        rejectUnknownKeys(deny, KEYS, "[deny]");
-        TomlTable sourcesTable = optionalTable(deny, "sources", "deny.sources");
-        if (sourcesTable != null) rejectUnknownKeys(sourcesTable, SOURCES_KEYS, "[deny.sources]");
-        TomlTable licensesTable = optionalTable(deny, "licenses", "deny.licenses");
-        if (licensesTable != null) rejectUnknownKeys(licensesTable, LICENSES_KEYS, "[deny.licenses]");
-        List<String> sources = optionalStringList(sourcesTable, "deny", "[deny.sources] deny");
-        List<String> deniedLicenses = optionalStringList(licensesTable, "deny", "[deny.licenses] deny");
-        List<String> allowedLicenses = optionalStringList(licensesTable, "allow", "[deny.licenses] allow");
-        String yankedRaw = optionalString(deny, "yanked", "deny.yanked");
+        rejectUnknownKeys(deny, KEYS, "[java.deny]");
+        TomlTable sourcesTable = optionalTable(deny, "sources", "java.deny.sources");
+        if (sourcesTable != null) rejectUnknownKeys(sourcesTable, SOURCES_KEYS, "[java.deny.sources]");
+        TomlTable licensesTable = optionalTable(deny, "licenses", "java.deny.licenses");
+        if (licensesTable != null) rejectUnknownKeys(licensesTable, LICENSES_KEYS, "[java.deny.licenses]");
+        List<String> sources = optionalStringList(sourcesTable, "deny", "[java.deny.sources] deny");
+        List<String> deniedLicenses = optionalStringList(licensesTable, "deny", "[java.deny.licenses] deny");
+        List<String> allowedLicenses = optionalStringList(licensesTable, "allow", "[java.deny.licenses] allow");
+        String yankedRaw = optionalString(deny, "yanked", "java.deny.yanked");
         DenyPolicy.YankedPolicy yanked;
         if (yankedRaw != null && !yankedRaw.isBlank()) {
             yanked = parseYanked(yankedRaw);
             if (yanked != DenyPolicy.YankedPolicy.ALLOW) {
                 throw new JkBuildParseException(
-                        "deny.yanked is not supported yet; remove it or set `yanked = \"allow\"`");
+                        "java.deny.yanked is not supported yet; remove it or set `yanked = \"allow\"`");
             }
         } else {
-            // Unenforced default when only [deny.sources] is present.
+            // Unenforced default when only [java.deny.sources] is present.
             yanked = DenyPolicy.YankedPolicy.ALLOW;
         }
         return new DenyPolicy(sources, deniedLicenses, allowedLicenses, yanked);
@@ -76,7 +76,8 @@ final class ManifestDeny {
             case "warn" -> DenyPolicy.YankedPolicy.WARN;
             case "allow" -> DenyPolicy.YankedPolicy.ALLOW;
             default ->
-                throw new JkBuildParseException("deny.yanked must be `deny`, `warn`, or `allow` (got: " + raw + ")");
+                throw new JkBuildParseException(
+                        "java.deny.yanked must be `deny`, `warn`, or `allow` (got: " + raw + ")");
         };
     }
 }

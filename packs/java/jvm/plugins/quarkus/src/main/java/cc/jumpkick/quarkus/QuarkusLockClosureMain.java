@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * One of the lock closures {@code [quarkus]} declares, resolved the way the step that reads it
+ * One of the lock closures {@code [java.quarkus]} declares, resolved the way the step that reads it
  * resolves: Quarkus's own resolver builds the application model from the locked entries (the
  * production closure for the augment's {@code deployment}, the test closure for the test model's
  * {@code test-deployment}) over an empty local repository, and every file it read — the

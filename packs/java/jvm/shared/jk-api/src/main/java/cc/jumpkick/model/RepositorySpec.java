@@ -82,7 +82,7 @@ public record RepositorySpec(
 
     /**
      * Synthetic first-party install store under {@code repos/jk-local/} (workers, {@code jk
-     * install}). Not a remote — reserved in {@code [repositories]}; lockfile file-deps use the bare
+     * install}). Not a remote — reserved in {@code [java.repositories]}; lockfile file-deps use the bare
      * source {@code jk-local}.
      */
     public static final String JK_LOCAL = "jk-local";
@@ -92,7 +92,7 @@ public record RepositorySpec(
      * {@link #JK_LOCAL} shelf, the two places {@code jk install} writes — and the bare lockfile
      * {@code source} of a row one of them served. Not a remote: no URL is recorded, since the
      * directories are this machine's, and another machine reads its own. Reserved in {@code
-     * [repositories]}.
+     * [java.repositories]}.
      */
     public static final String LOCAL_INSTALL = "local-install";
 

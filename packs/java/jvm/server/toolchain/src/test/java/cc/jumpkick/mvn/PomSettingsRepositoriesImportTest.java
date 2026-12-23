@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The repositories of the active {@code settings.xml} profiles join an imported manifest's
- * {@code [repositories]} beside the POM's own: a Maven shop reaches its Nexus through the
+ * {@code [java.repositories]} beside the POM's own: a Maven shop reaches its Nexus through the
  * profile, not the POM, and the lock has to know the repository to consult it.
  */
 class PomSettingsRepositoriesImportTest {

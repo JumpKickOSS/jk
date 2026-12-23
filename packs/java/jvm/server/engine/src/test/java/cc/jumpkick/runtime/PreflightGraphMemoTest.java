@@ -65,11 +65,13 @@ class PreflightGraphMemoTest {
         PreflightMemo.storeGraph(tmp, full);
 
         Files.writeString(tmp.resolve("a/jk.toml"), """
-                group = "t"
                 name = "a"
                 version = "0.2.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         assertThat(PreflightMemo.tryLoadGraph(tmp)).isEmpty();
     }
@@ -97,14 +99,16 @@ class PreflightGraphMemoTest {
         PreflightMemo.storeGraph(tmp, full);
         // Drop b from the workspace list (folder still exists) — entry toml changes structure key.
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
                 """);
         assertThat(PreflightMemo.tryLoadGraph(tmp)).isEmpty();
     }
@@ -195,10 +199,11 @@ class PreflightGraphMemoTest {
         Files.writeString(
                 tmp.resolve("jk.toml"),
                 Files.readString(tmp.resolve("jk.toml"))
-                        .replace("modules = [\"a\", \"b\"]", "modules = [\"a\", \"b\", \"libs/*\"]"));
+                        .replace("members = [\"a\", \"b\"]", "members = [\"a\", \"b\", \"libs/*\"]"));
         Path one = tmp.resolve("libs/one");
         Files.createDirectories(one);
-        Files.writeString(one.resolve("jk.toml"), "group = \"t\"\nname = \"one\"\nversion = \"0.1.0\"\njava = 25\n");
+        Files.writeString(
+                one.resolve("jk.toml"), "name = \"one\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         var entry = JkBuildParser.parse(Files.readString(tmp.resolve("jk.toml")));
         BuildGraph.Result full = BuildGraph.resolve(tmp, entry);
         assertThat(full.hasErrors()).isFalse();
@@ -208,7 +213,8 @@ class PreflightGraphMemoTest {
         // A new member under the glob edits no existing file.
         Path two = tmp.resolve("libs/two");
         Files.createDirectories(two);
-        Files.writeString(two.resolve("jk.toml"), "group = \"t\"\nname = \"two\"\nversion = \"0.1.0\"\njava = 25\n");
+        Files.writeString(
+                two.resolve("jk.toml"), "name = \"two\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         assertThat(PreflightMemo.tryLoadGraph(tmp)).isEmpty();
         assertThat(BuildGraph.resolve(tmp, entry).fromMemo()).isFalse();
     }

@@ -32,34 +32,40 @@ class DependEvaluatorTest {
 
     private static void workspace(Path root) throws IOException {
         Files.writeString(root.resolve(ManifestPaths.MANIFEST), """
-                group = "acme"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "acme"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["app", "lib"]
+                members = ["app", "lib"]
                 """);
         Files.createDirectories(root.resolve("app"));
         Files.writeString(root.resolve("app/" + ManifestPaths.MANIFEST), """
                 name = "app"
-                group = "acme"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "acme"
+
+                [java.dependencies]
                 junit = { group = "junit", name = "junit", version = "=4.13.2" }
                 lombok = { group = "org.projectlombok", name = "lombok", version = "=1.18.36" }
                 guava = { group = "com.google.guava", name = "guava", version = "^33.0.0-jre" }
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 lombok-ap = { group = "org.projectlombok", name = "lombok", version = "=1.18.36" }
                 """);
         Files.createDirectories(root.resolve("lib"));
         Files.writeString(root.resolve("lib/" + ManifestPaths.MANIFEST), """
                 name = "lib"
-                group = "acme"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "acme"
+
+                [java.dependencies]
                 log4j = { group = "org.apache.logging.log4j", name = "log4j-core", version = "=2.14.1" }
                 """);
         Lockfile lock = new Lockfile(
@@ -173,9 +179,9 @@ class DependEvaluatorTest {
         assertThat(e.observations())
                 .extracting(Observation::key)
                 .contains(
-                        "app [dependencies] junit:junit",
+                        "app [java.dependencies] junit:junit",
                         "lock junit:junit",
-                        "lib [dependencies] org.apache.logging.log4j:log4j-core",
+                        "lib [java.dependencies] org.apache.logging.log4j:log4j-core",
                         "lock org.apache.logging.log4j:log4j-api");
         assertThat(e.population()).containsEntry("declared", 5L).containsEntry("artifacts", 8L);
     }
@@ -199,10 +205,10 @@ class DependEvaluatorTest {
                 """);
         Observation misplaced = ev(r, "lombok-scope").observations().getFirst();
         assertThat(ev(r, "lombok-scope").observations()).hasSize(1);
-        assertThat(misplaced.key()).isEqualTo("app [dependencies] org.projectlombok:lombok");
+        assertThat(misplaced.key()).isEqualTo("app [java.dependencies] org.projectlombok:lombok");
         // The finding points at the declaration, so the editor jumps to the line to move.
         assertThat(misplaced.file()).isEqualTo("app/" + ManifestPaths.MANIFEST);
-        assertThat(misplaced.line()).isEqualTo(7);
+        assertThat(misplaced.line()).isEqualTo(9);
         Evaluation floors = ev(r, "floors");
         assertThat(floors.observations())
                 .extracting(Observation::key)
@@ -210,13 +216,13 @@ class DependEvaluatorTest {
                         "floor org.apache.logging.log4j:log4j-core",
                         "floor org.apache.logging.log4j:log4j-api",
                         "convergence org.slf4j:slf4j-api",
-                        "dynamic app [dependencies] com.google.guava:guava",
+                        "dynamic app [java.dependencies] com.google.guava:guava",
                         "snapshot lock acme:internal");
         assertThat(floors.observations())
                 .filteredOn(o -> o.key().startsWith("dynamic "))
                 .singleElement()
                 .extracting(Observation::line)
-                .isEqualTo(8);
+                .isEqualTo(10);
     }
 
     /**
@@ -324,15 +330,15 @@ class DependEvaluatorTest {
                 why = "w"
                 """);
         LoadResult load = GuardRules.load(root, GuardsConfig.ABSENT);
-        String proposed =
-                "name = \"m\"\ngroup = \"g\"\nversion = \"1\"\n\n[dependencies]\njunit = { group = \"junit\", name = \"junit\", version = \"=4.13.2\" }\n";
+        String proposed = "name = \"m\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n\n[java.dependencies]\n"
+                + "junit = { group = \"junit\", name = \"junit\", version = \"=4.13.2\" }\n";
         Evaluation e = DependEvaluator.evaluateProposed(
                 load.rules().rule("no-junit4").orElseThrow(), "m", root.resolve("m/jk.toml"), proposed, null);
         assertThat(e.outcome()).isEqualTo(Outcome.VIOLATIONS);
         assertThat(e.observations())
                 .singleElement()
                 .extracting(Observation::key)
-                .isEqualTo("m [dependencies] junit:junit");
+                .isEqualTo("m [java.dependencies] junit:junit");
     }
 
     /**
@@ -409,7 +415,9 @@ class DependEvaluatorTest {
                 """);
         Evaluation e = ev(r, "app-only");
         // lib declares log4j and the lock resolves it, but the rule is scoped to app: only app's junit is a site
-        assertThat(e.observations()).extracting(Observation::key).containsExactly("app [dependencies] junit:junit");
+        assertThat(e.observations())
+                .extracting(Observation::key)
+                .containsExactly("app [java.dependencies] junit:junit");
         assertThat(e.population()).containsEntry("declared", 4L).containsEntry("artifacts", 0L);
         assertThat(ev(r, "scoped-floor").outcome()).isEqualTo(Outcome.NOT_EVALUATED);
         assertThat(ev(r, "scoped-floor").note()).contains("workspace-wide");
@@ -423,10 +431,12 @@ class DependEvaluatorTest {
         Path sibling = Files.createDirectories(tmp.resolve("sib"));
         Files.writeString(sibling.resolve(ManifestPaths.MANIFEST), """
                 name = "sib"
-                group = "acme"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "acme"
+
+                [java.dependencies]
                 junit = { group = "junit", name = "junit", version = "=4.13.2" }
                 """);
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), """
@@ -450,7 +460,7 @@ class DependEvaluatorTest {
         Evaluation e = ev(LaneRun.evaluate(LaneRun.rulesFor(Lane.MODEL, load.rules(), ""), ctx), "no-junit4");
         assertThat(e.observations())
                 .extracting(Observation::key)
-                .contains("../sib [dependencies] junit:junit")
+                .contains("../sib [java.dependencies] junit:junit")
                 .noneMatch(k -> k.contains(tmp.toString()));
     }
 }

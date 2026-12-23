@@ -88,7 +88,7 @@ public final class PlannerFixtures {
     /**
      * compile-test-fixtures' request — the build's javac invocation and the forecast's key, from
      * one body. Fixtures are production code for the suites that take them, so they run the
-     * {@code [javac]} plugins compile-main runs, not the {@code [javac.test]} view.
+     * {@code [java.javac]} plugins compile-main runs, not the {@code [java.javac.test]} view.
      */
     @KeyOwner(step = TaskNames.COMPILE_TEST_FIXTURES)
     public static CompileRequest fixturesCompileRequest(

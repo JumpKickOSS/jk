@@ -2,6 +2,7 @@
 package cc.jumpkick.jdk;
 
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.lock.ManifestPaths;
@@ -24,6 +25,10 @@ public final class JdkRequirementScan {
 
     private JdkRequirementScan() {}
 
+    static final String VENDOR = JavaTable.key("jdk.vendor");
+    static final String VERSION = JavaTable.key("jdk.version");
+    private static final String REQUIRED = JavaTable.key("jdk.required");
+
     /** The requirement as a spec with only its required axes, or null when none is stated. */
     public static @Nullable ToolchainSpec of(@Nullable Path projectDir) {
         if (projectDir == null) return null;
@@ -33,10 +38,10 @@ public final class JdkRequirementScan {
         if (root.isPresent() && !root.get().equals(projectDir)) manifests.add(ManifestPaths.manifestIn(root.get()));
         for (Path manifest : manifests) {
             if (!Files.isRegularFile(manifest)) continue;
-            TomlScan scan = TomlScan.scan(manifest, "jdk.vendor", "jdk.version", "jdk.required");
-            if (!EnvValues.parseBool(scan.get("jdk.required")).orElse(false)) continue;
+            TomlScan scan = TomlScan.scan(manifest, VENDOR, VERSION, REQUIRED);
+            if (!EnvValues.parseBool(scan.get(REQUIRED)).orElse(false)) continue;
             try {
-                return JdkTable.spec(scan.get("jdk.vendor"), scan.get("jdk.version"), true);
+                return JdkTable.spec(scan.get(VENDOR), scan.get(VERSION), true);
             } catch (IllegalArgumentException unreadable) {
                 return null; // the parser refuses it with the reason; nothing to hold a JDK to here
             }

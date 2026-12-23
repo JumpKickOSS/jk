@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [taglib]} table as the generator entry it expands to: no tool, the worker's own main. */
+/** The {@code [java.taglib]} table as the generator entry it expands to: no tool, the worker's own main. */
 class TaglibPresetPlanTest {
 
     private static final Path SHIM = Path.of("/shelf/jk-taglib.jar");

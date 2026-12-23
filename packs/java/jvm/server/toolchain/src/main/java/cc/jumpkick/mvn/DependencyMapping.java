@@ -42,8 +42,8 @@ final class DependencyMapping {
     /**
      * One Maven dependency as the manifest carries it, every rule applied: {@code system} scope
      * and a type jk cannot spell are refused with a row, a {@code pom} type lands in {@code
-     * [platform-dependencies]}, exclusions become the entry's {@code exclude} list, a test-jar
-     * moves to {@code [test-dependencies]}, and a test framework below its engine's floor is
+     * [java.platform-dependencies]}, exclusions become the entry's {@code exclude} list, a test-jar
+     * moves to {@code [java.test-dependencies]}, and a test framework below its engine's floor is
      * raised. Empty when the dependency is refused.
      */
     static Optional<Mapped> map(Pom.Dep dep, ImportReport.Builder report) {
@@ -68,7 +68,7 @@ final class DependencyMapping {
         Dependency d = raiseToEngineFloor(toDependency(dep), scope, report);
         // A BOM import governs versions, not a classpath subtree; its exclusions have nothing to prune.
         if (scope != Scope.PLATFORM) d = ExclusionMapping.apply(d, dep, report);
-        // kind=tests is only legal under [test-dependencies]/[test-dev-dependencies], so a test-jar
+        // kind=tests is only legal under [java.test-dependencies]/[java.test-dev-dependencies], so a test-jar
         // declared in another Maven scope moves to TEST or the written jk.toml rejects its own `jk lock`.
         if (d.isTestsKind() && scope != Scope.TEST && scope != Scope.TEST_DEV) {
             report.warning(dep.module() + ": test-jar in scope "
@@ -149,7 +149,7 @@ final class DependencyMapping {
         return type == null ? null : CLASSIFIED_TYPES.get(type);
     }
 
-    /** Maven {@code <type>pom</type>}: the dependency is a BOM, {@code [platform-dependencies]} in jk. */
+    /** Maven {@code <type>pom</type>}: the dependency is a BOM, {@code [java.platform-dependencies]} in jk. */
     static boolean isPom(Pom.Dep dep) {
         return "pom".equals(type(dep));
     }

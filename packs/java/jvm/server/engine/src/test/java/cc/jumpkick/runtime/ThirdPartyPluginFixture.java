@@ -33,7 +33,7 @@ final class ThirdPartyPluginFixture {
      * Compile {@code mainJava} (one top-level class named {@code mainClass}), jar it with
      * {@code manifestToml} as the plugin manifest, and publish jar + POM under {@code repo}.
      *
-     * @return {@code repo}, ready to be named as a {@code [repositories]} URI
+     * @return {@code repo}, ready to be named as a {@code [java.repositories]} URI
      */
     static Path publish(
             Path repo,

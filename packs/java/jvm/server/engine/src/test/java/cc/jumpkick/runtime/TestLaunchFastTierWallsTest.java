@@ -24,15 +24,19 @@ import org.junit.jupiter.api.Test;
 class TestLaunchFastTierWallsTest {
 
     private static final JkBuild UNTIERED = JkBuildParser.parse("""
-            group = "t"
             name = "m"
             version = "1.0.0"
+
+            [java]
+            group = "t"
             """);
 
     private static final JkBuild TIERED = JkBuildParser.parse("""
-            group = "t"
             name = "m"
             version = "1.0.0"
+
+            [java]
+            group = "t"
 
             [test.suites.slow]
             tags = ["slow"]
@@ -65,9 +69,11 @@ class TestLaunchFastTierWallsTest {
     @Test
     void the_guards_launch_of_the_default_suite_is_walled() {
         JkBuild guarded = JkBuildParser.parse("""
-                group = "t"
                 name = "m"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
 
                 [test.suites.integration]
                 tags = ["integration"]

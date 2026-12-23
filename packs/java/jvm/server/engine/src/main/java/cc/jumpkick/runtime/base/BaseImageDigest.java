@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The digest a registry serves for a base image reference <em>right now</em>.
  *
- * <p>{@code [image] base} is normally a mutable tag, and a tag is a name, not a content identity:
+ * <p>{@code [java.image] base} is normally a mutable tag, and a tag is a name, not a content identity:
  * {@code eclipse-temurin:25-jre} is republished regularly. An action key that carries the tag
  * string is therefore byte-identical across a republish, and the packaging cache serves a tarball
  * built on layers the registry no longer has. Resolving the tag to its digest first makes the base

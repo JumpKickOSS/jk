@@ -35,8 +35,8 @@ class JUnitLineConflictTest {
         assertThat(c.coordinate()).isEqualTo("org.junit.jupiter:junit-jupiter-api");
         assertThat(c.text())
                 .startsWith("Two versions of the org.junit.jupiter line on the test classpath:")
-                .contains("5.0.0: org.junit.jupiter:junit-jupiter-api (declared =5.0.0 in [test-dependencies])")
-                .contains("6.1.3: org.junit.jupiter:junit-jupiter (declared 6.1.3 in [test-dependencies]),"
+                .contains("5.0.0: org.junit.jupiter:junit-jupiter-api (declared =5.0.0 in [java.test-dependencies])")
+                .contains("6.1.3: org.junit.jupiter:junit-jupiter (declared 6.1.3 in [java.test-dependencies]),"
                         + " org.junit.jupiter:junit-jupiter-engine")
                 .doesNotContain("opentest4j");
     }

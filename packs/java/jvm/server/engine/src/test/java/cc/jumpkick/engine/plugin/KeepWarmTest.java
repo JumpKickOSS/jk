@@ -32,12 +32,14 @@ class KeepWarmTest {
         Path root = tmp.resolve("ws");
         Path app = Files.createDirectories(root.resolve("app/src/main/java/demo"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "g"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "g"
+
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Files.writeString(root.resolve("app/jk.toml"), "name = \"app\"\n");
         FakeClock clock = new FakeClock();

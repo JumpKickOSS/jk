@@ -3,7 +3,6 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.JkBuild;
 import java.io.IOException;
@@ -69,9 +68,7 @@ public final class PomShadow {
     }
 
     private static Shadow shadow(Path moduleDir, JkBuild build, List<String> tier3, Collection<Path> inputs) {
-        // The engine reads a shadow as its own model's text: the rendered jk.toml, read.
-        String toml =
-                ManifestTranslation.toFlat(JkBuildRenderer.render(build, LibraryCatalog.forProject(moduleDir)), true);
+        String toml = JkBuildRenderer.render(build, LibraryCatalog.forProject(moduleDir));
         return new Shadow(moduleDir, ShadowStamp.header(moduleDir, inputs) + toml, tier3);
     }
 

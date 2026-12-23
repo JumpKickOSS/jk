@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * {@code [jar] exclude}: globs over a jar entry's name ({@code org/acme/Foo.class}), as Gradle's
+ * {@code [java.jar] exclude}: globs over a jar entry's name ({@code org/acme/Foo.class}), as Gradle's
  * {@code jar { exclude(...) }} and the jar plugin's {@code <excludes>} write them: {@code *} within
  * a directory, {@code **} across them, a leading {@code **}{@code /} matching at the root too, and a
  * pattern ending in {@code /} (or naming a directory) its whole tree.

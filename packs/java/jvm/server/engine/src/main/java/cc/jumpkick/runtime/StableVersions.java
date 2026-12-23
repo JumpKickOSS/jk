@@ -42,7 +42,7 @@ public final class StableVersions {
     /**
      * The selector a manifest edit writes for {@code group:artifact}: any selector but {@code
      * latest} as given; {@code latest} becomes {@code managed} when a BOM or {@code
-     * [managed-dependencies]} entry of the manifest's platform table — a workspace root's BOMs
+     * [java.managed-dependencies]} entry of the manifest's platform table — a workspace root's BOMs
      * count for a member — supplies the coordinate's version, else the newest stable release in
      * the repositories {@code manifest} declares.
      */

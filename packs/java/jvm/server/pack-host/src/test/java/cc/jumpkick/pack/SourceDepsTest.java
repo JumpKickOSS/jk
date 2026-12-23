@@ -91,7 +91,7 @@ class SourceDepsTest {
         if (c.error() != null) {
             assertThat(errors).singleElement().satisfies(d -> {
                 assertThat((String) d.get("message")).contains(c.error());
-                assertThat(d.get("manifestKey")).isEqualTo("dependencies.lib");
+                assertThat(d.get("manifestKey")).isEqualTo("java.dependencies.lib");
             });
             assertThat(J.maps(r, "includes")).isEmpty();
             return;

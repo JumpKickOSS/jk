@@ -19,18 +19,20 @@ import org.junit.jupiter.api.Test;
 class LockRootsTest {
 
     private static final String MANIFEST = """
-            group = "com.example"
             name = "app"
             version = "1.0.0"
 
-            [dependencies]
+            [java]
+            group = "com.example"
+
+            [java.dependencies]
             core = { group = "com.foo", name = "core", version = "1.0" }
             mysql = { group = "com.foo", name = "mysql", version = "1.0", optional = true }
 
-            [test-dependencies]
+            [java.test-dependencies]
             truth = { group = "com.foo", name = "truth", version = "1.0" }
 
-            [features]
+            [java.features]
             default = []
             db = { deps = ["mysql"] }
             """;
@@ -56,11 +58,13 @@ class LockRootsTest {
     @Test
     void an_optional_dependency_no_feature_names_roots_the_modules_own_graph() throws Exception {
         JkBuild project = JkBuildParser.parse("""
-                group = "com.example"
                 name = "starter"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 core = { group = "com.foo", name = "core", version = "1.0" }
                 mysql = { group = "com.foo", name = "mysql", version = "1.0", optional = true }
                 """);
@@ -93,9 +97,11 @@ class LockRootsTest {
     @Test
     void junit_jupiter_is_injected_only_when_the_user_declared_no_test_dependencies() throws Exception {
         JkBuild bare = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         LockRoots.Declared declared = LockRoots.partition(bare, List.of(), true);
         assertThat(declared.test().keySet())
@@ -107,11 +113,13 @@ class LockRootsTest {
     @Test
     void a_declared_junit4_brings_the_vintage_engine_into_the_test_graph() throws Exception {
         JkBuild junit4 = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.test-dependencies]
                 junit = { group = "junit", name = "junit", version = "4.13.2" }
                 """);
         LockRoots.Declared declared = LockRoots.partition(junit4, List.of(), true);
@@ -137,11 +145,13 @@ class LockRootsTest {
     @Test
     void the_injected_launcher_and_engines_follow_the_declared_jupiters_platform_line() throws Exception {
         JkBuild old = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "5.9.0" }  # off the train: an old Jupiter line is the point of this fixture
                 junit         = { group = "junit", name = "junit", version = "4.13.2" }
                 """);
@@ -159,11 +169,13 @@ class LockRootsTest {
                 .isEqualTo("5.9.0");
 
         JkBuild caret = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.test-dependencies]
                 junit-jupiter-api = { group = "org.junit.jupiter", name = "junit-jupiter-api", version = "^5.10" }
                 """);
         assertThat(requireNonNull(LockRoots.partition(caret, List.of(), true)
@@ -174,11 +186,13 @@ class LockRootsTest {
                 .isEqualTo("^1.10");
 
         JkBuild six = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 """);
         assertThat(requireNonNull(
@@ -199,11 +213,13 @@ class LockRootsTest {
     @Test
     void a_declared_vintage_engine_is_the_users_and_a_floating_junit4_pins_nothing() throws Exception {
         JkBuild own = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.test-dependencies]
                 junit          = { group = "junit", name = "junit", version = "^4.12" }
                 vintage-engine = { group = "org.junit.vintage", name = "junit-vintage-engine", version = "6.1.3" }
                 """);
@@ -219,30 +235,34 @@ class LockRootsTest {
     @Test
     void a_junit4_pin_below_the_vintage_floor_is_refused_in_one_sentence() throws Exception {
         JkBuild junit3 = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.test-dependencies]
                 junit = { group = "junit", name = "junit", version = "3.8.2" }
                 """);
         assertThatThrownBy(() -> LockRoots.partition(junit3, List.of(), true))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("[test-dependencies] junit:junit 3.8.2 is too old for"
+                .hasMessage("[java.test-dependencies] junit:junit 3.8.2 is too old for"
                         + " org.junit.vintage:junit-vintage-engine; raise it to 4.13.2");
     }
 
     @Test
     void a_platform_managed_junit4_row_is_not_judged_against_the_floor_and_pins_nothing() throws Exception {
         JkBuild managed = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [platform-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.platform-dependencies]
                 spring-boot-dependencies = "org.springframework.boot:spring-boot-dependencies:4.1.0"
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit = "junit:junit"
                 """);
         LockRoots.Declared declared = LockRoots.partition(managed, List.of(), true);
@@ -257,20 +277,23 @@ class LockRootsTest {
     @Test
     void a_feature_naming_a_non_optional_dependency_is_refused_in_one_sentence() throws Exception {
         JkBuild project = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 core = { group = "com.foo", name = "core", version = "1.0" }
 
-                [features]
+                [java.features]
                 default = []
                 fast = { deps = ["core"] }
                 """);
         assertThatThrownBy(() -> LockRoots.partition(project, List.of("fast"), true))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("feature dependency 'core' is not optional; add `optional = true` to it in [dependencies]");
+                .hasMessage(
+                        "feature dependency 'core' is not optional; add `optional = true` to it in [java.dependencies]");
     }
 
     /**
@@ -281,18 +304,20 @@ class LockRootsTest {
     @Test
     void a_feature_naming_a_dropped_workspace_edge_activates_the_rest() throws Exception {
         JkBuild written = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 extra = { group = "com.foo", name = "extra", version = "1.0", optional = true }
                 sibling = { path = "../sibling", optional = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 sibling-tests = { path = "../sibling-testkit", optional = true }
 
-                [features]
+                [java.features]
                 default = []
                 noshade = { deps = ["sibling", "sibling-tests", "extra"] }
                 """);

@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The Confluent schema-registry Gradle plugin as {@code [schema-registry]}: its URL, each subject
+ * The Confluent schema-registry Gradle plugin as {@code [java.schema-registry]}: its URL, each subject
  * its {@code download} block names at its version ({@code latest} when it names none), and a
  * basic-auth credential the build reads from the environment as a credential table under the id
  * {@code schema-registry}. A subject pattern, and registering or checking schemas, are rows.

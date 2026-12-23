@@ -10,7 +10,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One {@code [[schema]]} row: a schema a module's {@code [schema-registry]} table downloads, pinned
+ * One {@code [[schema]]} row: a schema a module's {@code [java.schema-registry]} table downloads, pinned
  * as the registry served it at lock time. {@code checksum} ({@code sha256:<hex>}) is the digest of
  * the schema text; {@code references} are the subject versions the schema refers to, each a row of
  * its own, under the name the schema uses for it: an Avro type's full name, a Protobuf import path,

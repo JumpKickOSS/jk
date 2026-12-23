@@ -433,7 +433,7 @@ class RepoCredentialResolverTest {
 
     private static final URI INTERNAL = URI.create("https://repo.example/maven");
 
-    /** The user's own {@code [repositories.internal]} at the project's origin, carrying {@code credential}. */
+    /** The user's own {@code [java.repositories.internal]} at the project's origin, carrying {@code credential}. */
     private static List<RepositorySpec> userDeclares(RepoCredential credential) {
         return List.of(new RepositorySpec("internal", URI.create("https://repo.example/other-path/"), credential));
     }
@@ -838,7 +838,7 @@ class RepoCredentialResolverTest {
     private static final URI ACME_READ = URI.create("https://maven.acme.dev/");
     private static final URI ACME_WRITE = URI.create("https://nexus.acme.dev/repository/hosted/");
 
-    /** {@code [repositories.acme]} reading at {@link #ACME_READ} and publishing to {@code publishUrl}. */
+    /** {@code [java.repositories.acme]} reading at {@link #ACME_READ} and publishing to {@code publishUrl}. */
     private static RepositorySpec acme(URI publishUrl) {
         return new RepositorySpec(
                 "acme", ACME_READ, null, null, List.of(), false, false, true, true, false, false, publishUrl);

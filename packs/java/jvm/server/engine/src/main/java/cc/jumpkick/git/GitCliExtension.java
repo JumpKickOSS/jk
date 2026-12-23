@@ -244,7 +244,7 @@ public final class GitCliExtension implements GitBackend {
     @Override
     public Optional<GitFetcher.Worktree> describeWorktree(Path dir) throws IOException {
         if (!Files.isDirectory(dir)) return Optional.empty();
-        // Two commands, not five: a build with [build-info] asks this on every run. The branch
+        // Two commands, not five: a build with [java.build-info] asks this on every run. The branch
         // header of one status names HEAD's commit and branch beside the dirty entries, and one
         // show prints the commit time and, on git 2.32+, the nearest tag. The checkout is the
         // user's: without --no-optional-locks the status takes index.lock to refresh the index,

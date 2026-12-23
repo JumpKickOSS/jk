@@ -302,8 +302,8 @@ final class GradleDependencies {
         String shortName = shortNames.of(module).orElse(parts[1]);
         if (parts.length == 2) {
             // Version-less `g:a` -- normal in Boot builds, where the plugin's BOM manages the
-            // version. jk models it as platform-managed; [spring-boot] (or an explicit
-            // [platform-dependencies] BOM) supplies the pin at resolve time.
+            // version. jk models it as platform-managed; [java.spring-boot] (or an explicit
+            // [java.platform-dependencies] BOM) supplies the pin at resolve time.
             byScope.computeIfAbsent(scope, s -> new ArrayList<>()).add(Dependency.platformManaged(shortName, module));
             return;
         }

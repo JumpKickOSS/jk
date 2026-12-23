@@ -26,17 +26,17 @@ class ModuleOrderProductionPrereqsTest {
     @Test
     void production_scopes_exclude_test_workspace_siblings() throws Exception {
         Path core = module("jk-core", "core", """
-                [dependencies]
+                [java.dependencies]
                 """);
         Path engine = module("jk-engine", "engine", """
-                [dependencies]
+                [java.dependencies]
                 jk-core = { workspace = true }
                 """);
         Path cli = module("jk-cli", "cli", """
-                [dependencies]
+                [java.dependencies]
                 jk-core = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 jk-engine = { workspace = true }
                 """);
 
@@ -69,10 +69,12 @@ class ModuleOrderProductionPrereqsTest {
         Path dir = tmp.resolve(dirName);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "cc.jumpkick"
                 name = "%s"
                 version = "1.0"
-                java = 25
+
+                [java]
+                group = "cc.jumpkick"
+                version = 25
                 %s
                 """.formatted(name, extra));
         return dir;

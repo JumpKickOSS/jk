@@ -68,7 +68,8 @@ public record Languages(boolean java, boolean kotlin, boolean groovy, boolean sc
     public static List<String> undeclaredWithSources(Project project, Path projectDir) {
         List<String> rows = new ArrayList<>();
         for (Uncompiled u : uncompiled(project, projectDir)) {
-            rows.add(u.row(u.java() ? "java = " + javaRelease(project) : u.key() + " = \"<version>\""));
+            rows.add(u.row(
+                    u.java() ? "[java] version = " + javaRelease(project) : "[java] " + u.key() + " = \"<version>\""));
         }
         return rows;
     }
@@ -149,7 +150,7 @@ public record Languages(boolean java, boolean kotlin, boolean groovy, boolean sc
             return "java".equals(key);
         }
 
-        /** The row, ending with {@code addition}, the line to add ({@code kotlin = "2.4.10"}). */
+        /** The row, ending with {@code addition}, the line to add ({@code [java] kotlin = "2.4.10"}). */
         public String row(String addition) {
             return root + " has " + what + " that are not compiled; add " + addition + " to jk.toml";
         }

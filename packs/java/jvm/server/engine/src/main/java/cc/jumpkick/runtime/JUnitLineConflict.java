@@ -72,7 +72,7 @@ final class JUnitLineConflict {
             List<String> names = new ArrayList<>();
             for (String ga : e.getValue()) {
                 String pin = pins.get(ga);
-                names.add(pin == null ? ga : ga + " (declared " + pin + " in [test-dependencies])");
+                names.add(pin == null ? ga : ga + " (declared " + pin + " in [java.test-dependencies])");
                 if (pin != null && coordinate == null) coordinate = ga;
             }
             sb.append(String.join(", ", names));

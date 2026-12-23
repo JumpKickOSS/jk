@@ -36,22 +36,24 @@ class VariantSwitchTest {
 
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "ktswitch"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 kotlin  = "^2.4.10"
 
-                [variants.mode.a]
+                [java.variants.mode.a]
                 extra-src = ["src-a"]
-                [variants.mode.b]
+                [java.variants.mode.b]
                 extra-src = ["src-b"]
 
                 # No tests here; the pin keeps the injected junit out of the graph (see
                 # KotlinSerializationTest for the rationale).
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(project.resolve("src"));

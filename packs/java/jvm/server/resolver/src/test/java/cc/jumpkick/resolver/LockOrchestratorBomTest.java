@@ -33,7 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
  * BOM-driven resolution end-to-end through {@link LockOrchestrator}:
  *
  * <ul>
- *   <li>A platform BOM dep collected from {@code [dependencies.platform]} contributes constraints
+ *   <li>A platform BOM dep collected from {@code [java.dependencies.platform]} contributes constraints
  *       to the resolver.
  *   <li>Two BOMs with conflicting constraints on the same coord surface a diagnostic listing both
  *       BOM coords.
@@ -71,7 +71,7 @@ class LockOrchestratorBomTest {
         LockOrchestrator orchestrator = new LockOrchestrator(repoGroup(tempDir));
         assertThatThrownBy(() -> orchestrator.lock(project, "test"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("`[quarkus] version`")
+                .hasMessageContaining("`[java.quarkus] version`")
                 .hasMessageContaining("io.quarkus.platform:quarkus-bom:999-SNAPSHOT")
                 .hasMessageContaining("no declared repository")
                 .hasMessageContaining("POM not found in any declared repo");

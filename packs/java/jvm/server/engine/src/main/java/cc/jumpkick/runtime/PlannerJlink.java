@@ -44,7 +44,7 @@ import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [jlink]} packaging tail: {@code target/<name>-jri/}, a runtime image of the
+ * The {@code [java.jlink]} packaging tail: {@code target/<name>-jri/}, a runtime image of the
  * application linked from the project JDK, with its startup cache ({@link JlinkImage}).
  */
 final class PlannerJlink {
@@ -63,19 +63,21 @@ final class PlannerJlink {
                 .execute(ctx -> {
                     JkBuild project = ctx.require(MODULE).project();
                     BuildLayout layout = ctx.require(MODULE).layout();
-                    Jlink config = Objects.requireNonNull(project.build().jlink(), "[jlink]");
+                    Jlink config = Objects.requireNonNull(project.build().jlink(), "[java.jlink]");
                     boolean selfContained = PluginBuild.shape(project, layout.moduleRoot())
                             .map(sh -> sh.selfContained())
                             .orElse(false);
                     if (selfContained) {
-                        String message = "[jlink] links the thin jar and its runtime jars, but a plugin packages this"
-                                + " module as a self-contained jar; drop [jlink], or ship the plugin's own artifact";
+                        String message =
+                                "[java.jlink] links the thin jar and its runtime jars, but a plugin packages this"
+                                        + " module as a self-contained jar; drop [java.jlink], or ship the plugin's own artifact";
                         ctx.error("jlink", message);
                         throw new IllegalStateException(message);
                     }
                     String declaredMain = PackagingKeys.mainClass(layout.moduleRoot(), project);
                     if (declaredMain == null || declaredMain.isBlank()) {
-                        String message = "[jlink] needs a main class to start the image: set [application] main";
+                        String message =
+                                "[java.jlink] needs a main class to start the image: set [java.application] main";
                         ctx.error("jlink", message);
                         throw new IllegalStateException(message);
                     }
@@ -137,7 +139,7 @@ final class PlannerJlink {
                 .build();
     }
 
-    /** The runtime jars the image links beside the thin jar, as the {@code [application]} lib directory names them. */
+    /** The runtime jars the image links beside the thin jar, as the {@code [java.application]} lib directory names them. */
     static List<LibDirLayout.Lib> libs(JkBuild project, BuildLayout layout, Path lockFile) throws IOException {
         LibDir libConfig = project.libDir() != null ? project.libDir() : LibDir.defaults();
         return LibDirLayout.libs(layout.moduleRoot(), project, lockFile, JkStores.storeCas(), libConfig);
@@ -146,7 +148,7 @@ final class PlannerJlink {
     /**
      * The image's action key: the thin jar and {@code libs} read through {@code identity} (the
      * build's input guard, or the forecast's view of a jar a restore brings back), the main class,
-     * the JDK and release, the {@code [jlink]} table and, when the image is trained, the module's
+     * the JDK and release, the {@code [java.jlink]} table and, when the image is trained, the module's
      * {@code [env]}.
      */
     @KeyOwner(step = TaskNames.PACKAGE_JLINK)
@@ -159,7 +161,7 @@ final class PlannerJlink {
             int release,
             ClasspathFingerprint.EntryIdentity identity)
             throws IOException {
-        Jlink config = Objects.requireNonNull(project.build().jlink(), "[jlink]");
+        Jlink config = Objects.requireNonNull(project.build().jlink(), "[java.jlink]");
         JlinkImage.Cache cacheKind = JlinkImage.cache(config, JvmOptions.hostFeature(javaHome));
         List<String> tokens = new ArrayList<>(tokens(
                 identity.of(layout.mainJar()),
@@ -191,7 +193,7 @@ final class PlannerJlink {
         ForecastScope.Prepared p = s.prepared();
         BuildLayout layout = p.parsed().layout();
         String mainClass = PackagingKeys.mainClass(layout.moduleRoot(), s.project);
-        if (mainClass == null || mainClass.isBlank()) return run("link · [jlink] needs a main class");
+        if (mainClass == null || mainClass.isBlank()) return run("link · [java.jlink] needs a main class");
         Path image = layout.jlinkImage();
         try {
             PackagingKeys.Keyed keyed = key(

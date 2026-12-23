@@ -85,7 +85,7 @@ public final class WorkspaceClasspath {
      * — because the caller is the one holding a sibling index to resolve them against.
      *
      * <p>Every scope is scanned even though {@code ManifestDeps} rejects a tests kind outside
-     * {@code [test-dependencies]} and {@code [test-dev-dependencies]}. That rule is why the narrow
+     * {@code [java.test-dependencies]} and {@code [java.test-dev-dependencies]}. That rule is why the narrow
      * answer would be the same one; it is not a reason for a second place to depend on it.
      */
     public static Set<String> directTestsKindRefs(JkBuild project) {

@@ -46,7 +46,7 @@ class JdkEnsureReleaseFallbackTest {
 
     private static Path project(Path tmp) throws IOException {
         Path project = Files.createDirectories(tmp.resolve("p"));
-        Files.writeString(project.resolve("jk.toml"), "name = \"app\"\njava = 25\n");
+        Files.writeString(project.resolve("jk.toml"), "name = \"app\"\n\n[java]\nversion = 25\n");
         return project;
     }
 

@@ -2,6 +2,7 @@
 package cc.jumpkick.jdk;
 
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.config.WorkspaceScan;
@@ -106,24 +107,31 @@ public final class JavaHomes {
         }
     }
 
+    private static final String LEVEL = JavaTable.key(JavaTable.VERSION);
+
     /** Bootstrap jdk/java pins for {@code projectDir}, workspace-inherited. Test-visible. */
     static @Nullable JkBuild readBuildSoft(Path projectDir) {
         try {
             Path toml = ManifestPaths.manifestIn(projectDir);
             if (!Files.isRegularFile(toml)) return null;
-            var scan = TomlScan.scan(toml, "jdk.vendor", "jdk.version", "java");
-            String jdk = JdkTable.resolverSpec(scan.get("jdk.vendor"), scan.get("jdk.version"));
-            String java = scan.get("java");
+            var scan = TomlScan.scan(toml, JdkRequirementScan.VENDOR, JdkRequirementScan.VERSION, LEVEL);
+            String jdk =
+                    JdkTable.resolverSpec(scan.get(JdkRequirementScan.VENDOR), scan.get(JdkRequirementScan.VERSION));
+            String java = scan.get(LEVEL);
             if (isBlank(jdk) || isBlank(java)) {
                 // A workspace member auto-inherits jdk/java from its root. Mirror it per key —
                 // same bootstrap pattern as ProjectIdentity.coordOf's group inheritance.
                 var root = WorkspaceScan.findRoot(projectDir);
                 if (root.isPresent()) {
-                    var rootScan =
-                            TomlScan.scan(ManifestPaths.manifestIn(root.get()), "jdk.vendor", "jdk.version", "java");
+                    var rootScan = TomlScan.scan(
+                            ManifestPaths.manifestIn(root.get()),
+                            JdkRequirementScan.VENDOR,
+                            JdkRequirementScan.VERSION,
+                            LEVEL);
                     if (isBlank(jdk))
-                        jdk = JdkTable.resolverSpec(rootScan.get("jdk.vendor"), rootScan.get("jdk.version"));
-                    if (isBlank(java)) java = rootScan.get("java");
+                        jdk = JdkTable.resolverSpec(
+                                rootScan.get(JdkRequirementScan.VENDOR), rootScan.get(JdkRequirementScan.VERSION));
+                    if (isBlank(java)) java = rootScan.get(LEVEL);
                 }
             }
             int release = 0;

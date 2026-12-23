@@ -25,10 +25,10 @@ class TestSuitesTest {
         assertThat(TestSuites.discover(tmp, true)).containsExactly("test", "integration");
     }
 
-    /** A directory the root's {@code [workspace] modules} lists is a member, never a suite of the root. */
+    /** A directory the root's {@code [workspace] members} lists is a member, never a suite of the root. */
     @Test
     void a_workspace_member_with_sources_is_not_a_suite_of_the_root(@TempDir Path tmp) throws Exception {
-        Files.writeString(tmp.resolve("jk.toml"), "[workspace]\nmodules = [\"engine\"]\n");
+        Files.writeString(tmp.resolve("jk.toml"), "[workspace]\nmembers = [\"engine\"]\n");
         Files.createDirectories(tmp.resolve("test/src"));
         Files.writeString(tmp.resolve("test/src/FooTest.java"), "class FooTest {}");
         Files.createDirectories(tmp.resolve("engine/src"));

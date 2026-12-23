@@ -145,9 +145,11 @@ class ProjectBuildsTest {
         Path proj = Files.createDirectories(root.resolve(name));
         Files.writeString(proj.resolve("jk.toml"), """
                 id = "%s"
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """.formatted(id));
         return proj;
     }

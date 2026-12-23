@@ -92,18 +92,22 @@ class InstallPlansLockClosureTest {
     @Test
     void a_workspace_member_s_closure_follows_its_own_rows(@TempDir Path ws) throws Exception {
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "cc.jumpkick"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "cc.jumpkick"
+
                 [workspace]
-                modules = ["mod"]
+                members = ["mod"]
                 """);
         Files.createDirectories(ws.resolve("mod"));
         Files.writeString(ws.resolve("mod/jk.toml"), """
-                group = "cc.jumpkick"
                 name = "jk-foo"
                 version = "1.0"
+
+                [java]
+                group = "cc.jumpkick"
                 """);
         // The workspace's row for lib reaches leaf alone; mod's own graph also reaches logging, as
         // the image builder's httpclient reaches commons-logging where another member's does not.

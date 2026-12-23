@@ -49,11 +49,13 @@ class BuildGraphTest {
     @Test
     void standalone_project_is_a_single_root_unit(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
 
         BuildGraph.Result r = resolve(tmp);
@@ -65,33 +67,39 @@ class BuildGraphTest {
     @Test
     void workspace_modules_become_units_in_dependency_order(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         Files.createDirectories(tmp.resolve("core"));
         Files.writeString(tmp.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         // app depends on core (sibling), so core builds first.
         Files.createDirectories(tmp.resolve("app"));
         Files.writeString(tmp.resolve("app/jk.toml"), """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 core = { group = "com.example", name = "core", version = "1.0.0" }
                 """);
 
@@ -106,7 +114,7 @@ class BuildGraphTest {
     @Test
     void a_sibling_named_only_in_test_scopes_is_a_test_edge_not_a_build_order_edge(@TempDir Path tmp) throws Exception {
         twoMembers(tmp, """
-                [test-dependencies]
+                [java.test-dependencies]
                 core = { workspace = true, kind = "tests" }
                 """);
 
@@ -127,10 +135,10 @@ class BuildGraphTest {
     @Test
     void a_sibling_in_a_main_and_a_test_table_is_a_build_order_edge_only(@TempDir Path tmp) throws Exception {
         twoMembers(tmp, """
-                [dependencies]
+                [java.dependencies]
                 core = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 core = { workspace = true, kind = "tests" }
                 """);
 
@@ -153,27 +161,29 @@ class BuildGraphTest {
     @Test
     void members_whose_tests_read_each_other_resolve_without_a_cycle(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["infra", "arch", "app"]
+                members = ["infra", "arch", "app"]
                 """);
         member(tmp, "infra", """
-                [test-dependencies]
+                [java.test-dependencies]
                 arch = { workspace = true, fixtures = true }
                 """);
         member(tmp, "arch", """
-                [test]
+                [java.test]
                 fixtures = true
 
-                [test-dependencies]
+                [java.test-dependencies]
                 infra = { workspace = true }
                 """);
         member(tmp, "app", """
-                [dependencies]
+                [java.dependencies]
                 infra = { workspace = true }
                 """);
 
@@ -205,23 +215,27 @@ class BuildGraphTest {
     @Test
     void coordinator_workspace_root_without_sources_is_not_a_unit(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Files.createDirectories(tmp.resolve("core/src"));
         Files.writeString(tmp.resolve("core/src/Main.java"), "class Main {}");
         Files.writeString(tmp.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
 
         BuildGraph.Result r = resolve(tmp);
@@ -239,24 +253,28 @@ class BuildGraphTest {
     @Test
     void coordinator_root_with_build_logic_is_a_unit_ordered_last(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         for (String m : List.of("core", "app")) {
             Files.createDirectories(tmp.resolve(m + "/src"));
             Files.writeString(tmp.resolve(m + "/src/Main.java"), "class Main {}");
             Files.writeString(tmp.resolve(m + "/jk.toml"), """
-                    group = "com.example"
                     name  = "%s"
                     version = "1.0.0"
+
+                    [java]
+                    group = "com.example"
                     jdk = { version = "25" }
-                    java = 25
+                    version = 25
                     """.formatted(m));
         }
         Files.createDirectories(tmp.resolve(".jk/scripts"));
@@ -278,14 +296,16 @@ class BuildGraphTest {
     @Test
     void self_buildable_workspace_root_is_also_a_unit(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         // Root carries its own sources → it is itself a build unit.
         Files.createDirectories(tmp.resolve("src"));
@@ -293,11 +313,13 @@ class BuildGraphTest {
         Files.createDirectories(tmp.resolve("core/src"));
         Files.writeString(tmp.resolve("core/src/Core.java"), "class Core {}");
         Files.writeString(tmp.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
 
         BuildGraph.Result r = resolve(tmp);
@@ -309,40 +331,46 @@ class BuildGraphTest {
     @Test
     void module_dependency_cycle_is_reported(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.createDirectories(tmp.resolve("a"));
         Files.writeString(tmp.resolve("a/jk.toml"), """
-                group = "com.example"
                 name  = "a"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 b = { group = "com.example", name = "b", version = "1.0.0" }
                 """);
         Files.createDirectories(tmp.resolve("b"));
         Files.writeString(tmp.resolve("b/jk.toml"), """
-                group = "com.example"
                 name  = "b"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 a = { group = "com.example", name = "a", version = "1.0.0" }
                 """);
 
         member(tmp, "c", """
-                [dependencies]
+                [java.dependencies]
                 a = { workspace = true }
                 """);
         Files.writeString(
@@ -360,11 +388,11 @@ class BuildGraphTest {
     @Test
     void a_variant_values_dependency_on_a_member_orders_it_first(@TempDir Path tmp) throws Exception {
         twoMembers(tmp, """
-                [variants.tier]
+                [java.variants.tier]
                 default = "paid"
-                [variants.tier.free]
-                [variants.tier.paid]
-                [variants.tier.paid.dependencies]
+                [java.variants.tier.free]
+                [java.variants.tier.paid]
+                [java.variants.tier.paid.dependencies]
                 core = { workspace = true }
                 """);
 
@@ -379,7 +407,7 @@ class BuildGraphTest {
     @Test
     void a_path_dependency_on_a_member_is_reported(@TempDir Path tmp) throws Exception {
         twoMembers(tmp, """
-                [dependencies]
+                [java.dependencies]
                 core = { path = "../core" }
                 """);
 
@@ -394,7 +422,7 @@ class BuildGraphTest {
     @Test
     void a_path_dependency_outside_the_workspace_is_no_edge(@TempDir Path tmp) throws Exception {
         twoMembers(tmp, """
-                [dependencies]
+                [java.dependencies]
                 ext = { path = "../../ext" }
                 """);
 
@@ -407,10 +435,12 @@ class BuildGraphTest {
     private static void member(Path tmp, String name, String extra) throws IOException {
         Files.createDirectories(tmp.resolve(name));
         Files.writeString(tmp.resolve(name + "/jk.toml"), """
-                group = "com.example"
                 name  = "%s"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 """.formatted(name) + extra);
     }
@@ -418,27 +448,33 @@ class BuildGraphTest {
     /** A workspace of {@code core} and {@code app}, app's manifest ending in {@code appExtra}. */
     private static void twoMembers(Path tmp, String appExtra) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         Files.createDirectories(tmp.resolve("core"));
         Files.writeString(tmp.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
         Files.createDirectories(tmp.resolve("app"));
         Files.writeString(tmp.resolve("app/jk.toml"), """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 """ + appExtra);
     }

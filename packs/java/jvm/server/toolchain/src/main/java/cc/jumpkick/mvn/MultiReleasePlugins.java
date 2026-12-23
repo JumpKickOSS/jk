@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A compiler-plugin execution with {@code <multiReleaseOutput>true</multiReleaseOutput>} compiles its
  * {@code <compileSourceRoots>} at its {@code <release>} into {@code META-INF/versions/<release>/}:
- * that is a {@code [multi-release]} entry. Executions of a profile Maven activates on this machine
+ * that is a {@code [java.multi-release]} entry. Executions of a profile Maven activates on this machine
  * (a JDK-range {@code multi-release} profile) are in the effective model and map the same way.
  */
 final class MultiReleasePlugins {
@@ -60,7 +60,7 @@ final class MultiReleasePlugins {
                 continue;
             }
             // <includes> narrow the roots to some of their sources (guava's module-info.java alone,
-            // its root being the main one); <excludes> have no [multi-release] form.
+            // its root being the main one); <excludes> have no [java.multi-release] form.
             List<String> includes = new ArrayList<>();
             for (Xpp3Dom child : children(config.getChild("includes"))) {
                 String v = PluginFacts.usable(PluginFacts.text(child));

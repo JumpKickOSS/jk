@@ -15,15 +15,17 @@ class ModuleLayoutPluginsTest {
     @Test
     void declared_roots_resolve_extra_src_test_extra_src_and_fixtures(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
-                java = 25
 
-                [build]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.build]
                 extra-src = ["grails-app/services", "missing"]
 
-                [test]
+                [java.test]
                 extra-src = ["shared-tests/java", "one/Parser.java"]
                 fixtures = "fixtures/java"
                 """);

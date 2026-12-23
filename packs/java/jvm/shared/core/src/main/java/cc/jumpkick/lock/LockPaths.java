@@ -20,7 +20,7 @@ import java.util.Optional;
  * <owner>/jk-lock.toml}, or {@code <owner>/target/jk/shadow/jk-lock.toml} when the owner is
  * shadowed, so the repository stays clean.
  *
- * <p>Modules never own a lockfile. Paths not listed in {@code workspace.modules} are treated as
+ * <p>Modules never own a lockfile. Paths not listed in {@code [workspace] members} are treated as
  * standalone even if nested under a workspace tree.
  */
 public final class LockPaths {

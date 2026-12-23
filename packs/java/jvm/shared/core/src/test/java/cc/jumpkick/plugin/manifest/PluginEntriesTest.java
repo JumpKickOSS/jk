@@ -124,7 +124,7 @@ class PluginEntriesTest {
     void an_entry_missing_a_required_key_names_the_entry_at_its_table() {
         assertThatThrownBy(() -> PluginTableRegistry.validate(manifest(), Toml.parse("\n[api]\nargs = []")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[entries-fixture.api] requires `tool`")
+                .hasMessageContaining("[java.entries-fixture.api] requires `tool`")
                 .satisfies(e -> assertThat(((JkBuildParseException) e).location())
                         .isNotNull()
                         .extracting(at -> at.line())
@@ -137,7 +137,7 @@ class PluginEntriesTest {
         assertThatThrownBy(() -> PluginTableRegistry.validate(
                         manifest(), Toml.parse("[api]\ntool = \"org.acme:api-gen:1.0\"\nagrs = [\"-v\"]")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[entries-fixture.api].agrs is not a key of this entry")
+                .hasMessageContaining("[java.entries-fixture.api].agrs is not a key of this entry")
                 .hasMessageContaining("did you mean args?");
     }
 
@@ -162,7 +162,7 @@ class PluginEntriesTest {
         assertThatThrownBy(() -> PluginTableRegistry.validate(
                         manifest, Toml.parse("[signing.release]\nkey = \"k\"\nkye-id = \"x\"")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[groups-fixture.signing.release].kye-id is not a key of this entry")
+                .hasMessageContaining("[java.groups-fixture.signing.release].kye-id is not a key of this entry")
                 .hasMessageContaining("(keys: key)");
     }
 
@@ -171,14 +171,16 @@ class PluginEntriesTest {
         PluginTableRegistry.putBuiltIn(manifest(), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [entries-fixture.api]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.entries-fixture.api]
                 tool = "org.acme:api-gen:1.0"
 
-                [entries-fixture.grammar]
+                [java.entries-fixture.grammar]
                 tool = "org.antlr:antlr4:^4.13"
                 """);
 
@@ -199,14 +201,16 @@ class PluginEntriesTest {
         PluginTableRegistry.putBuiltIn(manifest(), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [entries-fixture.api]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.entries-fixture.api]
                 tool = "org.acme:api-gen:1.0"
 
-                [entries-fixture.wire]
+                [java.entries-fixture.wire]
                 tool = "com.squareup.wire:wire-compiler:5.5.1"
                 unpack = "io.zipkin.proto3:zipkin-proto3:1.0.0"
                 """);
@@ -228,17 +232,19 @@ class PluginEntriesTest {
         PluginTableRegistry.putBuiltIn(manifest(), null);
         JkBuild build = JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [entries-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.entries-fixture]
                 release = "2.0"
 
-                [entries-fixture.api]
+                [java.entries-fixture.api]
                 tool = "org.acme:api-gen:1.0"
 
-                [entries-fixture.grammar]
+                [java.entries-fixture.grammar]
                 tool = "org.antlr:antlr4:4.13.2"
                 release = "3.0"
                 """);
@@ -303,11 +309,13 @@ class PluginEntriesTest {
                         """, "jars-fixture.toml"), null);
         String base = """
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [jars-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.jars-fixture]
                 """;
 
         assertThat(PluginContributions.stepDependencies(
@@ -325,8 +333,9 @@ class PluginEntriesTest {
                 .as("an empty list declares no tool")
                 .isEmpty();
         assertThat(PluginContributions.stepDependencies(
-                        JkBuildParser.parse(base
-                                + "\n[jars-fixture.nohttp]\njars = [\"io.spring.nohttp:nohttp-checkstyle:0.0.11\"]\n"),
+                        JkBuildParser.parse(
+                                base
+                                        + "\n[java.jars-fixture.nohttp]\njars = [\"io.spring.nohttp:nohttp-checkstyle:0.0.11\"]\n"),
                         null,
                         Map.of()))
                 .extracting(PluginContributions.StepDep::artifact, PluginContributions.StepDep::coordinateSpec)

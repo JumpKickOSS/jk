@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The IDE model carries the flags and variables {@code jk run} and {@code jk test} give a module's
- * JVMs: its {@code [application] jvm-args} and its packager's run system properties, and its {@code
+ * JVMs: its {@code [java.application] jvm-args} and its packager's run system properties, and its {@code
  * [test]} and suites' JVM settings.
  */
 class IdeOpsRunJvmArgsTest {
@@ -25,16 +25,18 @@ class IdeOpsRunJvmArgsTest {
     @Test
     void each_module_s_jvm_args_are_rows_under_its_own_index_in_order(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         module(root, "lib", "");
         module(root, "app", """
-                [application]
+                [java.application]
                 main = "com.ex.Main"
                 jvm-args = ["-Xmx512m", "--enable-native-access=ALL-UNNAMED"]
                 """);
@@ -49,14 +51,16 @@ class IdeOpsRunJvmArgsTest {
     void a_packaging_plugin_s_run_system_properties_follow_the_jvm_args(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
                 name = "gnotes"
-                group = "com.ex"
                 version = "0.1.0"
 
-                [application]
+                [java]
+                group = "com.ex"
+
+                [java.application]
                 main = "com.ex.Application"
                 jvm-args = ["-Xmx512m"]
 
-                [grails]
+                [java.grails]
                 version = "8.0.0"
                 """);
         Map<Path, JkBuild> modules = Map.of(root, JkBuildParser.parse(root.resolve("jk.toml")));
@@ -69,19 +73,25 @@ class IdeOpsRunJvmArgsTest {
     void the_test_jvm_s_flags_and_env_are_the_module_s_then_each_suite_s(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
                 name = "app"
-                group = "com.ex"
                 version = "0.1.0"
 
+                [java]
+                group = "com.ex"
+
                 [test]
+                env = [{ OUT = "${target}/out" }, { MISSING = "${JK_IDE_OPS_TEST_UNSET_VAR}" }, "FORWARDED"]
+
+                [java.test]
                 jvm-args = ["-Xmx1g"]
                 system-properties = { "spring.profiles.active" = "test" }
-                env = [{ OUT = "${target}/out" }, { MISSING = "${JK_IDE_OPS_TEST_UNSET_VAR}" }, "FORWARDED"]
 
                 [test.suites.it]
                 tags = ["it"]
+                env = { DB = "h2" }
+
+                [java.test.suites.it]
                 jvm-args = ["-Xmx2g"]
                 system-properties = { mode = "it" }
-                env = { DB = "h2" }
                 """);
         Map<Path, JkBuild> modules = Map.of(root, JkBuildParser.parse(root.resolve("jk.toml")));
 
@@ -102,9 +112,11 @@ class IdeOpsRunJvmArgsTest {
     private static void module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "0.1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
     }

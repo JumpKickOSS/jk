@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 
 /**
  * Merges workspace root + modules into a synthetic {@link JkBuild} for single-pass locking.
- * Resolves {@code workspace:*} placeholders (sibling coord, then {@code [workspace.dependencies]}).
+ * Resolves {@code workspace:*} placeholders (sibling coord, then {@code [workspace.java.dependencies]}).
  */
 public final class WorkspaceMerge {
 
@@ -287,7 +287,7 @@ public final class WorkspaceMerge {
 
     /**
      * {@code module} with each {@code x.workspace = true} that names a root
-     * {@code [workspace.dependencies]} entry rewritten to that entry's coordinate. Sibling edges stay
+     * {@code [workspace.java.dependencies]} entry rewritten to that entry's coordinate. Sibling edges stay
      * workspace placeholders, as the sibling closure reads them; a name both a sibling and a shared
      * entry carry is the sibling, as {@link #resolveSiblingCoordinates} decides it.
      */
@@ -321,9 +321,9 @@ public final class WorkspaceMerge {
 
     /**
      * The one manifest a workspace lock resolves: the root's dependencies, then every member's, in
-     * {@code [workspace] modules} order and each in declaration order, one row per package (the
+     * {@code [workspace] members} order and each in declaration order, one row per package (the
      * first declaration wins). Its repositories are the root's followed by every member's, keyed by
-     * id ({@link #joinRepositories}). The root's {@code [resolve]} table travels with it — a
+     * id ({@link #joinRepositories}). The root's {@code [java.resolve]} table travels with it — a
      * workspace's pin and platform policies are the root's.
      */
     public static JkBuild merge(JkBuild root, Collection<JkBuild> modules) {
@@ -333,7 +333,7 @@ public final class WorkspaceMerge {
     /**
      * As {@link #merge(JkBuild, Collection)} under a feature selection: each member's optional
      * dependencies join as {@code selection} reads that member — a name reaches the members whose
-     * {@code [features]} declare it and is left out for the rest.
+     * {@code [java.features]} declare it and is left out for the rest.
      */
     public static JkBuild merge(JkBuild root, Collection<JkBuild> modules, FeatureSelection selection) {
         if (modules.isEmpty()) return Variants.unionDependencies(root);
@@ -408,8 +408,8 @@ public final class WorkspaceMerge {
     }
 
     /**
-     * The workspace's one repository set: the root's {@code [repositories]} entries, then each
-     * member's in {@code [workspace] modules} order, keyed by id — an id already declared adds
+     * The workspace's one repository set: the root's {@code [java.repositories]} entries, then each
+     * member's in {@code [workspace] members} order, keyed by id — an id already declared adds
      * nothing. One id at two URLs is refused naming both modules: the lock resolves every member
      * against one set, so the two repositories need two ids or one URL. Two spellings of one origin
      * are one URL — scheme or host case, an explicit default port, the trailing slash a Maven
@@ -430,7 +430,7 @@ public final class WorkspaceMerge {
                 if (first == null) {
                     declaredIn.put(spec.name(), coord);
                 } else if (!first.sameRepository(spec)) {
-                    throw new IllegalStateException("[repositories] " + spec.name() + " is " + first.url() + " in "
+                    throw new IllegalStateException("[java.repositories] " + spec.name() + " is " + first.url() + " in "
                             + declaredIn.get(spec.name()) + " and " + spec.url() + " in " + coord
                             + "; use one URL or two names");
                 }
@@ -477,7 +477,7 @@ public final class WorkspaceMerge {
         if (sibling != null) {
             Project p = sibling.project();
             String module = p.group() + ":" + p.name();
-            // Preserve kind, fixtures and optional so classpath resolution and a [features] list
+            // Preserve kind, fixtures and optional so classpath resolution and a [java.features] list
             // still see the edge as written. For lock, siblings are dropped.
             return Dependency.of(d.library(), module, VersionSelector.parse("=" + p.version()))
                     .withKind(d.kind())

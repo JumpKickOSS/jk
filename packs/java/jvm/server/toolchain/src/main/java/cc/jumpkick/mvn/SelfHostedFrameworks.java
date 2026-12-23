@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A framework table on a module of the framework's own reactor. {@code [quarkus] version} implies
+ * A framework table on a module of the framework's own reactor. {@code [java.quarkus] version} implies
  * the platform BOM {@code io.quarkus.platform:quarkus-bom} at that version, which repositories
  * publish for releases only; a reactor that builds {@code quarkus-bom} itself and carried the
  * table at its own version would ask the lock for a BOM no repository has. Such a table is not

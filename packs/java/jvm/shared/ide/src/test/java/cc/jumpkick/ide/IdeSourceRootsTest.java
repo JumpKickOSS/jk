@@ -14,11 +14,13 @@ class IdeSourceRootsTest {
     @Test
     void simple_layout_includes_integration_as_test(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Files.createDirectories(tmp.resolve("src"));
         Files.writeString(tmp.resolve("src/Main.java"), "class Main {}");
@@ -38,12 +40,14 @@ class IdeSourceRootsTest {
     @Test
     void suites_include_class_pattern_suites(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "m"
                 version = "1.0.0"
-                java = 25
 
-                [test.suites.integration]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.test.suites.integration]
                 classes = ["*IT"]
                 """);
         Files.createDirectories(tmp.resolve("src"));
@@ -59,13 +63,15 @@ class IdeSourceRootsTest {
     @Test
     void a_member_lists_the_suites_its_workspace_root_declares(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
 
                 [workspace]
-                modules = ["m"]
+                members = ["m"]
 
                 [test.suites.integration]
                 tags = ["integration"]
@@ -83,11 +89,13 @@ class IdeSourceRootsTest {
     @Test
     void traditional_layout_includes_src_integration_java(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Path main = tmp.resolve("src/main/java");
         Files.createDirectories(main);
@@ -109,9 +117,11 @@ class IdeSourceRootsTest {
     @Test
     void traditional_groovy_module_surfaces_groovy_roots(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 groovy = "5.0.4"
                 """);
@@ -131,11 +141,13 @@ class IdeSourceRootsTest {
     @Test
     void reserved_top_level_dirs_are_not_suites(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Files.createDirectories(tmp.resolve("src"));
         Files.writeString(tmp.resolve("src/Main.java"), "class Main {}");
@@ -147,11 +159,13 @@ class IdeSourceRootsTest {
     @Test
     void intellij_iml_contains_integration_root(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "1.0.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Files.createDirectories(tmp.resolve("src"));
         Files.createDirectories(tmp.resolve("test").resolve("src"));

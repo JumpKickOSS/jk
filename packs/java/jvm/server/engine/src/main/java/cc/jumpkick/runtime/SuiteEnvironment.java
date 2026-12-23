@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import static cc.jumpkick.runtime.SelfHostEngine.needsNestedEngineIsolation;
-import static cc.jumpkick.runtime.SelfHostEngine.nestedEngineTestEnv;
-
 import cc.jumpkick.engine.plugin.WorkerEnv;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -25,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The environment a module's suite JVMs run in: the sandbox and the module's declared variables,
- * the nested-engine isolation, the locked Node.js and the active profile's {@code env}. A run-tests
+ * the locked Node.js and the active profile's {@code env}. A run-tests
  * stamp keys this class with the suite code ({@link cc.jumpkick.task.KeyContract#SUITE}), and what
  * it sets on every host by value ({@link SuiteEnvKeys#environment}).
  */
@@ -42,16 +39,11 @@ final class SuiteEnvironment {
     /**
      * Sandboxed JK_HOME/JK_M2_LOCAL plus this module's [test] env — without it a forked test JVM
      * inherits the engine's environment and runs against the developer's real product layout.
-     * Nested-engine suites (e2e/cli) isolate JK_STATE_DIR so EngineTestExtension cannot kill the
-     * host engine running this test step; that isolation layers on top and wins on any key both set.
      */
     private static WorkerEnv testEnvironment(
             Path dir, JkBuild projectUnderTest, BuildLayout layout, @Nullable NodeHome node) throws Exception {
         warmTestRoots();
         WorkerEnv testEnv = TestEnv.forModule(projectUnderTest, dir, layout);
-        if (needsNestedEngineIsolation(projectUnderTest)) {
-            testEnv = testEnv.with(nestedEngineTestEnv(dir));
-        }
         SiblingJars.stageSiblingRulePacks(dir, projectUnderTest, testEnv.extras());
         if (node != null) {
             // A module that declares node runs its tests with the locked Node.js first on PATH.

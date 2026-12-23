@@ -46,12 +46,14 @@ class WorkspaceLoaderParallelTest {
         for (String nested : List.of("m12", "m05")) {
             Path manifest = root.resolve("mods").resolve(nested).resolve("jk.toml");
             Files.writeString(manifest, """
-                    group = "com.example"
                     name = "%s"
                     version = "1.0.0"
 
+                    [java]
+                    group = "com.example"
+
                     [workspace]
-                    modules = ["sub"]
+                    members = ["sub"]
                     """.formatted(nested));
         }
         Throwable thrown = catchThrowable(
@@ -72,13 +74,15 @@ class WorkspaceLoaderParallelTest {
                     .append('"');
         }
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = [%s]
+                members = [%s]
                 """.formatted(modules));
         return root;
     }

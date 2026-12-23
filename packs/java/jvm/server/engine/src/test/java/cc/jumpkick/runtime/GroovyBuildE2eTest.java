@@ -32,13 +32,13 @@ class GroovyBuildE2eTest {
     private static final String STAMPED = SnapshotQualifier.version("1.0.0");
 
     private static final String REPOS = """
-            [repositories]
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
 
             # This project runs no tests; owning [test-dependencies] keeps the injected
             # junit-jupiter "latest" out of the graph and the launcher pin keeps the lock
             # deterministic (see KotlinSerializationTest).
-            [test-dependencies]
+            [java.test-dependencies]
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
             """;
 
@@ -48,8 +48,10 @@ class GroovyBuildE2eTest {
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "gapp"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
                 groovy  = "5.0.4"
 
@@ -83,10 +85,12 @@ class GroovyBuildE2eTest {
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "mixed"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 groovy  = "5.0.4"
 
                 """ + REPOS);

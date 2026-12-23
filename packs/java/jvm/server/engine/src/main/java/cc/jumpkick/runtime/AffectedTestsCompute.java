@@ -227,7 +227,7 @@ public final class AffectedTestsCompute {
     /**
      * Compiled test classes (imports + tags) plus every test source in the selection, so ranking
      * still works when {@code target/test-classes} has not been built yet; only the classes the
-     * selected suites run, by class and tag, less the classes {@code [test] exclude-classes} keeps
+     * selected suites run, by class and tag, less the classes {@code [java.test] exclude-classes} keeps
      * out of every run. A tag composed outside the module is read from {@code tagClasspath}.
      */
     static List<TestClassIndex.Entry> testsFor(

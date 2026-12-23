@@ -10,7 +10,7 @@ import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Parsed {@code [train]} / {@code [[train.profile]]} from {@code jk.toml}.
+ * Parsed {@code [java.train]} / {@code [[java.train.profile]]} from {@code jk.toml}.
  *
  * <p>See {@code docs/features/dynamic-surface.md}. Training is opt-in ({@code jk train}); default
  * {@code jk build} never runs it.

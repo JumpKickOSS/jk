@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One generator to run: what a {@code [generate.<name>]} entry says, or what a preset table
- * ({@code [openapi]}, {@code [localizer]}) expands to. {@link #task()} is its build-plan
+ * ({@code [java.openapi]}, {@code [java.localizer]}) expands to. {@link #task()} is its build-plan
  * declaration; the body is {@link GeneratorStep}.
  *
  * @param name the entry name, letters, digits, {@code .}, {@code _} and {@code -}; the step is
@@ -96,7 +96,7 @@ public record GeneratorEntry(
         Objects.requireNonNull(name, "name");
         if (!PathUtil.isPlainName(name)) {
             throw new IllegalArgumentException(
-                    "[generate." + name + "] is not a plain name; use letters, digits, '.', '_' or '-'");
+                    "[java.generate." + name + "] is not a plain name; use letters, digits, '.', '_' or '-'");
         }
         inputs = List.copyOf(inputs);
         args = List.copyOf(args);
@@ -106,19 +106,20 @@ public record GeneratorEntry(
         env = Map.copyOf(env);
         secretEnv = Map.copyOf(secretEnv);
         if (inputs.isEmpty() && unpack == null && keyProbe == null) {
-            throw new IllegalArgumentException("[generate." + name + "] declares no inputs; set inputs or unpack");
+            throw new IllegalArgumentException("[java.generate." + name + "] declares no inputs; set inputs or unpack");
         }
         if (toolArtifact == null && (main == null || classpath.isEmpty())) {
-            throw new IllegalArgumentException("[generate." + name + "] names no tool; set main and its classpath");
+            throw new IllegalArgumentException(
+                    "[java.generate." + name + "] names no tool; set main and its classpath");
         }
         if (!PathUtil.isStrictlyBelow(out)) {
             throw new IllegalArgumentException(
-                    "[generate." + name + "] out \"" + out + "\" is not under the step's output root");
+                    "[java.generate." + name + "] out \"" + out + "\" is not under the step's output root");
         }
         for (String path : discard) {
             if (!Inputs.isGlob(path) && !PathUtil.isStrictlyBelow(path)) {
                 throw new IllegalArgumentException(
-                        "[generate." + name + "] discard \"" + path + "\" is not under the output directory");
+                        "[java.generate." + name + "] discard \"" + path + "\" is not under the output directory");
             }
         }
     }
@@ -231,7 +232,7 @@ public record GeneratorEntry(
      */
     @SuppressWarnings("unchecked")
     public static GeneratorEntry fromConfig(String name, Map<String, Object> values) {
-        String where = "[generate." + name + "]";
+        String where = "[java.generate." + name + "]";
         String tool = (String) Objects.requireNonNull(values.get("tool"), where + " tool");
         return new GeneratorEntry(
                 name,

@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.Lockfile;
@@ -39,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  * repositories (jk's {@code RepoGroupBuilder}, through jkd) for each declared dependency's versions,
  * and an edit is {@link JkBuildEditor}'s comment-keeping line edit of the member's {@code jk.toml},
  * in the table its format keeps dependencies in ({@code [java.dependencies]} in jkd's, {@code
- * [dependencies]} in a jk workspace's), with jk's library catalog and {@link StableVersions} for
+ * [java.dependencies]} in a jk workspace's), with jk's library catalog and {@link StableVersions} for
  * a name or a version not given.
  */
 final class Deps {
@@ -252,11 +251,6 @@ final class Deps {
 
     // ---- deps/edit ---------------------------------------------------------------------------
 
-    /** The table a member's manifest keeps {@code scope}'s dependencies in. */
-    static String table(Members.Member m, Scope scope) {
-        return ManifestTranslation.PACK + "." + scope.tomlSection();
-    }
-
     /** A neutral or jk scope word as jk's scope ("main" when none). */
     static Scope scope(@Nullable String word) {
         if (word == null || word.isBlank()) return Scope.MAIN;
@@ -333,13 +327,13 @@ final class Deps {
                 if (repos == null) repos = resolutions.repositories(resolutions.effective(m), JkStores.storeCas());
                 version = StableVersions.newest(repos, n.group(), n.artifact());
             }
-            String table = table(m, scope);
+            String table = scope.tomlTable();
             try {
                 content = JkBuildEditor.addDependency(
-                        content, scope, table, n.name(), n.group(), n.artifact(), version, null, catalog);
+                        content, scope, n.name(), n.group(), n.artifact(), version, null, catalog);
             } catch (IllegalStateException present) {
                 // Declared already: the version is what changes.
-                content = JkBuildEditor.setDependencyVersion(content, table, n.name(), version);
+                content = JkBuildEditor.setDependencyVersion(content, scope, n.name(), version);
             }
             declared.add(n.name() + " = " + version + " (" + n.group() + ":" + n.artifact() + ") in [" + table + "]");
         }
@@ -348,9 +342,9 @@ final class Deps {
             String done = null;
             for (Scope scope : Scope.values()) {
                 if (scope == Scope.PLUGIN) continue;
-                String table = table(m, scope);
+                String table = scope.tomlTable();
                 try {
-                    content = JkBuildEditor.removeDependency(content, scope, table, n.name());
+                    content = JkBuildEditor.removeDependency(content, scope, n.name());
                     done = table;
                     break;
                 } catch (IllegalStateException absent) {
@@ -361,7 +355,7 @@ final class Deps {
             declared.add("removed " + n.name() + " from [" + done + "]");
         }
         // The result must still read as the member's model, as jk's editor checks its own writes.
-        JkBuildParser.parseLocal(ManifestTranslation.toFlat(content, false), toml);
+        JkBuildParser.parseLocal(content, toml);
         return J.obj("edits", J.list(J.obj("file", toml.toString(), "text", content)), "declared", declared);
     }
 }

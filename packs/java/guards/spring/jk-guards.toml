@@ -40,8 +40,8 @@ why        = "Lombok runs at compile time; on the runtime classpath it is a jar 
 kind    = "depend"
 ban     = ["org.junit.jupiter:*", "org.junit.platform:*", "org.assertj:*", "org.mockito:*"]
 scopes  = ["dependencies"]
-instead = "[test-dependencies]"
-why     = "a test library in [dependencies] rides into the production jar"
+instead = "[java.test-dependencies]"
+why     = "a test library in [java.dependencies] rides into the production jar"
 
 [guards.file-size]
 kind     = "metric"

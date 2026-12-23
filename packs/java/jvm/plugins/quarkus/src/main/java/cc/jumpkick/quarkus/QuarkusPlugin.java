@@ -309,7 +309,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      * The test bootstrap keeps one augmented application resident per test profile for the JVM's
      * life — the discovery JVM that lists the classes included, since {@code @QuarkusTest}
      * augments as its classes load — and a test JVM's metaspace is the JVM's own, uncapped, as
-     * under Surefire; the module's {@code [test] jvm-args} come after this and are the one place a
+     * under Surefire; the module's {@code [java.test] jvm-args} come after this and are the one place a
      * cap comes from.
      */
     static List<String> testJvmArgs(Path model) {
@@ -408,7 +408,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     }
 
     /**
-     * [quarkus] version is a major-line floor ("3"); the forks hand it to Maven as a real version
+     * [java.quarkus] version is a major-line floor ("3"); the forks hand it to Maven as a real version
      * when they resolve the platform BOM and its properties artifact. Take the version the lock
      * actually chose, which is what quarkus-core resolved to.
      */
@@ -489,7 +489,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         if ("uber-jar".equals(t) || "uberjar".equals(t) || "uber".equals(t) || "fat-jar".equals(t)) {
             return "uber-jar";
         }
-        throw new IOException("[quarkus] package must be \"fast-jar\" or \"uber-jar\" (got \"" + raw + "\")");
+        throw new IOException("[java.quarkus] package must be \"fast-jar\" or \"uber-jar\" (got \"" + raw + "\")");
     }
 
     /** What a fast-jar package lays beside its jar. */

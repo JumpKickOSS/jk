@@ -17,7 +17,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Git build info is the {@code [build-info]} table, and Dokka is the {@code [dokka]} table: both git-commit-id plugin ids write {@code
+ * Git build info is the {@code [java.build-info]} table, and Dokka is the {@code [java.dokka]} table: both git-commit-id plugin ids write {@code
  * git.properties} the way the table does, and Boot's {@code build-info} goal writes the {@code
  * build-info.properties} the table adds to a Boot module. A properties file placed under the output
  * directory keeps its name inside the jar; what jk does not reproduce — JSON output, another date
@@ -41,7 +41,7 @@ final class BuildInfoPlugins {
     private static final String DOKKA = "dokka-maven-plugin";
 
     /**
-     * {@code dokka-maven-plugin} is the {@code [dokka]} table at the plugin's version; a plugin
+     * {@code dokka-maven-plugin} is the {@code [java.dokka]} table at the plugin's version; a plugin
      * bound only to its {@code dokka} goal (HTML, no javadoc jar) keeps that format. Without a
      * usable version the table is jk's default Dokka, which the report says.
      */

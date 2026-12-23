@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * android-plan Task 5, blocker 2: project-declared Kotlin compiler plugins
- * ({@code [[kotlin-plugins]]}) — kotlinx-serialization is the Now-in-Android consumer. A
+ * ({@code [[java.kotlin-plugins]]}) — kotlinx-serialization is the Now-in-Android consumer. A
  * {@code @Serializable} class only gets its generated {@code .serializer()} companion when the
  * serialization compiler plugin actually loaded into kotlinc, so compiling a reference to it IS
  * the acceptance. Plain JVM project — the plugin surface is core, not Android-specific.
@@ -39,15 +39,17 @@ class KotlinSerializationTest {
 
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "ser"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 kotlin  = "^2.4.10"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
 
-                [dependencies]
+                [java.dependencies]
                 serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version = "1.7.3" }
 
                 # This project runs no tests; owning [test-dependencies] keeps the injected
@@ -55,10 +57,10 @@ class KotlinSerializationTest {
                 # deterministic. (Half-published releases — metadata advertising a version
                 # whose POM still 404s, observed live with junit 6.1.2 — no longer fail the
                 # solve: the resolver retreats to the prior release.)
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Path src = Files.createDirectories(project.resolve("src/com/example/ser"));

@@ -28,6 +28,23 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
 
   Whoever holds the HTTP token can now start any verb in any directory you can reach
   (`SECURITY.md`).
+- **Java: a message about `jk.toml` points at the file.** Its line, column and key are the ones you
+  wrote (`[java.test.suites.db]`, `java.dependencies.lib.version`); several pointed at the wrong line
+  and named keys without `java.`. More misplaced or misspelled keys are named with the table or the
+  spelling that was meant, and an unknown key of `[profiles.<name>.java]` is refused instead of
+  ignored.
+- **Java: a workspace root that lists itself as a member (`members = [".", …]`) builds,** and
+  `jk add` and `jk remove` work in it.
+- **Java: published POMs list dependencies in the order `jk.toml` does.** One written as a table
+  (`lib = { workspace = true, … }`) came after every plain one.
+- **Java plugins: messages name the table as users write it, `[java.<table>]`,** in the SDK's
+  `PluginConfig` and in jk's own plugins. jk no longer rewrites `[<table>]` in a plugin's messages:
+  a plugin that writes its own messages names `[java.<table>]` itself. `table` in `jk-plugin.toml`
+  stays the bare name.
+- **Java: `[java.install] product-lib` and `product-bin` are gone**, and with them
+  `JkBuild.Install` of the plugin SDK's model: only the Java-only jk installed itself with them.
+- **Java guards: a `depend` rule's findings are keyed `<member> [java.dependencies] <coordinate>`,**
+  so frozen ones come back once: run `jk guard freeze` again.
 - **Java: `jk guard` and `jk format --check` failed on files the formatter skipped** ("not
   formatted: skipped"), on the first run after the cache was cleared. A skipped file is clean.
 - **Java: `jk guard` could time out formatting a large workspace** ("not formatted: timed out after

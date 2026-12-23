@@ -70,11 +70,13 @@ class BuildLogicSupportTest {
     void logic_path_override(@TempDir Path dir) throws Exception {
         Path project = scaffold(dir);
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "t"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [build]
+                [java.build]
                 logic = "custom-logic"
                 """);
         Files.createDirectories(project.resolve("custom-logic"));
@@ -281,17 +283,19 @@ class BuildLogicSupportTest {
 
     /**
      * A module script keys on every root the preflight memo fingerprints, so an edit under a
-     * {@code [build] extra-src} root — outside {@code src/} — moves the key and re-runs the script.
+     * {@code [java.build] extra-src} root — outside {@code src/} — moves the key and re-runs the script.
      */
     @Test
     void an_edit_under_a_build_extra_src_root_reruns_a_module_script(@TempDir Path dir) throws Exception {
         Path project = scaffold(dir);
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "t"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [build]
+                [java.build]
                 extra-src = ["gen/java"]
                 """);
         Path bar = Files.createDirectories(project.resolve("gen/java")).resolve("Bar.java");
@@ -315,21 +319,23 @@ class BuildLogicSupportTest {
                         .append(';')));
         String after = expectedKey(
                 project, script, BuildLogicAnchor.AFTER_RESOURCES, BuildLogicSupport.projectInputTokens(project));
-        assertNotEquals(before, after, "an edit under [build] extra-src is an input change");
+        assertNotEquals(before, after, "an edit under [java.build] extra-src is an input change");
         assertTrue(ac.lookup(after).isPresent(), "the script re-ran and recorded under the new key");
         assertFalse(labels.toString().contains("cache hit"), labels.toString());
     }
 
-    /** A single-file {@code [test] extra-src} entry is keyed from the file itself, not a tree walk. */
+    /** A single-file {@code [java.test] extra-src} entry is keyed from the file itself, not a tree walk. */
     @Test
     void an_edit_to_a_single_file_test_extra_src_entry_moves_the_module_key(@TempDir Path dir) throws Exception {
         Path project = scaffold(dir);
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "t"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [test]
+                [java.test]
                 extra-src = ["shared/Parser.java"]
                 """);
         Path parser = Files.createDirectories(project.resolve("shared")).resolve("Parser.java");
@@ -448,9 +454,11 @@ class BuildLogicSupportTest {
         String first = Files.readString(classes.resolve("version.txt"));
 
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "t"
                 version = "0.0.2"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         StringBuilder labels = new StringBuilder();
@@ -467,11 +475,13 @@ class BuildLogicSupportTest {
         Path project = dir.resolve("proj");
         Files.createDirectories(project.resolve(".jk/scripts"));
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "t"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                [build]
+                [java.build]
                 logic = "off"
                 """);
         Files.writeString(
@@ -508,12 +518,14 @@ class BuildLogicSupportTest {
         Path root = dir.resolve("ws");
         Files.createDirectories(root.resolve(".jk/scripts"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = []
+                members = []
                 """);
         Files.writeString(
                 root.resolve(".jk/scripts/after-build.groovy"),
@@ -541,12 +553,14 @@ class BuildLogicSupportTest {
         Path root = dir.resolve("ws");
         Files.createDirectories(root.resolve(".jk/scripts"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = []
+                members = []
                 """);
         Files.writeString(root.resolve(".jk/scripts/before-compile.groovy"), "// nothing to be before\n");
 
@@ -567,12 +581,14 @@ class BuildLogicSupportTest {
         Files.createDirectories(core.resolve(".jk/scripts"));
         Files.createDirectories(core.resolve("src/main/java/demo"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Files.writeString(core.resolve("jk.toml"), """
                 name = "core"
@@ -666,18 +682,22 @@ class BuildLogicSupportTest {
         Path root = dir.resolve("ws");
         Files.createDirectories(root.resolve(".jk/scripts"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Files.createDirectories(root.resolve("core/src/main/java/demo"));
         Files.writeString(root.resolve("core/jk.toml"), """
-                group = "t"
                 name = "core"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         Files.writeString(root.resolve("core/src/main/java/demo/A.java"), "package demo; class A {}\n");
@@ -717,12 +737,14 @@ class BuildLogicSupportTest {
         Path root = dir.resolve("ws");
         Files.createDirectories(root.resolve(".jk/scripts"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = []
+                members = []
                 """);
         Files.writeString(
                 root.resolve(".jk/scripts/guard.groovy"), "outDir.resolve('verdict.txt').toFile().text = 'guard'\n");
@@ -742,17 +764,21 @@ class BuildLogicSupportTest {
         Files.createDirectories(core.resolve(".jk/scripts"));
         Files.createDirectories(core.resolve("src/main/java/demo"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Files.writeString(core.resolve("jk.toml"), """
-                group = "t"
                 name = "core"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         Files.writeString(core.resolve("src/main/java/demo/A.java"), "package demo; class A {}\n");
@@ -823,12 +849,14 @@ class BuildLogicSupportTest {
         Path root = dir.resolve("ws");
         Files.createDirectories(root.resolve(".jk/scripts"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = []
+                members = []
                 """);
         writeStampGroovy(root.resolve(".jk/scripts/after-resources.groovy"));
 
@@ -840,7 +868,7 @@ class BuildLogicSupportTest {
                 () -> BuildLogicSupport.run(root, layout, ac, null, BuildLogicAnchor.GUARD, s -> {}));
         assertThat(ex.getMessage())
                 .startsWith(
-                        "[build] .jk/scripts/after-resources.groovy is not a valid stem for a workspace root; use after-build or gate");
+                        "[java.build] .jk/scripts/after-resources.groovy is not a valid stem for a workspace root; use after-build or gate");
     }
 
     /**
@@ -876,10 +904,10 @@ class BuildLogicSupportTest {
         IllegalStateException wrapped = BuildLogicSupport.scriptFailure(
                 Path.of(".jk/scripts/before-compile.groovy"), new IllegalStateException(dump));
 
-        assertEquals("[build] logic script before-compile.groovy failed:\n" + dump, wrapped.getMessage());
+        assertEquals("[java.build] logic script before-compile.groovy failed:\n" + dump, wrapped.getMessage());
         RuntimeException rendered = BuildLogicSupport.taskFailure("before-compile", wrapped);
         assertEquals(wrapped.getMessage(), rendered.getMessage(), "the task layer adds no second prefix");
-        assertEquals(1, countOccurrences(requireNonNull(rendered.getMessage()), "[build] logic"));
+        assertEquals(1, countOccurrences(requireNonNull(rendered.getMessage()), "[java.build] logic"));
     }
 
     @Test
@@ -891,7 +919,7 @@ class BuildLogicSupportTest {
                 Path.of(".jk/scripts/before-compile.kts"), new IllegalStateException(dump));
 
         String[] lines = requireNonNull(wrapped.getMessage()).split("\n", 2);
-        assertEquals("[build] logic script before-compile.kts failed:", lines[0]);
+        assertEquals("[java.build] logic script before-compile.kts failed:", lines[0]);
         assertEquals(dump, lines[1], "compiler output verbatim, location first in the body");
         assertEquals(
                 wrapped.getMessage(),
@@ -901,7 +929,7 @@ class BuildLogicSupportTest {
     @Test
     void a_host_lifecycle_failure_keeps_its_own_single_prefix() {
         IllegalStateException died =
-                new IllegalStateException("[build] logic: the .kts host died running guard.kts (exit 137)");
+                new IllegalStateException("[java.build] logic: the .kts host died running guard.kts (exit 137)");
         IllegalStateException wrapped = BuildLogicSupport.scriptFailure(Path.of(".jk/scripts/guard.kts"), died);
         assertEquals(died.getMessage(), wrapped.getMessage());
         assertEquals(
@@ -909,14 +937,14 @@ class BuildLogicSupportTest {
                 countOccurrences(
                         requireNonNull(
                                 BuildLogicSupport.taskFailure("guard", wrapped).getMessage()),
-                        "[build] logic"));
+                        "[java.build] logic"));
     }
 
     @Test
     void a_non_logic_failure_still_names_the_task() {
         RuntimeException rendered =
                 BuildLogicSupport.taskFailure("before-compile", new IllegalStateException("disk full"));
-        assertEquals("[build] logic task before-compile failed: disk full", rendered.getMessage());
+        assertEquals("[java.build] logic task before-compile failed: disk full", rendered.getMessage());
     }
 
     private static int countOccurrences(String text, String needle) {
@@ -931,18 +959,22 @@ class BuildLogicSupportTest {
         Path root = dir.resolve("ws");
         Files.createDirectories(root.resolve(".jk/scripts"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         Files.createDirectories(root.resolve("core/src/main/java/demo"));
         Files.writeString(root.resolve("core/jk.toml"), """
-                group = "t"
                 name = "core"
                 version = "0.0.1"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
                 """);
         Files.writeString(root.resolve("core/src/main/java/demo/A.java"), "package demo; class A {}\n");

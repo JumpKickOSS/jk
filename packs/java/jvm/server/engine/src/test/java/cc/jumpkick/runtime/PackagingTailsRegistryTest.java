@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
  * were serial with the suite, which is the exact mistake the level executor used to make for real.
  *
  * <p>The set cannot simply be derived from the planner, because {@code PlannerTails} adds its
- * leaves under per-module conditions ({@code assembly = true}, {@code [native] enabled}, …). What
+ * leaves under per-module conditions ({@code assembly = true}, {@code [java.native] enabled}, …). What
  * can be checked is the property that puts a step in the set at all: its {@code requires()} is
  * {@code package-jar} and nothing more.
  */

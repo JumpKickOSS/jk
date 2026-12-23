@@ -73,11 +73,11 @@ import org.jspecify.annotations.Nullable;
 public final class TestSupport {
 
     /**
-     * Sources under {@code [test] extra-src}, by extension. These roots belong to the test tier but
+     * Sources under {@code [java.test] extra-src}, by extension. These roots belong to the test tier but
      * to no suite: there is nothing in them to run, so they compile with whichever suites were
      * selected rather than being selectable themselves. A named file brings its directory's
      * {@code package-info.java} with it, so its package's annotations ({@code @NullMarked}) hold in
-     * every suite. Sibling-consumed helpers use {@code [test] fixtures} instead.
+     * every suite. Sibling-consumed helpers use {@code [java.test] fixtures} instead.
      */
     static List<Path> testExtraSources(JkBuild project, Path moduleDir, String ext) throws IOException {
         List<String> roots = project.build().testExtraSrc();

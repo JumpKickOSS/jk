@@ -95,7 +95,7 @@ final class ModuleRoots {
     /**
      * The roots the workspace siblings {@code module} depends on through {@code scopes} pass on,
      * transitively over their own export and main edges: each sibling's non-optional
-     * {@code [export-dependencies]} and {@code [dependencies]}, its {@code [runtime-dependencies]}
+     * {@code [java.export-dependencies]} and {@code [java.dependencies]}, its {@code [java.runtime-dependencies]}
      * as well when {@code scopes} is a runtime view ({@link #inheritedScopes}), the optional
      * dependencies its path dependencies' features activate, and its language runtime. Empty outside a workspace.
      */

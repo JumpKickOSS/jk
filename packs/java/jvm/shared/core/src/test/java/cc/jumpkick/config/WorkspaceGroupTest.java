@@ -28,7 +28,9 @@ class WorkspaceGroupTest {
     }
 
     private void project(String dir, String name) throws IOException {
-        write(dir + "/jk.toml", "group = \"com.example\"\nname = \"" + name + "\"\nversion = \"1.0.0\"\n");
+        write(
+                dir + "/jk.toml",
+                "name = \"" + name + "\"\nversion = \"1.0.0\"\n\n[java]\n" + "group = \"com.example\"\n");
     }
 
     private List<String> paths(List<WorkspaceGroup.Member> members) {
@@ -70,20 +72,24 @@ class WorkspaceGroupTest {
     void a_selection_by_name_or_path_runs_what_it_depends_on_first() throws IOException {
         project("libs", "acme-libs");
         write("libs/jk.toml", """
-                group = "com.example"
                 name = "acme-libs"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["core"]
+                members = ["core"]
                 """);
         project("libs/core", "core");
         write("apps/web/jk.toml", """
-                group = "com.example"
                 name = "acme-web"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 core = { path = "../../libs/core" }
                 """);
         project("tools", "acme-tools");
@@ -103,8 +109,8 @@ class WorkspaceGroupTest {
 
     @Test
     void a_cycle_between_members_is_refused_naming_them() throws IOException {
-        write("a/jk.toml", "name = \"a\"\n[dependencies]\nb = { path = \"../b\" }\n");
-        write("b/jk.toml", "name = \"b\"\n[dependencies]\na = { path = \"../a\" }\n");
+        write("a/jk.toml", "name = \"a\"\n[java.dependencies]\nb = { path = \"../b\" }\n");
+        write("b/jk.toml", "name = \"b\"\n[java.dependencies]\na = { path = \"../a\" }\n");
         write("jk.toml", "[workspaces]\nmembers = [\"a\", \"b\"]\n");
 
         assertThatThrownBy(() -> WorkspaceGroup.load(root).select(null, List.of()))
@@ -133,7 +139,7 @@ class WorkspaceGroupTest {
     @Test
     void the_root_holds_nothing_a_member_could_inherit() throws IOException {
         project("a", "a");
-        write("jk.toml", "java = 25\n[workspaces]\nmembers = [\"a\"]\n");
+        write("jk.toml", "[java]\nversion = 25\n[java.workspaces]\nmembers = [\"a\"]\n");
         assertThatThrownBy(() -> WorkspaceGroup.load(root))
                 .hasMessageContaining("`java` belongs in a member's jk.toml");
 
@@ -191,7 +197,7 @@ class WorkspaceGroupTest {
 
     @Test
     void a_listed_workspace_tags_its_artifact_name_and_a_standalone_one_does_not() throws IOException {
-        write("cache/jk.toml", "group = \"com.example\"\nname = \"acme-cache\"\nversion = \"1.2.0\"\n");
+        write("cache/jk.toml", "name = \"acme-cache\"\nversion = \"1.2.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Path manifest = root.resolve("cache/jk.toml");
         assertThat(JkBuildParser.releaseTable(manifest).tag()).isEqualTo("v{version}");
 
@@ -199,9 +205,11 @@ class WorkspaceGroupTest {
         assertThat(JkBuildParser.releaseTable(manifest).tag()).isEqualTo("acme-cache-v{version}");
 
         write("cache/jk.toml", """
-                group = "com.example"
                 name = "acme-cache"
                 version = "1.2.0"
+
+                [java]
+                group = "com.example"
 
                 [release]
                 tag = "cache/{version}"

@@ -325,7 +325,7 @@ public final class IdeOps {
 
     /**
      * {@code i|flag} rows of the flags {@code jk run} puts on each module's app JVM run from its
-     * classes: its {@code [application] jvm-args} in the order it lists them, then a {@code -D} per
+     * classes: its {@code [java.application] jvm-args} in the order it lists them, then a {@code -D} per
      * system property its packaging plugin runs the app with.
      */
     public static List<String> runJvmArgs(List<Path> dirs, Map<Path, JkBuild> allModules) {
@@ -576,7 +576,7 @@ public final class IdeOps {
     /**
      * Resolve a module's stable SDK handle as {@code {stableName, sdkName, languageLevel, javaHome,
      * version}}. The SDK is the JDK the build compiles the module with ({@link
-     * JavaHomes#resolveJavaHome}), so {@code java = 17} under a host JDK 25 is the JDK 25 SDK at
+     * JavaHomes#resolveJavaHome}), so {@code [java] version = 17} under a host JDK 25 is the JDK 25 SDK at
      * language level 17. Ensures the {@link StableJdkPointer} and queues a {@code name|home|version}
      * SDK entry once per SDK.
      */

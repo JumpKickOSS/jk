@@ -32,9 +32,9 @@ final class ImagePushProvenance {
                 && !config.registry().isBlank();
         if (!pushing || !config.sigstore()) return null;
         if (config.dockerFile() != null && !config.dockerFile().isBlank()) {
-            return "[image] sigstore: a Dockerfile-mode push attaches no provenance to sign";
+            return "[java.image] sigstore: a Dockerfile-mode push attaches no provenance to sign";
         }
-        return config.referrers() ? null : "[image] sigstore: referrers = false attaches no provenance to sign";
+        return config.referrers() ? null : "[java.image] sigstore: referrers = false attaches no provenance to sign";
     }
 
     /**

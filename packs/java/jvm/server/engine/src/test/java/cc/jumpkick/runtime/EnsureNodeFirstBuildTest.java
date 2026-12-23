@@ -53,7 +53,8 @@ class EnsureNodeFirstBuildTest {
         // The archive's node only prints its version, so the install it runs is one that asks nothing more.
         Files.writeString(
                 web.resolve("jk.toml"),
-                "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\n[node]\nversion = 24\ninstall = \"node\"\n");
+                "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n[java.node]\nversion = 24\n"
+                        + "install = \"node\"\n");
         Files.writeString(web.resolve("package.json"), "{}");
         LockfileWriter.write(
                 Lockfile.empty("1.0.0")

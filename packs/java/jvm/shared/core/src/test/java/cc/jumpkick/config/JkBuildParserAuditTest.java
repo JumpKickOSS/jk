@@ -63,14 +63,15 @@ class JkBuildParserAuditTest {
                         ignores = []
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage("[audit] unknown key `ignores` — expected one of: ignore");
+                .hasMessage("[audit] unknown key `ignores` (did you mean `ignore`?) — expected one of: ignore");
         assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
 
                         [audit]
                         ignore = [{ id = "GHSA-x", reason = "r", untill = "2026-12-31" }]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessage("[audit].ignore[0] unknown key `untill` — expected one of: id, reason, until");
+                .hasMessage(
+                        "[audit].ignore[0] unknown key `untill` (did you mean `until`?) — expected one of: id, reason, until");
     }
 
     /** An ignore nobody can review is a hole, not a policy. */
@@ -137,10 +138,7 @@ class JkBuildParserAuditTest {
                         """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageStartingWith("[audit].ignore[0] must be a table");
-        assertThatThrownBy(() -> JkBuildParser.parse(JkBuildParserFixtures.PROJECT + """
-
-                        audit = "off"
-                        """))
+        assertThatThrownBy(() -> JkBuildParser.parse("audit = \"off\"\n" + JkBuildParserFixtures.PROJECT))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageStartingWith("[audit] must be a table");
     }

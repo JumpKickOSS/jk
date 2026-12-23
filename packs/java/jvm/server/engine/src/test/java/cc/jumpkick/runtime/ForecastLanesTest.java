@@ -33,9 +33,11 @@ class ForecastLanesTest {
     @BeforeEach
     void manifest() throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         manifest = JkBuildParser.parse(root.resolve("jk.toml"));
     }

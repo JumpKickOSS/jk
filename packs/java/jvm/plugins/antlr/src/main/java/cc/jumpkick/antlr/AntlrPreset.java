@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The ANTLR preset's code layer: {@code [antlr]} becomes one {@link GeneratorEntry} —
+ * The ANTLR preset's code layer: {@code [java.antlr]} becomes one {@link GeneratorEntry} —
  * {@link AntlrMain}, shipped in this worker's own jar, over the ANTLR tool's closure and the
  * module's {@code .g4} grammars, into the generate stage, contributed as sources — run by the
  * generator plugin's step. The generated parsers read {@code org.antlr:antlr4-runtime} at run

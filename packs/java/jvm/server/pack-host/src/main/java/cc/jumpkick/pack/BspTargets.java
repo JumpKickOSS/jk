@@ -104,7 +104,7 @@ final class BspTargets {
     /**
      * One build target. Its {@code languageIds} are the languages module {@code i} compiles; a
      * module that compiles Scala carries the {@code scala} data Metals imports it by, any other
-     * the {@code jvm} data naming its JDK. A module whose manifest names an {@code [application]}
+     * the {@code jvm} data naming its JDK. A module whose manifest names an {@code [java.application]}
      * main is tagged {@code application}, every other {@code library}.
      */
     static String targetJson(

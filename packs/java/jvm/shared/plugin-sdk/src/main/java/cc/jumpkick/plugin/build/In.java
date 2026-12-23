@@ -62,7 +62,7 @@ public record In(Kind kind, @Nullable String step) {
         SIBLING_PROJECT_FILES,
         /**
          * The remote repositories this module resolves against, as the engine routes them: the
-         * {@code [repositories]} set over the built-in remotes, each at the URL jk itself opens
+         * {@code [java.repositories]} set over the built-in remotes, each at the URL jk itself opens
          * (a {@code settings.xml} mirror, Central's mirror while Central refuses this host) with
          * its credential. For a step whose own resolver fetches outside the lock. The key carries
          * the declared set, not the routing: a mirror window opening re-runs nothing.
@@ -78,8 +78,8 @@ public record In(Kind kind, @Nullable String step) {
          */
         RECOMPILE,
         /**
-         * The module's configured source roots: its layout's main roots and {@code [build]
-         * extra-src}, and the default suite's test roots and {@code [test] extra-src}, those that
+         * The module's configured source roots: its layout's main roots and {@code [java.build]
+         * extra-src}, and the default suite's test roots and {@code [java.test] extra-src}, those that
          * exist. For a step that hands a tool the sources the classes came from; the engine
          * fingerprints each root's content.
          */

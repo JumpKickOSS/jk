@@ -16,11 +16,11 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code maven-hpi-plugin}'s {@code generate-taglib-interface} goal is the {@code [taglib]}
+ * {@code maven-hpi-plugin}'s {@code generate-taglib-interface} goal is the {@code [java.taglib]}
  * preset: the POM's resource directories are {@code resources}, and the goal's
  * {@code <outputDirectory>} is the preset's own contribution, so an {@code add-source} root inside
  * it is not written as an {@code extra-src}. Its {@code resolve-test-dependencies} goal is
- * {@code [jenkins-test]}, which installs the test closure's Jenkins plugins for JenkinsRule. Any
+ * {@code [java.jenkins-test]}, which installs the test closure's Jenkins plugins for JenkinsRule. Any
  * other goal is a row of its own.
  */
 final class TaglibPlugin {
@@ -36,7 +36,7 @@ final class TaglibPlugin {
     private static final String MAIN_RESOURCES = "src/main/resources";
 
     /**
-     * The taglib table (null without its goal), the {@code [jenkins-test]} table (null without
+     * The taglib table (null without its goal), the {@code [java.jenkins-test]} table (null without
      * {@value #TEST_GOAL}), the output root the taglib fills, the plugins they consumed.
      */
     record Mapped(

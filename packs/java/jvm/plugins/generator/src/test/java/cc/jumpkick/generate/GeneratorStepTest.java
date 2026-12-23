@@ -129,7 +129,7 @@ class GeneratorStepTest {
 
         assertThatThrownBy(() -> GeneratorStep.run(
                         io, eachInput(entry(null, List.of("api/*"), List.of("-i", "${in}", "-o", "${out}")))))
-                .hasMessage("[generate.api] " + yaml + " and " + yml
+                .hasMessage("[java.generate.api] " + yaml + " and " + yml
                         + " both generate into \"orders\"; rename one of them");
         assertThat(tmp.resolve("scratch/generated/api/orders")).doesNotExist();
     }
@@ -160,8 +160,8 @@ class GeneratorStepTest {
         assertThat(out.resolve("argv.txt")).as("the tool was not forked").doesNotExist();
         assertThat(io.labels()).containsExactly("api (no inputs)");
         assertThat(io.diagnostics())
-                .containsExactly("warning: [generate.api] inputs [api/*.yaml] match no file under " + io.moduleDir()
-                        + "; nothing was generated");
+                .containsExactly("warning: [java.generate.api] inputs [api/*.yaml] match no file under "
+                        + io.moduleDir() + "; nothing was generated");
     }
 
     /** A key probe names what the tool reads instead (a live schema): inputs that match nothing still run it. */
@@ -248,7 +248,7 @@ class GeneratorStepTest {
     }
 
     /**
-     * A {@code [generate.<name>]} entry's {@code secret-env} reaches the config as variable to secret
+     * A {@code [java.generate.<name>]} entry's {@code secret-env} reaches the config as variable to secret
      * key, and the step lays that secret on the tool's environment.
      */
     @Test
@@ -414,7 +414,7 @@ class GeneratorStepTest {
                                     "discard", List.of(path))))
                     .as(path)
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("[generate.api] discard \"" + path + "\" is not under the output directory");
+                    .hasMessage("[java.generate.api] discard \"" + path + "\" is not under the output directory");
         }
         assertThat(GeneratorEntry.fromConfig(
                                 "api",
@@ -434,7 +434,7 @@ class GeneratorStepTest {
                             Map.of("tool", "com.example:stub-gen:1.0", "inputs", List.of("api/a.yaml"), "out", out)))
                     .as(out)
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("[generate.api] out \"" + out + "\" is not under the step's output root");
+                    .hasMessage("[java.generate.api] out \"" + out + "\" is not under the step's output root");
         }
     }
 
@@ -445,7 +445,8 @@ class GeneratorStepTest {
                             name, Map.of("tool", "com.example:stub-gen:1.0", "inputs", List.of("api/a.yaml"))))
                     .as(name)
                     .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("[generate." + name + "] is not a plain name; use letters, digits, '.', '_' or '-'");
+                    .hasMessage(
+                            "[java.generate." + name + "] is not a plain name; use letters, digits, '.', '_' or '-'");
         }
         assertThat(GeneratorEntry.fromConfig(
                                 "api_v2.1-x",

@@ -455,7 +455,7 @@ final class MemberPartitions {
      * merged solve did not: a root the member declares carries an {@code exclude} list the merged
      * root of that package lacks — the first declaration of a package is the merged manifest's, a
      * later member's list never reaches it — or a BOM of the member's table writes exclusions on a
-     * root the member declares without a list of its own, or a {@code [managed-dependencies]} entry
+     * root the member declares without a list of its own, or a {@code [java.managed-dependencies]} entry
      * of the table writes them on a module in the closure, and the workspace's table — solved under
      * what every member holds — does not write the same pattern. An exclusion prunes the whole
      * subtree under the edge that carries it, as Maven's does, so the merged rows are walked from

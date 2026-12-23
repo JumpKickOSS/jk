@@ -31,11 +31,13 @@ class ModuleInputProvenanceTest {
 
     private static BuildGraph.Result project(Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Path src = tmp.resolve("src/main/java");
         Files.createDirectories(src);

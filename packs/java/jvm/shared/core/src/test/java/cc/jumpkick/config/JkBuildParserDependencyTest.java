@@ -20,11 +20,11 @@ class JkBuildParserDependencyTest {
     @Test
     void parses_name_as_key_dep_with_full_table() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 slf4j-api = { group = "org.slf4j", name = "slf4j-api", version = "2.0.16" }
                 picocli   = { group = "info.picocli", name = "picocli", version = "^4.7.7" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = ">=5.10, <6" }
                 """);
 
@@ -53,7 +53,7 @@ class JkBuildParserDependencyTest {
     @Test
     void an_unknown_key_in_a_dependency_table_is_refused_naming_the_key_and_the_handle() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         guava = { group = "com.google.guava", name = "guava", version = "33.0.0-jre", excludes = ["a:b"] }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -68,7 +68,7 @@ class JkBuildParserDependencyTest {
             "test-dependencies", "managed-dependencies", "platform-dependencies", "provided-dependencies"
         }) {
             assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                            [%s]
+                            [java.%s]
                             leaf = { group = "com.acme", name = "leaf", version = "1.0", verison = "2.0" }
                             """.formatted(table)))
                     .as(table)
@@ -80,11 +80,11 @@ class JkBuildParserDependencyTest {
     @Test
     void every_documented_key_is_a_known_key() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 natives = { group = "org.lwjgl", name = "lwjgl", version = "3.3.4", classifier = "natives-linux", optional = true, exclude = ["a:b"], features = ["x"], default-features = false }
                 lib = { git = "https://example.com/acme/lib.git", tag = "v1.0.0", path = "lib", submodules = false, verify-signed = false }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 helpers = { workspace = true, kind = "tests", fixtures = true }
                 blob = { group = "com.acme", name = "blob", version = "1.0", sha256 = "%s" }
                 """.formatted("0".repeat(64)));
@@ -95,7 +95,7 @@ class JkBuildParserDependencyTest {
     @Test
     void artifact_defaults_to_key_name() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -106,7 +106,7 @@ class JkBuildParserDependencyTest {
     @Test
     void equals_selector_pins_dep() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.example", version = "=1.2.3" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -118,7 +118,7 @@ class JkBuildParserDependencyTest {
     @Test
     void bare_version_is_an_exact_pin() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.example", version = "1.2.3" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -130,7 +130,7 @@ class JkBuildParserDependencyTest {
     @Test
     void caret_version_floats() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.example", version = "^1.2.3" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -142,7 +142,7 @@ class JkBuildParserDependencyTest {
     @Test
     void latest_selector_floats() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.example", version = "latest" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -153,7 +153,7 @@ class JkBuildParserDependencyTest {
     @Test
     void default_scope_shorthand_treats_dependencies_as_main() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 slf4j-api = { group = "org.slf4j", version = "2.0.16" }
                 picocli   = { group = "info.picocli", version = "4.7.7" }
                 """);
@@ -164,13 +164,13 @@ class JkBuildParserDependencyTest {
 
     @Test
     void main_and_test_dependencies_can_coexist_as_separate_top_level_tables() {
-        // [dependencies] (MAIN) and [test-dependencies] (TEST) are independent
+        // [java.dependencies] (MAIN) and [java.test-dependencies] (TEST) are independent
         // top-level sections; they may both appear in the same jk.toml.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 stray = { group = "com.example", version = "1.0" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 """);
         assertThat(parsed.dependencies().of(Scope.MAIN)).hasSize(1);
@@ -180,7 +180,7 @@ class JkBuildParserDependencyTest {
     @Test
     void inline_path_dependency_is_a_path_source() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 shared-utils = { path = "../shared-utils" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -195,7 +195,7 @@ class JkBuildParserDependencyTest {
         // Like git, a path dep discovers its coordinate from the target — declaring
         // group/name/version here is an error (named specifically, not a multi-source complaint).
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 picocli = { path = "../picocli", group = "info.picocli" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -205,7 +205,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_inline_on_dep_table() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 codec = { git = "https://github.com/acme/codec", tag = "v0.9.1" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -219,7 +219,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_must_set_exactly_one_ref() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 codec = { git = "https://github.com/acme/codec", tag = "v1", branch = "main" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -229,7 +229,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_discovers_coordinate_from_repo() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 mylib = { git = "https://github.com/acme/widgets", tag = "v1.4.0" }
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -243,7 +243,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_rejects_group_field() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 fork = { git = "https://github.com/me/widgets", branch = "main", group = "com.acme" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -253,7 +253,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_rejects_name_field() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 fork = { git = "https://github.com/me/widgets", branch = "main", name = "widgets" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -263,7 +263,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_rejects_version_field() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 fork = { git = "https://github.com/me/widgets", tag = "v1.0", version = "1.0.0" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -275,7 +275,7 @@ class JkBuildParserDependencyTest {
         // `fetch` (the branch-tip freshness window) is gone — every git dep is pinned
         // in jk-lock.toml and only moves on an explicit `jk update -g` / `jk fetch`.
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 fork = { git = "https://github.com/me/widgets", branch = "main", fetch = "48h" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -285,7 +285,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_requires_tag_branch_rev_or_embedded_ref() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 bad = { git = "https://github.com/acme/widgets" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -295,7 +295,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_url_embedded_branch_via_at() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 mylib = { git = "https://github.com/jin-tonic/jin@main" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -307,7 +307,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_url_embedded_tag_via_at_is_deep_clone() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 requests = { git = "https://github.com/psf/requests.git@v1.2.3" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -318,7 +318,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_explicit_tag_is_shallow_clone() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 mylib = { git = "https://github.com/acme/widgets", tag = "v1.4.0" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -329,7 +329,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_url_embedded_rev_via_hash() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 mylib = { git = "https://github.com/user/repo#8f3a1b2c4d5e6f" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -340,7 +340,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_url_embedded_ref_and_explicit_ref_conflict() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 bad = { git = "https://github.com/acme/widgets@main", branch = "main" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -351,7 +351,7 @@ class JkBuildParserDependencyTest {
     void git_source_subdir_via_bang_before_ref() {
         // url!subdir@ref form
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 auth = { git = "https://github.com/user/repo!components/auth@v1.2.3" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -365,7 +365,7 @@ class JkBuildParserDependencyTest {
     void git_source_subdir_via_bang_after_ref() {
         // url@ref!subdir form
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 auth = { git = "git://github.com/user/repo@v1.2.3!components/auth" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -379,7 +379,7 @@ class JkBuildParserDependencyTest {
     void git_source_subdir_via_bang_with_sha() {
         // url#sha!subdir form
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 auth = { git = "https://github.com/user/repo#8f3a1b2c4d5e6f!components/auth" }
                 """);
         var src = gitSourceOf(parsed.dependencies().of(Scope.MAIN).getFirst());
@@ -391,7 +391,7 @@ class JkBuildParserDependencyTest {
     @Test
     void git_source_url_subdir_and_explicit_path_conflict() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 auth = { git = "https://github.com/user/repo!components/auth", branch = "main", path = "components/auth" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -401,7 +401,7 @@ class JkBuildParserDependencyTest {
     @Test
     void multiple_sources_on_dep_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 bad = { git = "https://github.com/acme/bad", branch = "main", version = "1.0" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -411,10 +411,10 @@ class JkBuildParserDependencyTest {
     @Test
     void no_source_on_dep_parses_as_platform_managed() {
         // Contract change (spring-boot plan §3.1): group-only = version supplied by an
-        // imported [platform-dependencies] BOM at resolve time. Resolve errors clearly
+        // imported [java.platform-dependencies] BOM at resolve time. Resolve errors clearly
         // when no BOM covers the module.
         JkBuild b = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 widget = { group = "com.example" }
                 """);
         assertThat(b.dependencies().of(Scope.MAIN).get(0).isPlatformManaged()).isTrue();
@@ -423,7 +423,7 @@ class JkBuildParserDependencyTest {
     @Test
     void missing_group_on_dep_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 bad = { version = "1.0" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -434,7 +434,7 @@ class JkBuildParserDependencyTest {
     void a_coordinate_as_the_key_is_an_unknown_short_name() {
         // The key is the local handle; the coordinate belongs in the value.
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 "org.foo:bar" = "1.0"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -445,7 +445,7 @@ class JkBuildParserDependencyTest {
     @Test
     void gav_string_is_a_maven_coordinate_with_an_exact_version() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 mylib = "com.acme:mylib:1.2.3"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -459,7 +459,7 @@ class JkBuildParserDependencyTest {
     @Test
     void gav_string_key_is_the_handle_not_the_artifact() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [test-dependencies]
+                [java.test-dependencies]
                 jupiter = "org.junit.jupiter:junit-jupiter:6.0.0"
                 """);
         var dep = parsed.dependencies().of(Scope.TEST).getFirst();
@@ -471,7 +471,7 @@ class JkBuildParserDependencyTest {
     @Test
     void versionless_gav_string_is_platform_managed() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 web = "org.springframework.boot:spring-boot-starter-web"
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -482,7 +482,7 @@ class JkBuildParserDependencyTest {
     @Test
     void gav_string_third_slot_takes_any_selector() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 caret = "com.acme:caret:^1.2"
                 tilde = "com.acme:tilde:~1.2.3"
                 range = "com.acme:range:>=1.2,<2"
@@ -499,7 +499,7 @@ class JkBuildParserDependencyTest {
     @Test
     void gav_string_with_a_classifier_names_the_inline_table() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 foo = "com.acme:foo:1.0:linux-x86_64"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -510,7 +510,7 @@ class JkBuildParserDependencyTest {
     @Test
     void gav_string_with_an_empty_version_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 foo = "com.acme:foo:"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -520,7 +520,7 @@ class JkBuildParserDependencyTest {
     @Test
     void windows_drive_path_is_a_path_not_a_coordinate() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 lib = 'C:\\work\\lib'
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -531,7 +531,7 @@ class JkBuildParserDependencyTest {
     @Test
     void ssh_and_scp_git_urls_are_git_shorthand() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 a = "ssh://git@github.com/acme/a.git@main"
                 b = "git@github.com:acme/b.git@main"
                 """);
@@ -544,7 +544,7 @@ class JkBuildParserDependencyTest {
     @Test
     void parses_optional_dependency_flag() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.0.0-jre", optional = true }
                 jackson-databind = { group = "com.fasterxml.jackson.core", version = "2.18.2" }
                 """);
@@ -562,16 +562,16 @@ class JkBuildParserDependencyTest {
     @Test
     void parses_features_block_with_dep_names() {
         // Feature `deps` are now dep names (not coord strings). Resolution
-        // happens at activation time, against [dependencies.*].
+        // happens at activation time, against [java.dependencies.*].
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 postgres-jdbc = { group = "org.postgresql", name = "postgresql", version = "42.7.4", optional = true }
                 hikari = { group = "com.zaxxer", name = "HikariCP", version = "6.2.1", optional = true }
 
-                [features]
+                [java.features]
                 default = ["postgres"]
 
-                [features.postgres]
+                [java.features.postgres]
                 deps = ["postgres-jdbc", "hikari"]
                 """);
         assertThat(parsed.features().defaults()).containsExactly("postgres");
@@ -584,27 +584,27 @@ class JkBuildParserDependencyTest {
     @Test
     void a_features_list_naming_an_undeclared_handle_is_refused_with_its_line() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         postgres = { group = "org.postgresql", name = "postgresql", version = "42.7.4", optional = true }
 
-                        [features.db]
+                        [java.features.db]
                         deps = ["postgress"]
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("line 10: features.db.deps: no dependency named `postgress`")
+                .hasMessageContaining("line 12: java.features.db.deps: no dependency named `postgress`")
                 .hasMessageContaining("`optional = true`");
     }
 
     @Test
     void a_features_list_may_name_a_workspace_edge_in_any_dependency_table() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 core = { path = "../core", optional = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 core-tests = { path = "../core-testkit", optional = true }
 
-                [features.noshade]
+                [java.features.noshade]
                 deps = ["core", "core-tests"]
                 """);
         assertThat(Objects.requireNonNull(parsed.features().byName().get("noshade"))
@@ -682,14 +682,16 @@ class JkBuildParserDependencyTest {
     void dev_and_test_dev_scope_tables_parse() {
         // Dev-loop scopes (spring-boot plan §3.2): run-only / run+test, never packaged.
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0"
 
-                [dev-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dev-dependencies]
                 devtools = { group = "org.springframework.boot", name = "spring-boot-devtools", version = "4.0.0" }
 
-                [test-dev-dependencies]
+                [java.test-dev-dependencies]
                 testcontainers = { group = "org.springframework.boot", name = "spring-boot-testcontainers", version = "4.0.0" }
                 """);
         assertThat(b.dependencies().of(Scope.DEV)).hasSize(1);
@@ -702,14 +704,16 @@ class JkBuildParserDependencyTest {
     void a_test_processor_table_parses_into_its_own_scope() {
         // A processor compile-test alone runs; compile-main keeps the shared table.
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0"
 
-                [processor-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.processor-dependencies]
                 lombok = { group = "org.projectlombok", name = "lombok", version = "1.18.42" }
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 mapstruct-processor = { group = "org.mapstruct", name = "mapstruct-processor", version = "1.6.3" }
                 """);
         assertThat(b.dependencies().of(Scope.PROCESSOR))
@@ -723,7 +727,7 @@ class JkBuildParserDependencyTest {
     @Test
     void test_processor_inherit_is_a_setting_not_a_dependency() {
         JkBuild inheriting = JkBuildParser.parse(PROJECT + """
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 mapstruct-processor = "org.mapstruct:mapstruct-processor:1.6.3"
                 """);
         assertThat(inheriting.dependencies().testProcessorsInherit())
@@ -731,7 +735,7 @@ class JkBuildParserDependencyTest {
                 .isTrue();
 
         JkBuild own = JkBuildParser.parse(PROJECT + """
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 inherit = false
                 mapstruct-processor = "org.mapstruct:mapstruct-processor:1.6.3"
                 """);
@@ -741,7 +745,7 @@ class JkBuildParserDependencyTest {
                 .containsExactly("org.mapstruct:mapstruct-processor");
 
         JkBuild none = JkBuildParser.parse(PROJECT + """
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 inherit = false
                 """);
         assertThat(none.dependencies().testProcessorsInherit())
@@ -753,7 +757,7 @@ class JkBuildParserDependencyTest {
     @Test
     void test_processor_inherit_must_be_a_boolean() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [test-processor-dependencies]
+                        [java.test-processor-dependencies]
                         inherit = "no"
                         """))
                 .hasMessageContaining("test-processor-dependencies.inherit must be true or false");
@@ -762,14 +766,16 @@ class JkBuildParserDependencyTest {
     @Test
     void versionless_dep_with_group_parses_as_platform_managed() {
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0"
 
-                [platform-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.platform-dependencies]
                 spring-boot = { group = "org.springframework.boot", name = "spring-boot-dependencies", version = "4.0.0" }
 
-                [dependencies]
+                [java.dependencies]
                 starter-webmvc = { group = "org.springframework.boot", name = "spring-boot-starter-webmvc" }
                 """);
         var dep = b.dependencies().of(Scope.MAIN).get(0);
@@ -780,11 +786,13 @@ class JkBuildParserDependencyTest {
     @Test
     void versionless_dep_without_group_still_errors() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 mystery = { optional = false }
                 """))
                 .hasMessageContaining("needs one of `version`, `git`, `path`, `sha256` or `workspace = true`");
@@ -794,11 +802,13 @@ class JkBuildParserDependencyTest {
     void platform_dependencies_keep_their_declaration_order() {
         // The first BOM that manages a module wins, so the table's order is meaning, not style.
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0"
 
-                [platform-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.platform-dependencies]
                 spring-boot-dependencies = { group = "org.springframework.boot", version = "3.5.15" }
                 knife4j-dependencies = { group = "com.github.xiaoymin", version = "4.5.0" }
                 activemq-bom = { group = "org.apache.activemq", version = "6.1.8" }
@@ -810,17 +820,19 @@ class JkBuildParserDependencyTest {
 
     @Test
     void runtime_and_platform_scope_tables_parse() {
-        // [platform-dependencies] (BOM imports) and [runtime-dependencies] are not importer-only:
+        // [java.platform-dependencies] (BOM imports) and [java.runtime-dependencies] are not importer-only:
         // hand-written manifests must be able to declare them (Boot BOM flow).
         JkBuild b = JkBuildParser.parse("""
-                group = "com.example"
                 name = "app"
                 version = "1.0"
 
-                [platform-dependencies]
+                [java]
+                group = "com.example"
+
+                [java.platform-dependencies]
                 spring-boot = { group = "org.springframework.boot", name = "spring-boot-dependencies", version = "4.0.0" }
 
-                [runtime-dependencies]
+                [java.runtime-dependencies]
                 postgres-jdbc = { group = "org.postgresql", name = "postgresql", version = "42.7.4" }
                 """);
         assertThat(b.dependencies().of(Scope.PLATFORM)).hasSize(1);

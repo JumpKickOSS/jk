@@ -74,9 +74,11 @@ class TestStampEngineCodeTest {
 
     private static List<String> extras(Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         JkBuild project = JkBuildParser.parse(dir.resolve("jk.toml"));
         return TestStampInputs.of(TestStampInputs.Facts.of(dir, project), ClasspathFingerprint.ON_DISK)

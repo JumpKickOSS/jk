@@ -175,7 +175,7 @@ public final class PublishablePom {
 
     private static void appendDependencies(
             StringBuilder sb, JkBuild jkBuild, Set<String> workspaceSiblings, Map<String, String> locked) {
-        // [export-dependencies] are compile dependencies a consumer compiles against too.
+        // [java.export-dependencies] are compile dependencies a consumer compiles against too.
         Scope[] order = {Scope.EXPORT, Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED, Scope.TEST};
         boolean any = false;
         for (Scope s : order) {

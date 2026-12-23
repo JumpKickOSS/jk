@@ -207,7 +207,7 @@ class ClasspathFingerprintTest {
 
     @Test
     void directory_fingerprint_tracks_embed_sha_resources(@TempDir Path dir) throws IOException {
-        // [build.embed-sha] writes META-INF/jk-<worker>-sha256.txt holding a
+        // [java.build.embed-sha] writes META-INF/jk-<worker>-sha256.txt holding a
         // worker jar's SHA. Now that worker jars are byte-reproducible the value
         // is stable across no-op rebuilds, and a genuine worker change must
         // ripple in — so unlike the stamps, this resource counts.

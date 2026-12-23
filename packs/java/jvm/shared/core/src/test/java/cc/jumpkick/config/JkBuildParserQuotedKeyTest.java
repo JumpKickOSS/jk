@@ -19,13 +19,13 @@ class JkBuildParserQuotedKeyTest {
     @Test
     void feature_and_profile_names_with_plus_space_and_dot_read_back_verbatim() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 micrometer-java21 = { group = "io.micrometer", version = "1.14.0", optional = true }
 
-                [features."Java 21+"]
+                [java.features."Java 21+"]
                 deps = ["micrometer-java21"]
 
-                [profiles."jdk.21+"]
+                [profiles."jdk.21+".java]
                 javac = ["--enable-preview"]
                 """);
         assertThat(requireNonNull(parsed.features().byName().get("Java 21+")).deps())
@@ -37,11 +37,11 @@ class JkBuildParserQuotedKeyTest {
     @Test
     void dependency_handles_and_manifest_keys_outside_the_bare_alphabet_read_back_verbatim() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [manifest]
+                [java.manifest]
                 "Bundle-Name+Version" = "widget 1"
                 "Café" = "oui"
 
-                [dependencies]
+                [java.dependencies]
                 "jakarta.json" = { group = "jakarta.json", version = "2.1.3" }
                 "netty+epoll" = { group = "io.netty", name = "netty-transport-native-epoll", version = "4.2.0.Final" }
                 """);

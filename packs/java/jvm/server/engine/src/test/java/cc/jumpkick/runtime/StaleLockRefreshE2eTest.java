@@ -144,15 +144,17 @@ class StaleLockRefreshE2eTest {
     private static Path workspace(Path tmp, String repo, String extra) throws IOException {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
 
-                [repositories]
+                [java.repositories]
                 central = "%s"
                 """.formatted(repo));
         Path app = Files.createDirectories(ws.resolve("app"));
@@ -168,10 +170,12 @@ class StaleLockRefreshE2eTest {
 
     private static String member(String extra) {
         return """
-                group   = "com.example"
                 name    = "app"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 """ + extra;
     }
 }

@@ -80,27 +80,27 @@ final class TestLauncherReport {
                     .append(
                             "SIGKILL".equals(e.signal())
                                     ? "\nlikely the out-of-memory killer; lower `[test] workers` or the -Xmx in"
-                                            + " `[test] jvm-args`"
+                                            + " `[java.test] jvm-args`"
                                     : "\nthe JVM crashed; its hs_err file names where");
         } else if (e.jvmRefused()) {
             sb.append("\n\nFix: the ")
                     .append(e.phase())
                     .append(" JVM refused to start: ")
                     .append(e.headline())
-                    .append("\ncheck the flags in `[test] jvm-args`, or lower `[test] workers` or -Xmx");
+                    .append("\ncheck the flags in `[java.test] jvm-args`, or lower `[test] workers` or -Xmx");
         } else if (e.outOfMemory()) {
             sb.append("\n\nFix: the ")
                     .append(e.phase())
                     .append(" JVM ran out of memory (")
                     .append(e.headline())
                     .append(") before it ran a test\nraise -Xmx, or raise or drop -XX:MaxMetaspaceSize, in"
-                            + " `[test] jvm-args`");
+                            + " `[java.test] jvm-args`");
         } else if (!e.rootCause().isEmpty()) {
             sb.append("\n\nFix: the test framework failed before reporting: `")
                     .append(e.rootCause())
                     .append("`\nthe frames above show where; rerun with -v for the full output");
         } else if (e.lastLines().isEmpty()) {
-            sb.append("\n\nFix: the test JVM printed nothing; check `[test] jvm-args`, its agents and the test JDK"
+            sb.append("\n\nFix: the test JVM printed nothing; check `[java.test] jvm-args`, its agents and the test JDK"
                     + "\nrerun with -v for the full output");
         } else {
             sb.append("\n\nFix: see the runner output above; rerun with -v for the full output");

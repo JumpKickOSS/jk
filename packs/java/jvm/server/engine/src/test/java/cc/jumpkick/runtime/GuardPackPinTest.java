@@ -58,11 +58,13 @@ class GuardPackPinTest {
         stubArtifact(repo, "org.junit.jupiter", "junit-jupiter", "5.10.0");
         Path project = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(project.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Files.writeString(project.resolve(GuardsPresence.RULES_FILE), """
                 [guards]
@@ -117,11 +119,13 @@ class GuardPackPinTest {
         stubArtifact(repo, "org.junit.jupiter", "junit-jupiter", "5.10.0");
         Path project = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(project.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Files.writeString(project.resolve(GuardsPresence.RULES_FILE), """
                 [guards]

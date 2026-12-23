@@ -249,7 +249,7 @@ final class AnnotateEvaluator implements Evaluator {
         }
     }
 
-    /** The annotation the library pack's {@code null-marked-packages} requires, which {@code [nullness]} brings. */
+    /** The annotation the library pack's {@code null-marked-packages} requires, which {@code [java.nullness]} brings. */
     static final String NULL_MARKED = "org.jspecify.annotations.NullMarked";
 
     private static final Object NULLNESS_EXCLUDE = new Object();
@@ -258,7 +258,7 @@ final class AnnotateEvaluator implements Evaluator {
      * The packages an {@code on = "package"} rule judges, each with its package-info (null when it
      * has none): a package is in scope when a class of it matches, unless its directory is under
      * the module's generated-source trees and none of its source roots, or, for {@link
-     * #NULL_MARKED}, {@code [nullness] exclude} names it. Avro, JAXB, jOOQ, DGS and protoc write
+     * #NULL_MARKED}, {@code [java.nullness] exclude} names it. Avro, JAXB, jOOQ, DGS and protoc write
      * whole packages the user does not own; JAXB writes their package-info too.
      */
     static Map<String, @Nullable ClassFacts> packageScope(
@@ -280,7 +280,7 @@ final class AnnotateEvaluator implements Evaluator {
         return out;
     }
 
-    /** The module's {@code [nullness] exclude}, read once per lane run; empty without one or when the manifest does not parse. */
+    /** The module's {@code [java.nullness] exclude}, read once per lane run; empty without one or when the manifest does not parse. */
     private static List<String> nullnessExclude(EvalContext ctx) {
         return ctx.memo(NULLNESS_EXCLUDE, c -> {
             Path dir = c.moduleDir();
@@ -317,9 +317,9 @@ final class AnnotateEvaluator implements Evaluator {
     /** The failure for an annotation no classpath entry declares, naming what puts it there. */
     static String unresolved(String annotation) {
         String fix = annotation.startsWith("org.jspecify.")
-                ? "[nullness] in jk.toml brings it (" + ManifestNullness.JSPECIFY
-                        + "), or add org.jspecify:jspecify to [dependencies]"
-                : "add the library that declares it to [dependencies]";
+                ? "[java.nullness] in jk.toml brings it (" + ManifestNullness.JSPECIFY
+                        + "), or add org.jspecify:jspecify to [java.dependencies]"
+                : "add the library that declares it to [java.dependencies]";
         return "annotation " + annotation + " does not resolve on this module's classpath or JDK; " + fix;
     }
 

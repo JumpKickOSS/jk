@@ -14,7 +14,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [variants]} block: product dimensions (axes) with named values, each an overlay
+ * The {@code [java.variants]} block: product dimensions (axes) with named values, each an overlay
  * ({@code extra-src}, dependency additions, plugin config keys). Built-in {@link #BUILD_TYPE}
  * defaults to {@code debug}; a custom dimension without a default makes selection mandatory.
  * Overlays fold at parse time — custom dimensions first, then {@code build-type}.
@@ -104,12 +104,12 @@ public record Variants(List<Dimension> dimensions) {
         Map<String, String[]> seen = new HashMap<>(); // scope|module → {selector, origin}
         Map<Scope, LinkedHashSet<Dependency>> merged = new EnumMap<>(Scope.class);
         build.dependencies().byScope().forEach((scope, deps) -> {
-            for (Dependency d : deps) note(seen, scope, d, "[" + scope.tomlSection() + "]");
+            for (Dependency d : deps) note(seen, scope, d, "[" + scope.tomlTable() + "]");
             merged.computeIfAbsent(scope, s -> new LinkedHashSet<>()).addAll(deps);
         });
         for (Dimension dimension : build.variants().dimensions()) {
             for (Map.Entry<String, Value> e : dimension.values().entrySet()) {
-                String origin = "[variants." + dimension.name() + "." + e.getKey() + "]";
+                String origin = "[java.variants." + dimension.name() + "." + e.getKey() + "]";
                 e.getValue().dependencies().forEach((scope, deps) -> {
                     for (Dependency d : deps) note(seen, scope, d, origin);
                     merged.computeIfAbsent(scope, s -> new LinkedHashSet<>()).addAll(deps);
@@ -154,7 +154,7 @@ public record Variants(List<Dimension> dimensions) {
                     ? Map.of()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(values));
             if (defaultValue != null && !values.containsKey(defaultValue) && !isBuiltIn(name, defaultValue)) {
-                throw new IllegalArgumentException("[variants." + name + "] default = \"" + defaultValue
+                throw new IllegalArgumentException("[java.variants." + name + "] default = \"" + defaultValue
                         + "\" names no declared value (declared: " + values.keySet() + ")");
             }
         }

@@ -185,7 +185,7 @@ class LintStepTest {
 
         assertThat(io.diagnostics())
                 .containsExactly("warning: checkstyle: `config/sun_checks.xml` is not a file in the module;"
-                        + " nothing linted\n  copy the rule set there or point [lint] checkstyle at it"
+                        + " nothing linted\n  copy the rule set there or point [java.lint] checkstyle at it"
                         + "\n  a jar resource works when checkstyle-classpath names the jar");
         assertThat(io.labels()).containsExactly("checkstyle (no configuration)");
         assertThat(tmp.resolve("scratch/lint/checkstyle/checkstyle.xml")).isEmptyFile();
@@ -331,7 +331,7 @@ class LintStepTest {
         assertThat(io.labels()).containsExactly("checkstyle (1 root)");
     }
 
-    /** A {@code [lint.<name>]} entry is a Checkstyle run of its own, under its own step, output and extras. */
+    /** A {@code [java.lint.<name>]} entry is a Checkstyle run of its own, under its own step, output and extras. */
     @Test
     @Tag("integration") // forks Checkstyle
     void an_entry_is_a_checkstyle_run_of_its_own(@TempDir Path tmp) throws Exception {
@@ -595,8 +595,8 @@ class LintStepTest {
 
         assertThatThrownBy(() -> LintStep.run(io, LintTool.SPOTBUGS))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("SpotBugs 4.0.6 cannot read JDK " + jdk + " class files; set [lint] spotbugs-version = \""
-                        + floor + "\" or newer");
+                .hasMessage("SpotBugs 4.0.6 cannot read JDK " + jdk
+                        + " class files; set [java.lint] spotbugs-version = \"" + floor + "\" or newer");
         assertThat(io.labels()).isEmpty();
     }
 

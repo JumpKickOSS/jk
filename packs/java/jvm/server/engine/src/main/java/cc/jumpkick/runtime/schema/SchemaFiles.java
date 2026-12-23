@@ -30,7 +30,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The schemas a module's {@code [schema-registry]} table pins, laid out for the generator that
+ * The schemas a module's {@code [java.schema-registry]} table pins, laid out for the generator that
  * reads their type: one directory per pinned set under the store's {@code schemas/}, each schema
  * a file named for its subject. The text comes from the store; a schema the store lacks is fetched
  * from the registry again and refused unless it is the pinned bytes.

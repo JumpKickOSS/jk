@@ -30,7 +30,7 @@ class TestStampForkSpecTest {
     private static final String PLAIN = "";
 
     private static final String NO_ASSERTIONS = """
-            [test]
+            [java.test]
             assertions = false
             """;
 
@@ -116,9 +116,11 @@ class TestStampForkSpecTest {
     private static JkBuild module(Path dir, String test) throws Exception {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + test);
         return JkBuildParser.parse(dir.resolve("jk.toml"));
     }

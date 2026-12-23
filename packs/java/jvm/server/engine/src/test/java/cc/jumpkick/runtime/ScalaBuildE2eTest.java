@@ -27,10 +27,10 @@ class ScalaBuildE2eTest {
     private static final String STAMPED = SnapshotQualifier.version("1.0.0");
 
     private static final String REPOS = """
-            [repositories]
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
 
-            [test-dependencies]
+            [java.test-dependencies]
             junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "latest" }
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
             """;
@@ -46,9 +46,11 @@ class ScalaBuildE2eTest {
         Path project = Files.createDirectories(tmp.resolve("newer"));
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "newer"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 scala   = "=3.9.0"
 
                 """ + REPOS);
@@ -70,9 +72,11 @@ class ScalaBuildE2eTest {
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "sapp"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 scala   = "3.8.4"
 
                 """ + REPOS);
@@ -97,18 +101,20 @@ class ScalaBuildE2eTest {
 
     @Test
     void scala_only_under_extra_src_gets_a_compiler(@TempDir Path tmp) throws Exception {
-        // :.scala living only under a [build] extra-src overlay (no standard main root) must
+        // :.scala living only under a [java.build] extra-src overlay (no standard main root) must
         // still get a Scala toolchain — the gate reads the merged source set, not the main-roots walk.
         Path project = Files.createDirectories(tmp.resolve("sextra"));
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "sextra"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 scala   = "3.8.4"
 
-                [build]
+                [java.build]
                 extra-src = ["src/overlay"]
 
                 """ + REPOS);
@@ -137,9 +143,11 @@ class ScalaBuildE2eTest {
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "mixed"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 scala   = "3.8.4"
 
                 """ + REPOS);
@@ -168,12 +176,14 @@ class ScalaBuildE2eTest {
         Path project = Files.createDirectories(tmp.resolve("jointroot"));
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "jointroot"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 scala   = "3.8.4"
 
-                [dependencies]
+                [java.dependencies]
                 jspecify = { group = "org.jspecify", name = "jspecify", version = "1.0.0" }
 
                 """ + REPOS);
@@ -219,9 +229,11 @@ class ScalaBuildE2eTest {
         Path cache = cache();
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "stest"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
+
+                [java]
+                group   = "com.example"
+                version = 25
                 scala   = "3.8.4"
 
                 """ + REPOS);

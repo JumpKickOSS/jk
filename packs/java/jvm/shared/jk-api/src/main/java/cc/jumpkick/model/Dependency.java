@@ -28,7 +28,7 @@ public record Dependency(
         boolean pinned,
         boolean optional,
         @Nullable PathSource pathSource,
-        /** Feature names requested of a path/workspace/git library's {@code [features]} table. */
+        /** Feature names requested of a path/workspace/git library's {@code [java.features]} table. */
         List<String> requestedFeatures,
         /** When true, the library's {@code features.default} list is included. */
         boolean defaultFeatures,
@@ -48,7 +48,7 @@ public record Dependency(
         List<String> exclusions,
         /**
          * The plugin table that implied this edge, {@code quarkus} for the platform BOM a
-         * {@code [quarkus]} table brings; {@code null} for an edge the manifest declares.
+         * {@code [java.quarkus]} table brings; {@code null} for an edge the manifest declares.
          */
         @Nullable String impliedBy) {
 

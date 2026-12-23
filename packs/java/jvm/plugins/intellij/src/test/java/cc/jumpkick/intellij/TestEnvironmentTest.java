@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The test JVM of an {@code [intellij]} module: the distribution's launcher flags, a sandbox
+ * The test JVM of an {@code [java.intellij]} module: the distribution's launcher flags, a sandbox
  * relative to the module, and the jars of every bundled plugin the named ones need.
  */
 class TestEnvironmentTest {
@@ -64,6 +64,6 @@ class TestEnvironmentTest {
 
         assertThatThrownBy(() -> TestEnvironment.run(io))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("[intellij] plugins names `gradle`");
+                .hasMessageContaining("[java.intellij] plugins names `gradle`");
     }
 }

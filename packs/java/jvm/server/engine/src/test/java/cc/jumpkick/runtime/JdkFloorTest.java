@@ -56,16 +56,18 @@ class JdkFloorTest {
 
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "floor%s"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "%s" }
                 kotlin  = "^2.4.10"
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """.formatted(majorStr, majorStr));
         Files.createDirectories(project.resolve("src"));

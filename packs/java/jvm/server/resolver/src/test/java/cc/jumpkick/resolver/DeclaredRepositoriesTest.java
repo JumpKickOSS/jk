@@ -92,7 +92,7 @@ class DeclaredRepositoriesTest {
                 .containsExactly("https://repo1.maven.org/maven2/");
         assertThat(declared.notes(List.of()))
                 .containsExactly("repository `jitpack` (https://jitpack.io/) from the POM of org.acme:parent:1.0"
-                        + " not used: [resolve] pom-repositories = \"ignore\"");
+                        + " not used: [java.resolve] pom-repositories = \"ignore\"");
     }
 
     @Test
@@ -167,7 +167,7 @@ class DeclaredRepositoriesTest {
                 .containsExactly("https://repo1.maven.org/maven2/");
         assertThat(declared.notes(List.of())).singleElement().satisfies(note -> assertThat(note)
                 .contains("from the POM of org.acme:parent:1.0 not used: it resolves to an internal address (")
-                .endsWith("declare it in [repositories] to use it"));
+                .endsWith("declare it in [java.repositories] to use it"));
     }
 
     @Test
@@ -202,7 +202,7 @@ class DeclaredRepositoriesTest {
         assertThat(fromPom.passedOver()).isTrue();
         assertThat(fromPom.unreachableFault())
                 .isEqualTo("JumpKick refuses it: it resolves to an internal address (10.0.0.7);"
-                        + " declare it in [repositories] to use it");
+                        + " declare it in [java.repositories] to use it");
     }
 
     @Test

@@ -24,9 +24,11 @@ class LockFreshnessTest {
     @Test
     void needsRefresh_when_lock_missing(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         assertThat(LockFreshness.needsRefresh(dir)).isTrue();
         // Digest-only: no lock file is not "stale". Invisible freshen must use needsRefresh
@@ -38,9 +40,11 @@ class LockFreshnessTest {
     void digest_mismatch_is_stale(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         Lockfile lock = Lockfile.empty("test").withManifestsSha256("0".repeat(64));
@@ -54,9 +58,11 @@ class LockFreshnessTest {
     @Test
     void missing_digest_is_always_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         // Legacy lock with no manifests-sha256 — even if mtime is newer on the lock.
@@ -73,9 +79,11 @@ class LockFreshnessTest {
     @Test
     void invalid_digest_is_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         Lockfile lock = Lockfile.empty("test").withManifestsSha256("not-a-sha");
@@ -88,9 +96,11 @@ class LockFreshnessTest {
     void matching_digest_is_fresh(@TempDir Path dir) throws Exception {
         Path toml = dir.resolve("jk.toml");
         Files.writeString(toml, """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         String digest = LockManifestDigest.compute(dir);
@@ -107,9 +117,11 @@ class LockFreshnessTest {
     @Test
     void a_lock_whose_variants_the_build_jdk_would_choose_otherwise_is_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test").withVariants(new Lockfile.VariantJdk(17, 11, 20)), lockFile);
@@ -141,9 +153,11 @@ class LockFreshnessTest {
     @Test
     void a_lock_that_chose_no_variant_for_a_jdk_is_fresh_on_any(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
@@ -158,9 +172,11 @@ class LockFreshnessTest {
     @Test
     void writer_stamps_digest_on_write(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
@@ -174,9 +190,11 @@ class LockFreshnessTest {
         // The workspace catalog layer changes short-name -> GA resolution, so a pin edit must
         // stale the lock exactly like a manifest edit.
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
@@ -201,15 +219,17 @@ class LockFreshnessTest {
     @Test
     void pinless_lock_over_a_native_manifest_is_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
 
-                [native]
+                [java]
+                group = "g"
+
+                [java.native]
                 metadata-repository = "=1.1.4"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
-        // Writer stamps a clean digest; the [native] pin is only stamped by a real re-lock.
+        // Writer stamps a clean digest; the [java.native] pin is only stamped by a real re-lock.
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
         assertThat(LockfileReader.read(lockFile).nativeMetadata()).isNull();
 
@@ -219,9 +239,11 @@ class LockFreshnessTest {
     @Test
     void pinless_lock_over_a_non_native_manifest_follows_the_digest_rule(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
@@ -232,11 +254,13 @@ class LockFreshnessTest {
     @Test
     void pinned_lock_over_a_native_manifest_follows_the_digest_rule(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
 
-                [native]
+                [java]
+                group = "g"
+
+                [java.native]
                 metadata-repository = "=1.1.4"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
@@ -261,12 +285,14 @@ class LockFreshnessTest {
     @Test
     void a_contributed_kotlin_compiler_plugin_without_a_digest_row_is_stale(@TempDir Path dir) throws Exception {
         String manifest = """
-                group  = "g"
                 name   = "n"
                 version = "1"
+
+                [java]
+                group  = "g"
                 %s
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.1.1"
                 include-tools = false
                 """;
@@ -279,7 +305,7 @@ class LockFreshnessTest {
                         "sha256:" + "b".repeat(64),
                         Map.of())));
         Path lockFile = dir.resolve("jk-lock.toml");
-        Files.writeString(dir.resolve("jk.toml"), manifest.formatted("java = 25"));
+        Files.writeString(dir.resolve("jk.toml"), manifest.formatted("version = 25"));
         LockfileWriter.write(loaderPinned, lockFile);
         assertThat(LockFreshness.isStale(dir, lockFile)).as("a Java module").isFalse();
 
@@ -300,12 +326,14 @@ class LockFreshnessTest {
     @Test
     void a_kotlin_compiler_plugin_without_a_digest_row_is_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group  = "g"
                 name   = "n"
                 version = "1"
+
+                [java]
+                group  = "g"
                 kotlin = "2.4.10"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
@@ -334,9 +362,11 @@ class LockFreshnessTest {
     @Test
     void a_rule_pack_without_a_digest_row_at_its_declared_version_is_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group  = "g"
                 name   = "n"
                 version = "1"
+
+                [java]
+                group  = "g"
                 """);
         Path rules = dir.resolve("jk-guards.toml");
         Files.writeString(rules, "[guards]\nextends = [\"cc.jumpkick.guards:library:0.51.1\"]\n");
@@ -367,17 +397,21 @@ class LockFreshnessTest {
     @Test
     void conflicting_native_selectors_are_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "g"
                 name    = "n"
                 version = "1"
 
+                [java]
+                group   = "g"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.createDirectories(dir.resolve("a"));
         Files.createDirectories(dir.resolve("b"));
-        Files.writeString(dir.resolve("a/jk.toml"), "name = \"a\"\n\n[native]\nmetadata-repository = \"=1.1.4\"\n");
-        Files.writeString(dir.resolve("b/jk.toml"), "name = \"b\"\n\n[native]\nmetadata-repository = \"=2.0.0\"\n");
+        Files.writeString(
+                dir.resolve("a/jk.toml"), "name = \"a\"\n\n[java.native]\nmetadata-repository = \"=1.1.4\"\n");
+        Files.writeString(
+                dir.resolve("b/jk.toml"), "name = \"b\"\n\n[java.native]\nmetadata-repository = \"=2.0.0\"\n");
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
 
@@ -393,29 +427,31 @@ class LockFreshnessTest {
     @Test
     void lowering_a_members_java_stales_the_workspace_lock(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "g"
                 name    = "n"
                 version = "1"
-                java    = 25
+
+                [java]
+                group   = "g"
+                version = 25
 
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.createDirectories(dir.resolve("a"));
         Files.createDirectories(dir.resolve("b"));
-        Path member = Files.writeString(dir.resolve("a/jk.toml"), "name = \"a\"\njava = 25\n");
+        Path member = Files.writeString(dir.resolve("a/jk.toml"), "name = \"a\"\n\n[java]\nversion = 25\n");
         Files.writeString(dir.resolve("b/jk.toml"), "name = \"b\"\n");
         Path lockFile = dir.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty("test"), lockFile);
         assertThat(LockFreshness.staleReason(dir, lockFile)).isNull();
 
-        Files.writeString(member, "name = \"a\"\njava = 17\n");
+        Files.writeString(member, "name = \"a\"\n\n[java]\nversion = 17\n");
 
         assertThat(LockFreshness.staleReason(dir, lockFile)).isEqualTo(LockFreshness.STALE);
     }
 
     /**
-     * A closure an active plugin resolves for the lock ([quarkus] resolves its extensions'
+     * A closure an active plugin resolves for the lock ([java.quarkus] resolves its extensions'
      * deployment closures) is pinned by a row per module, stamped by the plugin that answered it:
      * none, one for another module, or one another build of the plugin answered is a stale lock,
      * found without forking the plugin.
@@ -423,16 +459,18 @@ class LockFreshnessTest {
     @Test
     void a_lock_closure_without_a_row_for_the_modules_inputs_is_stale(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group  = "g"
                 name   = "n"
                 version = "1"
-                java = 25
 
-                [quarkus]
+                [java]
+                group  = "g"
+                version = 25
+
+                [java.quarkus]
                 version = "3.40.1"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
-        // Every other tool [quarkus] fetches is pinned, so the closure row is all that is asked.
+        // Every other tool [java.quarkus] fetches is pinned, so the closure row is all that is asked.
         List<ToolEntry> tools = List.of(
                 ToolEntry.closureOf(
                         Coordinate.parse("io.quarkus:quarkus-bootstrap-core:3.40.1"),
@@ -489,12 +527,14 @@ class LockFreshnessTest {
     @Test
     void a_lock_stale_only_for_a_missing_row_names_the_row(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group  = "g"
                 name   = "n"
                 version = "1"
-                java = 25
 
-                [quarkus]
+                [java]
+                group  = "g"
+                version = 25
+
+                [java.quarkus]
                 version = "3.40.1"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
@@ -530,9 +570,11 @@ class LockFreshnessTest {
     @Test
     void a_request_asks_once_and_asks_again_after_the_lock_is_rewritten(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "g"
                 name = "n"
                 version = "1"
+
+                [java]
+                group = "g"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         Files.writeString(lockFile, LockfileWriter.render(Lockfile.empty("test").withManifestsSha256("0".repeat(64))));

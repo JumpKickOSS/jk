@@ -5,7 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -272,7 +272,7 @@ class PomImportJdkTest {
 
     /**
      * guava: the toolchains plugin's 24 is the compile's JDK, Surefire's {@code jdkToolchain} (the
-     * JDK Maven runs on, {@code ${java.specification.version}}) the tests': {@code [test] jdk}, read
+     * JDK Maven runs on, {@code ${java.specification.version}}) the tests': {@code [java.test] jdk}, read
      * as the JDK the import evaluated the build on, beside the {@code jdk} table.
      */
     @Test
@@ -309,7 +309,7 @@ class PomImportJdkTest {
         assertThat(build.build().testJdk()).isEqualTo("17");
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.test]\njdk = 17\n");
-        assertThat(ManifestTranslation.parse(rendered).build().testJdk()).isEqualTo("17");
+        assertThat(JkBuildParser.parse(rendered).build().testJdk()).isEqualTo("17");
     }
 
     /** Without a toolchain, a jdkToolchain no newer than the tests' own line says nothing new and is not written. */

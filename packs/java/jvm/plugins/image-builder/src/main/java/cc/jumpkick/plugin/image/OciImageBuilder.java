@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The {@code jk-image-builder} plugin: the terminal {@link ImageExtension} goal for OCI images. Its
  * plugin entry ({@link #run}) reads the engine's spec, assembles an {@link ImageContext} from the
- * finished module (main jar + runtime closure + {@code [image]} settings), and hands it to {@link
+ * finished module (main jar + runtime closure + {@code [java.image]} settings), and hands it to {@link
  * #image}, which drives {@link ImageBuilder} (Jib) to a tarball, the local daemon, or a registry.
  *
  * <p>The spec is line-oriented ({@code MAIN_JAR /abs/app.jar}, {@code BASE …}, {@code TARBALL …},
@@ -269,8 +269,9 @@ public final class OciImageBuilder implements Plugin, ImageExtension {
             Referrers.attach(ref, pushed.digest(), documents, auth);
         } catch (IOException e) {
             if (sign)
-                throw new IOException("[image] no signed provenance attached to " + ref + ": " + Errors.text(e), e);
-            ctx.notice("[image] no SBOM or provenance attached to " + ref + ": " + Errors.text(e));
+                throw new IOException(
+                        "[java.image] no signed provenance attached to " + ref + ": " + Errors.text(e), e);
+            ctx.notice("[java.image] no SBOM or provenance attached to " + ref + ": " + Errors.text(e));
         }
     }
 
@@ -386,7 +387,7 @@ public final class OciImageBuilder implements Plugin, ImageExtension {
 
     /** Pass on what the build owes the user: an AOT cache it was asked for and could not train. */
     private static void noticeOf(ImageContext ctx, ImageBuilder.Result built) {
-        if (built.aotNotice() != null) ctx.notice("[image] aot-cache: " + built.aotNotice());
+        if (built.aotNotice() != null) ctx.notice("[java.image] aot-cache: " + built.aotNotice());
     }
 
     /**

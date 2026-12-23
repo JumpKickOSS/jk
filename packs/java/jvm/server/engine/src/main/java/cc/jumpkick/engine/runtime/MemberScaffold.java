@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.engine.runtime;
 
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.lock.ManifestPaths;
 import java.io.IOException;
@@ -33,7 +33,7 @@ final class MemberScaffold {
     private MemberScaffold() {}
 
     /** The pack's table. */
-    private static final String PACK = ManifestTranslation.PACK;
+    private static final String PACK = JavaTable.NAME;
 
     /** The template parameters a member inherits from its root, each with where jk.toml writes it. */
     private static final Map<String, String> INHERITED = Map.of(

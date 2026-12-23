@@ -35,9 +35,11 @@ class ProjectIdCacheTest {
     @Test
     void writing_a_lock_that_mints_an_id_refreshes_the_memo(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "demo"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         String before = ProjectIdCache.idOf(dir.toString());
         assertThat(before).isNotNull();

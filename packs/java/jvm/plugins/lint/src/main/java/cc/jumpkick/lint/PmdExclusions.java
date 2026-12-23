@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The findings a module's {@code [lint] pmd-exclude} file leaves out of the report — the file
+ * The findings a module's {@code [java.lint] pmd-exclude} file leaves out of the report — the file
  * {@code maven-pmd-plugin} reads as {@code excludeFromFailureFile}: one binary class name per
  * line, {@code =}, the rules it may break, comma-separated; {@code #} lines and blank lines are
  * skipped. A violation is excluded when its {@code package.class} is listed with its rule.

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import static cc.jumpkick.runtime.SelfHostEngine.needsNestedEngineIsolation;
-import static cc.jumpkick.runtime.SelfHostEngine.nestedEngineTestEnv;
-
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceScan;
@@ -107,13 +104,10 @@ final class SuiteEnvKeys {
     /** The stand-in for a pooled worker's temp root. */
     static final Path WORKER_TMP = Path.of("@worker-tmp");
 
-    /** The stand-in for one run's directory under the nested engines' state. */
-    static final String RUN = "@run";
-
     /**
      * The stamp token of what {@code project}'s suite JVMs get from jk on every host ({@link
      * SuiteEnvironment}), built by the functions the launch builds their environment with: the names and constant values of the
-     * sandbox ({@link TestEnv#constants}), the nested-engine isolation, what a pooled worker's
+     * sandbox ({@link TestEnv#constants}), what a pooled worker's
      * environment changes ({@link TestWorkerEnv#overrides}) and which trees warm the sandbox store
      * ({@link TestEnv#seeds}). Each host's directories are stand-ins, so the token holds no path and
      * two hosts key alike; the caller's and the module's declared variables are keyed apart.
@@ -121,12 +115,9 @@ final class SuiteEnvKeys {
     static String environment(JkBuild project) {
         Map<String, String> env =
                 new LinkedHashMap<>(TestEnv.constants(project.build().testJvm(), HOME, TMP, USER_HOME));
-        if (needsNestedEngineIsolation(project)) {
-            env.putAll(nestedEngineTestEnv(HOME, HOME.resolve("engine-state").resolve(RUN)));
-        }
         List<String> parts = new ArrayList<>();
         new TreeMap<>(env).forEach((name, value) -> parts.add(name + "=" + portable(value)));
-        new TreeMap<>(TestWorkerEnv.overrides(WorkerEnv.strict().with(env), WORKER_TMP, true))
+        new TreeMap<>(TestWorkerEnv.overrides(WorkerEnv.strict().with(env), WORKER_TMP))
                 .forEach((name, value) -> parts.add("worker:" + name + "=" + portable(value)));
         parts.add("seed:" + TestEnv.seeds());
         return "suite-env:" + String.join(" ", parts);

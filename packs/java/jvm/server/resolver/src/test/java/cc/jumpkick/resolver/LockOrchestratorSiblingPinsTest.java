@@ -33,7 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A member's exact pin is that member's version, as a module's own {@code <version>} is under
  * Maven: the pin is the workspace's row, and a sibling that reaches the module without pinning it
- * and whose own graph asks for another version reads a row of its own. A {@code [workspace.dependencies]}
+ * and whose own graph asks for another version reads a row of its own. A {@code [workspace.java.dependencies]}
  * version is every member's, and the processor path keeps its own rules.
  */
 class LockOrchestratorSiblingPinsTest {
@@ -132,7 +132,7 @@ class LockOrchestratorSiblingPinsTest {
     }
 
     /**
-     * {@code leaf.workspace = true} reads the root's {@code [workspace.dependencies]} version, and
+     * {@code leaf.workspace = true} reads the root's {@code [workspace.java.dependencies]} version, and
      * that version is the workspace's: a member that reaches leaf without declaring it reads it too,
      * and nothing is partitioned.
      */

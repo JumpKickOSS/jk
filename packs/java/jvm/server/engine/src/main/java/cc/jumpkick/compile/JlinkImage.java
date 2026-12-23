@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [jlink]} runtime image of an application: a runtime linked from the project JDK with
+ * The {@code [java.jlink]} runtime image of an application: a runtime linked from the project JDK with
  * the modules {@code jdeps} finds in the application and its runtime jars, the application jar
  * with a {@code Class-Path} manifest and those jars under {@code app/}, a {@code bin/start}
  * launcher, and a startup cache trained by starting the image.
@@ -122,12 +122,12 @@ public final class JlinkImage {
     /** Link, lay out, write the launcher, stamp, and start the image to train it or prove it runs. */
     public static Result build(Plan plan, Consumer<String> log) throws IOException, InterruptedException {
         if (plan.mainClass().isEmpty()) {
-            throw new IOException("[jlink] needs a main class to start the image: set [application] main");
+            throw new IOException("[java.jlink] needs a main class to start the image: set [java.application] main");
         }
         Path jlink = JdkFingerprint.tool(plan.javaHome(), "jlink");
         Path jdeps = JdkFingerprint.tool(plan.javaHome(), "jdeps");
         if (!Files.isRegularFile(jlink) || !Files.isRegularFile(jdeps)) {
-            throw new IOException("[jlink] links from the project JDK, and " + plan.javaHome()
+            throw new IOException("[java.jlink] links from the project JDK, and " + plan.javaHome()
                     + " has no bin/jlink or bin/jdeps (a JRE?); point the module at a full JDK");
         }
         int feature = JvmOptions.hostFeature(plan.javaHome());
@@ -227,7 +227,7 @@ public final class JlinkImage {
             hint = "\n  " + javaHome + " has no jmods/ directory, so jlink links from the run-time image itself,"
                     + " which works only for a JDK built with that capability (most JDK 24+ builds) and never"
                     + " links jdk.jlink. Point the module at a JDK that ships jmods/, or drop the module jlink"
-                    + " refused from [jlink] modules";
+                    + " refused from [java.jlink] modules";
         }
         throw new IOException("jlink failed (exit " + out.exit() + "):\n" + tail(text) + hint);
     }
@@ -403,7 +403,7 @@ public final class JlinkImage {
                 if (run.diedOnItsOwn()) {
                     throw new IOException("the image did not start (exit " + run.exit() + ").\n  command: "
                             + String.join(" ", cmd) + "\n" + AotTraining.tail(run.text())
-                            + "\n  set [jlink] test-start = false (with aot-cache = false) to build it without"
+                            + "\n  set [java.jlink] test-start = false (with aot-cache = false) to build it without"
                             + " starting it");
                 }
             }

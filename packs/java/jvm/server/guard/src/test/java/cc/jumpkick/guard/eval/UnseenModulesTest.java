@@ -33,19 +33,21 @@ class UnseenModulesTest {
     private static List<Path> workspace(Path root) throws IOException {
         List<String> names = List.of("a", "b", "c", "d", "e");
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.acme"
+                version = 25
                 [workspace]
-                modules = ["a", "b", "c", "d", "e"]
+                members = ["a", "b", "c", "d", "e"]
                 """);
         List<Path> modules = new ArrayList<>();
         for (String m : names) {
             Path dir = Files.createDirectories(root.resolve(m));
             Files.writeString(
                     dir.resolve("jk.toml"),
-                    "group = \"com.acme\"\nname = \"" + m + "\"\nversion = \"1.0.0\"\njava = 25\n");
+                    "name = \"" + m + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\n" + "version = 25\n");
             Path source = dir.resolve("src/main/java/p/" + m + "/" + simple(m) + ".java");
             Files.createDirectories(source.getParent());
             Files.writeString(source, "package p." + m + "; public class " + simple(m) + " {}\n");

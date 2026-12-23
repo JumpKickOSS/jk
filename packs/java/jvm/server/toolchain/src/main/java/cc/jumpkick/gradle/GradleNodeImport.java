@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * gradle-node-plugin ({@value #PLUGIN}): its {@code node { version }} is the module's Node.js, and
  * the {@code package.json} its {@code nodeProjectDir} names is a node build — the module itself
- * when it has no JVM sources, else a side-by-side {@code [node] dir}. Read from the build script's
+ * when it has no JVM sources, else a side-by-side {@code [java.node] dir}. Read from the build script's
  * text, which the Gradle model does not carry.
  */
 final class GradleNodeImport {

@@ -91,7 +91,7 @@ final class HibernateEnhancer {
             try {
                 context = loader.loadClass(CONTEXT);
             } catch (ClassNotFoundException e) {
-                throw new IOException("[hibernate] enhance needs Hibernate on the runtime classpath;"
+                throw new IOException("[java.hibernate] enhance needs Hibernate on the runtime classpath;"
                         + " add org.hibernate.orm:hibernate-core");
             }
             try {

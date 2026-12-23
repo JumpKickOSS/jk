@@ -11,7 +11,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import org.tomlj.TomlTable;
 
-/** {@code [jlink]}: present (even empty) means the module packages a custom runtime image. */
+/** {@code [java.jlink]}: present (even empty) means the module packages a custom runtime image. */
 final class ManifestJlink {
 
     static final String TABLE = "jlink";
@@ -33,32 +33,34 @@ final class ManifestJlink {
 
     private ManifestJlink() {}
 
-    static Optional<Jlink> parse(TomlTable root) {
-        if (root.contains(TABLE) && !root.isTable(TABLE)) {
-            throw new JkBuildParseException("`jlink` must be a table: write [jlink], optionally with its keys");
+    static Optional<Jlink> parse(TomlTable java) {
+        if (java.contains(TABLE) && !java.isTable(TABLE)) {
+            throw new JkBuildParseException(
+                    "`java.jlink` must be a table: write [java.jlink], optionally with its keys");
         }
-        TomlTable table = root.getTable(TABLE);
+        TomlTable table = java.getTable(TABLE);
         if (table == null) return Optional.empty();
-        rejectUnknownKeys(table, KEYS, "[jlink]");
-        List<String> modules = JkBuildParser.optionalStringList(table, MODULES, "jlink." + MODULES);
+        rejectUnknownKeys(table, KEYS, "[java.jlink]");
+        List<String> modules = JkBuildParser.optionalStringList(table, MODULES, "java.jlink." + MODULES);
         for (String module : modules) {
             if (!MODULE_NAME.matcher(module).matches()) {
                 throw new JkBuildParseException(
-                        "[jlink] modules are JDK module names, such as \"jdk.crypto.ec\"; got \"" + module + "\"");
+                        "[java.jlink] modules are JDK module names, such as \"jdk.crypto.ec\"; got \"" + module + "\"");
             }
         }
         boolean stripDebug = bool(table, STRIP_DEBUG, true);
         Jlink.AotCache aot = aotCache(table);
         boolean testStart = bool(table, TEST_START, true);
         if (!testStart && aot != Jlink.AotCache.OFF) {
-            throw new JkBuildParseException("[jlink] test-start = false leaves nothing to train the startup cache with;"
-                    + " add aot-cache = false as well");
+            throw new JkBuildParseException(
+                    "[java.jlink] test-start = false leaves nothing to train the startup cache with;"
+                            + " add aot-cache = false as well");
         }
         int timeout = Jlink.DEFAULT_START_TIMEOUT;
         if (table.contains(START_TIMEOUT)) {
             Long seconds = table.isLong(START_TIMEOUT) ? table.getLong(START_TIMEOUT) : null;
             if (seconds == null || seconds <= 0 || seconds > 3600) {
-                throw new JkBuildParseException("[jlink] start-timeout is a number of seconds between 1 and 3600");
+                throw new JkBuildParseException("[java.jlink] start-timeout is a number of seconds between 1 and 3600");
             }
             timeout = seconds.intValue();
         }
@@ -66,8 +68,8 @@ final class ManifestJlink {
                 modules,
                 stripDebug,
                 aot,
-                JkBuildParser.optionalStringList(table, JVM_ARGS, "jlink." + JVM_ARGS),
-                JkBuildParser.optionalStringList(table, ARGS, "jlink." + ARGS),
+                JkBuildParser.optionalStringList(table, JVM_ARGS, "java.jlink." + JVM_ARGS),
+                JkBuildParser.optionalStringList(table, ARGS, "java.jlink." + ARGS),
                 timeout,
                 testStart,
                 trainingEnv(table)));
@@ -75,7 +77,7 @@ final class ManifestJlink {
 
     private static boolean bool(TomlTable table, String key, boolean fallback) {
         if (!table.contains(key)) return fallback;
-        if (!table.isBoolean(key)) throw new JkBuildParseException("[jlink] " + key + " must be true or false");
+        if (!table.isBoolean(key)) throw new JkBuildParseException("[java.jlink] " + key + " must be true or false");
         return Boolean.TRUE.equals(table.getBoolean(key));
     }
 
@@ -86,7 +88,7 @@ final class ManifestJlink {
             return Boolean.TRUE.equals(table.getBoolean(AOT_CACHE)) ? Jlink.AotCache.AUTO : Jlink.AotCache.OFF;
         }
         if ("cds".equals(table.get(List.of(AOT_CACHE)))) return Jlink.AotCache.CDS;
-        throw new JkBuildParseException("[jlink] aot-cache is true (an AOT cache on JDK 25+, a CDS archive below),"
+        throw new JkBuildParseException("[java.jlink] aot-cache is true (an AOT cache on JDK 25+, a CDS archive below),"
                 + " false, or \"cds\" (a CDS archive on any JDK)");
     }
 
@@ -94,7 +96,7 @@ final class ManifestJlink {
         if (!table.contains(TRAINING_ENV)) return Map.of();
         if (!table.isTable(TRAINING_ENV)) {
             throw new JkBuildParseException(
-                    "[jlink] training-env is a table of variables: [jlink.training-env] NAME = \"value\"");
+                    "[java.jlink] training-env is a table of variables: [java.jlink.training-env] NAME = \"value\"");
         }
         TomlTable env = table.getTable(TRAINING_ENV);
         Map<String, String> out = new LinkedHashMap<>();
@@ -102,7 +104,7 @@ final class ManifestJlink {
         for (String name : env.keySet()) {
             Object value = env.get(List.of(name));
             if (!(value instanceof String) && !(value instanceof Long) && !(value instanceof Boolean)) {
-                throw new JkBuildParseException("[jlink.training-env] " + name + " must be a string");
+                throw new JkBuildParseException("[java.jlink.training-env] " + name + " must be a string");
             }
             out.put(name, String.valueOf(value));
         }

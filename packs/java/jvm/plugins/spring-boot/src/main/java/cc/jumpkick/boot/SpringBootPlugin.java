@@ -29,11 +29,11 @@ import java.util.jar.Manifest;
  * Spring Boot build plugin: optional {@code spring-aot} step and {@code boot-jar} packager.
  * Engine fingerprints declared inputs and skips bodies on cache hits.
  *
- * <p>{@code [spring-boot]} keys: {@code aot} (the step runs when true; absent, it runs when
+ * <p>{@code [java.spring-boot]} keys: {@code aot} (the step runs when true; absent, it runs when
  * a native image is declared or asked for), {@code aot-jvm-args} (flags for the processor's JVM), {@code
  * aot-args} (arguments for the application under processing) and {@code include-tools} (nest the
  * jarmode tools jar; default true). Boot's {@code build-info.properties} is the core {@code
- * [build-info]} table's, written into the classes tree the Boot jar nests.
+ * [java.build-info]} table's, written into the classes tree the Boot jar nests.
  */
 public final class SpringBootPlugin implements Plugin, BuildExtension, PackageExtension {
 
@@ -95,7 +95,7 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
     private static void runAot(TaskExec exec) throws Exception {
         String startClass = exec.project().mainClass();
         if (startClass == null || startClass.isBlank()) {
-            throw new IOException("no main class for Spring AOT; set [application] main = \"...\"");
+            throw new IOException("no main class for Spring AOT; set [java.application] main = \"...\"");
         }
         exec.label("Spring AOT processing (" + startClass + ")");
         Path sources = exec.outputDir("sources");

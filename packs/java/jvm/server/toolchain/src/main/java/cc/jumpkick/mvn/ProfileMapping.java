@@ -30,9 +30,9 @@ import org.jspecify.annotations.Nullable;
  * Where each Maven profile lands, by payload. A profile Maven activated on this machine is already
  * folded into the effective model, so the report only says so. Every other profile is mapped one
  * payload kind at a time, each with its own report row naming the profile: dependencies become a
- * {@code [features.<id>]} of optional deps, compiler settings a {@code [profiles.<id>]}, repositories
+ * {@code [java.features.<id>]} of optional deps, compiler settings a {@code [profiles.<id>]}, repositories
  * merge into the top-level list, plugins stay a hand-port checklist, and per-platform dependencies
- * are a proposal for a {@code [variants]} dimension.
+ * are a proposal for a {@code [java.variants]} dimension.
  */
 final class ProfileMapping {
 
@@ -145,7 +145,7 @@ final class ProfileMapping {
     }
 
     /**
-     * {@code <dependencies>} → {@code [features.<id>]}: each dep goes through the same mapping as
+     * {@code <dependencies>} → {@code [java.features.<id>]}: each dep goes through the same mapping as
      * the POM's own ({@link DependencyMapping#map}), lands in its scope marked optional, and the
      * feature lists the handles that were written; {@code default} leaves it off. Per-platform deps
      * under an OS or JDK activation are a variants proposal instead — which product you build, not

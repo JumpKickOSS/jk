@@ -125,9 +125,11 @@ class GuardPacksPinTest {
             throws IOException {
         Path root = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), "[guards]\nextends = [\"" + c.gav() + "\"]\n");
         Files.writeString(

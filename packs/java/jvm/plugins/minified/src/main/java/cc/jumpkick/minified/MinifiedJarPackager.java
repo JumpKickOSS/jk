@@ -44,7 +44,7 @@ import org.jspecify.annotations.Nullable;
  * one slim jar. Shrink-only by default; {@code obfuscate = true} also emits the {@code -mapping.txt}
  * deobfuscation map beside the jar, as a declared output so a cache hit restores the pair.
  *
- * <p>{@code [application] main} is optional: when present, R8 keeps the entry point and the
+ * <p>{@code [java.application] main} is optional: when present, R8 keeps the entry point and the
  * manifest gets {@code Main-Class}. When absent (library fat/shrunk jars), every class from the
  * module's own classes dir is kept so R8 can still strip unused dependency code.
  */
@@ -81,7 +81,7 @@ final class MinifiedJarPackager {
                         .append(" { public static void main(java.lang.String[]); }\n");
             } else {
                 // Library / no entry point: keep the module's own classes so R8 still shrinks
-                // unused dependency code without requiring [application] main.
+                // unused dependency code without requiring [java.application] main.
                 appendModuleClassKeeps(pro, io.classesDir());
             }
             pro.append("-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,")
@@ -181,7 +181,7 @@ final class MinifiedJarPackager {
             int absent = ByNameIndex.countMissingClasses(result.output());
             if (absent > 0) {
                 io.label(absent + " optional " + (absent == 1 ? "class" : "classes")
-                        + " not bundled; -v lists them, [minified] strict-warnings = true fails");
+                        + " not bundled; -v lists them, [java.minified] strict-warnings = true fails");
             }
 
             Map<String, @Nullable String> kept = classSignatures(List.of(shrunk), null);
@@ -231,7 +231,7 @@ final class MinifiedJarPackager {
             }
             message.append("  ").append(name).append('\n');
         }
-        message.append("\nkeep them with [minified] keep or a keep-files rule file:\n")
+        message.append("\nkeep them with [java.minified] keep or a keep-files rule file:\n")
                 .append(KeepRuleEmitter.emit(
                         ByNameIndex.surface(expected.stream().limit(3).toList())));
         if (expected.size() > 3) message.append("  …\n");
@@ -296,9 +296,9 @@ final class MinifiedJarPackager {
         }
         sb.append("\n  code that matches generic types at run time may fail at startup\n  ");
         if (n * 100L >= (long) audit.compared() * ASSEMBLY_ADVICE_PERCENT) {
-            sb.append("too many to keep; use [application] assembly = true instead of minifying");
+            sb.append("too many to keep; use [java.application] assembly = true instead of minifying");
         } else {
-            sb.append("keep the referenced types with [minified] keep");
+            sb.append("keep the referenced types with [java.minified] keep");
         }
         return sb.toString();
     }
@@ -375,7 +375,7 @@ final class MinifiedJarPackager {
     private static Path projectFile(PackageIo io, String rel) {
         Path file = io.moduleDir().resolve(rel);
         if (!Files.isRegularFile(file)) {
-            throw new IllegalStateException("[minified] keep-files entry not found: " + rel);
+            throw new IllegalStateException("[java.minified] keep-files entry not found: " + rel);
         }
         return file;
     }
@@ -403,7 +403,7 @@ final class MinifiedJarPackager {
     /**
      * R8's output jar, rewritten with a deterministic order/times. Sets {@code Main-Class} only when
      * {@code mainClass} is non-null (library fat/shrunk jars need no entry point), then the {@code
-     * [manifest]} attributes in declaration order.
+     * [java.manifest]} attributes in declaration order.
      *
      * <p>R8's output carries no directory entries; {@link DeterministicZip#writeParentDirs}
      * synthesizes them, because frameworks that enumerate resource directories from the classpath

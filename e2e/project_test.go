@@ -426,8 +426,8 @@ func TestJavaImportKeepsLint(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk import: %s", r)
 	}
-	if strings.Contains(r.stdout+r.stderr, "[lint] not written") {
-		t.Errorf("jk import left [lint] out:\n%s", r)
+	if strings.Contains(r.stdout+r.stderr, "[java.lint] not written") {
+		t.Errorf("jk import left [java.lint] out:\n%s", r)
 	}
 	if n := strings.Count(r.stdout+r.stderr, "runs under `jk guard`"); n != 1 {
 		t.Errorf("jk import: want it to say once that the lint runs under jk guard, said %d times:\n%s", n, r)

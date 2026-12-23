@@ -14,7 +14,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** A node module's image config: the server and static defaults, under what [image] sets. */
+/** A node module's image config: the server and static defaults, under what [java.image] sets. */
 class NodeImageConfigTest {
 
     @Test
@@ -38,7 +38,7 @@ class NodeImageConfigTest {
     void the_table_wins_over_every_default(@TempDir Path dir) throws IOException {
         JkBuild project = project(dir, """
 
-                [image]
+                [java.image]
                 base = "node:24-slim"
                 ports = [8080]
                 user = "node"
@@ -79,7 +79,8 @@ class NodeImageConfigTest {
 
     private static JkBuild project(Path dir, String extra) throws IOException {
         Files.writeString(
-                dir.resolve("jk.toml"), "name = \"web\"\ngroup = \"g\"\nversion = \"1.0\"\nnode = 24\n" + extra);
+                dir.resolve("jk.toml"),
+                "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\nnode = 24\n" + extra);
         Files.writeString(dir.resolve("package.json"), "{\"name\":\"web\",\"scripts\":{\"start\":\"node server.js\"}}");
         Files.writeString(dir.resolve("jk-lock.toml"), """
                 version = 1

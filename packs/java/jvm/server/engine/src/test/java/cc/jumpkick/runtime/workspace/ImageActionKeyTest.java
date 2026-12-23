@@ -119,7 +119,7 @@ class ImageActionKeyTest {
         Path mainJar = Files.writeString(tmp.resolve("app.jar"), "app");
         Path workerJar = Files.writeString(tmp.resolve("worker.jar"), "worker");
         assertThat(tokens(mainJar, CONFIG_BASE, workerJar, "app:1.0"))
-                .as("[image] name, tag or the module version: an image never loaded under the new name")
+                .as("[java.image] name, tag or the module version: an image never loaded under the new name")
                 .isNotEqualTo(tokens(mainJar, CONFIG_BASE, workerJar, "renamed:1.0"));
     }
 

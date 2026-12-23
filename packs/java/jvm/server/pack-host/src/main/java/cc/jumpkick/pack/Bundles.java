@@ -68,7 +68,7 @@ final class Bundles {
         if (mode.isBlank()) return m;
         JkBuildParser.ArtifactOverride o = JkBuildParser.parseArtifactOverride(mode);
         if (o == null) throw new Rpc.Failure(Rpc.INVALID_PARAMS, "assemble mode " + mode + " is not fat or minified");
-        if (o.minified()) Plugins.bundled(); // the [minified] table's manifest, which the override adds
+        if (o.minified()) Plugins.bundled(); // the [java.minified] table's manifest, which the override adds
         JkBuild b = JkBuildParser.withArtifactOverride(m.build(), o);
         return m.withBuild(b);
     }
@@ -299,7 +299,7 @@ final class Bundles {
     private static void war(Shipping.Context c, Seams seams, BuildBlock.War war, List<Object> out) {
         Members.Member m = c.m();
         // Named as the planner names the jar (the member's version as written; jk's layout would
-        // qualify a development version), or [war] name.
+        // qualify a development version), or [java.war] name.
         String file = (war.name() != null ? war.name() : m.name() + "-" + m.version()) + ".war";
         List<Entry> entries = runtimeEntries(c, seams.members(), "lib");
         List<Object> ins = new ArrayList<>();

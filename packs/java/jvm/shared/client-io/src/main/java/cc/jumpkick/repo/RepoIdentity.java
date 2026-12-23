@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * The identity of a repository inside the artifact store: derived from where its bytes come
  * from, never from the name a manifest gives it.
  *
- * <p>A {@code [repositories]} name is a project-local alias. Two projects on one machine may both
+ * <p>A {@code [java.repositories]} name is a project-local alias. Two projects on one machine may both
  * call a repository {@code private} and point it at different origins, and one origin may go by
  * two names; keyed by name, the store would hand one project the other's bytes under the right
  * coordinate and let a poisoned mirror reach every project that reuses the word. So the store

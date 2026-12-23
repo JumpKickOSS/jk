@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
@@ -60,7 +60,7 @@ class PomBuildInfoImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[java.build-info]\nfile = \"apollo-git.properties\"\n");
-        assertThat(ManifestTranslation.parse(rendered).build().buildInfo())
+        assertThat(JkBuildParser.parse(rendered).build().buildInfo())
                 .isEqualTo(new BuildBlock.BuildInfo("apollo-git.properties", false));
     }
 
@@ -82,7 +82,7 @@ class PomBuildInfoImportTest {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[java.build-info]\n");
         assertThat(rendered).doesNotContain("file = ");
-        assertThat(ManifestTranslation.parse(rendered).build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
+        assertThat(JkBuildParser.parse(rendered).build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
     }
 
     @Test

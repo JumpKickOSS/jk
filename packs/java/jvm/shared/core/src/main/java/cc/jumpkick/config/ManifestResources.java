@@ -12,7 +12,7 @@ import java.util.Map;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
-/** The {@code [resources]} table: extra and filtered resource roots, and the values and delimiters filtering uses. */
+/** The {@code [java.resources]} table: extra and filtered resource roots, and the values and delimiters filtering uses. */
 final class ManifestResources {
 
     static final String TABLE = "resources";
@@ -29,17 +29,17 @@ final class ManifestResources {
 
     private ManifestResources() {}
 
-    static BuildBlock.Resources parse(TomlTable root) {
-        if (root.contains(TABLE) && !root.isTable(TABLE)) {
-            throw new JkBuildParseException("`resources` must be a table — use [resources]");
+    static BuildBlock.Resources parse(TomlTable java) {
+        if (java.contains(TABLE) && !java.isTable(TABLE)) {
+            throw new JkBuildParseException("`java.resources` must be a table — use [java.resources]");
         }
-        TomlTable table = root.getTable(TABLE);
+        TomlTable table = java.getTable(TABLE);
         if (table == null) return BuildBlock.Resources.EMPTY;
-        rejectUnknownKeys(table, KEYS, "[resources]");
+        rejectUnknownKeys(table, KEYS, "[java.resources]");
         Map<String, String> properties = new LinkedHashMap<>();
         if (table.contains("properties")) {
             if (!(table.get(List.of("properties")) instanceof TomlTable props)) {
-                throw new JkBuildParseException("[resources] properties must be a table of name = \"value\"");
+                throw new JkBuildParseException("[java.resources] properties must be a table of name = \"value\"");
             }
             collect(props, "", properties);
         }
@@ -54,7 +54,7 @@ final class ManifestResources {
                 fromClasses(table));
     }
 
-    private static final String FROM_CLASSES = "[resources] from-classes";
+    private static final String FROM_CLASSES = "[java.resources] from-classes";
 
     /**
      * {@code from-classes = [{ from = "org/acme/D.class", to = "org/acme/d.raw" }]}: see {@link
@@ -135,15 +135,15 @@ final class ManifestResources {
         return out;
     }
 
-    private static final String SOURCE_TEMPLATES = "[resources] source-templates";
+    private static final String SOURCE_TEMPLATES = "[java.resources] source-templates";
 
     /** Maven's spelling, {@code <begin>*<end>} or one token for both ends; absent, {@code ${*}} and {@code @}. */
     private static List<String> delimiters(TomlTable table) {
         if (!table.contains("delimiters")) return BuildBlock.Resources.DEFAULT_DELIMITERS;
-        List<String> delimiters = JkBuildParser.optionalStringList(table, "delimiters", "resources.delimiters");
+        List<String> delimiters = JkBuildParser.optionalStringList(table, "delimiters", "java.resources.delimiters");
         for (String d : delimiters) {
             String problem = ResourceFilter.problem(d);
-            if (problem != null) throw new JkBuildParseException("[resources] delimiters: " + problem);
+            if (problem != null) throw new JkBuildParseException("[java.resources] delimiters: " + problem);
         }
         return delimiters;
     }
@@ -158,16 +158,16 @@ final class ManifestResources {
             } else if (value instanceof String s) {
                 out.put(name, s);
             } else {
-                throw new JkBuildParseException("[resources.properties] `" + name + "` must be a string");
+                throw new JkBuildParseException("[java.resources.properties] `" + name + "` must be a string");
             }
         }
     }
 
     private static List<String> dirs(TomlTable table, String key) {
-        List<String> dirs = JkBuildParser.optionalStringList(table, key, "resources." + key);
+        List<String> dirs = JkBuildParser.optionalStringList(table, key, "java.resources." + key);
         for (String dir : dirs) {
             if (dir.isBlank() || dir.startsWith("/") || dir.contains("..")) {
-                throw new JkBuildParseException("[resources] " + key
+                throw new JkBuildParseException("[java.resources] " + key
                         + " entries must be directories inside the module, such as src/filter/resources");
             }
         }

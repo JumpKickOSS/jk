@@ -31,7 +31,7 @@ import org.jspecify.annotations.Nullable;
  * back as Aether's {@link RemoteRepository} list, in the same order.
  *
  * <p>The fork's resolver reads its deployment closure — Quarkus's build-time jars, which jk's lock
- * does not carry — from exactly these: the module's {@code [repositories]} over the built-in
+ * does not carry — from exactly these: the module's {@code [java.repositories]} over the built-in
  * remotes, each at the URL jk itself opens. Maven's own defaults (Central, the user's
  * {@code settings.xml} repositories) are never consulted, so Central refusing this host is answered
  * by jk's mirror window, not by a failed package step.

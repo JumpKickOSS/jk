@@ -4,7 +4,6 @@ package cc.jumpkick.runtime;
 import static cc.jumpkick.runtime.BuildPlanner.*;
 import static cc.jumpkick.runtime.LangRuntimes.groovyRuntime;
 import static cc.jumpkick.runtime.LangRuntimes.kotlinStdlib;
-import static cc.jumpkick.runtime.SelfHostEngine.needsNestedEngineIsolation;
 
 import cc.jumpkick.cache.ActionRecordText;
 import cc.jumpkick.cache.Cas;
@@ -345,7 +344,6 @@ final class TestLaunch {
                 build.testAssertions(),
                 build.testFailureSnapshot(),
                 build.testIdleTimeoutMs(),
-                needsNestedEngineIsolation(project),
                 build.testSerialTags(),
                 selection.includeTags(),
                 selection.excludeTags(),
@@ -379,7 +377,6 @@ final class TestLaunch {
                 .withModuleLabel(moduleLabel)
                 .withJvmArgs(jvmArgs)
                 .withSettled(settled)
-                .withRunsEngines(SelfHostEngine.isEngineModule(projectUnderTest))
                 .withDebug(in.session().debugJvm())
                 .withKeepOutput(in.verbose());
         if (jacoco != null && coverageExec != null) {

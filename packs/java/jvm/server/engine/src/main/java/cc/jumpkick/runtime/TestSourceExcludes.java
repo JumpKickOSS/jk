@@ -11,7 +11,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code [test] exclude-src}: test sources compile-test leaves out. A glob matches a file's path
+ * {@code [java.test] exclude-src}: test sources compile-test leaves out. A glob matches a file's path
  * under the source root it was found in (a suite's language root or an {@code extra-src} root, else
  * the module directory), and a glob starting {@code **}{@code /} matches at that root too, as
  * Maven's {@code <testExcludes>} do.

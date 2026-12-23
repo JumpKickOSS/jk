@@ -146,7 +146,7 @@ public final class TrainRunner {
                     ? ""
                     : "\n  Last run output:\n" + tail(lastRunOutput.text());
             throw new IOException("train recorded no reflection, resource or proxy use\n"
-                    + "  exercise the whole app: set [train] command, or use a main that loads classes by name"
+                    + "  exercise the whole app: set [java.train] command, or use a main that loads classes by name"
                     + childTail);
         }
 
@@ -182,7 +182,7 @@ public final class TrainRunner {
     }
 
     /**
-     * When {@code [train] require-fresh = true}, refuse if train outputs are missing or the
+     * When {@code [java.train] require-fresh = true}, refuse if train outputs are missing or the
      * fingerprint no longer matches. Returns null when fresh (or require-fresh is off).
      */
     public static @Nullable String staleReason(
@@ -192,13 +192,13 @@ public final class TrainRunner {
         Path target = layout.moduleTargetDir();
         Path fpFile = TrainLayout.fingerprint(target);
         if (!Files.isRegularFile(fpFile) || !Files.isRegularFile(TrainLayout.surfaceJson(target))) {
-            return "train outputs missing and [train] require-fresh = true; run jk train";
+            return "train outputs missing and [java.train] require-fresh = true; run jk train";
         }
         List<TrainConfig.Profile> profiles = config.effectiveProfiles();
         String expected = fingerprint(project, lockFile, layout.mainJar(), javaHome, config, profiles);
         String actual = Files.readString(fpFile, StandardCharsets.UTF_8).trim();
         if (!expected.equals(actual)) {
-            return "train outputs out of date and [train] require-fresh = true; run jk train";
+            return "train outputs out of date and [java.train] require-fresh = true; run jk train";
         }
         return null;
     }

@@ -18,7 +18,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The {@code [openapi]} table as the generator entry it expands to, and what that declares. */
+/** The {@code [java.openapi]} table as the generator entry it expands to, and what that declares. */
 class OpenApiPresetPlanTest {
 
     private static final ProjectFacts PROJECT =

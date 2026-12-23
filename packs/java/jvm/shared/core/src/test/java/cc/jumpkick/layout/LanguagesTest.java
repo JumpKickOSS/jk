@@ -57,7 +57,8 @@ class LanguagesTest {
                 .build();
         assertThat(Languages.resolve(project, tmp).java()).isFalse();
         assertThat(Languages.undeclaredWithSources(project, tmp))
-                .containsExactly("src/main/java has Java sources that are not compiled; add java = 25 to jk.toml");
+                .containsExactly(
+                        "src/main/java has Java sources that are not compiled; add [java] version = 25 to jk.toml");
     }
 
     /**
@@ -81,9 +82,9 @@ class LanguagesTest {
         Languages.Uncompiled row = Languages.uncompiled(javaOnly, tmp).getFirst();
         assertThat(row.java()).isFalse();
         assertThat(row.inRoot()).isTrue();
-        assertThat(row.row("kotlin = \"2.4.10\""))
+        assertThat(row.row("[java] kotlin = \"2.4.10\""))
                 .isEqualTo(
-                        "src/main/kotlin has Kotlin sources that are not compiled; add kotlin = \"2.4.10\" to jk.toml");
+                        "src/main/kotlin has Kotlin sources that are not compiled; add [java] kotlin = \"2.4.10\" to jk.toml");
     }
 
     /**
@@ -123,7 +124,7 @@ class LanguagesTest {
                         new Languages.Uncompiled("scala", "src", ".scala sources", false));
         assertThat(Languages.undeclaredWithSources(javaOnly, tmp))
                 .first()
-                .isEqualTo("src has .kt sources that are not compiled; add kotlin = \"<version>\" to jk.toml");
+                .isEqualTo("src has .kt sources that are not compiled; add [java] kotlin = \"<version>\" to jk.toml");
     }
 
     /** A compact module compiles every {@code .kt} under {@code src}, and its tests' under {@code test/src}. */
@@ -177,7 +178,7 @@ class LanguagesTest {
                 .build();
         assertThat(Languages.undeclaredWithSources(project, tmp))
                 .containsExactly(
-                        "src has .groovy sources that are not compiled; add groovy = \"<version>\" to jk.toml");
+                        "src has .groovy sources that are not compiled; add [java] groovy = \"<version>\" to jk.toml");
     }
 
     @Test
@@ -223,7 +224,7 @@ class LanguagesTest {
                 Project.builder("com.example", "hello", "1.0.0").java(25).build();
         assertThat(Languages.undeclaredWithSources(project, tmp))
                 .containsExactly(
-                        "src/main/java has .kt sources that are not compiled; add kotlin = \"<version>\" to jk.toml");
+                        "src/main/java has .kt sources that are not compiled; add [java] kotlin = \"<version>\" to jk.toml");
     }
 
     @Test
@@ -254,6 +255,6 @@ class LanguagesTest {
                 Project.builder("com.example", "hello", "1.0.0").java(25).build();
         assertThat(Languages.undeclaredWithSources(project, tmp))
                 .containsExactly(
-                        "src/main/kotlin has Kotlin sources that are not compiled; add kotlin = \"<version>\" to jk.toml");
+                        "src/main/kotlin has Kotlin sources that are not compiled; add [java] kotlin = \"<version>\" to jk.toml");
     }
 }

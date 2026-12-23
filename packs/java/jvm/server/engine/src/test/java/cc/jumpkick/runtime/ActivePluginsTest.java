@@ -22,18 +22,20 @@ class ActivePluginsTest {
 
     private static final String HEADER = """
             name = "svc"
-            group = "com.example"
             version = "1.0.0"
-            java = 25
+
+            [java]
+            group = "com.example"
+            version = 25
             """;
 
     @Test
     void a_generator_table_beside_a_framework_table_makes_two_active_plugins(@TempDir Path dir) {
         JkBuild build = JkBuildParser.parse(HEADER + """
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.1.1"
 
-                [openapi]
+                [java.openapi]
                 generator = "spring"
                 """);
 
@@ -48,31 +50,31 @@ class ActivePluginsTest {
     @Test
     void two_main_artifact_packagers_are_refused_by_name(@TempDir Path dir) {
         JkBuild build = JkBuildParser.parse(HEADER + """
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.1.1"
 
-                [quarkus]
+                [java.quarkus]
                 version = "3.38.0"
                 """);
 
         assertThatThrownBy(() -> ActivePlugins.of(build, dir))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("both package this module's main artifact")
-                .hasMessageContaining("[spring-boot]")
-                .hasMessageContaining("[quarkus]");
+                .hasMessageContaining("[java.spring-boot]")
+                .hasMessageContaining("[java.quarkus]");
     }
 
     @Test
     void a_packager_that_writes_beside_the_main_artifact_joins_the_one_that_replaces_it(@TempDir Path dir) {
         JkBuild build = JkBuildParser.parse(HEADER + """
-                [application]
+                [java.application]
                 main     = "com.example.App"
                 minified = true
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.1.1"
 
-                [minified]
+                [java.minified]
                 """);
 
         List<ActivePlugin> active = ActivePlugins.of(build, dir);
@@ -83,10 +85,10 @@ class ActivePluginsTest {
     @Test
     void a_lone_generator_table_is_active_with_no_packager(@TempDir Path dir) {
         JkBuild build = JkBuildParser.parse(HEADER + """
-                [openapi]
+                [java.openapi]
                 generator = "spring"
 
-                [platform-dependencies]
+                [java.platform-dependencies]
                 spring-boot-dependencies = "4.1.1"
                 """);
 
@@ -99,10 +101,10 @@ class ActivePluginsTest {
     void merged_declarations_keep_every_step_with_its_owner_and_the_main_artifact_packager(@TempDir Path dir)
             throws Exception {
         JkBuild build = JkBuildParser.parse(HEADER + """
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.1.1"
 
-                [openapi]
+                [java.openapi]
                 generator = "spring"
                 """);
         List<ActivePlugin> active = ActivePlugins.of(build, dir);
@@ -137,10 +139,10 @@ class ActivePluginsTest {
     @Test
     void a_step_name_two_plugins_register_is_refused(@TempDir Path dir) {
         JkBuild build = JkBuildParser.parse(HEADER + """
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.1.1"
 
-                [openapi]
+                [java.openapi]
                 generator = "spring"
                 """);
         List<ActivePlugin> active = ActivePlugins.of(build, dir);
@@ -149,8 +151,8 @@ class ActivePluginsTest {
                         active, a -> new PluginDeclarations(List.of(step("generate")), null, List.of())))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("both register a step named `generate`")
-                .hasMessageContaining("[openapi]")
-                .hasMessageContaining("[spring-boot]");
+                .hasMessageContaining("[java.openapi]")
+                .hasMessageContaining("[java.spring-boot]");
     }
 
     private static TaskDecl step(String name) {

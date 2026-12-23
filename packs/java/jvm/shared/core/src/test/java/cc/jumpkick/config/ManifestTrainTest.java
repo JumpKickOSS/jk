@@ -20,7 +20,7 @@ class ManifestTrainTest {
 
     /**
      * Every case goes through {@link JkBuildParser#trainConfig(Path)} rather than a private
-     * {@code [train]} reader: the point of the fold is that {@code [train]} is read by the manifest
+     * {@code [java.train]} reader: the point of the fold is that {@code [java.train]} is read by the manifest
      * owner, so these must break if the owner's document policy changes.
      */
     private TrainConfig train(String toml) throws IOException {
@@ -40,7 +40,7 @@ class ManifestTrainTest {
     }
 
     /**
-     * The owner's {@link Interpolation} whitelist reaches {@code [train]}. Before the fold this
+     * The owner's {@link Interpolation} whitelist reaches {@code [java.train]}. Before the fold this
      * parser had its own {@code Toml.parse} and no guard at all, so {@code jk train} happily ran a
      * command the build itself refuses to read.
      */
@@ -49,7 +49,7 @@ class ManifestTrainTest {
         Path file = dir.resolve("jk.toml");
         assertThatThrownBy(() -> {
                     Files.writeString(file, """
-                            [train]
+                            [java.train]
                             command = "./smoke.sh ${DEPLOY_TOKEN}"
                             """);
                     JkBuildParser.trainConfig(file);
@@ -58,7 +58,7 @@ class ManifestTrainTest {
                 .hasMessageContaining("train.command");
     }
 
-    /** A manifest that exists and does not parse is an error, not "no [train] table". */
+    /** A manifest that exists and does not parse is an error, not "no [java.train] table". */
     @Test
     void malformed_manifest_is_not_silently_empty() {
         Path file = dir.resolve("jk.toml");
@@ -72,16 +72,16 @@ class ManifestTrainTest {
     @Test
     void parses_profiles_and_flags() throws IOException {
         String toml = """
-                [train]
+                [java.train]
                 command = "./smoke.sh"
                 commit-to = "src/train/metadata"
                 require-fresh = true
                 aot-cache = true
 
-                [[train.profile]]
+                [[java.train.profile]]
                 name = "default"
 
-                [[train.profile]]
+                [[java.train.profile]]
                 name = "prod"
                 properties = { "env" = "prod" }
                 env = { "X" = "1" }
@@ -103,8 +103,8 @@ class ManifestTrainTest {
     @Test
     void select_unknown_profile_fails() throws IOException {
         String toml = """
-                [train]
-                [[train.profile]]
+                [java.train]
+                [[java.train.profile]]
                 name = "a"
                 """;
         TrainConfig c = train(toml);
@@ -114,7 +114,7 @@ class ManifestTrainTest {
     @Test
     void effective_profiles_default_when_none_declared() throws IOException {
         String toml = """
-                [train]
+                [java.train]
                 aot-cache = false
                 """;
         TrainConfig c = train(toml);

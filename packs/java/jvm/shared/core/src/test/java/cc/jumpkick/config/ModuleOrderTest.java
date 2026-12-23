@@ -13,16 +13,18 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link ModuleOrder#orderModules} ordering, with focus on the {@code [build].order-after}
+ * {@link ModuleOrder#orderModules} ordering, with focus on the {@code [java.build].order-after}
  * build-order-only edges: they must affect order without being dependencies.
  */
 class ModuleOrderTest {
 
     private static JkBuild module(String name, String orderAfterToml) {
         return JkBuildParser.parse("""
-                group   = "g"
                 name    = "%s"
                 version = "1.0.0"
+
+                [java]
+                group   = "g"
                 %s
                 """.formatted(name, orderAfterToml));
     }
@@ -32,7 +34,7 @@ class ModuleOrderTest {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
         // Declare "b" first so declaration order alone would put b before a;
         // order-after must override that.
-        modules.put(Path.of("b"), module("b", "[build]\norder-after = [\"a\"]"));
+        modules.put(Path.of("b"), module("b", "[java.build]\norder-after = [\"a\"]"));
         modules.put(Path.of("a"), module("a", ""));
 
         List<Path> sorted = ModuleOrder.orderModules(modules);
@@ -44,7 +46,7 @@ class ModuleOrderTest {
     @Test
     void order_after_resolves_by_group_artifact_coordinate_too() {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
-        modules.put(Path.of("b"), module("b", "[build]\norder-after = [\"g:a\"]"));
+        modules.put(Path.of("b"), module("b", "[java.build]\norder-after = [\"g:a\"]"));
         modules.put(Path.of("a"), module("a", ""));
 
         List<Path> sorted = ModuleOrder.orderModules(modules);
@@ -57,7 +59,7 @@ class ModuleOrderTest {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
         // engine hands a's worker jar to its test JVM → a must build first, with no
         // explicit order-after: a test-plugin-jars entry is a build-order edge of its own.
-        modules.put(Path.of("engine"), module("engine", "[build]\ntest-plugin-jars = [\"a\"]"));
+        modules.put(Path.of("engine"), module("engine", "[java.build]\ntest-plugin-jars = [\"a\"]"));
         modules.put(Path.of("a"), module("a", ""));
 
         List<Path> sorted = ModuleOrder.orderModules(modules);
@@ -75,7 +77,7 @@ class ModuleOrderTest {
     @Test
     void a_test_plugin_jar_short_name_is_the_worker_not_a_pack_that_shares_it() {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
-        modules.put(Path.of("engine"), module("engine", "[build]\ntest-plugin-jars = [\"helidon\"]"));
+        modules.put(Path.of("engine"), module("engine", "[java.build]\ntest-plugin-jars = [\"helidon\"]"));
         modules.put(Path.of("pack"), module("helidon", ""));
         modules.put(Path.of("worker"), module("jk-helidon", ""));
 
@@ -86,7 +88,7 @@ class ModuleOrderTest {
     @Test
     void a_test_plugin_jar_coordinate_names_exactly_that_module() {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
-        modules.put(Path.of("engine"), module("engine", "[build]\ntest-plugin-jars = [\"g:helidon\"]"));
+        modules.put(Path.of("engine"), module("engine", "[java.build]\ntest-plugin-jars = [\"g:helidon\"]"));
         modules.put(Path.of("pack"), module("helidon", ""));
         modules.put(Path.of("worker"), module("jk-helidon", ""));
 
@@ -97,7 +99,7 @@ class ModuleOrderTest {
     @Test
     void a_test_plugin_jar_short_name_without_a_worker_is_the_module_of_that_name() {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
-        modules.put(Path.of("engine"), module("engine", "[build]\ntest-plugin-jars = [\"helidon\"]"));
+        modules.put(Path.of("engine"), module("engine", "[java.build]\ntest-plugin-jars = [\"helidon\"]"));
         modules.put(Path.of("pack"), module("helidon", ""));
 
         assertThat(enginePrereqs(modules)).containsExactly(Path.of("pack"));
@@ -124,7 +126,7 @@ class ModuleOrderTest {
     @Test
     void unknown_order_after_name_is_ignored() {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
-        modules.put(Path.of("a"), module("a", "[build]\norder-after = [\"nope\"]"));
+        modules.put(Path.of("a"), module("a", "[java.build]\norder-after = [\"nope\"]"));
 
         List<Path> sorted = ModuleOrder.orderModules(modules);
 
@@ -134,8 +136,8 @@ class ModuleOrderTest {
     @Test
     void mutual_order_after_cycle_falls_back_without_dropping_modules() {
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
-        modules.put(Path.of("a"), module("a", "[build]\norder-after = [\"b\"]"));
-        modules.put(Path.of("b"), module("b", "[build]\norder-after = [\"a\"]"));
+        modules.put(Path.of("a"), module("a", "[java.build]\norder-after = [\"b\"]"));
+        modules.put(Path.of("b"), module("b", "[java.build]\norder-after = [\"a\"]"));
 
         List<Path> sorted = ModuleOrder.orderModules(modules);
 

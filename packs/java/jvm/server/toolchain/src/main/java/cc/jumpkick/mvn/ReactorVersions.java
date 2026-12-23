@@ -20,7 +20,7 @@ import java.util.Set;
 /**
  * The versions a reactor parent's own {@code <dependencyManagement>} supplies to the modules that
  * declare a dependency without one, written as the workspace's: one root {@code
- * [workspace.dependencies]} entry per module and {@code x.workspace = true} on each member that
+ * [workspace.java.dependencies]} entry per module and {@code x.workspace = true} on each member that
  * inherited it. A version a module writes itself stays that member's pin. A dependency the root
  * table cannot carry as written — a classifier, a test jar, a handle a sibling's name or another
  * coordinate already takes — keeps its version.

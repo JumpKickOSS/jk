@@ -127,7 +127,8 @@ public final class BuildLogicGroovyHost {
                 p.destroyForcibly();
                 p.waitFor();
                 pump.join();
-                throw new IllegalStateException("[build] logic: " + script.getFileName() + " cancelled with its build");
+                throw new IllegalStateException(
+                        "[java.build] logic: " + script.getFileName() + " cancelled with its build");
             }
         }
         pump.join();

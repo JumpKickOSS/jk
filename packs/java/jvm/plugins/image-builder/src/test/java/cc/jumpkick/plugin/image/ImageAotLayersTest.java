@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * With {@code [image] aot-cache = true} the trained tree ships in the layers an image without a
+ * With {@code [java.image] aot-cache = true} the trained tree ships in the layers an image without a
  * cache has, least volatile first, and the cache after them: an application change re-pushes the
  * application's layer and the cache's, never the release jars. Each file keeps the path and time it
  * was trained at, which is what the JVM checks of a classpath entry.

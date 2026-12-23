@@ -130,21 +130,21 @@ public enum ExportTarget {
 
     /**
      * Warn about the {@code jk.toml} concerns the tool has no place for: features, profiles, the
-     * dev-only dependency scopes, and a {@code [war]} name or webapp directory of its own.
+     * dev-only dependency scopes, and a {@code [java.war]} name or webapp directory of its own.
      */
     public void warnDropped(JkBuild jk, ImportReport.Builder report) {
         if (!jk.features().isEmpty()) {
-            report.warning("[features] dropped" + featuresNote);
+            report.warning("[java.features] dropped" + featuresNote);
         }
         if (jk.profiles() != null && !jk.profiles().byName().isEmpty()) {
             report.warning("[profiles] dropped");
         }
         for (Scope s : new Scope[] {Scope.DEV, Scope.TEST_DEV}) {
-            if (!jk.dependencies().of(s).isEmpty()) report.warning("[" + s.tomlSection() + "] dropped");
+            if (!jk.dependencies().of(s).isEmpty()) report.warning("[" + s.tomlTable() + "] dropped");
         }
         BuildBlock.War war = jk.build().war();
         if (war != null && (war.name() != null || !BuildBlock.War.DEFAULT_WEBAPP.equals(war.webapp()))) {
-            report.warning("[war] name and webapp dropped; the war plugin reads " + BuildBlock.War.DEFAULT_WEBAPP);
+            report.warning("[java.war] name and webapp dropped; the war plugin reads " + BuildBlock.War.DEFAULT_WEBAPP);
         }
     }
 }

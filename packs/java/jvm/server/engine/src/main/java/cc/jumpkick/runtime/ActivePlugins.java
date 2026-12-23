@@ -47,7 +47,7 @@ public final class ActivePlugins {
             if (packagesMainArtifact(active)) {
                 if (packager != null) {
                     throw new IllegalStateException(
-                            "[" + m.table() + "] and [" + packager.manifest().table()
+                            "[" + m.path() + "] and [" + packager.manifest().path()
                                     + "] both package this module's main artifact; keep one, or split the module");
                 }
                 packager = active;
@@ -198,7 +198,7 @@ public final class ActivePlugins {
 
     private static IllegalStateException sameName(String kind, String name, ActivePlugin a, ActivePlugin b) {
         return new IllegalStateException(
-                "[" + a.manifest().table() + "] and [" + b.manifest().table() + "] both register a " + kind + " named `"
+                "[" + a.manifest().path() + "] and [" + b.manifest().path() + "] both register a " + kind + " named `"
                         + name + "`; keep one, or split the module");
     }
 }

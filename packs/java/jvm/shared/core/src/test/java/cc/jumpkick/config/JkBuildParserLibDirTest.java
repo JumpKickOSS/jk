@@ -10,11 +10,11 @@ import cc.jumpkick.model.LibDir;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
-/** {@code [application] lib-dir}: the thin jar with a {@code Class-Path} and its lib directory. */
+/** {@code [java.application] lib-dir}: the thin jar with a {@code Class-Path} and its lib directory. */
 class JkBuildParserLibDirTest {
 
     private static JkBuild app(String keys) {
-        return JkBuildParser.parse(PROJECT + "\n[application]\nmain = \"com.example.Main\"\n" + keys);
+        return JkBuildParser.parse(PROJECT + "\n[java.application]\nmain = \"com.example.Main\"\n" + keys);
     }
 
     @Test
@@ -71,6 +71,6 @@ class JkBuildParserLibDirTest {
     void a_top_level_lib_dir_is_a_misplaced_application_key() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\nlib-dir = true\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("belongs under [application]");
+                .hasMessageContaining("belongs under [java.application]");
     }
 }

@@ -42,13 +42,15 @@ class MutualTestEdgeWalkTest {
 
     private static BuildGraph.Result mutual(Path ws) throws Exception {
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["infra", "arch"]
+                members = ["infra", "arch"]
                 """);
         member(ws, "infra", "arch");
         member(ws, "arch", "infra");
@@ -58,12 +60,14 @@ class MutualTestEdgeWalkTest {
     private static void member(Path ws, String name, String testReads) throws Exception {
         Files.createDirectories(ws.resolve(name + "/src/main/java"));
         Files.writeString(ws.resolve(name + "/jk.toml"), """
-                group = "com.example"
                 name  = "%s"
                 version = "1.0.0"
-                java = 25
 
-                [test-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 %s = { workspace = true }
                 """.formatted(name, testReads));
     }

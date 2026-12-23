@@ -16,7 +16,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code localizer-maven-plugin} is the {@code [localizer]} preset: {@code <fileMask>} is
+ * {@code localizer-maven-plugin} is the {@code [java.localizer]} preset: {@code <fileMask>} is
  * {@code mask}, the POM's resource directories are {@code resources}, {@code <outputEncoding>} is
  * {@code encoding}, {@code <accessModifierAnnotations>}, {@code <strictTypes>} and
  * {@code <keyPattern>} are their keys, the plugin version is {@code version} — each written only

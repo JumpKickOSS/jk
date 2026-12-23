@@ -79,14 +79,16 @@ class ExtractorsTest {
     @Test
     void workspace_modules_and_manifest_deps_read_the_manifests(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "g"
                 name = "root"
                 version = "1"
+
+                [java]
+                group = "g"
                 [workspace]
-                modules = ["mod-a", "mod-b"]
-                [dependencies]
+                members = ["mod-a", "mod-b"]
+                [java.dependencies]
                 core = { group = "org.x", version = "1.2" }
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", version = "5.10" }
                 """);
         assertThat(extract(root, "{ workspace-modules = \"jk.toml\" }").keys()).containsExactly("mod-a", "mod-b");

@@ -182,7 +182,7 @@ final class ImageWrite {
             // anyway — but only after the whole upstream pipeline was paid for. Refuse at the
             // engine, before the fork, with the pin that makes offline image builds cacheable.
             String refusal = Errors.offlineRefusal(base) + "\n  to build offline, pin the base by digest:"
-                    + " [image] base = \"…@sha256:…\"";
+                    + " [java.image] base = \"…@sha256:…\"";
             ctx.error("image", refusal);
             throw new IllegalStateException(refusal);
         }

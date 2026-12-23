@@ -97,21 +97,23 @@ class ThirdPartyPinsTest {
         Files.createDirectories(project);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "demo"
-                group   = "com.demo"
                 version = "0.1.0"
 
-                [m2]
+                [java]
+                group   = "com.demo"
+
+                [java.m2]
                 integration = false
 
-                [repositories.jumpkick]
+                [java.repositories.jumpkick]
                 url    = "%s"
                 groups = ["cc.jumpkick", "cc.jumpkick.*"]
 
-                [repositories.acme]
+                [java.repositories.acme]
                 url    = "%s"
                 groups = ["com.example"]
 
-                [plugins]
+                [java.plugins]
                 hello = { coordinate = "%s", sha256 = "%s" }
                 """.formatted(
                         p.repo().toUri(), p.repo().toUri(), p.plugin().toGav(), sha));

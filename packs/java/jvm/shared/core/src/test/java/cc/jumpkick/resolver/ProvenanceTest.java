@@ -146,11 +146,13 @@ class ProvenanceTest {
         Path modDir = dir.resolve("mod-a");
         Files.createDirectories(modDir);
         Files.writeString(modDir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "mod-a"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 root = { group = "com.foo", name = "root", version = "1.0" }
                 """);
 
@@ -183,11 +185,13 @@ class ProvenanceTest {
         for (String name : List.of("mod-a", "mod-b")) {
             Path modDir = Files.createDirectories(dir.resolve(name));
             Files.writeString(modDir.resolve("jk.toml"), """
-                    group = "com.example"
                     name = "%s"
                     version = "0.1.0"
 
-                    [dependencies]
+                    [java]
+                    group = "com.example"
+
+                    [java.dependencies]
                     root = { group = "com.foo", name = "root", version = "1.0" }
                     """.formatted(name));
         }

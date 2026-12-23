@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * End-to-end: an annotation processor on the compile classpath runs the way javac and Maven run
  * it. Lombok declared as a plain dependency generates the getter a module calls; the same module
- * with a {@code [processor-dependencies]} table that names something else compiles against that
+ * with a {@code [java.processor-dependencies]} table that names something else compiles against that
  * path alone, so the classpath's Lombok stays silent and the call does not resolve. Dagger's
  * compiler, whose processor loads its helper jars (dagger-spi, javapoet, guava) at processing time,
  * runs from the classpath because the whole classpath is its processor path.
@@ -31,40 +31,44 @@ class ClasspathProcessorE2eTest {
 
     private static final String MANIFEST = """
             name    = "getters"
-            group   = "com.example"
             version = "1.0.0"
-            java    = 25
 
-            [repositories]
+            [java]
+            group   = "com.example"
+            version = 25
+
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
 
-            [dependencies]
+            [java.dependencies]
             lombok = "org.projectlombok:lombok:1.18.48"
 
-            [test-dependencies]
+            [java.test-dependencies]
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
             """;
 
     private static final String PROCESSOR_TABLE = """
 
-            [processor-dependencies]
+            [java.processor-dependencies]
             jspecify = "org.jspecify:jspecify:1.0.0"
             """;
 
     private static final String DAGGER_MANIFEST = """
             name    = "wired"
-            group   = "com.example"
             version = "1.0.0"
-            java    = 25
 
-            [repositories]
+            [java]
+            group   = "com.example"
+            version = 25
+
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
 
-            [dependencies]
+            [java.dependencies]
             dagger          = "com.google.dagger:dagger:2.59.2"
             dagger-compiler = "com.google.dagger:dagger-compiler:2.59.2"
 
-            [test-dependencies]
+            [java.test-dependencies]
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
             """;
 

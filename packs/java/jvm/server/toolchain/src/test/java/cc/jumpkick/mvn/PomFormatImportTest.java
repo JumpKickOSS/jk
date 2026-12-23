@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -44,7 +44,7 @@ class PomFormatImportTest {
         assertThat(rendered)
                 .contains("\n[format]\nenforce = true\n")
                 .contains("\n[java.format]\njava = \"palantir\"\n");
-        assertThat(ManifestTranslation.parse(rendered).format()).isEqualTo(build.format());
+        assertThat(JkBuildParser.parse(rendered).format()).isEqualTo(build.format());
     }
 
     @Test

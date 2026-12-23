@@ -35,8 +35,9 @@ class IdeOpsSourcesTest {
         Path ws = tmp.resolve("ws");
         Path lib = Files.createDirectories(ws.resolve("lib"));
         Path app = Files.createDirectories(ws.resolve("app"));
-        Files.writeString(lib.resolve("jk.toml"), "group = \"g\"\nname = \"lib\"\nversion = \"1\"\njava = 21\n");
-        Files.writeString(app.resolve("jk.toml"), "group = \"g\"\nname = \"app\"\nversion = \"1\"\n");
+        Files.writeString(
+                lib.resolve("jk.toml"), "name = \"lib\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\nversion = 21\n");
+        Files.writeString(app.resolve("jk.toml"), "name = \"app\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
         Map<Path, JkBuild> modules = new LinkedHashMap<>();
         modules.put(lib, JkBuildParser.parse(lib.resolve("jk.toml")));
         modules.put(app, JkBuildParser.parse(app.resolve("jk.toml")));

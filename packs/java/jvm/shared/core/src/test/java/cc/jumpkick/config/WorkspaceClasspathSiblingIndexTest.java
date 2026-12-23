@@ -31,22 +31,26 @@ class WorkspaceClasspathSiblingIndexTest {
         for (int i = 0; i < MODULES; i++)
             modules.append(i == 0 ? "" : ", ").append("\"m").append(i).append('"');
         aged(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.ex"
+                version = 25
 
                 [workspace]
-                modules = [%s]
+                members = [%s]
                 """.formatted(modules));
         for (int i = 0; i < MODULES; i++) {
             Path dir = Files.createDirectories(root.resolve("m" + i));
-            String deps = i == 0 ? "" : "[dependencies]\nm0 = { workspace = true }\n";
+            String deps = i == 0 ? "" : "[java.dependencies]\nm0 = { workspace = true }\n";
             aged(dir.resolve("jk.toml"), """
-                    group = "com.ex"
                     name = "m%d"
                     version = "0.1.0"
-                    java = 25
+
+                    [java]
+                    group = "com.ex"
+                    version = 25
 
                     %s""".formatted(i, deps));
         }

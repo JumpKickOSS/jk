@@ -3,7 +3,7 @@ package cc.jumpkick.compat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.mvn.FrontendFiles;
 import java.io.IOException;
@@ -32,7 +32,7 @@ class FrontEndManifestsTest {
     }
 
     private static JkBuild build(Path dir) throws IOException {
-        return ManifestTranslation.parse(Files.readString(dir.resolve("jk.toml")));
+        return JkBuildParser.parse(Files.readString(dir.resolve("jk.toml")));
     }
 
     private record Case(String name, Map<String, String> files, boolean want) {}

@@ -30,18 +30,20 @@ class ModulePathE2eTest {
 
     private static final String MANIFEST = """
             name    = "modular"
-            group   = "com.example"
             version = "1.0.0"
-            java    = 25
 
-            [repositories]
+            [java]
+            group   = "com.example"
+            version = 25
+
+            [java.repositories]
             central = "https://repo.maven.apache.org/maven2/"
 
-            [dependencies]
+            [java.dependencies]
             annotations   = "org.jetbrains:annotations:26.0.2"
             commons-lang3 = "org.apache.commons:commons-lang3:3.20.0"
 
-            [test-dependencies]
+            [java.test-dependencies]
             junit-jupiter           = "org.junit.jupiter:junit-jupiter:6.1.3"
             junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
             """;

@@ -97,9 +97,11 @@ class JvmAgentsTokenTest {
         Path dir = tmp.resolve("m");
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         JkBuild project = JkBuildParser.parse(dir.resolve("jk.toml"));
 

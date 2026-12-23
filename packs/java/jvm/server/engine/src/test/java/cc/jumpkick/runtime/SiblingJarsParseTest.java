@@ -44,17 +44,19 @@ class SiblingJarsParseTest {
             modules.append(i == 0 ? "" : ", ").append("\"m").append(i).append('"');
         }
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = [%s]
+                members = [%s]
                 """.formatted(modules));
         for (int i = 0; i < MEMBERS; i++) {
             Path dir = Files.createDirectories(root.resolve("m" + i));
-            String deps = i == 0 ? "" : "\n[dependencies]\nm" + (i - 1) + ".workspace = true\n";
+            String deps = i == 0 ? "" : "\n[java.dependencies]\nm" + (i - 1) + ".workspace = true\n";
             Files.writeString(dir.resolve("jk.toml"), "name = \"m" + i + "\"\n" + deps);
         }
         return root;

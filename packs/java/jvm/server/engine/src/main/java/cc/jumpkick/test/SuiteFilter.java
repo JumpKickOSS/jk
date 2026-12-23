@@ -393,7 +393,7 @@ public final class SuiteFilter {
 
     /**
      * Whether this run may run a test of a class: its suites admit it ({@link #acceptor}) and
-     * {@code excludeClasses}, the {@code [test] exclude-classes} patterns, do not name it or the
+     * {@code excludeClasses}, the {@code [java.test] exclude-classes} patterns, do not name it or the
      * class it is nested in.
      */
     public Predicate<String> runnable(List<String> excludeClasses) {

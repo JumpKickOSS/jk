@@ -152,21 +152,21 @@ class ProcessorDependencyContributionTest {
     @Test
     void a_module_that_declares_the_processor_itself_keeps_its_own() {
         JkBuild shared = project("4.3.2", """
-                [processor-dependencies]
+                [java.processor-dependencies]
                 apt = { group = "io.helidon.codegen", name = "helidon-codegen-apt", version = "4.2.0" }
                 """);
         assertThat(PluginContributions.processorDependencies(shared, null, Map.of(), Set.of()))
-                .as("[processor-dependencies] covers both compiles: the contribution steps aside")
+                .as("[java.processor-dependencies] covers both compiles: the contribution steps aside")
                 .extracting(dep -> dep.closure().artifact())
                 .doesNotContain("io.helidon.codegen:helidon-codegen-apt")
                 .contains("io.helidon.bundles:helidon-bundles-apt");
 
         JkBuild testOnly = project("4.3.2", """
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 apt = { group = "io.helidon.codegen", name = "helidon-codegen-apt", version = "4.2.0" }
                 """);
         assertThat(roots(testOnly, Map.of(), Set.of()))
-                .as("[test-processor-dependencies] covers compile-test alone: main still takes the plugin's")
+                .as("[java.test-processor-dependencies] covers compile-test alone: main still takes the plugin's")
                 .contains(tuple("io.helidon.codegen:helidon-codegen-apt:4.3.2", true, false));
     }
 
@@ -174,8 +174,10 @@ class ProcessorDependencyContributionTest {
     void a_module_without_the_plugins_table_gets_none() {
         JkBuild build = JkBuildParser.parse("""
                 name = "plain"
-                group = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         assertThat(PluginContributions.processorDependencies(build, null, Map.of(), Set.of()))
                 .isEmpty();
@@ -184,10 +186,12 @@ class ProcessorDependencyContributionTest {
     private static JkBuild project(String version, String extra) {
         return JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
 
-                [codegen-fixture]
+                [java]
+                group = "com.example"
+
+                [java.codegen-fixture]
                 version = "%s"
                 """.formatted(version) + extra);
     }

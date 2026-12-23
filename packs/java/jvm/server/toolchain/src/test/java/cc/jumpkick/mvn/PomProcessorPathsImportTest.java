@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -20,8 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Maven configures compile and testCompile's processor paths apart: an execution's {@code
  * <configuration>} is merged over the plugin's for that execution alone, and {@code
  * default-testCompile} reads the plugin's when the POM does not reconfigure it. The import writes
- * compile-main's path to {@code [processor-dependencies]} and, when compile-test's differs other than
- * by trailing additions, compile-test's own to {@code [test-processor-dependencies]} with {@code
+ * compile-main's path to {@code [java.processor-dependencies]} and, when compile-test's differs other than
+ * by trailing additions, compile-test's own to {@code [java.test-processor-dependencies]} with {@code
  * inherit = false}, so a processor Maven never runs over the tests (Helidon's API-stability
  * enforcer) stays off them under jk.
  */
@@ -73,7 +73,7 @@ class PomProcessorPathsImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.test-processor-dependencies]\ninherit = false\nproc-a = ");
-        JkBuild reparsed = ManifestTranslation.parse(rendered);
+        JkBuild reparsed = JkBuildParser.parse(rendered);
         assertThat(reparsed.dependencies().testProcessorsInherit()).isFalse();
         assertThat(modules(reparsed.dependencies().of(Scope.TEST_PROCESSOR)))
                 .containsExactly("com.ex:proc-a", "com.ex:proc-b");
@@ -99,7 +99,7 @@ class PomProcessorPathsImportTest {
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.test-processor-dependencies]\ninherit = false\n");
-        assertThat(ManifestTranslation.parse(rendered).dependencies().testProcessorsInherit())
+        assertThat(JkBuildParser.parse(rendered).dependencies().testProcessorsInherit())
                 .isFalse();
     }
 

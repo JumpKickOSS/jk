@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code jk lock} resolves {@code [native] metadata-repository} and pins the answer, so a native
+ * {@code jk lock} resolves {@code [java.native] metadata-repository} and pins the answer, so a native
  * build reads a version rather than deciding one.
  *
  * <p>Before there was nothing to resolve: the repository release was a constant in the
@@ -66,7 +66,7 @@ class LockNativePinStageTest {
                         repo.resolve(MavenLayout.artifactPath(ReachabilityMetadata.coordinate("1.1.4")))));
     }
 
-    /** No {@code [native]} table means no pin — and therefore no repository fetch at lock time. */
+    /** No {@code [java.native]} table means no pin — and therefore no repository fetch at lock time. */
     @Test
     void a_project_without_a_native_table_pins_nothing(@TempDir Path tmp) throws Exception {
         Path repo = repo(tmp);
@@ -90,17 +90,20 @@ class LockNativePinStageTest {
         return plan.run();
     }
 
-    /** {@code nativeTable} null omits {@code [native]} entirely. */
+    /** {@code nativeTable} null omits {@code [java.native]} entirely. */
     private static Path project(Path tmp, @Nullable String nativeTable) throws IOException {
         Path project = Files.createDirectories(tmp.resolve(nativeTable == null ? "plain" : "native-proj"));
-        Files.writeString(project.resolve("jk.toml"), """
-                group   = "com.example"
+        Files.writeString(
+                project.resolve("jk.toml"), """
                 name    = "demo"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.dependencies]
                 util = { group = "com.acme", name = "util", version = "1.0.0" }
-                """ + (nativeTable == null ? "" : "\n[native]\n" + nativeTable));
+                """ + (nativeTable == null ? "" : "\n[java.native]\n" + nativeTable));
         return project;
     }
 

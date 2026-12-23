@@ -15,7 +15,7 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
  * own (mockito-junit-jupiter's {@code StrictnessTest$StrictStubs} fails by design), or a disabled
  * one a Test Kit run reads (assertj's {@code *IntegrationTest$TestInstancePer*Example}). Jupiter
  * reports {@code @Nested} classes under their outer class, which is not nested, and they run. A
- * build that runs nested classes ({@code [test] nested-classes}, the runner's {@code
+ * build that runs nested classes ({@code [java.test] nested-classes}, the runner's {@code
  * --nested-classes}: Surefire with {@code <excludes>} of its own, which replace its default) keeps
  * them.
  */

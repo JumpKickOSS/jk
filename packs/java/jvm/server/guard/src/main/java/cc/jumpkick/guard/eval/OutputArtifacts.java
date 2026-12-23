@@ -35,7 +35,7 @@ public final class OutputArtifacts {
      *
      * @param module the workspace-relative module path, {@code ""} at the root
      * @param pluginDir the module's plugin scratch root, under which each lint step leaves its report
-     * @param checkstyleRuns the {@code [lint.<name>]} entries, each a Checkstyle run with a report of its own
+     * @param checkstyleRuns the {@code [java.lint.<name>]} entries, each a Checkstyle run with a report of its own
      */
     public record Module(
             String module,
@@ -52,7 +52,7 @@ public final class OutputArtifacts {
             return lintReport(tool, null);
         }
 
-        /** The report of one {@code [lint.<run>]} Checkstyle run: {@code plugin/lint-<tool>-<run>/lint/<tool>-<run>/<tool>.xml}. */
+        /** The report of one {@code [java.lint.<run>]} Checkstyle run: {@code plugin/lint-<tool>-<run>/lint/<tool>-<run>/<tool>.xml}. */
         public Path lintReport(String tool, @Nullable String run) {
             String step = tool + (run == null ? "" : "-" + run);
             return pluginDir
@@ -62,7 +62,7 @@ public final class OutputArtifacts {
                     .resolve(tool + ".xml");
         }
 
-        /** Every report {@code tool} leaves: the table's own, and for Checkstyle one per {@code [lint.<name>]} run. */
+        /** Every report {@code tool} leaves: the table's own, and for Checkstyle one per {@code [java.lint.<name>]} run. */
         public List<Path> lintReports(String tool) {
             List<Path> reports = new ArrayList<>();
             reports.add(lintReport(tool));

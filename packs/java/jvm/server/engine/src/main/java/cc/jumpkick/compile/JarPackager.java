@@ -60,7 +60,7 @@ public final class JarPackager {
 
     /**
      * The manifest every jk-packaged jar carries: {@code Manifest-Version}, then {@code Main-Class}
-     * when there is one, then the custom attributes (the {@code [manifest]} table, the SBOM
+     * when there is one, then the custom attributes (the {@code [java.manifest]} table, the SBOM
      * pointers) in name order.
      *
      * <p>The order is part of the jar's bytes, so it has to be a function of the attributes alone.
@@ -138,7 +138,7 @@ public final class JarPackager {
             return new JarRequest(tree, outputJar, mainClass, timestampEpochSeconds, attributes, extraEntries);
         }
 
-        /** Custom jar-manifest attributes from the project's {@code [manifest]} table. */
+        /** Custom jar-manifest attributes from the project's {@code [java.manifest]} table. */
         public JarRequest withAttributes(Map<String, String> attributes) {
             return new JarRequest(tree, outputJar, mainClass, timestampEpochSeconds, attributes, extraEntries);
         }

@@ -57,11 +57,13 @@ class ResourceFilterTest {
     @Test
     void the_manifest_s_properties_win_over_what_jk_computes() {
         JkBuild build = JkBuildParser.parse("""
-                group = "org.ex"
                 name = "core"
                 version = "2.0"
 
-                [resources.properties]
+                [java]
+                group = "org.ex"
+
+                [java.resources.properties]
                 "remoting.version" = "3391"
                 "project.version" = "2.0-custom"
                 """);
@@ -73,9 +75,11 @@ class ResourceFilterTest {
     @Test
     void every_build_but_a_release_stamps_the_snapshot_of_the_declared_version() throws Exception {
         JkBuild build = JkBuildParser.parse("""
-                group = "org.ex"
                 name = "core"
                 version = "2.0"
+
+                [java]
+                group = "org.ex"
                 """);
         Session base = Session.defaults();
         assertThat(SessionContext.where(base, () -> ResourceFilter.values(build)))
@@ -118,11 +122,13 @@ class ResourceFilterTest {
     @Test
     void the_manifest_names_the_delimiters_and_they_round_trip_through_the_parser() {
         JkBuild build = JkBuildParser.parse("""
-                group = "org.ex"
                 name = "core"
                 version = "2.0"
 
-                [resources]
+                [java]
+                group = "org.ex"
+
+                [java.resources]
                 filtered = ["src/filter/resources"]
                 delimiters = ["@"]
                 """);
@@ -130,9 +136,11 @@ class ResourceFilterTest {
         assertThat(ResourceFilter.of(build).expand("${app} @app@", VALUES).text())
                 .isEqualTo("${app} web");
         assertThat(JkBuildParser.parse("""
-                        group = "org.ex"
                         name = "core"
                         version = "2.0"
+
+                        [java]
+                        group = "org.ex"
                         """).build().resources().delimiters()).containsExactly("${*}", "@");
     }
 

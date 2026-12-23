@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The boot-jar packager body, driven end to end over a fake {@link PackageIo} and asserted by
- * reading the jar it wrote. {@code [spring-boot] version} is a <em>selector</em> — the plugin's
+ * reading the jar it wrote. {@code [java.spring-boot] version} is a <em>selector</em> — the plugin's
  * own scaffolds all write {@code latest} — so the manifest records the resolved Boot version,
  * never the declared selector.
  */
@@ -45,7 +45,7 @@ class SpringBootPluginTest {
     /**
      * The nested tools entry is named the way {@code bootJar} names it, {@code
      * spring-boot-jarmode-tools-<version>.jar}, with the version the jar itself states in its
-     * manifest. The declared {@code [spring-boot] version} is a selector and never reaches the name.
+     * manifest. The declared {@code [java.spring-boot] version} is a selector and never reaches the name.
      */
     @Test
     void the_jarmode_tools_entry_carries_the_version_its_own_manifest_states(@TempDir Path tmp) throws Exception {

@@ -102,7 +102,7 @@ public final class CacheSync {
         this.http = Objects.requireNonNull(http, "http");
         this.creds = Objects.requireNonNull(creds, "creds");
         // Effective policy is project AND the machine kill switch — mirror MavenRepo, so a global
-        // [m2] integration = false is honored here too.
+        // [java.m2] integration = false is honored here too.
         boolean effectiveM2 = m2integration && JkM2Config.resolve().integration();
         this.m2integration = effectiveM2;
         this.locator = new ArtifactLocator(cas.root(), effectiveM2);
@@ -443,7 +443,7 @@ public final class CacheSync {
     static String notInstalled() {
         return "the lock took it from a jk install (source = \"" + LocalInstall.SOURCE
                 + "\") and this machine's installs do not hold the bytes the lock pins: run jk install in its project"
-                + " on this machine, then jk lock here; or add a repository that serves it to [repositories]; "
+                + " on this machine, then jk lock here; or add a repository that serves it to [java.repositories]; "
                 + LocalInstallNotes.SEE;
     }
 

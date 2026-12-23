@@ -142,11 +142,13 @@ class FrozenCoverageTest {
     @Test
     void a_plugin_closure_without_its_row_is_named(@TempDir Path dir) {
         var quarkus = JkBuildParser.parse("""
-                group = "g"
                 name = "n"
                 version = "1"
 
-                [quarkus]
+                [java]
+                group = "g"
+
+                [java.quarkus]
                 version = "3.40.1"
                 """);
         List<PluginContributions.LockClosureDep> closures = PluginContributions.lockClosures(quarkus, dir);

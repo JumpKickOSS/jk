@@ -52,24 +52,27 @@ class ChangeJournalTest {
     void a_credential_value_is_masked_in_the_diff_whatever_it_holds() {
         ChangeJournal journal = new ChangeJournal(dir);
         String after = """
-                [repositories.nexus]
+                [java.repositories.nexus]
                 url = "https://nexus.example/repo"
                 username = "deploy"
                 password = "hunter2-literal"
                 token = "${NEXUS_TOKEN}"
 
-                [repositories]
+                [java.repositories]
                 other = { url = "https://o.example", password = "inline-secret" }
                 """;
-        Change c = journal.recordEdit(dir.resolve("config.toml"), "credential added", "", after)
-                .orElseThrow();
-        assertThat(c.diff())
-                .doesNotContain("hunter2-literal")
-                .doesNotContain("NEXUS_TOKEN")
-                .doesNotContain("inline-secret")
-                .contains("+password = \"***\"")
-                .contains("+token = \"***\"")
-                .contains("+username = \"deploy\"");
+        for (Map.Entry<String, String> edit : Map.of("jk.toml", after, "config.toml", after.replace("[java.", "["))
+                .entrySet()) {
+            Change c = journal.recordEdit(dir.resolve(edit.getKey()), "credential added", "", edit.getValue())
+                    .orElseThrow();
+            assertThat(c.diff())
+                    .doesNotContain("hunter2-literal")
+                    .doesNotContain("NEXUS_TOKEN")
+                    .doesNotContain("inline-secret")
+                    .contains("+password = \"***\"")
+                    .contains("+token = \"***\"")
+                    .contains("+username = \"deploy\"");
+        }
         assertThat(journal.page(null, 1).entries().getFirst().diff()).doesNotContain("hunter2");
     }
 

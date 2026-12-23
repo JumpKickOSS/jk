@@ -395,13 +395,15 @@ class PreflightMemoTest {
     void an_edit_under_a_build_extra_src_root_misses_the_memo(@TempDir Path tmp) throws Exception {
         writeProject(tmp);
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [build]
+                [java]
+                group = "t"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.build]
                 extra-src = ["grails-app/services"]
                 """);
         Path bar = Files.createDirectories(tmp.resolve("grails-app/services")).resolve("Bar.java");
@@ -413,7 +415,7 @@ class PreflightMemoTest {
 
         Files.writeString(bar, "class Bar { int x = 2; }\n");
         assertThat(PreflightMemo.tryLoadDirty(tmp, graph, false))
-                .as("an edit under [build] extra-src is an input change")
+                .as("an edit under [java.build] extra-src is an input change")
                 .isEmpty();
     }
 
@@ -421,13 +423,15 @@ class PreflightMemoTest {
     void an_edit_under_a_test_extra_src_root_misses_the_memo(@TempDir Path tmp) throws Exception {
         writeProject(tmp);
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [test]
+                [java]
+                group = "t"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.test]
                 extra-src = ["shared-tests/java"]
                 """);
         Path helper = Files.createDirectories(tmp.resolve("shared-tests/java")).resolve("Helper.java");
@@ -439,7 +443,7 @@ class PreflightMemoTest {
 
         Files.writeString(helper, "class Helper { int x = 2; }\n");
         assertThat(PreflightMemo.tryLoadDirty(tmp, graph, false))
-                .as("an edit under [test] extra-src is an input change")
+                .as("an edit under [java.test] extra-src is an input change")
                 .isEmpty();
     }
 
@@ -447,13 +451,15 @@ class PreflightMemoTest {
     void an_edit_under_a_fixtures_root_outside_src_misses_the_memo(@TempDir Path tmp) throws Exception {
         writeProject(tmp);
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [test]
+                [java]
+                group = "t"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.test]
                 fixtures = "fixtures/java"
                 """);
         Path fixture = Files.createDirectories(tmp.resolve("fixtures/java")).resolve("Fx.java");
@@ -465,7 +471,7 @@ class PreflightMemoTest {
 
         Files.writeString(fixture, "class Fx { int x = 2; }\n");
         assertThat(PreflightMemo.tryLoadDirty(tmp, graph, false))
-                .as("an edit under [test] fixtures is an input change")
+                .as("an edit under [java.test] fixtures is an input change")
                 .isEmpty();
     }
 
@@ -656,11 +662,13 @@ class PreflightMemoTest {
         JdkOwnership.mark(home);
         Path project = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(project.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { vendor = "temurin", version = "99" }
-                java = 25
+                version = 25
                 """);
         Files.createDirectories(project.resolve("src/main/java"));
         Files.writeString(project.resolve("src/main/java/App.java"), "class App {}\n");
@@ -782,11 +790,13 @@ class PreflightMemoTest {
         Files.createDirectories(dir.resolve("src"));
         Files.writeString(dir.resolve("src/App.java"), "class App {}\n");
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Files.writeString(dir.resolve("jk-lock.toml"), """
                 version = 1

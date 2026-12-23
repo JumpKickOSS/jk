@@ -230,15 +230,23 @@ class ShippingTest {
     }
 
     private static Members workspaceMembers(Path dir) throws Exception {
-        Map<String, Object> catalog = J.obj(
-                "HikariCP", "com.zaxxer:HikariCP:7.1.0",
-                "postgresql", "org.postgresql:postgresql:42.7.15",
-                "junit-jupiter", "6.1.3");
-        Map<String, Object> rootTables = J.obj(
-                "java",
-                J.obj("group", "com.example", "platform-dependencies", J.obj("demo-bom", "org.demo:demo-bom:1.0.0")),
-                "workspace.java",
-                J.obj("dependencies", catalog));
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+
+                [java]
+                group = "com.example"
+
+                [java.platform-dependencies]
+                demo-bom = "org.demo:demo-bom:1.0.0"
+
+                [workspace]
+                members = ["core", "otel", "testkit", "app", "thin"]
+
+                [workspace.java.dependencies]
+                HikariCP = "com.zaxxer:HikariCP:7.1.0"
+                postgresql = "org.postgresql:postgresql:42.7.15"
+                junit-jupiter = "6.1.3"
+                """);
         List<Object> workspace = List.of(
                 J.obj("member", "core", "name", "core", "packs", List.of("java")),
                 J.obj("member", "otel", "name", "otel", "packs", List.of("java")),
@@ -246,10 +254,10 @@ class ShippingTest {
                 J.obj("member", "app", "name", "app", "packs", List.of("java")),
                 J.obj("member", "thin", "name", "thin", "packs", List.of("java")));
         Members members = new Members(() -> "s");
-        readWorkspaceMember(members, dir, workspace, rootTables, "core", "");
-        readWorkspaceMember(members, dir, workspace, rootTables, "otel", "");
-        readWorkspaceMember(members, dir, workspace, rootTables, "testkit", "[publish]\nskip = true\n");
-        readWorkspaceMember(members, dir, workspace, rootTables, "app", """
+        readWorkspaceMember(members, dir, workspace, "core", "");
+        readWorkspaceMember(members, dir, workspace, "otel", "");
+        readWorkspaceMember(members, dir, workspace, "testkit", "[publish]\nskip = true\n");
+        readWorkspaceMember(members, dir, workspace, "app", """
                 [java.dependencies]
                 core.workspace = true
                 HikariCP.workspace = true
@@ -262,24 +270,19 @@ class ShippingTest {
                 testkit.workspace = true
                 junit-jupiter.workspace = true
                 """);
-        readWorkspaceMember(members, dir, workspace, rootTables, "thin", """
+        readWorkspaceMember(members, dir, workspace, "thin", """
                 [java.dependencies]
                 core.workspace = true
                 """);
         return members;
     }
 
-    private static void readWorkspaceMember(
-            Members members, Path dir, List<Object> workspace, Map<String, Object> rootTables, String name, String body)
+    private static void readWorkspaceMember(Members members, Path dir, List<Object> workspace, String name, String body)
             throws Exception {
         Path d = Files.createDirectories(dir.resolve(name));
         Files.writeString(d.resolve("jk.toml"), "name = \"" + name + "\"\n[java]\nversion = 25\n" + body);
-        Map<String, Object> r = members.read(J.obj(
-                "member", name,
-                "dir", d.toString(),
-                "version", "1.2.0",
-                "workspace", workspace,
-                "rootTables", rootTables));
+        Map<String, Object> r =
+                members.read(J.obj("member", name, "dir", d.toString(), "version", "1.2.0", "workspace", workspace));
         assertThat(J.maps(r, "diagnostics")).as("%s", r.get("diagnostics")).isEmpty();
     }
 

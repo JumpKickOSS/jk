@@ -211,7 +211,7 @@ public final class ActionKey {
     /**
      * Digest of a javac request's option-bearing inputs — everything {@link #forJavac} hashes
      * apart from the sources and the class/processor paths: {@code --release}, the encoding, the
-     * JDK, the options (which carry the {@code [javac]} plugins) and the Scala toolchain. The
+     * JDK, the options (which carry the {@code [java.javac]} plugins) and the Scala toolchain. The
      * freshness stamp records it so an option or toolchain change is stale even though no file
      * moved; the same request the build keys with feeds it, so the forecast's answer matches.
      */

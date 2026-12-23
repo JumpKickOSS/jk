@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * An {@code [application]} key written at the top level is a misplacement, and must say so.
+ * An {@code [java.application]} key written at the top level is a misplacement, and must say so.
  *
  * <p>A silent ignore of {@code assembly} would parse, skip the fat jar, and let {@code jk
  * install}'s ladder — native, minified, fat, thin — install a thin-jar launcher because no fat
@@ -24,20 +24,20 @@ class ManifestFlattenedApplicationKeyTest {
 
     private Path manifest(String body) throws Exception {
         Path f = tmp.resolve("jk.toml");
-        Files.writeString(f, "group = \"ex\"\nname = \"demo\"\nversion = \"1.0\"\njava = 25\n" + body);
+        Files.writeString(f, "name = \"demo\"\nversion = \"1.0\"\n\n[java]\ngroup = \"ex\"\nversion = 25\n" + body);
         return f;
     }
 
     @Test
-    void every_application_key_is_rejected_at_the_top_level() throws Exception {
+    void every_application_key_is_rejected_in_the_java_table_itself() throws Exception {
         for (String key : new String[] {"assembly", "minified", "native", "config", "main"}) {
             String value = "main".equals(key) || "config".equals(key) ? "\"x\"" : "true";
-            Path f = manifest(key + " = " + value + "\n\n[application]\nmain = \"ex.Main\"\n");
+            Path f = manifest(key + " = " + value + "\n\n[java.application]\nmain = \"ex.Main\"\n");
             assertThatThrownBy(() -> JkBuildParser.parse(f))
-                    .as("top-level `%s` must not be silently ignored", key)
+                    .as("`%s` of [java] must not be silently ignored", key)
                     .isInstanceOf(JkBuildParseException.class)
                     .hasMessageContaining(key)
-                    .hasMessageContaining("[application]");
+                    .hasMessageContaining("[java.application]");
         }
     }
 
@@ -46,7 +46,7 @@ class ManifestFlattenedApplicationKeyTest {
         // The misplacement guard catches a right key in the wrong table; this catches a wrong key
         // in the right table — `asembly = true` parsing clean produces the exact same silently
         // thin-jar outcome.
-        Path f = manifest("[application]\nmain = \"ex.Main\"\nasembly = true\n");
+        Path f = manifest("[java.application]\nmain = \"ex.Main\"\nasembly = true\n");
         assertThatThrownBy(() -> JkBuildParser.parse(f))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("asembly")
@@ -55,29 +55,29 @@ class ManifestFlattenedApplicationKeyTest {
 
     @Test
     void the_native_misplacement_error_names_the_table_form_too() throws Exception {
-        // A top-level `native = true` could be aiming at [application] native (declare the
-        // artifact) or [native] enabled (tune the build) — the two have different semantics, so
+        // A `[java] native = true` could be aiming at [java.application] native (declare the
+        // artifact) or [java.native] enabled (tune the build) — the two have different semantics, so
         // the error offers both destinations.
-        Path f = manifest("native = true\n\n[application]\nmain = \"ex.Main\"\n");
+        Path f = manifest("native = true\n\n[java.application]\nmain = \"ex.Main\"\n");
         assertThatThrownBy(() -> JkBuildParser.parse(f))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[application]")
-                .hasMessageContaining("[native]");
+                .hasMessageContaining("[java.application]")
+                .hasMessageContaining("[java.native]");
     }
 
     @Test
     void the_correct_spelling_still_works() throws Exception {
-        Path f = manifest("[application]\nmain = \"ex.Main\"\nassembly = true\nminified = true\n");
+        Path f = manifest("[java.application]\nmain = \"ex.Main\"\nassembly = true\nminified = true\n");
         var build = JkBuildParser.parse(f);
         assertThat(build.assembly()).isTrue();
         assertThat(build.minified()).isTrue();
     }
 
     @Test
-    void legitimate_top_level_tables_of_the_same_name_are_untouched() throws Exception {
-        // [native] and [config] are real top-level tables; only the bare scalar form can only be a
+    void tables_of_the_same_name_are_untouched() throws Exception {
+        // [java.native] is a table of its own; only the bare scalar form can only be a
         // misplacement, so the guard is on scalars and must not fire here.
-        Path f = manifest("[application]\nmain = \"ex.Main\"\n\n[native]\nenabled = true\n");
+        Path f = manifest("[java.application]\nmain = \"ex.Main\"\n\n[java.native]\nenabled = true\n");
         assertThatCode(() -> JkBuildParser.parse(f)).doesNotThrowAnyException();
     }
 }

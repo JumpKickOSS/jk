@@ -12,11 +12,13 @@ final class PreflightMemoFixtures {
     static void writeProject(Path dir) throws Exception {
         Files.createDirectories(dir.resolve("target"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "t"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
         Path src = dir.resolve("src/main/java");
         Files.createDirectories(src);
@@ -30,14 +32,16 @@ final class PreflightMemoFixtures {
 
     static void writeWorkspace(Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "t"
                 name = "ws"
                 version = "0.1.0"
+
+                [java]
+                group = "t"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.createDirectories(dir.resolve("target"));
         for (String m : new String[] {"a", "b"}) {
@@ -47,11 +51,13 @@ final class PreflightMemoFixtures {
             Files.createDirectories(dir.resolve("target").resolve(m));
             Files.createDirectories(md.resolve("src/main/java"));
             Files.writeString(md.resolve("jk.toml"), """
-                    group = "t"
                     name = "%s"
                     version = "0.1.0"
+
+                    [java]
+                    group = "t"
                     jdk = { version = "25" }
-                    java = 25
+                    version = 25
                     """.formatted(m));
             Files.writeString(md.resolve("src/main/java/M.java"), "class M {}\n");
             Files.writeString(md.resolve("jk-lock.toml"), """

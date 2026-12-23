@@ -25,7 +25,7 @@ public enum PackageManager {
         this.tool = tool;
     }
 
-    /** The name {@code packageManager} and the {@code [node]} table spell it with. */
+    /** The name {@code packageManager} and the {@code [java.node]} table spell it with. */
     public String id() {
         return id;
     }

@@ -114,20 +114,22 @@ class PluginSdkFloorTest {
         String pin = Hashing.sha256Hex(pluginJar);
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "demo"
-                group   = "com.demo"
                 version = "0.1.0"
 
-                [m2]
+                [java]
+                group   = "com.demo"
+
+                [java.m2]
                 integration = false
 
-                [install]
+                [java.install]
                 destination = "jk"
 
-                [repositories.jumpkick]
+                [java.repositories.jumpkick]
                 url    = "%s"
                 groups = ["cc.jumpkick", "cc.jumpkick.*"]
 
-                [plugins]
+                [java.plugins]
                 hello = { path = "hello.jar", sha256 = "%s" }
                 """.formatted(repo.toUri(), pin));
         return JkBuildParser.parse(project.resolve("jk.toml"));

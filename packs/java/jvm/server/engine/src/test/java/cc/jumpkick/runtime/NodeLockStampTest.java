@@ -80,7 +80,7 @@ class NodeLockStampTest {
         Path dir = Files.createDirectories(tmp.resolve(name));
         Files.writeString(
                 dir.resolve("jk.toml"),
-                "name = \"" + name + "\"\ngroup = \"g\"\nversion = \"1.0\"\n" + nodeLine + "\n");
+                "name = \"" + name + "\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n" + nodeLine + "\n");
         Files.writeString(dir.resolve("package.json"), packageJson);
         return dir;
     }
@@ -158,7 +158,7 @@ class NodeLockStampTest {
     @Test
     void no_node_declared_clears_the_table() throws Exception {
         Path app = Files.createDirectories(tmp.resolve("app"));
-        Files.writeString(app.resolve("jk.toml"), "name = \"app\"\ngroup = \"g\"\nversion = \"1.0\"\n");
+        Files.writeString(app.resolve("jk.toml"), "name = \"app\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\n");
         Lockfile pinned = Lockfile.empty("1.0.0").withNode(new NodePin("24.21.0", null, null, Map.of()));
 
         Lockfile lock = NodeLockStamp.apply(

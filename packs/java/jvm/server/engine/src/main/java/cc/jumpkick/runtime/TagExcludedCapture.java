@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * instead of a generic no-match. Every other event still reaches {@code delegate}.
  *
  * <p>The runner takes any class filter for a selection, and a run that named no class still hands
- * it one when classes are only taken away: {@code [test] exclude-classes}, or the classes a re-run
+ * it one when classes are only taken away: {@code [java.test] exclude-classes}, or the classes a re-run
  * under the same stamp need not run ({@link TestClassLedger}). Such a run named nothing for the tag
  * filter to drop, so its warning is not passed on.
  */

@@ -40,7 +40,7 @@ class TestRunnerOnlyRowsTest {
     @Test
     void aJUnit4SuiteKeepsItsOwnAndLeavesThePlatformToTheRunner() throws Exception {
         Path app = project("""
-                [test-dependencies]
+                [java.test-dependencies]
                 junit = { group = "junit", version = "4.13.2" }
                 """);
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
@@ -59,7 +59,7 @@ class TestRunnerOnlyRowsTest {
     @Test
     void aRowTheModuleDeclaresOrReachesStaysTheTests() throws Exception {
         Path app = project("""
-                [test-dependencies]
+                [java.test-dependencies]
                 junit = { group = "junit", version = "4.13.2" }
                 opentest4j = { group = "org.opentest4j", version = "1.3.0" }
                 """);
@@ -99,7 +99,7 @@ class TestRunnerOnlyRowsTest {
         // mockito-junit-jupiter: its tests start a launcher of their own, which must find the
         // engine the module declares on their class path (jk adds that engine as well).
         Path app = project("""
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter-api = { group = "org.junit.jupiter", version = "5.13.4" }
                 junit-jupiter-engine = { group = "org.junit.jupiter", version = "5.13.4" }
                 """);
@@ -119,7 +119,7 @@ class TestRunnerOnlyRowsTest {
     @Test
     void aLauncherTheModuleDeclaresStaysTheTests() throws Exception {
         Path app = project("""
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter-api = { group = "org.junit.jupiter", version = "5.13.4" }
                 junit-jupiter-engine = { group = "org.junit.jupiter", version = "5.13.4" }
                 junit-platform-launcher = { group = "org.junit.platform", version = "1.13.4" }
@@ -138,10 +138,12 @@ class TestRunnerOnlyRowsTest {
     private Path project(String tables) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 %s""".formatted(tables));
         return dir;

@@ -161,7 +161,7 @@ class TestStampTest {
 
     /**
      * The test javac configuration reaches the stamp through the test compile's action key: an
-     * edit to {@code [javac.test]} that recompiles the tests also re-runs them.
+     * edit to {@code [java.javac.test]} that recompiles the tests also re-runs them.
      */
     @Test
     void the_test_compile_key_is_a_stamp_input(@TempDir Path dir) throws IOException {

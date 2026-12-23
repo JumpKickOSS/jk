@@ -180,17 +180,19 @@ class LockFreshenTest {
         serveLib("1.0");
         upstream.leaf("com.foo", "extra", "1.0");
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 extra = { group = "com.foo", name = "extra", version = "1.0", optional = true }
 
-                [features]
+                [java.features]
                 default = ["extra-feat"]
                 extra-feat = { deps = ["extra"] }
                 """);
@@ -218,14 +220,16 @@ class LockFreshenTest {
         serveLib("1.0");
         upstream.leaf("org.jetbrains.kotlin", "kotlin-compiler-embeddable", "2.4.20");
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 kotlin = "2.4.20"
 
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 """);
 
@@ -243,13 +247,15 @@ class LockFreshenTest {
         serveLib("1.0");
         upstream.leaf("org.jetbrains.kotlin", "kotlin-compiler-embeddable", KotlinResolver.FLOOR_VERSION);
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 kotlin = "2.2.21"
 
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 """);
 
@@ -267,13 +273,15 @@ class LockFreshenTest {
     void a_scala_below_the_floor_is_locked_at_the_default(@TempDir Path tmp) throws Exception {
         serveLib("1.0");
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 scala = "2.13.16"
 
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 """);
 
@@ -295,13 +303,15 @@ class LockFreshenTest {
         Files.createDirectories(tmp.resolve("src/main/groovy"));
         Files.writeString(tmp.resolve("src/main/groovy/A.groovy"), "class A {}");
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
                 groovy = "4.0.28"
 
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 """);
 
@@ -333,16 +343,18 @@ class LockFreshenTest {
         Files.createDirectories(tmp.resolve("src/main/kotlin"));
         Files.writeString(tmp.resolve("src/main/kotlin/K.kt"), "class K");
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 kotlin = "2.2.21"
 
-                [platform-dependencies]
+                [java.platform-dependencies]
                 bom = "com.foo:bom:1.0"
 
-                [dependencies]
+                [java.dependencies]
                 kotlin-stdlib = "org.jetbrains.kotlin:kotlin-stdlib"
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 """);
@@ -381,13 +393,15 @@ class LockFreshenTest {
 
     private static void project(Path tmp) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "^1.0" }
                 """);
     }

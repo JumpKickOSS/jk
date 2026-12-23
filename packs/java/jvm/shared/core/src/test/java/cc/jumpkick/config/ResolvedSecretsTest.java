@@ -61,12 +61,14 @@ class ResolvedSecretsTest {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Path module = Files.createDirectories(root.resolve("libs/core"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.example"
                 name = "root"
                 version = "0.1.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["libs/core"]
+                members = ["libs/core"]
                 """);
 
         ResolvedSecrets.recordFor(root, TOKEN);

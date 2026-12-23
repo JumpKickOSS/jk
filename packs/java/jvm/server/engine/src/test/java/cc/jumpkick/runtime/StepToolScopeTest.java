@@ -84,11 +84,13 @@ class StepToolScopeTest {
                         """, "scope-fixture.toml"), null);
         return JkBuildParser.parse("""
                 name = "demo"
-                group = "com.example"
                 version = "1.0.0"
-                java = 25
 
-                [scope-fixture]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.scope-fixture]
                 """);
     }
 
@@ -197,11 +199,13 @@ class StepToolScopeTest {
         PluginTableRegistry.putBuiltIn(manifest, null);
         JkBuild build = JkBuildParser.parse("""
                 name = "hello"
-                group = "com.example"
                 version = "0.1.0"
-                java = 25
 
-                [android]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.android]
                 namespace = "com.example.hello"
                 compile-sdk = 36
                 min-sdk = 24

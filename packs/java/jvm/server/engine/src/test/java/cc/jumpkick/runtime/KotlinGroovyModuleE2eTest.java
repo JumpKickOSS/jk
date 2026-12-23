@@ -33,16 +33,18 @@ class KotlinGroovyModuleE2eTest {
         Path project = Files.createDirectories(tmp.resolve("kg"));
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "kg"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 kotlin  = "^2.4.10"
                 groovy  = "5.0.4"
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Path kotlinMain = Files.createDirectories(project.resolve("src/main/kotlin/com/example"));

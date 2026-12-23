@@ -1,5 +1,5 @@
 # The built-in android build plugin's declarative manifest — the P6 SPI stress test
-# (build-plugins plan §4 P6, android-plan.md Phase 1). Owns [android]; the code layer
+# (build-plugins plan §4 P6, android-plan.md Phase 1). Owns [java.android]; the code layer
 # carries the aapt2 resource step (R generation, before compile), the d8 dex step, and
 # the APK packager. Everything framework-shaped rides the SAME public SPI the
 # spring-boot blueprint uses — the engine has zero Android-specific code.
@@ -21,7 +21,7 @@ protocol-prefix = "##JKAN:"
 # The APK replaces the main artifact under its own extension; it is a device artifact —
 # not host-runnable. `jk run` dispatches the declared deploy command (adb install + am start);
 # `jk dev` rebuilds and re-dispatches the same verb (restart-based redeploy). A library
-# module ([android] library = true) packages an AAR instead — not executable at all.
+# module ([java.android] library = true) packages an AAR instead — not executable at all.
 [packaging]
 packager           = "apk"
 exec-mode          = "device"
@@ -75,7 +75,7 @@ debug-store-dir = { type = "string" }
 application-id-suffix = { type = "string" }
 minify                = { type = "bool" }                     # tri-state: absent = on for release
 proguard-files        = { type = "string-list", default = [] }
-signing               = { type = "string" }                   # names an [android.signing.<name>]
+signing               = { type = "string" }                   # names an [java.android.signing.<name>]
 
 # Signing configs (android-plan §3.1): env: indirection only — never literal secrets in TOML.
 # `secret = true` keys resolve client-side (the user's shell env rides the request) and travel

@@ -29,7 +29,7 @@ public final class FormatStyles {
 
     private FormatStyles() {}
 
-    /** Style names, as {@code [format] java} and {@code kotlin} spell them. */
+    /** Style names, as {@code [java.format] java} and {@code kotlin} spell them. */
     public static final String PALANTIR = "palantir";
 
     public static final String GOOGLE = "google";

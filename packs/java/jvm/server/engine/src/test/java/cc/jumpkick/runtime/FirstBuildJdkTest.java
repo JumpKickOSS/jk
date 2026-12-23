@@ -42,14 +42,16 @@ class FirstBuildJdkTest {
 
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "first17"
-                group   = "com.example"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "17" }
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter           = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Files.createDirectories(project.resolve("src"));

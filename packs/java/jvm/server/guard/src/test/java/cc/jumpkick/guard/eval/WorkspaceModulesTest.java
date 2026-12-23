@@ -28,17 +28,20 @@ class WorkspaceModulesTest {
     private static Path workspace(Path dir) throws Exception {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "p"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "p"
+
                 [workspace]
-                modules = ["services/*", "lib"]
+                members = ["services/*", "lib"]
                 """);
         for (String m : List.of("services/b", "services/a", "lib")) {
             Path d = Files.createDirectories(root.resolve(m));
             String name = m.substring(m.lastIndexOf('/') + 1);
-            Files.writeString(d.resolve("jk.toml"), "group = \"p\"\nname = \"" + name + "\"\nversion = \"1\"\n");
+            Files.writeString(
+                    d.resolve("jk.toml"), "name = \"" + name + "\"\nversion = \"1\"\n\n[java]\n" + "group = \"p\"\n");
         }
         // a directory the glob reaches that holds no manifest is no module
         Files.createDirectories(root.resolve("services/notes"));
@@ -114,12 +117,14 @@ class WorkspaceModulesTest {
             throws Exception {
         Path root = workspace(dir);
         Files.writeString(root.resolve("jk.toml"), """
-                group = "p"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "p"
+
                 [workspace]
-                modules = ["apps/*", "lib"]
+                members = ["apps/*", "lib"]
                 """);
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), """
                 [guards.root-rule]
@@ -130,7 +135,7 @@ class WorkspaceModulesTest {
                 why = "root"
                 """);
         String message = root.resolve("jk.toml").toAbsolutePath().normalize()
-                + ": [workspace] modules entry `apps/*` matches no directory with a jk.toml";
+                + ": [workspace] members entry `apps/*` matches no directory with a jk.toml";
 
         assertThatThrownBy(() -> WorkspaceLoader.loadModules(root, JkBuildParser.parseLocal(root.resolve("jk.toml"))))
                 .as("the build")
@@ -152,7 +157,7 @@ class WorkspaceModulesTest {
 
             // A new member under the glob edits no existing file.
             Path c = Files.createDirectories(root.resolve("services/c"));
-            Files.writeString(c.resolve("jk.toml"), "group = \"p\"\nname = \"c\"\nversion = \"1\"\n");
+            Files.writeString(c.resolve("jk.toml"), "name = \"c\"\nversion = \"1\"\n\n[java]\ngroup = \"p\"\n");
 
             assertThat(WorkspaceModules.of(root))
                     .containsExactly(

@@ -110,9 +110,11 @@ class SuiteLocaleEnvTest {
     @Test
     void a_module_that_declares_term_gets_the_callers() throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
 
                 [env]
                 optional = ["TERM"]
@@ -142,9 +144,11 @@ class SuiteLocaleEnvTest {
 
     private JkBuild project(String tables) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + tables);
         return JkBuildParser.parse(tmp.resolve("jk.toml"));
     }

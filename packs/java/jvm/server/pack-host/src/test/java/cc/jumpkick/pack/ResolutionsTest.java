@@ -284,7 +284,8 @@ class ResolutionsTest {
         assertThat(version(lock, "org.jetbrains.kotlin:kotlin-stdlib")).isEqualTo("2.4.21");
 
         Lockfile kept = LockfileReader.parse(
-                "version = 1\ngenerated-by = \"jk 0.70.1\"\nresolution-algorithm = \"pubgrub-v1\"\nkotlin = \"2.4.15\"\n");
+                "version = 1\ngenerated-by = \"jk 0.70.1\"\nresolution-algorithm = \"pubgrub-v1\"\n"
+                        + "kotlin = \"2.4.15\"\n");
         assertThat(MemberSolve.tools(floating.build(), kept, repos).kotlin()).isEqualTo("2.4.15");
         Members.Member below = kotlin(dir, "below", "2.3.21");
         assertThat(MemberSolve.tools(below.build(), null, repos).kotlin()).isEqualTo("2.4.10");
@@ -306,24 +307,25 @@ class ResolutionsTest {
     void a_workspace_members_solve_takes_the_roots_repositories_and_resolve_keys(@TempDir Path dir) throws Exception {
         Members members = new Members(() -> "s");
         List<Object> workspace = List.of(ws("app"), ws("lib"));
-        Map<String, Object> root = J.obj(
-                "java",
-                J.obj(
-                        "repositories",
-                        J.obj("extra", J.obj("url", "https://extra.example/maven")),
-                        "resolve",
-                        J.obj(
-                                "platform",
-                                "floor",
-                                "unmapped",
-                                "mediate",
-                                "lock-platforms",
-                                List.of("linux-amd64", "darwin-arm64"))));
+        Files.writeString(dir.resolve("jk.toml"), """
+                name = "root"
+
+                [java.repositories]
+                extra = { url = "https://extra.example/maven" }
+
+                [java.resolve]
+                platform = "floor"
+                unmapped = "mediate"
+                lock-platforms = ["linux-amd64", "darwin-arm64"]
+
+                [workspace]
+                members = ["app", "lib"]
+                """);
         Map<String, Object> app =
                 J.obj("resolve", J.obj("unmapped", "strict"), "repositories", J.obj("fx", "https://fx.example/maven"));
         Map<String, Object> lib = J.obj("repositories", J.obj("libs", "https://libs.example/maven"));
-        member(members, dir, workspace, "app", root, app);
-        member(members, dir, workspace, "lib", root, lib);
+        member(members, dir, workspace, "app", app);
+        member(members, dir, workspace, "lib", lib);
 
         Members.Member m = members.get("app");
         assertThat(MemberSolve.settings(members, m, m.build()))
@@ -339,13 +341,7 @@ class ResolutionsTest {
         assertThat(MemberSolve.settings(m.build(), m.dir()).platform()).isEqualTo(PlatformPolicy.ENFORCED);
     }
 
-    private static void member(
-            Members members,
-            Path dir,
-            List<Object> workspace,
-            String name,
-            Map<String, Object> rootTables,
-            Map<String, Object> pack)
+    private static void member(Members members, Path dir, List<Object> workspace, String name, Map<String, Object> pack)
             throws Exception {
         Path d = Files.createDirectories(dir.resolve(name));
         StringBuilder toml =
@@ -368,8 +364,6 @@ class ResolutionsTest {
                 "0.1.0",
                 "workspace",
                 workspace,
-                "rootTables",
-                rootTables,
                 "tables",
                 J.obj("java", pack)));
         assertThat(J.maps(r, "diagnostics")).isEmpty();

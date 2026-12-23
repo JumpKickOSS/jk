@@ -60,7 +60,7 @@ class TestJdkTest {
                                 "[java]\nversion = 17\njdk = { version = \"21\", required = true }\n\n[java.test]\njdk = 25\n"),
                         "toolchains"))
                 .extracting(t -> J.str(t, "role", "") + "|" + J.str(t, "request"))
-                .as("[test] jdk names the tests' line apart from a required table")
+                .as("[java.test] jdk names the tests' line apart from a required table")
                 .containsExactly("|17", "test|25");
     }
 
@@ -149,10 +149,10 @@ class TestJdkTest {
                                 + " (jdk.required = true runs them on that line, downloaded when absent)",
                         "info: d: no JDK 24; they run on temurin-25.0.5, the nearest installed above it"
                                 + " (jdk.required = true runs them on that line, downloaded when absent)",
-                        "info: a: java.base opened to the tests (java = 8, on JDK 17), as the JDKs of their level allowed"
-                                + " reflection into it",
-                        "info: d: java.base opened to the tests (java = 8, on JDK 25), as the JDKs of their level allowed"
-                                + " reflection into it");
+                        "info: a: java.base opened to the tests ([java] version = 8, on JDK 17), as the JDKs of their"
+                                + " level allowed reflection into it",
+                        "info: d: java.base opened to the tests ([java] version = 8, on JDK 25), as the JDKs of their"
+                                + " level allowed reflection into it");
 
         // A folded <jdk> range's requirement (jk import): an installed JDK in it serves,
         // a newer one outside it never does, and nothing in it is an error naming the range and

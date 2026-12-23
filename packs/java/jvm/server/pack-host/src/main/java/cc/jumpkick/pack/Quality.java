@@ -2,7 +2,6 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.config.ManifestTranslation;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
@@ -12,6 +11,7 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileWriter;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -178,7 +178,7 @@ final class Quality {
     /**
      * {@code jk guard}: one action for jkd's workspace root when it holds a {@code jk-guards.toml}, after every member's compile, run by {@link GuardRun}. Its
      * inputs are each member's classes and the classpath its compile read, by member; its spec holds
-     * every manifest under the root as jk's flat text, and the lock as jk's {@code jk-lock.toml}
+     * the digest of every manifest under the root, and the lock as jk's {@code jk-lock.toml}
      * ({@link #lockView}). A front-end member under the root (the node
      * pack's) is a module of the guard's model, as under jk's engine: its manifest and its edges, no
      * classes. {@code later} is this pack's members jkd plans in a later call (PlanParams.later): the
@@ -220,27 +220,18 @@ final class Quality {
                 Path dir = m.dir().toAbsolutePath().normalize();
                 if (!dir.startsWith(root)) continue;
                 Path toml = dir.resolve(ManifestNames.MANIFEST);
-                if (Files.isRegularFile(toml)) manifests.put(toml.toString(), Manifests.flatText(toml));
+                if (Files.isRegularFile(toml)) manifests.put(toml.toString(), digest(toml));
             }
             List<Path> frontEndsHere = new ArrayList<>();
             for (Path dir : frontEnds) {
                 if (!dir.startsWith(root) || dir.equals(root)) continue;
                 frontEndsHere.add(dir);
                 Path toml = dir.resolve(ManifestNames.MANIFEST);
-                if (Files.isRegularFile(toml))
-                    manifests.put(
-                            toml.toString(),
-                            ManifestTranslation.toFlat(Files.readString(toml, StandardCharsets.UTF_8), false));
+                if (Files.isRegularFile(toml)) manifests.put(toml.toString(), digest(toml));
             }
             warnPartial(root, later, all, diags);
-            // The root read as a jk workspace's ([workspace] members as jk's modules), as
-            // Manifests.readingAsWorkspace reads it: the guard's model rules walk the workspace from
-            // it. Not the plan's overlay, which holds it as a member's.
             Path rootToml = root.resolve(ManifestNames.MANIFEST);
-            if (Files.isRegularFile(rootToml))
-                manifests.put(
-                        rootToml.toString(),
-                        ManifestTranslation.toFlat(Files.readString(rootToml, StandardCharsets.UTF_8), true));
+            if (Files.isRegularFile(rootToml)) manifests.put(rootToml.toString(), digest(rootToml));
             List<Object> inputs = new ArrayList<>();
             List<Object> modules = new ArrayList<>();
             Members.Member owner = e.getValue().getFirst().m();
@@ -321,6 +312,10 @@ final class Quality {
                     J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT))));
         }
         return out;
+    }
+
+    private static String digest(Path file) throws IOException {
+        return Hashing.sha256Hex(Files.readString(file, StandardCharsets.UTF_8));
     }
 
     /** A warning when {@code later} (PlanParams.later) holds members under {@code root}: the guard does not see them. */

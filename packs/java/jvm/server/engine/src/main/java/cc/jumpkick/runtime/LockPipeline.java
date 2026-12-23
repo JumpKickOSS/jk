@@ -108,7 +108,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@link #manifestsSha()} — captured <em>before</em> resolving, so a manifest edited
  *       mid-resolution leaves a lock that reads as stale rather than stamping itself fresh.
  *   <li>{@link #resolve} — offline gate, git/path materialization, solve, git provenance stamp,
- *       Kotlin/Scala compiler pins, the {@code [native]} reachability-metadata pin, and
+ *       Kotlin/Scala compiler pins, the {@code [java.native]} reachability-metadata pin, and
  *       {@code [jdk]} / {@code [graal]} toolchain pins.
  *   <li>{@link #pinPlugins} — {@code [[plugin]]} rows and the {@code jk-min} floor.
  *   <li>{@link #pinSdk} — {@code [[sdk]]} rows.
@@ -200,7 +200,7 @@ public final class LockPipeline {
             PlatformPolicy platform,
             /**
              * Whether {@code [jdk]} / {@code [graal]} keep the suggestion already on disk across a
-             * change of major, and {@code [node]} keeps its suggestion at all. A suggestion records
+             * change of major, and {@code [java.node]} keeps its suggestion at all. A suggestion records
              * what built the lock, so re-locking on a different machine must not quietly rewrite
              * it; without this, {@code jk update} still keeps a JDK suggestion on the major that
              * resolved. Distinct from {@link #keepPins}, which is about reusing the resolved graph.
@@ -303,7 +303,7 @@ public final class LockPipeline {
         };
     }
 
-    /** CLI {@code --platform} override wins; else {@code [resolve] platform} (default enforced). */
+    /** CLI {@code --platform} override wins; else {@code [java.resolve] platform} (default enforced). */
     static PlatformPolicy platformPolicy(JkBuild project, @Nullable String override) {
         if (override != null && !override.isBlank()) {
             return PlatformPolicy.parse(override.trim());
@@ -426,7 +426,7 @@ public final class LockPipeline {
         if (tools.scala() != null) lock = lock.withScala(tools.scala());
         lock = withNativePin(lock, keepPins ? existing : null, pathPrep.repos(), progress);
         lock = SchemaPins.pin(lock, keepPins ? existing : null, lockDir, modules(members), cas, progress::label);
-        // graal() is non-null exactly when [native].graal is set or [native] turns native-image on,
+        // graal() is non-null exactly when [java.native].graal is set or [java.native] turns native-image on,
         // which is what "the project asked for Graal" means.
         lock = Objects.requireNonNull(ToolchainLockStamp.apply(
                 lock,
@@ -537,7 +537,7 @@ public final class LockPipeline {
     }
 
     /**
-     * The {@code [native] metadata-repository} pin: the GraalVM reachability-metadata repository
+     * The {@code [java.native] metadata-repository} pin: the GraalVM reachability-metadata repository
      * release {@code jk native} will extract.
      *
      * <p>Locked for the same reason a dependency is. The repository decides which third-party
@@ -554,7 +554,7 @@ public final class LockPipeline {
     }
 
     /**
-     * {@code lock} with the {@code [native] metadata-repository} pin for the manifests under {@code
+     * {@code lock} with the {@code [java.native] metadata-repository} pin for the manifests under {@code
      * lockDir}: {@code pins}' when it holds one, else resolved over {@code repos} when a module
      * there builds a native image; {@code lock} as it is otherwise. jkd's Java pack calls this
      * after its own solve.
@@ -574,7 +574,7 @@ public final class LockPipeline {
         Lockfile.NativeMetadata pin = nativeMetadata(declared.get(), repos);
         if (pin == null) {
             throw new IllegalStateException(
-                    "[native] metadata-repository `" + declared.get().raw()
+                    "[java.native] metadata-repository `" + declared.get().raw()
                             + "` matches no released version of org.graalvm.buildtools:graalvm-reachability-metadata");
         }
         progress.label("resolved reachability metadata " + pin.version());
@@ -743,7 +743,7 @@ public final class LockPipeline {
 
     /**
      * A {@code [[plugin]]} row for every Kotlin compiler plugin jar the root or a member compiles
-     * with — declared under {@code [[kotlin-plugins]]} or contributed by an installed plugin —
+     * with — declared under {@code [[java.kotlin-plugins]]} or contributed by an installed plugin —
      * pinned by digest like a declared plugin. A coordinate without a version takes the compiler
      * version this lock resolved.
      */
@@ -801,7 +801,7 @@ public final class LockPipeline {
             if (pd.isPathPin()) {
                 jarPath = resolvePluginPath(pd.path());
                 if (!Files.isRegularFile(jarPath)) {
-                    throw new IllegalStateException("plugins." + pd.alias() + " path `" + pd.path()
+                    throw new IllegalStateException("java.plugins." + pd.alias() + " path `" + pd.path()
                             + "` is not a readable file (" + jarPath + ")");
                 }
                 // A path pin has no repository to sync from: the lock has the file in hand, so its
@@ -837,7 +837,7 @@ public final class LockPipeline {
 
     private static void requireSha(PluginDeclaration pd, String hex, String subject, String where) {
         if (!hex.equals(pd.sha256())) {
-            throw new IllegalStateException("plugins." + pd.alias() + " sha256 mismatch: declared " + pd.sha256()
+            throw new IllegalStateException("java.plugins." + pd.alias() + " sha256 mismatch: declared " + pd.sha256()
                     + " but " + subject + " " + hex + " (" + where + ")");
         }
     }

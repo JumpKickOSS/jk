@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Maven's resource filtering over a module's {@code [resources] delimiters}, by default {@code
+ * Maven's resource filtering over a module's {@code [java.resources] delimiters}, by default {@code
  * ${*}} and {@code @}: {@code ${name}} and {@code @name@} become the value of {@code name}. A
  * delimiter is written as Maven writes it, {@code <begin>*<end>}, or one token that both begins and
  * ends the name. A backslash before a reference keeps it as written, the backslash dropped. A name
@@ -69,7 +69,7 @@ public final class ResourceFilter {
         return new ResourceFilter(parsed);
     }
 
-    /** The filter a module's {@code [resources] delimiters} name. */
+    /** The filter a module's {@code [java.resources] delimiters} name. */
     public static ResourceFilter of(JkBuild build) {
         return of(build.build().resources().delimiters());
     }
@@ -167,7 +167,7 @@ public final class ResourceFilter {
     /**
      * What a module's filtered resources expand with: the values jk knows ({@code project.groupId},
      * {@code project.artifactId}, {@code project.version} as {@link SnapshotQualifier#version} spells
-     * it) under {@code [resources.properties]}, which wins.
+     * it) under {@code [java.resources.properties]}, which wins.
      */
     public static Map<String, String> values(JkBuild build) {
         Map<String, String> values = new LinkedHashMap<>();

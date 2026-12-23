@@ -5,7 +5,7 @@ import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Path;
 import java.util.Map;
@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Hibernate's build-time enhancement imports as {@code [hibernate] enhance = true}, from either
+ * Hibernate's build-time enhancement imports as {@code [java.hibernate] enhance = true}, from either
  * Maven plugin that runs it, with each switch written only when it differs from the plugins' default.
  */
 class PomHibernateEnhanceImportTest {
@@ -44,8 +44,7 @@ class PomHibernateEnhanceImportTest {
         assertThat(messages(result)).noneMatch(m -> m.contains("hibernate-enhance-maven-plugin` is not"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.hibernate]").contains("enhance = true");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("hibernate"))
-                .isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("hibernate")).isPresent();
     }
 
     @Test

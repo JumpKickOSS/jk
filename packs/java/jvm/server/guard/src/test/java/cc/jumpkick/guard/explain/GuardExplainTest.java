@@ -187,7 +187,8 @@ class GuardExplainTest {
                 .resolve(sha.substring(4));
         Files.createDirectories(cas.getParent());
         Files.move(staged, cas);
-        Files.writeString(root.resolve("jk.toml"), "group = \"com.example\"\nname = \"demo\"\nversion = \"1.0.0\"\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"demo\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n");
         Files.writeString(
                 root.resolve(GuardsPresence.RULES_FILE),
                 "[guards]\nextends = [\"cc.jumpkick.guards:library:0.72.0\"]\n");

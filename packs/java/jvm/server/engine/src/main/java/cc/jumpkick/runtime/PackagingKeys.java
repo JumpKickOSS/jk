@@ -6,8 +6,6 @@ import static cc.jumpkick.runtime.BuildPlanner.*;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.Session;
-import cc.jumpkick.config.SnapshotQualifier;
-import cc.jumpkick.git.GitFetcher;
 import cc.jumpkick.host.BuildStamps;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.layout.BuildLayout;
@@ -17,7 +15,6 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.LockfileReader;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.lock.MemberRows;
-import cc.jumpkick.model.BuildIdentity;
 import cc.jumpkick.model.JavadocMode;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.SourcesMode;
@@ -50,7 +47,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -76,7 +72,7 @@ public final class PackagingKeys {
 
     /**
      * The {@code Main-Class} a packaged artifact carries, and therefore the {@code main:} token in
-     * its key: the {@code [application]} main, except for a plugin worker, whose process entry is
+     * its key: the {@code [java.application]} main, except for a plugin worker, whose process entry is
      * the fixed {@link PluginModule#WORKER_MAIN} host and is not authored in {@code jk.toml}.
      *
      * <p>One body for the thin jar, the fat jar and the forecast of each. The value is a
@@ -139,7 +135,7 @@ public final class PackagingKeys {
                 assemblyJar,
                 moduleDir,
                 project,
-                assemblyAttributes(moduleDir, project),
+                PlannerTails.assemblyAttributes(project),
                 classesTok,
                 contribTok,
                 depsTok,
@@ -151,57 +147,6 @@ public final class PackagingKeys {
         if (!Files.exists(lockFile)) return null;
         Lockfile lock = MemberRows.view(LockfileReader.read(lockFile), lockFile, moduleDir);
         return PlannerPlugin.applicationSbom(project, moduleDir, lock);
-    }
-
-    /**
-     * The manifest attributes the fat jar is written with, and therefore the {@code manifest:}
-     * token in its key. A fresh mutable map; see {@link PlannerTails#assemblyAttributes}.
-     */
-    public static Map<String, String> assemblyAttributes(Path moduleDir, JkBuild project) throws IOException {
-        return assemblyAttributes(project, PlannerBuildInfo.worktree(moduleDir));
-    }
-
-    /**
-     * {@link #assemblyAttributes(Path, JkBuild)} for the checkout {@code worktree} describes, empty
-     * outside one: stamped with its commit when {@link #stampsCommit} says so. The attributes are the
-     * assembly's key token, so the same commit packages the same bytes on every host whatever its
-     * action cache holds.
-     */
-    static Map<String, String> assemblyAttributes(JkBuild project, Optional<GitFetcher.Worktree> worktree) {
-        return PlannerTails.assemblyAttributes(project, worktree.filter(w -> stampsCommit(project, w)));
-    }
-
-    /**
-     * The client jk installs as its own binary is linked with its checkout's commit when {@link
-     * #stampsCommit} says so: only in a release build of a clean checkout. The arg is part
-     * of the image key, so a snapshot's image, which carries no commit, is not relinked when the
-     * commit moves. Any other image, and one built outside a git checkout, gets nothing.
-     */
-    static List<String> nativeCommitArgs(JkBuild project, Path dir) throws IOException {
-        JkBuild.Install install = project.install();
-        if (install == null || install.productBin() == null) return List.of();
-        if (project.project().version().endsWith(SnapshotQualifier.SUFFIX)) return List.of();
-        return PlannerBuildInfo.worktree(dir)
-                .filter(w -> stampsCommit(project, w))
-                .map(w -> List.of("-D" + BuildIdentity.COMMIT_PROPERTY + "=" + w.sha()))
-                .orElse(List.of());
-    }
-
-    /**
-     * Whether a module jk installs as its own product carries the commit of {@code worktree}: the
-     * engine lib always, the client only in a release build (no {@code -SNAPSHOT}) of a clean
-     * checkout. The stamp is part of the key and names the commit alone, never the edits on top of
-     * it, so a stamped archive is repackaged by every commit but not by an edit it does not contain;
-     * a snapshot client's jar and image key on no commit at all. The native client's install records
-     * the commit beside it instead.
-     */
-    static boolean stampsCommit(JkBuild project, GitFetcher.Worktree worktree) {
-        JkBuild.Install install = project.install();
-        if (install == null) return false;
-        if (install.productLib() != null) return true;
-        return install.productBin() != null
-                && !project.project().version().endsWith(SnapshotQualifier.SUFFIX)
-                && !worktree.dirty();
     }
 
     @KeyOwner(step = TaskNames.PACKAGE_ASSEMBLY)
@@ -455,7 +400,7 @@ public final class PackagingKeys {
             }
             tokens.add("secrets:" + EnvKeyText.sealer().seal(sb.toString(), true));
         }
-        // [manifest] attributes ride inside the facts token — they reach the packager, so they key it.
+        // [java.manifest] attributes ride inside the facts token — they reach the packager, so they key it.
         tokens.add("facts:" + facts.token());
         // The JDK the packager runs against reaches the body as spec.javaHome and decides the
         // bytecode it may rewrite, so it keys the output: by its toolchain, never its platform, as
@@ -738,7 +683,7 @@ public final class PackagingKeys {
 
     /**
      * Whether {@code jk package} writes the sources and javadoc jars beside the module jar. A
-     * library is a module with main sources, no {@code [application]} table and no plugin packaging
+     * library is a module with main sources, no {@code [java.application]} table and no plugin packaging
      * that produces something runnable (an APK, a Boot or Quarkus jar); {@code sources = "always"}
      * forces the pair for any module, application included. A coordinator root packages nothing.
      */

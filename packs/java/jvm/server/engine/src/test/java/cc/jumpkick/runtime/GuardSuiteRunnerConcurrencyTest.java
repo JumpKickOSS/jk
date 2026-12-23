@@ -57,7 +57,8 @@ class GuardSuiteRunnerConcurrencyTest {
     @Test
     void two_runs_on_one_tree_take_turns_and_each_reports_every_guard(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         JkBuild build = JkBuildParser.parse(root.resolve("jk.toml"));
         BuildLayout layout = BuildLayout.of(root, build);
         Path guardClasses = layout.guardClassesDir();
@@ -111,7 +112,8 @@ class GuardSuiteRunnerConcurrencyTest {
     void an_evaluation_holding_the_turn_reads_its_own_report_before_a_reportless_run_empties_it(@TempDir Path tmp)
             throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         JkBuild build = JkBuildParser.parse(root.resolve("jk.toml"));
         BuildLayout layout = BuildLayout.of(root, build);
         Path guardClasses = layout.guardClassesDir();
@@ -121,7 +123,8 @@ class GuardSuiteRunnerConcurrencyTest {
         GuardSuiteRunner.Inputs suite = inputs(root, layout, guardClasses, facts);
         // A second checkout's suite directory holding no @GuardSuite: its run reports nothing.
         Path other = Files.createDirectories(tmp.resolve("other"));
-        Files.writeString(other.resolve("jk.toml"), "group = \"t\"\nname = \"o\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                other.resolve("jk.toml"), "name = \"o\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         BuildLayout otherLayout = BuildLayout.of(other, JkBuildParser.parse(other.resolve("jk.toml")));
         Path noSuite = Files.createDirectories(otherLayout.guardClassesDir());
         compileClass(tmp.resolve("plain-src"), noSuite, "NotASuite", "package fx;\n\nfinal class NotASuite {}\n");
@@ -171,7 +174,8 @@ class GuardSuiteRunnerConcurrencyTest {
     @Test
     void a_suite_s_guards_are_not_counted_as_the_request_s_tests(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         BuildLayout layout = BuildLayout.of(root, JkBuildParser.parse(root.resolve("jk.toml")));
         Path guardClasses = layout.guardClassesDir();
         compileSuite(tmp.resolve("suite-src"), guardClasses);

@@ -22,11 +22,13 @@ class NodePackageForecastTest {
             throws Exception {
         Path web = Files.createDirectories(dir.resolve("web"));
         Files.writeString(web.resolve("jk.toml"), """
-                group = "com.example"
                 name = "web"
                 version = "1.0.0"
 
-                [node]
+                [java]
+                group = "com.example"
+
+                [java.node]
                 version = 24
                 classpath-root = "static"
                 start = "node server.js"

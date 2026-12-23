@@ -39,14 +39,16 @@ class PackagerIdentityKeyTest {
         Path cache = TestCaches.dir("packager-identity-cache");
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "lib"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher", version = "6.1.3" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Path src = Files.createDirectories(project.resolve("src/com/example"));

@@ -26,12 +26,14 @@ class PlannerVersionsTest {
 
     private JkBuild module() throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "lib"
                 version = "1.0"
-                java = 17
 
-                [multi-release]
+                [java]
+                group = "com.ex"
+                version = 17
+
+                [java.multi-release]
                 11 = "src/main/java11"
                 21 = "src/main/java21"
                 26 = "src/main/java26"

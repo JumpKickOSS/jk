@@ -1,4 +1,4 @@
-# The built-in OpenAPI preset's declarative manifest. Owns [openapi]; the code layer turns the
+# The built-in OpenAPI preset's declarative manifest. Owns [java.openapi]; the code layer turns the
 # table into one generator entry — openapi-generator-cli over the spec (each spec a glob matches),
 # contributed as sources — and runs it through the generator plugin's step. `jk explain` shows
 # that entry as the step `generate-openapi`.

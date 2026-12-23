@@ -13,8 +13,8 @@ import java.util.List;
 
 /**
  * The module's configured source roots, for a step that declared {@link In#sourceRoots()}: the
- * layout's main roots and {@code [build] extra-src}, then the default suite's test roots and
- * {@code [test] extra-src}, each only where the directory exists.
+ * layout's main roots and {@code [java.build] extra-src}, then the default suite's test roots and
+ * {@code [java.test] extra-src}, each only where the directory exists.
  */
 record PluginSourceRoots(List<Path> main, List<Path> test) {
 

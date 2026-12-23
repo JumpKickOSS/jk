@@ -42,7 +42,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.jar.JarFile;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -642,7 +641,7 @@ final class PluginFork {
                 x.childPeak.set(peak.peakBytes());
             }
             if (r.error() != null || r.exit() != 0) {
-                return failed(x, "plugin " + id + " packager: " + jkdTables(r.failure()));
+                return failed(x, "plugin " + id + " packager: " + r.failure());
             }
         } finally {
             PathUtil.deleteRecursively(scratch);
@@ -780,19 +779,6 @@ final class PluginFork {
             out.add(line);
         }
         return out;
-    }
-
-    /** Matches a jk-model table a plugin's message names in jk's flat format ({@code [application]}). */
-    private static final Pattern FLAT_TABLE =
-            Pattern.compile("\\[(application|test|publish|image|native|javac)([.\\]])");
-
-    /**
-     * A plugin's message with each JVM table it names written as jkd's manifest spells it: jk's
-     * plugins speak jk's flat format ({@code [application] main}), a member's jk.toml says {@code
-     * [java.application] main}.
-     */
-    static String jkdTables(String message) {
-        return FLAT_TABLE.matcher(message).replaceAll("[java.$1$2");
     }
 
     private static PackWorkerMain.Outcome failed(PackWorkerMain.Exec x, String message) {

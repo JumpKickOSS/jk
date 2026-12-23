@@ -32,9 +32,11 @@ class LockRewriteRefusalTest {
      */
     private static Path staleProjectLockedByNewerJk(Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "com.acme"
                 """);
         Path lock = tmp.resolve("jk-lock.toml");
         LockfileWriter.write(Lockfile.empty(NEWER), lock, "0".repeat(64));

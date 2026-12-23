@@ -182,7 +182,7 @@ class StoreCopyConfirmationTest {
         seed(tmp.resolve("strict"), strict, MavenStub.EMPTY_JAR);
         assertThatThrownBy(() -> RepoGroup.of(strict).tryFetchArtifact(WIDGET))
                 .isInstanceOf(MavenRepo.MissingChecksumException.class)
-                .hasMessageContaining("allow-unverified = true on [repositories.test]");
+                .hasMessageContaining("allow-unverified = true on repository `test`");
         assertThat(store(tmp.resolve("strict"), strict).locate(JAR.substring(1)))
                 .as("a copy nobody vouches for is refused, not evicted")
                 .isPresent();

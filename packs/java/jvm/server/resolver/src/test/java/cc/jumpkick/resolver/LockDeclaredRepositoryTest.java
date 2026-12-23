@@ -102,7 +102,7 @@ class LockDeclaredRepositoryTest {
                 .as("the failed lock says which repository it did not ask, and why")
                 .containsExactly("repository `jitpack.io` (" + jitpack.baseUrl()
                         + ") from the POM of io.apicurio:schema-util-json:2.6.13 not used:"
-                        + " [resolve] pom-repositories = \"ignore\"");
+                        + " [java.resolve] pom-repositories = \"ignore\"");
     }
 
     /** A lock that fails for a transitive only a refused repository serves names that repository and why. */
@@ -159,7 +159,7 @@ class LockDeclaredRepositoryTest {
         assertThat(notes)
                 .containsExactly("repository `jitpack.io` (" + jitpack.baseUrl()
                         + ") from the POM of io.apicurio:schema-util-json:2.6.13 not used:"
-                        + " [resolve] pom-repositories = \"ignore\"");
+                        + " [java.resolve] pom-repositories = \"ignore\"");
     }
 
     /** The row of a package a declared repository served reads its POM there too: its licences are recorded. */

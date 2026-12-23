@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@link PackagingKeys#libraryArtifacts}: a module with main sources and no {@code [application]}
+ * {@link PackagingKeys#libraryArtifacts}: a module with main sources and no {@code [java.application]}
  * table is a library and ships sources + javadoc jars; {@code sources = "always"} forces them on an
  * application; a coordinator root and a source-less module ship neither.
  */
@@ -29,19 +29,19 @@ class LibraryArtifactsPredicateTest {
 
     @Test
     void an_application_is_not_a_library_unless_sources_says_always() throws IOException {
-        Path app = module("app", "[application]\nmain = \"com.example.App\"\n");
+        Path app = module("app", "[java.application]\nmain = \"com.example.App\"\n");
         assertThat(PackagingKeys.libraryArtifacts(parse(app), app)).isFalse();
-        Path published = module("cli", "sources = \"always\"\n\n[application]\nmain = \"com.example.App\"\n");
+        Path published = module("cli", "sources = \"always\"\n\n[java.application]\nmain = \"com.example.App\"\n");
         assertThat(PackagingKeys.libraryArtifacts(parse(published), published)).isTrue();
     }
 
     /** A plugin artifact that runs (an APK) is an application; its library variant (an AAR) is a library. */
     @Test
     void a_runnable_plugin_artifact_is_not_a_library() throws IOException {
-        Path app = module("droid", "[android]\nnamespace = \"com.example\"\ncompile-sdk = 36\nmin-sdk = 24\n");
+        Path app = module("droid", "[java.android]\nnamespace = \"com.example\"\ncompile-sdk = 36\nmin-sdk = 24\n");
         assertThat(PackagingKeys.libraryArtifacts(parse(app), app)).isFalse();
         Path aar = module(
-                "aar", "[android]\nnamespace = \"com.example\"\ncompile-sdk = 36\nmin-sdk = 24\nlibrary = true\n");
+                "aar", "[java.android]\nnamespace = \"com.example\"\ncompile-sdk = 36\nmin-sdk = 24\nlibrary = true\n");
         assertThat(PackagingKeys.libraryArtifacts(parse(aar), aar)).isTrue();
     }
 
@@ -64,7 +64,7 @@ class LibraryArtifactsPredicateTest {
     @Test
     void a_coordinator_root_ships_no_library_jars() throws IOException {
         Path root = Files.createDirectories(tmp.resolve("ws"));
-        Files.writeString(root.resolve("jk.toml"), manifest("ws", "[workspace]\nmodules = [\"lib\"]\n"));
+        Files.writeString(root.resolve("jk.toml"), manifest("ws", "[workspace]\nmembers = [\"lib\"]\n"));
         module("ws/lib", "");
         assertThat(PackagingKeys.libraryArtifacts(parse(root), root)).isFalse();
     }
@@ -78,7 +78,8 @@ class LibraryArtifactsPredicateTest {
     }
 
     private static String manifest(String name, String extra) {
-        return "group = \"com.example\"\nname = \"" + name + "\"\nversion = \"1.0.0\"\njava = 25\n\n" + extra;
+        return "name = \"" + name + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n" + "version = 25\n\n"
+                + extra;
     }
 
     private static JkBuild parse(Path dir) throws IOException {

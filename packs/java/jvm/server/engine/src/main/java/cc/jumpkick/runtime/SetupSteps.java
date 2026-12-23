@@ -109,12 +109,12 @@ final class SetupSteps {
         for (String row : ShadowManifests.drainTier3(dir)) ctx.warn("pom", row);
         for (Languages.Uncompiled u : Languages.uncompiled(project.project(), dir)) {
             if (u.java()) {
-                ctx.warn("languages", u.row("java = " + Languages.javaRelease(project.project())));
+                ctx.warn("languages", u.row("[java] version = " + Languages.javaRelease(project.project())));
             } else if (!u.inRoot()) {
-                ctx.warn("languages", u.row(u.key() + " = \"<version>\""));
+                ctx.warn("languages", u.row("[java] " + u.key() + " = \"<version>\""));
             } else {
                 // An empty jar that reports success hides the sources it left out: stop here.
-                String row = u.row(u.key() + " = \"" + defaultCompiler(u.key()) + "\"");
+                String row = u.row("[java] " + u.key() + " = \"" + defaultCompiler(u.key()) + "\"");
                 ctx.error("languages", row);
                 throw new IllegalStateException(row);
             }
@@ -239,7 +239,7 @@ final class SetupSteps {
                     }
                     List<Path> kotlinMainSrcs = kotlinMainSrcRef.get();
                     List<Path> groovyMainSrcs = groovyMainSrcRef.get();
-                    // [build] extra-src roots (variant overlays folded in by VariantApply) and
+                    // [java.build] extra-src roots (variant overlays folded in by VariantApply) and
                     // plugin-contributed source roots ([[contribute.source-roots]] — grails-app/…)
                     // join the source set here — the tick suppliers' pre-walk never saw them.
                     // Each union is derived by PlannerCompile, not here: `jk explain` has to
@@ -273,7 +273,7 @@ final class SetupSteps {
 
     /**
      * The javac args every compile step of this module runs with: debug info and default lint per
-     * {@code [build]}, the plugin contributions the lock resolves, then the selected profile's own
+     * {@code [java.build]}, the plugin contributions the lock resolves, then the selected profile's own
      * args, which win by coming last. The forecast derives its compile keys from this same body,
      * so a {@code --profile} that changes the args changes the forecast's key exactly as it
      * changes the build's.

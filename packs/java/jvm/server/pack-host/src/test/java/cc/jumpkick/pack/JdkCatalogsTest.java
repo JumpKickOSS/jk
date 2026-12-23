@@ -66,11 +66,4 @@ class JdkCatalogsTest {
         Map<String, Object> m = (Map<String, Object>) mac.get(0);
         assertThat(m).containsEntry("homeSubdir", "jdk-25.0.1+8/Contents/Home");
     }
-
-    @Test
-    void tomlScalarsQuoteStringsOnly() {
-        assertThat(Members.tomlScalar(25L)).isEqualTo("25");
-        assertThat(Members.tomlScalar("com.example")).isEqualTo("\"com.example\"");
-        assertThat(Members.tomlScalar("a\"b\\c")).isEqualTo("\"a\\\"b\\\\c\"");
-    }
 }

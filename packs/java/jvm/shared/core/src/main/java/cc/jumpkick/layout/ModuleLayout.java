@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.config.TomlScan;
 import cc.jumpkick.config.WorkspaceLocator;
@@ -98,8 +99,10 @@ public final class ModuleLayout {
         return LAYOUT_CACHE.get(key, stamp, () -> scanLayout(toml));
     }
 
+    private static final String LAYOUT_KEY = JavaTable.key("layout");
+
     private static @Nullable Boolean scanLayout(Path toml) {
-        String layout = TomlScan.scan(toml, "layout").get("layout");
+        String layout = TomlScan.scan(toml, LAYOUT_KEY).get(LAYOUT_KEY);
         if (layout == null || layout.isBlank()) return null;
         try {
             return switch (Layout.parse(layout)) {

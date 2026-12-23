@@ -23,11 +23,13 @@ import org.junit.jupiter.api.io.TempDir;
 class JkBuildParserCatalogMemoTest {
 
     private static final String MANIFEST = """
-            group = "com.example"
             name = "app"
             version = "1.0.0"
 
-            [dependencies]
+            [java]
+            group = "com.example"
+
+            [java.dependencies]
             http = "1.0.0"
             """;
 
@@ -92,11 +94,13 @@ class JkBuildParserCatalogMemoTest {
         Path global = JkDirs.libraryRegistry();
         Files.createDirectories(global.getParent());
         Path toml = settled(dir.resolve("project").resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 commons-lang3 = "3.21.0"
                 """);
         Files.deleteIfExists(global);

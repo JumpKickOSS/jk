@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code org.openjfx.javafxplugin} block imports as {@code [javafx]} plus the OpenJFX
+ * The {@code org.openjfx.javafxplugin} block imports as {@code [java.javafx]} plus the OpenJFX
  * dependency the plugin would have added for each module, in either script dialect.
  */
 class GradleImporterJavafxTest {

@@ -40,7 +40,7 @@ class Giter8ApplyTest {
         Path template = g8(tmp, "name=demo\npackage=com.demo\norganization=com.demo\n");
         Path g8 = template.resolve("src/main/g8");
         Files.createDirectories(g8.resolve("src/$package$"));
-        Files.writeString(g8.resolve("jk.toml"), "name = \"$name$\"\ngroup = \"$organization$\"\n");
+        Files.writeString(g8.resolve("jk.toml"), "name = \"$name$\"\n\n[java]\ngroup = \"$organization$\"\n");
         Files.writeString(g8.resolve("src/$package$/Main.java"), "package $package$;\n// $name$\n");
 
         Path dest = tmp.resolve("out");
@@ -155,7 +155,7 @@ class Giter8ApplyTest {
 
     @Test
     void conditionals_in_content_and_paths(@TempDir Path tmp) throws Exception {
-        Path template = g8(tmp, "name=demo\nscala212=yes\njvm=no\n");
+        Path template = g8(tmp, "name=demo\nscala212=yes\n\n[java]\njvm=no\n");
         Path g8 = template.resolve("src/main/g8");
         Files.writeString(g8.resolve("ver.txt"), """
                 $if(scala212.truthy)$

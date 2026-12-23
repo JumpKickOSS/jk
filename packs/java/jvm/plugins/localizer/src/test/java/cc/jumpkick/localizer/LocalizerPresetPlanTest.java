@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [localizer]} table as the generator entry it expands to. */
+/** The {@code [java.localizer]} table as the generator entry it expands to. */
 class LocalizerPresetPlanTest {
 
     private static final Path SHIM = Path.of("/shelf/jk-localizer.jar");

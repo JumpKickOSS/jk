@@ -26,9 +26,11 @@ class AutoLockBuildJdkTest {
     @Test
     void a_build_on_a_jdk_the_variants_do_not_hold_for_relocks(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "0.1.0"
+
+                [java]
+                group = "com.example"
                 """);
         Path lockFile = dir.resolve("jk-lock.toml");
         AutoLock.installBuildJdk();

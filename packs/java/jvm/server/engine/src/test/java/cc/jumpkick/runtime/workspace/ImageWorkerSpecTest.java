@@ -89,11 +89,13 @@ class ImageWorkerSpecTest {
     private static Path module(Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-            group = "t"
             name = "app"
             version = "0.1.0"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
-            java = 25
+            version = 25
             """);
         return module;
     }
@@ -157,7 +159,7 @@ class ImageWorkerSpecTest {
         assertThat(module.resolve("target/sbom")).doesNotExist();
     }
 
-    /** {@code [image] referrers = false}: the push writes no SBOM and tells the worker to attach nothing. */
+    /** {@code [java.image] referrers = false}: the push writes no SBOM and tells the worker to attach nothing. */
     @Test
     void a_push_with_referrers_off_hands_the_worker_no_sbom(@TempDir Path tmp) throws Exception {
         Path module = lockedModule(tmp);
@@ -254,19 +256,21 @@ class ImageWorkerSpecTest {
                 false);
 
         assertThat(ImagePlans.dockerfilePushNotice(on, ref))
-                .isEqualTo("[image] no SBOM or provenance attached to " + ref + ": Dockerfile mode");
+                .isEqualTo("[java.image] no SBOM or provenance attached to " + ref + ": Dockerfile mode");
         assertThat(ImagePlans.dockerfilePushNotice(off, ref)).isNull();
     }
 
     private static Path lockedModule(Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(module.resolve("jk.toml"), """
-            group = "t"
             name = "app"
             version = "0.1.0"
-            java = 25
 
-            [dependencies]
+            [java]
+            group = "t"
+            version = 25
+
+            [java.dependencies]
             leaf = "com.foo:leaf:1.0"
             """);
         Files.writeString(module.resolve("jk-lock.toml"), """
@@ -305,9 +309,9 @@ class ImageWorkerSpecTest {
     void a_signed_push_that_attaches_no_provenance_is_refused() {
         assertThat(ImagePushProvenance.unsignable(signed(null, true), null)).isNull();
         assertThat(ImagePushProvenance.unsignable(signed("Dockerfile", true), null))
-                .isEqualTo("[image] sigstore: a Dockerfile-mode push attaches no provenance to sign");
+                .isEqualTo("[java.image] sigstore: a Dockerfile-mode push attaches no provenance to sign");
         assertThat(ImagePushProvenance.unsignable(signed(null, false), null))
-                .isEqualTo("[image] sigstore: referrers = false attaches no provenance to sign");
+                .isEqualTo("[java.image] sigstore: referrers = false attaches no provenance to sign");
         assertThat(ImagePushProvenance.unsignable(signed(null, false), Path.of("app.tar")))
                 .as("a tarball is not pushed")
                 .isNull();

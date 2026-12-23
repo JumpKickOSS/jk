@@ -22,10 +22,9 @@ frozen as `JumpKickOSS/jk-java`); see `DESIGN.md` for what they reuse and what e
 | `DESIGN.md` | Seams, actions, keys, what is deferred |
 
 A member's settings live under `[java]` (`[java] version = 25`, `group`, `[java.dependencies]`,
-`[java.test]`, …; `docs/manifest.md` has the whole table). The host reuses the Java engine's model,
-which reads a flat text, and reads the manifest into it at its edge (`ManifestTranslation` in
-`shared/core`, `Manifests` in `server/pack-host`). `jk new`'s templates and `jk import` write this
-format directly; a `jk.toml` in the Java-only jk's flat format is refused, not read.
+`[java.test]`, …; `docs/manifest.md` has the whole table). The Java engine's model reads that format as it is
+written (`JkBuildParser` and `JavaTable` in `shared/core`, `Manifests` in `server/pack-host`), and
+`jk new`'s templates and `jk import` write it.
 
 ```
 JK_PACK_BUILD_HOME=/var/tmp/<yours>/buildhome ./assemble.sh   # the way to build (JK_PACK_HOST_TREE=<other Java tree>, JK_PACK_NO_BUILD=1 to copy only)

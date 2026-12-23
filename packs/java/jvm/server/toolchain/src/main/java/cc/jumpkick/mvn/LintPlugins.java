@@ -33,9 +33,9 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The lint plugins are one {@code [lint]} table. {@code maven-checkstyle-plugin}: each execution
+ * The lint plugins are one {@code [java.lint]} table. {@code maven-checkstyle-plugin}: each execution
  * binding {@code check} is one Checkstyle run — the first the table's own keys, every further one
- * a {@code [lint.<execution-id>]} entry, an execution Maven skips a row — and in each {@code
+ * a {@code [java.lint.<execution-id>]} entry, an execution Maven skips a row — and in each {@code
  * <configLocation>} is {@code checkstyle} — a URL as written, which the step fetches; a path
  * through {@code ${maven.multiModuleProjectDirectory}} the reactor root's file by its path from
  * the module; a built-in {@code sun_checks.xml} / {@code google_checks.xml} is a row, since the
@@ -272,7 +272,7 @@ final class LintPlugins {
 
     /**
      * Maps the plugin — its first run as the table's own keys, every further run as a {@code
-     * [lint.<execution-id>]} entry — and returns the threshold the first run's {@code
+     * [java.lint.<execution-id>]} entry — and returns the threshold the first run's {@code
      * <violationSeverity>} means. The plugin's own {@code <dependencies>} other than Checkstyle
      * itself are {@code checkstyle-classpath}, on the table and on every entry: the jars a rule
      * set, header, suppressions or check classes live in as resources, read through {@code repos}

@@ -18,19 +18,21 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The forecast's run-tests key reads the resource roots the live run copies for the default
- * suite: {@code [resources] test-dirs} and the staged {@code test-filtered} roots. A key that left
+ * suite: {@code [java.resources] test-dirs} and the staged {@code test-filtered} roots. A key that left
  * them out would match the last green marker after an edit there, and the suite would not run.
  */
 class ForecastTestResourceRootsTest {
 
     private static JkBuild project(Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
-                java    = 25
 
-                [resources]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.resources]
                 test-dirs     = ["fixtures"]
                 test-filtered = ["templates"]
                 """);

@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * The {@code [[plugin]]} rows for plugins that ship inside jk. Such a row records the jk whose copy
  * the project built with; it never chooses bytes. The running jk's own copy satisfies it, and a
  * build under another jk rewrites the row in place — the library rows do not move, so a jk upgrade
- * is not a relock. Rows a {@code [plugins]} table declares, and rows pinned to a workspace module by
+ * is not a relock. Rows a {@code [java.plugins]} table declares, and rows pinned to a workspace module by
  * {@code path}, are not first-party rows and keep their pin.
  */
 public final class FirstPartyPins {
@@ -60,7 +60,7 @@ public final class FirstPartyPins {
      * Rewrite every first-party row of the lock owning {@code dir} that another jk pinned so it names
      * this jk, and say which moved. Nothing else in the lock changes but {@code generated-by}. A lock
      * with no manifests digest is left alone: it is stale, and the relock that follows rewrites every
-     * row anyway. {@code declared} is the {@code [plugins]} coordinates of the workspace, whose rows
+     * row anyway. {@code declared} is the {@code [java.plugins]} coordinates of the workspace, whose rows
      * are pinned by the declaration and not by jk.
      */
     public static List<Repin> follow(Path dir, Set<String> declared) throws IOException {

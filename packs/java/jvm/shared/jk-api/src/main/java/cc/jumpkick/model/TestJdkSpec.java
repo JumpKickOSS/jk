@@ -4,7 +4,7 @@ package cc.jumpkick.model;
 import java.util.Optional;
 
 /**
- * {@code [test] jdk}: the Java lines a member's tests run on. Soft by default ({@code jdk = 17}:
+ * {@code [java.test] jdk}: the Java lines a member's tests run on. Soft by default ({@code jdk = 17}:
  * the nearest installed JDK at or above 17); {@code required = true} makes it a requirement: the
  * tests run on a JDK of exactly that line ({@code jdk = { version = "17", required = true }}), or,
  * with {@code through}, of any line from {@code version} to {@code through}

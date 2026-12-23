@@ -79,9 +79,11 @@ class EffortWeightsCompileStampTest {
     private static Path kotlinProject(Path tmp) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(dir.resolve("jk.toml"), """
-            group   = "com.example"
             name    = "proj"
             version = "1.0.0"
+
+            [java]
+            group   = "com.example"
             kotlin  = "2.4.10"
             """);
         Path src = Files.createDirectories(dir.resolve("src/app"));

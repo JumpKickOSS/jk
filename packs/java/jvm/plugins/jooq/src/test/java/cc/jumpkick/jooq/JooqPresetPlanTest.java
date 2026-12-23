@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [jooq]} table as the generator entry it expands to. */
+/** The {@code [java.jooq]} table as the generator entry it expands to. */
 class JooqPresetPlanTest {
 
     private static final Path SHIM = Path.of("/shelf/jk-jooq.jar");

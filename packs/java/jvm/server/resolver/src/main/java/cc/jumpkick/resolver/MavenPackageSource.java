@@ -72,7 +72,7 @@ public final class MavenPackageSource implements PackageSource {
     /** Versions the lock a floating pass replaces held, keyed like {@link #lockedVersionPrefs}; see {@link #floorVersion}. */
     private volatile Map<String, String> floorVersions = Map.of();
 
-    /** Per managed {@code group:artifact}, the BOM or {@code [managed-dependencies]} entry its pin came from. */
+    /** Per managed {@code group:artifact}, the BOM or {@code [java.managed-dependencies]} entry its pin came from. */
     private volatile PinOrigins pinOrigins = PinOrigins.NONE;
 
     /**
@@ -281,7 +281,7 @@ public final class MavenPackageSource implements PackageSource {
         return declared.notes(rows);
     }
 
-    /** {@code [resolve] pom-repositories}: under {@link PomRepositoriesPolicy#IGNORE} no POM's repository is consulted. */
+    /** {@code [java.resolve] pom-repositories}: under {@link PomRepositoriesPolicy#IGNORE} no POM's repository is consulted. */
     public void setPomRepositories(PomRepositoriesPolicy policy) {
         if (policy == PomRepositoriesPolicy.IGNORE) declared.ignoreAll();
     }
@@ -296,7 +296,7 @@ public final class MavenPackageSource implements PackageSource {
     }
 
     /**
-     * The exclusions the manifest's {@code [managed-dependencies]} entries declare, per {@code
+     * The exclusions the manifest's {@code [java.managed-dependencies]} entries declare, per {@code
      * group:artifact}, each pattern with the {@code jk.toml:<handle>} that wrote it. They join every
      * path's view of an edge onto the module, a root's and a POM's alike, so the module expands
      * without those children wherever it is reached, as under Maven's dependencyManagement.
@@ -527,7 +527,7 @@ public final class MavenPackageSource implements PackageSource {
      */
     static String passedOverNote(MavenRepo repo) {
         return "repository `" + repo.name() + "` at " + SafeUri.forMessage(repo.baseUrl()) + " skipped ("
-                + repo.unreachableFault() + "); fix its url or credentials, or remove it from [repositories]";
+                + repo.unreachableFault() + "); fix its url or credentials, or remove it from [java.repositories]";
     }
 
     /** Every transitive constraint a governing version overrode so far, one rendered line each, sorted. */
@@ -1132,7 +1132,7 @@ public final class MavenPackageSource implements PackageSource {
             return VersionSet.exact(bomPin);
         }
         if (!bomConstraints.isEmpty() && unmappedPolicy == UnmappedPolicy.STRICT) {
-            // [resolve] unmapped = "strict": exact fills for unmanaged GAs — every diamond on
+            // [java.resolve] unmapped = "strict": exact fills for unmanaged GAs — every diamond on
             // them is a hard error (maximum reproducibility). Default is MEDIATE
             // fall through to highest-floor mediation; the named-locks hazard class
             // is covered by family-align MAPPING those GAs into the BOM constraints.

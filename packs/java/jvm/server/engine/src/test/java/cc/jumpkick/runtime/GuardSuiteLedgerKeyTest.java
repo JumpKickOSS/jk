@@ -270,7 +270,8 @@ class GuardSuiteLedgerKeyTest {
     /** As {@link #tree(Path)}, with the suite class {@code suiteClass} of {@code suite}. */
     private static Path tree(Path tmp, String suiteClass, String suite) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Files.createDirectories(root.resolve("src/main/java/app"));
         Files.writeString(root.resolve("src/main/java/app/Main.java"), "package app; public class Main {}\n");
         Files.createDirectories(root.resolve("src/guard/java/fx"));

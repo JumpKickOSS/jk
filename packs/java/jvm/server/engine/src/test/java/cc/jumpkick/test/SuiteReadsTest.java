@@ -464,7 +464,8 @@ class SuiteReadsTest {
         // Two clones of one commit carry one project id, as the lock's project-id does.
         Files.writeString(
                 dir.resolve("jk.toml"),
-                "id = \"portable-reads-1\"\ngroup = \"com.example\"\nname = \"portable-reads\"\nversion = \"1.0.0\"\n");
+                "id = \"portable-reads-1\"\nname = \"portable-reads\"\nversion = \"1.0.0\"\n\n[java]\n"
+                        + "group = \"com.example\"\n");
         return dir;
     }
 

@@ -1,7 +1,7 @@
-# The built-in generator plugin's declarative manifest. Owns [generate]: each [generate.<name>]
+# The built-in generator plugin's declarative manifest. Owns [java.generate]: each [java.generate.<name>]
 # entry is one JVM tool the code layer forks in the generate stage, its output contributed to the
 # compiler's source set (or the resources) the way the protobuf plugin contributes protoc's. The
-# preset tables ([openapi], …) are sugar over this worker: they build one such entry in code.
+# preset tables ([java.openapi], …) are sugar over this worker: they build one such entry in code.
 
 [plugin]
 id        = "generator"
@@ -13,7 +13,7 @@ jk-compat = ">=0.10"
 worker          = "jk-generator"
 protocol-prefix = "##JKGEN:"
 
-# [generate] carries no keys of its own — every sub-table is one generator.
+# [java.generate] carries no keys of its own — every sub-table is one generator.
 [entries]
 schema = "generator"
 

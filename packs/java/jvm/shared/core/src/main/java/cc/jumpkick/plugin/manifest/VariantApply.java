@@ -22,7 +22,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Folds selected {@code [variants]} overlays into a flat effective {@link JkBuild} (and plugin
+ * Folds selected {@code [java.variants]} overlays into a flat effective {@link JkBuild} (and plugin
  * configs). Precedence: custom dimensions in declaration order, then {@code build-type} last.
  * Dimensions without defaults must be selected, except on a guard run, where they take their first
  * declared value; undeclared dimension selections are ignored.
@@ -138,14 +138,14 @@ public final class VariantApply {
             name = dimension.values().keySet().iterator().next();
         if (name == null) {
             if (lenient) return null;
-            throw new JkBuildParseException("[variants." + dimension.name() + "] declares values "
+            throw new JkBuildParseException("[java.variants." + dimension.name() + "] declares values "
                     + dimension.values().keySet() + " — select one with --variant "
                     + dimension.name() + "=<value>");
         }
         Variants.Value overlay = dimension.values().get(name);
         if (overlay == null) {
-            throw new JkBuildParseException("no value `" + name + "` in [variants." + dimension.name() + "] (declared: "
-                    + dimension.values().keySet() + ")");
+            throw new JkBuildParseException("no value `" + name + "` in [java.variants." + dimension.name()
+                    + "] (declared: " + dimension.values().keySet() + ")");
         }
         return new Chosen(dimension.name(), name, overlay);
     }
@@ -158,7 +158,7 @@ public final class VariantApply {
         Variants.Value overlay = dimension.values().get(name);
         if (overlay == null) {
             if (!Variants.BUILT_IN_BUILD_TYPES.contains(name)) {
-                throw new JkBuildParseException("no build type `" + name + "` in [variants.build-type]"
+                throw new JkBuildParseException("no build type `" + name + "` in [java.variants.build-type]"
                         + " (declared: " + dimension.values().keySet()
                         + ", built-in: " + Variants.BUILT_IN_BUILD_TYPES + ")");
             }
@@ -190,7 +190,7 @@ public final class VariantApply {
         }
 
         // A top-level secret, as written or as a variant overlays it, leaves the values.
-        divertSecrets(values, manifest.schema(), "", manifest.table() + ".", secrets, clientEnv, moduleDir);
+        divertSecrets(values, manifest.schema(), "", manifest.path() + ".", secrets, clientEnv, moduleDir);
 
         // An entry's secrets ([generate.api] secret-env) leave it under <entry>.<key>.
         Map<String, PluginDescriptor.SchemaKey> entrySchema = manifest.entrySchema() == null
@@ -211,7 +211,7 @@ public final class VariantApply {
                         entry,
                         entrySchema,
                         name + ".",
-                        manifest.table() + "." + name + ".",
+                        manifest.path() + "." + name + ".",
                         secrets,
                         clientEnv,
                         moduleDir);
@@ -220,19 +220,19 @@ public final class VariantApply {
             values.put(PluginConfig.ENTRIES, diverted);
         }
 
-        // Named-group references (signing = "release" → [android.signing.release] flattens to
+        // Named-group references (signing = "release" → [java.android.signing.release] flattens to
         // signing.<key>, secrets diverted to the side channel).
         for (PluginDescriptor.SubTable group : manifest.subTables().values()) {
             Object ref = values.get(group.table());
             if (!(ref instanceof String name) || name.isBlank()) continue;
             Map<String, Object> entry = config.group(group.table()).get(name);
             if (entry == null) {
-                throw new JkBuildParseException("[" + manifest.table() + "] references " + group.table() + " = \""
-                        + name + "\" but declares no [" + manifest.table() + "." + group.table() + "." + name + "]");
+                throw new JkBuildParseException("[" + manifest.path() + "] references " + group.table() + " = \"" + name
+                        + "\" but declares no [" + manifest.path() + "." + group.table() + "." + name + "]");
             }
             Map<String, PluginDescriptor.SchemaKey> subSchema =
                     manifest.subSchemas().getOrDefault(group.schema(), Map.of());
-            String where = manifest.table() + "." + group.table() + "." + name + ".";
+            String where = manifest.path() + "." + group.table() + "." + name + ".";
             for (Map.Entry<String, Object> e : entry.entrySet()) {
                 Object value = e.getValue();
                 PluginDescriptor.SchemaKey schemaKey = subSchema.get(e.getKey());

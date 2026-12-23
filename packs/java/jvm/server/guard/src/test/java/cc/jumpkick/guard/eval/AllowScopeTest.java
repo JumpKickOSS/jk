@@ -39,17 +39,20 @@ class AllowScopeTest {
     private static Path workspace(Path dir) throws Exception {
         Path root = Files.createDirectories(dir.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "p"
                 name = "ws"
                 version = "1"
 
+                [java]
+                group = "p"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         for (String m : List.of("a", "b")) {
             Files.createDirectories(root.resolve(m));
             Files.writeString(
-                    root.resolve(m).resolve("jk.toml"), "group = \"p\"\nname = \"" + m + "\"\nversion = \"1\"\n");
+                    root.resolve(m).resolve("jk.toml"),
+                    "name = \"" + m + "\"\nversion = \"1\"\n\n[java]\n" + "group = \"p\"\n");
         }
         return root;
     }

@@ -67,7 +67,8 @@ final class KtsHostJar {
     static String source() throws IOException {
         try (InputStream in = KtsHostJar.class.getResourceAsStream(SOURCE_RESOURCE)) {
             if (in == null) {
-                throw new IllegalStateException("[build] logic: " + SOURCE_RESOURCE + " missing from the jk image");
+                throw new IllegalStateException(
+                        "[java.build] logic: " + SOURCE_RESOURCE + " missing from the jk image");
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
@@ -124,7 +125,7 @@ final class KtsHostJar {
 
         Path compilerJar = kotlinHome.resolve("lib").resolve("kotlin-compiler.jar");
         if (!Files.isRegularFile(compilerJar)) {
-            throw new IllegalStateException("[build] logic: kotlin-compiler.jar not found at " + compilerJar);
+            throw new IllegalStateException("[java.build] logic: kotlin-compiler.jar not found at " + compilerJar);
         }
         Path dir = Objects.requireNonNull(jar.getParent(), "kts host jar dir");
         Files.createDirectories(dir);
@@ -149,11 +150,11 @@ final class KtsHostJar {
             pb.redirectErrorStream(true);
             Processes.Captured c = Processes.capture(pb, JobWorkers.start(pb), COMPILE_TIMEOUT);
             if (c.timedOut()) {
-                throw new IllegalStateException(
-                        "[build] logic: compiling the .kts host took over " + COMPILE_TIMEOUT.toMinutes() + " minutes");
+                throw new IllegalStateException("[java.build] logic: compiling the .kts host took over "
+                        + COMPILE_TIMEOUT.toMinutes() + " minutes");
             }
             if (c.exit() != 0) {
-                throw new IllegalStateException("[build] logic: compiling the .kts host failed:\n"
+                throw new IllegalStateException("[java.build] logic: compiling the .kts host failed:\n"
                         + c.output().strip());
             }
             // A racing call that finished first left the same bytes; its jar is as good as this one.

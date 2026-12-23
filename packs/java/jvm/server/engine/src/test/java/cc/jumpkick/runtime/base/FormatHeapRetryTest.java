@@ -78,7 +78,7 @@ class FormatHeapRetryTest {
         assertThat(r.result().errors()).hasSize(1);
         assertThat(r.result().errors().get(0).message())
                 .startsWith("format worker ran out of heap at 128 MiB, 256 MiB")
-                .contains("[jvm] args");
+                .contains("[java.jvm] args");
         assertThat(r.notes())
                 .as("the retries before the step gave up are still reported")
                 .startsWith("retried with 256 MiB heap after running out of 128 MiB");

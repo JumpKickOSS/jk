@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * An installed plugin with a code layer, active on this project (owns a declared table); the
- * module's set is {@link ActivePlugins#of}. {@code declaration} is the matching {@code [plugins]}
+ * module's set is {@link ActivePlugins#of}. {@code declaration} is the matching {@code [java.plugins]}
  * entry for third-party plugins and null for built-ins — it carries the coordinate the trust gate
  * and jar lookup key on.
  */

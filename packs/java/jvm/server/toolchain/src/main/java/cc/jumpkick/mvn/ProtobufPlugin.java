@@ -24,7 +24,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code protobuf-maven-plugin} — xolstice's or ascopes' — is the {@code [protobuf]} preset on a
+ * {@code protobuf-maven-plugin} — xolstice's or ascopes' — is the {@code [java.protobuf]} preset on a
  * module that owns {@code .proto} sources: {@code <protocArtifact>}'s version or {@code
  * <protocVersion>} is {@code version} (the protobuf-java dependency's when the POM names no
  * protoc), {@code <protoSourceRoot>} or the {@code <sourceDirectories>} are {@code src}, the
@@ -32,11 +32,11 @@ import org.jspecify.annotations.Nullable;
  * {@code test-compile} execution's protos ({@code <protoTestSourceRoot>}, else {@code
  * src/test/proto}) are {@code test-src} (with {@code src = []} when the module has test protos
  * alone), and the
- * protoc plugin the {@code compile-custom} goal runs (gRPC's) is the {@code [protobuf.<pluginId>]}
+ * protoc plugin the {@code compile-custom} goal runs (gRPC's) is the {@code [java.protobuf.<pluginId>]}
  * entry — {@code <pluginArtifact>}'s {@code group:artifact:version} as {@code plugin},
  * {@code <pluginParameter>}'s comma-separated items as {@code options} — and each of ascopes'
  * {@code <binaryMavenPlugins>} is the entry named for its artifact less {@code protoc-gen-}
- * ({@code io.grpc:protoc-gen-grpc-java} is {@code [protobuf.grpc-java]}), its {@code <options>}
+ * ({@code io.grpc:protoc-gen-grpc-java} is {@code [java.protobuf.grpc-java]}), its {@code <options>}
  * the entry's. The plugin's output under
  * {@code target/generated-sources/protobuf} is the preset's contribution, so a build-helper root
  * inside it is not written as an {@code extra-src}; a module the plugin reaches by inheritance
@@ -53,7 +53,7 @@ final class ProtobufPlugin {
     private static final String NO_PROTOS_ROW =
             "the [java.protobuf] output, but the module has no .proto files; no extra-src";
 
-    /** Maven's proto root when the POM names none; the {@code [protobuf]} preset's own default is {@code proto}. */
+    /** Maven's proto root when the POM names none; the {@code [java.protobuf]} preset's own default is {@code proto}. */
     private static final String DEFAULT_SRC = "src/main/proto";
 
     private static final String PRESET_SRC = "proto";
@@ -140,7 +140,7 @@ final class ProtobufPlugin {
     /**
      * The protoc release: {@code <protocArtifact>}'s version segment ({@code g:a:v:exe:classifier}),
      * else the protobuf-java dependency's, whose release protoc matches. Neither is a Tier-3 row,
-     * since {@code [protobuf] version} is required and pins protoc in the lockfile.
+     * since {@code [java.protobuf] version} is required and pins protoc in the lockfile.
      */
     private static @Nullable String version(Model model, List<Xpp3Dom> configs, ImportReport.Builder report) {
         String artifact = value(configs, "protocArtifact");
@@ -165,7 +165,7 @@ final class ProtobufPlugin {
     }
 
     /**
-     * The protoc plugin {@code compile-custom} runs, as the {@code [protobuf.<pluginId>]} entry:
+     * The protoc plugin {@code compile-custom} runs, as the {@code [java.protobuf.<pluginId>]} entry:
      * {@code <pluginArtifact>} is {@code group:artifact:version:exe:classifier}, whose first three
      * segments are {@code plugin} (the host classifier is the build's, not the POM's). A
      * configured plugin no {@code compile-custom} execution runs is inert under Maven too, so it
@@ -196,7 +196,7 @@ final class ProtobufPlugin {
     }
 
     /**
-     * Each of ascopes' {@code <binaryMavenPlugins>} as a {@code [protobuf.<id>]} entry, the id its
+     * Each of ascopes' {@code <binaryMavenPlugins>} as a {@code [java.protobuf.<id>]} entry, the id its
      * artifact less {@code protoc-gen-}; one Maven skips writes nothing, one without a readable
      * coordinate is a row.
      */
@@ -335,7 +335,7 @@ final class ProtobufPlugin {
     /**
      * The {@code <excludes>} the main protos compile under: the plugin's own configuration and
      * that of every execution running the {@code compile} or {@code compile-custom} goal, in
-     * declaration order without repeats. Each is a root-relative glob as {@code [protobuf] exclude}
+     * declaration order without repeats. Each is a root-relative glob as {@code [java.protobuf] exclude}
      * reads it.
      */
     private static List<String> excludes(Plugin plugin) {

@@ -36,10 +36,12 @@ class PlannerBuildInfoTest {
     private static final Instant FIRST = Instant.parse("2026-06-01T13:47:52Z");
     private static final Instant SECOND = Instant.parse("2026-06-02T08:00:00Z");
     private static final String MANIFEST = """
-            group = "com.example"
             name = "svc"
             version = "1.4.0"
-            java = 25
+
+            [java]
+            group = "com.example"
+            version = 25
             """;
 
     private final List<String> warnings = new ArrayList<>();
@@ -51,7 +53,7 @@ class PlannerBuildInfoTest {
         RevCommit first = commit(repo, "one", FIRST);
         Path module = Files.createDirectories(repo.resolve("svc"));
         Path classes = Files.createDirectories(module.resolve("target/classes/main"));
-        JkBuild project = JkBuildParser.parse(MANIFEST + "\n[build-info]\n");
+        JkBuild project = JkBuildParser.parse(MANIFEST + "\n[java.build-info]\n");
         BuildBlock.BuildInfo info = Objects.requireNonNull(project.build().buildInfo());
 
         assertThat(PlannerBuildInfo.write(module, project, info, classes, clock, this::warn))
@@ -97,10 +99,10 @@ class PlannerBuildInfoTest {
         Path classes = Files.createDirectories(repo.resolve("target/classes/main"));
         JkBuild project = JkBuildParser.parse(MANIFEST + """
 
-                [spring-boot]
+                [java.spring-boot]
                 version = "4.0.0"
 
-                [build-info]
+                [java.build-info]
                 file = "app-git.properties"
                 time = "build"
                 """);
@@ -131,7 +133,7 @@ class PlannerBuildInfoTest {
         Git.init().setDirectory(module.toFile()).call().close();
         Path classes = Files.createDirectories(module.resolve("target/classes/main"));
         Files.writeString(classes.resolve("git.properties"), "git.commit.id=stale\n");
-        JkBuild project = JkBuildParser.parse(MANIFEST + "\n[build-info]\n");
+        JkBuild project = JkBuildParser.parse(MANIFEST + "\n[java.build-info]\n");
         BuildBlock.BuildInfo info = Objects.requireNonNull(project.build().buildInfo());
 
         assertThat(PlannerBuildInfo.write(module, project, info, classes, clock, this::warn))
@@ -148,7 +150,7 @@ class PlannerBuildInfoTest {
         commit(repo, "one", FIRST);
         Files.writeString(repo.resolve("wip.txt"), "uncommitted");
         Path classes = Files.createDirectories(repo.resolve("target/classes/main"));
-        JkBuild project = JkBuildParser.parse(MANIFEST + "\n[build-info]\n");
+        JkBuild project = JkBuildParser.parse(MANIFEST + "\n[java.build-info]\n");
         PlannerBuildInfo.write(
                 repo, project, Objects.requireNonNull(project.build().buildInfo()), classes, clock, this::warn);
         assertThat(load(classes.resolve("git.properties")).getProperty("git.dirty"))

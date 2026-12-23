@@ -38,7 +38,7 @@ final class TestEnvironment {
         for (String dir : exec.config().stringList("plugins")) {
             String id = info.pluginIn(dir);
             if (id == null) {
-                throw new IOException("[intellij] plugins names `" + dir + "`, not a bundled plugin of "
+                throw new IOException("[java.intellij] plugins names `" + dir + "`, not a bundled plugin of "
                         + info.buildNumber() + "; see " + ide.resolve("plugins"));
             }
             named.add(id);
@@ -50,7 +50,7 @@ final class TestEnvironment {
             if (dir != null && !Files.isDirectory(ide.resolve("plugins").resolve(dir))) absent.add(dir);
         }
         if (!absent.isEmpty()) {
-            throw new IOException("the IDE needs more bundled plugins; add " + absent + " to [intellij] requires");
+            throw new IOException("the IDE needs more bundled plugins; add " + absent + " to [java.intellij] requires");
         }
         List<String> classpath = new ArrayList<>();
         for (String id : closure) {

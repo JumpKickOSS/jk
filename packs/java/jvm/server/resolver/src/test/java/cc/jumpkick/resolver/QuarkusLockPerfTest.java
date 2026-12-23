@@ -59,15 +59,17 @@ class QuarkusLockPerfTest {
         assumeTrue(networkOk(), "Maven Central unreachable");
         Files.writeString(tmp.resolve("jk.toml"), """
                 name = "quarkus-hello"
-                group = "com.example.qhello"
                 version = "0.1.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [quarkus]
+                [java]
+                group = "com.example.qhello"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.quarkus]
                 version = "3.38.0"
 
-                [dependencies]
+                [java.dependencies]
                 quarkus-rest = { group = "io.quarkus", name = "quarkus-rest" }
                 quarkus-arc  = { group = "io.quarkus", name = "quarkus-arc" }
                 """);

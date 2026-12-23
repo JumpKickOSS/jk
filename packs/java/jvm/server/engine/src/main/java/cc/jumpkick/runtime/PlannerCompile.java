@@ -55,7 +55,7 @@ public final class PlannerCompile {
     // stops existing.
 
     /**
-     * The {@code [build] extra-src} overlay roots plus plugin-contributed source roots
+     * The {@code [java.build] extra-src} overlay roots plus plugin-contributed source roots
      * ({@code [[contribute.source-roots]]} — grails-app/…). Variant overlays are folded in by
      * {@code VariantApply} before this runs.
      */
@@ -128,7 +128,7 @@ public final class PlannerCompile {
 
     /**
      * The declared Kotlin list parse-build publishes: the module's {@code .kt} walk plus the
-     * {@code [build] extra-src} overlay and plugin-contributed source roots. One derivation for
+     * {@code [java.build] extra-src} overlay and plugin-contributed source roots. One derivation for
      * the build, the forecast and the pricing walks — a bare {@code src/main} walk sees no
      * sources at all for a module whose Kotlin lives only under contributed roots.
      */
@@ -240,7 +240,7 @@ public final class PlannerCompile {
 
     /**
      * The processor path a compile step hands javac. A module that declares
-     * {@code [processor-dependencies]} names its processors, and that path alone is searched: javac's
+     * {@code [java.processor-dependencies]} names its processors, and that path alone is searched: javac's
      * own rule for {@code -processorpath}, and what Maven does under {@code annotationProcessorPaths}.
      * A module that declares none compiles the way javac and Maven do by default: when any
      * compile-classpath entry registers a processor through its {@code META-INF/services} entry, the
@@ -368,8 +368,8 @@ public final class PlannerCompile {
 
     /**
      * The javac argv both compile steps hand the worker: {@code base} (lint, contributed and
-     * profile args), then one {@link #PLUGIN_FLAG} element per {@code [javac] plugins} entry, then
-     * {@code [javac] args} verbatim. One body, so the build's key and the forecast's agree.
+     * profile args), then one {@link #PLUGIN_FLAG} element per {@code [java.javac] plugins} entry, then
+     * {@code [java.javac] args} verbatim. One body, so the build's key and the forecast's agree.
      */
     static List<String> javacOptions(List<String> base, JavacConfig javac) {
         if (javac.isEmpty()) return base;

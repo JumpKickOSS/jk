@@ -450,7 +450,7 @@ func TestTestsRunOnTheirOwnLine(t *testing.T) {
 		{name: "no 17 to bind: the member's 25, said", level: "17", tests: "-", ranOn: home, opens: "false",
 			says: []string{"tests run on " + filepath.Base(home) + ": app", "app: no JDK 17; they run on " + filepath.Base(home)}},
 		{name: "java = 11: on 17, java.base open", level: "11", tests: jdk17, ranOn: jdk17, opens: "true",
-			says: []string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests (java = 11, on JDK 17)"}},
+			says: []string{"tests run on " + filepath.Base(jdk17) + ": app", "app: java.base opened to the tests ([java] version = 11, on JDK 17)"}},
 		// JK-TP786: guava-tests' imported jdk = { version = "24" } with no JDK 24 to be had ran its
 		// tests on the member's 17; a suggestion takes a newer JDK, never an older one.
 		{name: "jdk 24 suggested, none bound, the member on 17: the pack's newer JDK, never the 17", level: "17", tests: "-",

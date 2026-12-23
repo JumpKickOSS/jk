@@ -136,9 +136,11 @@ class ImagePlansOfflineTest {
 
     private static Fixture fixture(Path tmp, String base, @Nullable String dockerExecutable) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-            group = "t"
             name = "app"
             version = "0.1.0"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
             """);
         JkBuild project = JkBuildParser.parse(tmp.resolve("jk.toml"));

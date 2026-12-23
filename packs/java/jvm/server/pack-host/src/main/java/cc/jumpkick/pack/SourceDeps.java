@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
@@ -11,6 +11,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PathSource;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.util.MinimalToml;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,7 +98,7 @@ final class SourceDeps {
             for (Dependency d : e.getValue()) {
                 GitSource git = d.gitSource();
                 if (git != null) {
-                    String key = e.getKey().tomlSection() + "." + d.library();
+                    String key = e.getKey().tomlTable() + "." + d.library();
                     Listed at = byId.get("@" + d.library());
                     String problem = urlProblem(git.originalUrl());
                     if (problem != null) {
@@ -129,8 +130,8 @@ final class SourceDeps {
                 }
                 PathSource src = d.pathSource();
                 if (src == null) continue;
-                String key = e.getKey().tomlSection() + "." + d.library();
-                String written = d.library() + " = { path = " + Members.tomlScalar(src.rawPath()) + " }";
+                String key = e.getKey().tomlTable() + "." + d.library();
+                String written = d.library() + " = { path = " + MinimalToml.quote(src.rawPath()) + " }";
                 Path target = src.dir(dir).toAbsolutePath().normalize();
                 String manifest = target.resolve(ManifestNames.MANIFEST).toString();
                 if (!reads.contains(manifest)) reads.add(manifest);
@@ -199,7 +200,7 @@ final class SourceDeps {
                                     + ", which is version " + by.version()
                                     + " ([java.includes]); the version written here is not used",
                             "manifestKey",
-                            e.getKey().tomlSection() + "." + d.library()));
+                            e.getKey().tomlTable() + "." + d.library()));
                 }
             }
         }
@@ -360,15 +361,15 @@ final class SourceDeps {
         Map<String, Path> base = new LinkedHashMap<>();
         String root = J.str(p, "root");
         for (boolean ofRoot : new boolean[] {false, true}) {
-            Map<String, Object> pack = J.map(J.map(p, ofRoot ? "rootTables" : "tables"), ManifestTranslation.PACK);
+            Map<String, Object> pack = Members.packTable(p, ofRoot ? "rootTables" : "tables");
             Path from = ofRoot && root != null ? Path.of(root) : dir;
-            for (Map.Entry<String, Object> e :
-                    J.map(pack, ManifestTranslation.INCLUDES).entrySet()) {
+            for (Map.Entry<String, Object> e : J.map(pack, JavaTable.INCLUDES).entrySet()) {
                 if (named.containsKey(e.getKey())) continue;
                 if (!(e.getValue() instanceof String path)) {
                     diags.add(refusal(
-                            "includes." + e.getKey() + " is a path to a jk workspace, as a string",
-                            "includes." + e.getKey()));
+                            JavaTable.key(JavaTable.INCLUDES) + "." + e.getKey()
+                                    + " is a path to a jk workspace, as a string",
+                            JavaTable.key(JavaTable.INCLUDES) + "." + e.getKey()));
                     continue;
                 }
                 named.put(e.getKey(), from.resolve(path).toAbsolutePath().normalize());
@@ -379,7 +380,7 @@ final class SourceDeps {
         for (Map.Entry<String, Path> e : named.entrySet()) {
             String name = e.getKey();
             Path target = e.getValue();
-            String key = "includes." + name;
+            String key = JavaTable.key(JavaTable.INCLUDES) + "." + name;
             String manifest = target.resolve(ManifestNames.MANIFEST).toString();
             if (!reads.contains(manifest)) reads.add(manifest);
             Listed at = byDir.get(target);
@@ -407,7 +408,7 @@ final class SourceDeps {
             } else if (!Files.isDirectory(target)) {
                 diags.add(refusal(
                         key + " = "
-                                + Members.tomlScalar(
+                                + MinimalToml.quote(
                                         base.get(name).relativize(target).toString()) + ": " + target
                                 + " is no directory (an include is another jk workspace's directory, relative"
                                 + " to this " + ManifestNames.MANIFEST + "); put it there or correct the path",

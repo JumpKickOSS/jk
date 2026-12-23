@@ -18,7 +18,7 @@ import java.nio.file.Path;
  * guard's.
  */
 public enum BuildLogicScope {
-    /** Listed in an ancestor's {@code [workspace] modules}: the module stems only. */
+    /** Listed in an ancestor's {@code [workspace] members}: the module stems only. */
     MEMBER("a module"),
 
     /**
@@ -65,7 +65,7 @@ public enum BuildLogicScope {
     }
 
     /**
-     * Classify {@code projectDir}: a member by the ancestor whose {@code [workspace] modules} lists
+     * Classify {@code projectDir}: a member by the ancestor whose {@code [workspace] members} lists
      * it, a workspace root by its own {@code [workspace]} table and the absence of sources, and
      * anything else standalone. Reads the manifest through the memoized scan, so a build asking
      * once per anchor pays one read.
@@ -73,7 +73,7 @@ public enum BuildLogicScope {
     public static BuildLogicScope of(Path projectDir) {
         Path dir = projectDir.toAbsolutePath().normalize();
         if (WorkspaceScan.findRoot(dir).isPresent()) return MEMBER;
-        boolean declaresWorkspace = TomlScan.scan(ManifestPaths.manifestIn(dir), "workspace.modules")
+        boolean declaresWorkspace = TomlScan.scan(ManifestPaths.manifestIn(dir), "workspace.members")
                 .hasSection("workspace");
         if (declaresWorkspace && !CompileSupport.hasSources(dir)) return WORKSPACE_ROOT;
         return STANDALONE;

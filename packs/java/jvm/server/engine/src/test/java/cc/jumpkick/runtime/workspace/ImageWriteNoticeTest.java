@@ -38,7 +38,7 @@ class ImageWriteNoticeTest {
 
     private static final String PINNED_BASE = "eclipse-temurin:25-jre@sha256:" + "a".repeat(64);
     private static final String NO_CACHE =
-            "[image] aot-cache: the image has no AOT cache: podman on this host cannot run linux/amd64 programs";
+            "[java.image] aot-cache: the image has no AOT cache: podman on this host cannot run linux/amd64 programs";
 
     @Test
     void a_notice_from_the_worker_is_said_and_keeps_the_image_unrecorded(@TempDir Path tmp) throws Exception {
@@ -73,9 +73,11 @@ class ImageWriteNoticeTest {
 
     private static Fixture fixture(Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-            group = "t"
             name = "app"
             version = "0.1.0"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
             """);
         JkBuild project = JkBuildParser.parse(tmp.resolve("jk.toml"));

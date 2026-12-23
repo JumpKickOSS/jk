@@ -51,11 +51,13 @@ class NativeWeightDirtyJarTest {
     void nativeWeight_over_reserves_when_main_sources_are_dirty(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "t"
                 version = "0.0.1"
-                java = 25
 
-                [native]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.native]
                 enabled = "always"
                 """);
         Path mainJava = dir.resolve("src/main/java/Demo.java");
@@ -89,11 +91,13 @@ class NativeWeightDirtyJarTest {
     void jar_dirty_implies_native_and_oci_dirty(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "t"
                 version = "0.0.1"
-                java = 25
 
-                [native]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.native]
                 enabled = "always"
                 """);
         Path mainJava = dir.resolve("src/main/java/Demo.java");
@@ -110,11 +114,13 @@ class NativeWeightDirtyJarTest {
     void overReserveTails_forces_full_native_even_when_binary_looks_fresh(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "t"
                 version = "0.0.1"
-                java = 25
 
-                [native]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.native]
                 enabled = "always"
                 """);
         Path mainJava = dir.resolve("src/main/java/Demo.java");

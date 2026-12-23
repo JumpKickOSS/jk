@@ -112,7 +112,7 @@ public final class JdkEnsure {
     }
 
     /**
-     * Scalar variant for thin-client callers holding an engine {@code ProjectInfo} rather than a
+     * Scalar variant for callers holding the resolved values rather than a
      * parsed model — {@code JdkEnsure} only ever read three values off the model: the project's
      * {@code jdk} spec, its {@code java} release floor, and the lock {@code [jdk]} pin.
      */

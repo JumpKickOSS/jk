@@ -22,8 +22,8 @@ public final class JUnitClassFilter {
     private JUnitClassFilter() {}
 
     /**
-     * The classes no test of a module runs: {@code [test] exclude-classes}, and every class that
-     * matches none of {@code [test] include-classes} when it names any (one {@code regex:} pattern
+     * The classes no test of a module runs: {@code [java.test] exclude-classes}, and every class that
+     * matches none of {@code [java.test] include-classes} when it names any (one {@code regex:} pattern
      * that holds every name its patterns do not).
      */
     public static List<String> unrunClasses(BuildBlock build) {
@@ -60,7 +60,7 @@ public final class JUnitClassFilter {
     }
 
     /**
-     * The alternation of {@code [test] exclude-classes} patterns, each also matching the nested
+     * The alternation of {@code [java.test] exclude-classes} patterns, each also matching the nested
      * classes of the class it names; null when there are none.
      */
     static @Nullable String excludeBody(List<String> patterns) {

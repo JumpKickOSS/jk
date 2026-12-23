@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The {@code [avro]} table as the generator entry it expands to. */
+/** The {@code [java.avro]} table as the generator entry it expands to. */
 class AvroPresetPlanTest {
 
     private static final Path SHIM = Path.of("/shelf/jk-avro.jar");

@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** What {@link NodeProject#infer} reads from a node build's files, and what {@code [node]} overrides. */
+/** What {@link NodeProject#infer} reads from a node build's files, and what {@code [java.node]} overrides. */
 class NodeProjectTest {
 
     @TempDir

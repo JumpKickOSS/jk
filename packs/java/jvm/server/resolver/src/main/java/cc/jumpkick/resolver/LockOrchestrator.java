@@ -90,7 +90,7 @@ public final class LockOrchestrator {
 
     /**
      * The {@code group:artifact}s whose version is the workspace's own: the root's declarations and
-     * its {@code [workspace.dependencies]}. A member's exact pin on any other module is that member's.
+     * its {@code [workspace.java.dependencies]}. A member's exact pin on any other module is that member's.
      */
     private Set<String> workspaceVersions = Set.of();
 
@@ -154,7 +154,7 @@ public final class LockOrchestrator {
 
     /**
      * The modules whose version is the workspace's own rather than one member's: the root's
-     * declarations and its {@code [workspace.dependencies]}, as {@code group:artifact}.
+     * declarations and its {@code [workspace.java.dependencies]}, as {@code group:artifact}.
      */
     public LockOrchestrator withWorkspaceVersions(Set<String> modules) {
         this.workspaceVersions = modules == null ? Set.of() : Set.copyOf(modules);
@@ -736,9 +736,9 @@ public final class LockOrchestrator {
 
     /**
      * The manifest whose platform table the merged solve runs under: {@code project} with its
-     * {@code [platform-dependencies]} cut to the BOMs every member's table holds — the root's, which
+     * {@code [java.platform-dependencies]} cut to the BOMs every member's table holds — the root's, which
      * each member folds first, and one every member declares or depends into — and its
-     * {@code [managed-dependencies]} cut to the entries every member holds alike: the same module at
+     * {@code [java.managed-dependencies]} cut to the entries every member holds alike: the same module at
      * the same version with the same {@code exclude} list. A BOM or entry only some members hold
      * constrains those members' own solves ({@link MemberPartitions}) and never the workspace's
      * rows. A standalone project's table is its own.
@@ -786,7 +786,7 @@ public final class LockOrchestrator {
         return kept;
     }
 
-    /** What one {@code [managed-dependencies]} entry says: its module, version selector and exclusions. */
+    /** What one {@code [java.managed-dependencies]} entry says: its module, version selector and exclusions. */
     private static String managedEntryKey(Dependency entry) {
         List<String> exclusions = new ArrayList<>(entry.exclusions());
         exclusions.sort(null);

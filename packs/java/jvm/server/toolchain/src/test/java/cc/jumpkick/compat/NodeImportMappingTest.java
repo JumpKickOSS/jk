@@ -20,6 +20,7 @@ class NodeImportMappingTest {
     @Test
     void quinoa_is_a_side_by_side_build_served_from_meta_inf_resources(@TempDir Path module) throws IOException {
         write(module.resolve("src/main/resources/application.properties"), """
+                [java]
                 quarkus.quinoa.package-manager-install=true
                 quarkus.quinoa.package-manager-install.node-version=20.11.1
                 quarkus.quinoa.ui-dir=src/main/ui

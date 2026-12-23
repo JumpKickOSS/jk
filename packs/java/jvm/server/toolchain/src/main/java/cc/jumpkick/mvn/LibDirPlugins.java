@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * {@code maven-dependency-plugin:copy-dependencies} into a directory under {@code target/}, with
  * {@code maven-jar-plugin}'s {@code addClasspath} / {@code classpathPrefix} pointing the jar at it,
- * is the {@code [application] lib-dir} layout: the directory's name as {@code lib-dir}, {@code
+ * is the {@code [java.application] lib-dir} layout: the directory's name as {@code lib-dir}, {@code
  * <stripVersion>} as {@code lib-versions = false}, {@code <excludeArtifactIds>} and {@code
  * <excludeGroupIds>} as {@code lib-exclude}. An option the layout does not model is a row.
  */
@@ -53,7 +53,7 @@ final class LibDirPlugins {
 
     /**
      * The layout the module's {@code copy-dependencies} execution describes. {@code mainClass} is
-     * the application main the import found; without one there is no {@code [application]} for the
+     * the application main the import found; without one there is no {@code [java.application]} for the
      * layout to belong to, and a row says so. The plugin counts as imported only when every one of
      * its executions copies dependencies.
      */

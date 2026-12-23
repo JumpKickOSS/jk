@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The compile-test processor path ({@link ModuleClasspaths} derives it for the build and the
  * forecast alike): by default the shared table's javac half, then every entry the
- * {@code [test-processor-dependencies]} closure adds; under that table's {@code inherit = false}
+ * {@code [java.test-processor-dependencies]} closure adds; under that table's {@code inherit = false}
  * the test table's closure alone, the way Maven's {@code testCompile} reads only its own {@code
  * annotationProcessorPaths}. An empty one runs no processor ({@link #discovers}), as Maven's
  * testCompile does on JDK 23 and later; an inheriting compile-test that declares none discovers
@@ -29,7 +29,7 @@ final class ProcessorPaths {
 
     private ProcessorPaths() {}
 
-    /** Whether compile-test runs {@code [processor-dependencies]} beside the test table. */
+    /** Whether compile-test runs {@code [java.processor-dependencies]} beside the test table. */
     static boolean inherits(JkBuild project) {
         return project.dependencies().testProcessorsInherit();
     }
@@ -58,7 +58,7 @@ final class ProcessorPaths {
     }
 
     /**
-     * Declared {@code [processor-dependencies]} and {@code [test-processor-dependencies]} entries
+     * Declared {@code [java.processor-dependencies]} and {@code [java.test-processor-dependencies]} entries
      * that resolve to nothing — not a workspace sibling and absent from the lock — each as {@code
      * <table> <module>}. Silently skipping code generation is the worst failure mode for an
      * annotation-driven project, so callers turn this into a build error.
@@ -84,7 +84,7 @@ final class ProcessorPaths {
             for (Dependency dep : project.dependencies().of(scope)) {
                 if (dep.isWorkspace()) continue; // covered by the missing-sibling guard
                 if (siblings.contains(dep.module())) continue;
-                if (!locked.contains(dep.module())) missing.add("[" + scope.tomlSection() + "] " + dep.module());
+                if (!locked.contains(dep.module())) missing.add("[" + scope.tomlTable() + "] " + dep.module());
             }
         }
         return missing;

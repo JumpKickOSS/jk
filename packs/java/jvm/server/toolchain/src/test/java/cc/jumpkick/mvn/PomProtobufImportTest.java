@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.PluginConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -146,7 +146,7 @@ class PomProtobufImportTest {
                 .contains("src = \"src/main/proto\"")
                 .contains("\n[java.protobuf.grpc-java]\nplugin = \"io.grpc:protoc-gen-grpc-java:1.81.0\"\n");
         PluginConfig reparsed =
-                ManifestTranslation.parse(rendered).pluginConfig("protobuf").orElseThrow();
+                JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
         assertThat(reparsed.string("version")).isEqualTo("3.25.5");
         assertThat(reparsed.entries().get("grpc-java")).containsEntry("plugin", "io.grpc:protoc-gen-grpc-java:1.81.0");
     }
@@ -375,7 +375,7 @@ class PomProtobufImportTest {
         assertThat(messages(result)).noneMatch(m -> m.contains("<excludes>"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("exclude = [\"ProtobufRpcEngine.proto\"]");
-        assertThat(ManifestTranslation.parse(rendered)
+        assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("protobuf")
                         .orElseThrow()
                         .stringList("exclude"))
@@ -444,7 +444,7 @@ class PomProtobufImportTest {
         assertThat(protobuf.stringMap("replace"))
                 .containsExactly(Map.entry("([^\\.])com.google.protobuf", "$1org.apache.hadoop.thirdparty.protobuf"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
-        assertThat(ManifestTranslation.parse(rendered)
+        assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("protobuf")
                         .orElseThrow()
                         .stringMap("replace"))
@@ -575,7 +575,7 @@ class PomProtobufImportTest {
         assertThat(messages(result)).noneMatch(m -> m.contains("test-compile"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         PluginConfig parsed =
-                ManifestTranslation.parse(rendered).pluginConfig("protobuf").orElseThrow();
+                JkBuildParser.parse(rendered).pluginConfig("protobuf").orElseThrow();
         assertThat(parsed.values().get("src")).as(rendered).isEqualTo(List.of());
         assertThat(parsed.stringList("test-src")).as(rendered).containsExactly("src/test/proto");
     }

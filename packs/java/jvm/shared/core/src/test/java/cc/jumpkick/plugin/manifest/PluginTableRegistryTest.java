@@ -99,13 +99,13 @@ class PluginTableRegistryTest {
         assertThat(version.hint()).isNotBlank();
         assertThatThrownBy(() -> PluginTableRegistry.validate(manifest, Toml.parse("include-tools = true")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[spring-boot].version is required")
+                .hasMessageContaining("[java.spring-boot].version is required")
                 .hasMessageContaining("e.g. version = \"" + version.example() + "\"")
                 .hasMessageContaining(version.hint());
     }
 
     /**
-     * A required list must name something: {@code [intellij] libraries} is what the code compiles
+     * A required list must name something: {@code [java.intellij] libraries} is what the code compiles
      * against, and an empty list left a module with no platform classes and an error about a
      * step-dependency instead. The example is written as the list it is, not quoted.
      */
@@ -126,7 +126,7 @@ class PluginTableRegistryTest {
             assertThatThrownBy(() -> PluginTableRegistry.validate(manifest, Toml.parse(toml)))
                     .as(toml)
                     .isInstanceOf(JkBuildParseException.class)
-                    .hasMessageContaining("[zz-required-list].modules is required, with at least one entry")
+                    .hasMessageContaining("[java.zz-required-list].modules is required, with at least one entry")
                     .hasMessageContaining("e.g. modules = [\"a:b\"]")
                     .hasMessageContaining("what it compiles against");
         }
@@ -141,7 +141,7 @@ class PluginTableRegistryTest {
 
         assertThatThrownBy(() -> PluginTableRegistry.validate(manifest, Toml.parse("version = \"262.11879.100\"")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[intellij].libraries is required")
+                .hasMessageContaining("[java.intellij].libraries is required")
                 .hasMessageContaining("e.g. libraries = [\"platform:ide-impl\"");
     }
 
@@ -150,10 +150,10 @@ class PluginTableRegistryTest {
         var manifest = PluginTableRegistry.byTable("spring-boot").orElseThrow();
         assertThatThrownBy(() ->
                         PluginTableRegistry.validate(manifest, Toml.parse("version = \"4.0.0\"\naot-args = [1, 2]")))
-                .hasMessageContaining("[spring-boot].aot-args must be an array of strings");
+                .hasMessageContaining("[java.spring-boot].aot-args must be an array of strings");
         assertThatThrownBy(
                         () -> PluginTableRegistry.validate(manifest, Toml.parse("version = \"4.0.0\"\naot = \"yes\"")))
-                .hasMessageContaining("[spring-boot].aot must be a boolean");
+                .hasMessageContaining("[java.spring-boot].aot must be a boolean");
     }
 
     /**
@@ -173,12 +173,12 @@ class PluginTableRegistryTest {
                         manifest,
                         Toml.parse("version = \"4.33.1\"\n[grpc-java]\nplugin = \"io.grpc:protoc-gen-grpc-java\"\n")))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[protobuf.grpc-java].plugin")
+                .hasMessageContaining("[java.protobuf.grpc-java].plugin")
                 .hasMessageContaining("group:artifact:version")
                 .hasMessageContaining("io.grpc:protoc-gen-grpc-java");
         assertThatThrownBy(() -> PluginTableRegistry.validate(
                         manifest, Toml.parse("version = \"4.33.1\"\n[grpc-java]\nplugin = \"io.grpc: :1.81.0\"\n")))
-                .hasMessageContaining("[protobuf.grpc-java].plugin");
+                .hasMessageContaining("[java.protobuf.grpc-java].plugin");
 
         var ok = PluginTableRegistry.validate(
                 manifest,
@@ -202,7 +202,7 @@ class PluginTableRegistryTest {
             assertThatThrownBy(() -> PluginTableRegistry.validate(
                             manifest, Toml.parse("platform = true\nversion = \"" + bad + "\"\n")))
                     .isInstanceOf(JkBuildParseException.class)
-                    .hasMessageContaining("[spring-boot].version")
+                    .hasMessageContaining("[java.spring-boot].version")
                     .hasMessageContaining("malformed version range")
                     .satisfies(e -> assertThat(Objects.requireNonNull(((JkBuildParseException) e).location())
                                     .line())
@@ -248,9 +248,9 @@ class PluginTableRegistryTest {
         assertThat(Objects.requireNonNull(manifest.schema().get("artifact")).selector())
                 .isFalse();
         assertThatThrownBy(() -> PluginTableRegistry.validate(manifest, Toml.parse("release = \"(1)\"")))
-                .hasMessageContaining("[selector-fixture].release");
+                .hasMessageContaining("[java.selector-fixture].release");
         assertThatThrownBy(() -> PluginTableRegistry.validate(manifest, Toml.parse("[one]\ntool-release = \"(1)\"")))
-                .hasMessageContaining("[selector-fixture.one].tool-release");
+                .hasMessageContaining("[java.selector-fixture.one].tool-release");
         assertThat(PluginTableRegistry.validate(manifest, Toml.parse("label = \"(not, a version)\""))
                         .string("label"))
                 .isEqualTo("(not, a version)");

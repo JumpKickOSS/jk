@@ -52,7 +52,7 @@ class ProtoCompilerPlanTest {
         assertThat(line).contains("\"stage\":\"\"");
     }
 
-    /** {@code [protobuf] src} moves the declared input with it — the engine fingerprints that dir, not `proto/`. */
+    /** {@code [java.protobuf] src} moves the declared input with it — the engine fingerprints that dir, not `proto/`. */
     @Test
     void a_configured_src_dir_is_the_declared_input(@TempDir Path dir) throws Exception {
         String line = protocTask(dir, "src/main/proto").orElseThrow(() -> new AssertionError("no protoc task line"));

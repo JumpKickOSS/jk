@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * frontend-maven-plugin's executions as a node build: the Node.js version, the install, the build
- * and test scripts, every other command as a {@code [[node.steps]]} entry by the phase it ran in.
+ * and test scripts, every other command as a {@code [[java.node.steps]]} entry by the phase it ran in.
  * Where the build lands is {@link FrontendImport}'s. corepack is never run: {@code corepack yarn x}
  * is the manager's own {@code yarn x}, which jk provisions from {@code packageManager}.
  */
@@ -41,7 +41,7 @@ final class FrontendPlugin {
      * @param dir the absolute directory holding {@code package.json}
      * @param workingDirectory {@code dir} relative to the module, {@code "."} for the module itself
      * @param version the {@code node =} spec, or null when no install goal names one
-     * @param table every {@code [node]} key the executions set; nothing about placement
+     * @param table every {@code [java.node]} key the executions set; nothing about placement
      */
     record Frontend(
             Path dir,
@@ -166,7 +166,7 @@ final class FrontendPlugin {
     /**
      * The node build {@code model}'s frontend-maven-plugin describes, or null when it has none or no
      * {@code package.json} is there to build. A project on Yarn 1, which jk does not run, is imported
-     * with {@code [node] skip = true}: the module declares its Node.js and builds no front end, so the
+     * with {@code [java.node] skip = true}: the module declares its Node.js and builds no front end, so the
      * rest of the project locks and builds until the project moves to a supported Yarn.
      */
     static @Nullable Frontend map(Model model, Path moduleDir, ImportReport.Builder report) {
@@ -218,7 +218,7 @@ final class FrontendPlugin {
                 }
                 if (TOOL_GOALS.contains(goal)) {
                     report.warning(where + " goal " + goal + " (" + id + ") not imported; run it from an npm script"
-                            + " or a [[node.steps]] npx step");
+                            + " or a [[java.node.steps]] npx step");
                     continue;
                 }
                 if (!COMMAND_GOALS.contains(goal)) continue;
@@ -245,13 +245,13 @@ final class FrontendPlugin {
         String inherited = version == null ? setting(shared, null, "nodeVersion") : null;
         if (inherited != null) version = nodeVersion(inherited);
         if (version == null) {
-            report.warning(where + ": no nodeVersion; add node = 24 (or the version you need)");
+            report.warning(where + ": no nodeVersion; add [java] node = 24 (or the version you need)");
         }
         NodeTable table = table(placed, install, skip);
         return new Frontend(dir, workingDirectory, version, table, failuresReport, envDecls(env));
     }
 
-    /** The {@code [node]} keys of the placed commands: the build, the test and every other as a step. */
+    /** The {@code [java.node]} keys of the placed commands: the build, the test and every other as a step. */
     private static NodeTable table(List<Placed> placed, @Nullable String install, boolean skip) {
         List<Placed> sorted = new ArrayList<>(placed);
         sorted.sort((a, b) -> Integer.compare(a.phase(), b.phase()));

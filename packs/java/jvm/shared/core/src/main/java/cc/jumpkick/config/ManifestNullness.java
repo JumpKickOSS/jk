@@ -20,7 +20,7 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * {@code [nullness]}: the table, and the three jars it brings. A module that declares one of them
+ * {@code [java.nullness]}: the table, and the three jars it brings. A module that declares one of them
  * itself keeps its own version.
  */
 @NullMarked
@@ -30,7 +30,7 @@ public final class ManifestNullness {
 
     public static final String TABLE = "nullness";
 
-    /** The keys {@code [nullness]} may carry; the schema names exactly these. */
+    /** The keys {@code [java.nullness]} may carry; the schema names exactly these. */
     public static final List<String> KEYS = List.of("include", "exclude", "explicit", "severity", "options", "tests");
 
     /** The annotations the checked code writes, on the compile classpath. */
@@ -42,14 +42,15 @@ public final class ManifestNullness {
     /** The checker itself, on the processor path. */
     public static final String NULLAWAY = "com.uber.nullaway:nullaway:0.14.3";
 
-    /** {@code [nullness]} as written; empty when the table is absent. */
-    static Optional<NullnessConfig> parse(TomlTable root) {
-        Object raw = root.get(List.of(TABLE));
+    /** {@code [java.nullness]} as written; empty when the table is absent. */
+    static Optional<NullnessConfig> parse(TomlTable java) {
+        Object raw = java.get(List.of(TABLE));
         if (raw == null) return Optional.empty();
         if (!(raw instanceof TomlTable table)) {
-            throw new JkBuildParseException("[nullness] must be a table: [nullness] include = [\"com.example\"]");
+            throw new JkBuildParseException(
+                    "[java.nullness] must be a table: [java.nullness] include = [\"com.example\"]");
         }
-        rejectUnknownKeys(table, KEYS, "[nullness]");
+        rejectUnknownKeys(table, KEYS, "[java.nullness]");
         List<String> include = table.contains("include") ? packages(table, "include") : null;
         List<String> exclude = packages(table, "exclude");
         boolean explicit = bool(table, "explicit");
@@ -57,14 +58,14 @@ public final class ManifestNullness {
         Object rawSeverity = table.get(List.of("severity"));
         if (rawSeverity != null) {
             if (!(rawSeverity instanceof String s)) {
-                throw new JkBuildParseException("[nullness].severity must be \"error\" or \"warn\"");
+                throw new JkBuildParseException("[java.nullness].severity must be \"error\" or \"warn\"");
             }
             severity = switch (s.trim().toLowerCase(Locale.ROOT)) {
                 case "error" -> NullnessConfig.Severity.ERROR;
                 case "warn" -> NullnessConfig.Severity.WARN;
                 default ->
                     throw new JkBuildParseException(
-                            "[nullness].severity must be \"error\" or \"warn\", got `" + s + "`");
+                            "[java.nullness].severity must be \"error\" or \"warn\", got `" + s + "`");
             };
         }
         List<String> options = strings(table.get(List.of("options")), "options");
@@ -73,7 +74,7 @@ public final class ManifestNullness {
     }
 
     /**
-     * {@code deps} with the jars {@code [nullness]} brings: JSpecify on the compile classpath unless
+     * {@code deps} with the jars {@code [java.nullness]} brings: JSpecify on the compile classpath unless
      * any scope declares it, Error Prone and NullAway on the processor path unless that path does.
      * A test processor path that does not inherit the shared one gets the two as well when {@code
      * tests} checks the tests, or compile-test would ask javac for a plugin it cannot load.
@@ -113,7 +114,7 @@ public final class ManifestNullness {
         List<String> packages = strings(table.get(List.of(key)), key);
         for (String p : packages) {
             if (p.isBlank() || p.contains(",")) {
-                throw new JkBuildParseException("[nullness]." + key + " lists one package per entry: " + key
+                throw new JkBuildParseException("[java.nullness]." + key + " lists one package per entry: " + key
                         + " = [\"com.example\", \"org.acme\"]");
             }
         }
@@ -124,19 +125,19 @@ public final class ManifestNullness {
         Object raw = table.get(List.of(key));
         if (raw == null) return false;
         if (!(raw instanceof Boolean b))
-            throw new JkBuildParseException("[nullness]." + key + " must be true or false");
+            throw new JkBuildParseException("[java.nullness]." + key + " must be true or false");
         return b;
     }
 
     private static List<String> strings(@Nullable Object raw, String key) {
         if (raw == null) return List.of();
         if (!(raw instanceof TomlArray arr)) {
-            throw new JkBuildParseException("[nullness]." + key + " must be an array of strings");
+            throw new JkBuildParseException("[java.nullness]." + key + " must be an array of strings");
         }
         List<String> out = new ArrayList<>();
         for (int i = 0; i < arr.size(); i++) {
             if (!(arr.get(i) instanceof String s)) {
-                throw new JkBuildParseException("[nullness]." + key + " must be an array of strings");
+                throw new JkBuildParseException("[java.nullness]." + key + " must be an array of strings");
             }
             out.add(s.trim());
         }

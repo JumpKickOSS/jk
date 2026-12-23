@@ -149,7 +149,7 @@ final class CompileSteps {
         CompileInputs.Module module = compileInputs(ctx, in, cas, shape, pluginDecls);
         CompileRequest request =
                 mainCompileRequest(CompileInputs.java(module, sources, CompileInputs.groovyJar(module)));
-        // The stamp gates on the option-bearing inputs too — [build] lint/debug, [javac] args and
+        // The stamp gates on the option-bearing inputs too — [java.build] lint/debug, [java.javac] args and
         // plugins, --profile args, the JDK — through the digest of the very request the action
         // key hashes, and on the classpath through the token lines that key hashes (the ABI of
         // each compile-classpath entry, the content of each processor). write-stamp records the

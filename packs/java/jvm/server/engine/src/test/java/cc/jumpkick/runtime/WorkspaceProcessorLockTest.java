@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The lock plan and the lock flow solve a workspace from the same merged manifest: a member's
- * {@code [processor-dependencies]} are pinned whichever of them locks the root. Deps resolve from a
+ * {@code [java.processor-dependencies]} are pinned whichever of them locks the root. Deps resolve from a
  * {@code file://} repo; nothing touches the network.
  */
 @Tag("integration")
@@ -81,25 +81,29 @@ class WorkspaceProcessorLockTest {
     private Path workspace() throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["app"]
+                members = ["app"]
                 """);
         Files.createDirectories(ws.resolve("app/src/main/java"));
         Files.writeString(ws.resolve("app/src/main/java/App.java"), "class App {}\n");
         Files.writeString(ws.resolve("app/jk.toml"), """
-                group = "com.example"
                 name = "app"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
                 util = { group = "com.acme", name = "util", version = "1.0.0" }
 
-                [processor-dependencies]
+                [java.processor-dependencies]
                 proc = { group = "com.acme", name = "proc", version = "1.0.0" }
                 """);
         return ws;

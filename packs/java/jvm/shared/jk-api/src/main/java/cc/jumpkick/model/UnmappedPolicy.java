@@ -12,7 +12,7 @@ import java.util.Locale;
  * wins: an everyday diamond (two transitives filling different versions of an
  * unmanaged GA) resolves instead of hard-conflicting. The named-locks class of hazard is
  * covered separately by family-align mapping the risky GAs INTO the BOM constraints.
- * <li>{@link #STRICT} (opt-in, {@code [resolve] unmapped = "strict"}) — unmapped fills are
+ * <li>{@link #STRICT} (opt-in, {@code [java.resolve] unmapped = "strict"}) — unmapped fills are
  * exact: maximum reproducibility, every diamond on an unmanaged GA is a hard error.
  * </ul>
  */

@@ -28,9 +28,11 @@ import org.objectweb.asm.Opcodes;
 class TierPartitionTest {
 
     private static final String HEADER = """
-            group = "t"
             name = "ws"
             version = "0.0.1"
+
+            [java]
+            group = "t"
             jdk = { version = "25" }
             """;
 
@@ -211,7 +213,7 @@ class TierPartitionTest {
     void no_table_routing_a_tag_has_nothing_to_partition(@TempDir Path root) throws Exception {
         assertThat(TierPartition.table(root)).isEqualTo(TierPartition.Table.EMPTY);
         TierPartition.Table t =
-                table(root, "[test]\nworkers = 2\n\n[test.suites.contract]\nclasses = [\"*Contract\"]\n");
+                table(root, "[test]\nworkers = 2\n\n[java.test.suites.contract]\nclasses = [\"*Contract\"]\n");
         assertThat(t).isEqualTo(TierPartition.Table.EMPTY);
         assertThat(TierPartition.partitionFaults(t)).isEmpty();
         assertThat(faults(t, index(tagged("T", new String[] {"whatever"}, Map.of())), "m"))

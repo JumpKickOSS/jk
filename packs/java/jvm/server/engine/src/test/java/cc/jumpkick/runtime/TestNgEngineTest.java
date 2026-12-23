@@ -35,14 +35,16 @@ class TestNgEngineTest {
 
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "ng"
-                group   = "com.example"
                 version = "1.0.0"
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                version = 25
+
+                [java.test-dependencies]
                 testng = { group = "org.testng", name = "testng", version = "7.12.0" }
 
-                [repositories]
+                [java.repositories]
                 central = "https://repo.maven.apache.org/maven2/"
                 """);
         Path src = Files.createDirectories(project.resolve("src/com/example"));

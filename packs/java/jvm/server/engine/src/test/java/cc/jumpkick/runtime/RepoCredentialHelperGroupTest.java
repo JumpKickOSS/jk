@@ -239,9 +239,11 @@ class RepoCredentialHelperGroupTest {
                 for (String module : List.of("api", "core", "app")) {
                     Path dir = Files.createDirectories(tmp.resolve("ws").resolve(module));
                     Path manifest = Files.writeString(dir.resolve("jk.toml"), """
-                            group = "com.acme"
                             name = "%s"
                             version = "1.0"
+
+                            [java]
+                            group = "com.acme"
                             """.formatted(module));
                     RepoGroup group = RepoGroupBuilder.buildFor(
                             JkBuildParser.parse(manifest), null, cas, BuildEnv.forModule(dir));

@@ -22,14 +22,16 @@ class PreflightThinManifestTest {
     @Test
     void path_parse_of_a_thin_member_resolves_a_graph(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name = "ws"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["member"]
+                members = ["member"]
                 """);
         Path member = Files.createDirectories(tmp.resolve("member"));
         // Thin manifest: identity inherited from the workspace root.

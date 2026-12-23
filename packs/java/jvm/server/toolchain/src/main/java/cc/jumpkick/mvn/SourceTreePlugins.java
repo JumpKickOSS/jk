@@ -22,13 +22,13 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The plugins that shape the source tree rather than the classpath. {@code build-helper-maven-plugin}
- * {@code add-source} / {@code add-test-source} become {@code [build] extra-src} / {@code [test]
+ * {@code add-source} / {@code add-test-source} become {@code [java.build] extra-src} / {@code [test]
  * extra-src}; {@code maven-source-plugin} is {@code sources = "always"}, the sources jar Maven built
  * on every package; {@code maven-javadoc-plugin} is satisfied by the javadoc jar a library ships by
  * default, and becomes {@code javadoc = "strict"} when its configuration keeps doclint on and fails
  * on error — {@code <doclint>none</doclint>} turns doclint off, so that plugin stays lenient. An
  * {@code add-source} root inside a generator's output directory is that generator's contribution,
- * not an extra root. {@code <resources>} / {@code <testResources>} are {@code [resources]}
+ * not an extra root. {@code <resources>} / {@code <testResources>} are {@code [java.resources]}
  * ({@link ResourcePlugins}), Maven's source templates its {@code source-templates} ({@link
  * SourceTemplatePlugins}). Everything else under
  * {@code <build><plugins>} gets the generic row.

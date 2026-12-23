@@ -132,7 +132,7 @@ class LockOrchestratorMemberPartitionsTest {
     }
 
     /**
-     * The BOM a framework table implies ({@code [spring-boot] version} → {@code
+     * The BOM a framework table implies ({@code [java.spring-boot] version} → {@code
      * spring-boot-dependencies}) is the declaring member's platform like one it wrote out: it
      * governs that member's rows, written beside the workspace's, and reaches no member that never
      * depends on it, whose rows stay the workspace's.

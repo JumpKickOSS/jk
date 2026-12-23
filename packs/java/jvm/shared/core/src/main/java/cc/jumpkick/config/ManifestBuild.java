@@ -29,7 +29,6 @@ import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
 import cc.jumpkick.plugin.manifest.PluginDescriptorStore;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
-import cc.jumpkick.run.TaskNames;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -53,74 +52,25 @@ import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
- * Plugin declarations, unowned-table checks, platform contributions, [native], and [build].
+ * Plugin declarations, unowned-table checks, platform contributions, [java.native], and [java.build].
  */
 @NullMarked
 public final class ManifestBuild {
 
     private ManifestBuild() {}
 
-    /** Core top-level tables; anything else must be owned by an installed plugin. */
-    static final Set<String> CORE_TABLES = Set.copyOf(coreTables());
-
-    static Set<String> coreTables() {
-        Set<String> out = new HashSet<>(Set.of(
-                "repositories",
-                "cache",
-                "profiles",
-                "features",
-                "workspace",
-                "manifest",
-                "plugins",
-                "application",
-                "native",
-                "image",
-                "train",
-                "build",
-                "test",
-                "dev",
-                "format",
-                "resolve",
-                "variants",
-                "jvm",
-                "deny",
-                "audit",
-                "config",
-                "forge",
-                "kotlin-plugins",
-                "javac",
-                "env",
-                "m2",
-                "install",
-                "publish",
-                "release",
-                "guards",
-                ManifestGraph.TABLE,
-                ManifestNullness.TABLE,
-                ManifestRun.TABLE,
-                "dokka",
-                ManifestTables.MULTI_RELEASE,
-                ManifestTables.WAR,
-                ManifestJlink.TABLE,
-                ManifestResources.TABLE,
-                ManifestJar.TABLE,
-                ManifestNode.TABLE,
-                TaskNames.BUILD_INFO));
-        for (Scope scope : Scope.values()) out.add(scope.tomlSection()); // [dependencies] + scoped spellings
-        return Set.copyOf(out);
-    }
-
     /**
      * Before the parse captures its manifest set: give the engine's lazy fetcher one chance to
-     * install the built-in owning each referenced-but-unowned top-level table (cold store, first
+     * install the built-in owning each referenced-but-unowned table of {@code [java]} (cold store, first
      * use). No-op outside the engine. Returns table → failure detail for fetches that failed, so
      * {@link #checkUnownedTables} can surface the real cause.
      */
-    static Map<String, String> ensureBuiltInTables(TomlTable root) {
+    static Map<String, String> ensureBuiltInTables(TomlTable java) {
         Map<String, String> failures = new LinkedHashMap<>();
-        for (String key : root.keySet()) {
-            if (CORE_TABLES.contains(key) || ManifestProject.PROJECT_KEYS.contains(key)) continue;
-            if (!(root.get(key) instanceof TomlTable) && !(root.get(key) instanceof TomlArray)) continue;
+        List<String> model = JavaTable.modelKeys();
+        for (String key : java.keySet()) {
+            if (model.contains(key)) continue;
+            if (!(java.get(key) instanceof TomlTable) && !(java.get(key) instanceof TomlArray)) continue;
             if (PluginTableRegistry.byTable(key).isPresent()) continue;
             String detail = PluginTableRegistry.tryFetchMissingBuiltIn(key);
             if (detail != null) failures.put(key, detail);
@@ -129,35 +79,36 @@ public final class ManifestBuild {
     }
 
     /**
-     * Error on top-level tables neither core nor owned by an installed plugin. Suppressed while
-     * any {@code [plugins]} declaration is still unresolved (unknown ownership pre-lock).
+     * Error on a table of {@code [java]} that neither the model nor an installed plugin reads. Suppressed while
+     * any {@code [java.plugins]} declaration is still unresolved (unknown ownership pre-lock).
      */
     static void checkUnownedTables(
-            TomlTable root,
+            TomlTable java,
             @Nullable Path moduleDir,
             List<PluginDeclaration> plugins,
             List<PluginDescriptor> installed,
             Map<String, String> builtInFetchFailures) {
         if (!plugins.isEmpty() && PluginDescriptorStore.hasUnresolved(moduleDir, plugins)) return;
-        Set<String> owned = new HashSet<>(CORE_TABLES);
+        Set<String> owned = new HashSet<>(JavaTable.modelKeys());
         for (PluginDescriptor m : installed) owned.add(m.table());
-        for (String key : root.keySet()) {
+        for (String key : java.keySet()) {
             if (owned.contains(key)) continue;
-            // Project identity keys (and Cargo-style inherit tables like group = { workspace = true }).
-            if (ManifestProject.PROJECT_KEYS.contains(key)) continue;
-            if (!(root.get(key) instanceof TomlTable) && !(root.get(key) instanceof TomlArray)) continue;
-            // Sorted: [plugins] declarations come after the built-ins in `installed`, and the
+            if (!(java.get(key) instanceof TomlTable) && !(java.get(key) instanceof TomlArray)) continue;
+            // Sorted: [java.plugins] declarations come after the built-ins in `installed`, and the
             // message must read the same on every run.
             String known = installed.stream()
                     .map(PluginDescriptor::table)
                     .sorted()
-                    .map(table -> "[" + table + "]")
+                    .map(table -> "[" + JavaTable.key(table) + "]")
                     .collect(Collectors.joining(", "));
             String fetchDetail = builtInFetchFailures.get(key);
-            throw new JkBuildParseException(
+            String where = "[" + JavaTable.key(key) + "]";
+            throw JkBuildParseException.at(
+                    java,
+                    key,
                     fetchDetail != null
-                            ? "[" + key + "]: could not fetch the built-in plugin: " + fetchDetail
-                            : "[" + key + "]: no installed plugin reads this table; add the plugin under [plugins]"
+                            ? where + ": could not fetch the built-in plugin: " + fetchDetail
+                            : where + ": no installed plugin reads this table; add the plugin under [java.plugins]"
                                     + (known.isEmpty() ? "" : "\n  plugin tables: " + known));
         }
     }
@@ -208,34 +159,34 @@ public final class ManifestBuild {
         return deps.withByScope(byScope);
     }
 
-    /** The keys {@code [native]} may carry. */
+    /** The keys {@code [java.native]} may carry. */
     public static final List<String> NATIVE_KEYS =
             List.of("enabled", "main", "name", "args", "graal", "graal-vendor", "graal-version", "metadata-repository");
 
     /**
-     * Optional {@code [native]}: empty when the table is absent. Presence defaults to {@link
+     * Optional {@code [java.native]}: empty when the table is absent. Presence defaults to {@link
      * JkBuild.NativeMode#SUPPORTED} ({@code enabled = true}). {@code enabled = false} keeps the
      * table but disables native builds; {@code enabled = "always"} auto-runs native-image on {@code jk build}. Default {@code graal} is {@code
      * "graalvm"}.
      */
-    static Optional<JkBuild.NativeConfig> parseNativeConfig(TomlTable root) {
-        TomlTable native_ = optionalTable(root, "native", "`native`");
+    static Optional<JkBuild.NativeConfig> parseNativeConfig(TomlTable java) {
+        TomlTable native_ = optionalTable(java, "native", "`java.native`");
         if (native_ == null) return Optional.empty();
-        rejectUnknownKeys(native_, NATIVE_KEYS, "[native]");
-        String mainClass = optionalString(native_, "main", "[native].main");
-        String name = optionalString(native_, "name", "[native].name");
+        rejectUnknownKeys(native_, NATIVE_KEYS, "[java.native]");
+        String mainClass = optionalString(native_, "main", "[java.native].main");
+        String name = optionalString(native_, "name", "[java.native].name");
         List<String> args = new ArrayList<>();
-        TomlArray argsArr = optionalArray(native_, "args", "[native].args");
+        TomlArray argsArr = optionalArray(native_, "args", "[java.native].args");
         if (argsArr != null) {
             for (int i = 0; i < argsArr.size(); i++) {
                 Object val = argsArr.get(i);
                 if (!(val instanceof String s))
-                    throw new JkBuildParseException("[native].args must be an array of strings");
+                    throw new JkBuildParseException("[java.native].args must be an array of strings");
                 args.add(s);
             }
         }
         ToolchainSpec graalSpec = ManifestProject.parseGraalToolchain(native_);
-        // A bare [native] contrives its Graal from the project's own major (jdk, else java); the
+        // A bare [java.native] contrives its Graal from the project's own major (jdk, else java); the
         // vendor is left open, so whichever GraalVM distribution resolves is the one recorded.
         String graal = graalSpec.resolverSpec();
         if (graal.isEmpty()) graal = "graalvm";
@@ -252,28 +203,28 @@ public final class ManifestBuild {
     }
 
     /**
-     * {@code [native].metadata-repository} — the GraalVM reachability-metadata repository release,
+     * {@code [java.native].metadata-repository} — the GraalVM reachability-metadata repository release,
      * in the dependency version grammar. Null (key omitted) leaves {@link
      * JkBuild.NativeConfig#METADATA_REPOSITORY_DEFAULT} in place. A bare {@code "1.1.4"} pins one
      * release, as it does for a dependency; {@code "^1"} floats within the line.
      */
     private static @Nullable VersionSelector parseMetadataRepository(TomlTable native_) {
-        String raw = optionalString(native_, "metadata-repository", "[native].metadata-repository");
+        String raw = optionalString(native_, "metadata-repository", "[java.native].metadata-repository");
         if (raw == null) return null;
         if (raw.isBlank()) {
-            throw new JkBuildParseException("[native].metadata-repository must not be blank");
+            throw new JkBuildParseException("[java.native].metadata-repository must not be blank");
         }
         VersionSelector selector;
         try {
             selector = VersionSelector.parse(raw);
         } catch (IllegalArgumentException e) {
-            throw new JkBuildParseException("[native].metadata-repository: " + e.getMessage());
+            throw new JkBuildParseException("[java.native].metadata-repository: " + e.getMessage());
         }
-        return ManifestSelectors.checked(selector, native_, "metadata-repository", "[native].metadata-repository");
+        return ManifestSelectors.checked(selector, native_, "metadata-repository", "[java.native].metadata-repository");
     }
 
     /**
-     * Resolve {@code [native].enabled}: boolean true/false, string {@code "always"}, or omit for
+     * Resolve {@code [java.native].enabled}: boolean true/false, string {@code "always"}, or omit for
      * enabled-true.
      */
     static JkBuild.NativeMode parseNativeEnabled(TomlTable native_) {
@@ -289,27 +240,29 @@ public final class ManifestBuild {
                     case "false", "no", "off" -> JkBuild.NativeMode.DISABLED;
                     default ->
                         throw new JkBuildParseException(
-                                "[native].enabled must be true, false, or \"always\" (got \"" + s + "\")");
+                                "[java.native].enabled must be true, false, or \"always\" (got \"" + s + "\")");
                 };
             }
-            throw new JkBuildParseException("[native].enabled must be true, false, or \"always\"");
+            throw new JkBuildParseException("[java.native].enabled must be true, false, or \"always\"");
         }
-        // [native] present with no enabled key → enabled = true.
+        // [java.native] present with no enabled key → enabled = true.
         return JkBuild.NativeMode.SUPPORTED;
     }
 
     /**
-     * Optional {@code [build]} and/or {@code [test]} tables. Either may appear alone: a lone
-     * {@code [test] workers = 1} is enough for Mill-style serial opt-out without a {@code [build]}
+     * Optional {@code [java.build]} and/or {@code [test]} tables. Either may appear alone: a lone
+     * {@code [test] workers = 1} is enough for Mill-style serial opt-out without a {@code [java.build]}
      * block. Absent both → {@link BuildBlock#EMPTY}.
      */
     static BuildBlock parseBuild(TomlTable root) {
-        TomlTable build = optionalTable(root, "build", "`build`");
+        TomlTable java = JavaTable.of(root);
+        TomlTable build = optionalTable(java, "build", "`java.build`");
         TomlTable test = optionalTable(root, "test", "`test`");
-        TomlTable resolve = optionalTable(root, "resolve", "`resolve`");
+        TomlTable javaTest = optionalTable(java, "test", "`java.test`");
+        TomlTable resolve = optionalTable(java, "resolve", "`java.resolve`");
         ResolvePolicies policies = resolvePolicies(resolve);
-        if (build == null && test == null && resolve == null) return BuildBlock.EMPTY;
-        if (build == null && test == null) {
+        if (build == null && test == null && javaTest == null && resolve == null) return BuildBlock.EMPTY;
+        if (build == null && test == null && javaTest == null) {
             return new BuildBlock(
                     List.of(),
                     List.of(),
@@ -364,7 +317,7 @@ public final class ManifestBuild {
                     BuildBlock.SourceGlobs.DEFAULT,
                     "");
         }
-        ManifestBuildTable.Settings s = ManifestBuildTable.read(build, test);
+        ManifestBuildTable.Settings s = ManifestBuildTable.read(build, test, javaTest);
         return new BuildBlock(
                 s.orderAfter,
                 s.testPluginJars,
@@ -426,11 +379,11 @@ public final class ManifestBuild {
                 s.testJdk);
     }
 
-    /** The keys {@code [resolve]} may carry; the schema names exactly these. */
+    /** The keys {@code [java.resolve]} may carry; the schema names exactly these. */
     public static final List<String> RESOLVE_KEYS =
             List.of("platform", "unmapped", "pom-repositories", "lock-platforms");
 
-    /** The {@code [resolve]} policies, at their defaults when the table or key is absent. */
+    /** The {@code [java.resolve]} policies, at their defaults when the table or key is absent. */
     private record ResolvePolicies(
             PlatformPolicy platform,
             UnmappedPolicy unmapped,
@@ -441,53 +394,53 @@ public final class ManifestBuild {
         PlatformPolicy platformPolicy = PlatformPolicy.ENFORCED;
         UnmappedPolicy unmappedPolicy = UnmappedPolicy.MEDIATE;
         if (resolve != null) {
-            rejectUnknownKeys(resolve, RESOLVE_KEYS, "[resolve]");
+            rejectUnknownKeys(resolve, RESOLVE_KEYS, "[java.resolve]");
         }
         if (resolve != null && resolve.contains("platform")) {
-            String raw = optionalString(resolve, "platform", "[resolve].platform");
+            String raw = optionalString(resolve, "platform", "[java.resolve].platform");
             if (raw == null || raw.isBlank()) {
-                throw new JkBuildParseException("[resolve].platform must be a string (enforced or floor)");
+                throw new JkBuildParseException("[java.resolve].platform must be a string (enforced or floor)");
             }
             try {
                 platformPolicy = PlatformPolicy.parse(raw);
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException("[resolve].platform: " + e.getMessage());
+                throw new JkBuildParseException("[java.resolve].platform: " + e.getMessage());
             }
         }
         if (resolve != null && resolve.contains("unmapped")) {
-            String raw = optionalString(resolve, "unmapped", "[resolve].unmapped");
+            String raw = optionalString(resolve, "unmapped", "[java.resolve].unmapped");
             if (raw == null || raw.isBlank()) {
-                throw new JkBuildParseException("[resolve].unmapped must be a string (mediate or strict)");
+                throw new JkBuildParseException("[java.resolve].unmapped must be a string (mediate or strict)");
             }
             try {
                 unmappedPolicy = UnmappedPolicy.parse(raw);
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException("[resolve].unmapped: " + e.getMessage());
+                throw new JkBuildParseException("[java.resolve].unmapped: " + e.getMessage());
             }
         }
         PomRepositoriesPolicy pomRepositories = PomRepositoriesPolicy.USE;
         if (resolve != null && resolve.contains("pom-repositories")) {
-            String raw = optionalString(resolve, "pom-repositories", "[resolve].pom-repositories");
+            String raw = optionalString(resolve, "pom-repositories", "[java.resolve].pom-repositories");
             if (raw == null || raw.isBlank()) {
-                throw new JkBuildParseException("[resolve].pom-repositories must be a string (use or ignore)");
+                throw new JkBuildParseException("[java.resolve].pom-repositories must be a string (use or ignore)");
             }
             try {
                 pomRepositories = PomRepositoriesPolicy.parse(raw);
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException("[resolve].pom-repositories: " + e.getMessage());
+                throw new JkBuildParseException("[java.resolve].pom-repositories: " + e.getMessage());
             }
         }
         return new ResolvePolicies(platformPolicy, unmappedPolicy, pomRepositories, lockPlatforms(resolve));
     }
 
     /**
-     * {@code [resolve] lock-platforms}: the platforms a lock covers, as {@code <os>-<arch>} words
+     * {@code [java.resolve] lock-platforms}: the platforms a lock covers, as {@code <os>-<arch>} words
      * ({@code linux-amd64}, {@code darwin-arm64}); every release platform when absent. An empty list
      * or an unknown or repeated word is refused, naming the words there are.
      */
     private static List<Platform> lockPlatforms(@Nullable TomlTable resolve) {
         if (resolve == null || !resolve.contains("lock-platforms")) return Platform.ALL;
-        String where = "[resolve].lock-platforms";
+        String where = "[java.resolve].lock-platforms";
         if (!(resolve.get("lock-platforms") instanceof TomlArray array) || array.isEmpty()) {
             throw new JkBuildParseException(
                     where + " must be a non-empty array of platforms (" + Platform.words(Platform.ALL) + ")");
@@ -705,51 +658,51 @@ public final class ManifestBuild {
         throw new JkBuildParseException(where + " must be a string (or a bare boolean/number)");
     }
 
-    /** The keys {@code [javac]} may carry. */
+    /** The keys {@code [java.javac]} may carry. */
     public static final List<String> JAVAC_KEYS = List.of("plugins", "args", "test", "source-target");
 
     /**
-     * The keys {@code [javac.test]} may carry: the same shape, one level only, plus {@code release}
+     * The keys {@code [java.javac.test]} may carry: the same shape, one level only, plus {@code release}
      * — the test compile's {@code --release} when the suite is to use a newer API than the module's
-     * {@code java} level allows. The main table has no {@code release}: that is {@code java = N}.
+     * {@code java} level allows. The main table has no {@code release}: that is {@code [java] version}.
      */
     public static final List<String> JAVAC_TEST_KEYS = List.of("plugins", "args", "release");
 
-    /** The keys one {@code [javac.plugins.<Name>]} table may carry. */
+    /** The keys one {@code [java.javac.plugins.<Name>]} table may carry. */
     public static final List<String> JAVAC_PLUGIN_KEYS = List.of("options");
 
     /**
-     * {@code [javac]} — which javac plugins compile-main and compile-test invoke, and verbatim args:
+     * {@code [java.javac]} — which javac plugins compile-main and compile-test invoke, and verbatim args:
      *
      * <pre>
-     * [javac]
+     * [java.javac]
      * plugins = { ErrorProne = { options = ["-Xep:NullAway:ERROR"] } }
      * args    = ["-Xlint:all"]
      * </pre>
      *
      * A plugin's key is its registered javac name, passed through as {@code -Xplugin:<key>}; its
-     * jar is a {@code [processor-dependencies]} entry. Unknown keys fail the parse.
+     * jar is a {@code [java.processor-dependencies]} entry. Unknown keys fail the parse.
      *
-     * <p>{@code [javac.test]} carries the same two keys and, when present, replaces the table for
+     * <p>{@code [java.javac.test]} carries the same two keys and, when present, replaces the table for
      * compile-test — an empty one turns the plugins off for the suite. Its {@code release = N}
      * targets the test compile alone at N, which must not be below the module's {@code java}.
      */
-    static JavacConfig parseJavac(TomlTable root) {
-        Object raw = root.get(List.of("javac"));
+    static JavacConfig parseJavac(TomlTable java) {
+        Object raw = java.get(List.of("javac"));
         if (raw == null) return JavacConfig.EMPTY;
         if (!(raw instanceof TomlTable javac)) {
             throw new JkBuildParseException(
-                    "[javac] must be a table: [javac] plugins = { ErrorProne = { options = […] } }");
+                    "[java.javac] must be a table: [java.javac] plugins = { ErrorProne = { options = […] } }");
         }
         JavacConfig test = null;
         Object rawTest = javac.get(List.of("test"));
         if (rawTest != null) {
             if (!(rawTest instanceof TomlTable table)) {
-                throw new JkBuildParseException("[javac.test] must be a table: [javac.test] plugins = { … }");
+                throw new JkBuildParseException("[java.javac.test] must be a table: [java.javac.test] plugins = { … }");
             }
-            test = parseJavacTable(table, "[javac.test]", JAVAC_TEST_KEYS, null);
+            test = parseJavacTable(table, "[java.javac.test]", JAVAC_TEST_KEYS, null);
         }
-        return parseJavacTable(javac, "[javac]", JAVAC_KEYS, test);
+        return parseJavacTable(javac, "[java.javac]", JAVAC_KEYS, test);
     }
 
     private static JavacConfig parseJavacTable(
@@ -757,7 +710,7 @@ public final class ManifestBuild {
         for (String key : javac.keySet()) {
             if (!known.contains(key)) {
                 if ("release".equals(key)) {
-                    throw new JkBuildParseException(at + " has no `release`; set the top-level `java = N`");
+                    throw new JkBuildParseException(at + " has no `release`; set [java] version = N");
                 }
                 throw new JkBuildParseException(
                         at + " unknown key `" + key + "` — expected one of: " + String.join(", ", known));
@@ -879,43 +832,44 @@ public final class ManifestBuild {
         return new BuildBlock.AuditIgnore(id.trim(), reason.trim(), until);
     }
 
-    /** The keys one {@code [[kotlin-plugins]]} entry may carry. */
+    /** The keys one {@code [[java.kotlin-plugins]]} entry may carry. */
     public static final List<String> KOTLIN_PLUGIN_KEYS = List.of("coordinate", "id", "options");
 
     /**
-     * {@code [[kotlin-plugins]]}: {@code coordinate} is {@code group:artifact[:version]} (an omitted
+     * {@code [[java.kotlin-plugins]]}: {@code coordinate} is {@code group:artifact[:version]} (an omitted
      * version is the project's Kotlin version); {@code id} defaults to the artifact. Unknown keys
      * fail the parse, so a misspelt {@code option} cannot drop a plugin's options.
      */
-    static List<BuildBlock.KotlinPluginDecl> parseKotlinPlugins(TomlTable root) {
-        Object raw = root.get(List.of("kotlin-plugins"));
+    static List<BuildBlock.KotlinPluginDecl> parseKotlinPlugins(TomlTable java) {
+        Object raw = java.get(List.of("kotlin-plugins"));
         if (raw == null) return List.of();
         if (!(raw instanceof TomlArray arr)) {
-            throw new JkBuildParseException("kotlin-plugins must be an array of tables: [[kotlin-plugins]]"
+            throw new JkBuildParseException("kotlin-plugins must be an array of tables: [[java.kotlin-plugins]]"
                     + " coordinate = \"org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable\"");
         }
         List<BuildBlock.KotlinPluginDecl> out = new ArrayList<>();
         for (int i = 0; i < arr.size(); i++) {
             if (!(arr.get(i) instanceof TomlTable t)) {
-                throw new JkBuildParseException("[[kotlin-plugins]] entries must be tables");
+                throw new JkBuildParseException("[[java.kotlin-plugins]] entries must be tables");
             }
-            rejectUnknownKeys(t, KOTLIN_PLUGIN_KEYS, "[[kotlin-plugins]]");
-            String coordinate = optionalString(t, "coordinate", "[[kotlin-plugins]].coordinate");
+            rejectUnknownKeys(t, KOTLIN_PLUGIN_KEYS, "[[java.kotlin-plugins]]");
+            String coordinate = optionalString(t, "coordinate", "[[java.kotlin-plugins]].coordinate");
             if (coordinate == null || coordinate.isBlank()) {
-                throw new JkBuildParseException("[[kotlin-plugins]] needs coordinate = \"group:artifact[:version]\"");
+                throw new JkBuildParseException(
+                        "[[java.kotlin-plugins]] needs coordinate = \"group:artifact[:version]\"");
             }
             String[] parts = coordinate.split(":");
             if (parts.length < 2 || parts.length > 3 || parts[0].isBlank() || parts[1].isBlank()) {
                 throw new JkBuildParseException(
-                        "[[kotlin-plugins]] coordinate must be group:artifact[:version], not " + coordinate);
+                        "[[java.kotlin-plugins]] coordinate must be group:artifact[:version], not " + coordinate);
             }
-            String id = optionalString(t, "id", "[[kotlin-plugins]].id");
+            String id = optionalString(t, "id", "[[java.kotlin-plugins]].id");
             List<String> options = new ArrayList<>();
-            TomlArray opts = optionalArray(t, "options", "[[kotlin-plugins]].options");
+            TomlArray opts = optionalArray(t, "options", "[[java.kotlin-plugins]].options");
             if (opts != null) {
                 for (int j = 0; j < opts.size(); j++) {
                     if (!(opts.get(j) instanceof String o)) {
-                        throw new JkBuildParseException("[[kotlin-plugins]].options must be an array of strings");
+                        throw new JkBuildParseException("[[java.kotlin-plugins]].options must be an array of strings");
                     }
                     options.add(o);
                 }
@@ -927,30 +881,31 @@ public final class ManifestBuild {
 
     static final Set<String> PLUGIN_RESERVED = Set.of("group", "name", "version", "path", "sha256", "coordinate");
 
-    static List<PluginDeclaration> parsePlugins(TomlTable root) {
-        TomlTable plugins = optionalTable(root, "plugins", "`plugins`");
+    static List<PluginDeclaration> parsePlugins(TomlTable java) {
+        TomlTable plugins = optionalTable(java, "plugins", "`java.plugins`");
         if (plugins == null) return List.of();
         List<PluginDeclaration> result = new ArrayList<>();
         for (String alias : plugins.keySet()) {
             Object val = plugins.get(alias);
             if (!(val instanceof TomlTable entry)) {
-                throw new JkBuildParseException("plugins." + alias + " must be a table");
+                throw new JkBuildParseException("java.plugins." + alias + " must be a table");
             }
-            String shaRaw = optionalString(entry, "sha256", "plugins." + alias + ".sha256");
+            String shaRaw = optionalString(entry, "sha256", "java.plugins." + alias + ".sha256");
             if (shaRaw == null || shaRaw.isBlank()) {
                 throw new JkBuildParseException(
-                        "plugins." + alias + " needs `sha256`; compute it with sha256sum <plugin.jar>");
+                        "java.plugins." + alias + " needs `sha256`; compute it with sha256sum <plugin.jar>");
             }
-            String path = optionalString(entry, "path", "plugins." + alias + ".path");
-            String group = optionalString(entry, "group", "plugins." + alias + ".group");
-            String name = optionalString(entry, "name", "plugins." + alias + ".name");
-            String version = optionalString(entry, "version", "plugins." + alias + ".version");
+            String path = optionalString(entry, "path", "java.plugins." + alias + ".path");
+            String group = optionalString(entry, "group", "java.plugins." + alias + ".group");
+            String name = optionalString(entry, "name", "java.plugins." + alias + ".name");
+            String version = optionalString(entry, "version", "java.plugins." + alias + ".version");
             // coordinate = "g:a:v" shorthand for group/name/version.
-            String coordinate = optionalString(entry, "coordinate", "plugins." + alias + ".coordinate");
+            String coordinate = optionalString(entry, "coordinate", "java.plugins." + alias + ".coordinate");
             if (coordinate != null && !coordinate.isBlank()) {
                 String[] parts = coordinate.split(":", -1);
                 if (parts.length != 3 || parts[0].isBlank() || parts[1].isBlank() || parts[2].isBlank()) {
-                    throw new JkBuildParseException("plugins." + alias + ".coordinate must be group:artifact:version");
+                    throw new JkBuildParseException(
+                            "java.plugins." + alias + ".coordinate must be group:artifact:version");
                 }
                 if (group == null || group.isBlank()) group = parts[0];
                 if (name == null || name.isBlank()) name = parts[1];
@@ -965,13 +920,13 @@ public final class ManifestBuild {
             } else {
                 if (group == null || group.isBlank())
                     throw new JkBuildParseException(
-                            "plugins." + alias + " must declare `group` (or `path` / `coordinate`)");
+                            "java.plugins." + alias + " must declare `group` (or `path` / `coordinate`)");
                 if (name == null || name.isBlank())
                     throw new JkBuildParseException(
-                            "plugins." + alias + " must declare `name` (or `path` / `coordinate`)");
+                            "java.plugins." + alias + " must declare `name` (or `path` / `coordinate`)");
                 if (version == null || version.isBlank())
                     throw new JkBuildParseException(
-                            "plugins." + alias + " must declare `version` (or `path` / `coordinate`)");
+                            "java.plugins." + alias + " must declare `version` (or `path` / `coordinate`)");
             }
             // Every key other than the reserved identity fields becomes plugin config.
             Map<String, Object> config = new LinkedHashMap<>();
@@ -990,7 +945,7 @@ public final class ManifestBuild {
                         shaRaw,
                         Collections.unmodifiableMap(config)));
             } catch (IllegalArgumentException e) {
-                throw new JkBuildParseException("plugins." + alias + ": " + e.getMessage());
+                throw new JkBuildParseException("java.plugins." + alias + ": " + e.getMessage());
             }
         }
         return List.copyOf(result);

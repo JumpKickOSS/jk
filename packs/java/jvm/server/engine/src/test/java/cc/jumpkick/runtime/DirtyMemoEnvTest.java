@@ -26,12 +26,12 @@ class DirtyMemoEnvTest {
     /** The android plugin's own schema example: the keystore path comes from the shell. */
     private static final String SIGNING_TABLE = """
 
-            [android]
+            [java.android]
             namespace   = "t.app"
             compile-sdk = 34
             min-sdk     = 24
 
-            [android.signing.release]
+            [java.android.signing.release]
             store-file = "env:RELEASE_KEYSTORE"
             key-alias  = "upload"
             """;

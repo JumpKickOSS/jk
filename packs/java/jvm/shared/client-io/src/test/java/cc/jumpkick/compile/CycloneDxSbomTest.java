@@ -75,17 +75,19 @@ class CycloneDxSbomTest {
     void closure_is_what_the_module_reaches_at_runtime_with_its_edges(@TempDir Path tmp) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "io.example"
                 name = "app"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "io.example"
+
+                [java.dependencies]
                 lib = { group = "com.example", name = "lib", version = "1.2.3" }
 
-                [runtime-dependencies]
+                [java.runtime-dependencies]
                 driver = { group = "com.example", name = "driver", version = "2.0.0" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit = { group = "org.junit", name = "junit", version = "6.0.0" }
                 """);
         Lockfile lock = lock(
@@ -123,23 +125,25 @@ class CycloneDxSbomTest {
     void a_workspace_member_names_its_own_closure_and_not_its_siblings(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["core", "other", "app"]
+                members = ["core", "other", "app"]
                 """);
         module(root, "core", """
-                [dependencies]
+                [java.dependencies]
                 riding = { group = "com.foo", name = "riding", version = "1.0" }
                 """);
         module(root, "other", """
-                [dependencies]
+                [java.dependencies]
                 elsewhere = { group = "com.foo", name = "elsewhere", version = "1.0" }
                 """);
         Path app = module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 core = { workspace = true }
                 own = { group = "com.foo", name = "own", version = "1.0" }
                 """);
@@ -161,11 +165,13 @@ class CycloneDxSbomTest {
     void an_edge_through_a_pom_only_row_lands_on_the_jars_it_stands_for(@TempDir Path tmp) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "io.example"
                 name = "app"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "io.example"
+
+                [java.dependencies]
                 lib = { group = "com.example", name = "lib", version = "1.0" }
                 """);
         Lockfile.Artifact alias = new Lockfile.Artifact(
@@ -194,11 +200,13 @@ class CycloneDxSbomTest {
     void classifier_variants_of_one_version_are_distinct_components(@TempDir Path tmp) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "io.example"
                 name = "app"
                 version = "0.1.0"
 
-                [dependencies]
+                [java]
+                group = "io.example"
+
+                [java.dependencies]
                 lwjgl = { group = "org.lwjgl", name = "lwjgl", version = "3.3.6" }
                 natives = { group = "org.lwjgl", name = "lwjgl", version = "3.3.6", classifier = "natives-linux" }
                 """);
@@ -280,9 +288,11 @@ class CycloneDxSbomTest {
     private static Path module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
         return dir;

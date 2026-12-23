@@ -145,7 +145,7 @@ class LockOrchestratorScopeTest {
                 .asString()
                 .contains("com.foo:shared: tests use the main version 2.0, not 3.0")
                 .contains("(asked by com.foo:lib-test@1.0 ([3.0,3.0]))")
-                .contains("declare com.foo:shared 3.0 in [dependencies]");
+                .contains("declare com.foo:shared 3.0 in [java.dependencies]");
     }
 
     /**
@@ -181,11 +181,12 @@ class LockOrchestratorScopeTest {
         assertThatThrownBy(() -> orchestrator.lock(project, "test"))
                 .isInstanceOfSatisfying(UnsatisfiableException.class, e -> {
                     assertThat(e.getMessage())
-                            .contains("com.foo:lib-test 1.0 depends on com.foo:shared 2.0 (pinned by [dependencies])");
+                            .contains(
+                                    "com.foo:lib-test 1.0 depends on com.foo:shared 2.0 (pinned by [java.dependencies])");
                     assertThat(e.conflict().facts())
                             .filteredOn(f -> "com.foo:lib-test".equals(f.from()))
                             .extracting(f -> f.pinnedBy())
-                            .containsExactly("[dependencies]");
+                            .containsExactly("[java.dependencies]");
                     assertThat(e.conflict().facts())
                             .filteredOn(f -> f.from() == null && "com.foo:shared".equals(f.pkg()))
                             .extracting(f -> f.pinnedBy())

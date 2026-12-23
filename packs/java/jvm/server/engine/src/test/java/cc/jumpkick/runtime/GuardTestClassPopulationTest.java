@@ -66,12 +66,14 @@ class GuardTestClassPopulationTest {
         Path project = Files.createDirectories(tmp.resolve("proj"));
         Files.writeString(project.resolve("jk.toml"), """
                 name    = "proj"
-                group   = "com.example"
                 version = "1.0.0"
-                jdk     = { version = "25" }
-                java    = 25
 
-                [test-dependencies]
+                [java]
+                group   = "com.example"
+                jdk     = { version = "25" }
+                version = 25
+
+                [java.test-dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 """);
         Path main = Files.createDirectories(project.resolve("src/main/java/demo"));

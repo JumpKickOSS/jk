@@ -85,9 +85,11 @@ class RepoGroupBuilderTest {
     void a_user_config_repository_with_an_unset_credential_refuses_only_its_own_requests(@TempDir Path tmp)
             throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "demo"
                 """);
         var project = JkBuildParser.parse(tmp.resolve("jk.toml"));
         Files.writeString(tmp.resolve("config.toml"), """
@@ -119,11 +121,13 @@ class RepoGroupBuilderTest {
     void a_project_repository_with_an_unset_user_config_credential_still_fails_at_once(@TempDir Path tmp)
             throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
 
-                [repositories.corp]
+                [java]
+                group = "demo"
+
+                [java.repositories.corp]
                 url = "https://repo.corp.example/maven/"
                 """);
         var project = JkBuildParser.parse(tmp.resolve("jk.toml"));
@@ -148,11 +152,13 @@ class RepoGroupBuilderTest {
         new MavenStub(readSide).leaf("com.acme", "lib", "1.0");
         new MavenStub(writeSide).leaf("com.acme", "lib", "1.0");
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
 
-                [repositories.acme]
+                [java]
+                group = "demo"
+
+                [java.repositories.acme]
                 url = "%s"
                 publish-url = "%s"
                 groups = ["com.acme"]
@@ -177,12 +183,14 @@ class RepoGroupBuilderTest {
     @Test
     void a_blocked_repository_is_no_repo_of_the_group_and_is_listed_as_blocked(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
-                java = 25
 
-                [repositories.nm-repo]
+                [java]
+                group = "demo"
+                version = 25
+
+                [java.repositories.nm-repo]
                 url = "http://repo.numericalmethod.com/maven/"
                 blocked = true
                 """);
@@ -406,11 +414,13 @@ class RepoGroupBuilderTest {
     @Test
     void building_a_group_warns_for_a_declared_url_credential(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
 
-                [repositories.nexus]
+                [java]
+                group = "demo"
+
+                [java.repositories.nexus]
                 url = "https://%s:%s@nexus.example.com/repo/"
                 """.formatted(USER, PASSWORD));
         var project = JkBuildParser.parse(tmp.resolve("jk.toml"));
@@ -455,7 +465,7 @@ class RepoGroupBuilderTest {
                 () -> userRepositories);
     }
 
-    /** A project's {@code [repositories.corp]} on an object store, keys written as {@code cfg}. */
+    /** A project's {@code [java.repositories.corp]} on an object store, keys written as {@code cfg}. */
     private static RepositorySpec corp(ObjectStoreConfig cfg) {
         return new RepositorySpec("corp", CORP_BUCKET, null, cfg);
     }
@@ -576,11 +586,13 @@ class RepoGroupBuilderTest {
     @Test
     void building_a_group_refuses_a_projects_object_store_reference(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
 
-                [repositories.corp]
+                [java]
+                group = "demo"
+
+                [java.repositories.corp]
                 url = "s3://corp-bucket/releases/"
                 access-key = "AKIAEXAMPLE"
                 secret-key = "${HOME}"
@@ -618,9 +630,11 @@ class RepoGroupBuilderTest {
                 </settings>
                 """);
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "demo"
                 """);
         var project = JkBuildParser.parse(tmp.resolve("jk.toml"));
         String prior = System.getProperty(MavenSettings.SETTINGS_PROPERTY);
@@ -673,9 +687,11 @@ class RepoGroupBuilderTest {
                 </mirror></mirrors></settings>
                 """);
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "demo"
                 name = "demo"
                 version = "1.0.0"
+
+                [java]
+                group = "demo"
                 """);
         var project = JkBuildParser.parse(tmp.resolve("jk.toml"));
         String prior = System.getProperty(MavenSettings.SETTINGS_PROPERTY);

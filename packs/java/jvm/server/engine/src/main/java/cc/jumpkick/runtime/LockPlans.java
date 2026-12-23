@@ -631,7 +631,7 @@ public final class LockPlans {
 
     /**
      * The {@code group:artifact}s whose version is the workspace's own rather than one member's: the
-     * root's declarations and its {@code [workspace.dependencies]} entries. A member's {@code
+     * root's declarations and its {@code [workspace.java.dependencies]} entries. A member's {@code
      * x.workspace = true} reads that version; a version a member writes itself is its own.
      */
     static Set<String> workspaceVersions(JkBuild root) {

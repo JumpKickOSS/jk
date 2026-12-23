@@ -18,16 +18,18 @@ class GradleExporterTest {
     @Test
     void application_project_emits_plugins_toolchain_and_mainClass() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.2.3"
-                jdk  = { version = "25" }
-                java = 25
 
-                [application]
+                [java]
+                group = "com.example"
+                jdk  = { version = "25" }
+                version = 25
+
+                [java.application]
                 main = "com.example.Main"
 
-                [dependencies]
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.0.0-jre" }
                 """);
 
@@ -47,12 +49,14 @@ class GradleExporterTest {
     @Test
     void managed_dependencies_export_as_constraints() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.2.3"
-                java = 25
 
-                [managed-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.managed-dependencies]
                 commons-io = "commons-io:commons-io:2.16.1"
                 """);
 
@@ -66,15 +70,17 @@ class GradleExporterTest {
     @Test
     void test_processors_export_as_testAnnotationProcessor() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [processor-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
                 lombok = { group = "org.projectlombok", name = "lombok", version = "1.18.42" }
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 mapstruct-ap = { group = "org.mapstruct", name = "mapstruct-processor", version = "1.6.3" }
                 """);
 
@@ -88,16 +94,18 @@ class GradleExporterTest {
     @Test
     void exclusions_export_as_exclude_blocks_and_a_constraint_cannot_carry_one() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 kafka = { group = "org.apache.kafka", name = "kafka-clients", version = "4.1.0", exclude = ["org.slf4j:slf4j-api", "com.github.luben:*", "*:snappy-java"] }
                 netty = { group = "io.netty", name = "netty-all", version = "4.2.7.Final", exclude = ["*:*"] }
 
-                [managed-dependencies]
+                [java.managed-dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.5.0-jre", exclude = ["*:listenablefuture"] }
                 """);
 
@@ -123,12 +131,14 @@ class GradleExporterTest {
     @Test
     void locked_version_overrides_declared_selector() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "^33.0.0-jre" }
                 """);
 
@@ -143,12 +153,14 @@ class GradleExporterTest {
     @Test
     void floating_selector_without_lock_warns() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "^33.0.0-jre" }
                 """);
 
@@ -161,17 +173,19 @@ class GradleExporterTest {
     @Test
     void kotlin_shadow_and_native_emit_their_plugins() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 kotlin = "2.3.21"
 
-                [application]
+                [java.application]
                 main       = "com.example.Main"
                 assembly = true
 
-                [native]
+                [java.native]
                 enabled = "always"
                 """);
 
@@ -185,19 +199,23 @@ class GradleExporterTest {
     @Test
     void settings_includes_foojay_and_workspace_modules() {
         JkBuild root = parse("""
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["mod-a", "mod-b"]
+                members = ["mod-a", "mod-b"]
                 """);
         JkBuild a = parse("""
-                group = "com.example"
                 name  = "mod-a"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
 
         GradleExporter.Result r = GradleExporter.export(root, Map.of("mod-a", a), Map.of());
@@ -215,12 +233,14 @@ class GradleExporterTest {
     @Test
     void a_string_literal_escapes_templates_and_control_characters() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [manifest]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.manifest]
                 Built-By = "${System.getenv(\\"USER\\")} $HOME"
                 Notes = "line one\\nline two\\r\\tend"
                 """);
@@ -236,12 +256,14 @@ class GradleExporterTest {
     @Test
     void export_dependencies_apply_java_library_for_api() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "lib"
                 version = "1.0.0"
-                java = 25
 
-                [export-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.export-dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.5.0-jre" }
                 """);
 
@@ -254,10 +276,12 @@ class GradleExporterTest {
     @Test
     void without_export_dependencies_the_plain_java_plugin_is_applied() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
 
         String kts = GradleExporter.export(b, Map.of()).buildFiles().get("");
@@ -268,17 +292,19 @@ class GradleExporterTest {
     @Test
     void classifier_and_tests_kind_keep_their_artifact_and_read_their_lock_row() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "^33.0.0-jre" }
                 lwjgl = { group = "org.lwjgl", name = "lwjgl", version = "^3.3.0" }
                 lwjgl-natives = { group = "org.lwjgl", name = "lwjgl", version = "^3.3.0", classifier = "natives-linux" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 helpers = { group = "com.acme", name = "helpers", version = "^1.2.0", kind = "tests" }
                 """);
         // Lock rows key on the package id, as jk-lock.toml writes them.
@@ -302,12 +328,14 @@ class GradleExporterTest {
     @Test
     void git_dependency_is_dropped_with_warning() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 acme = { git = "https://example.com/acme.git", tag = "v1.0" }
                 """);
 
@@ -319,34 +347,40 @@ class GradleExporterTest {
     @Test
     void a_workspace_sibling_is_a_project_reference() {
         JkBuild root = parse("""
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["libs/core", "app"]
+                members = ["libs/core", "app"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 guava = { group = "com.google.guava", name = "guava", version = "33.5.0-jre" }
                 """);
         JkBuild core = parse("""
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
                 """);
         JkBuild app = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 core = { workspace = true }
                 guava = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 core-tests = { workspace = true, name = "core", kind = "tests" }
                 """);
         Map<String, JkBuild> modules = new LinkedHashMap<>();
@@ -366,36 +400,40 @@ class GradleExporterTest {
     @Test
     void dev_dependencies_are_dropped_with_a_report_row() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dev-dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dev-dependencies]
                 devtools = { group = "org.springframework.boot", name = "spring-boot-devtools", version = "4.0.0" }
                 """);
 
         GradleExporter.Result r = GradleExporter.export(b, Map.of());
 
         assertThat(r.buildFiles().get("")).doesNotContain("devtools");
-        assertThat(r.report().issues()).anyMatch(i -> i.message().equals("[dev-dependencies] dropped"));
+        assertThat(r.report().issues()).anyMatch(i -> i.message().equals("[java.dev-dependencies] dropped"));
     }
 
     @Test
     void a_war_module_applies_the_war_plugin_and_reports_its_own_webapp() {
         JkBuild b = parse("""
-                group = "com.example"
                 name  = "web"
                 version = "1.0.0"
-                java = 25
 
-                [war]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.war]
                 webapp = "web"
                 """);
 
         GradleExporter.Result r = GradleExporter.export(b, Map.of());
 
         assertThat(r.buildFiles().get("")).contains("    java\n    war\n");
-        assertThat(r.report().issues()).anyMatch(i -> i.message().startsWith("[war] name and webapp dropped"));
+        assertThat(r.report().issues()).anyMatch(i -> i.message().startsWith("[java.war] name and webapp dropped"));
     }
 }

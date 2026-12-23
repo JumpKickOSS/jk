@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.RepositorySpec;
 import java.nio.file.Path;
 import org.assertj.core.groups.Tuple;
@@ -15,7 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A {@code <repository><url>} is written in its one normalized spelling — lower-case scheme and
  * host, no default port, one trailing slash — so two POMs naming one origin two ways land as the
- * same {@code [repositories]} entry and the workspace join sees one URL.
+ * same {@code [java.repositories]} entry and the workspace join sees one URL.
  */
 class PomRepositoryUrlImportTest {
 
@@ -126,7 +126,7 @@ class PomRepositoryUrlImportTest {
         assertThat(rendered)
                 .contains("nm-repo = { url = \"http://repo.numericalmethod.com/maven/\", blocked = true }")
                 .contains("local = { url = \"http://localhost:8081/maven/\", optional = true }");
-        assertThat(ManifestTranslation.parse(rendered).repositories())
+        assertThat(JkBuildParser.parse(rendered).repositories())
                 .extracting(RepositorySpec::name, RepositorySpec::blocked, RepositorySpec::optional)
                 .containsExactly(Tuple.tuple("nm-repo", true, false), Tuple.tuple("local", false, true));
     }

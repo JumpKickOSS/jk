@@ -31,8 +31,8 @@ public final class PluginJavaFloor {
             if (floor == 0 || !build.pluginConfigs().containsKey(manifest.id())) continue;
             if (release >= floor) continue;
             String level = release > 0 ? "builds for java " + release : "names no java level";
-            throw new JkBuildParseException("[" + manifest.table() + "] needs java " + floor + " or later, and module `"
-                    + build.project().name() + "` " + level + " — set java = " + floor + " in its jk.toml");
+            throw new JkBuildParseException("[" + manifest.path() + "] needs java " + floor + " or later, and module `"
+                    + build.project().name() + "` " + level + " — set [java] version = " + floor + " in its jk.toml");
         }
     }
 }

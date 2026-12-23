@@ -18,7 +18,7 @@ final class PlatformManaged {
 
     /**
      * {@code build} with each dependency on a module of {@code platformSupplied} left to the
-     * platform: the {@code [platform-dependencies]} entry that supplied the version under Maven
+     * platform: the {@code [java.platform-dependencies]} entry that supplied the version under Maven
      * keeps owning it under jk, as {@code spring-boot-starter-web = "managed"}.
      */
     static JkBuild apply(JkBuild build, Set<String> platformSupplied) {

@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * The output directories a Gradle build registers on a source set ({@code
  * sourceSets.main.output.dir(...)}): what its tasks write there is on the source set's classpath,
  * which jk's layout has no place for. A {@code Copy} of the main classes' own files, renamed by
- * regex, is a generation step jk runs ({@code [resources] from-classes}: Mockito's dispatcher
+ * regex, is a generation step jk runs ({@code [java.resources] from-classes}: Mockito's dispatcher
  * class carried as {@code inject-MockMethodDispatcher.raw}); anything else (a task whose code
  * writes the files, a copy of other files, a spec the import cannot follow) is named, with the
  * directory and the source set, as not in jk's build.

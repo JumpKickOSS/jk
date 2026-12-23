@@ -23,18 +23,22 @@ class EnvLookupTest {
     /** A workspace with one module, each able to carry a .env. */
     private static Path workspace(Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "ws"
                 version = "1.0.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["mod"]
+                members = ["mod"]
                 """);
         Path module = Files.createDirectories(tmp.resolve("mod"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "mod"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         return module;
     }
@@ -121,9 +125,11 @@ class EnvLookupTest {
     void a_standalone_project_reads_only_its_own_env(@TempDir Path tmp) throws Exception {
         // No [workspace] anywhere: the module is the whole project.
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "solo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         Files.writeString(tmp.resolve(".env"), "FOO=bar\n");
 
@@ -134,9 +140,11 @@ class EnvLookupTest {
     void a_project_added_to_a_workspace_later_layers_the_roots_env(@TempDir Path tmp) throws Exception {
         Path module = Files.createDirectories(tmp.resolve("mod"));
         Files.writeString(module.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "mod"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 """);
         Files.writeString(tmp.resolve(".env"), "ROOT_TOKEN=from-the-root\n");
         assertThat(EnvLookup.forModule(module, name -> null).get("ROOT_TOKEN"))

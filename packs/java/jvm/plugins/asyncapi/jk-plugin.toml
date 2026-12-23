@@ -1,4 +1,4 @@
-# The built-in AsyncAPI preset's declarative manifest. Owns [asyncapi]; the code layer turns the
+# The built-in AsyncAPI preset's declarative manifest. Owns [java.asyncapi]; the code layer turns the
 # table into one generator entry that reads each AsyncAPI document, writes every message payload
 # and components.schemas entry as a JSON Schema, and runs jsonschema2pojo over them in the generate
 # stage, contributed as sources. `jk explain` shows that entry as the step `generate-asyncapi`.

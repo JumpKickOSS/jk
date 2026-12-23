@@ -16,15 +16,19 @@ import org.junit.jupiter.api.io.TempDir;
 class SuiteChoiceTest {
 
     private static final JkBuild UNTIERED = JkBuildParser.parse("""
-            group = "t"
             name = "m"
             version = "1.0.0"
+
+            [java]
+            group = "t"
             """);
 
     private static final JkBuild TIERED = JkBuildParser.parse("""
-            group = "t"
             name = "m"
             version = "1.0.0"
+
+            [java]
+            group = "t"
 
             [test.suites.slow]
             tags = ["slow"]

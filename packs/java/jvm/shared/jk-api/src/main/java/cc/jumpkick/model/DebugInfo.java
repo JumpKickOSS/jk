@@ -4,7 +4,7 @@ package cc.jumpkick.model;
 import java.util.Locale;
 
 /**
- * {@code [build] debug}: how much debug information javac writes into each class file.
+ * {@code [java.build] debug}: how much debug information javac writes into each class file.
  *
  * <p>{@link #FULL} is the default, and what Gradle and Maven compile with. javac's own default
  * is {@link #LINES}, which leaves a debugger attached to the running program without local

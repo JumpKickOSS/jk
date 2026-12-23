@@ -43,23 +43,25 @@ class AssemblySbomKeyTest {
     void a_members_sbom_names_its_closure_and_not_its_siblings(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["core", "other", "app"]
+                members = ["core", "other", "app"]
                 """);
         module(root, "core", """
-                [dependencies]
+                [java.dependencies]
                 riding = { group = "com.foo", name = "riding", version = "1.0" }
                 """);
         module(root, "other", """
-                [dependencies]
+                [java.dependencies]
                 elsewhere = { group = "com.foo", name = "elsewhere", version = "1.0" }
                 """);
         Path app = module(root, "app", """
-                [dependencies]
+                [java.dependencies]
                 core = { workspace = true }
                 own = { group = "com.foo", name = "own", version = "1.0" }
                 """);
@@ -82,9 +84,11 @@ class AssemblySbomKeyTest {
     private static Path module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
         return dir;

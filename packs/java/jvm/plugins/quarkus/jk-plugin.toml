@@ -20,7 +20,7 @@ packager       = "quarkus-fast-jar"
 app-dir        = "quarkus-app"
 app-jar        = "quarkus-run.jar"
 # Quarkus computes its own native-image invocation — the entry point is a generated --features
-# class, not [application] main. Asked for a native build without running native-image, it writes
+# class, not [java.application] main. Asked for a native build without running native-image, it writes
 # this directory: the runner jar, its lib/, and native-image.args. jk runs that list verbatim.
 native-image-sources = "native-sources"
 exec-mode      = "jar"
@@ -33,7 +33,7 @@ version = { type = "string", required = true, example = "3.38.0", hint = "io.qua
 # fast-jar (default): quarkus-run.jar + lib/ layout. uber-jar: single fat runner jar.
 package = { type = "string", example = "fast-jar", hint = "fast-jar (default) or uber-jar" }
 
-# Platform BOM so starters are versionless under [dependencies].
+# Platform BOM so starters are versionless under [java.dependencies].
 [[contribute.platform-dependency]]
 coordinate = "io.quarkus.platform:quarkus-bom:${config.version}"
 

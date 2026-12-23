@@ -153,19 +153,21 @@ class LockPipelineParityTest {
         Path manifest = project.resolve("jk.toml");
         Files.writeString(
                 manifest, """
-                    group = "com.example"
                     name  = "demo"
                     version = "1.0.0"
-                    jdk = { version = "25" }
-                    java = 25
 
-                    [dependencies]
+                    [java]
+                    group = "com.example"
+                    jdk = { version = "25" }
+                    version = 25
+
+                    [java.dependencies]
                     util = { group = "com.acme", name = "util", version = "1.0.0" }
 
-                    [plugins]
+                    [java.plugins]
                     parity = { path = "%s", sha256 = "%s" }
 
-                    [parity]
+                    [java.parity]
                     enabled = true
                     """.formatted(project.relativize(jar).toString().replace('\\', '/'), hex));
 

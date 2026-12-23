@@ -22,7 +22,8 @@ class GuardKeyPortabilityTest {
 
     @Test
     void a_module_lane_names_the_java_major_and_neither_the_jdk_build_nor_the_os(@TempDir Path root) throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         LoadResult load = PlannerGuards.rules(PlannerGuards.detectAt(root));
 
         List<String> tokens = new ArrayList<>(GuardKeys.moduleLaneTokens(".", "facts", root, true, null, List.of()));
@@ -39,7 +40,7 @@ class GuardKeyPortabilityTest {
 
     @Test
     void a_root_lane_names_no_os(@TempDir Path root) throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\n");
+        Files.writeString(root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\n");
         LoadResult load = PlannerGuards.rules(PlannerGuards.detectAt(root));
         List<String> tokens = new ArrayList<>(GuardKeys.treeLaneTokens(root));
         GuardKeys.addRuleTokens(tokens, load);

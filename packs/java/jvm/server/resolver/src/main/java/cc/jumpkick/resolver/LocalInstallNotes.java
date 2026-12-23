@@ -69,7 +69,7 @@ final class LocalInstallNotes {
                 : "the snapshot repositories for " + display + " do not list it: " + String.join(", ", serving);
         if (installs.isEmpty()) {
             return serving.isEmpty()
-                    ? wanted + " is a snapshot and " + remotes + "; add one to [repositories]"
+                    ? wanted + " is a snapshot and " + remotes + "; add one to [java.repositories]"
                     : wanted + " is a snapshot; " + remotes;
         }
         return wanted + " is a snapshot, " + notInstalled(installs) + ", and " + remotes + "; " + wayOut();
@@ -86,7 +86,7 @@ final class LocalInstallNotes {
 
     private static String wayOut() {
         return "run jk install in its project on this machine, or add a repository that serves it to"
-                + " [repositories]; " + SEE;
+                + " [java.repositories]; " + SEE;
     }
 
     /** The installs' directories, as this machine spells them. */

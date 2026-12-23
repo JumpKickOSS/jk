@@ -56,10 +56,10 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// protobuf, antlr, openapi and the other source generators run through the plugin bridge
 		// (e2e TestJavaPlugin*); a battery the bridge does not carry is still refused.
 		// Micronaut is carried by the bridge (its BOM, -parameters) since branch langs.
-		{name: "helidon", table: "[java.helidon]\nversion = \"27.0.1\"", says: "not built: the [helidon] battery"},
+		{name: "helidon", table: "[java.helidon]\nversion = \"27.0.1\"", says: "not built: the [java.helidon] battery"},
 		// Android is refused for this release (the owner's decision, 2026-12-01): the member named,
 		// the reason, and what to do meanwhile.
-		{name: "android", table: "[java.android]\nnamespace = \"com.example\"\ncompile-sdk = 36\nmin-sdk = 24", says: ": not built: Android is not built by this release of JumpKick (its [android] table): build it with Gradle and the Android Gradle Plugin meanwhile"},
+		{name: "android", table: "[java.android]\nnamespace = \"com.example\"\ncompile-sdk = 36\nmin-sdk = 24", says: ": not built: Android is not built by this release of JumpKick (its [java.android] table): build it with Gradle and the Android Gradle Plugin meanwhile"},
 		// JavaFX and Hibernate are carried (branch batteries2): JavaFX declares no step (its JVM
 		// modules ride the test JVMs and jk run); Hibernate's enhancer replaces the compiled classes.
 		{name: "javafx", table: "[java.javafx]\nmodules = [\"javafx.controls\"]", built: true, plans: ":java:jar"},

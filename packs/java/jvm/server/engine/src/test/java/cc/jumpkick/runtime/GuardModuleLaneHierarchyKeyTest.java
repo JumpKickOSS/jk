@@ -22,24 +22,30 @@ class GuardModuleLaneHierarchyKeyTest {
     void a_sibling_api_change_moves_the_lane_key_and_a_body_change_does_not(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name  = "root"
                 version = "0.0.1"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         Path core = Files.createDirectories(root.resolve("core"));
-        Files.writeString(core.resolve("jk.toml"), "group = \"t\"\nname = \"core\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                core.resolve("jk.toml"),
+                "name = \"core\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Path app = Files.createDirectories(root.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group = "t"
                 name  = "app"
                 version = "0.0.1"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.dependencies]
                 core = { workspace = true }
                 """);
         BuildLayout coreLayout = BuildLayout.of(core, JkBuildParser.parse(core.resolve("jk.toml")));
@@ -74,25 +80,30 @@ class GuardModuleLaneHierarchyKeyTest {
     void a_test_only_sibling_api_change_moves_the_key_of_a_lane_that_reads_tests(@TempDir Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("tree"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "t"
                 name  = "root"
                 version = "0.0.1"
-                java = 25
+
+                [java]
+                group = "t"
+                version = 25
 
                 [workspace]
-                modules = ["testing", "app"]
+                members = ["testing", "app"]
                 """);
         Path testing = Files.createDirectories(root.resolve("testing"));
         Files.writeString(
-                testing.resolve("jk.toml"), "group = \"t\"\nname = \"testing\"\nversion = \"0.0.1\"\njava = 25\n");
+                testing.resolve("jk.toml"),
+                "name = \"testing\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Path app = Files.createDirectories(root.resolve("app"));
         Files.writeString(app.resolve("jk.toml"), """
-                group = "t"
                 name  = "app"
                 version = "0.0.1"
-                java = 25
 
-                [test-dependencies]
+                [java]
+                group = "t"
+                version = 25
+
+                [java.test-dependencies]
                 testing = { workspace = true }
                 """);
         BuildLayout testingLayout = BuildLayout.of(testing, JkBuildParser.parse(testing.resolve("jk.toml")));

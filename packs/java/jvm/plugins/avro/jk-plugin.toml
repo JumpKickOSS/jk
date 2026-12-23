@@ -1,4 +1,4 @@
-# The built-in Avro preset's declarative manifest. Owns [avro]; the code layer turns the table into
+# The built-in Avro preset's declarative manifest. Owns [java.avro]; the code layer turns the table into
 # one generator entry — jk's own main over Avro's SpecificCompiler, run over the module's schema,
 # protocol and IDL files, into the generate stage, contributed as sources — and runs it through the
 # generator plugin's step. `jk explain` shows that entry as the step `generate-avro`.

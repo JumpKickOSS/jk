@@ -257,27 +257,33 @@ class DependencyTreeTest {
     void workspace_root_groups_modules_under_scope_sections(@TempDir Path root) throws Exception {
         // A workspace root with two modules; module b depends on a via `workspace = true`.
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "9.9.9"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "a"
                 version = "9.9.9"
+
+                [java]
+                group = "com.acme"
                 """);
         Files.writeString(a.resolve("jk-lock.toml"), EMPTY_LOCK);
         Path b = Files.createDirectories(root.resolve("b"));
         Files.writeString(b.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "b"
                 version = "9.9.9"
 
-                [dependencies]
+                [java]
+                group = "com.acme"
+
+                [java.dependencies]
                 a = { workspace = true }
                 """);
         Files.writeString(b.resolve("jk-lock.toml"), EMPTY_LOCK);
@@ -306,19 +312,21 @@ class DependencyTreeTest {
         // b → a (workspace) → c (workspace) + leaf → grand. Member-scoped trees must
         // treat siblings as modules (version from jk.toml), not lock-missing Maven coords.
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "9.9.9"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b", "c"]
+                members = ["a", "b", "c"]
                 """);
         Files.writeString(root.resolve("jk-lock.toml"), EMPTY_LOCK);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
                 name = "a"
 
-                [dependencies]
+                [java.dependencies]
                 c = { workspace = true }
                 leaf = { group = "com.foo", name = "leaf", version = "1.0" }
                 """);
@@ -326,7 +334,7 @@ class DependencyTreeTest {
         Files.writeString(b.resolve("jk.toml"), """
                 name = "b"
 
-                [dependencies]
+                [java.dependencies]
                 a = { workspace = true }
                 """);
         Path c = Files.createDirectories(root.resolve("c"));
@@ -366,36 +374,38 @@ class DependencyTreeTest {
 
     @Test
     void sibling_subtree_shows_its_contributed_surface_not_the_consuming_scope(@TempDir Path root) throws Exception {
-        // b consumes a under [test-dependencies]. The expanded sibling must show what the member
+        // b consumes a under [java.test-dependencies]. The expanded sibling must show what the member
         // actually inherits from it — a's export/main/runtime deps — and never a's own test-only
         // deps.
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.writeString(root.resolve("jk-lock.toml"), EMPTY_LOCK);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
                 name = "a"
 
-                [export-dependencies]
+                [java.export-dependencies]
                 api = { group = "com.foo", name = "api", version = "1.0" }
 
-                [runtime-dependencies]
+                [java.runtime-dependencies]
                 driver = { group = "com.foo", name = "driver", version = "1.0" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 mocks = { group = "com.foo", name = "mocks", version = "1.0" }
                 """);
         Path b = Files.createDirectories(root.resolve("b"));
         Files.writeString(b.resolve("jk.toml"), """
                 name = "b"
 
-                [test-dependencies]
+                [java.test-dependencies]
                 a = { workspace = true }
                 """);
         Lockfile lock = lockOf(
@@ -425,19 +435,21 @@ class DependencyTreeTest {
     @Test
     void a_siblings_optional_dependency_stays_out_of_the_consumers_tree(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.writeString(root.resolve("jk-lock.toml"), EMPTY_LOCK);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
                 name = "a"
 
-                [dependencies]
+                [java.dependencies]
                 api = { group = "com.foo", name = "api", version = "1.0" }
                 mysql = { group = "com.foo", name = "mysql", version = "1.0", optional = true }
                 """);
@@ -445,7 +457,7 @@ class DependencyTreeTest {
         Files.writeString(b.resolve("jk.toml"), """
                 name = "b"
 
-                [dependencies]
+                [java.dependencies]
                 a = { workspace = true }
                 """);
         Lockfile lock = lockOf(pkg("com.foo:api", "1.0", List.of()), pkg("com.foo:mysql", "1.0", List.of()));
@@ -468,33 +480,35 @@ class DependencyTreeTest {
      * The tree reads the closure jk builds with: an optional dependency a feature names is drawn
      * only while that feature is active — the defaults with no selection, {@code --features} names
      * beyond them, none of the defaults under {@code --no-default-features} — and a member of a
-     * workspace activates a name only where its own {@code [features]} declares it.
+     * workspace activates a name only where its own {@code [java.features]} declares it.
      */
     @Test
     void a_feature_selection_decides_which_optional_dependencies_the_tree_draws(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         Files.writeString(root.resolve("jk-lock.toml"), EMPTY_LOCK);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
                 name = "a"
 
-                [features]
+                [java.features]
                 default = ["fast"]
 
-                [features.fast]
+                [java.features.fast]
                 deps = ["lz4"]
 
-                [features.noshade]
+                [java.features.noshade]
                 deps = ["mysql"]
 
-                [dependencies]
+                [java.dependencies]
                 api = { group = "com.foo", name = "api", version = "1.0" }
                 lz4 = { group = "com.foo", name = "lz4", version = "1.0", optional = true }
                 mysql = { group = "com.foo", name = "mysql", version = "1.0", optional = true }
@@ -504,7 +518,7 @@ class DependencyTreeTest {
         Files.writeString(b.resolve("jk.toml"), """
                 name = "b"
 
-                [dependencies]
+                [java.dependencies]
                 plain = { group = "com.foo", name = "plain", version = "1.0" }
                 """);
         Lockfile lock = lockOf(
@@ -541,7 +555,7 @@ class DependencyTreeTest {
         String workspace = DependencyTree.render(
                 ws, lock, root, 0, DependencyTreeStyle.Styling.plain(), false, List.of(Scope.MAIN), false, noshade);
         assertThat(workspace)
-                .as("a name reaches the member whose [features] declares it; b, which lacks it, is drawn whole")
+                .as("a name reaches the member whose [java.features] declares it; b, which lacks it, is drawn whole")
                 .contains("com.foo:mysql")
                 .contains("com.foo:plain");
         String flat = DependencyTree.render(
@@ -551,24 +565,26 @@ class DependencyTreeTest {
 
     @Test
     void sibling_runtime_module_edges_do_not_chain(@TempDir Path root) throws Exception {
-        // b -> a, and a declares sibling c under [runtime-dependencies]. WorkspaceClasspath only
+        // b -> a, and a declares sibling c under [java.runtime-dependencies]. WorkspaceClasspath only
         // chains sibling->sibling module edges through export/main (SIBLING_MODULE_SCOPES), so c's
         // jar is never on b's classpath — the tree must not draw it. a's EXTERNAL
         // runtime dep still rides.
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b", "c"]
+                members = ["a", "b", "c"]
                 """);
         Files.writeString(root.resolve("jk-lock.toml"), EMPTY_LOCK);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
                 name = "a"
 
-                [runtime-dependencies]
+                [java.runtime-dependencies]
                 driver = { group = "com.foo", name = "driver", version = "1.0" }
                 c = { workspace = true }
                 """);
@@ -576,14 +592,14 @@ class DependencyTreeTest {
         Files.writeString(b.resolve("jk.toml"), """
                 name = "b"
 
-                [dependencies]
+                [java.dependencies]
                 a = { workspace = true }
                 """);
         Path c = Files.createDirectories(root.resolve("c"));
         Files.writeString(c.resolve("jk.toml"), """
                 name = "c"
 
-                [export-dependencies]
+                [java.export-dependencies]
                 hidden = { group = "com.foo", name = "hidden", version = "1.0" }
                 """);
         Lockfile lock = lockOf(pkg("com.foo:driver", "1.0", List.of()), pkg("com.foo:hidden", "1.0", List.of()));
@@ -690,23 +706,27 @@ class DependencyTreeTest {
     @Test
     void a_partitioned_coordinate_shows_each_members_own_version(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "9.9.9"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         // a reaches leaf through middle; b declares leaf itself, so its node lists leaf's row.
         for (String module : List.of("a", "b")) {
             Path dir = Files.createDirectories(root.resolve(module));
             String handle = module.equals("a") ? "middle" : "leaf";
             Files.writeString(dir.resolve("jk.toml"), """
-                    group = "com.acme"
                     name = "%s"
                     version = "9.9.9"
 
-                    [dependencies]
+                    [java]
+                    group = "com.acme"
+
+                    [java.dependencies]
                     %s = { group = "com.foo", version = "1.0" }
                     """.formatted(module, handle));
         }
@@ -749,21 +769,25 @@ class DependencyTreeTest {
     @Test
     void a_partition_below_a_shared_transitive_is_shown_for_its_members(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "9.9.9"
 
+                [java]
+                group = "com.acme"
+
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
                 """);
         for (String module : List.of("a", "b")) {
             Path dir = Files.createDirectories(root.resolve(module));
             Files.writeString(dir.resolve("jk.toml"), """
-                    group = "com.acme"
                     name = "%s"
                     version = "9.9.9"
 
-                    [dependencies]
+                    [java]
+                    group = "com.acme"
+
+                    [java.dependencies]
                     middle = { group = "com.foo", version = "1.0" }
                     """.formatted(module));
         }
@@ -837,7 +861,7 @@ class DependencyTreeTest {
     }
 
     /**
-     * A {@code [managed-dependencies]} entry that pins nothing in the lock is tagged {@code
+     * A {@code [java.managed-dependencies]} entry that pins nothing in the lock is tagged {@code
      * (managed)} under the managed section; a BOM keeps {@code (platform)}.
      */
     @Test
@@ -866,33 +890,37 @@ class DependencyTreeTest {
     }
 
     /**
-     * A workspace root's own {@code [platform-dependencies]} and {@code [managed-dependencies]} are
+     * A workspace root's own {@code [java.platform-dependencies]} and {@code [java.managed-dependencies]} are
      * the workspace's facts: the root is a unit of the workspace-rooted tree, under its own node,
      * each pin source tagged by its kind.
      */
     @Test
     void the_workspace_roots_own_pin_tables_sit_under_the_roots_node(@TempDir Path root) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "ws"
                 version = "9.9.9"
 
-                [workspace]
-                modules = ["a"]
+                [java]
+                group = "com.acme"
 
-                [platform-dependencies]
+                [workspace]
+                members = ["a"]
+
+                [java.platform-dependencies]
                 bom = { group = "com.foo", version = "1.0" }
 
-                [managed-dependencies]
+                [java.managed-dependencies]
                 pinned = { group = "com.foo", version = "3.0" }
                 """);
         Path a = Files.createDirectories(root.resolve("a"));
         Files.writeString(a.resolve("jk.toml"), """
-                group = "com.acme"
                 name = "a"
                 version = "9.9.9"
 
-                [dependencies]
+                [java]
+                group = "com.acme"
+
+                [java.dependencies]
                 leaf = { group = "com.foo", version = "1.0" }
                 """);
         Lockfile lock = lockOf(pkg("com.foo:leaf:jar:", "1.0", List.of()));

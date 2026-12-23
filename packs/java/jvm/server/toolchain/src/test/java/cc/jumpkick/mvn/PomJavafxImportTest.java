@@ -5,7 +5,7 @@ import static cc.jumpkick.mvn.TestImporters.messages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Jlink;
 import java.nio.file.Path;
 import java.util.List;
@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code javafx-maven-plugin} imports as {@code [javafx]}: the modules are the POM's OpenJFX
+ * {@code javafx-maven-plugin} imports as {@code [java.javafx]}: the modules are the POM's OpenJFX
  * dependencies, and a modular {@code module/class} main is the class.
  */
 class PomJavafxImportTest {
@@ -42,7 +42,7 @@ class PomJavafxImportTest {
         assertThat(messages(result)).noneMatch(m -> m.startsWith("javafx-maven-plugin not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("[java.javafx]");
-        assertThat(ManifestTranslation.parse(rendered).pluginConfig("javafx")).isPresent();
+        assertThat(JkBuildParser.parse(rendered).pluginConfig("javafx")).isPresent();
     }
 
     @Test
@@ -96,7 +96,7 @@ class PomJavafxImportTest {
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered)
                 .contains("[java.jlink]\naot-cache = false\njvm-args = [\"-Dprism.order=sw\"]\ntest-start = false\n");
-        assertThat(ManifestTranslation.parse(rendered).build().jlink()).isEqualTo(jlink);
+        assertThat(JkBuildParser.parse(rendered).build().jlink()).isEqualTo(jlink);
     }
 
     @Test

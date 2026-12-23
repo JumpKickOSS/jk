@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  * <h2>Version, not constant</h2>
  *
  * Which release is extracted comes from {@code jk-lock.toml}'s {@code [native]} pin, resolved from
- * {@code [native] metadata-repository} by {@code jk lock} — an input to {@code native-image} the
+ * {@code [java.native] metadata-repository} by {@code jk lock} — an input to {@code native-image} the
  * lock records and the user can choose.
  */
 public final class ReachabilityMetadata {
@@ -86,7 +86,7 @@ public final class ReachabilityMetadata {
     /**
      * Matched configurations for {@code artifacts} (the RUNTIME lock entries), extracting the
      * locked repository release on first use. Logs matches through {@code log}; returns an empty
-     * list when {@code pin} is null (no module declares {@code [native]}, or the lock has no pin),
+     * list when {@code pin} is null (no module declares {@code [java.native]}, or the lock has no pin),
      * when the repository is unavailable (offline), or when nothing matches.
      */
     public static List<Config> configs(

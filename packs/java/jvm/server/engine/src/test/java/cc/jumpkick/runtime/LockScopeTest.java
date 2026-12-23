@@ -24,35 +24,41 @@ class LockScopeTest {
 
     private static void workspace(Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
 
                 [workspace]
-                modules = ["core", "app"]
+                members = ["core", "app"]
                 """);
         Files.createDirectories(tmp.resolve("core"));
         Files.writeString(tmp.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 gson = { group = "com.google.code.gson", name = "gson", version = "2.11.0" }
                 """);
         Files.createDirectories(tmp.resolve("app"));
         Files.writeString(tmp.resolve("app/jk.toml"), """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                jdk = { version = "25" }
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                jdk = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 core = { group = "com.example", name = "core", version = "1.0.0" }
                 """);
     }
@@ -91,49 +97,55 @@ class LockScopeTest {
     void a_member_pinned_at_unresolved_is_refused_at_its_manifest_line(@TempDir Path tmp) throws Exception {
         workspace(tmp);
         Files.writeString(tmp.resolve("core/jk.toml"), """
-                group = "com.example"
                 name  = "core"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 gson = { group = "com.google.code.gson", name = "gson", version = "2.11.0" }
 
-                [platform-dependencies]
+                [java.platform-dependencies]
                 netty-bom = { group = "io.netty", version = "unresolved" }
                 """);
 
         assertThatThrownBy(() -> LockPlans.lockScope(tmp))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining(tmp.resolve("core/jk.toml") + ":10 [platform-dependencies] netty-bom")
+                .hasMessageContaining(tmp.resolve("core/jk.toml") + ":12 [java.platform-dependencies] netty-bom")
                 .hasMessageContaining("io.netty:netty-bom has placeholder version `unresolved`");
     }
 
     @Test
     void a_standalone_project_pinned_at_unresolved_is_refused_before_it_resolves(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "solo"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 guava = { group = "com.google.guava", version = "unresolved" }
                 """);
 
         assertThatThrownBy(() -> LockPlans.lockScope(tmp))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining(tmp.resolve("jk.toml") + ":7 [dependencies] guava");
+                .hasMessageContaining(tmp.resolve("jk.toml") + ":9 [java.dependencies] guava");
     }
 
     @Test
     void standalone_project_locks_itself(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "solo"
                 version = "1.0.0"
+
+                [java]
+                group = "com.example"
                 jdk = { version = "25" }
-                java = 25
+                version = 25
                 """);
 
         var scope = LockPlans.lockScope(tmp);
@@ -145,29 +157,33 @@ class LockScopeTest {
     void a_members_path_dependencies_reach_the_merged_union_relative_to_the_root(@TempDir Path tmp) throws Exception {
         Path ws = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(ws.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "root"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "com.example"
+                version = 25
 
                 [workspace]
-                modules = ["libs/app"]
+                members = ["libs/app"]
                 """);
         Files.createDirectories(ws.resolve("libs/app"));
         Files.writeString(ws.resolve("libs/app/jk.toml"), """
-                group = "com.example"
                 name  = "app"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 outside = { path = "../../../outside" }
 
-                [variants.tier]
+                [java.variants.tier]
                 default = "paid"
-                [variants.tier.free]
-                [variants.tier.paid]
-                [variants.tier.paid.dependencies]
+                [java.variants.tier.free]
+                [java.variants.tier.paid]
+                [java.variants.tier.paid.dependencies]
                 vendored = { path = "../vendored" }
                 """);
 

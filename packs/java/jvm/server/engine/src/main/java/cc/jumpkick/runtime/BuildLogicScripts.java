@@ -206,7 +206,7 @@ public final class BuildLogicScripts {
             String suggest = BuildLogicStems.closest(stem)
                     .map(s -> "; did you mean " + s + "?")
                     .orElse("");
-            return "[build] " + moduleRelative(logicDir, file) + " will not run: unknown stem" + suggest
+            return "[java.build] " + moduleRelative(logicDir, file) + " will not run: unknown stem" + suggest
                     + "\n  module stems: " + String.join(" / ", BuildLogicStems.MODULE)
                     + "; root stems: " + String.join(" / ", BuildLogicStems.ROOT);
         });
@@ -224,7 +224,7 @@ public final class BuildLogicScripts {
                 if (stem == null || BuildLogicStems.match(stem).isEmpty()) return true;
                 RunNotices.warnOnce(
                         "build-logic-nested-stem:" + p.toAbsolutePath().normalize(),
-                        () -> "[build] "
+                        () -> "[java.build] "
                                 + moduleRelative(logicDir, p)
                                 + " will not run; move it up to the top level of "
                                 + BuildLogicToml.shown(logicDir) + "/");

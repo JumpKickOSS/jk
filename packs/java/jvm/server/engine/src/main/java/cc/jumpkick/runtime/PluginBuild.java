@@ -828,7 +828,7 @@ public final class PluginBuild {
     /**
      * The production RUNTIME entries a step sees ({@code In.runtimeEntries()}): lock-ordered
      * artifacts (an AAR rides as its exploded container + classes.jar) followed by workspace
-     * sibling artifacts (a sibling that also produced a container artifact — e.g. an [android]
+     * sibling artifacts (a sibling that also produced a container artifact — e.g. an [java.android]
      * library's AAR next to its conventional classes jar — rides with that container attached).
      * Lock rows resolve against {@code cas} as in {@link #productionClasspath}: a row that is not
      * on disk fails the step by name instead of leaving the packaged closure.
@@ -938,7 +938,7 @@ public final class PluginBuild {
 
     /**
      * The jar a plugin's code hooks fork: first-party plugins name a registered {@link PluginJar};
-     * a third-party plugin IS its jar — the [plugins]-declared, lock-pinned, SHA-verified jar
+     * a third-party plugin IS its jar — the [java.plugins]-declared, lock-pinned, SHA-verified jar
      * from the CAS — and it forks only once its {@link #trustKey trust key} is trusted: the engine
      * refuses untrusted third-party code with the {@code jk trust plugin} remediation.
      */
@@ -1007,8 +1007,8 @@ public final class PluginBuild {
                             "plugin " + active.manifest().id() + " names unregistered worker " + worker));
             return workerJar.locate(JkStores.storeCas());
         }
-        throw new IOException(
-                "plugin " + active.manifest().id() + " is not declared under [plugins]; declare it, or run jk sync");
+        throw new IOException("plugin " + active.manifest().id()
+                + " is not declared under [java.plugins]; declare it, or run jk sync");
     }
 
     /**

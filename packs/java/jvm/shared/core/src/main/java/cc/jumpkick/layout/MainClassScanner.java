@@ -16,7 +16,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
- * Finds JVM-launchable {@code main} methods in classfiles/jars when {@code [application] main} is
+ * Finds JVM-launchable {@code main} methods in classfiles/jars when {@code [java.application] main} is
  * unset (JEP 512 / JLS launch protocol, via {@code java.lang.classfile}). Only methods declared
  * on the class are considered — not inherited ones.
  */
@@ -53,7 +53,7 @@ public final class MainClassScanner {
 
     /**
      * The single main class, or an {@link IOException} whose message is ready to print: none found
-     * → points at {@code [application] main}; several → lists them. Thrown as one of the two typed
+     * → points at {@code [java.application] main}; several → lists them. Thrown as one of the two typed
      * subclasses below so callers that care (the engine's exec-plan computation) can distinguish
      * "nothing found" from "ambiguous" without parsing the message.
      */
@@ -61,11 +61,11 @@ public final class MainClassScanner {
         List<String> found = scan(classesDirOrJar);
         if (found.isEmpty()) {
             throw new NoMainFoundException(
-                    "no main method in " + classesDirOrJar + "; set [application] main in jk.toml");
+                    "no main method in " + classesDirOrJar + "; set [java.application] main in jk.toml");
         }
         if (found.size() > 1) {
             throw new AmbiguousMainException(
-                    "multiple main classes: " + String.join(", ", found) + "; set [application] main in jk.toml",
+                    "multiple main classes: " + String.join(", ", found) + "; set [java.application] main in jk.toml",
                     found);
         }
         return found.get(0);

@@ -221,7 +221,7 @@ final class BspTargetOptions {
     /**
      * {@code JvmEnvironmentItem}: the classpath ({@link #runtimeClasspath}) and working directory
      * ({@code dir}, the module's) a JVM running module {@code i}'s main needs, or with {@code test}
-     * its tests. A run also gets what {@code jk run} gives the app: the module's {@code [application]
+     * its tests. A run also gets what {@code jk run} gives the app: the module's {@code [java.application]
      * jvm-args} and its packaging plugin's system properties, and the values of its {@code .env}
      * files ({@link EnvLookup#dotEnv}) that this server's own environment, the IDE's, does not set;
      * and the main class when the module declares one. A test JVM gets what the module's manifest

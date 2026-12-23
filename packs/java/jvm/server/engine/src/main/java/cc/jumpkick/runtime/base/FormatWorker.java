@@ -180,7 +180,7 @@ public final class FormatWorker {
                     heaps.note(key, failed);
                     Long bigger = HeapLadder.next(ranOut);
                     if (bigger == null) {
-                        exhausted = "format worker " + HeapLadder.ranOut(ranOut) + "; raise -Xmx in [jvm] args";
+                        exhausted = "format worker " + HeapLadder.ranOut(ranOut) + "; raise -Xmx in [java.jvm] args";
                         break;
                     }
                     HeapNotes.note(HeapNotes.line(bigger, failed, false));

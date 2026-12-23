@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code [processor-dependencies]} must behave like every other scope in a
+ * {@code [java.processor-dependencies]} must behave like every other scope in a
  * workspace.
  *
  * <p>The processor classpath merges {@link WorkspaceClasspath} siblings, not the lockfile
@@ -71,17 +71,19 @@ class ProcessorClasspathTest {
     void a_coordinate_processor_absent_from_the_lock_is_reported(@TempDir Path tmp) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("solo"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "solo"
                 version = "1.0.0"
 
-                [processor-dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.processor-dependencies]
                 nope = { group = "com.example", name = "nope", version = "1.0.0" }
                 """);
         JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
 
         assertThat(ProcessorPaths.unresolved(build, Lockfile.empty("test")))
-                .containsExactly("[processor-dependencies] com.example:nope");
+                .containsExactly("[java.processor-dependencies] com.example:nope");
     }
 
     @Test
@@ -101,11 +103,13 @@ class ProcessorClasspathTest {
         Path root = workspace(tmp);
         Path consumer = root.resolve("consumer");
         Files.writeString(consumer.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "consumer"
                 version = "1.0.0"
 
-                [test-processor-dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.test-processor-dependencies]
                 proc = { workspace = true }
                 """);
         JkBuild build = JkBuildParser.parse(consumer.resolve("jk.toml"));
@@ -122,28 +126,34 @@ class ProcessorClasspathTest {
         Path root = workspace(tmp);
         Path tproc = Files.createDirectories(root.resolve("tproc/target/classes"));
         Files.writeString(root.resolve("tproc/jk.toml"), """
-                group   = "com.example"
                 name    = "tproc"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         Files.writeString(root.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["proc", "tproc", "consumer"]
+                members = ["proc", "tproc", "consumer"]
                 """);
         Path consumer = root.resolve("consumer");
         String tables = """
-                group   = "com.example"
                 name    = "consumer"
                 version = "1.0.0"
 
-                [processor-dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.processor-dependencies]
                 proc = { workspace = true }
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 """;
         ClasspathResolver resolver = new ClasspathResolver(new Cas(tmp.resolve("cas")));
         Lockfile lock = Lockfile.empty("test");
@@ -175,22 +185,24 @@ class ProcessorClasspathTest {
     void an_unresolved_test_processor_is_named_with_its_table(@TempDir Path tmp) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("solo"));
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "solo"
                 version = "1.0.0"
 
-                [processor-dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.processor-dependencies]
                 nope = { group = "com.example", name = "nope", version = "1.0.0" }
 
-                [test-processor-dependencies]
+                [java.test-processor-dependencies]
                 test-nope = { group = "com.example", name = "test-nope", version = "1.0.0" }
                 """);
         JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
 
         assertThat(ProcessorPaths.unresolved(build, Lockfile.empty("test")))
                 .containsExactly(
-                        "[processor-dependencies] com.example:nope",
-                        "[test-processor-dependencies] com.example:test-nope");
+                        "[java.processor-dependencies] com.example:nope",
+                        "[java.test-processor-dependencies] com.example:test-nope");
     }
 
     /** The classpaths of the module at {@code dir}, as the forecast derives them. */
@@ -210,30 +222,36 @@ class ProcessorClasspathTest {
     private static Path workspace(Path tmp) throws Exception {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["proc", "consumer"]
+                members = ["proc", "consumer"]
                 """);
 
         Path proc = Files.createDirectories(root.resolve("proc"));
         Files.writeString(proc.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "proc"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """);
         Path procClasses = Files.createDirectories(root.resolve("proc/target/classes/META-INF/services"));
         Files.writeString(procClasses.resolve("javax.annotation.processing.Processor"), "com.example.Proc\n");
 
         Path consumer = Files.createDirectories(root.resolve("consumer"));
         Files.writeString(consumer.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "consumer"
                 version = "1.0.0"
 
-                [processor-dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.processor-dependencies]
                 proc = { workspace = true }
                 """);
         return root;

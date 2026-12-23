@@ -35,10 +35,12 @@ class SnapshotQualifierTest {
     @Test
     void a_standalone_module_gains_the_suffix_and_a_release_does_not(@TempDir Path tmp) throws Exception {
         Path manifest = write(tmp.resolve("jk.toml"), """
-                group = "ex"
                 name = "money"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
                 """);
         String before = Files.readString(manifest);
 
@@ -50,10 +52,12 @@ class SnapshotQualifierTest {
     @Test
     void a_version_already_a_snapshot_is_left_alone(@TempDir Path tmp) throws Exception {
         Path manifest = write(tmp.resolve("jk.toml"), """
-                group = "ex"
                 name = "money"
                 version = "2.0.0-SNAPSHOT"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
                 """);
 
         assertThat(parseAsSnapshot(manifest).project().version()).isEqualTo("2.0.0-SNAPSHOT");
@@ -62,19 +66,21 @@ class SnapshotQualifierTest {
     @Test
     void every_member_and_every_edge_onto_a_sibling_carries_the_suffix(@TempDir Path tmp) throws Exception {
         write(tmp.resolve("jk.toml"), """
-                group = "ex"
                 name = "ws"
                 version = "1.0.0"
-                java = 25
+
+                [java]
+                group = "ex"
+                version = 25
 
                 [workspace]
-                modules = ["lib", "app"]
+                members = ["lib", "app"]
                 """);
         write(tmp.resolve("lib/jk.toml"), "name = \"lib\"\n");
         Path app = write(tmp.resolve("app/jk.toml"), """
                 name = "app"
 
-                [dependencies]
+                [java.dependencies]
                 lib = { group = "ex", name = "lib", version = "1.0.0" }
                 """);
 

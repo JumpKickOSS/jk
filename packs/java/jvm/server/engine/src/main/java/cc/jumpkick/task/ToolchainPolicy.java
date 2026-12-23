@@ -3,6 +3,7 @@ package cc.jumpkick.task;
 
 import cc.jumpkick.cache.CacheBackend;
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkCacheConfig;
 import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.config.TomlScan;
@@ -307,6 +308,9 @@ public final class ToolchainPolicy {
 
     private static final String JDK_MATCH = JkCacheConfig.JDK_MATCH.dotted();
 
+    /** The same setting in a {@code jk.toml}: {@code [cache] jdk-match}. */
+    private static final String OWN_JDK_MATCH = JavaTable.key(JDK_MATCH);
+
     /**
      * The match level for {@code moduleDir}: {@link #ENV}, else {@code [cache] jdk-match} in the
      * module's {@code jk.toml}, else in its workspace root's, else in {@code ~/.jk/config.toml}, else
@@ -316,7 +320,8 @@ public final class ToolchainPolicy {
         Optional<Match> env = Match.parse(ProcessEnv.get(ENV));
         if (env.isPresent()) return env.get();
         for (Path manifest : manifests(moduleDir)) {
-            Optional<Match> m = Match.parse(TomlScan.scan(manifest, JDK_MATCH).get(JDK_MATCH));
+            Optional<Match> m =
+                    Match.parse(TomlScan.scan(manifest, OWN_JDK_MATCH).get(OWN_JDK_MATCH));
             if (m.isPresent()) return m.get();
         }
         Path user = JkDirs.userConfigFile();
@@ -327,18 +332,21 @@ public final class ToolchainPolicy {
         return Match.MAJOR;
     }
 
+    private static final String VENDOR = JavaTable.key("jdk.vendor");
+    private static final String VERSION = JavaTable.key("jdk.version");
+    private static final String REQUIRED = JavaTable.key("jdk.required");
+
     /**
      * The requirement the module's {@code jk.toml}, else its workspace root's, states: a {@code jdk}
      * table with {@code required = true}. Null without one.
      */
     public static @Nullable Requirement requirement(@Nullable Path moduleDir) {
         for (Path manifest : manifests(moduleDir)) {
-            TomlScan scan = TomlScan.scan(manifest, "jdk.vendor", "jdk.version", "jdk.required");
-            if (!scan.hasKey("jdk.vendor") && !scan.hasKey("jdk.version") && !scan.hasKey("jdk.required")) continue;
-            if (!EnvValues.parseBool(scan.get("jdk.required")).orElse(false))
-                continue; // a member cannot loosen the root
-            String vendor = scan.get("jdk.vendor");
-            String version = scan.get("jdk.version");
+            TomlScan scan = TomlScan.scan(manifest, VENDOR, VERSION, REQUIRED);
+            if (!scan.hasKey(VENDOR) && !scan.hasKey(VERSION) && !scan.hasKey(REQUIRED)) continue;
+            if (!EnvValues.parseBool(scan.get(REQUIRED)).orElse(false)) continue; // a member cannot loosen the root
+            String vendor = scan.get(VENDOR);
+            String version = scan.get(VERSION);
             return new Requirement(vendor == null ? "" : vendor.strip(), version == null ? "" : version.strip());
         }
         return null;

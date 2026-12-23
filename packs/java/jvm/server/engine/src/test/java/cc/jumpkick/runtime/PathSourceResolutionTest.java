@@ -38,11 +38,13 @@ class PathSourceResolutionTest {
     private static void writeLibrary(Path libDir) throws Exception {
         Files.createDirectories(libDir);
         Files.writeString(libDir.resolve("jk.toml"), """
-                group   = "com.acme"
                 name    = "widgets"
                 version = "0.1.0"
+
+                [java]
+                group   = "com.acme"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         Path src = libDir.resolve("src/main/java/acme/Widget.java");
         Files.createDirectories(src.getParent());
@@ -115,16 +117,18 @@ class PathSourceResolutionTest {
         Path lib = tmp.resolve("lib");
         writeLibrary(lib);
         Files.writeString(lib.resolve("jk.toml"), """
-                group   = "com.acme"
                 name    = "widgets"
                 version = "0.1.0"
-                jdk     = { version = "25" }
-                java    = 25
 
-                [dependencies]
+                [java]
+                group   = "com.acme"
+                jdk     = { version = "25" }
+                version = 25
+
+                [java.dependencies]
                 extra = { group = "com.acme", name = "extra", version = "1.0", optional = true }
 
-                [features]
+                [java.features]
                 default = []
                 db = { deps = ["extra"] }
                 """);

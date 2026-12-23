@@ -158,7 +158,7 @@ class PluginPackagerTransformKeyTest {
         Path dir = pluginProject(null);
         Files.writeString(
                 dir.resolve("jk.toml"),
-                "\n[application]\nmain = \"ex.A\"\nassembly = true\n",
+                "\n[java.application]\nmain = \"ex.A\"\nassembly = true\n",
                 StandardOpenOption.APPEND);
         JkBuild build = build(dir);
         assertThat(build.assembly()).isTrue();
@@ -176,7 +176,7 @@ class PluginPackagerTransformKeyTest {
                 layout.assemblyJar(),
                 dir,
                 build,
-                PackagingKeys.assemblyAttributes(dir, build),
+                PlannerTails.assemblyAttributes(build),
                 InputGuard.of(List.of(transformed)).token(transformed),
                 PackagedClasses.contributionsToken(contributed),
                 ClasspathFingerprint.ordered(depJars),
@@ -214,7 +214,8 @@ class PluginPackagerTransformKeyTest {
     void a_module_no_plugin_transforms_keys_its_compiled_classes() throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("plain"));
         Files.writeString(
-                dir.resolve("jk.toml"), "group = \"com.demo\"\nname = \"plain\"\nversion = \"0.1.0\"\njava = 25\n");
+                dir.resolve("jk.toml"),
+                "name = \"plain\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.demo\"\nversion = 25\n");
         JkBuild build = build(dir);
         BuildLayout layout = BuildLayout.of(dir, build);
 
@@ -289,14 +290,16 @@ class PluginPackagerTransformKeyTest {
         Files.writeString(dir.resolve("src/main/java/ex/A.java"), "package ex; class A {}\n");
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "demo"
-                group = "com.demo"
                 version = "0.1.0"
-                java = 25
 
-                [plugins]
+                [java]
+                group = "com.demo"
+                version = 25
+
+                [java.plugins]
                 fake = { path = "%s", sha256 = "%s" }
 
-                [fake]
+                [java.fake]
                 enabled = true
                 """.formatted(
                         dir.relativize(jar).toString().replace('\\', '/'), hex));

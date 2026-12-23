@@ -25,12 +25,14 @@ class FailureLocationTest {
     @Test
     void an_unsatisfiable_resolve_points_at_the_declaration_it_derives_from(@TempDir Path dir) throws Exception {
         Path manifest = Files.writeString(dir.resolve("jk.toml"), """
-                group = "x.y"
                 name = "app"
                 version = "0.1.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "x.y"
+                version = 25
+
+                [java.dependencies]
                 lib = { group = "com.example", version = "1.0" }
                 """);
         Throwable unsat = catchThrowable(
@@ -39,18 +41,19 @@ class FailureLocationTest {
 
         assertThat(FailureLocation.of(new RuntimeException("lock failed", unsat), dir))
                 .isEqualTo(
-                        new SourceLocation(manifest.toAbsolutePath().normalize().toString(), 7, 1));
+                        new SourceLocation(manifest.toAbsolutePath().normalize().toString(), 9, 1));
     }
 
     @Test
     void a_manifest_that_does_not_parse_points_at_the_spot_in_its_file(@TempDir Path dir) throws Exception {
         Path manifest = Files.writeString(
-                dir.resolve("jk.toml"), "group = \"x.y\"\nname = \"app\"\nversion = \"0.1.0\"\njava = \"x\"\n");
+                dir.resolve("jk.toml"),
+                "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"x.y\"\nversion = \"x\"\n");
         Throwable refused = catchThrowable(() -> JkBuildParser.parse(manifest));
 
         assertThat(FailureLocation.of(refused, dir))
                 .isEqualTo(
-                        new SourceLocation(manifest.toAbsolutePath().normalize().toString(), 4, 1));
+                        new SourceLocation(manifest.toAbsolutePath().normalize().toString(), 6, 1));
         assertThat(FailureLocation.of(new IllegalStateException("graal missing"), dir))
                 .isNull();
     }
@@ -69,10 +72,11 @@ class FailureLocationTest {
     @Test
     void the_recorded_text_leaves_the_place_to_the_location_beside_it(@TempDir Path dir) throws Exception {
         Path manifest = Files.writeString(
-                dir.resolve("jk.toml"), "group = \"x.y\"\nname = \"app\"\nversion = \"0.1.0\"\njava = \"x\"\n");
+                dir.resolve("jk.toml"),
+                "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"x.y\"\nversion = \"x\"\n");
         Throwable refused = catchThrowable(() -> JkBuildParser.parse(manifest));
 
-        assertThat(refused.getMessage()).startsWith(manifest.toAbsolutePath().normalize() + ":4:1: ");
+        assertThat(refused.getMessage()).startsWith(manifest.toAbsolutePath().normalize() + ":6:1: ");
         assertThat(FailureLocation.text(refused))
                 .isEqualTo(((JkBuildParseException) refused).refusal())
                 .doesNotContain(manifest.getFileName() + ":4");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.plugin.manifest;
 
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.model.PluginConfig;
 import java.util.Collections;
 import java.util.HashSet;
@@ -45,6 +46,11 @@ public record PluginDescriptor(
          * than the module targets cannot be compiled against.
          */
         int minJava) {
+
+    /** The owned table as a path from the manifest's root, {@code java.protobuf}: how a message names it. */
+    public String path() {
+        return JavaTable.key(table);
+    }
 
     public PluginDescriptor {
         Objects.requireNonNull(id, "id");
@@ -135,7 +141,7 @@ public record PluginDescriptor(
              * A step-output directory holding a {@code native-image.args} the framework computed,
              * or empty when the module's native image is jk's generic one. Quarkus enters through a
              * generated {@code --features} class and builds from its own runner jar, so
-             * {@code [application] main} and jk's classpath do not describe its image at all.
+             * {@code [java.application] main} and jk's classpath do not describe its image at all.
              */
             String nativeImageSources,
             /**
@@ -291,8 +297,8 @@ public record PluginDescriptor(
     }
 
     /**
-     * {@code [contribute.lib-dir]}: a module declaring the owned table and an {@code [application]}
-     * gets {@code [application] lib-dir = true} when {@code when} holds (always, when null), unless
+     * {@code [contribute.lib-dir]}: a module declaring the owned table and an {@code [java.application]}
+     * gets {@code [java.application] lib-dir = true} when {@code when} holds (always, when null), unless
      * the module writes {@code lib-dir} itself. Evaluated as the manifest is parsed, so {@code
      * classpath-has} cannot gate it.
      */
@@ -498,7 +504,7 @@ public record PluginDescriptor(
     /**
      * Extra {@code native-image} arguments a plugin's framework requires — chiefly class
      * initialization policy, which reachability metadata does not express and static analysis
-     * cannot infer. Composed before the user's {@code [native] args}, so the user wins.
+     * cannot infer. Composed before the user's {@code [java.native] args}, so the user wins.
      *
      * @param applicationResources {@code application-resources = true}: the image also embeds the
      *     resources of the application's own modules, for a framework that opens them by name at
@@ -554,7 +560,7 @@ public record PluginDescriptor(
         /** Owned-table key is set ({@code set}) or left out: a contribution only some tables need. */
         record ConfigSet(String key, boolean set) implements Condition {}
 
-        /** Project declares {@code [native]}. */
+        /** Project declares {@code [java.native]}. */
         record NativeDeclared() implements Condition {}
 
         /** Project declares Kotlin. */

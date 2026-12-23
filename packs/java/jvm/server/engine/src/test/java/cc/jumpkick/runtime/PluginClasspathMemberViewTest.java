@@ -33,12 +33,14 @@ class PluginClasspathMemberViewTest {
         centralIsTheLocalRepository(store);
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["csi", "other"]
+                members = ["csi", "other"]
                 """);
         Path csi = module(root, "csi");
         Path other = module(root, "other");
@@ -83,11 +85,13 @@ class PluginClasspathMemberViewTest {
     private static Path module(Path root, String name) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "%s"
                 version = "1.0.0"
 
-                [dependencies]
+                [java]
+                group   = "com.example"
+
+                [java.dependencies]
                 protobuf-java = { group = "com.google.protobuf", version = "2.5.0" }
                 """.formatted(name));
         return dir;

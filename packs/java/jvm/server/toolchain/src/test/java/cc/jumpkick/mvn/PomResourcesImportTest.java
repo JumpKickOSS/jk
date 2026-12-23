@@ -4,7 +4,7 @@ package cc.jumpkick.mvn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -93,7 +93,7 @@ class PomResourcesImportTest {
 
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("\n[java.resources]\nfiltered = [\"src/filter/resources\"]\n");
-        assertThat(ManifestTranslation.parse(rendered).build().resources()).isEqualTo(r);
+        assertThat(JkBuildParser.parse(rendered).build().resources()).isEqualTo(r);
     }
 
     /**
@@ -140,7 +140,7 @@ class PomResourcesImportTest {
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("PORT") || m.contains("delimiter"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("delimiters = [\"@\"]");
-        assertThat(ManifestTranslation.parse(rendered).build().resources()).isEqualTo(r);
+        assertThat(JkBuildParser.parse(rendered).build().resources()).isEqualTo(r);
     }
 
     /** A delimiter of Maven's own spelling beside the defaults imports as written; {@code @*@} is {@code @}. */
@@ -264,7 +264,7 @@ class PomResourcesImportTest {
         assertThat(r).isEqualTo(BuildBlock.Resources.EMPTY);
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).doesNotContain("[java.resources]");
-        assertThat(ManifestTranslation.parse(rendered).build().resources()).isEqualTo(r);
+        assertThat(JkBuildParser.parse(rendered).build().resources()).isEqualTo(r);
         assertThat(TestImporters.messages(result))
                 .anyMatch(m -> m.contains("the module directory (${basedir})"))
                 .noneMatch(m -> m.contains("<targetPath> on src/main/resources/META-INF"));

@@ -322,10 +322,10 @@ final class KspArm {
     /**
      * The test round, run by compile-test before the test compilers in a Kotlin module with a KSP
      * processor in either table: the processors over the selected suites' hand-written sources,
-     * less {@code [test] exclude-src}, into {@code target/ksp-test}. {@code classpath} is the test
+     * less {@code [java.test] exclude-src}, into {@code target/ksp-test}. {@code classpath} is the test
      * compile classpath, so the main classes (and the main round's output already mirrored into
      * them) are what the processors resolve against. The processors are the shared table's
-     * closure plus what {@code [test-processor-dependencies]} adds (that table's alone under its
+     * closure plus what {@code [java.test-processor-dependencies]} adds (that table's alone under its
      * {@code inherit = false}), so a module whose only KSP processor is a test one still gets its
      * round. Its generated sources join {@link
      * TestSources}; its bytecode and resources are mirrored into the test classes with

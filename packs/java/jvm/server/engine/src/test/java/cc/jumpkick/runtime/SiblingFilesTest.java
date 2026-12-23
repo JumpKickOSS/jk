@@ -39,11 +39,11 @@ class SiblingFilesTest {
         workspace(root, "common", "client", "server");
         module(root, "common", "", "src/main/proto");
         module(root, "client", """
-                [provided-dependencies]
+                [java.provided-dependencies]
                 common = { workspace = true }
                 """, "src/main/proto");
         module(root, "server", """
-                [dependencies]
+                [java.dependencies]
                 common = { workspace = true }
                 """, "src/main/proto");
 
@@ -56,10 +56,10 @@ class SiblingFilesTest {
         workspace(root, "common", "client");
         module(root, "common", "", "src/main/proto");
         module(root, "client", """
-                [runtime-dependencies]
+                [java.runtime-dependencies]
                 common = { workspace = true }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 common = { workspace = true, kind = "tests" }
                 """, "src/main/proto");
 
@@ -75,13 +75,15 @@ class SiblingFilesTest {
 
     private static void workspace(Path root, String... modules) throws IOException {
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "0.1.0"
-                java = 25
+
+                [java]
+                group = "com.ex"
+                version = 25
 
                 [workspace]
-                modules = [%s]
+                members = [%s]
                 """.formatted(String.join(
                 ", ", Arrays.stream(modules).map(m -> '"' + m + '"').toList())));
     }
@@ -90,12 +92,14 @@ class SiblingFilesTest {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.createDirectories(dir.resolve(protoRoot));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "0.1.0"
-                java = 25
 
-                [protobuf]
+                [java]
+                group = "com.ex"
+                version = 25
+
+                [java.protobuf]
                 version = "4.33.1"
                 src = ["%s"]
 

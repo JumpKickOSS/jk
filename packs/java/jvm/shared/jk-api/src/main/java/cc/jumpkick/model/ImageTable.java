@@ -8,7 +8,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code [image]} table: what {@code jk image} builds and where it pushes. Every field is
+ * The {@code [java.image]} table: what {@code jk image} builds and where it pushes. Every field is
  * unset in {@link #EMPTY}; the user-global table under {@code ~/.jk/config.toml} fills the gaps.
  */
 public record ImageTable(
@@ -18,7 +18,7 @@ public record ImageTable(
         @Nullable String user,
         List<Integer> ports,
         Map<String, String> env,
-        /** {@code [image.training-env]} — environment of the AOT training runs alone, never the image's. */
+        /** {@code [java.image.training-env]} — environment of the AOT training runs alone, never the image's. */
         Map<String, String> trainingEnv,
         Map<String, String> labels,
         @Nullable String registry,
@@ -41,7 +41,7 @@ public record ImageTable(
     /** {@code image.kind} for an nginx image of a node build's static output. */
     public static final String KIND_STATIC = "static";
 
-    /** No {@code [image]} table — every field unset. */
+    /** No {@code [java.image]} table — every field unset. */
     public static final ImageTable EMPTY = new ImageTable(
             null, null, null, List.of(), Map.of(), Map.of(), Map.of(), null, null, List.of(), null, null, null, null,
             null, null, null);

@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Detects a plugin-worker module from on-disk authoring files — not from {@code [application]}.
+ * Detects a plugin-worker module from on-disk authoring files — not from {@code [java.application]}.
  * Presence of {@code jk-plugin.toml} (or the {@code Plugin} ServiceLoader registration) means the
  * process entry is {@link #WORKER_MAIN}; authors do not declare it.
  */
@@ -35,7 +35,7 @@ public final class PluginModule {
 
     /**
      * {@link #WORKER_MAIN} for a plugin worker; otherwise {@link JkBuild#mainClass()} (the
-     * {@code [application]} main, or {@code null}).
+     * {@code [java.application]} main, or {@code null}).
      */
     public static @Nullable String mainClass(@Nullable Path moduleDir, @Nullable JkBuild build) {
         if (isWorker(moduleDir)) return WORKER_MAIN;

@@ -28,13 +28,13 @@ import org.jspecify.annotations.Nullable;
  * {@code java -cp <tool> <main> <args>} on the build's JDK with the output dir as the working
  * directory, report every located line the tool printed as a diagnostic, fail on a non-zero exit
  * with the output's tail; an entry that runs once per input forks the tool for each, into a
- * directory of its own under the output. Schemas a {@code [schema-registry]} table pins join the inputs. Inputs that name no file under the module — a table a reactor parent
+ * directory of its own under the output. Schemas a {@code [java.schema-registry]} table pins join the inputs. Inputs that name no file under the module — a table a reactor parent
  * hands to a module with nothing to generate — leave the output empty and say so once, unless the
  * entry's key probe names what the tool reads instead.
  */
 final class GeneratorStep {
 
-    /** The extra holding the schemas the module's {@code [schema-registry]} table pins for this tool. */
+    /** The extra holding the schemas the module's {@code [java.schema-registry]} table pins for this tool. */
     static final String REGISTRY_SCHEMAS = "schema-registry";
 
     /** How many trailing output lines a failure message carries. */
@@ -54,7 +54,7 @@ final class GeneratorStep {
                     null,
                     0,
                     0,
-                    "[generate." + entry.name() + "] inputs " + entry.inputs() + " match no file under "
+                    "[java.generate." + entry.name() + "] inputs " + entry.inputs() + " match no file under "
                             + exec.moduleDir() + "; nothing was generated");
             return;
         }
@@ -112,7 +112,7 @@ final class GeneratorStep {
         for (Path input : inputs) {
             Path taken = runs.putIfAbsent(runName(input), input);
             if (taken != null) {
-                throw new IllegalStateException("[generate." + entry.name() + "] " + taken + " and " + input
+                throw new IllegalStateException("[java.generate." + entry.name() + "] " + taken + " and " + input
                         + " both generate into \"" + runName(input) + "\"; rename one of them");
             }
         }
@@ -262,15 +262,16 @@ final class GeneratorStep {
                 : classpath.stream()
                         .filter(jar -> jar.getFileName().toString().startsWith(artifact + "-"))
                         .findFirst()
-                        .orElseThrow(() -> new IllegalStateException("[generate." + entry.name() + "] no " + artifact
-                                + "-*.jar among the jars of " + entry.toolCoordinate() + "; set main = \"<class>\""));
+                        .orElseThrow(() -> new IllegalStateException(
+                                "[java.generate." + entry.name() + "] no " + artifact + "-*.jar among the jars of "
+                                        + entry.toolCoordinate() + "; set main = \"<class>\""));
         @Nullable String main;
         try (JarFile jar = new JarFile(own.toFile())) {
             Manifest manifest = jar.getManifest();
             main = manifest == null ? null : manifest.getMainAttributes().getValue("Main-Class");
         }
         if (main == null || main.isBlank()) {
-            throw new IllegalStateException("[generate." + entry.name() + "] " + own.getFileName()
+            throw new IllegalStateException("[java.generate." + entry.name() + "] " + own.getFileName()
                     + " declares no Main-Class; set main = \"<class>\"");
         }
         return main;

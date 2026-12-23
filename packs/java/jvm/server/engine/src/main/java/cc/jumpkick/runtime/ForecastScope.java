@@ -185,10 +185,10 @@ public final class ForecastScope implements StepForecast.Scope {
      */
     boolean treeDrift;
 
-    /** {@code [build-info]} would rewrite its files: the checkout moved since the classes tree was written. */
+    /** {@code [java.build-info]} would rewrite its files: the checkout moved since the classes tree was written. */
     boolean buildInfoDrift;
 
-    /** {@code [build] module-services} would write or remove a services file, or fail on a conflicting one. */
+    /** {@code [java.build] module-services} would write or remove a services file, or fail on a conflicting one. */
     boolean moduleServicesDrift;
 
     /** The native binary this build must bring back: absent on disk while its step forecasts a restore. */
@@ -397,7 +397,7 @@ public final class ForecastScope implements StepForecast.Scope {
                         ContributedProcessors.forecast(project, dir, lock, cas)),
                 ModuleClasspaths.Mode.FORECAST);
         // The source set the build compiles, derived by its owner: the src walk plus the
-        // [build] extra-src overlay, plugin source roots, every .scala (one Zinc session
+        // [java.build] extra-src overlay, plugin source roots, every .scala (one Zinc session
         // compiles both languages) and the generated roots — the KSP round's as the build will
         // leave them: none when no round runs, its record's when the build restores one.
         boolean ksp = shape.ksp();
@@ -776,7 +776,7 @@ public final class ForecastScope implements StepForecast.Scope {
 
     /**
      * Whether something besides compiled code may change this module's classes tree this build: a
-     * resource, a KSP round, {@code [build-info]} or {@code [build] module-services} output. A
+     * resource, a KSP round, {@code [java.build-info]} or {@code [java.build] module-services} output. A
      * resource reaches the tests as surely as code does. Unknown reads as yes.
      */
     private boolean treeMayMoveBeyondCode() {

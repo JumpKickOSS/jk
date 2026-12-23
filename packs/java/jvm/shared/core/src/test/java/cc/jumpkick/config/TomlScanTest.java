@@ -102,12 +102,12 @@ class TomlScanTest {
                 modules = "decoy"
 
                 [workspace]
-                modules = ["app", "lib"]
+                members = ["app", "lib"]
                 """);
         // TOML imposes no section ordering: the full scan reads past [[…]] tables,
         // and their per-element keys never satisfy a flat scalar lookup.
-        TomlScan scan = TomlScan.scan(toml, "workspace.modules", "train.profile.name");
-        assertThat(scan.stringArray("workspace.modules")).containsExactly("app", "lib");
+        TomlScan scan = TomlScan.scan(toml, "workspace.members", "train.profile.name");
+        assertThat(scan.stringArray("workspace.members")).containsExactly("app", "lib");
         assertThat(scan.get("train.profile.name")).isNull();
         assertThat(scan.hasSection("workspace")).isTrue();
     }

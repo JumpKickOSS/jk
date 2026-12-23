@@ -33,8 +33,8 @@ public record Incompatibility(List<Term> terms, Cause cause) {
         /**
          * "Package {@code from} {@code fromVersions} depends on {@code to}." {@code pinnedBy} names
          * what decided {@code to}'s versions when the edge's own did not: a BOM as {@code
-         * group:artifact:version}, a {@code [managed-dependencies]} entry as {@code
-         * jk.toml:<handle>}, or {@code [dependencies]} for a test edge held at the main graph's pin;
+         * group:artifact:version}, a {@code [java.managed-dependencies]} entry as {@code
+         * jk.toml:<handle>}, or {@code [java.dependencies]} for a test edge held at the main graph's pin;
          * {@code null} otherwise. {@code written} is the selector the project wrote for one of its
          * own edges ({@code ^1.5}), printed in place of the range it stands for; {@code null} on
          * every other edge.

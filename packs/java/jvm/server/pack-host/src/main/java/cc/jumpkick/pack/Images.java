@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * {@code jk image}: a member's OCI image by jk's {@code image-builder} plugin (Jib), forked on the
  * spec jk's engine writes for it: the image settings ({@code [java.image]} over the global {@code
- * [image]}, as {@code ImagePlans.buildConfig} merges them), the jar and its runtime closure as the
+ * [java.image]}, as {@code ImagePlans.buildConfig} merges them), the jar and its runtime closure as the
  * stable and volatile layers, and where it goes: a registry (push), an archive ({@code --tarball}),
  * or the local container engine. The base image is pulled through Jib from its registry; a base on
  * the loopback interface is read over plain HTTP, as jk's own builder does. Not carried: a

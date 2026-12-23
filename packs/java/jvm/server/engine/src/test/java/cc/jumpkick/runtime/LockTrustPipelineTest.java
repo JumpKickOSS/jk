@@ -87,7 +87,7 @@ class LockTrustPipelineTest {
         assertThat(refused.errors()).anySatisfy(d -> assertThat(d.message())
                 .contains("no checksum for ")
                 .contains(" from mirror (")
-                .contains("allow-unverified = true on [repositories.mirror]"));
+                .contains("allow-unverified = true on repository `mirror`"));
 
         project(tmp, "allow-insecure = true\nallow-unverified = true");
         RepoGroup.clearProcessFetchCache();
@@ -111,7 +111,7 @@ class LockTrustPipelineTest {
     void a_blocked_repository_is_asked_of_nothing_and_named_when_a_package_resolves_nowhere(@TempDir Path tmp)
             throws Exception {
         String remote = "http://repo.numericalmethod.com/maven/";
-        String blocked = "\n[repositories.nm-repo]\nurl = \"" + remote + "\"\nblocked = true\n";
+        String blocked = "\n[java.repositories.nm-repo]\nurl = \"" + remote + "\"\nblocked = true\n";
         project(tmp, http.baseUrl(), blocked);
 
         BuildPlanResult refused = plan(tmp).run();
@@ -145,15 +145,17 @@ class LockTrustPipelineTest {
         try (DeadEndpoint dead = DeadEndpoint.open()) {
             String nexus = dead.uri("/repository/maven-releases/").toString();
             Files.writeString(tmp.resolve("jk.toml"), """
-                    group = "com.example"
                     name  = "demo"
                     version = "1.0.0"
-                    java = 25
 
-                    [dependencies]
+                    [java]
+                    group = "com.example"
+                    version = 25
+
+                    [java.dependencies]
                     lib = { group = "com.foo", name = "lib", version = "=1.0" }
 
-                    [repositories]
+                    [java.repositories]
                     nexus = { url = "%s", groups = ["com.foo", "org.junit.*"] }
                     mirror = { url = "%s", groups = ["com.foo", "org.junit.*"] }
                     """.formatted(nexus, http.baseUrl()));
@@ -196,15 +198,17 @@ class LockTrustPipelineTest {
 
     private void project(Path tmp, String url, String trustKeys) throws IOException {
         Files.writeString(tmp.resolve("jk.toml"), """
-                group = "com.example"
                 name  = "demo"
                 version = "1.0.0"
-                java = 25
 
-                [dependencies]
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
                 lib = { group = "com.foo", name = "lib", version = "=1.0" }
 
-                [repositories.mirror]
+                [java.repositories.mirror]
                 url = "%s"
                 groups = ["com.foo", "org.junit.*"]
                 %s

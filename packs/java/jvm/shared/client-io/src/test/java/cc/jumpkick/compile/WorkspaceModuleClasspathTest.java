@@ -50,26 +50,28 @@ class WorkspaceModuleClasspathTest {
         store = Files.createDirectories(tmp.resolve("store"));
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
+                [java]
+                group = "com.ex"
+
                 [workspace]
-                modules = ["library", "application"]
+                members = ["library", "application"]
                 """);
         library = module(root, "library", """
-                [dependencies]
+                [java.dependencies]
                 boot = { group = "com.lib", version = "1.0" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 testkit = { group = "com.test", version = "1.0" }
                 """);
         application = module(root, "application", """
-                [dependencies]
+                [java.dependencies]
                 library = { workspace = true }
                 web = { group = "com.web", version = "1.0" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 testkit = { group = "com.test", version = "1.0" }
                 mockit = { group = "com.test", version = "1.0" }
                 """);
@@ -110,9 +112,11 @@ class WorkspaceModuleClasspathTest {
     @Test
     void a_member_whose_only_dependency_is_gone_compiles_against_nothing() throws Exception {
         Files.writeString(library.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "library"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
                 """);
 
         assertThat(classpath(library, ClasspathResolver.COMPILE_MAIN))
@@ -139,11 +143,13 @@ class WorkspaceModuleClasspathTest {
     @Test
     void a_siblings_test_dependencies_do_not_ride_to_its_consumer() throws Exception {
         Files.writeString(application.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "application"
                 version = "1.0"
 
-                [dependencies]
+                [java]
+                group = "com.ex"
+
+                [java.dependencies]
                 library = { workspace = true }
                 """);
 
@@ -154,22 +160,26 @@ class WorkspaceModuleClasspathTest {
     void a_siblings_shared_workspace_dependency_rides_to_its_consumer() throws Exception {
         Path root = tmp.resolve("ws");
         Files.writeString(root.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "ws"
                 version = "1.0"
 
-                [workspace]
-                modules = ["library", "application"]
+                [java]
+                group = "com.ex"
 
-                [workspace.dependencies]
+                [workspace]
+                members = ["library", "application"]
+
+                [workspace.java.dependencies]
                 boot = "com.lib:boot:1.0"
                 """);
         Files.writeString(library.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "library"
                 version = "1.0"
 
-                [export-dependencies]
+                [java]
+                group = "com.ex"
+
+                [java.export-dependencies]
                 boot.workspace = true
                 """);
 
@@ -238,11 +248,13 @@ class WorkspaceModuleClasspathTest {
                 List.of("org.junit.jupiter:junit-jupiter-api:jar:@5.12.2")));
         lock = lock.withArtifacts(rows);
         Files.writeString(library.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "library"
                 version = "1.0"
 
-                [provided-dependencies]
+                [java]
+                group = "com.ex"
+
+                [java.provided-dependencies]
                 junit-jupiter-api = { group = "org.junit.jupiter", version = "5.12.2" }
                 """);
 
@@ -279,9 +291,11 @@ class WorkspaceModuleClasspathTest {
     private static Path module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """
-                group = "com.ex"
                 name = "%s"
                 version = "1.0"
+
+                [java]
+                group = "com.ex"
 
                 %s""".formatted(name, tables));
         return dir;

@@ -27,8 +27,10 @@ class JkBuildParserWorkspaceTest {
     void missing_version_on_standalone_marks_workspace_inherit() {
         // Non-root omit of version is inheritance (member-shaped); not a hard parse error.
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
+
+                [java]
+                group    = "com.example"
                 """);
         assertThat(parsed.project().inheritsVersionFromWorkspace()).isTrue();
         assertThat(parsed.project().requiresWorkspaceRoot()).isTrue();
@@ -37,29 +39,33 @@ class JkBuildParserWorkspaceTest {
     @Test
     void a_shared_workspace_dependency_refuses_an_unknown_key_by_name() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                        group    = "com.example"
                         name     = "root"
                         version  = "1.0.0"
 
-                        [workspace]
-                        modules = ["app"]
+                        [java]
+                        group    = "com.example"
 
-                        [workspace.dependencies]
+                        [workspace]
+                        members = ["app"]
+
+                        [workspace.java.dependencies]
                         guava = { group = "com.google.guava", name = "guava", version = "33.0.0-jre", optional = true }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("workspace.dependencies.guava unknown key `optional`")
+                .hasMessageContaining("workspace.java.dependencies.guava unknown key `optional`")
                 .hasMessageContaining("expected one of:");
     }
 
     @Test
     void workspace_root_still_requires_concrete_version() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "root"
 
+                [java]
+                group    = "com.example"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("version");
@@ -82,22 +88,26 @@ class JkBuildParserWorkspaceTest {
     void version_workspace_true_parses_as_inheritance_sentinel() {
         // Dotted key form (Cargo-style).
         JkBuild dotted = JkBuildParser.parse("""
-                group   = "com.example"
                 name    = "mod"
                 version.workspace = true
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         assertThat(dotted.project().inheritsVersionFromWorkspace()).isTrue();
         assertThat(dotted.project().version()).isEqualTo(Project.VERSION_FROM_WORKSPACE);
 
         // Inline table form.
         JkBuild inline = JkBuildParser.parse("""
-                group   = "com.example"
                 name    = "mod"
                 version = { workspace = true }
+
+                [java]
+                group   = "com.example"
                 jdk     = { version = "25" }
-                java    = 25
+                version = 25
                 """);
         assertThat(inline.project().inheritsVersionFromWorkspace()).isTrue();
     }
@@ -105,12 +115,14 @@ class JkBuildParserWorkspaceTest {
     @Test
     void project_field_workspace_inheritance_parses_multiple_fields() {
         JkBuild parsed = JkBuildParser.parse("""
-                group.workspace = true
                 name    = "mod"
                 version.workspace = true
-                java.workspace = true
-                jdk.workspace = true
                 description.workspace = true
+
+                [java]
+                group.workspace = true
+                version.workspace = true
+                jdk.workspace = true
                 """);
         var p = parsed.project();
         assertThat(p.inheritsFromWorkspace()).isTrue();
@@ -125,9 +137,11 @@ class JkBuildParserWorkspaceTest {
     @Test
     void name_workspace_inheritance_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group   = "com.example"
                 name.workspace = true
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("name")
@@ -137,12 +151,14 @@ class JkBuildParserWorkspaceTest {
     @Test
     void version_workspace_true_rejected_on_workspace_root() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group   = "com.example"
                 name    = "root"
                 version.workspace = true
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("workspace root");
@@ -151,9 +167,11 @@ class JkBuildParserWorkspaceTest {
     @Test
     void version_workspace_must_be_true() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group   = "com.example"
                 name    = "mod"
                 version = { workspace = false }
+
+                [java]
+                group   = "com.example"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("workspace");
@@ -163,9 +181,9 @@ class JkBuildParserWorkspaceTest {
     void parses_workspace_dependencies_block() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a", "b"]
+                members = ["a", "b"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
                 assertj-core  = { group = "org.assertj",       name = "assertj-core",  version = "3.27.7" }
                 """);
@@ -182,9 +200,9 @@ class JkBuildParserWorkspaceTest {
     void a_shared_entry_takes_an_exclude_list() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 guava = { group = "com.google.guava", version = "33.4.8-jre", exclude = ["com.google.guava:listenablefuture", "com.google.errorprone:*"] }
                 """);
         var guava = Objects.requireNonNull(workspaceOf(parsed).dependencies().get("guava"));
@@ -195,13 +213,13 @@ class JkBuildParserWorkspaceTest {
     void a_shared_git_entry_refuses_exclude() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
                         [workspace]
-                        modules = ["a"]
+                        members = ["a"]
 
-                        [workspace.dependencies]
+                        [workspace.java.dependencies]
                         lib = { group = "com.acme", git = "https://example.com/lib.git", exclude = ["com.acme:noise"] }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("workspace.dependencies.lib.exclude")
+                .hasMessageContaining("workspace.java.dependencies.lib.exclude")
                 .hasMessageContaining("Maven coordinate");
     }
 
@@ -209,9 +227,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_gav_string_is_a_maven_coordinate() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 jupiter = "org.junit.jupiter:junit-jupiter:6.1.0"
                 """);
         var jj = Objects.requireNonNull(workspaceOf(parsed).dependencies().get("jupiter"));
@@ -223,9 +241,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_gav_string_needs_a_version() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 jupiter = "org.junit.jupiter:junit-jupiter"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -236,9 +254,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_artifact_defaults_to_key() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 picocli = { group = "info.picocli", version = "4.7.7" }
                 """);
         var pico = Objects.requireNonNull(workspaceOf(parsed).dependencies().get("picocli"));
@@ -249,9 +267,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_string_shorthand_resolves_through_catalog() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 jackson-databind = "2.18.2"
                 """, TEST_CATALOG);
         var jd = Objects.requireNonNull(workspaceOf(parsed).dependencies().get("jackson-databind"));
@@ -263,9 +281,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_table_without_group_resolves_through_catalog() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 picocli = { version = "4.7.7" }
                 """, TEST_CATALOG);
         var pico = Objects.requireNonNull(workspaceOf(parsed).dependencies().get("picocli"));
@@ -276,9 +294,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_unknown_shorthand_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 some-unknown-thing = "1.0.0"
                 """, TEST_CATALOG))
                 .isInstanceOf(JkBuildParseException.class)
@@ -289,9 +307,9 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_string_shorthand_rejects_git_url() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 shared = "https://github.com/acme/shared"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -302,27 +320,27 @@ class JkBuildParserWorkspaceTest {
     void workspace_dependencies_rejects_path_source() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["a"]
+                members = ["a"]
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 shared-lib = { group = "com.acme", path = "../shared" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[workspace] modules");
+                .hasMessageContaining("[workspace] members");
     }
 
     @Test
     void workspace_true_resolves_against_workspace_dependencies() {
-        // A workspace = true dep with a matching [workspace.dependencies]
+        // A workspace = true dep with a matching [workspace.java.dependencies]
         // entry materializes that entry's coord directly during parse.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = []
+                members = []
 
-                [workspace.dependencies]
+                [workspace.java.dependencies]
                 junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version = "6.1.3" }
 
-                [test-dependencies]
+                [java.test-dependencies]
                 junit-jupiter.workspace = true
                 """);
         var dep = parsed.dependencies().of(Scope.TEST).getFirst();
@@ -333,12 +351,12 @@ class JkBuildParserWorkspaceTest {
 
     @Test
     void workspace_true_without_match_emits_placeholder_for_merge() {
-        // Without a [workspace.dependencies] match the parser emits a
+        // Without a [workspace.java.dependencies] match the parser emits a
         // placeholder that WorkspaceMerge resolves against the sibling
         // list. The single-file parser cannot fail here because it does
         // not own the sibling roster.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 jk-core.workspace = true
                 """);
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -349,7 +367,7 @@ class JkBuildParserWorkspaceTest {
     @Test
     void workspace_true_cannot_combine_with_version() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 bad = { workspace = true, version = "1.0" }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -360,7 +378,7 @@ class JkBuildParserWorkspaceTest {
     @Test
     void workspace_true_with_group_is_a_qualified_edge() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 edqs = { workspace = true, group = "com.example.common" }
                 """);
         Dependency edge = parsed.dependencies().of(Scope.MAIN).getFirst();
@@ -372,13 +390,13 @@ class JkBuildParserWorkspaceTest {
 
     /**
      * The key of a workspace edge is its handle; {@code name} names the sibling when the two differ,
-     * so one manifest can hold a sibling's jar and its test classes as two rows a {@code [features]}
+     * so one manifest can hold a sibling's jar and its test classes as two rows a {@code [java.features]}
      * list can name apart.
      */
     @Test
     void a_workspace_edge_s_name_picks_the_sibling_and_the_key_stays_the_handle() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [test-dependencies]
+                [java.test-dependencies]
                 common = { workspace = true, optional = true }
                 common-tests = { workspace = true, name = "common", kind = "tests", optional = true }
                 edqs-tests = { workspace = true, name = "edqs", group = "com.example.common", kind = "tests" }
@@ -391,7 +409,7 @@ class JkBuildParserWorkspaceTest {
                         tuple("edqs-tests", "edqs", true));
         assertThat(parsed.dependencies().of(Scope.TEST).get(2).workspaceGroup()).isEqualTo("com.example.common");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [dependencies]
+                        [java.dependencies]
                         bad = { workspace = true, name = " " }
                         """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -401,7 +419,7 @@ class JkBuildParserWorkspaceTest {
     @Test
     void workspace_false_is_rejected() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                [dependencies]
+                [java.dependencies]
                 bad = { workspace = false }
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -412,7 +430,7 @@ class JkBuildParserWorkspaceTest {
     void parses_workspace_block() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [workspace]
-                modules = ["core", "io"]
+                members = ["core", "io"]
                 """);
         assertThat(parsed.isWorkspaceRoot()).isTrue();
         assertThat(workspaceOf(parsed).modules()).containsExactly("core", "io");
@@ -422,12 +440,14 @@ class JkBuildParserWorkspaceTest {
     @Test
     void parses_profiles_block() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                [profiles.dev]
+                [profiles.dev.java]
                 javac = ["-g", "-parameters"]
                 jvm-args = ["-Xshare:auto"]
 
                 [profiles.ci]
                 inherits = "dev"
+
+                [profiles.ci.java]
                 javac = ["-Werror"]
                 """);
         assertThat(parsed.profiles().byName()).containsKeys("dev", "ci");
@@ -441,12 +461,14 @@ class JkBuildParserWorkspaceTest {
     @Test
     void a_member_carries_the_workspace_roots_profiles(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
 
                 [profiles.integration]
                 env = { MODE = "integration" }
@@ -470,19 +492,23 @@ class JkBuildParserWorkspaceTest {
     void a_members_same_named_profile_adds_env_and_jvm_args_and_the_root_wins_the_rest(@TempDir Path dir)
             throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["lib"]
+                members = ["lib"]
 
                 [profiles.integration]
                 env = { SHARED = "root", ROOT_ONLY = "1" }
+
+                [profiles.integration.java]
                 jvm-args = ["-Dshared=root"]
                 javac = ["-Werror"]
 
-                [profiles.slow]
+                [profiles.slow.java]
                 jvm-args = ["-Xmx2g"]
                 """);
         Path lib = Files.createDirectories(dir.resolve("lib"));
@@ -491,10 +517,12 @@ class JkBuildParserWorkspaceTest {
 
                 [profiles.integration]
                 env = { SHARED = "member", LIB_DB = "jdbc:h2:mem:lib" }
+
+                [profiles.integration.java]
                 jvm-args = ["-Dshared=member", "-Dlib=1"]
                 javac = ["-Xlint:all"]
 
-                [profiles.lib-only]
+                [profiles.lib-only.java]
                 javac = ["-parameters"]
                 """);
 
@@ -520,25 +548,29 @@ class JkBuildParserWorkspaceTest {
     @Test
     void a_key_the_roots_profile_leaves_out_is_the_members(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "root"
                 version = "1.0.0"
 
-                [workspace]
-                modules = ["lib"]
+                [java]
+                group   = "com.example"
 
-                [profiles.ci]
+                [workspace]
+                members = ["lib"]
+
+                [profiles.ci.java]
                 jvm-args = ["-Dci=1"]
                 """);
         Path lib = Files.createDirectories(dir.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), """
                 name = "lib"
 
-                [profiles.strict]
+                [profiles.strict.java]
                 javac = ["-Xlint:all"]
 
                 [profiles.ci]
                 inherits = "strict"
+
+                [profiles.ci.java]
                 javac = ["-Werror"]
                 """);
 

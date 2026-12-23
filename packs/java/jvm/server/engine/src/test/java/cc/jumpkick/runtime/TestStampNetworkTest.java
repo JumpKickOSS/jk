@@ -50,21 +50,25 @@ class TestStampNetworkTest {
 
     private static void workspaceRoot(Path root, String extra) throws Exception {
         Files.writeString(root.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "ws"
                 version = "1.0.0"
 
+                [java]
+                group   = "com.example"
+
                 [workspace]
-                modules = ["m"]
+                members = ["m"]
 
                 """ + extra);
     }
 
     private static List<String> extras(Path dir, String extra) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
-                group   = "com.example"
                 name    = "m"
                 version = "1.0.0"
+
+                [java]
+                group   = "com.example"
                 """ + extra);
         JkBuild project = JkBuildParser.parse(dir.resolve("jk.toml"));
         return TestStampInputs.of(TestStampInputs.Facts.of(dir, project), ClasspathFingerprint.ON_DISK)

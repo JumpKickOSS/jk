@@ -82,7 +82,7 @@ class LockTrustTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("no checksum for ")
                 .hasMessageContaining(" from maven-stub (")
-                .hasMessageContaining("allow-unverified = true on [repositories.maven-stub]");
+                .hasMessageContaining("allow-unverified = true on repository `maven-stub`");
         assertThat(repos.trust().unverifiedAllowed()).isZero();
     }
 

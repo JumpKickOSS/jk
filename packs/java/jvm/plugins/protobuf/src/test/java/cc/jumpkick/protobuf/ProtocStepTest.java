@@ -77,7 +77,7 @@ class ProtocStepTest {
         assertThat(io.labels()).containsExactly("protoc (1 file)");
     }
 
-    /** {@code [protobuf] src} is where the protos are read from and the include root protoc gets. */
+    /** {@code [java.protobuf] src} is where the protos are read from and the include root protoc gets. */
     @Test
     void a_configured_src_dir_is_the_include_root(@TempDir Path tmp) throws Exception {
         FakeBuildIo io = new FakeBuildIo(tmp, "protobuf").config("src", "src/main/proto");
@@ -122,7 +122,7 @@ class ProtocStepTest {
     }
 
     /**
-     * {@code [protobuf] exclude} names root-relative globs protoc never sees: a proto compiled by
+     * {@code [java.protobuf] exclude} names root-relative globs protoc never sees: a proto compiled by
      * another tool (a checked-in legacy generation) stays out of the argv and out of the count.
      */
     @Test
@@ -194,7 +194,7 @@ class ProtocStepTest {
     }
 
     /**
-     * A {@code [protobuf.<id>]} entry is one protoc plugin: its fetched executable is staged like
+     * A {@code [java.protobuf.<id>]} entry is one protoc plugin: its fetched executable is staged like
      * protoc's and named to protoc as {@code protoc-gen-<id>}, with {@code --<id>_out} into the
      * same gen dir, the entry's {@code options} comma-joined ahead of it.
      */
@@ -426,7 +426,7 @@ class ProtocStepTest {
         io.extra("protoc", stubProtoc(tmp, tmp.resolve("argv.txt"), 0));
 
         assertThatThrownBy(() -> ProtocStep.run(io))
-                .hasMessageStartingWith("[protobuf] replace: `([^.` is not a regular expression");
+                .hasMessageStartingWith("[java.protobuf] replace: `([^.` is not a regular expression");
     }
 
     private static Path stubProtoc(Path tmp, Path argv, int exit) throws IOException {

@@ -39,7 +39,7 @@ class PluginTestClasspathTest {
     @Test
     void a_directory_is_one_entry_and_a_file_lists_its_entries(@TempDir Path tmp) throws Exception {
         BuildLayout layout =
-                BuildLayout.of(tmp, JkBuildParser.parse("group = \"g\"\nname = \"app\"\nversion = \"1\"\n"));
+                BuildLayout.of(tmp, JkBuildParser.parse("name = \"app\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n"));
         Path dir = Files.createDirectories(
                 PluginBuild.taskScratch(layout, "config").resolve("out/cp"));
         Path listing = PluginBuild.taskScratch(layout, "env").resolve("out/classpath");

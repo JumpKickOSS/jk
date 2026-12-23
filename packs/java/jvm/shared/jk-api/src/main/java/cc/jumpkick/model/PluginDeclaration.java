@@ -8,7 +8,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A third-party plugin from {@code [plugins]}: either a Maven coordinate pin or a local path pin,
+ * A third-party plugin from {@code [java.plugins]}: either a Maven coordinate pin or a local path pin,
  * always with a content {@link #sha256()} (fail-closed; no unpinned remote load).
  *
  * <p>Path pins use synthetic {@code path:&lt;alias&gt;} coordinates for lock identity. Remaining

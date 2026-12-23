@@ -28,10 +28,12 @@ import org.junit.jupiter.api.io.TempDir;
 class PluginTestClassesInputTest {
 
     private static final String TOML = """
-            group = "g"
             name = "app"
             version = "1.0"
-            java = 25
+
+            [java]
+            group = "g"
+            version = 25
             """;
 
     private static TaskDecl decl(List<String> inputs, List<String> testClasspath, List<String> classes) {

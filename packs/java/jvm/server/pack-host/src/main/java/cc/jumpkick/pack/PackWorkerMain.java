@@ -511,7 +511,7 @@ public final class PackWorkerMain {
     }
 
     /**
-     * {@code [multi-release]}: each entry of the spec into {@code META-INF/versions/<release>/}
+     * {@code [java.multi-release]}: each entry of the spec into {@code META-INF/versions/<release>/}
      * of the classes ({@link Versions}), its diagnostics with the compile's; the failure, or null.
      */
     private @Nullable Outcome versions(
@@ -779,7 +779,7 @@ public final class PackWorkerMain {
     }
 
     /**
-     * {@code [resources] from-classes}: each compiled file the spec's {@code classResources} names
+     * {@code [java.resources] from-classes}: each compiled file the spec's {@code classResources} names
      * ({@code from}, below the classes) copied to its {@code to} beside it; one the compile did not
      * write fails the compile, naming it.
      */
@@ -788,11 +788,11 @@ public final class PackWorkerMain {
             Path from = classes.resolve(J.str(c, "from", "")).normalize();
             Path to = classes.resolve(J.str(c, "to", "")).normalize();
             if (!from.startsWith(classes) || !to.startsWith(classes))
-                throw new IOException("[resources] from-classes: " + J.str(c, "from", "") + " -> " + J.str(c, "to", "")
-                        + " leaves the classes");
+                throw new IOException("[java.resources] from-classes: " + J.str(c, "from", "") + " -> "
+                        + J.str(c, "to", "") + " leaves the classes");
             if (!Files.isRegularFile(from)) {
-                throw new IOException("[resources] from-classes: " + J.str(c, "from", "") + " was not compiled, so "
-                        + J.str(c, "to", "") + " cannot be made from it");
+                throw new IOException("[java.resources] from-classes: " + J.str(c, "from", "")
+                        + " was not compiled, so " + J.str(c, "to", "") + " cannot be made from it");
             }
             Files.createDirectories(to.getParent());
             PathUtil.copyFile(from, to);
@@ -826,7 +826,7 @@ public final class PackWorkerMain {
         // The classes, with what jk lays over them (a worker's vendored siblings), merged as jk's
         // packaging merges them.
         PackagedTree tree = PackagedClasses.packagedClasses(in, x.inputs("contributes"));
-        // [jar] exclude: entries the jar leaves out (the classes tree keeps them).
+        // [java.jar] exclude: entries the jar leaves out (the classes tree keeps them).
         List<String> exclude = J.strs(spec, "exclude");
         if (!exclude.isEmpty()) tree = tree.without(JarExcludes.matcher(exclude));
         packageJar(tree, out, J.str(spec, "mainClass"), J.map(spec, "attributes"));

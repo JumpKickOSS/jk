@@ -27,11 +27,11 @@ import java.util.Objects;
  */
 public final class DokkaResolver {
 
-    /** The Dokka release a module gets when {@code [dokka] version} is absent. */
+    /** The Dokka release a module gets when {@code [java.dokka] version} is absent. */
     public static final String DEFAULT_VERSION = "2.2.0";
 
     private static final String GROUP = "org.jetbrains.dokka";
-    /** The {@code dokka-cli} module a {@code [dokka] version} pins. */
+    /** The {@code dokka-cli} module a {@code [java.dokka] version} pins. */
     public static final String CLI = GROUP + ":dokka-cli";
 
     private static final String ANALYSIS = GROUP + ":analysis-kotlin-symbols";
@@ -65,8 +65,9 @@ public final class DokkaResolver {
         }
         return matching.stream()
                 .max(Versions::compare)
-                .orElseThrow(() -> new MavenRepo.ArtifactNotFoundException("no Dokka release matches [dokka] version "
-                        + selector.raw() + " (available: " + String.join(", ", available) + ")"));
+                .orElseThrow(
+                        () -> new MavenRepo.ArtifactNotFoundException("no Dokka release matches [java.dokka] version "
+                                + selector.raw() + " (available: " + String.join(", ", available) + ")"));
     }
 
     /** Fetch the CLI and the plugin closure for {@code version} and {@code format} into the CAS. */

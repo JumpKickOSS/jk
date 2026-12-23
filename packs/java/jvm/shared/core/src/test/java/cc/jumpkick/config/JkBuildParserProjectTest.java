@@ -28,7 +28,7 @@ class JkBuildParserProjectTest {
     void m2_workspace_true_cannot_combine_with_explicit_keys() {
         // : silently returning (true,true) would discard the explicit integration = false.
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
-                        [m2]
+                        [java.m2]
                         workspace = true
                         integration = false
                         """))
@@ -46,14 +46,14 @@ class JkBuildParserProjectTest {
 
     @Test
     void platform_policy_survives_kotlin_plugins_rebuild() {
-        // Folding [[kotlin-plugins]] into the build block keeps every other field.
+        // Folding [[java.kotlin-plugins]] into the build block keeps every other field.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 kotlin = "2.1.0"
 
-                [resolve]
+                [java.resolve]
                 platform = "floor"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization"
                 """);
         assertThat(parsed.build().kotlinPlugins()).hasSize(1);
@@ -65,10 +65,10 @@ class JkBuildParserProjectTest {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 kotlin = "2.1.0"
 
-                [resolve]
+                [java.resolve]
                 unmapped = "strict"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization"
                 """);
         assertThat(parsed.build().unmappedPolicy()).isEqualTo(UnmappedPolicy.STRICT);
@@ -81,21 +81,21 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().pomRepositories()).isEqualTo(PomRepositoriesPolicy.USE);
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                        [resolve]
+                        [java.resolve]
                         pom-repositories = "ignore"
                         """).build().pomRepositories())
                 .isEqualTo(PomRepositoriesPolicy.IGNORE);
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                        [resolve]
+                        [java.resolve]
                         pom-repositories = "use"
                         """).build().pomRepositories()).isEqualTo(PomRepositoriesPolicy.USE);
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [resolve]
+                        [java.resolve]
                         pom-repositories = "https-only"
                         """))
-                .hasMessageContaining("[resolve].pom-repositories: unknown pom-repositories policy `https-only`");
+                .hasMessageContaining("[java.resolve].pom-repositories: unknown pom-repositories policy `https-only`");
     }
 
     @Test
@@ -103,7 +103,7 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().lockPlatforms()).isEqualTo(Platform.ALL);
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                        [resolve]
+                        [java.resolve]
                         lock-platforms = ["darwin-arm64", "linux-amd64"]
                         """).build().lockPlatforms())
                 .containsExactly(Platform.parse("darwin-arm64"), Platform.parse("linux-amd64"));
@@ -113,15 +113,15 @@ class JkBuildParserProjectTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "lock-platforms = []|[resolve].lock-platforms must be a non-empty array of platforms",
-                "lock-platforms = \"linux-amd64\"|[resolve].lock-platforms must be a non-empty array of platforms",
-                "lock-platforms = [1]|[resolve].lock-platforms must hold strings",
-                "lock-platforms = [\"macos-arm64\"]|[resolve].lock-platforms: unknown platform `macos-arm64` (expected"
+                "lock-platforms = []|[java.resolve].lock-platforms must be a non-empty array of platforms",
+                "lock-platforms = \"linux-amd64\"|[java.resolve].lock-platforms must be a non-empty array of platforms",
+                "lock-platforms = [1]|[java.resolve].lock-platforms must hold strings",
+                "lock-platforms = [\"macos-arm64\"]|[java.resolve].lock-platforms: unknown platform `macos-arm64` (expected"
                         + " one of linux-amd64,",
-                "lock-platforms = [\"linux-amd64\", \"linux-amd64\"]|[resolve].lock-platforms names linux-amd64 twice",
+                "lock-platforms = [\"linux-amd64\", \"linux-amd64\"]|[java.resolve].lock-platforms names linux-amd64 twice",
             })
     void resolve_lock_platforms_refuses_what_names_no_platform(String line, String message) {
-        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[resolve]\n" + line + "\n"))
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n[java.resolve]\n" + line + "\n"))
                 .hasMessageContaining(message);
     }
 
@@ -129,10 +129,10 @@ class JkBuildParserProjectTest {
     void resolve_refuses_a_key_it_does_not_know() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [resolve]
+                        [java.resolve]
                         pins = "nearest"
                         """))
-                .hasMessageContaining("[resolve] unknown key `pins`")
+                .hasMessageContaining("[java.resolve] unknown key `pins`")
                 .hasMessageContaining("platform, unmapped");
     }
 
@@ -140,10 +140,10 @@ class JkBuildParserProjectTest {
     void kotlin_plugins_entries_read_coordinate_id_and_options() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable"
 
-                [[kotlin-plugins]]
+                [[java.kotlin-plugins]]
                 id         = "org.jetbrains.kotlin.allopen"
                 coordinate = "org.jetbrains.kotlin:kotlin-allopen-compiler-plugin-embeddable:2.4.21"
                 options    = ["annotation=com.acme.Open"]
@@ -164,11 +164,11 @@ class JkBuildParserProjectTest {
     void kotlin_plugins_refuses_a_key_it_does_not_know() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [[kotlin-plugins]]
+                        [[java.kotlin-plugins]]
                         coordinate = "org.jetbrains.kotlin:kotlin-allopen-compiler-plugin-embeddable"
                         option     = ["annotation=com.acme.Open"]
                         """))
-                .hasMessageContaining("[[kotlin-plugins]] unknown key `option`")
+                .hasMessageContaining("[[java.kotlin-plugins]] unknown key `option`")
                 .hasMessageContaining("coordinate, id, options");
     }
 
@@ -176,7 +176,7 @@ class JkBuildParserProjectTest {
     void kotlin_plugins_as_a_single_table_is_refused() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [kotlin-plugins]
+                        [java.kotlin-plugins]
                         coordinate = "org.jetbrains.kotlin:kotlin-allopen-compiler-plugin-embeddable"
                         """))
                 .hasMessageContaining("kotlin-plugins must be an array of tables");
@@ -196,7 +196,7 @@ class JkBuildParserProjectTest {
         assertThat(parsed.mainClass()).isNull();
         assertThat(parsed.isApplication()).isFalse();
         assertThat(parsed.assembly()).isFalse();
-        // [native] absent entirely → DISABLED (its presence is the enable switch now)
+        // [java.native] absent entirely → DISABLED (its presence is the enable switch now)
         assertThat(parsed.nativeMode()).isEqualTo(JkBuild.NativeMode.DISABLED);
         assertThat(parsed.nativeImage()).isFalse();
         assertThat(parsed.project().description()).isNull();
@@ -205,9 +205,11 @@ class JkBuildParserProjectTest {
     @Test
     void parses_groovy_version_pin() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
                 jdk      = { version = "25" }
                 groovy   = "=5.0.4"
                 """);
@@ -220,14 +222,14 @@ class JkBuildParserProjectTest {
 
     @Test
     void bare_groovy_version_pins_like_a_dependency() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("java     = 25", "groovy   = \"5.0.4\""));
+        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("version  = 25", "groovy   = \"5.0.4\""));
         assertThat(parsed.project().isGroovy()).isTrue();
         assertThat(parsed.project().groovy()).isEqualTo(new VersionSelector.Exact("5.0.4", "5.0.4"));
     }
 
     @Test
     void blank_groovy_version_means_not_a_groovy_project() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("java     = 25", "groovy   = \"\""));
+        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("version  = 25", "groovy   = \"\""));
         assertThat(parsed.project().isGroovy()).isFalse();
         assertThat(parsed.project().groovy()).isNull();
         assertThat(parsed.project().languageName()).isEqualTo("java");
@@ -236,9 +238,11 @@ class JkBuildParserProjectTest {
     @Test
     void parses_scala_version_pin() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
                 jdk      = { version = "25" }
                 scala    = "=3.8.4"
                 """);
@@ -251,7 +255,7 @@ class JkBuildParserProjectTest {
 
     @Test
     void caret_scala_version_floats_within_the_line() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("java     = 25", "scala    = \"^3\""));
+        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("version  = 25", "scala    = \"^3\""));
         assertThat(parsed.project().isScala()).isTrue();
         assertThat(parsed.project().scala()).isInstanceOf(VersionSelector.Caret.class);
         assertThat(parsed.project().languageName()).isEqualTo("scala");
@@ -259,7 +263,7 @@ class JkBuildParserProjectTest {
 
     @Test
     void blank_scala_version_means_not_a_scala_project() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("java     = 25", "scala    = \"\""));
+        JkBuild parsed = JkBuildParser.parse(PROJECT.replace("version  = 25", "scala    = \"\""));
         assertThat(parsed.project().isScala()).isFalse();
         assertThat(parsed.project().scala()).isNull();
         assertThat(parsed.project().languageName()).isEqualTo("java");
@@ -276,7 +280,7 @@ class JkBuildParserProjectTest {
     void parses_build_order_after() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 order-after = ["kotlin-compiler", "cc.jumpkick:auditor"]
                 """);
         assertThat(parsed.build().orderAfter()).containsExactly("kotlin-compiler", "cc.jumpkick:auditor");
@@ -286,11 +290,11 @@ class JkBuildParserProjectTest {
     void rejects_non_string_order_after_entry() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 order-after = [123]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build].order-after");
+                .hasMessageContaining("[java.build].order-after");
     }
 
     @Test
@@ -298,7 +302,7 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().lint()).isTrue(); // absent → on
         JkBuild off = JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 lint = false
                 """);
         assertThat(off.build().lint()).isFalse();
@@ -309,36 +313,36 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().debug()).isEqualTo(DebugInfo.FULL);
         JkBuild lines = JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 debug = "lines"
                 """);
         assertThat(lines.build().debug()).isEqualTo(DebugInfo.LINES);
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [build]
+                        [java.build]
                         debug = "vars"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build].debug")
+                .hasMessageContaining("[java.build].debug")
                 .hasMessageContaining("full, lines or none");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [build]
+                        [java.build]
                         debug = true
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build].debug must be a string");
+                .hasMessageContaining("[java.build].debug must be a string");
     }
 
     @Test
     void build_rejects_an_unknown_key() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [build]
+                        [java.build]
                         debbug = "full"
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build] unknown key `debbug`")
+                .hasMessageContaining("[java.build] unknown key `debbug`")
                 .hasMessageContaining("debug");
     }
 
@@ -346,7 +350,7 @@ class JkBuildParserProjectTest {
     void parses_build_test_plugin_jars() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 test-plugin-jars = ["publisher", "image-builder"]
                 """);
         assertThat(parsed.build().testPluginJars()).containsExactly("publisher", "image-builder");
@@ -357,11 +361,11 @@ class JkBuildParserProjectTest {
     void extra_resources_is_not_a_build_setting() {
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 extra-resources = [ { from = "jk-plugin.toml", into = "" } ]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build].extra-resources is not a setting")
+                .hasMessageContaining("[java.build].extra-resources is not a setting")
                 .hasMessageContaining("src/main/resources");
     }
 
@@ -370,16 +374,16 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().moduleServices()).isFalse();
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 module-services = true
                 """).build().moduleServices()).isTrue();
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [build]
+                [java.build]
                 module-services = "yes"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[build].module-services must be true or false");
+                .hasMessageContaining("[java.build].module-services must be true or false");
     }
 
     @Test
@@ -392,11 +396,11 @@ class JkBuildParserProjectTest {
                 """).build().testWorkers()).isEqualTo(2);
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                        [build]
+                        [java.build]
                         test-workers = 1
                         """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageStartingWith("[build] unknown key `test-workers` — expected one of: ");
+                .hasMessageStartingWith("[java.build] unknown key `test-workers` — expected one of: ");
     }
 
     /**
@@ -427,7 +431,7 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().hasFixtures()).isFalse();
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 fixtures = true
                 """);
         assertThat(parsed.build().hasFixtures()).isTrue();
@@ -438,21 +442,21 @@ class JkBuildParserProjectTest {
     void parses_test_fixtures_path_and_rejects_blank() {
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 fixtures = "src/helpers/java"
                 """).build().fixtures()).isEqualTo("src/helpers/java");
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 fixtures = false
                 """).build().hasFixtures()).isFalse();
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 fixtures = ""
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].fixtures");
+                .hasMessageContaining("[java.test].fixtures");
     }
 
     @Test
@@ -478,7 +482,7 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().testExcludeClasses()).isEmpty();
         var build = JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-classes = ["*PerformanceTest", "com.acme.Slow*"]
                 exclude-src = ["**/*Benchmark*"]
                 """).build();
@@ -486,18 +490,18 @@ class JkBuildParserProjectTest {
         assertThat(build.testExcludeSrc()).containsExactly("**/*Benchmark*");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-classes = "*PerformanceTest"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].exclude-classes must be an array");
+                .hasMessageContaining("[java.test].exclude-classes must be an array");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-src = [""]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].exclude-src");
+                .hasMessageContaining("[java.test].exclude-src");
     }
 
     @Test
@@ -507,13 +511,13 @@ class JkBuildParserProjectTest {
         assertThat(empty.jarExclude()).isEmpty();
         var build = JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 include-classes = ["*Test", "regex:.*IT"]
                 exclude-classes = ["regex:.*[$]\\\\d+"]
                 nested-classes = true
                 on-jar = true
 
-                [jar]
+                [java.jar]
                 exclude = ["org/acme/inject/Dispatcher.class", "org/acme/internal/"]
                 """).build();
         assertThat(build.testScan()).isEqualTo(new BuildBlock.TestScan(List.of("*Test", "regex:.*IT"), true, true));
@@ -521,25 +525,25 @@ class JkBuildParserProjectTest {
         assertThat(build.jarExclude()).containsExactly("org/acme/inject/Dispatcher.class", "org/acme/internal/");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 nested-classes = "yes"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].nested-classes must be true or false");
+                .hasMessageContaining("[java.test].nested-classes must be true or false");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [jar]
+                [java.jar]
                 exclude = "org/acme/**"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[jar] exclude must be an array");
+                .hasMessageContaining("[java.jar] exclude must be an array");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [jar]
+                [java.jar]
                 include = ["org/acme/**"]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[jar]");
+                .hasMessageContaining("[java.jar]");
     }
 
     @Test
@@ -548,7 +552,7 @@ class JkBuildParserProjectTest {
                 .isEmpty();
         var build = JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-dependencies = ["org.slf4j:slf4j-simple", "org.slf4j:slf4j-simple", "ch.qos.logback:logback-classic"]
                 """).build();
         assertThat(build.testExcludeDependencies())
@@ -557,15 +561,15 @@ class JkBuildParserProjectTest {
         assertThat(build.testExcludesDependency("org.slf4j", "slf4j-api")).isFalse();
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-dependencies = ["slf4j-simple"]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].exclude-dependencies")
+                .hasMessageContaining("[java.test].exclude-dependencies")
                 .hasMessageContaining("slf4j-simple");
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-dependencies = ["org.slf4j:slf4j-simple:2.0.17"]
                 """))
                 .isInstanceOf(JkBuildParseException.class)
@@ -577,15 +581,15 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().testSuites()).isEmpty();
         var build = JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 exclude-classes = ["*PerformanceTest"]
 
-                [test.suites.integration]
+                [java.test.suites.integration]
                 classes = ["IT*", "*IT", "*ITCase", "*IT"]
 
                 exclude-classes = ["*SlowIT", "*SlowIT"]
 
-                [test.suites.contract]
+                [java.test.suites.contract]
                 classes = ["com.acme.*ContractTest"]
                 """).build();
         assertThat(build.testSuites())
@@ -606,8 +610,10 @@ class JkBuildParserProjectTest {
                 exclude-tags = ["slow"]
 
                 [test.suites.contract]
-                classes = ["*ContractTest"]
                 tags = ["contract"]
+
+                [java.test.suites.contract]
+                classes = ["*ContractTest"]
                 """).build();
         assertThat(build.testSuites())
                 .containsExactly(
@@ -627,9 +633,11 @@ class JkBuildParserProjectTest {
                 [test.suites.integration]
                 tags = ["integration"]
                 env = { JK_HTTP_DENY_HOSTS = "jumpkick.build" }
+                timeout = "5m"
+
+                [java.test.suites.integration]
                 jvm-args = ["-Xmx1g"]
                 system-properties = { "spring.profiles.active" = "it", retries = 2 }
-                timeout = "5m"
 
                 [test.suites.live]
                 tags = ["live"]
@@ -654,20 +662,21 @@ class JkBuildParserProjectTest {
     @Test
     void refuses_a_suite_it_cannot_run() {
         for (String bad : List.of(
-                "[test.suites.test]\nclasses = [\"*IT\"]",
-                "[test.suites.guard]\nclasses = [\"*IT\"]",
-                "[test.suites.Integration]\nclasses = [\"*IT\"]",
-                "[test.suites.integration]\nclasses = \"*IT\"",
-                "[test.suites.integration]\nclasses = [\"FooIT#slow\"]",
-                "[test.suites.integration]\nclasses = [\"*IT\"]\ndir = \"src/it/java\"",
-                "[test.suites.integration]\nclasses = [\"*IT\"]\nexclude-classes = \"*SlowIT\"",
-                "[test.suites.integration]\nclasses = [\"*IT\"]\nexclude-classes = [\"SlowIT#run\"]",
+                "[java.test.suites.test]\nclasses = [\"*IT\"]",
+                "[java.test.suites.guard]\nclasses = [\"*IT\"]",
+                "[java.test.suites.Integration]\nclasses = [\"*IT\"]",
+                "[java.test.suites.integration]\nclasses = \"*IT\"",
+                "[java.test.suites.integration]\nclasses = [\"FooIT#slow\"]",
+                "[test.suites.integration]\ndir = \"src/it/java\"\n[java.test.suites.integration]\n"
+                        + "classes = [\"*IT\"]",
+                "[java.test.suites.integration]\nclasses = [\"*IT\"]\nexclude-classes = \"*SlowIT\"",
+                "[java.test.suites.integration]\nclasses = [\"*IT\"]\nexclude-classes = [\"SlowIT#run\"]",
                 "[test.suites.integration]",
                 "[test.suites.integration]\nenv = [\"A\"]",
                 "[test.suites.integration]\nenv = { A = [1] }",
                 "[test.suites.integration]\ntimeout = \"soon\"",
                 "[test.suites.integration]\nexplicit = \"yes\"",
-                "[test.suites.integration]\njvm-args = \"-Xmx1g\"",
+                "[java.test.suites.integration]\njvm-args = \"-Xmx1g\"",
                 "[test.suites.integration]\ntags = \"integration\"",
                 "[test.suites.integration]\ntags = [\"slow | bench\"]",
                 "[test.suites.integration]\ntags = [\"integration\"]\nexclude-tags = [\"!slow\"]",
@@ -684,16 +693,16 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().testAssertions()).isTrue();
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 assertions = false
                 """).build().testAssertions()).isFalse();
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 assertions = "off"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].assertions must be true or false");
+                .hasMessageContaining("[java.test].assertions must be true or false");
     }
 
     @Test
@@ -701,17 +710,17 @@ class JkBuildParserProjectTest {
         assertThat(JkBuildParser.parse(PROJECT).build().testFailureSnapshot()).isFalse();
         assertThat(JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 failure-snapshot = true
                 """).build().testFailureSnapshot())
                 .isTrue();
         assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + """
 
-                [test]
+                [java.test]
                 failure-snapshot = "on"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("[test].failure-snapshot must be true or false");
+                .hasMessageContaining("[java.test].failure-snapshot must be true or false");
     }
 
     @Test
@@ -757,17 +766,17 @@ class JkBuildParserProjectTest {
 
     @Test
     void parses_optional_description() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT + """
+        JkBuild parsed = JkBuildParser.parse("""
                 description = "A widget for widgeting."
-                """);
+                """ + PROJECT);
         assertThat(parsed.project().description()).isEqualTo("A widget for widgeting.");
     }
 
     @Test
     void blank_description_normalises_to_null() {
-        JkBuild parsed = JkBuildParser.parse(PROJECT + """
+        JkBuild parsed = JkBuildParser.parse("""
                 description = "   "
-                """);
+                """ + PROJECT);
         assertThat(parsed.project().description()).isNull();
     }
 
@@ -799,10 +808,12 @@ class JkBuildParserProjectTest {
     @Test
     void java_below_the_floor_is_a_release_the_toolchain_cross_compiles() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
-                java     = 11
+
+                [java]
+                group    = "com.example"
+                version  = 11
                 """);
         assertThat(parsed.project().java()).isEqualTo(11);
     }
@@ -810,23 +821,27 @@ class JkBuildParserProjectTest {
     @Test
     void rejects_java_below_the_oldest_release_javac_compiles_for() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
-                java     = 7
+
+                [java]
+                group    = "com.example"
+                version  = 7
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("java = 7")
+                .hasMessageContaining("version = 7")
                 .hasMessageContaining("8");
     }
 
     @Test
     void java_accepts_quoted_string_and_coerces() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
-                java     = "25"
+
+                [java]
+                group    = "com.example"
+                version  = "25"
                 """);
         assertThat(parsed.project().java()).isEqualTo(25);
     }
@@ -834,10 +849,12 @@ class JkBuildParserProjectTest {
     @Test
     void rejects_non_numeric_java_string() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
-                java     = "twenty-five"
+
+                [java]
+                group    = "com.example"
+                version  = "twenty-five"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("java");
@@ -846,11 +863,13 @@ class JkBuildParserProjectTest {
     @Test
     void rejects_project_jdk_below_17() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
                 jdk      = { version = "8" }
-                java     = 25
+                version  = 25
                 """))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("jdk = 8");
@@ -859,12 +878,16 @@ class JkBuildParserProjectTest {
     @Test
     void parses_format_block() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
 
+                [java]
+                group    = "com.example"
+
                 [format]
                 style  = "standard"
+
+                [java.format]
                 java   = "palantir"
                 kotlin = "kotlinlang"
                 """);
@@ -879,11 +902,13 @@ class JkBuildParserProjectTest {
     @Test
     void parses_format_hygiene_toggles() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
 
-                [format]
+                [java]
+                group    = "com.example"
+
+                [java.format]
                 optimize-imports       = false
                 import-order           = false
                 remove-unused-imports  = true
@@ -905,9 +930,11 @@ class JkBuildParserProjectTest {
     @Test
     void parses_format_enforce_and_its_ratchet() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
 
                 [format]
                 enforce      = true
@@ -920,9 +947,11 @@ class JkBuildParserProjectTest {
     @Test
     void parses_format_exclude_globs() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
 
                 [format]
                 exclude = ["vendor/**", "**/legacy/*.java"]
@@ -934,11 +963,13 @@ class JkBuildParserProjectTest {
     @Test
     void a_generated_source_root_compiles_as_an_extra_source_root_and_is_known_as_generated() {
         JkBuild parsed = JkBuildParser.parse("""
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
 
-                [build]
+                [java]
+                group    = "com.example"
+
+                [java.build]
                 extra-src     = ["src/extra/java"]
                 generated-src = ["src/generated/java"]
                 """);
@@ -949,22 +980,26 @@ class JkBuildParserProjectTest {
     @Test
     void a_generated_source_root_must_be_a_directory_string() {
         assertThatThrownBy(() -> JkBuildParser.parse("""
-                        group    = "com.example"
                         name     = "widget"
                         version  = "1.0.0"
 
-                        [build]
+                        [java]
+                        group    = "com.example"
+
+                        [java.build]
                         generated-src = [1]
                         """))
-                .hasMessageContaining("[build].generated-src must be an array of directory strings");
+                .hasMessageContaining("[java.build].generated-src must be an array of directory strings");
     }
 
     @Test
     void format_refuses_an_unknown_key_and_a_mistyped_value() {
         String head = """
-                group    = "com.example"
                 name     = "widget"
                 version  = "1.0.0"
+
+                [java]
+                group    = "com.example"
 
                 [format]
                 """;

@@ -32,7 +32,7 @@ class GuardFixturesTest {
     private static void project(Path root) throws IOException {
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\njdk = { version = \"25\" }\n");
         Files.writeString(root.resolve("jk-guards.toml"), """
                 [guards.no-sysprop]
                 kind       = "forbid"
@@ -270,7 +270,7 @@ class GuardFixturesTest {
             throws Exception {
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\njdk = { version = \"25\" }\n");
         Files.writeString(root.resolve("jk-guards.toml"), """
                 [guards.no-exit]
                 kind       = "forbid"
@@ -293,7 +293,8 @@ class GuardFixturesTest {
     /** The verb judges from the compiled suite; a suite with no compiled index is named, not reported as "no fixtures". */
     @Test
     void a_guard_suite_without_its_compiled_index_is_named(@TempDir Path root, @TempDir Path store) throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Files.writeString(
                 root.resolve("jk-guards.toml"),
                 "[guards.a]\nkind = \"text\"\npattern = \"x\"\ninstead = \"y\"\nwhy = \"w\"\n");
@@ -315,7 +316,7 @@ class GuardFixturesTest {
     void load_errors_are_all_listed_and_nothing_compiles(@TempDir Path root, @TempDir Path store) throws Exception {
         Files.writeString(
                 root.resolve("jk.toml"),
-                "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njdk = { version = \"25\" }\n");
+                "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\njdk = { version = \"25\" }\n");
         Files.writeString(
                 root.resolve("jk-guards.toml"),
                 "[guards.a]\nkind = \"forbid\"\nwhy = \"w\"\n\n[guards.b]\nkind = \"nope\"\nwhy = \"w\"\n");
@@ -333,7 +334,8 @@ class GuardFixturesTest {
 
     @Test
     void a_suite_guards_fixture_keys_the_digest_before_anything_is_compiled(@TempDir Path root) throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"g\"\nname = \"ws\"\nversion = \"1.0.0\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"ws\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"g\"\nversion = 25\n");
         Path suite = Files.createDirectories(root.resolve("src/guard/java/g")).resolve("Rules.java");
         Files.writeString(suite, """
                 package g;
@@ -357,7 +359,8 @@ class GuardFixturesTest {
     @Test
     void a_pack_the_build_unpacks_leaves_the_digest_as_it_was_before_the_first_build(@TempDir Path root)
             throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"g\"\nname = \"ws\"\nversion = \"1.0.0\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"ws\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"g\"\nversion = 25\n");
         Files.writeString(root.resolve(GuardsPresence.RULES_FILE), """
                 [guards]
                 extends = ["com.acme:house-rules:2.0.0"]
@@ -402,7 +405,8 @@ class GuardFixturesTest {
     @Test
     void an_index_older_than_the_compiled_suite_is_rebuilt_before_its_guards_are_read(
             @TempDir Path root, @TempDir Path src) throws Exception {
-        Files.writeString(root.resolve("jk.toml"), "group = \"t\"\nname = \"m\"\nversion = \"0.0.1\"\njava = 25\n");
+        Files.writeString(
+                root.resolve("jk.toml"), "name = \"m\"\nversion = \"0.0.1\"\n\n[java]\ngroup = \"t\"\nversion = 25\n");
         Path classes = BuildLayout.guardClassesDir(root);
         compileSuite(src, classes, "first");
         FactsIndexing.ensure(classes, FactsIndexing.indexPath(BuildLayout.moduleTargetDir(root), "guard"));

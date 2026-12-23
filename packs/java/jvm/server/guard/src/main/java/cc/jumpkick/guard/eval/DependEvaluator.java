@@ -2,6 +2,7 @@
 package cc.jumpkick.guard.eval;
 
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.deny.PolicyChecker;
@@ -61,7 +62,7 @@ final class DependEvaluator implements Evaluator {
         /** The 1-based line of {@code d} in its {@code [scope]} table; 0 when it cannot be placed. */
         int line(Scope scope, Dependency d) {
             if (toml == null) return 0;
-            TomlPosition at = toml.inputPositionOf(List.of(scope.tomlSection(), d.library()));
+            TomlPosition at = toml.inputPositionOf(List.of(JavaTable.NAME, scope.tomlSection(), d.library()));
             return at == null ? 0 : at.line();
         }
     }
@@ -249,14 +250,18 @@ final class DependEvaluator implements Evaluator {
             String ga = d.module();
             Allow allow = allowing(rule.allow(), m.module(), ga);
             if (allow != null) allowUsed.put(allow, true);
-            String where = (m.module().isEmpty() ? "root" : m.module()) + " [" + scope.tomlSection() + "]";
+            String where = (m.module().isEmpty() ? "root" : m.module()) + " [" + scope.tomlTable() + "]";
             String file = (m.module().isEmpty() ? "" : m.module() + "/") + ManifestPaths.MANIFEST;
             int line = m.line(scope, d);
             for (String b : p.ban()) {
                 if (coordMatches(b, ga)) {
                     if (allow == null)
                         out.add(Observation.site(
-                                where + " " + ga, file, line, ga + " is banned (declared in " + where + ")"));
+                                where + " " + ga,
+                                file,
+                                line,
+                                ga + " is banned (declared in " + (m.module().isEmpty() ? "root" : m.module()) + " ["
+                                        + scope.tomlTable() + "])"));
                 }
             }
             if (p.coordinate() != null && coordMatches(p.coordinate(), ga)) {
@@ -270,7 +275,7 @@ final class DependEvaluator implements Evaluator {
                             where + " " + ga,
                             file,
                             line,
-                            ga + " in [" + scope.tomlSection() + "]"
+                            ga + " in [" + scope.tomlTable() + "]"
                                     + (p.onlyIn().isEmpty()
                                             ? ""
                                             : "; allowed only in " + String.join(", ", p.onlyIn()))));

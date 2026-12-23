@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
-import cc.jumpkick.config.ManifestTranslation;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -111,8 +111,7 @@ class PomClassifierImportTest {
         assertThat(toml)
                 .contains("lwjgl-natives-linux = { group = \"org.lwjgl\", name = \"lwjgl\", version = \"3.3.6\","
                         + " classifier = \"natives-linux\" }");
-        Dependency natives =
-                only(ManifestTranslation.parse(toml).dependencies().of(Scope.RUNTIME), "lwjgl-natives-linux");
+        Dependency natives = only(JkBuildParser.parse(toml).dependencies().of(Scope.RUNTIME), "lwjgl-natives-linux");
         assertThat(natives.classifier()).isEqualTo("natives-linux");
     }
 

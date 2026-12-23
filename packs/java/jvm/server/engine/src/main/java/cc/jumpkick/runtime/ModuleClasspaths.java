@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param main compile-main's classpath: the module's lock rows and those its siblings pass on, the
  *     siblings' classes trees, then the plugin-provided compile jars
- * @param processor {@code [processor-dependencies]}' closure, then the sibling processors' trees: what
+ * @param processor {@code [java.processor-dependencies]}' closure, then the sibling processors' trees: what
  *     a KSP round and joint groovyc run
  * @param javacProcessor the path javac runs over the main sources: {@code processor} with the KSP
  *     jars split off in a module that plans a KSP round
@@ -166,7 +166,7 @@ record ModuleClasspaths(
                 new ArrayList<>(resolver.classpathFor(lock, ClasspathResolver.COMPILE_TEST, present, project, dir));
         testCompile.addAll(testSiblings.siblingClosureClasses());
         // A plugin's provided classpath is provided scope by another door: on both test classpaths,
-        // as a [provided-dependencies] row is, and in no artifact. Its test-only entries (a
+        // as a [java.provided-dependencies] row is, and in no artifact. Its test-only entries (a
         // platform's test framework) join here and nowhere else; a compile-only entry (a platform
         // the test JVM gets whole from elsewhere) is compiled against and never run with.
         testCompile.addAll(provided.compile());

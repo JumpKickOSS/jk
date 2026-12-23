@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The module directories a workspace root declares — the root itself when it is a standalone
- * project. The member list is the build's one expansion of {@code [workspace] modules}, globs
+ * project. The member list is the build's one expansion of {@code [workspace] members}, globs
  * included, so every guard lane sees the modules the build builds.
  */
 public final class WorkspaceModules {
@@ -84,7 +84,7 @@ public final class WorkspaceModules {
 
     /**
      * The member directories {@code build}, the manifest at {@code root}, lists: its {@code
-     * [workspace] modules} expanded as the build expands them, each resolved against {@code root};
+     * [workspace] members} expanded as the build expands them, each resolved against {@code root};
      * empty when it lists none.
      */
     public static List<Path> members(Path root, JkBuild build) {

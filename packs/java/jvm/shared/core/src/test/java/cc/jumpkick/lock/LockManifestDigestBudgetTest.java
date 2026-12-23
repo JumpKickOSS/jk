@@ -42,8 +42,8 @@ class LockManifestDigestBudgetTest {
     void an_unchanged_workspace_is_read_once_however_many_callers_ask(@TempDir Path dir) throws IOException {
         Settled.aheadForTests(SETTLED);
         int members = 8;
-        StringBuilder root =
-                new StringBuilder("group = \"g\"\nversion = \"1\"\nname = \"root\"\n[workspace]\nmodules = [");
+        StringBuilder root = new StringBuilder(
+                "version = \"1\"\nname = \"root\"\n\n[java]\ngroup = \"g\"\n[workspace]\nmembers = [");
         for (int i = 0; i < members; i++) {
             root.append(i > 0 ? ", " : "").append('"').append("m").append(i).append('"');
         }
@@ -52,7 +52,9 @@ class LockManifestDigestBudgetTest {
         for (int i = 0; i < members; i++) {
             Path md = dir.resolve("m" + i);
             Files.createDirectories(md);
-            aged(md.resolve("jk.toml"), "name = \"m" + i + "\"\ngroup.workspace = true\nversion.workspace = true\n");
+            aged(
+                    md.resolve("jk.toml"),
+                    "name = \"m" + i + "\"\nversion.workspace = true\n\n[java]\n" + "group.workspace = true\n");
         }
 
         String first = LockManifestDigest.compute(dir);
@@ -76,13 +78,15 @@ class LockManifestDigestBudgetTest {
     void a_member_edit_is_still_seen(@TempDir Path dir) throws IOException {
         aged(
                 dir.resolve("jk.toml"),
-                "group = \"g\"\nversion = \"1\"\nname = \"root\"\n[workspace]\nmodules = [\"m\"]\n");
+                "version = \"1\"\nname = \"root\"\n\n[java]\ngroup = \"g\"\n[workspace]\nmembers = [\"m\"]\n");
         Path member = dir.resolve("m");
         Files.createDirectories(member);
-        aged(member.resolve("jk.toml"), "name = \"m\"\ngroup.workspace = true\nversion.workspace = true\n");
+        aged(member.resolve("jk.toml"), "name = \"m\"\nversion.workspace = true\n\n[java]\ngroup.workspace = true\n");
 
         String before = LockManifestDigest.compute(dir);
-        aged(member.resolve("jk.toml"), "name = \"m\"\ngroup.workspace = true\nversion.workspace = true\n# edited\n");
+        aged(
+                member.resolve("jk.toml"),
+                "name = \"m\"\nversion.workspace = true\n\n[java]\ngroup.workspace = true\n# edited\n");
 
         assertThat(LockManifestDigest.compute(dir)).isNotEqualTo(before);
     }
@@ -92,7 +96,7 @@ class LockManifestDigestBudgetTest {
         // The case that caught the first version of the memo: jk-libs.toml did not exist on the first
         // run, so re-stat-ing only the files that had existed could never notice it appearing. An
         // absent probe is recorded as an input for exactly this.
-        aged(dir.resolve("jk.toml"), "group = \"g\"\nname = \"n\"\nversion = \"1\"\n");
+        aged(dir.resolve("jk.toml"), "name = \"n\"\nversion = \"1\"\n\n[java]\ngroup = \"g\"\n");
         String before = LockManifestDigest.compute(dir);
 
         aged(dir.resolve("jk-libs.toml"), "[libraries]\nfoo = \"g:a:1\"\n");

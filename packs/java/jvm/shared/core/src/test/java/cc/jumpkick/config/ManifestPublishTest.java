@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 class ManifestPublishTest {
 
     private static final String TABLE = """
-            [publish]
+            [java.publish]
             url = "https://example.com/widget"
             licenses = [{ name = "Apache-2.0", url = "https://www.apache.org/licenses/LICENSE-2.0" }]
             developers = [{ id = "ada", name = "Ada", email = "ada@example.com" }]
@@ -33,7 +33,8 @@ class ManifestPublishTest {
         Path f = tmp.resolve("jk.toml");
         Files.writeString(
                 f,
-                "name = \"widget\"\ngroup = \"com.example\"\nversion = \"1.0\"\ndescription = \"A widget\"\n" + toml);
+                "name = \"widget\"\nversion = \"1.0\"\ndescription = \"A widget\"\n\n[java]\n"
+                        + "group = \"com.example\"\n" + toml);
         return JkBuildParser.parse(f);
     }
 
@@ -49,9 +50,10 @@ class ManifestPublishTest {
     void the_table_names_where_a_release_goes() throws Exception {
         PomMetadata m = parse("""
                 [publish]
-                repository = "releases"
                 sign = true
                 key-file = "~/.gnupg/release.asc"
+                [java.publish]
+                repository = "releases"
                 """).pomMetadata();
 
         assertThat(m.repository()).isEqualTo("releases");
@@ -61,7 +63,8 @@ class ManifestPublishTest {
 
     @Test
     void signing_the_sbom_and_the_provenance_are_on_unless_the_table_turns_them_off() throws Exception {
-        PomMetadata defaults = parse("[publish]\nrepository = \"releases\"\n").pomMetadata();
+        PomMetadata defaults =
+                parse("[java.publish]\nrepository = \"releases\"\n").pomMetadata();
         assertThat(defaults.sign()).isTrue();
         assertThat(defaults.sbom()).isTrue();
         assertThat(defaults.provenance()).isTrue();
@@ -72,6 +75,7 @@ class ManifestPublishTest {
                 sign = false
                 sbom = false
                 provenance = false
+                [java.publish]
                 hold = true
                 """).pomMetadata();
         assertThat(off.sign()).isFalse();
@@ -177,21 +181,21 @@ class ManifestPublishTest {
 
     @Test
     void central_gaps_name_every_missing_key() throws Exception {
-        JkBuild b = parse("[publish]\nurl = \"https://example.com\"\n");
+        JkBuild b = parse("[java.publish]\nurl = \"https://example.com\"\n");
         assertThat(b.pomMetadata().centralGaps(null)).containsExactly("description", "licenses", "developers", "scm");
         assertThat(b.pomMetadata().centralGaps("described")).containsExactly("licenses", "developers", "scm");
     }
 
     @Test
     void an_unknown_key_is_a_parse_error() {
-        assertThatThrownBy(() -> parse("[publish]\nhomepage = \"https://example.com\"\n"))
+        assertThatThrownBy(() -> parse("[java.publish]\nhomepage = \"https://example.com\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("homepage")
                 .hasMessageContaining("url");
-        assertThatThrownBy(() -> parse("[publish]\nlicenses = [{ spdx = \"Apache-2.0\" }]\n"))
+        assertThatThrownBy(() -> parse("[java.publish]\nlicenses = [{ spdx = \"Apache-2.0\" }]\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("spdx");
-        assertThatThrownBy(() -> parse("[publish]\nscm = \"https://github.com/example/widget\"\n"))
+        assertThatThrownBy(() -> parse("[java.publish]\nscm = \"https://github.com/example/widget\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("scm");
     }
@@ -201,25 +205,31 @@ class ManifestPublishTest {
         Path root = tmp;
         Files.writeString(root.resolve("jk.toml"), """
                 name = "ws"
-                group = "com.example"
                 version = "1.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["lib", "own"]
+                members = ["lib", "own"]
                 """ + TABLE);
         Path lib = Files.createDirectories(root.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), """
                 name = "lib"
-                group.workspace = true
                 version.workspace = true
+
+                [java]
+                group.workspace = true
                 """);
         Path own = Files.createDirectories(root.resolve("own"));
         Files.writeString(own.resolve("jk.toml"), """
                 name = "own"
-                group.workspace = true
                 version.workspace = true
 
-                [publish]
+                [java]
+                group.workspace = true
+
+                [java.publish]
                 url = "https://example.com/own"
                 """);
         JkBuild libBuild = JkBuildParser.parse(lib.resolve("jk.toml"));
@@ -243,12 +253,18 @@ class ManifestPublishTest {
         Path root = Files.createDirectories(tmp.resolve("ws"));
         Files.writeString(root.resolve("jk.toml"), """
                 name = "ws"
-                group = "com.example"
                 version = "1.0"
 
+                [java]
+                group = "com.example"
+
                 [workspace]
-                modules = ["lib", "jmh"]
-                """ + TABLE + "skip = true\n");
+                members = ["lib", "jmh"]
+
+                [publish]
+                skip = true
+
+                """ + TABLE);
         Path lib = Files.createDirectories(root.resolve("lib"));
         Files.writeString(lib.resolve("jk.toml"), "name = \"lib\"\n");
         Path jmh = Files.createDirectories(root.resolve("jmh"));

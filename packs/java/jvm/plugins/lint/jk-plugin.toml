@@ -1,4 +1,4 @@
-# The built-in lint plugin's declarative manifest. Owns [lint]: each tool the table enables —
+# The built-in lint plugin's declarative manifest. Owns [java.lint]: each tool the table enables —
 # Checkstyle, PMD, SpotBugs, detekt — is one cached step after compile, run by `jk guard` and
 # `jk test -g` (run-on = "build" adds every verb that builds the jar), forking the tool over the
 # module's sources (SpotBugs over its classes) and reading the tool's report back as the step's
@@ -50,7 +50,7 @@ detekt         = { type = "bool", default = false, hint = "enable detekt over th
 detekt-config  = { type = "string", example = "config/detekt.yml", hint = "a module-relative detekt configuration laid over the default rule set" }
 detekt-version = { type = "string", default = "1.23.8", hint = "the detekt release; a bare version is exact" }
 
-# A further Checkstyle run beside the table's own: [lint.<name>] names a rule set of its own and
+# A further Checkstyle run beside the table's own: [java.lint.<name>] names a rule set of its own and
 # what it reads, and runs as the step lint-checkstyle-<name> with its own report. The table's
 # thresholds do not reach it; its fail-on is its own, error unless written.
 [entries]
@@ -88,7 +88,7 @@ artifact   = "checkstyle-header"
 url        = "${config.checkstyle-header}"
 for-step   = "lint-checkstyle"
 
-# Each [lint.<name>] run forks its own Checkstyle release — the table's unless the entry writes
+# Each [java.lint.<name>] run forks its own Checkstyle release — the table's unless the entry writes
 # checkstyle-version — over its own rule set, classpath, suppressions and header, fetched for that
 # run's step alone.
 [[contribute.step-dependency]]
