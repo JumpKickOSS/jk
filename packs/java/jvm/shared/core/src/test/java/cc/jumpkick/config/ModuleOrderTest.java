@@ -81,4 +81,34 @@ class ModuleOrderTest {
         modules.forEach((dir, m) -> out.put(m.project().name(), dir));
         return out;
     }
+
+    /** order-after names a sibling by name or coordinate; an unknown name and the module itself order nothing. */
+    @Test
+    void order_after_makes_the_named_sibling_a_prerequisite_without_a_dependency() {
+        for (String ref : new String[] {"a", "g:a"}) {
+            Map<Path, JkBuild> modules = new LinkedHashMap<>();
+            modules.put(
+                    Path.of("engine"),
+                    module("engine", "[java.build]\norder-after = [\"" + ref + "\", \"nope\", \"engine\"]"));
+            modules.put(Path.of("a"), module("a", ""));
+
+            assertThat(enginePrereqs(modules)).as(ref).containsExactly(Path.of("a"));
+        }
+    }
+
+    /** Whichever value a build selects, a sibling a variant value depends on builds first. */
+    @Test
+    void a_variant_values_sibling_is_a_prerequisite() {
+        Map<Path, JkBuild> modules = new LinkedHashMap<>();
+        modules.put(Path.of("engine"), module("engine", """
+                [java.variants.tier]
+                default = "free"
+                [java.variants.tier.free]
+                [java.variants.tier.paid.dependencies]
+                a = { workspace = true }
+                """));
+        modules.put(Path.of("a"), module("a", ""));
+
+        assertThat(enginePrereqs(modules)).containsExactly(Path.of("a"));
+    }
 }
