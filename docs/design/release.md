@@ -278,7 +278,7 @@ is never held up by slow runners:
   gofmt, vet (all three GOOS on Linux), the notices check, shellcheck, an `install.ps1` parse and
   the dashboard's node suites (`web/test`).
 - `guard`: `scripts/ci/gate.sh guard`: the pinned release's `jk guard` over `packs/java/jvm` (house
-  rules, `KeyContract` tokens, size caps; with `CI` set an unformatted file fails it).
+  rules, size caps; with `CI` set an unformatted file fails it).
 
 Once a day and on request it runs everything else:
 - the checks on macOS and Windows;

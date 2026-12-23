@@ -1,7 +1,7 @@
 # Light and fast on every push and pull request: two jobs on Linux, side by side: the checks
 # (format, vet for all three platforms, race tests in short mode, notices, installers) and the
-# pinned jk's guard over the Java tree in packs/java/jvm (house rules, KeyContract tokens, size
-# caps, formatting). Everything slower runs once a day and on request, and never blocks a push: the
+# pinned jk's guard over the Java tree in packs/java/jvm (house rules, size caps,
+# formatting). Everything slower runs once a day and on request, and never blocks a push: the
 # checks on macOS and Windows, the end-to-end suite on all three, the unit tests without -short,
 # the Java pack's Go suites and its own Java suite, the Maven tests on macOS and Windows, the
 # plugin batteries, the slow and network-gated tests, the self-host build and the performance
@@ -73,8 +73,8 @@ jobs:
         shell: bash
         run: scripts/ci/checks.sh
 
-  # The pinned jk's guard over packs/java/jvm (scripts/ci/gate.sh guard): fails on a stale
-  # KeyContract token, a tripped size cap or a rule's new violation, and, CI being set, on an
+  # The pinned jk's guard over packs/java/jvm (scripts/ci/gate.sh guard): fails on
+  # a tripped size cap or a rule's new violation, and, CI being set, on an
   # unformatted file (outside CI the guard formats it). About a minute with a warm build home.
   guard:
     name: guard (java tree)

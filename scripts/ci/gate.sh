@@ -34,8 +34,8 @@
 #
 #   assemble   packs/java/assemble.sh: the Java pack from packs/java/jvm, built by the released
 #              jk that packs/java/build-jk.sha256 pins, in the private build home
-#   guard      that jk's `jk guard` over packs/java/jvm (house rules, KeyContract tokens, size
-#              caps, formatting), its daemon stopped first; under CI=true an unformatted file fails
+#   guard      that jk's `jk guard` over packs/java/jvm (house rules, size caps,
+#              formatting), its daemon stopped first; under CI=true an unformatted file fails
 #              it, on a workstation the guard formats the file and the stage fails because
 #              packs/java/jvm changed
 #   checks     scripts/ci/checks.sh (gofmt, vet, race tests but e2e, notices, shellcheck, node)

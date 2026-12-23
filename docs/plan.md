@@ -531,6 +531,18 @@ publish extension; the `file-size` and `method-size` rules go; the pinned jk qua
 (`[test] quarantine = false`). 4,813 tracked files to 4,771, main Java 396k lines to 393k; the
 pack's suite 11,333 tests to 11,234 (68 s forced).
 
+**The rest of the old engine deleted from the Java tree (2026-12-23).** `packs/java/jvm` lost what
+nothing the pack ships reaches, down to single methods and constants: the resident engine's build
+pipeline, planner, ETA, cache and publish code in `server/engine`, their counterparts in the shared
+modules, and the tests whose subject went. Reachability was computed from the attributed sources, with
+the pack host's and workers' mains, service files, names in resources and reflection as roots;
+`shared/jk-api` and `shared/plugin-sdk` count as reached whole, since plugin authors compile against
+them. 4,719 tracked files to 3,536, main Java 392k lines to 263k, 46 modules as before. Two parts
+went that no live path called: the Java-side secret redactor (jkd masks events in
+`internal/secrets`) and the cgroup half of the worker containment. Members only tests call stay where
+the class they drive is live. Seven guard rules went with the code they named, and the population
+floors of the others are recorded again at the measured sizes.
+
 **The gate's batch tier and the daily unit run, branch `tk-ci-scripts` (2026-12-09, JK-XS6Z7,
 JK-H988W, JK-84K1E).** `scripts/ci/gate.sh --tier batch` (once per batch of merges, quiet machine):
 the merge stages plus `units` (`scripts/ci/units.sh`, every package but e2e without `-short` or
@@ -3888,7 +3900,7 @@ JK-CW7TG, JK-VWP0P, JK-BHPS8; `docs/design/release.md`, "CI" and "The merge gate
   (short, outside the checkout, refused inside it), its engine stopped and waited for before the
   guard; the Go suites with the real `HOME`, no `JK_HOME`, and a CI runner's `PATH`.
 - CI, per push: `guard (java tree)` beside `checks`: `jk guard` over `packs/java/jvm` with `CI` set
-  (a stale `KeyContract` token, a size cap, an unformatted file fail it).
+  (a size cap, an unformatted file fail it).
 - CI, daily: the pack's own Java suite (`--rerun`, `JK_WORKER_BUDGET_MB=6144`) and the plugin
   batteries (`JK_E2E_NETWORK=1`, by name pattern) as jobs of their own; the network job leaves the
   batteries out. The build home is cached (`actions/cache`, keyed on the pin and the lock), and the

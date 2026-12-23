@@ -265,11 +265,10 @@ as built without them, `build.test-plugin-jars`). The record of what a suite rea
 reads the manifests, names its file and workspace for the worker, which reads none. **Test JVMs** (`TestJvms`, `CaseRun`), as jk's launcher forks them: jk's `ForkSpec` for the default
 suite (`-ea`, `-Djk.worker.aot=off`, `JK_NONINTERACTIVE`, and on a tiered project the fast tier's
 walls: remote hosts refused, no engine spawned), the suite's `jvm-args`, the sandbox flags. A suite
-runs in one JVM, or split by top-level class over several, as jk's `PullWorkerPool` splits one: a
+runs in one JVM, or split by top-level class over several: a
 `--list-only` JVM lists the classes, then each pull JVM (`TestRunner --pull`) takes the next class
 from one queue when it is ready, the slowest recorded first, each with a temp root and state
-directory of its own (and a jk home of its own for a suite that runs engines,
-`TestWorkerEnv.forWorker`); a JVM that ends holding a class fails that class. How many: jk's
+directory of its own (and a jk home of its own for a suite that runs engines); a JVM that ends holding a class fails that class. How many: jk's
 `TestWorkers.autoCount` over the class walls the last run recorded (kept beside the record of what
 the suite read), a suite of under 30 s in one JVM, at most a quarter of the cores; before any record,
 one JVM per 40 test sources. The action declares a run slot per JVM and the memory above, and jkd
