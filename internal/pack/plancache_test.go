@@ -769,18 +769,21 @@ func TestPlanCacheReplaysToARestartedHost(t *testing.T) {
 }
 
 // An input given by digest is content the plan read: a plan holding one is kept only when it
-// reports its reads.
-func TestPlanCacheDigestInputsNeedReads(t *testing.T) {
+// reports its reads. One that holds an error is never kept: what it rests on may be named nowhere.
+func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 	pc := &protocol.PlanResult{Actions: []protocol.Action{{ID: "a", Kind: "toy:compile",
 		Inputs: []protocol.Input{{Role: "source", Name: "outside:x", Digest: "sha256:00"}}}}}
 	for _, c := range []struct {
 		name  string
 		reads *protocol.PlanReads
 		kinds []string
+		diag  protocol.Severity
 		kept  bool
 	}{
 		{name: "no reads", kept: false},
 		{name: "reads reported", reads: &protocol.PlanReads{}, kept: true},
+		{name: "a warning", reads: &protocol.PlanReads{}, diag: protocol.SeverityWarning, kept: true},
+		{name: "an error", reads: &protocol.PlanReads{}, diag: protocol.SeverityError, kept: false},
 		{name: "uncached kind", reads: &protocol.PlanReads{}, kinds: []string{"toy:compile"}, kept: false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -789,7 +792,14 @@ func TestPlanCacheDigestInputsNeedReads(t *testing.T) {
 			h := &Host{m: m, name: "toy", disk: &Descriptor{PlanCache: &protocol.PlanCacheDecl{UncachedKinds: c.kinds}}}
 			var r protocol.PlanResult
 			_, err := m.planCall(&planSession{deferred: map[string][]deferredCall{}}, h, protocol.Descriptor{}, "id", "plan/actions", nil, struct{}{}, &r,
-				true, func() bool { return true }, func() error { r = *pc; r.Reads = c.reads; return nil },
+				true, func() bool { return true }, func() error {
+					r = *pc
+					r.Reads = c.reads
+					if c.diag != "" {
+						r.Diagnostics = []protocol.Diagnostic{{Severity: c.diag, Message: "x"}}
+					}
+					return nil
+				},
 				func() *protocol.PlanReads { return r.Reads })
 			if err != nil {
 				t.Fatal(err)

@@ -449,6 +449,10 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 		return false, nil
 	}
 	switch {
+	case answerFailed(result):
+		// What an error rests on may be what no stamp names: a directory that refused, a tool
+		// that was missing. Nothing is built from such an answer, so asking again costs nothing.
+		return notKept("it holds an error")
 	case r != nil && r.Uncacheable != "":
 		return notKept("uncacheable: " + r.Uncacheable)
 	case !keep():
@@ -489,6 +493,23 @@ func (m *Manager) planCall(ps *planSession, h *Host, d protocol.Descriptor, iden
 	}
 	m.memo.put(key, b, st, now, secretIn(params, b, append([]string{m.cfg.WorkspaceRoot}, dirs...)))
 	return false, nil
+}
+
+// answerFailed reports whether a planning answer holds an error diagnostic.
+func answerFailed(result any) bool {
+	switch r := result.(type) {
+	case *protocol.MemberReadResult:
+		return anyError(r.Diagnostics)
+	case *protocol.ResolveResult:
+		return anyError(r.Diagnostics)
+	case *protocol.PlanResult:
+		return anyError(r.Diagnostics)
+	}
+	return false
+}
+
+func anyError(ds []protocol.Diagnostic) bool {
+	return slices.ContainsFunc(ds, func(d protocol.Diagnostic) bool { return d.Severity == protocol.SeverityError })
 }
 
 // callAfterReplay replays to the host what the cache answered for it in this plan, then calls.
