@@ -6,6 +6,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -155,7 +156,7 @@ final class KtsHostJar {
             }
             if (c.exit() != 0) {
                 throw new IllegalStateException("[java.build] logic: compiling the .kts host failed:\n"
-                        + c.output().strip());
+                        + PickedUpOptions.drop(c.output()).strip());
             }
             // A racing call that finished first left the same bytes; its jar is as good as this one.
             if (!(Files.isRegularFile(jar) && Files.size(jar) > 0)) {

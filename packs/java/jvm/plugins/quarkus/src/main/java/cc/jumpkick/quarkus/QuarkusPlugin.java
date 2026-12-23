@@ -5,6 +5,7 @@ import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.PreferIpv4;
 import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.plugin.Plugin;
@@ -625,8 +626,9 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      * any tail.
      */
     static String failureText(String prefix, String output) {
-        if (output == null || output.isBlank()) return "";
-        String[] lines = output.split("\n");
+        String said = output == null ? "" : PickedUpOptions.drop(output);
+        if (said.isBlank()) return "";
+        String[] lines = said.split("\n");
         int from = Math.max(0, lines.length - FAILURE_TAIL_LINES);
         List<String> kept = new ArrayList<>();
         String header = prefix + ":";

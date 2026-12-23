@@ -11,6 +11,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.JsonFields;
@@ -325,7 +326,7 @@ final class PluginFork {
         /** How the run ended: {@code exit}, and {@code thrown} when the plugin threw rather than said. */
         synchronized Result result(int exit, @Nullable String thrown) {
             String why = error != null ? error : thrown;
-            return new Result(exit, List.copyOf(replies), why, List.copyOf(tail));
+            return new Result(exit, List.copyOf(replies), why, PickedUpOptions.drop(List.copyOf(tail)));
         }
     }
 

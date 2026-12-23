@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testing;
 
+import cc.jumpkick.host.PickedUpOptions;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -31,7 +32,7 @@ public final class ChildJvm {
      */
     public static String said(String output) {
         return output.lines()
-                .filter(line -> OPTIONS.stream().noneMatch(name -> line.contains("Picked up " + name + ":")))
+                .filter(line -> !PickedUpOptions.is(line))
                 .map(line -> line + "\n")
                 .collect(Collectors.joining());
     }

@@ -12,6 +12,7 @@ import cc.jumpkick.host.CacheTree;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JavaHomes;
@@ -133,13 +134,17 @@ public final class BuildLogicGroovyHost {
         pump.join();
         String log = captured.toString(StandardCharsets.UTF_8);
         int exit = p.exitValue();
-        if (exit != 0) {
-            // The compiler dump is the message, verbatim: its first error line already names file
-            // and line.
-            String detail = log.strip();
-            throw new IllegalStateException(detail.isEmpty() ? "groovy exited " + exit + " with no output" : detail);
-        }
-        return log;
+        if (exit != 0) throw new IllegalStateException(failure(exit, log));
+        return PickedUpOptions.drop(log);
+    }
+
+    /**
+     * Why a script that exited {@code exit} failed: what it printed, verbatim (a compiler dump's first
+     * error line already names file and line), or that it printed nothing.
+     */
+    static String failure(int exit, String output) {
+        String said = PickedUpOptions.drop(output).strip();
+        return said.isEmpty() ? "groovy exited " + exit + " with no output" : said;
     }
 
     /** The pinned jars, then the runner compiled against them. */
@@ -218,7 +223,7 @@ public final class BuildLogicGroovyHost {
                 TRAINING_COMPILE_TIMEOUT);
         if (compiled.timedOut() || compiled.exit() != 0) {
             throw new IOException("compiling the Groovy training script failed: "
-                    + compiled.output().strip());
+                    + PickedUpOptions.drop(compiled.output()).strip());
         }
         return List.of(
                 javaBin,

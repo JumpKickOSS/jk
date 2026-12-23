@@ -12,6 +12,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Forks;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.InstalledJdk;
@@ -265,8 +266,9 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     break;
                 }
             }
-            List<String> lines =
-                    from >= 0 ? tail.subList(from, to) : tail.subList(Math.max(0, tail.size() - 8), tail.size());
+            List<String> lines = from >= 0
+                    ? tail.subList(from, to)
+                    : PickedUpOptions.drop(tail.subList(Math.max(0, tail.size() - 8), tail.size()));
             return String.join(
                     " ",
                     lines.stream().map(String::trim).filter(l -> !l.isEmpty()).toList());

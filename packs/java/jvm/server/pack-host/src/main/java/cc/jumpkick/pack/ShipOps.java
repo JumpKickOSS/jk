@@ -10,6 +10,7 @@ import cc.jumpkick.compile.LibDirLayout;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Jlink;
@@ -166,7 +167,9 @@ final class ShipOps {
                 }
                 if (r.errors().isEmpty())
                     return failed(
-                            x, "javadoc exited " + r.exit() + ":\n" + r.output().strip());
+                            x,
+                            "javadoc exited " + r.exit() + ":\n"
+                                    + PickedUpOptions.drop(r.output()).strip());
                 return new PackWorkerMain.Outcome(
                         "failed", r.exit(), List.of(), r.errors().size());
             }

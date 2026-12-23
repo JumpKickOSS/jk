@@ -4,6 +4,7 @@ package cc.jumpkick.runtime;
 import cc.jumpkick.engine.plugin.JobWorkers;
 import cc.jumpkick.host.DomXml;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -124,7 +125,9 @@ public final class CoverageTools {
         Process process = JobWorkers.start(pb);
         Processes.Captured c = Processes.capture(pb, process, REPORT_TIMEOUT);
         int exit = c.exit();
-        String output = c.timedOut() ? "timed out after " + REPORT_TIMEOUT.toMinutes() + " minutes" : c.output();
+        String output = c.timedOut()
+                ? "timed out after " + REPORT_TIMEOUT.toMinutes() + " minutes"
+                : PickedUpOptions.drop(c.output());
         if (exit != 0 || !Files.isRegularFile(xml)) {
             throw new IOException("jacoco report " + "exited " + exit + " for " + name + ":\n" + output.strip());
         }

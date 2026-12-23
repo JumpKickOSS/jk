@@ -249,6 +249,7 @@ public final class MicronautPlugin implements Plugin, BuildExtension {
     }
 
     private static String tail(String output) {
-        return output == null || output.isBlank() ? "(no output)" : Processes.lastLines(output, 40);
+        String last = output == null ? "" : Processes.lastLines(output, 40);
+        return last.isBlank() ? "(no output)" : last;
     }
 }

@@ -180,9 +180,9 @@ public final class Processes {
         }
     }
 
-    /** The last {@code lines} lines of a child's {@code output}: where its failure is. */
+    /** The last {@code lines} lines a child said ({@link PickedUpOptions#drop}): where its failure is. */
     public static String lastLines(String output, int lines) {
-        String[] all = output.split("\n");
+        String[] all = PickedUpOptions.drop(output).split("\n");
         int from = Math.max(0, all.length - lines);
         return String.join("\n", Arrays.asList(all).subList(from, all.length));
     }

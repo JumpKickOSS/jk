@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.compile.KspProcessors;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.PlannerKsp;
@@ -168,6 +169,7 @@ final class KspRound {
                                     d[1])));
         }
         if (ran.done() && ran.exit() == 0) return true;
+        String said = PickedUpOptions.drop(ran.output());
         x.event(
                 "diagnostic",
                 J.obj(
@@ -179,7 +181,7 @@ final class KspRound {
                                 "java:ksp",
                                 "message",
                                 (ran.done() ? "KSP exited " + ran.exit() : "KSP timed out after 15 minutes")
-                                        + (ran.output().isBlank() ? "" : ":\n" + tailOf(ran.output(), 60)))));
+                                        + (said.isBlank() ? "" : ":\n" + tailOf(said, 60)))));
         return false;
     }
 

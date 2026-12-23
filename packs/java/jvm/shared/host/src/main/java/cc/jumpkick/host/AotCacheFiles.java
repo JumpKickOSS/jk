@@ -36,7 +36,7 @@ public final class AotCacheFiles {
      * The JVM's lines are kept only when they are all there is.
      */
     public static String appTail(String output, int lines) {
-        String[] all = output.strip().split("\n");
+        String[] all = PickedUpOptions.drop(output).strip().split("\n");
         List<String> app = new ArrayList<>();
         for (String line : all) if (!JVM_AOT_LINE.matcher(line).matches()) app.add(line);
         List<String> kept = app.isEmpty() ? Arrays.asList(all) : app;

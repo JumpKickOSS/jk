@@ -3,6 +3,7 @@ package cc.jumpkick.minified;
 
 import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ToolJars;
 import cc.jumpkick.host.TreeContent;
 import cc.jumpkick.plugin.RuntimeEntry;
@@ -175,7 +176,8 @@ final class MinifiedJarPackager {
             for (Path p : program) run.arg(p.toString());
             TaskExec.ToolRun.Result result = run.run();
             if (result.exit() != 0) {
-                throw new IllegalStateException("R8 failed (exit " + result.exit() + "):\n" + result.output());
+                throw new IllegalStateException(
+                        "R8 failed (exit " + result.exit() + "):\n" + PickedUpOptions.drop(result.output()));
             }
             if (mapping != null) io.produced(mapping);
             int absent = ByNameIndex.countMissingClasses(result.output());

@@ -9,6 +9,7 @@ import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
@@ -961,7 +962,8 @@ final class CaseRun {
     }
 
     private String lastLines() {
-        return tail.isEmpty() ? "" : ": " + String.join(" | ", tail);
+        List<String> said = PickedUpOptions.drop(List.copyOf(tail));
+        return said.isEmpty() ? "" : ": " + String.join(" | ", said);
     }
 
     private void pump(

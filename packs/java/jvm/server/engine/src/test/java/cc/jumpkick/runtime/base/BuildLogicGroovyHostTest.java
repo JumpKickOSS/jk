@@ -37,6 +37,15 @@ class BuildLogicGroovyHostTest {
         assertThat(BuildLogicGroovyHost.compiledJar(one)).isEqualTo(BuildLogicGroovyHost.compiledJar(two));
     }
 
+    @Test
+    void a_silent_failure_is_not_blamed_on_the_options_the_jvm_picked_up() {
+        String picked = "Picked up JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8\n";
+        assertThat(BuildLogicGroovyHost.failure(1, picked)).isEqualTo("groovy exited 1 with no output");
+        assertThat(BuildLogicGroovyHost.failure(1, "")).isEqualTo("groovy exited 1 with no output");
+        assertThat(BuildLogicGroovyHost.failure(1, picked + "gen.groovy: 3: unexpected token\n"))
+                .isEqualTo("gen.groovy: 3: unexpected token");
+    }
+
     /** The runners' child classpath is Groovy, Ant and a script's deps: their sources name nothing of jk's. */
     @Test
     void the_runners_name_nothing_the_child_cannot_resolve() throws Exception {
