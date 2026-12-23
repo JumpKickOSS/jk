@@ -61,6 +61,9 @@ final class LockfileAssembler {
     /** Rows of another platform that no repository publishes an artifact for, left out of the lock. */
     private final Set<String> unpublished = ConcurrentHashMap.newKeySet();
 
+    /** The replaced lock's rows that pin a file, by {@code <package key>@<version>}. */
+    private Map<String, Lockfile.Artifact> held = Map.of();
+
     /**
      * @param reposFor the group a package's artifact is fetched from: {@code repos} plus the
      *     repositories a dependency POM declared for the subtree the package was reached through
@@ -95,6 +98,29 @@ final class LockfileAssembler {
      */
     void platforms(Function<String, @Nullable List<String>> platformsOf) {
         this.platformsOf = platformsOf;
+    }
+
+    /**
+     * The lock being replaced. Another platform's row, and one of a {@code pom}-packaged module that
+     * holds a jar, keep the digest and source it has for the same package at the same version, as
+     * long as that repository is still asked for it: the file is normally not on this machine, and
+     * offline nobody can say its digest again.
+     */
+    void held(Lockfile lock) {
+        Map<String, Lockfile.Artifact> rows = new HashMap<>();
+        for (Lockfile.Artifact row : lock.artifacts()) {
+            if (row.checksum() != null) rows.putIfAbsent(row.name() + "@" + row.version(), row);
+        }
+        this.held = rows;
+    }
+
+    private Lockfile.@Nullable Artifact heldRow(Resolution.ResolvedModule mod, Coordinate coord, RepoGroup group) {
+        Lockfile.Artifact row = held.get(mod.module() + "@" + mod.version());
+        if (row == null) return null;
+        for (MavenRepo repo : group.repositoriesFor(coord)) {
+            if (sourceOf(group, repo).equals(row.source())) return row;
+        }
+        return null;
     }
 
     /** Rows in declaration order: Maven rows first, then the file dependencies. */
@@ -313,6 +339,7 @@ final class LockfileAssembler {
         }
         RepoGroup.RepoFetched hit = null;
         if (!kmpAlias && !pomOnly) hit = group.tryFetchArtifact(coord, abort).orElse(null);
+        Lockfile.Artifact kept = hit == null && pomPackaged ? heldRow(mod, coord, group) : null;
         if (hit == null && pomPackaged) pomOnly = true;
         if (hit == null
                 && !kmpAlias
@@ -338,6 +365,9 @@ final class LockfileAssembler {
         if (hit != null) {
             source = sourceOf(group, hit.repo());
             checksum = "sha256:" + hit.fetched().sha256();
+        } else if (kept != null) {
+            source = kept.source();
+            checksum = kept.checksum();
         } else if (!kmpAlias && !pomOnly) {
             // a resolved package whose artifact 404s must not land as a checksum-less
             // lock row that ClasspathResolver silently drops. KMP aliases and packaging=pom
@@ -384,8 +414,9 @@ final class LockfileAssembler {
 
     /**
      * The row of a package only {@code platforms} take. This host's build takes it: its artifact is
-     * downloaded, as every row's is. Another platform's: the digest its repository publishes beside
-     * it ({@code .sha256}) when there is one, else the artifact is downloaded to digest it. One no
+     * downloaded, as every row's is. Another platform's: the digest the replaced lock holds ({@link
+     * #held}), else the one its repository publishes beside it ({@code .sha256}) when there is one,
+     * else the artifact is downloaded to digest it. One no
      * repository publishes is noted and left out ({@link #unpublished}): that platform's build lacks
      * it, and says so.
      */
@@ -398,11 +429,16 @@ final class LockfileAssembler {
             BooleanSupplier abort)
             throws IOException, InterruptedException {
         String source;
-        String checksum;
+        @Nullable String checksum;
         Platform host = Platform.host();
+        boolean ours = host != null && platforms.contains(host.word());
+        Lockfile.Artifact kept = ours ? null : heldRow(mod, coord, group);
         Optional<RepoGroup.RepoPublished> published =
-                host != null && platforms.contains(host.word()) ? Optional.empty() : group.tryPublishedSha256(coord);
-        if (published.isPresent()) {
+                ours || kept != null ? Optional.empty() : group.tryPublishedSha256(coord);
+        if (kept != null) {
+            source = kept.source();
+            checksum = kept.checksum();
+        } else if (published.isPresent()) {
             source = sourceOf(group, published.get().repo());
             checksum = "sha256:" + published.get().sha256();
         } else {

@@ -70,6 +70,9 @@ public final class LockOrchestrator {
     /** Whether each root's exact pin reads as a floor the graph may raise; see {@link #withPinsAsFloors}. */
     private boolean pinsAsFloors;
 
+    /** The lock whose digests stand for the files this solve does not download. */
+    private Lockfile heldRows = Lockfile.EMPTY;
+
     /** The {@code group:artifact}s a standalone solve holds only through a sibling; see {@link #withCarriedFloors}. */
     private Set<String> carriedFloors = Set.of();
 
@@ -241,6 +244,15 @@ public final class LockOrchestrator {
      */
     public LockOrchestrator withCarriedFloors(Set<String> carried) {
         this.carriedFloors = Set.copyOf(carried);
+        return this;
+    }
+
+    /**
+     * The lock this one replaces, whose digests a row nothing is downloaded for keeps ({@link
+     * LockfileAssembler#held}); not set where that lock's rows are not the ones jk wrote.
+     */
+    public LockOrchestrator withHeldRows(Lockfile held) {
+        this.heldRows = held;
         return this;
     }
 
@@ -898,6 +910,7 @@ public final class LockOrchestrator {
             assembler.workspaceModules(solve.source().workspaceModules());
             assembler.platforms(solve.source()::platformsOf);
         }
+        assembler.held(heldRows);
         return assembler.assemble(project, solve.solved(), solve.roots().fileDeps(), progress);
     }
 }

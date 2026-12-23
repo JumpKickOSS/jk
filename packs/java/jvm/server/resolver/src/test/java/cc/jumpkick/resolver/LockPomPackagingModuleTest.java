@@ -4,9 +4,12 @@ package cc.jumpkick.resolver;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.JkConfig;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
@@ -98,6 +101,28 @@ class LockPomPackagingModuleTest {
         assertThat(row(reread, "com.foo:aggregator").pomOnly())
                 .as("the mark survives the round trip through jk-lock.toml")
                 .isTrue();
+
+        // Offline and the jar gone from this machine, its POM alone says no jar: the lock knows better.
+        Files.delete(repos.tryFetchArtifact(Coordinate.of("org.picketbox", "picketbox", "5.0.3.Final"))
+                .orElseThrow()
+                .fetched()
+                .cachePath());
+        try (var files = Files.walk(dir)) {
+            for (Path jar :
+                    files.filter(f -> f.endsWith("picketbox-5.0.3.Final.jar")).toList()) Files.delete(jar);
+        }
+        RepoGroup.clearProcessFetchCache();
+        RepoGroup.clearProcessVersionsCache();
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        try {
+            Lockfile offline = new LockOrchestrator(repos)
+                    .withHeldRows(lock)
+                    .lockConservative(project(), lock, List.of(), true, ResolveObserver.NOOP);
+            assertThat(row(offline, "org.picketbox:picketbox")).isEqualTo(picketbox);
+            assertThat(row(offline, "com.foo:aggregator")).isEqualTo(aggregator);
+        } finally {
+            SessionContext.reset();
+        }
     }
 
     private static Lockfile.Artifact row(Lockfile lock, String ga) {

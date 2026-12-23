@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import static cc.jumpkick.resolver.ResolveObserver.NOOP;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.JkConfig;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
@@ -114,6 +118,36 @@ class LockPlatformsTest {
         }
     }
 
+    /**
+     * Offline, another platform's row keeps the digest the replaced lock holds: its jar was never
+     * downloaded, and nobody can say its digest again. Without that row the lock fails, naming it.
+     */
+    @Test
+    void offline_another_platforms_row_keeps_the_digest_the_lock_holds(@TempDir Path dir) throws Exception {
+        String v = MavenStub.freshVersion();
+        MavenStub stub = tcnative(v, "${os.detected.classifier}");
+        DETECTED.values()
+                .forEach(c -> stub.bytes(jarPath(v, c), jar(c)).text(jarPath(v, c) + ".sha256", sha256(jar(c))));
+        Lockfile online = lock(dir, v, Platform.ALL);
+
+        clean();
+        SessionContext.installConfig(JkConfig.empty().withOffline(true));
+        try {
+            Lockfile offline = orchestrator(dir, Platform.ALL)
+                    .withHeldRows(online)
+                    .lockConservative(project("org.demo:tcnative", "=" + v), online, List.of(), true, NOOP);
+            assertThat(offline.artifacts()).isEqualTo(online.artifacts());
+
+            clean();
+            assertThatThrownBy(() -> orchestrator(dir, Platform.ALL)
+                            .lockConservative(project("org.demo:tcnative", "=" + v), online, List.of(), true, NOOP))
+                    .hasMessageContaining("org.demo:tcnative:" + v)
+                    .hasMessageContaining("offline");
+        } finally {
+            SessionContext.reset();
+        }
+    }
+
     @Test
     void a_manifest_that_narrows_the_platforms_locks_theirs_alone(@TempDir Path dir) throws Exception {
         String v = MavenStub.freshVersion();
@@ -220,8 +254,6 @@ class LockPlatformsTest {
     }
 
     private Lockfile lock(Path dir, String v, List<Platform> platforms) throws Exception {
-        Cas cas = new Cas(dir.resolve("cache"));
-        RepoGroup repos = RepoGroup.of(new MavenRepo("maven-stub", http.base(), new Http(), cas));
         ResolveObserver observer = new ResolveObserver() {
             @Override
             public void onTotal(int total) {}
@@ -234,9 +266,13 @@ class LockPlatformsTest {
                 notes.add(line);
             }
         };
-        return new LockOrchestrator(repos)
-                .withLockPlatforms(platforms)
-                .lock(project("org.demo:tcnative", "=" + v), List.of(), true, observer);
+        return orchestrator(dir, platforms).lock(project("org.demo:tcnative", "=" + v), List.of(), true, observer);
+    }
+
+    private LockOrchestrator orchestrator(Path dir, List<Platform> platforms) {
+        Cas cas = new Cas(dir.resolve("cache"));
+        RepoGroup repos = RepoGroup.of(new MavenRepo("maven-stub", http.base(), new Http(), cas));
+        return new LockOrchestrator(repos).withLockPlatforms(platforms);
     }
 
     private static Lockfile.Artifact row(Lockfile lock, String name) {

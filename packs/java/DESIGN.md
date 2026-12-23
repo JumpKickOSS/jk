@@ -361,7 +361,10 @@ closure that a changed member holds is resolved again and never copied, at its p
 that lost a line reads like a whole one. For the same reason no closure is written short of a jar: a
 file that could not be asked for (offline and not on this machine, a transport failure) is thrown by
 `RepoGroup.tryFetchArtifact`, whose empty answer is the repositories' own, or the POM's (`pom` or
-`aar` packaging, a relocation).
+`aar` packaging, a relocation). A miss in one of this machine's installs (`~/.m2`) is no such
+answer: Maven leaves the POM of a version it mediated away there, without its jar. Another platform's
+row, whose jar is normally not here, keeps the digest and source of the lock being replaced
+(`LockfileAssembler.held`), unless that member's rows were not the ones jk wrote.
 
 What an action or a guard is keyed on is the section's digest
 (`LockSection.digest`), never its text. A worker's spec holds a lock in the same shape

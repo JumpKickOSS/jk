@@ -532,6 +532,7 @@ final class Resolutions {
                     }
                     prior = prior.withArtifacts(kept);
                 }
+                if (!anew) lo.withHeldRows(prior);
                 lock = lo.lockConservative(
                         Variants.unionDependencies(eff), prior, List.of(), true, ResolveObserver.NOOP);
             } else if (locked != null && "update".equals(mode)) {

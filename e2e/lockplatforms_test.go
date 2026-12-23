@@ -2,11 +2,15 @@ package e2e
 
 import (
 	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -141,6 +145,88 @@ public final class Main {
 	out := r.stdout + r.stderr
 	if r.code == 0 || !strings.Contains(out, "it holds no "+other+" artifact of org.demo:tcnative") || !strings.Contains(out, "jk lock") {
 		t.Errorf("a frozen build on %s with a lock narrowed to %s: want a refusal naming the artifact and `jk lock`, got %s", other, hostPlatform(), r)
+	}
+}
+
+// Offline, a manifest that changed is locked again by the build with the other platforms' rows as they
+// were: those were pinned from the digests the repository publishes, so their jars are not on this
+// machine, and the lock being replaced holds the digests.
+func TestJavaOfflineKeepsOtherPlatformsRows(t *testing.T) {
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_PACK_JAVA_OFFLINE=0")
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	nativeModule(t, repo)
+	if err := filepath.WalkDir(repo, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			writeAll(t, p+".sha256", sha256File(t, p))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []string
+	files := http.FileServer(http.Dir(repo))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		files.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	// The repository is a remote one, reached through the server as a proxy: what jk remembers of a
+	// loopback one goes with its port.
+	e.vars = append(e.vars, "HTTP_PROXY="+srv.URL, "http_proxy="+srv.URL, "NO_PROXY=", "no_proxy=")
+	dir := filepath.Join(root, "app")
+	manifest := `name = "app"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.repositories.fixtures]
+url = "http://repo.example.invalid/"
+allow-insecure = true
+groups = ["org.demo"]
+
+[java.dependencies]
+tcnative = "org.demo:tcnative:1.0"
+`
+	writeAll(t, filepath.Join(dir, "jk.toml"), manifest)
+	writeAll(t, filepath.Join(dir, "src/main/java/app/Main.java"), "package app;\n\npublic final class Main {}\n")
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build online: %s", r)
+	}
+	lockFile := filepath.Join(dir, "jk-lock.toml")
+	online := read(t, lockFile)
+	rows := map[string]string{}
+	for platform, c := range platformClassifiers {
+		rows[c] = lockRow(online, "[[pack.java.artifact]]", `name = "org.demo:tcnative:jar:`+c+`"`)
+		if rows[c] == "" {
+			t.Fatalf("no row of %s:\n%s", c, online)
+		}
+		if platform != hostPlatform() && slices.ContainsFunc(asked, func(p string) bool { return strings.HasSuffix(p, "-"+c+".jar") }) {
+			t.Fatalf("the %s jar was downloaded: the test would prove nothing", c)
+		}
+	}
+	e.stopDaemon()
+	srv.Close()
+
+	// A changed manifest: the lock's inputs moved.
+	writeAll(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "\nversion = 25", "\nversion = 24", 1))
+	if r := e.jk(dir, "build", "--offline"); r.code != 0 {
+		t.Fatalf("jk build offline over a changed manifest: %s", r)
+	}
+	offline := read(t, lockFile)
+	if offline == online {
+		t.Fatalf("the changed manifest was not locked again")
+	}
+	for platform, c := range platformClassifiers {
+		if got := lockRow(offline, "[[pack.java.artifact]]", `name = "org.demo:tcnative:jar:`+c+`"`); platform != hostPlatform() && got != rows[c] {
+			t.Errorf("the %s row changed:\n%s\nwas:\n%s", c, got, rows[c])
+		}
 	}
 }
 
