@@ -153,8 +153,8 @@ in `workspace` (`included = true`) and depends on it as on a sibling: its classe
 from actions keyed on its sources like any member's, its non-optional dependencies join the
 member's solve (by the rules of a sibling's: a version only it declares is a floor the member's
 graph may raise; two exact pins that disagree are the solver's error), its `group:artifact` is
-served by it wherever a published POM asks for it, and it has a section of its own in the
-workspace's `jk-lock.toml` (`"@lib" = '''…'''`). A plan keeps of it only what the workspace's own
+served by it wherever a published POM asks for it, and it is a member of its own in the
+workspace's `jk-lock.toml` (`[pack.java.members."@lib"]`). A plan keeps of it only what the workspace's own
 members consume: its tests never run. A path that names a member of the workspace is refused
 (write `workspace = true`), as are a directory that is absent and one with no `jk.toml`, before
 anything resolves, so a frozen build with the project gone fails naming the path. Projects built
@@ -284,7 +284,7 @@ on a platform the lock lacks a row for (narrowed away, or no repository publishe
 OpenJFX has none for `windows-arm64`) fails naming the artifact, the platforms the lock holds, and
 `jk lock`. Another platform's row pins the SHA-256 its repository publishes beside the artifact
 (`.sha256`) without downloading it, and downloads it to digest it when there is none. A project
-with no such dependency asks for nothing more. Tools a plugin pins (`[[tool]]` rows: protoc) are
+with no such dependency asks for nothing more. Tools a plugin pins (`[[pack.java.tool]]` rows: protoc) are
 pinned for every platform whatever the key says.
 
 ## The splits
@@ -365,7 +365,8 @@ format.
 `jk-lock.toml` opens with `form = <N>`, the shape of what the jk that wrote it writes into
 projects. Every root with a `jk.toml` holds a lock (a Go-only or node workspace's holds the form
 alone), and so does any root where a pack locked something. A newer jk regenerates a lock of an
-older form at its next job (a lock that parses is written back as it is, with the form line); an older jk meeting a newer form updates itself first; on CI neither
+older form at its next job (one whose layout it reads is written back as it is, with the form line;
+an older layout is not read, and the members are resolved anew); an older jk meeting a newer form updates itself first; on CI neither
 writes, and no job there writes any other part of the lock by itself (it warns, naming `jk lock`). The record, the check and the errors: `docs/design/project-form.md`.
 
 ## The Java pack's reader

@@ -7,7 +7,7 @@ GitHub release's notes are that section (`scripts/release/publish.sh`).
 ## 0.74.1 (unreleased)
 
 Commit the files the first build in each project rewrites (`jk-lock.toml`, `AGENTS.md`,
-`.claude/settings.json`). They are of project form 2, which 0.74.0 does not read: update jk
+`.claude/settings.json`): run `jk lock` once per project to rewrite them all at once. They are of project form 2, which 0.74.0 does not read: update jk
 wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `scoop update jk` once;
 `~/.jk` is kept.
 
@@ -28,6 +28,10 @@ wherever the project is built. With Homebrew or Scoop, `brew upgrade jk` or `sco
 
   Whoever holds the HTTP token can now start any verb in any directory you can reach
   (`SECURITY.md`).
+- **`jk-lock.toml` holds the Java rows as TOML tables:** one `[[pack.java.artifact]]` per artifact,
+  naming the members that use it and in which scopes, where each member had a text of its own in the
+  old lock's format. A workspace of 46 members went from 23,778 lines to about 6,500. A lock an
+  earlier jk wrote is not read: run `jk lock` once per project.
 - **Java: a message about `jk.toml` points at the file.** Its line, column and key are the ones you
   wrote (`[java.test.suites.db]`, `java.dependencies.lib.version`); several pointed at the wrong line
   and named keys without `java.`. More misplaced or misspelled keys are named with the table or the

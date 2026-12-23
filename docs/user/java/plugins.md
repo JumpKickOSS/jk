@@ -36,19 +36,20 @@ greeting = "Hello from a jk plugin"
 
 ## The lock
 
-`jk lock` (and a build whose manifest changed) writes one `[[plugin]]` row per declared plugin:
+`jk lock` (and a build whose manifest changed) writes one `[[pack.java.plugin]]` row per declared plugin:
 
 ```toml
-[[plugin]]
-coordinate = "com.example:hello-plugin"
-version    = "0.1.0"
-source     = "acme+https://repo.example.com/maven/"
-checksum   = "sha256:8799b029…"
+[[pack.java.plugin]]
+name = "com.example:hello-plugin"
+version = "0.1.0"
+checksum = "sha256:8799b029…"
 closure = [
   "com.example:hello-extra:1.0 sha256:4c1e…",
   "cc.jumpkick:jk-plugin-sdk:0.74.0 sha256:6095…",
   "cc.jumpkick:jk-host:0.74.0 sha256:ef53…",
 ]
+members = ["greeter"]
+source = "acme+https://repo.example.com/maven/"
 ```
 
 - `closure` is every other jar the plugin runs on, each by the digest of the bytes fetched when it

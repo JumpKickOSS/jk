@@ -311,6 +311,12 @@ pack contract) can run at the same time. Phases 3 and 4 can run at the same time
 
 ## Status in this repository (2026-11-27, end of day; layout as of the cutover, 2026-11-29)
 
+**The Java section of `jk-lock.toml` is data (2026-12-23).** It was a text per member in the Java-only
+jk's own lock format, which the pack rendered and parsed at every hand-over: in the file, on the wire,
+in the workers' specs and in temporary files. `LockSection` (`shared/core`) is its one codec: a table
+per artifact, plugin and tool shared by the members that pin it alike, a table per member
+(`packs/java/DESIGN.md`, "Lock"). Form 2 no longer reads form 1's locks (`release.ReadsSince` 2).
+
 **A lock covers every platform, branch `tk-lock-platforms` (JK-SC8V9, 2026-12-16).** A Java
 member's `jk-lock.toml` pinned the locking host's artifact of a dependency whose classifier a POM
 spells with a platform property (`${javafx.platform}`, `${os.detected.classifier}`), as jk 0.60.0

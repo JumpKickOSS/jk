@@ -135,6 +135,10 @@ the like, and `jk release` before it tags, fail while the lock is missing, out o
 still run, as a snapshot, and warn with the version. An image pushed from any
 other commit on a CI needs a current lock or `--update-lock`.
 
+Each artifact is one `[[pack.java.artifact]]` table, its `members` naming the workspace members that
+use it and in which scopes. Two branches that each add a dependency merge as text; `jk lock` after
+the merge settles what they share.
+
 - `jk lock` (`deps(action=lock)`): resolve and write the lock, building nothing; keep what it
   already holds, and add every pin a build needs that it lacks (a compiler plugin's, a tool's, a
   guard pack's), even when the manifests did not change. `jk lock -F` also asks the harness again

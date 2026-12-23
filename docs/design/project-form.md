@@ -34,7 +34,8 @@ only upward.
 
 Every release also declares the oldest form whose project files it reads as they are,
 `release.ReadsSince` (same file). While the layout of the lock and of the wiring is unchanged it
-stays where it is (1 today); a release that changes either layout sets it to its own `Form`.
+stays where it is; a release that changes either layout sets it to its own `Form`. It is 2 today: form 2
+is the first whose lock holds the Java pack's section as rows, not as a text per member.
 
 **A lock with no form line** is a lock whose record is missing, not an older format: the current
 parser either reads it, and then it is treated as a lock of a form this jk reads as it is (where
@@ -922,8 +923,9 @@ encoding of a sample lock, and compares them with `internal/release/testdata/for
 which names the form and `ReadsSince` it was taken at, whether that form was released, and the
 last release's layout digest (the lock's encoding and the markers): a layout that differs from it
 fails until `Form` and `ReadsSince` both move. A change under an unreleased form is recorded with `-update-form-digest`; under a
-released one the test fails until `Form` moves. Not covered: a pack's own lock section (the Java
-pack's layout lives in its JVM source); a pack contract test is the place for it.
+released one the test fails until `Form` moves. Not covered: a pack's own lock section. The Java
+pack's layout lives in its JVM source, and `LockSectionTest` there holds a section written out in
+full: a change of it moves `Form` and `ReadsSince` as the core's layout does.
 
 ## Open
 

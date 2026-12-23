@@ -12,7 +12,7 @@ const Form = 2
 // may not write (CI, updates off) it runs from them unchanged, and elsewhere regenerating them is
 // writing them back at Form. A release that changes the layout of the lock or of the wiring sets
 // it to its own Form; one that changes only what they hold keeps it.
-const ReadsSince = 1
+const ReadsSince = 2
 
 // FormFile is the file at the root of a release archive, and so of <home>/versions/<v>/, holding
 // the release's Form as decimal digits and a newline.
