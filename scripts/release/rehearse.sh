@@ -576,10 +576,17 @@ else
 fi
 java_project "updated from $P"
 run self status
-# $P's installer wrote no record of what it unpacked: $V never makes such a version current again.
-refused "$V's jk self rollback to $P, which $P's installer left without an INSTALLED record" "no record of what was installed" -- run self rollback
-[ "$(run --version)" = "jk $V" ] || fail "home A left $V after a refused rollback"
-ok "home A stays on $V: $P has no INSTALLED record to roll back to"
+# Back to $P and forward again. The published $P is signed by the real key, which a real $V has
+# built in and this one is told of beside the throwaway key.
+run_both() { env JK_RELEASE_KEYS="$pub${PREV_KEYS:+,$PREV_KEYS}" HOME="$S/homes/a-user" JK_HOME="$A" JAVA_HOME="$JAVA_HOME" "$A/bin/jk" "$@"; }
+[ -e "$A/versions/$P/INSTALLED" ] || fail "$P's installer left no INSTALLED record to roll back to"
+run_both self rollback
+[ "$(run --version)" = "jk $P" ] || fail "home A does not run jk $P after $V's jk self rollback"
+ok "$V's jk self rollback returned home A to $P"
+run_both self update
+[ "$(run --version)" = "jk $V" ] || fail "home A does not run jk $V after the update from $P again"
+jkx_is_jk "$A" "jk self update after the rollback"
+ok "home A updated to $V again"
 env HOME="$A0-user" JK_HOME="$A0" "${PREV_ENV[@]}" "$A0/bin/jk" self update
 [ "$(JK_HOME=$A0 "$A0/bin/jk" --version)" = "jk $V" ] || fail "home A0 did not update to $V"
 [ -e "$A0/pack-payloads" ] && fail "the update fetched a pack home A0 never used"
