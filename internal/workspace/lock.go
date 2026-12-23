@@ -863,6 +863,10 @@ func tomlKey(k string) string {
 
 // tomlString is s as a TOML basic string.
 func tomlString(s string) string {
+	plain := func(r rune) bool { return r >= 0x20 && r < 0x7f && r != '"' && r != '\\' }
+	if strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
+		return `"` + s + `"` // what nearly every value of a lock is
+	}
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
