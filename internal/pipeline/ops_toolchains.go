@@ -82,11 +82,11 @@ func (p *Pipeline) toolchainList(ctx context.Context, in protocol.ToolchainsPara
 		res.Env, res.Notes = env, append(res.Notes, notes...)
 	}
 	if in.Dir != "" {
-		if l, _, err := p.projectLock(in.Dir); err == nil && l != nil {
-			for _, pin := range l.Toolchains {
-				if in.Kind == "" || pin.Kind == in.Kind {
-					res.Pins = append(res.Pins, pinRow(pin))
-				}
+		pins, notes := p.projectPins(in.Dir)
+		res.Notes = append(res.Notes, notes...)
+		for _, pin := range pins {
+			if in.Kind == "" || pin.Kind == in.Kind {
+				res.Pins = append(res.Pins, pinRow(pin))
 			}
 		}
 	}
@@ -384,37 +384,47 @@ func (p *Pipeline) toolchainVerify(ctx context.Context, in protocol.ToolchainsPa
 		}
 	}
 	if in.Dir != "" {
-		if l, _, err := p.projectLock(in.Dir); err == nil && l != nil {
-			for _, pin := range l.Toolchains {
-				if in.Kind != "" && pin.Kind != in.Kind {
-					continue
-				}
-				row := pinRow(pin)
-				res.Pins = append(res.Pins, row)
-				if _, err := p.tools.VerifyPin(ctx, toolchain.Pin(pin.Protocol())); err != nil {
-					res.Notes = append(res.Notes, "pin "+pin.Toolchain+": "+err.Error())
-				}
+		pins, notes := p.projectPins(in.Dir)
+		res.Notes = append(res.Notes, notes...)
+		for _, pin := range pins {
+			if in.Kind != "" && pin.Kind != in.Kind {
+				continue
+			}
+			row := pinRow(pin)
+			res.Pins = append(res.Pins, row)
+			if _, err := p.tools.VerifyPin(ctx, toolchain.Pin(pin.Protocol())); err != nil {
+				res.Notes = append(res.Notes, "pin "+pin.Toolchain+": "+err.Error())
 			}
 		}
 	}
 	return res, nil
 }
 
-// projectLock reads the lock of dir's workspace.
-func (p *Pipeline) projectLock(dir string) (*workspace.Lock, string, error) {
+// projectPins are the toolchain pins a job of dir's workspace binds, and a note where its lock is of
+// a form this jk does not read, whose pins bind nothing.
+func (p *Pipeline) projectPins(dir string) ([]workspace.ToolchainPin, []string) {
 	_, loc, err := p.workspace(dir)
 	if err != nil {
-		return nil, "", err
+		return nil, nil
 	}
-	file := filepath.Join(loc.Root, workspace.LockName)
-	l, err := readLockCached(file)
-	if err != nil {
-		if isNotExist(err) {
-			return nil, file, nil
-		}
-		return nil, file, err
+	l, form, err := readLockAsJob(filepath.Join(loc.Root, workspace.LockName))
+	switch {
+	case form > 0:
+		return nil, []string{unreadPinsNote(form)}
+	case err != nil || l == nil:
+		return nil, nil
 	}
-	return l, file, nil
+	return l.Toolchains, nil
+}
+
+// unreadPinsNote is the note of a lock at form, which this jk does not read, where its pins were
+// asked for.
+func unreadPinsNote(form int) string {
+	remedy := "run jk lock"
+	if form > release.Form {
+		remedy = "update jk"
+	}
+	return fmt.Sprintf("%s (form %d) is not read, nor its pins: %s", workspace.LockName, form, remedy)
 }
 
 // toolchainPin writes the kind's pin into the project's lock: the install (or catalog build) that
@@ -541,7 +551,7 @@ func (p *Pipeline) activation(ctx context.Context, dir string) (*protocol.Toolch
 	w := e.w
 	e.mu.Unlock()
 	var pins []workspace.ToolchainPin
-	if l, err := readLockCached(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
+	if l, _, err := readLockAsJob(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
 		pins = l.Toolchains
 	}
 	in := activationInput{home: p.cfg.Home, tools: p.tools, pins: pins, hints: jobHints(ctx),

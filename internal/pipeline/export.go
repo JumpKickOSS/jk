@@ -20,6 +20,7 @@ import (
 // answer. A file outside the workspace is refused; a file that is there without Overwrite refuses
 // the whole export before anything is written (protocol.ExportExistsCode); a dry run writes nothing.
 func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) (protocol.ExportResult, error) {
+	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	out := protocol.ExportResult{Format: strings.TrimSpace(in.Format)}
 	if out.Format == "" {
@@ -38,7 +39,13 @@ func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) 
 	if len(asked) == 1 && loc.Start != w.Root {
 		dir = w.Member(asked[0]).Dir
 	}
-	_, locks, modes := readLockState(p.cfg.Home, w, false, "")
+	ls, locks, modes := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
+	if err := ls.refusal(p.cfg.Version); err != nil {
+		return out, err
+	}
+	if d := ls.unreadWarning(); d != nil {
+		out.Diagnostics = append(out.Diagnostics, *d)
+	}
 	plan, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
 		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}})
 	var pe *pack.PlanError

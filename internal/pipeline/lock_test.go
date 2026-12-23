@@ -396,7 +396,7 @@ func TestLockStateForm(t *testing.T) {
 			}
 			var diags []protocol.Diagnostic
 			first := false
-			wrote := p.settleLock(context.Background(), dir, ls, &pack.Plan{}, true, func(d protocol.Diagnostic) { diags = append(diags, d) }, func() { first = true })
+			wrote, _ := p.settleLock(context.Background(), dir, ls, &pack.Plan{}, true, func(d protocol.Diagnostic) { diags = append(diags, d) }, func() { first = true })
 			if wrote != c.wrote {
 				t.Fatalf("wrote %v, want %v (%v)", wrote, c.wrote, diags)
 			}
@@ -544,7 +544,7 @@ func stampWiring(t *testing.T, root string) []string {
 // The warning of a wiring jk could not rewrite is read on every job until the person acts on it:
 // it fits a hint's width.
 func TestRewireFailedFitsAHint(t *testing.T) {
-	msg := rewireFailed(errors.New("AGENTS.md cannot be written (permission denied)"))
+	msg := rewireFailed(errors.New("AGENTS.md cannot be written (permission denied)"), "build")
 	if !tui.HintFits(msg) {
 		t.Errorf("%q is wider than a hint", msg)
 	}
@@ -594,17 +594,154 @@ func TestRewireStopWarnsOncePerCause(t *testing.T) {
 			t.Errorf("job %d: %q, want %q", i+1, got, tc.want)
 		}
 	}
-	if msg := rewireFailed(errors.New(".mcp.json: not strict JSON (x); edit it by hand")); msg != ".mcp.json: not strict JSON (x): fix it, then build" {
+	if msg := rewireFailed(errors.New(".mcp.json: not strict JSON (x); edit it by hand"), "build"); msg != ".mcp.json: not strict JSON (x): fix it, then build" {
 		t.Errorf("%q", msg)
 	}
 	two := errors.Join(errors.New(".mcp.json: not strict JSON (x); edit it by hand"), errors.New(".claude/settings.json: not strict JSON (y); edit it by hand"))
-	if msg := rewireFailed(two); msg != ".mcp.json: not strict JSON (x): fix it, then build\n.claude/settings.json: not strict JSON (y): fix it, then build" {
+	if msg := rewireFailed(two, "build"); msg != ".mcp.json: not strict JSON (x): fix it, then build\n.claude/settings.json: not strict JSON (y): fix it, then build" {
 		t.Errorf("two files: %q", msg)
+	}
+	if msg := rewireFailed(two, "run jk lock"); msg != ".mcp.json: not strict JSON (x): fix it, then run jk lock\n.claude/settings.json: not strict JSON (y): fix it, then run jk lock" {
+		t.Errorf("two files, for jk lock: %q", msg)
 	}
 	// A message carrying its own remedy keeps it (a listed file holding jk's entry jk cannot take out).
 	own := "conf/x.jsonc: it holds jk's entry, which jk cannot take out (not strict JSON (x)); take jk's entry out by hand, or take the file out of the files= list in AGENTS.md's begin marker, then build"
-	if msg := rewireFailed(errors.New(own)); msg != own {
+	if msg := rewireFailed(errors.New(own), "build"); msg != own {
 		t.Errorf("own remedy: %q", msg)
+	}
+	if msg := rewireFailed(errors.New(own), "run jk lock"); !strings.HasSuffix(msg, "begin marker, then run jk lock") {
+		t.Errorf("own remedy, for jk lock: %q", msg)
+	}
+}
+
+// staleLock is a lock of a form before release.ReadsSince, as such a jk wrote it: a toolchain a
+// verb pinned, a git dependency's commit, and a pack's section.
+func staleLock() string {
+	return "form = " + strconv.Itoa(release.ReadsSince-1) + "\n\n[inputs]\nx = \"sha256:" + strings.Repeat("a", 64) + "\"\n\n" +
+		"[[toolchain]]\nkind = \"acmert\"\ntoolchain = \"toolchain:acmert:3.1\"\nversion = \"3.1\"\n\n" +
+		"[[source]]\nname = \"lib\"\ngit = \"file:///r/lib\"\nref = \"tag:v1\"\ncommit = \"" + strings.Repeat("a", 40) + "\"\n\n" +
+		"[pack.x.members]\n\"a\" = \"\"\"\nversion = 1\n\"\"\"\n"
+}
+
+// A job that writes a lock over one it did not read says so in one warning, whichever verb it is:
+// nothing of the old one is kept, a toolchain pinned by hand included. jk lock that cannot write
+// it fails naming the file in the way; any other job goes on, naming jk lock.
+func TestALockNotReadIsSaid(t *testing.T) {
+	stale := staleLock()
+	older := "# n\n\n" + agents.BeginPrefix + " -->\nx\n" + agents.End + "\n"
+	strict := errors.New(".mcp.json: not strict JSON (a // comment); edit it by hand")
+	was := fmt.Sprintf("jk-lock.toml was at form %d, which this jk does not read: everything was resolved anew, so versions may have moved; pin again what jk toolchain pin had pinned", release.ReadsSince-1)
+	unread := fmt.Sprintf("the lock was not written: jk-lock.toml is at form %d, older than any this jk reads, so jk resolved without it: run jk lock", release.ReadsSince-1)
+	for _, c := range []struct {
+		name     string
+		content  string
+		explicit bool
+		noMove   bool
+		rewire   error // what stops the wiring's regeneration
+		busy     bool  // it leaves the marker older
+		full     bool  // the lock cannot be written
+		wrote    bool
+		warnings []string
+		err      string
+	}{
+		{name: "a build", content: stale, wrote: true, warnings: []string{was}},
+		{name: "jk lock", content: stale, explicit: true, wrote: true, warnings: []string{was}},
+		{name: "jk lock over a lock that does not parse", content: "<<<<<<< HEAD\n", explicit: true, wrote: true,
+			warnings: []string{strings.Replace(was, was[len("jk-lock.toml "):strings.Index(was, ":")], "did not parse", 1)}},
+		{name: "a lock of this form", content: "form = " + strconv.Itoa(release.Form) + "\n", wrote: true},
+		{name: "no lock", wrote: true},
+		{name: "the IDE sync", content: stale, noMove: true, warnings: []string{unread}},
+		{name: "a build, a wiring file in the way", content: stale, rewire: strict,
+			warnings: []string{".mcp.json: not strict JSON (a // comment): fix it, then build", unread}},
+		{name: "jk lock, a wiring file in the way", content: stale, explicit: true, rewire: strict,
+			err: "jk-lock.toml was not written: .mcp.json: not strict JSON (a // comment): fix it, then run jk lock"},
+		{name: "jk lock, another jk rewriting the wiring", content: stale, explicit: true, busy: true,
+			err: "jk-lock.toml was not written: " + agents.BusyFact + "; the agent wiring in AGENTS.md stays at an older form: run jk agents, then jk lock"},
+		{name: "jk lock, a full disk", content: stale, explicit: true, full: true, err: "jk-lock.toml was not written: no space left"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{agents.GuideFile: older}
+			if c.content != "" {
+				files[workspace.LockName] = c.content
+			}
+			writeFiles(t, dir, files)
+			if c.full {
+				keep := writeDurable
+				t.Cleanup(func() { writeDurable = keep })
+				writeDurable = func(string, []byte, os.FileMode) error { return errors.New("no space left") }
+			}
+			p := &Pipeline{cfg: Config{Version: "test"}}
+			p.SetRewire(func(_ context.Context, root string) (Rewired, error) {
+				if c.rewire != nil {
+					return Rewired{}, c.rewire
+				}
+				if c.busy {
+					return Rewired{Facts: []string{agents.BusyFact}}, nil
+				}
+				return Rewired{Files: stampWiring(t, root)}, nil
+			})
+			ls := &lockState{home: t.TempDir(), file: filepath.Join(dir, workspace.LockName), owned: true, explicit: c.explicit, replace: c.explicit,
+				inputs: map[string]string{"x": "sha256:" + strings.Repeat("b", 64)}, packMembers: map[string][]string{}}
+			ls.readFile()
+			var warnings []string
+			wrote, err := p.settleLock(context.Background(), dir, ls, &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}, !c.noMove,
+				func(d protocol.Diagnostic) {
+					if d.Severity == protocol.SeverityWarning {
+						warnings = append(warnings, d.Message)
+					}
+				}, func() {})
+			if wrote != c.wrote || (err == nil) != (c.err == "") || err != nil && err.Error() != c.err {
+				t.Fatalf("wrote %v, %v; want %v, %q", wrote, err, c.wrote, c.err)
+			}
+			if !slices.Equal(warnings, c.warnings) {
+				t.Errorf("warnings\n%q, want\n%q", warnings, c.warnings)
+			}
+			got, _ := os.ReadFile(ls.file)
+			if (string(got) == c.content) == c.wrote {
+				t.Errorf("the lock:\n%s", got)
+			}
+			if c.wrote {
+				if l, err := workspace.ReadLock(ls.file); err != nil || l.Form != release.Form || len(l.Toolchains)+len(l.Sources) > 0 {
+					t.Errorf("the lock written (%v):\n%s", err, got)
+				}
+			}
+		})
+	}
+}
+
+// The pins of a lock no job reads bind nothing, for a shell or a question about them either, and
+// where they are asked for a note says why there are none.
+func TestReadLockAsJob(t *testing.T) {
+	row := "[[toolchain]]\nkind = \"acmert\"\ntoolchain = \"toolchain:acmert:3.1\"\nversion = \"3.1\"\n"
+	for _, c := range []struct {
+		name, text string
+		pins, form int
+		bad        bool
+	}{
+		{"none", "", 0, 0, false},
+		{"this form", "form = " + strconv.Itoa(release.Form) + "\n" + row, 1, 0, false},
+		{"no form", row, 1, 0, false},
+		{"older, its rows still of a known shape", "form = " + strconv.Itoa(release.ReadsSince-1) + "\n" + row, 0, release.ReadsSince - 1, false},
+		{"older, of a shape unknown now", "form = " + strconv.Itoa(release.ReadsSince-1) + "\nmystery = 1\n" + row, 0, release.ReadsSince - 1, false},
+		{"newer", "form = " + strconv.Itoa(release.Form+1) + "\n" + row, 0, release.Form + 1, false},
+		{"broken", "<<<<<<< HEAD\n" + row, 0, 0, true},
+	} {
+		file := filepath.Join(t.TempDir(), workspace.LockName)
+		if c.text != "" {
+			writeFiles(t, filepath.Dir(file), map[string]string{workspace.LockName: c.text})
+		}
+		l, form, err := readLockAsJob(file)
+		pins := 0
+		if l != nil {
+			pins = len(l.Toolchains)
+		}
+		if pins != c.pins || form != c.form || (err != nil) != c.bad {
+			t.Errorf("%s: %d pins, form %d, %v", c.name, pins, form, err)
+		}
+		if form > 0 && !tui.HintFits(unreadPinsNote(form)) {
+			t.Errorf("%q does not fit a hint", unreadPinsNote(form))
+		}
 	}
 }
 
@@ -640,7 +777,7 @@ func TestFirstPackLockWithoutJkTomlIsAtThisForm(t *testing.T) {
 		ls := &lockState{file: file, inputs: map[string]string{"x": "in"}, packMembers: map[string][]string{}}
 		ls.readFile()
 		var notices []string
-		wrote := p.settleLock(context.Background(), dir, ls, &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}, true,
+		wrote, _ := p.settleLock(context.Background(), dir, ls, &pack.Plan{Locks: map[string]json.RawMessage{"x": json.RawMessage(`{"a":1}`)}}, true,
 			func(d protocol.Diagnostic) {
 				if d.Severity == protocol.SeverityNotice {
 					notices = append(notices, d.Message)
@@ -793,7 +930,7 @@ func TestAnUploadsFirstLockNamesItsForm(t *testing.T) {
 			ls := &lockState{home: t.TempDir(), file: filepath.Join(dir, workspace.LockName), owned: true, ships: c.ships, frozen: c.frozen,
 				inputs: map[string]string{"x": "in"}, packMembers: map[string][]string{}}
 			p := &Pipeline{cfg: Config{Version: "test"}}
-			if !p.settleLock(context.Background(), dir, ls, plan, false, func(d protocol.Diagnostic) { t.Errorf("said %+v", d) }, func() {}) {
+			if wrote, err := p.settleLock(context.Background(), dir, ls, plan, false, func(d protocol.Diagnostic) { t.Errorf("said %+v", d) }, func() {}); !wrote || err != nil {
 				t.Fatal("wrote no lock")
 			}
 			if form, _, err := workspace.ReadForm(ls.file); err != nil || form != c.want {
@@ -865,7 +1002,7 @@ func TestCIWritesNoLockByItself(t *testing.T) {
 			}
 			var warnings []string
 			// Not the form's own move (move false): the lock's sections alone.
-			wrote := (&Pipeline{}).settleLock(context.Background(), dir, ls, &pack.Plan{Locks: c.locks}, false,
+			wrote, _ := (&Pipeline{}).settleLock(context.Background(), dir, ls, &pack.Plan{Locks: c.locks}, false,
 				func(d protocol.Diagnostic) {
 					if d.Severity != protocol.SeverityWarning || d.Code != "core:lock" {
 						t.Errorf("diagnostic %+v", d)

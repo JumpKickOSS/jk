@@ -63,6 +63,9 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 	if err := ls.refusal(p.cfg.Version); err != nil {
 		return nil, err
 	}
+	if d := ls.brokenWarning(); d != nil { // of a stale one settleLock warns
+		out.diags = append(out.diags, *d)
+	}
 	if ls.lock != nil {
 		b.pins = ls.lock.Toolchains
 	}
@@ -103,7 +106,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 	}
 	// The IDE sync writes the sections it resolved, never the form: no person's command asked
 	// for the project's files. On a CI it writes nothing, as a job.
-	out.wrote = p.settleLock(ctx, w.Root, ls, plan, false, func(d protocol.Diagnostic) { out.diags = append(out.diags, d) }, func() {})
+	out.wrote, _ = p.settleLock(ctx, w.Root, ls, plan, false, func(d protocol.Diagnostic) { out.diags = append(out.diags, d) }, func() {})
 	p.layDown(ctx, plan, offline, out)
 	return out, nil
 }

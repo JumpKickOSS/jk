@@ -88,6 +88,37 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 	}
 }
 
+// A lock that was not read is said with every answer, ahead of what a tool may cut, and does not hide
+// that there is no answer; a pack that refused the question does.
+func TestMCPDepsSayTheLockWasNotRead(t *testing.T) {
+	ctx := context.Background()
+	unread := protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:lock", Message: "jk resolved without it"}
+	refused := protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:unsupported", Message: "no answer"}
+	members := []protocol.MemberDeps{{Member: "app", Paths: []protocol.DepPath{{Chain: []string{"x"}}}, Tree: []protocol.DepNode{{Package: "x"}}}}
+	for _, c := range []struct {
+		name      string
+		r         protocol.DepsResult
+		why, tree string
+	}{
+		{"rows", protocol.DepsResult{Members: members, Diagnostics: []protocol.Diagnostic{unread}},
+			"warning: jk resolved without it\napp: x", "warning: jk resolved without it\napp:\n  x"},
+		{"no row", protocol.DepsResult{Diagnostics: []protocol.Diagnostic{unread}},
+			"warning: jk resolved without it\nno member depends on y", "warning: jk resolved without it"},
+		{"refused", protocol.DepsResult{Diagnostics: []protocol.Diagnostic{refused}}, "warning: no answer", "warning: no answer"},
+	} {
+		d := mcpDeps{&fakeDepsPipeline{r: c.r}}
+		if why, _ := d.Why(ctx, "/w", "y"); why != c.why {
+			t.Errorf("%s: why %q", c.name, why)
+		}
+		if tree, _ := d.Tree(ctx, "/w", nil, false); strings.Join(tree, "\n") != c.tree {
+			t.Errorf("%s: tree %q", c.name, tree)
+		}
+		if out, _ := d.Outdated(ctx, "/w", false); out["problems"] == nil {
+			t.Errorf("%s: outdated %v", c.name, out)
+		}
+	}
+}
+
 // envPipeline records the environment every request that is no job is sent with.
 type envPipeline struct {
 	lifecyclePipeline

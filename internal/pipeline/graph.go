@@ -194,7 +194,7 @@ func (p *Pipeline) graphToolchain(ctx context.Context, e *wsEntry, root, member,
 		}
 	}
 	var pin *toolchain.Pin
-	if l, err := readLockCached(filepath.Join(root, workspace.LockName)); err == nil && l != nil {
+	if l, _, err := readLockAsJob(filepath.Join(root, workspace.LockName)); err == nil && l != nil {
 		pin = (&binder{pins: l.Toolchains}).pinFor(kind, member)
 	}
 	if request == "" && pin == nil {

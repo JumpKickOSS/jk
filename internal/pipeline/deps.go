@@ -17,9 +17,11 @@ import (
 
 // Deps answers deps/tree, deps/why and deps/outdated for a project: its members are read and
 // resolved as a build would resolve them (the lock as it stands, in the mode a build would use;
-// nothing is written), then each member's pack is asked about the members it owns, with its lock
+// nothing is written; a lock this jk does not read is a warning, or refuses where a build refuses),
+// then each member's pack is asked about the members it owns, with its lock
 // section. A pack that does not answer the method is said so in a diagnostic.
 func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
+	env := in.Env
 	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
 	var out protocol.DepsResult
 	e, loc, err := p.workspace(in.Dir)
@@ -31,17 +33,19 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 	if err != nil {
 		return out, err
 	}
-	_, locks, modes := readLockState(p.cfg.Home, w, false, "")
+	ls, locks, modes := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
+	if err := ls.refusal(p.cfg.Version); err != nil {
+		return out, err
+	}
+	if d := ls.unreadWarning(); d != nil {
+		out.Diagnostics = append(out.Diagnostics, *d)
+	}
 	req := pack.PlanRequest{Verb: "deps", Members: members, Locks: locks, ResolveModes: modes,
 		ResolveOnly: true, Request: &protocol.BuildRequest{Offline: in.Offline}}
 	// A git repository a member builds from is fetched at the lock's pin (or its reference's
 	// commit now, with none); nothing is written.
 	fetch := func(ctx context.Context, incs []protocol.Include) ([]protocol.Include, error) {
-		var lock *workspace.Lock
-		if ls, _, _ := readLockState(p.cfg.Home, w, false, ""); ls.lock != nil {
-			lock = ls.lock
-		}
-		f := &sourceFetch{lock: lock, offline: in.Offline, note: func(string) {}}
+		f := &sourceFetch{lock: ls.lock, offline: in.Offline, note: func(string) {}}
 		return f.fetch(ctx, p.gitStore(), incs)
 	}
 	plan, err := planWidening(ctx, mgr, w, &req, fetch)

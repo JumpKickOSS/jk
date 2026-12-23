@@ -90,7 +90,16 @@ reads the lock on disk, not what the job resolved: nothing hands it the differen
 `jk deps`, `jk why` and `jk export` do not read it so: each resolves as a build would, from the
 committed lock, and writes no lock, so they show the moved pin the lock lacks. They are resolutions
 of their own, and say nothing of the lock being out of date; a version the manifest leaves open may
-be chosen anew in each.
+be chosen anew in each. A lock none of them could read is said (`lockState.unreadWarning`): one that
+does not parse, or one of a form this jk does not read, which refuses where a build refuses.
+
+**A lock replaced unread.** A lock of a form before `ReadsSince` is resolved anew, and nothing it held
+is kept: not its versions, not a git dependency's commit, not a `jk toolchain pin`. The verb that
+writes the new one over it says so in one warning (code `core:lock`, `lockState.replacedWarning`), and
+so does `jk lock` over a file that does not parse. Until then its pins bind nothing, in a build, in a
+shell's activation or in `jk toolchain list`, which notes it (`readLockAsJob`). A job that may not
+write the new lock, as its wiring did not move or as it is the IDE sync, warns and names `jk lock`;
+`jk lock` itself then fails, naming the file in the way, since that lock is what it was run for.
 
 **A release needs the lock its commit holds.** Where the lock is missing, out of date or does not
 parse, a verb that makes, installs or ships artifacts (`build`, `package`, `dist`, `assemble`,
@@ -152,7 +161,7 @@ nothing of the file.
 jk does not know at a form it reads) names no form, whatever its text says: a form is trusted only
 from a lock that parses (`ParseLock`, or for a newer or older layout the TOML document's `form`
 key). No job writes it, frozen or not, at any form; each job warns, naming its first bad line:
-`jk-lock.toml does not parse at line 2 (<<<<<<< HEAD), so this build resolved without it and wrote
+`jk-lock.toml does not parse at line 2 (<<<<<<< HEAD), so jk resolved without it and wrote
 nothing: resolve it or run jk lock` (a warning, code `core:lock`: a state the person must act on,
 said on every job until it is fixed). The packs then resolve as with no lock, as a first build
 does (the Java pack in lock mode, from its repositories): the build is correct, not pinned. `jk

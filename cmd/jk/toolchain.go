@@ -133,7 +133,7 @@ func (c *client) cmdToolchainList(ctx context.Context, inv *args.Invocation) int
 	if !ok {
 		return code
 	}
-	if len(r.Installs) == 0 && len(r.Pins) == 0 && !d.Machine {
+	if len(r.Installs) == 0 && len(r.Pins) == 0 && len(r.Notes) == 0 && !d.Machine {
 		kinds := strings.Join(r.Kinds, ", ")
 		if kinds == "" {
 			kinds = "none: no pack declares a toolchain kind"
@@ -210,7 +210,7 @@ func (c *client) cmdToolchainVerify(ctx context.Context, inv *args.Invocation) i
 		}
 	}
 	bad += len(r.Notes)
-	if !d.Machine && len(r.Installs) == 0 && len(r.Pins) == 0 {
+	if !d.Machine && len(r.Installs) == 0 && len(r.Pins) == 0 && len(r.Notes) == 0 {
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Toolchain", "jk's store holds no toolchain to verify"))
 		return tui.ExitOK
 	}

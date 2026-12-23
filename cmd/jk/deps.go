@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"jumpkick.build/jk/internal/cli/args"
@@ -79,6 +80,15 @@ func (c *client) depsProblems(con *tui.Console, inv *args.Invocation, ds []proto
 	return failed
 }
 
+// depsAnswered reports whether an answer with no row means there is none: no pack failed to answer
+// or answers nothing of the kind. A warning beside an answer (a lock that was not read) is no such
+// thing.
+func depsAnswered(ds []protocol.Diagnostic) bool {
+	return !slices.ContainsFunc(ds, func(d protocol.Diagnostic) bool {
+		return d.Severity == protocol.SeverityError || protocol.IsRefusal(d.Code)
+	})
+}
+
 func (c *client) cmdDepsTree(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.DepsResult
 	d, con, code, ok := c.depsCall(ctx, inv, "Dependencies", "deps/tree", func(dir string) any {
@@ -150,7 +160,7 @@ func (c *client) cmdDepsWhy(ctx context.Context, inv *args.Invocation) int {
 			_ = p.EmitObject("deps-member", m)
 		}
 	} else {
-		if len(r.Members) == 0 && len(r.Diagnostics) == 0 {
+		if len(r.Members) == 0 && depsAnswered(r.Diagnostics) {
 			con.Out("no member depends on " + query)
 		}
 		for _, m := range r.Members {
@@ -204,7 +214,7 @@ func (c *client) cmdDepsOutdated(ctx context.Context, inv *args.Invocation) int 
 				con.Out(line)
 			}
 		}
-		if n == 0 && len(r.Diagnostics) == 0 {
+		if n == 0 && depsAnswered(r.Diagnostics) {
 			con.Out("every dependency is at its newest version")
 		}
 	}

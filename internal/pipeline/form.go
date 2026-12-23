@@ -109,12 +109,15 @@ func (p *Pipeline) rewireAt(ctx context.Context, root string) (Rewired, error) {
 // marker for its record: an older wiring there is regenerated alone, on the same notice line, and
 // no lock is made to carry the form. wroteLock says a lock was written that is no form move (a
 // first lock, or moved sections). A lock the job may not write is a warning (errLockHeld;
-// a job that ships ended before this). It reports whether the lock was written.
-func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, plan *pack.Plan, move bool, diag func(protocol.Diagnostic), wroteLock func()) bool {
+// a job that ships ended before this). A lock written over one nothing read is said
+// (replacedWarning). It reports whether the lock was written, and as err why jk lock (explicit)
+// did not write the one it was run for, which the job fails with; any other job goes on.
+func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, plan *pack.Plan, move bool, diag func(protocol.Diagnostic), wroteLock func()) (bool, error) {
 	alone := move && ls.wiringAlone() && ls.mayWrite()
 	move = move && ls.needsForm() && ls.mayWrite()
 	var wiring []string
 	var rw Rewired
+	var stopped string // why the wiring, and so the form, did not move, as jk lock's error says it
 	if move || alone {
 		w, err := p.rewireAt(ctx, root)
 		ls.wrote = append(ls.wrote, w.Wrote...)
@@ -125,8 +128,11 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 		if err != nil {
 			// The marker, written last, was not reached: no file is named, as none is the form's
 			// yet (the facts above say what was written for agents).
-			msg := rewireFailed(err)
-			diag(protocol.Diagnostic{Severity: p.rewireWarning(root, msg), Code: FormCode, Message: msg})
+			stopped = rewireFailed(err, "run jk lock")
+			if !ls.explicit || !ls.stale { // else no lock is written, and jk lock's error says why
+				msg := rewireFailed(err, "build")
+				diag(protocol.Diagnostic{Severity: p.rewireWarning(root, msg), Code: FormCode, Message: msg})
+			}
 			move, alone = false, false
 			files = nil
 		} else if agents.ReadMarker(root).Older() {
@@ -138,6 +144,7 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 			// tries again.
 			move, alone = false, false
 			files = nil
+			stopped = strings.Join(append(w.Facts, "the agent wiring in "+agents.GuideFile+" stays at an older form"), "; ") + ": run jk agents, then jk lock"
 		} else {
 			p.rewireWarned.Delete(root) // a later stop is news again
 			rw = w
@@ -151,12 +158,21 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	// the wiring beside it is of an older form, which the lock's line would vouch for.
 	first := ls.ships && !ls.exists && ls.mayWrite() && len(plan.Locks)+len(ls.sources) > 0 && !agents.ReadMarker(root).Older()
 	wrote, err := ls.write(plan, move || alone || first)
+	if ls.explicit && (err != nil || !wrote && ls.unread()) {
+		if err != nil && (stopped == "" || !ls.stale) {
+			stopped = err.Error()
+		}
+		return false, fmt.Errorf("%s was not written: %s", workspace.LockName, stopped)
+	}
 	if err != nil {
 		msg := "the lock was not written: " + err.Error()
 		if held := (errLockHeld{}); errors.As(err, &held) {
 			msg = held.Error()
 		}
-		diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg, Code: "core:lock"})
+		diag(protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg, Code: LockCode})
+	}
+	if d := ls.replacedWarning(); d != nil && wrote && err == nil {
+		diag(*d)
 	}
 	files := wiring
 	if wrote && regenerated {
@@ -167,21 +183,22 @@ func (p *Pipeline) settleLock(ctx context.Context, root string, ls *lockState, p
 	if len(files) > 0 {
 		diag(formNotice(p.cfg.Version, files, rw))
 	}
-	return wrote
+	return wrote, nil
 }
 
 // rewireFailed is the warning of a job that could not rewrite the wiring (a read-only AGENTS.md):
-// neither the lock nor the wiring moved. It ends with what to do: the next job moves the form once
-// the file is fixed.
-func rewireFailed(err error) string {
+// neither the lock nor the wiring moved. It ends with what to do, then what to run (next): the job
+// after it moves the form once the file is fixed.
+func rewireFailed(err error, next string) string {
 	// One line per file that stopped it, each with the one ending; "; edit it by hand" (a file's
 	// own remedy, for jk agents' note) is what the ending says.
 	lines := strings.Split(err.Error(), "\n")
 	for i, l := range lines {
 		if strings.HasSuffix(l, ", then build") {
-			continue // its own remedy says what to do
+			lines[i] = strings.TrimSuffix(l, "build") + next // its own remedy says what to do
+			continue
 		}
-		lines[i] = strings.TrimSuffix(l, "; edit it by hand") + ": fix it, then build"
+		lines[i] = strings.TrimSuffix(l, "; edit it by hand") + ": fix it, then " + next
 	}
 	return strings.Join(lines, "\n")
 }

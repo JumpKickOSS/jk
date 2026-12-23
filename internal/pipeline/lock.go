@@ -111,6 +111,9 @@ func (ls *lockState) needsForm() bool {
 	return ls.exists && ls.form < release.Form || !ls.exists && ls.owned
 }
 
+// unread reports whether there is a lock and nothing of it was read: jk lock must write over it.
+func (ls *lockState) unread() bool { return ls.stale || ls.foreign != nil }
+
 // mayWrite reports whether this job may bring the project to this jk's form.
 func (ls *lockState) mayWrite() bool { return ls.frozen == "" || ls.explicit }
 
@@ -293,6 +296,9 @@ func (ls *lockState) readFile() {
 	ls.foreign = err
 }
 
+// LockCode is the code of a diagnostic about the lock.
+const LockCode = "core:lock"
+
 // brokenWarning is the warning of a job over a lock that does not parse (foreign), or nil: a
 // person must act on it, so every job says so until it is fixed.
 func (ls *lockState) brokenWarning() *protocol.Diagnostic {
@@ -306,12 +312,42 @@ func (ls *lockState) brokenWarning() *protocol.Diagnostic {
 			at += " (" + ls.badText + ")"
 		}
 	}
-	d := &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "core:lock",
-		Message: fmt.Sprintf("%s does not parse%s, so this build resolved without it and wrote nothing: resolve it or run jk lock", workspace.LockName, at)}
+	d := &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: LockCode,
+		Message: fmt.Sprintf("%s does not parse%s, so jk resolved without it and wrote nothing: resolve it or run jk lock", workspace.LockName, at)}
 	if ls.badLine > 0 {
 		d.Location = &protocol.Location{File: ls.file, Line: ls.badLine}
 	}
 	return d
+}
+
+// staleText says that the stale lock was not read, and what to do.
+func (ls *lockState) staleText() string {
+	return fmt.Sprintf("%s is at form %d, older than any this jk reads, so jk resolved without it: run jk lock", workspace.LockName, ls.form)
+}
+
+// unreadWarning is the warning of an answer that writes no lock (jk deps, jk why, jk export) made
+// without the one that is there (it does not parse, or is stale), or nil: what it says is not of
+// the versions that lock names.
+func (ls *lockState) unreadWarning() *protocol.Diagnostic {
+	if ls.stale {
+		return &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: LockCode, Message: ls.staleText()}
+	}
+	return ls.brokenWarning()
+}
+
+// replacedWarning is the warning of a job that wrote its lock over one it did not read (stale, or
+// one that does not parse), or nil: nothing the old one held was kept, and a person must read the
+// difference and pin again what a verb had pinned there.
+func (ls *lockState) replacedWarning() *protocol.Diagnostic {
+	was := "did not parse"
+	switch {
+	case ls.stale:
+		was = fmt.Sprintf("was at form %d, which this jk does not read", ls.form)
+	case ls.foreign == nil:
+		return nil
+	}
+	return &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: LockCode,
+		Message: fmt.Sprintf("%s %s: everything was resolved anew, so versions may have moved; pin again what jk toolchain pin had pinned", workspace.LockName, was)}
 }
 
 // write stores the sections the plan's packs answered, when any differs from what the lock holds
@@ -336,7 +372,7 @@ func (ls *lockState) write(plan *pack.Plan, stamp bool) (bool, error) {
 		return false, nil
 	}
 	if ls.stale && !stamp {
-		return false, fmt.Errorf("%s is at form %d, older than any this jk reads as it is, and is not written here", workspace.LockName, ls.form)
+		return false, errors.New(ls.staleText())
 	}
 	if stamp {
 		l.Form = release.Form
@@ -677,6 +713,18 @@ func readLockCached(file string) (*workspace.Lock, error) {
 		lockReads.Delete(file)
 	}
 	return cloneLock(l), err
+}
+
+// readLockAsJob is the lock in file as a job takes it: nil for none, and for one of a form this jk
+// does not read, whose pins bind nothing (lockState.readFile). form is the form that one names, 0
+// where the lock was read.
+func readLockAsJob(file string) (l *workspace.Lock, form int, err error) {
+	ls := &lockState{file: file}
+	ls.readFile()
+	if ls.newer() || ls.stale {
+		return nil, ls.form, nil
+	}
+	return ls.lock, 0, ls.foreign
 }
 
 func cloneLock(l *workspace.Lock) *workspace.Lock {

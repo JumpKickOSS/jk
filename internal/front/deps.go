@@ -77,7 +77,9 @@ func (m mcpDeps) Why(ctx context.Context, dir, pkg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var lines []string
+	// What limits the answer comes first: the tool cuts its end.
+	lines, _ := problems(r.Diagnostics)
+	paths := 0
 	for _, mem := range r.Members {
 		for _, path := range mem.Paths {
 			line := mem.Member + ": " + strings.Join(path.Chain, " → ")
@@ -85,12 +87,13 @@ func (m mcpDeps) Why(ctx context.Context, dir, pkg string) (string, error) {
 				line += " (" + path.Rule + ")"
 			}
 			lines = append(lines, line)
+			paths++
 		}
 	}
-	diag, _ := problems(r.Diagnostics)
-	lines = append(lines, diag...)
-	if len(lines) == 0 {
-		return "no member depends on " + pkg, nil
+	if paths == 0 && !slices.ContainsFunc(r.Diagnostics, func(d protocol.Diagnostic) bool {
+		return d.Severity == protocol.SeverityError || protocol.IsRefusal(d.Code)
+	}) {
+		lines = append(lines, "no member depends on "+pkg)
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -188,13 +191,12 @@ func (m mcpDeps) Tree(ctx context.Context, dir string, members []string, transit
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
+	lines, _ := problems(r.Diagnostics) // first: the tool cuts the answer's end
 	for _, mem := range r.Members {
 		lines = append(lines, mem.Member+":")
 		treeLines(&lines, mem.Tree, "  ", transitive)
 	}
-	diag, _ := problems(r.Diagnostics)
-	return append(lines, diag...), nil
+	return lines, nil
 }
 
 func treeLines(out *[]string, nodes []protocol.DepNode, indent string, transitive bool) {

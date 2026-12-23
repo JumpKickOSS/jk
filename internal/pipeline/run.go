@@ -451,7 +451,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	ls.ships = ls.release || shipping(verb, plan)
 	if err := ls.held(plan); err != nil && ls.ships {
 		early.Stop()
-		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:lock"})
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: LockCode})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: err.Error()})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
@@ -460,8 +460,13 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	// after a build or a dry run be refused for it. The next job off the release moves it. A lock of a
 	// form jk does not read as it is has to be written anew for an upload that writes one.
 	move := !sealed && (!ls.ships || ls.stale)
-	wroteLock := p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
+	wroteLock, err := p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
 		func() { emit(lockNote(verb, true)) })
+	if err != nil {
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: LockCode})
+		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: workspace.LockName + " was not written"})
+		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
+	}
 	e.noteReports(plan)
 	e.noteDependsOn(plan)
 	if st := mgr.PlanCacheStats(); st.Entries > 0 {
@@ -470,7 +475,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if verb == "lock" {
 		// jk lock: the members resolved and the lock written, nothing built.
 		emit(&protocol.Phase{Phase: "plan", Status: "finished", Label: fmt.Sprintf("resolved %d members in %d ms", len(plan.Members), since(planStart))})
-		if !wroteLock && ls.foreign == nil {
+		if !wroteLock {
 			emit(lockNote(verb, false))
 		}
 		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil

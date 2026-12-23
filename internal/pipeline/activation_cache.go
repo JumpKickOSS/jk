@@ -509,7 +509,7 @@ func OfflineActivation(ctx context.Context, home, dir string, environ []string, 
 		}
 	}
 	var pins []workspace.ToolchainPin
-	if l, err := readLockCached(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
+	if l, _, err := readLockAsJob(filepath.Join(loc.Root, workspace.LockName)); err == nil && l != nil {
 		pins = l.Toolchains
 	}
 	in := activationInput{home: home, tools: tools, pins: pins, hints: toolchain.Hints(environMap(environ)),
