@@ -133,6 +133,9 @@ if busydisk; then
 fi
 if [ "$rc" -ne 0 ]; then
   grep -hE '^[[:space:]]*--- FAIL: |_test\.go:[0-9]+: ' "$run/test.log" | tail -n 30 | sed 's/^/  /'
+  # A jk that failed says why on the lines below the test's own: the job's machine is gone after it.
+  echo "selfhost-perf: the end of the test's log:"
+  tail -n 80 "$run/test.log" | cut -c1-400 | sed 's/^/  | /'
 fi
 # The budgets, judged whether or not the test passed: a step that ran was measured.
 prc=0
