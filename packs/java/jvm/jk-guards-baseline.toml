@@ -376,16 +376,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
 
-[forecast-key-parity]
-[forecast-key-parity.populations]
-"server/engine" = { examined = 41 }
-[forecast-key-parity.scope-reasons]
-"server/engine" = "the guard now counts key-family call sites read from bytecode, not engine source files"
-
-[forecast-key-unpaired-claim]
-[forecast-key-unpaired-claim.populations]
-"server/engine" = { examined = 14 }
-
 [git-command-owner]
 population = { files = 3009 }
 scope-reason = "Measured with the engine code nothing in the pack reaches gone"
@@ -410,9 +400,6 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 
 [junit-pin-parity]
 population = { examined = 49 }
-
-[key-contract-recorded]
-population = { examined = 298 }
 
 [local-repo-owner]
 population = { files = 1590 }
@@ -877,10 +864,6 @@ unit   = "server/engine/src/main/java/cc/jumpkick/giter8/Giter8Value.java"
 value  = 2
 reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
 [[single-truth-set.entries]]
-unit   = "server/engine/src/main/java/cc/jumpkick/runtime/PreflightMemo.java"
-value  = 1
-reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-[[single-truth-set.entries]]
 unit   = "server/io/src/main/java/cc/jumpkick/repo/PomParser.java"
 value  = 1
 reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
@@ -892,20 +875,6 @@ reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests
 unit   = "shared/toolchain-jdk/src/main/java/cc/jumpkick/jdk/JdkCatalogClient.java"
 value  = 2
 reason = "readers of foreign formats (POM, giter8, JDK catalog, plugin manifests) compare against the format's own truth words; ratchet down, never exempt"
-
-[spike-cache-temp-dir]
-[spike-cache-temp-dir.populations]
-"server/engine" = { examined = 15 }
-[spike-cache-temp-dir.scope-reasons]
-"server/engine" = "the cut of 2026-11-29 left its e2e/, bench/ and docs/ subjects in jk-java; the scan covers what came over"
-
-[steps-declare-forecast]
-[steps-declare-forecast.populations]
-"server/engine" = { examined = 58 }
-
-[suite-code-keyed]
-[suite-code-keyed.populations]
-"server/engine" = { examined = 33 }
 
 [swallowed-broad-catch]
 population = { files = 1586 }

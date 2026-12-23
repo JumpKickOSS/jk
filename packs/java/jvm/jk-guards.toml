@@ -926,7 +926,7 @@ languages = ["java"]
 pattern   = "(?i)\\bschema\\b\\s*\\(?\\)?\\s*(?:[<>]=?|[=!]=)\\s*\\d"
 count     = { max = 0, per = "tree" }
 hit       = "if (c.schema() < 3) return true;"
-miss      = "if (schema != Calibration.SCHEMA) return absent;"
+miss      = "if (schema != SCHEMA) return absent;"
 instead   = "compare against the SCHEMA constant"
 why       = "G85 pins the constant and nothing pinned the comparisons against it"
 
@@ -1013,16 +1013,14 @@ instead  = "GitCommand.of(args), or GitCommand.of(exe, args) for a git binary th
 why      = "a git command spelled by hand runs without long paths, and fails on Windows once a path passes 260 characters"
 
 # G96. A jk process writes its diagnostics through one leveled logger. A print has no level to
-# filter on, misses the size cap the engine log rolls at, and skips the redaction every logged line
-# passes through; Log is the one class that binds the stream. The CLI's presentation is out of
-# scope — it owns the terminal.
+# filter on and none of the logger's line format; Log is the one class that binds the stream.
 [guards.engine-log-owner]
 kind       = "forbid"
 signatures = ["@jdk-system-out"]
 scope      = ["server/*", "shared/*"]
 owner      = "cc.jumpkick.host.Log"
 instead    = "cc.jumpkick.host.Log.debug / info / warn / error, with Log.detail(key, value, …) for structure"
-why        = "a print has no level, misses the engine log's size cap and skips its redaction; the logger is the one sink"
+why        = "a print has no level to filter on and no line format; the logger is the one sink"
 
 # G162. No value of the caller's environment enters a key or a memo by plain digest: a digest of a
 # short value is guessed by trying values, by anyone who holds the key (a remote cache, a record
@@ -1188,10 +1186,9 @@ reason = "the shutdown hook that stops the .kts host"
 in     = "cc.jumpkick.engine.plugin.HostPressure#watch"
 reason = "the memory-pressure watcher outlives any one request and ends only idle warm workers"
 
-# G108. A module's manifest is named through ManifestPaths.manifestIn, which answers the shadow of a
-# directory built from its pom.xml; a raw dir.resolve(ManifestPaths.MANIFEST) reads a file that is
-# not there. The sites that write a jk.toml, refuse to edit a shadowed one, or probe a written one
-# as a tree boundary are allow entries, each carrying why it wants the written file.
+# G108. A module's manifest is named through ManifestPaths.manifestIn, so where a manifest lives
+# is decided in one place. The sites that write a jk.toml or probe for one as a tree boundary are
+# allow entries, each carrying why it wants the file itself.
 [guards.manifest-reader-owner]
 kind     = "text"
 files    = ["**/src/main/java/**/*.java"]
@@ -1199,11 +1196,11 @@ patterns = ['\.resolve\(ManifestPaths\.MANIFEST\)', '\.resolve\(MANIFEST\)']
 hit      = 'JkBuild build = JkBuildParser.parse(dir.resolve(ManifestPaths.MANIFEST));'
 miss     = 'JkBuild build = JkBuildParser.parse(ManifestPaths.manifestIn(dir));'
 instead  = "ManifestPaths.manifestIn(dir); a writer or a boundary probe is an allow entry"
-why      = "a directory built from its pom.xml has no jk.toml; manifestIn is what answers its shadow"
+why      = "a raw resolve is a second answer to where a module's manifest is"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceGroup.java"
-reason = "a group root is only ever a written jk.toml: it lists members and has no pom.xml to shadow"
+reason = "a group root is a jk.toml that lists members: the probe asks for that file"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/engine/runtime/NewProjectOps.java"
@@ -1223,11 +1220,11 @@ reason = "a module glob expands to the directories that hold a written jk.toml"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/config/WorkspaceScan.java"
-reason = "the boundary scan that decides which tree a directory belongs to; its POM twin is PomReactorScan"
+reason = "the boundary scan that decides which tree a directory belongs to"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/layout/InputTrees.java"
-reason = "a tree walk stops at a nested module's written jk.toml"
+reason = "a target/ directory is build output only beside a jk.toml"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/library/LibraryCatalog.java"
@@ -1235,7 +1232,7 @@ reason = "walks up to the written jk.toml beside the catalog"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/lock/LockPaths.java"
-reason = "decides the lock owner; the shadowed branch is answered before the written file is asked about"
+reason = "decides which directory owns the lock by the jk.toml it holds"
 
 [[guards.manifest-reader-owner.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/lock/ManifestPaths.java"
@@ -1269,8 +1266,12 @@ why      = "a test that creates a symlink is red for every Windows contributor w
 # inputs on every read. The baseline the rule landed with is spent; a new holder fails at once.
 [guards.engine-static-memo]
 kind           = "statics"
-reachable-from = "server/pack-host"
+reachable-from = ["server/pack-host", "plugins/groovy-compiler", "plugins/kotlin-compiler", "plugins/quarkus"]
 scope          = [
+  "plugins/groovy-compiler",
+  "plugins/kotlin-compiler",
+  "plugins/publisher",
+  "plugins/quarkus",
   "server/engine",
   "server/guard",
   "server/io",
@@ -1284,6 +1285,7 @@ scope          = [
   "shared/ide",
   "shared/jk-api",
   "shared/plugin-sdk",
+  "shared/sigstore",
   "shared/toolchain-jdk",
   "shared/wire",
 ]
