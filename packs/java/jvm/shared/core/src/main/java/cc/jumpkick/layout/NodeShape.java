@@ -3,7 +3,7 @@ package cc.jumpkick.layout;
 
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.JkBuild;
@@ -78,12 +78,12 @@ public final class NodeShape {
     }
 
     /**
-     * As {@link #nodeDir} from a line scan of {@code moduleDir}'s manifest, for the native client,
-     * which parses no TOML: a {@code package.json} at {@code [java.node] dir}, else the module root, else
-     * {@code src/main/node}, beside a manifest that names {@code node}.
+     * As {@link #nodeDir} from {@code moduleDir}'s manifest alone, with nothing inherited: a {@code
+     * package.json} at {@code [java.node] dir}, else the module root, else {@code src/main/node},
+     * beside a manifest that names {@code node}.
      */
     public static @Nullable Path scannedNodeDir(Path moduleDir) {
-        TomlScan scan = scan(moduleDir);
+        TomlFile scan = scan(moduleDir);
         if (scan == null) return null;
         boolean declared = scan.get("java.node") != null
                 || scan.get("java.node.version") != null
@@ -98,10 +98,10 @@ public final class NodeShape {
         return Files.isRegularFile(nodeDir.resolve(NodeProject.PACKAGE_JSON)) ? nodeDir.normalize() : null;
     }
 
-    /** As {@link #outputDir} from a line scan; see {@link #scannedNodeDir}. */
+    /** As {@link #outputDir} from the manifest alone; see {@link #scannedNodeDir}. */
     public static @Nullable Path scannedOutputDir(Path moduleDir) {
         Path nodeDir = scannedNodeDir(moduleDir);
-        TomlScan scan = scan(moduleDir);
+        TomlFile scan = scan(moduleDir);
         if (nodeDir == null || scan == null) return null;
         String out = scan.get("java.node.out");
         if (out == null) {
@@ -116,17 +116,10 @@ public final class NodeShape {
         return nodeDir.resolve(out).normalize();
     }
 
-    private static @Nullable TomlScan scan(Path moduleDir) {
+    private static @Nullable TomlFile scan(Path moduleDir) {
         Path manifest = ManifestPaths.manifestIn(moduleDir);
         if (!Files.isRegularFile(manifest)) return null;
-        return TomlScan.scan(
-                manifest,
-                "java.node",
-                "java.node.version",
-                "java.node.workspace",
-                "java.node.dir",
-                "java.node.out",
-                "java.node.framework");
+        return TomlFile.read(manifest);
     }
 
     /** The node build's output directory in {@code moduleDir}, or {@code null} when it has no node build. */

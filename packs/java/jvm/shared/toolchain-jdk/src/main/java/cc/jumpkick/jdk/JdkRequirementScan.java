@@ -3,7 +3,7 @@ package cc.jumpkick.jdk;
 
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaTable;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.JdkTable;
@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The JDK requirement a project's {@code jk.toml} states ({@code jdk = { …, required = true }}), read
- * by the line scanner for the callers that choose a JDK without the full parser: the shell hook,
+ * without the model for the callers that choose a JDK before any build: the shell hook,
  * {@code jk jdk home}, the launch-time home. The module's table when it says {@code required}, else
  * its workspace root's: a member's table never loosens the root's requirement.
  */
@@ -38,7 +38,7 @@ public final class JdkRequirementScan {
         if (root.isPresent() && !root.get().equals(projectDir)) manifests.add(ManifestPaths.manifestIn(root.get()));
         for (Path manifest : manifests) {
             if (!Files.isRegularFile(manifest)) continue;
-            TomlScan scan = TomlScan.scan(manifest, VENDOR, VERSION, REQUIRED);
+            TomlFile scan = TomlFile.read(manifest);
             if (!EnvValues.parseBool(scan.get(REQUIRED)).orElse(false)) continue;
             try {
                 return JdkTable.spec(scan.get(VENDOR), scan.get(VERSION), true);

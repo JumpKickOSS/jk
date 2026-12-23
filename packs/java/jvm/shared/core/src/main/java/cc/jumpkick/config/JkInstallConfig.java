@@ -33,7 +33,7 @@ public record JkInstallConfig(InstallDestination destination) {
 
     /** As {@link #resolve()} but against an explicit config file and environment. */
     static JkInstallConfig resolve(Path userConfig, Function<String, @Nullable String> env) {
-        TomlScan scan = TomlScan.scan(userConfig, DESTINATION_KEY);
+        TomlFile scan = TomlFile.read(userConfig);
         InstallDestination implied =
                 JkM2Config.resolve(userConfig, env).share() ? InstallDestination.M2 : InstallDestination.JK;
         return new JkInstallConfig(DESTINATION.layerOver(
@@ -45,8 +45,8 @@ public record JkInstallConfig(InstallDestination destination) {
     /** The {@code [install]} table of {@code file}; missing or malformed gives {@link #DEFAULTS}. */
     public static JkInstallConfig fromToml(Path file) {
         InstallDestination implied = JkM2Config.fromToml(file).share() ? InstallDestination.M2 : InstallDestination.JK;
-        return new JkInstallConfig(DESTINATION.layerOver(
-                implied, word(TomlScan.scan(file, DESTINATION_KEY).get(DESTINATION_KEY))));
+        return new JkInstallConfig(
+                DESTINATION.layerOver(implied, word(TomlFile.read(file).get(DESTINATION_KEY))));
     }
 
     private static @Nullable InstallDestination word(@Nullable String raw) {

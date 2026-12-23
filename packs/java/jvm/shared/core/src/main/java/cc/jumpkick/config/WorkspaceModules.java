@@ -84,9 +84,7 @@ public final class WorkspaceModules {
     /**
      * The member directories the manifest at {@code root} lists under {@code [workspace] members},
      * globs expanded, as {@code root.resolve(rel)} normalized, in declared order; empty when
-     * {@code root} has no manifest or no list. A key scan of the manifest, not the full parser: the
-     * list is literal text, the scan costs milliseconds where the parser's first read of a
-     * workspace costs hundreds, and a manifest the parser would reject still names its members.
+     * {@code root} has no manifest or no list. A manifest the model refuses still names its members.
      * A glob that matches nothing fails here as it fails the build, with {@link #expand}'s error.
      */
     public static List<Path> memberDirs(Path root) {

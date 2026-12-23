@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * layer said something the rule rejects".
  *
  * <p><strong>What this does not own: the read.</strong> Which substrate a layer comes from —
- * {@link TomlScan} for machine config, tomlj for manifest config, {@link EnvValues} for the
+ * {@link TomlFile} for machine config, {@link JkBuildParser} for manifest config, {@link EnvValues} for the
  * environment, {@link System#getProperty} for the JVM overrides {@link JkM2Config} honours — stays
  * at the call site, because that split is deliberate and a reader keeps its own policy. This owns
  * the order the layers are consulted in and the rule that judges them. A caller with an extra layer

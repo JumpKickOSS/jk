@@ -37,14 +37,6 @@ class EngineControlsTest {
         return out;
     }
 
-    @Test
-    void toml_scan_keys_match_the_catalog() {
-        assertThat(EngineControls.tomlScanKeys())
-                .containsExactly(EngineControls.TABLE.stream()
-                        .map(c -> "engine." + c.toml())
-                        .toArray(String[]::new));
-    }
-
     @Tag("tree")
     @Test
     void every_live_jk_engine_env_is_in_the_catalog() throws IOException {

@@ -162,7 +162,7 @@ public record JkEngineConfig(
 
     /** As {@link #resolve()} but against an explicit config file + env — for tests. */
     static JkEngineConfig resolve(Path userConfig, Function<String, @Nullable String> env) {
-        TomlScan scan = scan(userConfig);
+        TomlFile scan = scan(userConfig);
         return new JkEngineConfig(
                 // CI moves the floor, not the precedence: an explicit file or env value still wins.
                 MAX_HEAP_MB.layerOver(
@@ -243,7 +243,7 @@ public record JkEngineConfig(
      * keys; the rest are env-only knobs and stay at their defaults here.
      */
     public static JkEngineConfig fromToml(Path file) {
-        TomlScan scan = scan(file);
+        TomlFile scan = scan(file);
         return new JkEngineConfig(
                 MAX_HEAP_MB.layer(scanInt(scan, EngineControls.MAX_HEAP_MB.dotted())),
                 JOBS.layer(scanInt(scan, EngineControls.JOBS.dotted())),
@@ -260,16 +260,16 @@ public record JkEngineConfig(
                         .orElse(null)));
     }
 
-    private static TomlScan scan(Path file) {
-        return TomlScan.scan(file, EngineControls.tomlScanKeys());
+    private static TomlFile scan(Path file) {
+        return TomlFile.read(file);
     }
 
-    private static @Nullable Boolean scanBool(TomlScan scan, String key) {
+    private static @Nullable Boolean scanBool(TomlFile scan, String key) {
         String v = scan.get(key);
         return v == null ? null : EnvValues.parseBool(v).orElse(null);
     }
 
-    private static @Nullable Integer scanInt(TomlScan scan, String key) {
+    private static @Nullable Integer scanInt(TomlFile scan, String key) {
         String v = scan.get(key);
         if (v == null) return null;
         try {
@@ -279,7 +279,7 @@ public record JkEngineConfig(
         }
     }
 
-    private static @Nullable Long scanLong(TomlScan scan, String key) {
+    private static @Nullable Long scanLong(TomlFile scan, String key) {
         String v = scan.get(key);
         if (v == null) return null;
         try {

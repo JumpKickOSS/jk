@@ -23,7 +23,7 @@ public final class EngineControls {
      */
     public record Control(String toml, String env, String defaultValue, String whenRead, String meaning) {
 
-        /** The key as {@link TomlScan} spells it: {@code engine.max-heap-mb}. */
+        /** The key as {@link TomlFile} spells it: {@code engine.max-heap-mb}. */
         public String dotted() {
             return "engine." + toml;
         }
@@ -207,11 +207,6 @@ public final class EngineControls {
                     "on; cautious when CI is set",
                     ENGINE_START,
                     "0 disables leasing past the worker budget. Unset overbooks while the host has room and pressure is low; CI keeps more headroom and a lower cap."));
-
-    /** TomlScan keys: {@code engine.max-heap-mb}, … */
-    public static String[] tomlScanKeys() {
-        return TABLE.stream().map(Control::dotted).toArray(String[]::new);
-    }
 
     /** Env names the product may read. */
     public static Set<String> envNames() {

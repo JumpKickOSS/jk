@@ -99,7 +99,7 @@ public record JkM2Config(Mode mode, boolean autoClean, int cleanAfterDays) {
 
     /** As {@link #resolve()} but against an explicit config file and environment, highest layer first. */
     static JkM2Config resolve(Path userConfig, Function<String, @Nullable String> env) {
-        TomlScan scan = scan(userConfig);
+        TomlFile scan = scan(userConfig);
         return new JkM2Config(
                 INTEGRATION.layer(
                         Mode.parse(EnvValues.string(env, "JK_M2_INTEGRATION").orElse(null)), tomlMode(scan)),
@@ -111,22 +111,22 @@ public record JkM2Config(Mode mode, boolean autoClean, int cleanAfterDays) {
 
     /** {@code [m2]} table; missing/malformed → {@link #DEFAULTS}. */
     public static JkM2Config fromToml(Path file) {
-        TomlScan scan = scan(file);
+        TomlFile scan = scan(file);
         return new JkM2Config(
                 INTEGRATION.layer(tomlMode(scan)),
                 AUTO_CLEAN.layer(tomlBool(scan, AUTO_CLEAN_KEY)),
                 CLEAN_AFTER_DAYS.layer(scanInt(scan, CLEAN_AFTER_DAYS_KEY)));
     }
 
-    private static TomlScan scan(Path file) {
-        return TomlScan.scan(file, INTEGRATION_KEY, AUTO_CLEAN_KEY, CLEAN_AFTER_DAYS_KEY);
+    private static TomlFile scan(Path file) {
+        return TomlFile.read(file);
     }
 
     /**
      * TOML's booleans, not jk's env truth set: a config file is parsed by the spec it is written to,
      * so {@code yes} / {@code on} are not booleans here and read as absent.
      */
-    private static @Nullable Integer scanInt(TomlScan scan, String key) {
+    private static @Nullable Integer scanInt(TomlFile scan, String key) {
         String v = scan.get(key);
         if (v == null) return null;
         try {
@@ -137,7 +137,7 @@ public record JkM2Config(Mode mode, boolean autoClean, int cleanAfterDays) {
     }
 
     /** {@code [m2] integration} as the file spells it: a mode's word, or TOML's {@code true} / {@code false}. */
-    private static @Nullable Mode tomlMode(TomlScan scan) {
+    private static @Nullable Mode tomlMode(TomlFile scan) {
         String raw = scan.get(INTEGRATION_KEY);
         Boolean bool = tomlBool(scan, INTEGRATION_KEY);
         if (bool != null) return bool ? Mode.SHARE : Mode.OFF;
@@ -148,7 +148,7 @@ public record JkM2Config(Mode mode, boolean autoClean, int cleanAfterDays) {
         return null;
     }
 
-    private static @Nullable Boolean tomlBool(TomlScan scan, String key) {
+    private static @Nullable Boolean tomlBool(TomlFile scan, String key) {
         return switch (String.valueOf(scan.get(key))) {
             case "true" -> Boolean.TRUE;
             case "false" -> Boolean.FALSE;

@@ -82,7 +82,7 @@ class JkBuildParserApplicationTest {
                 jvm-args = "-Xmx1g"
                 """))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("application.jvm-args");
+                .hasMessageContaining("`java.application.jvm-args`");
     }
 
     @Test

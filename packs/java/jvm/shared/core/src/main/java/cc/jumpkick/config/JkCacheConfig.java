@@ -157,7 +157,7 @@ public record JkCacheConfig(
     static JkCacheConfig resolve(
             Path userConfig, Function<String, @Nullable String> env, @Nullable Supplier<DiskSpace> cacheDisk) {
         Objects.requireNonNull(env, "env");
-        TomlScan scan = scan(userConfig);
+        TomlFile scan = scan(userConfig);
 
         double logicalCache = EnvValues.isCi(env) ? CI_MAX_CACHE_SIZE_GB : DEFAULT_MAX_CACHE_SIZE_GB;
         DiskSpace cacheSpace = cacheDisk != null ? cacheDisk.get() : null;
@@ -228,7 +228,7 @@ public record JkCacheConfig(
      * logical 4 GiB. Prefer {@link #resolve()} for the effective budget.
      */
     public static JkCacheConfig fromToml(Path file) {
-        TomlScan scan = scan(file);
+        TomlFile scan = scan(file);
         return new JkCacheConfig(
                 AUTO_PRUNE.layer(tomlBool(scan, AUTO_PRUNE_KEY)),
                 PRUNE_INTERVAL_DAYS.layer(scanInt(scan, PRUNE_INTERVAL_DAYS_KEY)),
@@ -236,9 +236,8 @@ public record JkCacheConfig(
                 INCREMENTAL_MAX_SIZE_GB.layer(scanDouble(scan, INCREMENTAL_MAX_SIZE_GB_KEY)));
     }
 
-    private static TomlScan scan(Path file) {
-        return TomlScan.scan(
-                file, AUTO_PRUNE_KEY, PRUNE_INTERVAL_DAYS_KEY, MAX_CACHE_SIZE_GB_KEY, INCREMENTAL_MAX_SIZE_GB_KEY);
+    private static TomlFile scan(Path file) {
+        return TomlFile.read(file);
     }
 
     /** The env cache budget, judged by the setting's rule; an out-of-range value ranks as absent. */
@@ -248,7 +247,7 @@ public record JkCacheConfig(
     }
 
     /** The file cache budget, judged the same way. */
-    private static @Nullable Double fileCacheGb(TomlScan scan) {
+    private static @Nullable Double fileCacheGb(TomlFile scan) {
         return MAX_CACHE_SIZE_GB.accept(scanDouble(scan, MAX_CACHE_SIZE_GB_KEY));
     }
 
@@ -283,7 +282,7 @@ public record JkCacheConfig(
      * TOML's booleans, not jk's env truth set: a config file is parsed by the spec it is written to,
      * so {@code yes} / {@code on} are not booleans here and read as absent.
      */
-    private static @Nullable Boolean tomlBool(TomlScan scan, String key) {
+    private static @Nullable Boolean tomlBool(TomlFile scan, String key) {
         return switch (String.valueOf(scan.get(key))) {
             case "true" -> Boolean.TRUE;
             case "false" -> Boolean.FALSE;
@@ -291,7 +290,7 @@ public record JkCacheConfig(
         };
     }
 
-    private static @Nullable Double scanDouble(TomlScan scan, String key) {
+    private static @Nullable Double scanDouble(TomlFile scan, String key) {
         String v = scan.get(key);
         if (v == null) return null;
         try {
@@ -301,7 +300,7 @@ public record JkCacheConfig(
         }
     }
 
-    private static @Nullable Integer scanInt(TomlScan scan, String key) {
+    private static @Nullable Integer scanInt(TomlFile scan, String key) {
         String v = scan.get(key);
         if (v == null) return null;
         try {

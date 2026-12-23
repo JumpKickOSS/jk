@@ -4,7 +4,7 @@ package cc.jumpkick.jdk;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Log;
@@ -114,7 +114,7 @@ public final class JavaHomes {
         try {
             Path toml = ManifestPaths.manifestIn(projectDir);
             if (!Files.isRegularFile(toml)) return null;
-            var scan = TomlScan.scan(toml, JdkRequirementScan.VENDOR, JdkRequirementScan.VERSION, LEVEL);
+            var scan = TomlFile.read(toml);
             String jdk =
                     JdkTable.resolverSpec(scan.get(JdkRequirementScan.VENDOR), scan.get(JdkRequirementScan.VERSION));
             String java = scan.get(LEVEL);
@@ -123,11 +123,7 @@ public final class JavaHomes {
                 // same bootstrap pattern as ProjectIdentity.coordOf's group inheritance.
                 var root = WorkspaceScan.findRoot(projectDir);
                 if (root.isPresent()) {
-                    var rootScan = TomlScan.scan(
-                            ManifestPaths.manifestIn(root.get()),
-                            JdkRequirementScan.VENDOR,
-                            JdkRequirementScan.VERSION,
-                            LEVEL);
+                    var rootScan = TomlFile.read(ManifestPaths.manifestIn(root.get()));
                     if (isBlank(jdk))
                         jdk = JdkTable.resolverSpec(
                                 rootScan.get(JdkRequirementScan.VENDOR), rootScan.get(JdkRequirementScan.VERSION));

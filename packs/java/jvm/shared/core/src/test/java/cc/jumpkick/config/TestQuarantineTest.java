@@ -89,11 +89,11 @@ class TestQuarantineTest {
         assertThat(TestQuarantine.Policy.of(root)).isEqualTo(TestQuarantine.Policy.DEFAULT);
 
         Files.writeString(root.resolve("jk.toml"), "name = \"m\"\n[test]\nquarantine = { flakes = 3, runs = 10 }\n");
-        TomlScan.clearCache();
+        TomlFile.clearCache();
         assertThat(TestQuarantine.Policy.of(root)).isEqualTo(new TestQuarantine.Policy(3, 10));
 
         Files.writeString(root.resolve("jk.toml"), "name = \"m\"\n[test]\nquarantine = false\n");
-        TomlScan.clearCache();
+        TomlFile.clearCache();
         assertThat(TestQuarantine.Policy.of(root).off()).isTrue();
     }
 

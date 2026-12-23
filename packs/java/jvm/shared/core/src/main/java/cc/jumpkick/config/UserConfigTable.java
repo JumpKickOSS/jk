@@ -17,7 +17,7 @@ public final class UserConfigTable {
     /** One key: its table's path and its bare name. */
     public record Key(List<String> table, String name) {
 
-        /** The key as {@link TomlScan} and TOML's dotted form spell it: {@code cache.remote}. */
+        /** The key as {@link TomlFile} and TOML's dotted form spell it: {@code cache.remote}. */
         public String dotted() {
             return table.isEmpty() ? name : String.join(".", table) + "." + name;
         }

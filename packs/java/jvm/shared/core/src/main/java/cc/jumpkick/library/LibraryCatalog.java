@@ -199,10 +199,9 @@ public final class LibraryCatalog {
     }
 
     /**
-     * Does {@code jkToml} declare a non-empty {@code [workspace] members} array? Scanned rather
-     * than parsed, because catalog loading runs <em>inside</em> a full parse and re-entering it
-     * would recurse. {@link cc.jumpkick.config.WorkspaceScan} owns that scan and covers both the
-     * table form and the dotted {@code workspace.members = [...]} form.
+     * Does {@code jkToml} declare a non-empty {@code [workspace] members} array? Asked of
+     * {@link cc.jumpkick.config.WorkspaceScan}, not of the model: a catalog is loaded <em>inside</em>
+     * the model's parse, which would recurse.
      */
     static boolean declaresWorkspaceModules(Path jkToml) {
         return !workspaceModulePaths(jkToml).isEmpty();
@@ -542,7 +541,7 @@ public final class LibraryCatalog {
     public static Map<String, Module> parseLibrariesTable(TomlTable table, String displayPath) {
         Map<String, Module> out = new LinkedHashMap<>();
         for (String name : table.keySet()) {
-            Object raw = table.get(name);
+            Object raw = table.get(List.of(name));
             if (!(raw instanceof String coord)) {
                 throw new IllegalStateException(
                         displayPath + ".libraries." + name + " must be a string of the form \"group:artifact\"");

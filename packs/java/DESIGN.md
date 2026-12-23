@@ -32,8 +32,7 @@ deps' and exports' caches, the IDE models). What does not depend on a workspace 
 process's: the plugin trust list, the HTTP client and jkd's `fetch/get`, the bundled plugins, the
 test JVM budget, the JDK identity caches, the processor and plugin loader pools. Third-party
 in-host plugins stay forked, as before. Two workspaces' requests run at once: no lock spans a
-request across workspaces (a request takes its workspace's manifests' overlay for its own thread,
-and one member's plugin closure fork at a time per workspace). A `fetch/get` a request's solve
+request across workspaces (only one member's plugin closure forks at a time per workspace). A `fetch/get` a request's solve
 sends names the request's root (`Rpc.requestRoot`, carried onto the pool threads as the token is),
 so jkd answers it with that workspace's logins. The settle that follows the compiler's trim (below)
 drops the state of all but the `JK_PACK_JAVA_KEEP_WORKSPACES` (default 4) most recently used

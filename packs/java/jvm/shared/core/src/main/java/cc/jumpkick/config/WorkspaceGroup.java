@@ -85,7 +85,7 @@ public record WorkspaceGroup(
          * carries and what selects it besides its path. Its last directory name when it has none.
          */
         public String name() {
-            String name = TomlScan.scan(ManifestPaths.manifestIn(dir), "name").get("name");
+            String name = TomlFile.read(ManifestPaths.manifestIn(dir)).get("name");
             if (name != null && !name.isBlank()) return name;
             Path leaf = dir.getFileName();
             return leaf == null ? path : leaf.toString();
@@ -119,12 +119,11 @@ public record WorkspaceGroup(
         return refusal == null ? null : refusal.locatedIn(manifest).getMessage();
     }
 
-    /** True when {@code dir}'s {@code jk.toml} declares {@code [workspaces]}: a key scan, no parse. */
+    /** True when {@code dir}'s {@code jk.toml} declares {@code [workspaces]}. */
     public static boolean declares(Path dir) {
         Path manifest = dir.resolve(ManifestPaths.MANIFEST);
         if (!Files.isRegularFile(manifest)) return false;
-        TomlScan scan = TomlScan.scan(manifest, TABLE + ".members");
-        return scan.hasSection(TABLE) || scan.hasKey(TABLE + ".members");
+        return TomlFile.read(manifest).hasTable(TABLE);
     }
 
     /**
@@ -139,8 +138,8 @@ public record WorkspaceGroup(
         for (Path parent = ceiling.above(normalized); parent != null; parent = ceiling.above(parent)) {
             if (!declares(parent)) continue;
             String rel = parent.relativize(normalized).toString().replace('\\', '/');
-            List<String> entries = TomlScan.scan(parent.resolve(ManifestPaths.MANIFEST), TABLE + ".members")
-                    .stringArray(TABLE + ".members");
+            List<String> entries =
+                    TomlFile.read(parent.resolve(ManifestPaths.MANIFEST)).strings(TABLE + ".members");
             return WorkspaceModules.lists(parent, entries, rel) ? parent : null;
         }
         return null;

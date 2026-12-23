@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.runtime.base.BuildLogicAnchor;
@@ -73,8 +73,7 @@ public enum BuildLogicScope {
     public static BuildLogicScope of(Path projectDir) {
         Path dir = projectDir.toAbsolutePath().normalize();
         if (WorkspaceScan.findRoot(dir).isPresent()) return MEMBER;
-        boolean declaresWorkspace = TomlScan.scan(ManifestPaths.manifestIn(dir), "workspace.members")
-                .hasSection("workspace");
+        boolean declaresWorkspace = TomlFile.read(ManifestPaths.manifestIn(dir)).hasTable("workspace");
         if (declaresWorkspace && !CompileSupport.hasSources(dir)) return WORKSPACE_ROOT;
         return STANDALONE;
     }

@@ -70,12 +70,18 @@ public final class ManifestBuild {
         List<String> model = JavaTable.modelKeys();
         for (String key : java.keySet()) {
             if (model.contains(key)) continue;
-            if (!(java.get(key) instanceof TomlTable) && !(java.get(key) instanceof TomlArray)) continue;
+            if (!isTable(java, key)) continue;
             if (PluginTableRegistry.byTable(key).isPresent()) continue;
             String detail = PluginTableRegistry.tryFetchMissingBuiltIn(key);
             if (detail != null) failures.put(key, detail);
         }
         return failures;
+    }
+
+    /** True when {@code key} of {@code java}, one key whatever dots it holds, is a table or an array of tables. */
+    private static boolean isTable(TomlTable java, String key) {
+        Object value = java.get(List.of(key));
+        return value instanceof TomlTable || value instanceof TomlArray;
     }
 
     /**
@@ -93,7 +99,7 @@ public final class ManifestBuild {
         for (PluginDescriptor m : installed) owned.add(m.table());
         for (String key : java.keySet()) {
             if (owned.contains(key)) continue;
-            if (!(java.get(key) instanceof TomlTable) && !(java.get(key) instanceof TomlArray)) continue;
+            if (!isTable(java, key)) continue;
             // Sorted: [java.plugins] declarations come after the built-ins in `installed`, and the
             // message must read the same on every run.
             String known = installed.stream()
@@ -886,7 +892,7 @@ public final class ManifestBuild {
         if (plugins == null) return List.of();
         List<PluginDeclaration> result = new ArrayList<>();
         for (String alias : plugins.keySet()) {
-            Object val = plugins.get(alias);
+            Object val = plugins.get(List.of(alias));
             if (!(val instanceof TomlTable entry)) {
                 throw new JkBuildParseException("java.plugins." + alias + " must be a table");
             }
@@ -932,7 +938,7 @@ public final class ManifestBuild {
             Map<String, Object> config = new LinkedHashMap<>();
             for (String key : entry.keySet()) {
                 if (!PLUGIN_RESERVED.contains(key)) {
-                    config.put(key, tomlToJava(entry.get(key)));
+                    config.put(key, tomlToJava(entry.get(List.of(key))));
                 }
             }
             try {

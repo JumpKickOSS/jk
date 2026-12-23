@@ -806,7 +806,7 @@ public final class ManifestTables {
                 nativeImage,
                 config,
                 parseRelocate(application, "[java.application]"),
-                jvmArgsList(application, "application"),
+                jvmArgsList(application, "java.application"),
                 ManifestLibDir.parse(application, libDirImplied)));
     }
 

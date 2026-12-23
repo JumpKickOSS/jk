@@ -102,7 +102,7 @@ public final class GradleVersionCatalog {
         TomlTable versionsTable = toml.getTable("versions");
         if (versionsTable != null) {
             for (String key : versionsTable.keySet()) {
-                String v = readVersion(versionsTable.get(key));
+                String v = readVersion(versionsTable.get(List.of(key)));
                 if (v != null) versions.put(key, v);
             }
         }
@@ -117,7 +117,7 @@ public final class GradleVersionCatalog {
         TomlTable bundlesTable = toml.getTable("bundles");
         if (bundlesTable != null) {
             for (String key : bundlesTable.keySet()) {
-                TomlArray arr = bundlesTable.getArray(key);
+                TomlArray arr = bundlesTable.getArray(List.of(key));
                 if (arr == null) continue;
                 List<String> modules = new ArrayList<>();
                 for (int i = 0; i < arr.size(); i++) {
@@ -187,7 +187,7 @@ public final class GradleVersionCatalog {
             TomlTable table, String prefix, Map<String, String> versions, Map<String, String> out, List<String> notes) {
         for (String key : table.keySet()) {
             String path = prefix.isEmpty() ? accessor(key) : prefix + "." + accessor(key);
-            Object value = table.get(key);
+            Object value = table.get(List.of(key));
             if (value instanceof String s) {
                 if (!s.isBlank()) out.put(path, s.trim());
             } else if (value instanceof TomlTable lib) {

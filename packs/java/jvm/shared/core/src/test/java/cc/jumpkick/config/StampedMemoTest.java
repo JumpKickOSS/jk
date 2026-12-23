@@ -146,7 +146,7 @@ class StampedMemoTest {
     static List<Memo> memos() {
         return List.of(
                 new Memo(
-                        "GlobalConfig SCAN_CACHE",
+                        "TomlFile PARSED",
                         "config.toml",
                         Stamp.FILE,
                         m -> "[toolchain]\njdk = \"" + m + "\"\n",

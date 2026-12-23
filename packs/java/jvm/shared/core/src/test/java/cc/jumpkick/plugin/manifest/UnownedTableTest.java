@@ -103,4 +103,14 @@ class UnownedTableTest {
         assertThat(build.plugins()).hasSize(1);
         assertThat(build.pluginConfig("acme")).isEmpty();
     }
+
+    /** A quoted key is one key, dots and all: no path into another table, and no plugin's. */
+    @Test
+    void a_quoted_key_with_a_dot_in_it_is_an_unowned_table() {
+        for (String table : List.of("[java.\"foo.bar\"]\nx = 1\n", "[java.\"jdk.vendor\"]\nx = 1\n")) {
+            assertThatThrownBy(() -> JkBuildParser.parse("name = \"demo\"\nversion = \"1.0.0\"\n" + table))
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining("no installed plugin reads this table");
+        }
+    }
 }

@@ -88,9 +88,7 @@ public final class JkConfigLoader {
 
     /** Parse a TOML file's {@code [config]} table into a config layer; missing/malformed → empty. */
     static JkConfig loadTomlOrEmpty(Path path) throws IOException {
-        // Missing/malformed → empty layer. TomlScan (flat scalars; no full TOML parser).
-        TomlScan scan = TomlScan.scan(
-                path, CONFIG.keys().stream().map(UserConfigTable.Key::dotted).toArray(String[]::new));
+        TomlFile scan = TomlFile.read(path);
         return new JkConfig(
                 JkConfig.ColorChoice.parse(scan.get(COLOR)).orElse(null),
                 scanBool(scan, OFFLINE),
@@ -108,7 +106,7 @@ public final class JkConfigLoader {
     }
 
     /** A scanned {@code jk.toml} boolean, per the jk-wide truth set; anything else = unset. */
-    private static @Nullable Boolean scanBool(TomlScan scan, String key) {
+    private static @Nullable Boolean scanBool(TomlFile scan, String key) {
         return EnvValues.parseBool(scan.get(key)).orElse(null);
     }
 

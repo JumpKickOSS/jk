@@ -384,8 +384,8 @@ public final class JkBuildParser {
     }
 
     /**
-     * <strong>The</strong> read of a {@code jk.toml}: bytes → tomlj → one syntax-error message →
-     * one {@link Interpolation#guard}, memoized on {@link ManifestStamp}.
+     * <strong>The</strong> read of a {@code jk.toml}: the parse {@link TomlFile} holds → one syntax-error
+     * message → one {@link Interpolation#guard}, memoized on {@link ManifestStamp}.
      *
      * <p>Every table in the file comes through here — the full {@link JkBuild} parse and each
      * single-table entry point alike. {@code jk deny} / {@code jk train} / {@code jk image} / the
@@ -418,8 +418,8 @@ public final class JkBuildParser {
     private static TomlParseResult document(Path key, ManifestStamp stamp, @Nullable String body) {
         return DOC_CACHE.get(key, stamp, () -> {
             try {
-                String text = body != null ? body : stamp.body() != null ? stamp.body() : readManifest(key);
-                return document(text);
+                String text = body != null ? body : stamp.body();
+                return checked(TomlFile.parsed(key, () -> text != null ? text : readManifest(key)));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -428,7 +428,11 @@ public final class JkBuildParser {
 
     /** As {@link #document(Path)} for text with no file behind it (string parses, tests). */
     private static TomlParseResult document(String toml) {
-        TomlParseResult result = Toml.parse(toml);
+        return checked(Toml.parse(toml));
+    }
+
+    /** {@code result}, once it holds what every reader of a manifest may count on. */
+    private static TomlParseResult checked(TomlParseResult result) {
         if (result.hasErrors()) {
             TomlParseError first = result.errors().getFirst();
             TomlPosition at = first.position();
@@ -466,23 +470,10 @@ public final class JkBuildParser {
         return PARSE_CACHE.size();
     }
 
-    /**
-     * Drop every memoized manifest — parses and documents — and return how many entries went. The
-     * engine calls this once it has been idle a while; the next parse of each file re-reads it.
-     */
-    public static int dropMemos() {
+    /** Test seam: drops every memoized manifest, parses and documents, and says how many entries went. */
+    static int dropMemos() {
+        TomlFile.clearCache();
         return PARSE_CACHE.clear() + DOC_CACHE.clear() + SHARED_CACHE.clear();
-    }
-
-    /**
-     * As {@link #dropMemos}, keeping every manifest under {@code root}: the idle trim's variant for
-     * the workspace built last, whose next build then re-reads nothing.
-     */
-    public static int dropMemosOutside(Path root) {
-        Path keep = root.toAbsolutePath().normalize();
-        return PARSE_CACHE.retain(key -> key.startsWith(keep))
-                + DOC_CACHE.retain(key -> key.startsWith(keep))
-                + SHARED_CACHE.retain(key -> key.startsWith(keep));
     }
 
     /**
@@ -507,12 +498,13 @@ public final class JkBuildParser {
         return parseLocal(file);
     }
 
-    /** Evict both memos for {@code file}; the document memo backs the single-table entry points. */
+    /** Evict every memo of {@code file}; the document memo backs the single-table entry points. */
     private static void forget(Path file) {
         Path key = file.toAbsolutePath().normalize();
         PARSE_CACHE.forget(key);
         DOC_CACHE.forget(key);
         SHARED_CACHE.forget(key);
+        TomlFile.forget(key);
     }
 
     public static JkBuild parse(String toml) {
@@ -751,8 +743,8 @@ public final class JkBuildParser {
     }
 
     static List<String> optionalStringList(TomlTable table, String key, String displayPath) {
-        if (!table.contains(key)) return List.of();
-        Object value = table.get(key);
+        Object value = table.get(List.of(key));
+        if (value == null) return List.of();
         if (!(value instanceof TomlArray arr)) {
             throw new JkBuildParseException("expected `" + displayPath + "` to be a list of strings");
         }

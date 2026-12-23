@@ -62,7 +62,7 @@ public final class PluginDescriptors {
         TomlTable subSchemaRoot = result.getTable("sub-schema");
         if (subSchemaRoot != null) {
             for (String name : subSchemaRoot.keySet()) {
-                Object raw = subSchemaRoot.get(name);
+                Object raw = subSchemaRoot.get(List.of(name));
                 if (!(raw instanceof TomlTable spec)) {
                     throw new JkBuildParseException(displayPath + ".sub-schema." + name + " must be a table");
                 }
@@ -75,7 +75,7 @@ public final class PluginDescriptors {
         TomlTable subTableRoot = result.getTable("sub-tables");
         if (subTableRoot != null) {
             for (String name : subTableRoot.keySet()) {
-                Object raw = subTableRoot.get(name);
+                Object raw = subTableRoot.get(List.of(name));
                 if (!(raw instanceof TomlTable spec)) {
                     throw new JkBuildParseException(displayPath + ".sub-tables." + name + " must be a table");
                 }
@@ -178,7 +178,7 @@ public final class PluginDescriptors {
         Map<String, PluginDescriptor.SchemaKey> schema = new LinkedHashMap<>();
         if (schemaTable == null) return schema;
         for (String key : schemaTable.keySet()) {
-            Object raw = schemaTable.get(key);
+            Object raw = schemaTable.get(List.of(key));
             if (!(raw instanceof TomlTable spec)) {
                 throw new JkBuildParseException(where + "." + key + " must be a table (type = \"…\", …)");
             }
@@ -847,9 +847,10 @@ public final class PluginDescriptors {
     }
 
     private static List<String> stringList(TomlTable table, String key, String where) {
-        if (!table.contains(key)) return List.of();
-        TomlArray arr = table.getArray(key);
-        if (arr == null) throw new JkBuildParseException(where + "." + key + " must be an array of strings");
+        Object value = table.get(List.of(key));
+        if (value == null) return List.of();
+        if (!(value instanceof TomlArray arr))
+            throw new JkBuildParseException(where + "." + key + " must be an array of strings");
         List<String> out = new ArrayList<>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
             Object v = arr.get(i);

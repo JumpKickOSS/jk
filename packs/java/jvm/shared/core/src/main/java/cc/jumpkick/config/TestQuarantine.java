@@ -149,11 +149,7 @@ public record TestQuarantine(List<Entry> entries) {
 
         /** The root's {@code [test] quarantine}: {@code false}, or {@code { flakes = 2, runs = 20 }}. */
         public static Policy of(Path root) {
-            TomlScan scan = TomlScan.scan(
-                    ManifestPaths.manifestIn(root),
-                    "test.quarantine",
-                    "test.quarantine.flakes",
-                    "test.quarantine.runs");
+            TomlFile scan = TomlFile.read(ManifestPaths.manifestIn(root));
             if (!EnvValues.parseBool(scan.get("test.quarantine")).orElse(true)) return OFF;
             int flakes = scan.getInt("test.quarantine.flakes", DEFAULT.flakes());
             int runs = scan.getInt("test.quarantine.runs", DEFAULT.runs());

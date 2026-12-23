@@ -140,9 +140,8 @@ final class Members {
 
     /**
      * A member/read answered while the manifests had the stamp {@code stamp}: asked again with the
-     * same parameters under the same stamp, it is answered from here. Reading a member through the
-     * manifest overlay parses its manifest and the workspace's again on every request (jk's model
-     * keeps no memo while an overlay is bound), so a no-op build would otherwise pay that for every
+     * same parameters under the same stamp, it is answered from here. Reading a member folds the
+     * workspace into it anew on every request, so a no-op build would otherwise pay that for every
      * member. The stamp covers the manifests only, so an answer also holds only while the member's
      * layout reads as it did: an {@code auto} layout is judged by the tree ({@code src/main/java}
      * or {@code src/test/java} present), and a member whose tests moved from an {@code extra-src}
@@ -892,7 +891,7 @@ final class Members {
                                 + "\": the front end there is built by the node pack as a member of"
                                 + " its own, and " + rel
                                 + " is none: list it in the workspace root's [workspace] members"
-                                + " (with \".\" for this module) and give it a jk.toml with [java.node] version",
+                                + " (with \".\" for this module) and give it a jk.toml with pack = \"node\" and [node] version",
                 "manifestKey", "java.node.dir"));
     }
 

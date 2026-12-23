@@ -282,10 +282,10 @@ public interface TerminalFonts {
         }
     }
 
-    /** Read one dotted scalar via the existing lenient line scanner. Never throws. */
+    /** Read one dotted scalar leniently. Never throws. */
     private static Optional<String> scanToml(Path file, String dottedKey) {
         try {
-            String v = TomlScan.scan(file, dottedKey).get(dottedKey);
+            String v = TomlFile.read(file).get(dottedKey);
             return (v == null || v.isBlank()) ? Optional.empty() : Optional.of(v.trim());
         } catch (RuntimeException e) {
             return Optional.empty();

@@ -58,13 +58,13 @@ class WorkspaceClasspathSiblingIndexTest {
         IoLedger ledger = new IoLedger();
         Request.of(1, ledger).run(() -> {
             try {
-                TomlScan.clearCache();
+                TomlFile.clearCache();
                 for (int i = 0; i < MODULES; i++) {
                     Path dir = root.resolve("m" + i);
                     JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
                     WorkspaceClasspath.resolve(dir, build, Set.of(Scope.MAIN));
                 }
-                long scans = TomlScan.scans();
+                long scans = TomlFile.asked();
                 // A per-unit root walk scans the root once per unit per module: MODULES squared on top
                 // of the linear share, which is a few scans per module.
                 assertThat(scans)

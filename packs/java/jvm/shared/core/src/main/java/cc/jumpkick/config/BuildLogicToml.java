@@ -19,23 +19,8 @@ import org.jspecify.annotations.Nullable;
  * {@value #DEFAULT_DIR}/ is build logic. A script left at the top of {@value #JK_DIR}/ is not
  * read ({@link #strayScripts}).
  *
- * <h2>Why this is a {@link TomlScan} reader and not a {@link JkBuildParser} table</h2>
- *
- * Two callers need the answer and they must not be able to disagree. The engine runs the logic
- * ({@code BuildLogicSupport}); the CLI <em>lists</em> the task names it would run ({@code jk
- * tasks}). If the two resolve different directories, {@code jk tasks} advertises tasks the build
- * will never execute.
- *
- * <p>The CLI cannot reach the full parser: {@code checkCliNoParseTypes} keeps {@code JkBuildParser}
- * — and, with it, tomlj and ANTLR — off the native image's reachability graph. So the one
- * substrate both sides can share is the line scanner. It reads {@code [java.build] logic} and a
- * one-line {@code build = { logic = "…" }} under {@code [java]}; anything more exotic reads as absent and the convention
- * directories apply. {@code TomlScan}'s contract is that exotic TOML degrades to absent, never to a
- * wrong value, so the failure mode is "jk uses {@value #DEFAULT_DIR}/", identically on both sides.
- *
- * <p>Nothing else in {@code [java.build]} comes through here. The rest of the table feeds compile and
- * package action keys and stays with the full parser, where a misread would be a correctness bug
- * rather than a defaulted directory.
+ * <p>One answer for every caller: the engine that runs the logic, the plan that lists its tasks and
+ * the keys that hash its scripts ask here, so none of them can name a directory another does not.
  */
 public final class BuildLogicToml {
 
@@ -69,7 +54,7 @@ public final class BuildLogicToml {
     public static Optional<Logic> resolve(Path projectDir) {
         if (projectDir == null) return Optional.empty();
         Path root = projectDir.toAbsolutePath().normalize();
-        TomlScan scan = TomlScan.scan(ManifestPaths.manifestIn(root), LOGIC);
+        TomlFile scan = TomlFile.read(ManifestPaths.manifestIn(root));
 
         String declared = scan.get(LOGIC);
         if (declared != null && !declared.isBlank()) {
@@ -89,7 +74,7 @@ public final class BuildLogicToml {
     public static Optional<Path> watched(Path projectDir) {
         if (projectDir == null) return Optional.empty();
         Path root = projectDir.toAbsolutePath().normalize();
-        String declared = TomlScan.scan(ManifestPaths.manifestIn(root), LOGIC).get(LOGIC);
+        String declared = TomlFile.read(ManifestPaths.manifestIn(root)).get(LOGIC);
         if (declared == null || declared.isBlank()) return Optional.of(root.resolve(DEFAULT_DIR));
         if (isOff(declared)) return Optional.empty();
         Path dir = root.resolve(declared.trim()).normalize();

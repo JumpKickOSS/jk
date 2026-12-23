@@ -6,7 +6,7 @@ import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkCacheConfig;
 import cc.jumpkick.config.RequestScope;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.ProcessEnv;
@@ -320,13 +320,12 @@ public final class ToolchainPolicy {
         Optional<Match> env = Match.parse(ProcessEnv.get(ENV));
         if (env.isPresent()) return env.get();
         for (Path manifest : manifests(moduleDir)) {
-            Optional<Match> m =
-                    Match.parse(TomlScan.scan(manifest, OWN_JDK_MATCH).get(OWN_JDK_MATCH));
+            Optional<Match> m = Match.parse(TomlFile.read(manifest).get(OWN_JDK_MATCH));
             if (m.isPresent()) return m.get();
         }
         Path user = JkDirs.userConfigFile();
         if (Files.isRegularFile(user)) {
-            Optional<Match> m = Match.parse(TomlScan.scan(user, JDK_MATCH).get(JDK_MATCH));
+            Optional<Match> m = Match.parse(TomlFile.read(user).get(JDK_MATCH));
             if (m.isPresent()) return m.get();
         }
         return Match.MAJOR;
@@ -342,7 +341,7 @@ public final class ToolchainPolicy {
      */
     public static @Nullable Requirement requirement(@Nullable Path moduleDir) {
         for (Path manifest : manifests(moduleDir)) {
-            TomlScan scan = TomlScan.scan(manifest, VENDOR, VERSION, REQUIRED);
+            TomlFile scan = TomlFile.read(manifest);
             if (!scan.hasKey(VENDOR) && !scan.hasKey(VERSION) && !scan.hasKey(REQUIRED)) continue;
             if (!EnvValues.parseBool(scan.get(REQUIRED)).orElse(false)) continue; // a member cannot loosen the root
             String vendor = scan.get(VENDOR);

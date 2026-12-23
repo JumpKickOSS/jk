@@ -502,8 +502,7 @@ public final class PluginTableRegistry {
     }
 
     private static @Nullable TomlTable readTable(TomlTable parent, String key) {
-        Object raw = parent.contains(key) ? parent.get(key) : null;
-        return raw instanceof TomlTable t ? t : null;
+        return parent.get(List.of(key)) instanceof TomlTable t ? t : null;
     }
 
     /**

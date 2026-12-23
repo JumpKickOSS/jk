@@ -2,7 +2,7 @@
 package cc.jumpkick.builds;
 
 import cc.jumpkick.config.JavaTable;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.GitCommand;
@@ -263,20 +263,20 @@ public record ProjectIdentity(
     private static final String GROUP = JavaTable.key("group");
 
     /**
-     * Display {@code group:name} from bootstrap TOML — no {@code JkBuildParser}. Missing group
+     * Display {@code group:name}, also of a manifest the model refuses. Missing group
      * inherits from the workspace root when this dir is a listed member.
      */
     public static String coordOf(Path projectDir) {
         Path dir = projectDir.toAbsolutePath().normalize();
         Path toml = ManifestPaths.manifestIn(dir);
-        var local = TomlScan.scan(toml, GROUP, "name");
+        var local = TomlFile.read(toml);
         String g = blankToEmpty(local.get(GROUP));
         String n = blankToEmpty(local.get("name"));
         if (g.isEmpty()) {
             Optional<Path> root = WorkspaceScan.findRoot(dir);
             if (root.isPresent()) {
-                String inherited = TomlScan.scan(ManifestPaths.manifestIn(root.get()), GROUP)
-                        .get(GROUP);
+                String inherited =
+                        TomlFile.read(ManifestPaths.manifestIn(root.get())).get(GROUP);
                 g = blankToEmpty(inherited);
             }
         }
@@ -290,12 +290,10 @@ public record ProjectIdentity(
 
     /**
      * Root-level {@code id} — an unadvertised escape hatch, deliberately not on {@code
-     * Project}. Scanned, not parsed, for the same reason {@link #coordOf} is: identity is
-     * resolved on the client for history and dashboard routes, and {@code checkCliNoParseTypes}
-     * keeps {@link cc.jumpkick.config.JkBuildParser} — and tomlj with it — off the native image.
+     * Project}.
      */
     private static Optional<String> explicitId(Path projectDir) {
-        String id = TomlScan.scan(ManifestPaths.manifestIn(projectDir), "id").get("id");
+        String id = TomlFile.read(ManifestPaths.manifestIn(projectDir)).get("id");
         if (id == null || id.isBlank()) return Optional.empty();
         return Optional.of(ProjectIds.normalize(id));
     }
@@ -324,7 +322,7 @@ public record ProjectIdentity(
     /** The {@code project-id} scalar {@code lockFile} carries, verbatim; empty when absent or blank. */
     public static Optional<String> recordedId(Path lockFile) {
         if (!Files.isRegularFile(lockFile)) return Optional.empty();
-        String id = TomlScan.scanScalarHead(lockFile, "project-id").get("project-id");
+        String id = TomlFile.head(lockFile).get("project-id");
         return id == null || id.isBlank() ? Optional.empty() : Optional.of(id);
     }
 
@@ -434,8 +432,7 @@ public record ProjectIdentity(
             if (!Files.isDirectory(path)) return false;
             // A manifest's id that is not this one, even one that breaks the id grammar, is another
             // project's.
-            String declared =
-                    TomlScan.scan(ManifestPaths.manifestIn(path), "id").get("id");
+            String declared = TomlFile.read(ManifestPaths.manifestIn(path)).get("id");
             if (declared != null && !declared.isBlank())
                 return validId(declared).filter(id::equals).isPresent();
             Optional<String> own = lockId(path);

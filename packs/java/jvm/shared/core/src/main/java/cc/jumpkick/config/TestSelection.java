@@ -109,9 +109,9 @@ public record TestSelection(
      * TestSuites#GUARD_SUITES}. A name that is no suite name is refused.
      */
     public static List<String> guardSuites(Path root) {
-        var scan = TomlScan.scan(ManifestPaths.manifestIn(root), "test.guard-suites");
+        var scan = TomlFile.read(ManifestPaths.manifestIn(root));
         if (!scan.hasKey("test.guard-suites")) return TestSuites.GUARD_SUITES;
-        List<String> suites = new ArrayList<>(scan.stringArray("test.guard-suites"));
+        List<String> suites = new ArrayList<>(scan.strings("test.guard-suites"));
         if (suites.isEmpty()) suites.add(TestSuites.DEFAULT);
         for (String name : suites) {
             if (!TestSuites.isSuiteName(name)) {

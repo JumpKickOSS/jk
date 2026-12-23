@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.TestHistory;
 import cc.jumpkick.config.TestQuarantine;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.run.BuildPlanKey;
 import cc.jumpkick.run.TaskContext;
 import cc.jumpkick.run.TestFailureInfo;
@@ -44,7 +44,7 @@ class TestFlakesTest {
         root = Files.createDirectories(tmp.resolve("ws"));
         module = Files.createDirectories(root.resolve("app"));
         state = tmp.resolve("state");
-        TomlScan.clearCache();
+        TomlFile.clearCache();
     }
 
     private void run(Map<String, TestFlakes.Outcome> outcomes) {

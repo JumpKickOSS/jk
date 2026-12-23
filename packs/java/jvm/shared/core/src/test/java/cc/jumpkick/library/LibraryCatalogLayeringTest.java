@@ -164,7 +164,7 @@ class LibraryCatalogLayeringTest {
 
     /**
      * Catalog-root discovery reads {@code workspace.modules} through {@link
-     * cc.jumpkick.config.TomlScan}, the owner of that scan, instead of a private line loop. The
+     * cc.jumpkick.config.TomlFile}, the owner of that scan, instead of a private line loop. The
      * private loop keyed on a {@code [workspace]} header and a line starting with {@code modules},
      * so the equivalent dotted spelling was invisible to it — a workspace root written that way
      * silently became "not a workspace", and its {@code jk-libs.toml} stopped reaching the module.

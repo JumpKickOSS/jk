@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import org.tomlj.Toml;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlParseResult;
 import org.tomlj.TomlTable;
@@ -26,41 +26,11 @@ public final class TomlValues {
      */
     public static Optional<TomlParseResult> parse(Path file) {
         if (file == null) return Optional.empty();
-        Path key = file.toAbsolutePath().normalize();
-        StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(key);
-        if (stamp == null) return Optional.empty(); // absent or unreadable
-        Optional<TomlParseResult> hit = PARSED.get(key, stamp, () -> read(key));
-        return hit == null ? Optional.empty() : hit;
-    }
-
-    /**
-     * Memo of the parse, stamped on {@code (size, mtime)}.
-     *
-     * <p>Three user-config readers reach here — {@code JkTemplatesConfig}, {@code JkHistoryConfig},
-     * {@code JkHttpConfig} — and none of them memoized, so each re-read and re-parsed
-     * {@code ~/.jk/config.toml} on every {@code resolve()}. Memoizing here rather than at the
-     * three callers is the same choice {@code TomlScan} made for its twenty-eight: the read is the
-     * cost and one owner ends it for everyone.
-     *
-     * <p>An unsettled file bypasses the memo, for the reason {@code TomlScan} and
-     * {@code JkBuildParser} both give: size+mtime cannot see a same-length edit inside one coarse
-     * mtime tick, and a config file being edited is exactly when that matters.
-     */
-    private static final StampedMemo<Path, StampedMemo.FileStamp, Optional<TomlParseResult>> PARSED =
-            StampedMemo.create();
-
-    private static Optional<TomlParseResult> read(Path file) {
         try {
-            TomlParseResult toml = Toml.parse(file);
-            return toml.hasErrors() ? Optional.empty() : Optional.of(toml);
-        } catch (Exception e) {
+            return Optional.of(TomlFile.parsed(file)).filter(toml -> !toml.hasErrors());
+        } catch (IOException absent) {
             return Optional.empty();
         }
-    }
-
-    /** Test seam: drop every memoized parse. */
-    public static void clearCache() {
-        PARSED.clear();
     }
 
     /** A boolean value; absent table/key or wrong type → empty. */

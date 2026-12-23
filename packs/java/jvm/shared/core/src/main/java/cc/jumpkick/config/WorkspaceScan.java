@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.config.StampedMemo.FileStamp;
 import cc.jumpkick.host.WorkingDirectory;
 import cc.jumpkick.lock.ManifestPaths;
 import java.nio.file.Files;
@@ -10,8 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Client-side twin of {@link WorkspaceLocator} using {@link TomlScan} instead of a full parse.
- * Exotic TOML for {@code [workspace] members} reads as "not a workspace", never wrong membership.
+ * Twin of {@link WorkspaceLocator} that reads {@code [workspace] members} of a manifest and nothing
+ * else ({@link TomlFile}), so a manifest the model refuses still says where its workspace is.
  *
  * <p>A directory built from its {@code pom.xml} (no {@code jk.toml}) is a workspace root when the
  * POM lists modules and no outer reactor lists it; its members are what {@link PomReactorScan}
@@ -24,25 +23,16 @@ public final class WorkspaceScan {
 
     private static final String MEMBERS = "workspace.members";
 
-    /** Manifests are few per engine; a test run's temp projects are many, so the memo is capped. */
-    private static final StampedMemo<Path, FileStamp, List<String>> SCANNED = StampedMemo.bounded(1024);
-
     private WorkspaceScan() {}
 
     /**
      * The {@code [workspace] members} entries of {@code jkToml}, as written; empty when it is
-     * absent, unreadable or lists none, or while each project is read alone ({@link ProjectAlone}). Remembered against the file's stat, once it has settled:
-     * catalog-root and workspace-root discovery ask for every module of every parse, and on jk's
-     * own 54-module workspace the rescans of its root manifest were most of a {@code jk status}.
+     * absent, unreadable or lists none, or while each project is read alone ({@link ProjectAlone}).
      */
     public static List<String> membersListed(Path jkToml) {
-        if (ProjectAlone.active()) return List.of();
-        FileStamp stamp = FileStamp.of(jkToml);
-        if (stamp == null) return List.of();
-        return SCANNED.get(
-                WorkingDirectory.resolve(jkToml),
-                stamp,
-                () -> List.copyOf(TomlScan.scan(jkToml, MEMBERS).stringArray(MEMBERS)));
+        return ProjectAlone.active()
+                ? List.of()
+                : TomlFile.read(WorkingDirectory.resolve(jkToml)).strings(MEMBERS);
     }
 
     /**

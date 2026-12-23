@@ -285,8 +285,8 @@ final class GuardRun {
                     m::classpath,
                     List::of,
                     RuleSet.EMPTY);
-            // The run's overlay and request ride onto the pool's thread (ContextPropagator): one
-            // overlay for every lane, so RequestScope shares what the lanes derive alike.
+            // The run's lock and request ride onto the pool's thread (ContextPropagator), so
+            // RequestScope shares what the lanes derive alike.
             futures.add(JkThreads.platform().submit(() -> {
                 lanes.acquire();
                 try {

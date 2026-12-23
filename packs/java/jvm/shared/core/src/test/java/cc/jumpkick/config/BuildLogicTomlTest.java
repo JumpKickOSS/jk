@@ -75,20 +75,6 @@ class BuildLogicTomlTest {
                 .hasMessageContaining("must stay under the project root");
     }
 
-    /**
-     * A flat one-line inline table reads as {@code [java.build] logic} does; a nested one is exotic and
-     * reads as absent, so the default applies. Both sides share the one reader, so they agree.
-     */
-    @Test
-    void an_inline_build_table_reads_its_logic_and_a_nested_one_defaults() throws IOException {
-        manifest("[java]\nbuild = { logic = \"buildsrc\" }\n");
-        Files.createDirectory(dir.resolve("buildsrc"));
-        Files.createDirectories(dir.resolve(BuildLogicToml.DEFAULT_DIR));
-        assertThat(BuildLogicToml.resolve(dir).orElseThrow().dir()).isEqualTo(dir.resolve("buildsrc"));
-        manifest("[java]\nbuild = { logic = \"buildsrc\", x = { y = 1 } }\n");
-        assertThat(BuildLogicToml.resolve(dir).orElseThrow().dir()).isEqualTo(dir.resolve(BuildLogicToml.DEFAULT_DIR));
-    }
-
     @Test
     void has_stem_sees_gate_kts_and_suffixes() throws IOException {
         manifest("name = \"demo\"\n");

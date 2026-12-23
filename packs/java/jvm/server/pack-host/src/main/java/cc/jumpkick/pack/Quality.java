@@ -340,7 +340,7 @@ final class Quality {
 
     /**
      * The facts of jkd's lock for the guard root {@code root}, as the jk-format {@code jk-lock.toml}
-     * the guard's rules read ({@code LockfileReader} through the overlay, {@link GuardRun}): the
+     * the guard's rules read ({@code HeldLock}, {@link GuardRun}): the
      * rows of the members under the root ({@link #memberRows}), and a {@code [[plugin]]} row per
      * rule pack the Java section pins for it.
      */

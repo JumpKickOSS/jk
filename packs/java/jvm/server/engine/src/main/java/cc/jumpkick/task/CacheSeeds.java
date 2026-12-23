@@ -6,7 +6,7 @@ import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JkCacheConfig;
 import cc.jumpkick.config.RunNotices;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Log;
@@ -113,7 +113,7 @@ public final class CacheSeeds {
         String raw = EnvValues.string(env, ENV).orElse(null);
         String from = ENV;
         if (raw == null && Files.isRegularFile(userConfig)) {
-            String file = TomlScan.scan(userConfig, FILE_KEY).get(FILE_KEY);
+            String file = TomlFile.read(userConfig).get(FILE_KEY);
             if (file != null && !file.isBlank()) {
                 from = "[cache] key-seed-file";
                 raw = read(file.strip());
@@ -136,7 +136,7 @@ public final class CacheSeeds {
         String raw = EnvValues.string(env, CREDENTIAL_ENV).orElse(null);
         String from = CREDENTIAL_ENV;
         if (raw == null && Files.isRegularFile(userConfig)) {
-            raw = TomlScan.scan(userConfig, CREDENTIAL_KEY).get(CREDENTIAL_KEY);
+            raw = TomlFile.read(userConfig).get(CREDENTIAL_KEY);
             from = "[cache] credential-env";
         }
         if (raw == null || raw.isBlank()) return false;

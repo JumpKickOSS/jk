@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.lock;
 
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginDescriptors;
@@ -63,14 +63,14 @@ public final class LockfileWriter {
         String text = render(stamped);
         if (!sameButWriter(file, text)) AtomicWrites.replaceDurably(file, text);
         LockfileReader.forget(file);
-        TomlScan.forget(file);
+        TomlFile.forget(file);
     }
 
     /** The {@code jk-min} the lock at {@code file} holds; null when there is none or no lock. */
     static @Nullable String heldFloor(Path file) {
         if (!Files.isRegularFile(file)) return null;
         try {
-            String floor = TomlScan.scanScalarHead(file, "jk-min").get("jk-min");
+            String floor = TomlFile.head(file).get("jk-min");
             return floor == null || floor.isBlank() ? null : floor;
         } catch (RuntimeException unreadable) {
             return null;

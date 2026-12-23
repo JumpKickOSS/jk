@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
-import org.tomlj.Toml;
 import org.tomlj.TomlArray;
 import org.tomlj.TomlParseError;
 import org.tomlj.TomlParseResult;
@@ -309,19 +308,13 @@ public final class GlobalConfig {
         return TomlValues.parse(configFile).flatMap(WSL_HOST_ENGINE::string);
     }
 
-    /** Read one string value via TomlScan, leniently. */
+    /** One string value; empty when it is unset, blank or the file is absent. */
     private static Optional<String> string(Path file, UserConfigTable.Key key) {
         if (file == null) return Optional.empty();
-        String dotted = key.dotted();
-        StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(file);
-        if (stamp == null) return Optional.empty(); // absent or unreadable — no value, nothing to memo
-        String raw = SCAN_CACHE.get(
-                file + "|" + dotted, stamp, () -> TomlScan.scan(file, dotted).get(dotted));
-        return Optional.ofNullable(raw).map(String::trim).filter(s -> !s.isEmpty());
+        return Optional.ofNullable(TomlFile.read(file).get(key.dotted()))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty());
     }
-
-    /** One entry per (file, dotted key). The staleness rule is {@link StampedMemo}'s. */
-    private static final StampedMemo<String, StampedMemo.FileStamp, String> SCAN_CACHE = StampedMemo.create();
 
     /** One entry per path (the file is process-stable, and {@code nerd-font} hits this often). */
     private static final StampedMemo<String, StampedMemo.FileStamp, Parsed> CONFIG_CACHE = StampedMemo.create();
@@ -377,7 +370,7 @@ public final class GlobalConfig {
     private static Parsed read(Path file) {
         TomlParseResult toml;
         try {
-            toml = Toml.parse(file);
+            toml = TomlFile.parsed(file);
         } catch (NoSuchFileException gone) {
             return Parsed.ABSENT;
         } catch (IOException e) {
@@ -394,7 +387,7 @@ public final class GlobalConfig {
     /** Clear the memoized config parse. For tests that rewrite {@code ~/.jk/config.toml} in one JVM. */
     static void clearCache() {
         CONFIG_CACHE.clear();
-        SCAN_CACHE.clear();
+        TomlFile.clearCache();
         NETWORK_CACHE.clear();
         resolvedNerdFont = null;
         lastAutoDetection = null;

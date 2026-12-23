@@ -2,8 +2,7 @@
 package cc.jumpkick.layout;
 
 import cc.jumpkick.config.JavaTable;
-import cc.jumpkick.config.StampedMemo;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceLocator;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.BuildBlock;
@@ -80,29 +79,14 @@ public final class ModuleLayout {
         return !SourceLayout.looksTraditional(moduleDir);
     }
 
-    // isCompact runs per module per build (and walks to the workspace root); cache the per-file
-    // layout-key scan by (mtime,size) so repeated calls don't re-read jk.toml each time.
-    // Through StampedMemo since: the hand-rolled version spent three metadata ops
-    // (isRegularFile + getLastModifiedTime + size) to guard a 550-byte read, where FileStamp.of does
-    // one readAttributes and answers absence with it.
-    private static final StampedMemo<Path, StampedMemo.FileStamp, Boolean> LAYOUT_CACHE = StampedMemo.create();
+    private static final String LAYOUT_KEY = JavaTable.key("layout");
 
     /**
      * The explicit {@code layout} choice for a module dir: {@code TRUE} = simple, {@code FALSE} =
      * traditional, {@code null} = no key or an unrecognized value (let the tree decide).
      */
     private static @Nullable Boolean explicitLayout(Path dir) {
-        Path toml = ManifestPaths.manifestIn(dir);
-        Path key = toml.toAbsolutePath().normalize();
-        StampedMemo.FileStamp stamp = StampedMemo.FileStamp.of(key);
-        if (stamp == null) return null; // absent or unreadable — let the tree decide
-        return LAYOUT_CACHE.get(key, stamp, () -> scanLayout(toml));
-    }
-
-    private static final String LAYOUT_KEY = JavaTable.key("layout");
-
-    private static @Nullable Boolean scanLayout(Path toml) {
-        String layout = TomlScan.scan(toml, LAYOUT_KEY).get(LAYOUT_KEY);
+        String layout = TomlFile.read(ManifestPaths.manifestIn(dir)).get(LAYOUT_KEY);
         if (layout == null || layout.isBlank()) return null;
         try {
             return switch (Layout.parse(layout)) {

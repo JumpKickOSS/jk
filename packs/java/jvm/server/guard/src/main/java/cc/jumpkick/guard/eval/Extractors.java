@@ -182,7 +182,7 @@ final class Extractors {
     private static List<Extraction.Row> tableRows(TomlTable table, String keyName) {
         List<Extraction.Row> rows = new ArrayList<>();
         for (String k : table.keySet()) {
-            Object v = table.get(k);
+            Object v = table.get(List.of(k));
             String value = v instanceof TomlTable || v instanceof TomlArray ? "" : String.valueOf(v);
             if (v instanceof TomlArray a) {
                 List<String> items = new ArrayList<>();

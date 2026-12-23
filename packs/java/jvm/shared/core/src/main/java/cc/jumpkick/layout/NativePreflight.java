@@ -2,7 +2,7 @@
 package cc.jumpkick.layout;
 
 import cc.jumpkick.config.JavaTable;
-import cc.jumpkick.config.TomlScan;
+import cc.jumpkick.config.TomlFile;
 import cc.jumpkick.config.WorkspaceLocator;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.ManifestPaths;
@@ -66,7 +66,7 @@ public final class NativePreflight {
         if (!Files.isRegularFile(toml)) return null;
         List<String> keys =
                 List.of(JavaTable.key("native.main"), JavaTable.key("image.main"), JavaTable.key("application.main"));
-        TomlScan scan = TomlScan.scan(toml, keys.toArray(String[]::new));
+        TomlFile scan = TomlFile.read(toml);
         for (String key : keys) {
             String main = scan.get(key);
             if (notBlank(main)) return main;
